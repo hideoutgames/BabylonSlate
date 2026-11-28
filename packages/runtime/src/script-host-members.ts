@@ -648,12 +648,12 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       );
     },
     getAnimGraphCurrentState: (target) =>
-      services.animGraphControl?.(target)?.getCurrentState() ?? null,
+      services.animGraphs?.getCurrentState(target) ?? null,
     jumpAnimGraphState: (target, state) => {
-      services.animGraphControl?.(target)?.jumpToState(String(state ?? ""));
+      services.animGraphs?.jumpToState(target, String(state ?? ""));
     },
     playSlotAnimation: (target, animation, slotName, blendInTime, blendOutTime, playRate, loopCount, startTime) =>
-      services.animGraphControl?.(target)?.playSlotAnimation({
+      services.animGraphs?.playSlotAnimation(target, {
         animation: typeof animation === "string" ? animation : "",
         slot: String(slotName ?? ""),
         blendInSeconds: Number(blendInTime ?? 0.25),
@@ -663,9 +663,9 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         startSeconds: Number(startTime ?? 0),
       }, host.assetLoads) ?? 0,
     stopSlotAnimation: (target, slotName, blendOutTime) => {
-      services.animGraphControl?.(target)?.stopSlotAnimation(String(slotName ?? ""), Number(blendOutTime ?? 0.25));
+      services.animGraphs?.stopSlotAnimation(target, String(slotName ?? ""), Number(blendOutTime ?? 0.25));
     },
-    isSlotActive: (target, slotName) => services.animGraphControl?.(target)?.isSlotActive(String(slotName ?? "")) ?? false,
+    isSlotActive: (target, slotName) => services.animGraphs?.isSlotActive(target, String(slotName ?? "")) ?? false,
     getAnimGraphTickMode: (target) =>
       ANIMATION_TICK_MODE_LABELS[parseAnimationTickMode(animationGraphComponentOf(target)?.getVariable(ANIMATION_TICK_MODE_PROPERTY))],
     setAnimGraphTickMode: (target, tickMode) => {

@@ -33,11 +33,11 @@ import {
 import {
   blendSpaceAxisDelta,
   blendSpaceAxisValue,
-  blendSpaceTriangles,
-  blendSpaceWeights,
+  blendSpaceWeightsPrepared,
   nearestBlendSpaceSample,
+  prepareBlendSpace,
   type BlendSpaceLayout,
-  type BlendSpaceTriangle,
+  type PreparedBlendSpace,
 } from "./blend-space";
 import {
   ANIM_FRAME_FLIP_TYPE,
@@ -90,7 +90,7 @@ import { advanceAnimSlots, slotClock, type AnimSlotEvent, type AnimSlotPlayback,
 import {
   animClipEventSpan,
   animClipSweep,
-  animSweepCrossings,
+  animSweepCrossingsInto,
   type AnimClipEvent,
   type AnimClipSweep,
   type AnimEventAction,
@@ -156,23 +156,38 @@ interface PoseVisit {
 type RootMotionPart = AnimRootMotionDelta & { weight: number };
 
 const EMPTY_VISIT: PoseVisit = { layers: [], pending: [], sources: [], modifiers: [], motion: [] };
+const EMPTY_RECORD: Readonly<Record<string, never>> = Object.freeze({});
+const scratchCrossings: number[] = [];
+
+function hasOwnKeys(record: Record<string, unknown>): boolean {
+  for (const _ in record) return true;
+  return false;
+}
 
 function scaleVisit(visit: PoseVisit, weight: number): PoseVisit {
-  if (weight === 1) return visit;
+  if (weight === 1 || visit === EMPTY_VISIT) return visit;
+  if (weight <= 0 && visit.pending.length === 0) return EMPTY_VISIT;
   return {
     layers: scaleLayers(visit.layers, weight),
-    pending: visit.pending.map((item) => ("restart" in item ? item : { ...item, weight: item.weight * weight })),
-    sources: visit.sources.map((source) => ({ ...source, weight: source.weight * weight })),
-    modifiers: weight > 0 ? visit.modifiers.map((modifier) => ({ ...modifier, alpha: modifier.alpha * weight })) : [],
-    motion: visit.motion.map((part) => ({ ...part, weight: part.weight * weight })),
+    pending: visit.pending.length === 0
+      ? EMPTY_VISIT.pending
+      : visit.pending.map((item) => ("restart" in item ? item : { ...item, weight: item.weight * weight })),
+    sources: visit.sources.length === 0
+      ? EMPTY_VISIT.sources
+      : visit.sources.map((source) => ({ ...source, weight: source.weight * weight })),
+    modifiers: weight > 0 && visit.modifiers.length > 0
+      ? visit.modifiers.map((modifier) => ({ ...modifier, alpha: modifier.alpha * weight }))
+      : EMPTY_VISIT.modifiers,
+    motion: visit.motion.length === 0 || weight <= 0
+      ? EMPTY_VISIT.motion
+      : visit.motion.map((part) => ({ ...part, weight: part.weight * weight })),
   };
 }
 
 /** A state's own event (Enter, Exit, Fully Blended), which always fires. */
-function stateEvent(name: string | undefined, stateId: string): PendingEvent[] {
-  return name
-    ? [{ name, phase: "event", clipAssetGuid: "", stateId, action: null, weight: 1, triggerWeight: 0, source: "" }]
-    : [];
+function pushStateEvent(pending: Pending[], name: string | undefined, stateId: string): void {
+  if (!name) return;
+  pending.push({ name, phase: "event", clipAssetGuid: "", stateId, action: null, weight: 1, triggerWeight: 0, source: "" });
 }
 
 /**
@@ -184,37 +199,87 @@ function sweepEvents(
   events: readonly AnimClipEvent[],
   sweep: AnimClipSweep,
   durationMs: number,
-  info: { clipAssetGuid: string; stateId: string; weight: number; source: string },
+  clipAssetGuid: string,
+  stateId: string,
+  weight: number,
+  source: string,
 ): void {
   if (events.length === 0) return;
-  const crossed: Array<{ position: number; order: number; event: PendingEvent }> = [];
-  events.forEach((event, index) => {
+  let crossed: Array<{ position: number; order: number; event: PendingEvent }> | null = null;
+  for (let index = 0; index < events.length; index++) {
+    const event = events[index]!;
     const span = animClipEventSpan(event, durationMs);
-    const base = {
-      name: event.name,
-      clipAssetGuid: info.clipAssetGuid,
-      stateId: info.stateId,
-      weight: info.weight,
-      triggerWeight: event.triggerWeight,
-      source: info.source,
-    };
+    const beginCount = animSweepCrossingsInto(sweep, span.begin, scratchCrossings);
     if (span.end === null) {
-      for (const position of animSweepCrossings(sweep, span.begin)) {
-        crossed.push({ position, order: index * 2, event: { ...base, phase: "event", action: event.action } });
+      if (beginCount === 0) continue;
+      crossed ??= [];
+      for (let i = 0; i < beginCount; i++) {
+        crossed.push({
+          position: scratchCrossings[i]!,
+          order: index * 2,
+          event: {
+            name: event.name,
+            phase: "event",
+            clipAssetGuid,
+            stateId,
+            action: event.action,
+            weight,
+            triggerWeight: event.triggerWeight,
+            source,
+          },
+        });
       }
-      return;
+      continue;
     }
-    const window = `${info.source}#${index}`;
-    for (const position of animSweepCrossings(sweep, span.begin)) {
-      crossed.push({ position, order: index * 2, event: { ...base, phase: "begin", action: event.action, window } });
+    let windowKey: string | undefined;
+    if (beginCount > 0) {
+      crossed ??= [];
+      windowKey = `${source}#${index}`;
+      for (let i = 0; i < beginCount; i++) {
+        crossed.push({
+          position: scratchCrossings[i]!,
+          order: index * 2,
+          event: {
+            name: event.name,
+            phase: "begin",
+            clipAssetGuid,
+            stateId,
+            action: event.action,
+            weight,
+            triggerWeight: event.triggerWeight,
+            source,
+            window: windowKey,
+          },
+        });
+      }
     }
-    for (const position of animSweepCrossings(sweep, span.end)) {
-      // An end at the begin's own position (a window as long as the pass) closes after it opens.
-      crossed.push({ position, order: index * 2 + 1, event: { ...base, phase: "end", action: null, window } });
+    const endCount = animSweepCrossingsInto(sweep, span.end, scratchCrossings);
+    if (endCount > 0) {
+      crossed ??= [];
+      windowKey ??= `${source}#${index}`;
+      for (let i = 0; i < endCount; i++) {
+        // An end at the begin's own position (a window as long as the pass) closes after it opens.
+        crossed.push({
+          position: scratchCrossings[i]!,
+          order: index * 2 + 1,
+          event: {
+            name: event.name,
+            phase: "end",
+            clipAssetGuid,
+            stateId,
+            action: null,
+            weight,
+            triggerWeight: event.triggerWeight,
+            source,
+            window: windowKey,
+          },
+        });
+      }
     }
-  });
-  crossed.sort((a, b) => a.position - b.position || a.order - b.order);
-  for (const entry of crossed) pending.push(entry.event);
+  }
+  if (!crossed) return;
+  if (crossed.length > 1) crossed.sort((a, b) => a.position - b.position || a.order - b.order);
+  for (let i = 0; i < crossed.length; i++) pending.push(crossed[i]!.event);
 }
 
 const EMPTY_FIRED: AnimFiredEvent[] = [];
@@ -284,8 +349,9 @@ function fireEvents(
     if ("restart" in item) {
       // A Blend Space's samples play under its key.
       if (open.size > 0) {
-        for (const [key, window] of [...open]) {
-          if (window.source === item.restart || window.source.startsWith(`${item.restart}@`)) end(key, window);
+        const prefix = `${item.restart}@`;
+        for (const [key, window] of open) {
+          if (window.source === item.restart || window.source.startsWith(prefix)) end(key, window);
         }
       }
       continue;
@@ -304,7 +370,7 @@ function fireEvents(
     }
   }
   if (open.size > 0) {
-    for (const [key, window] of [...open]) {
+    for (const [key, window] of open) {
       if (!((sources.get(window.source) ?? 0) > 0)) end(key, window);
     }
   }
@@ -422,24 +488,27 @@ function syncedClock(ctx: EvalContext, node: GraphNode, clock: Clock, cycleMs: n
 interface BlendSpaceTick {
   samples: readonly BlendSpaceNodeSample[];
   weights: readonly number[];
+  /** Sprite Blend Space only: the active sample index (-1 when none), avoiding a full weights array. */
+  activeIndex?: number;
   /** One cycle of the blend: the samples' lengths (over their rate scales) averaged by weight. */
   cycleMs: number;
   /** A Sprite Blend Space whose sample changed this tick and does not keep time: its cycle starts over. */
   restart: boolean;
 }
 
-const EMPTY_BLEND_SPACE: BlendSpaceTick = { samples: [], weights: [], cycleMs: STATE_CLOCK_MS, restart: false };
+const EMPTY_WEIGHTS: readonly number[] = Object.freeze([]);
+const EMPTY_BLEND_SPACE: BlendSpaceTick = { samples: [], weights: EMPTY_WEIGHTS, activeIndex: -1, cycleMs: STATE_CLOCK_MS, restart: false };
 
 /** A Sprite Blend Space's playing sample, kept beside its eased inputs. */
 const SAMPLE_KEY = "#sample";
 
-/** A resolved Blend Space's layout and triangulation, kept per stored object so triangles are built once. */
+/** A resolved Blend Space's layout and precomputed geometry, kept per stored object so sorting and triangulation run once. */
 const blendSpaceLayouts = new WeakMap<
   object,
   {
     layout: BlendSpaceLayout;
+    prepared: PreparedBlendSpace;
     axes: BlendSpaceNodeAxis[];
-    triangles: BlendSpaceTriangle[];
     samples: BlendSpaceNodeSample[];
     hysteresis: number;
     keepTime: boolean;
@@ -458,8 +527,8 @@ function blendSpaceLayout(node: GraphNode) {
         const layout: BlendSpaceLayout = { axes, samples: space.samples };
         return {
           layout,
+          prepared: prepareBlendSpace(layout),
           axes: space.axes,
-          triangles: blendSpaceTriangles(layout),
           samples: space.samples,
           hysteresis: space.hysteresis ?? 0,
           keepTime: space.keepTime !== false,
@@ -477,6 +546,8 @@ function smoothAxis(axis: BlendSpaceNodeAxis, previous: number | undefined, targ
   const step = 1 - Math.exp((-3 * Math.max(0, dtSeconds)) / axis.smoothingSeconds);
   return blendSpaceAxisValue(axis, previous + blendSpaceAxisDelta(axis, previous, value) * step);
 }
+
+const scratchBlendPoint = { x: 0, y: 0 };
 
 /**
  * A Blend Space Player's tick: its X and Y eased by their Smoothing Times, the samples' weights there and the length
@@ -501,30 +572,42 @@ function blendSpaceTick(
   }
   const axes = resolved.axes;
   const previous = fresh ? undefined : ctx.previousSelectors[key];
-  const input = [dataValue(data, node, "x", 0), dataValue(data, node, "y", 0)];
-  const smoothed = axes.map((axis, index) => smoothAxis(axis, previous?.[index], input[index]!, dtSeconds));
+  const x = smoothAxis(axes[0]!, previous?.[0], dataValue(data, node, "x", 0), dtSeconds);
+  let smoothed: number[];
+  let y = 0;
+  if (axes.length > 1) {
+    y = smoothAxis(axes[1]!, previous?.[1], dataValue(data, node, "y", 0), dtSeconds);
+    smoothed = [x, y];
+  } else {
+    smoothed = [x];
+  }
   ctx.selectors[key] = smoothed;
-  const point = { x: smoothed[0]!, y: smoothed[1] ?? 0 };
+  scratchBlendPoint.x = x;
+  scratchBlendPoint.y = y;
   if (node.type === ANIM_FRAME_SPRITE_BLEND_SPACE_PLAYER_TYPE) {
-    const held = fresh ? undefined : ctx.previousSelectors[key + SAMPLE_KEY]?.[0];
-    const index = nearestBlendSpaceSample(resolved.layout, point, held ?? null, resolved.hysteresis);
-    ctx.selectors[key + SAMPLE_KEY] = [index];
+    const sampleKey = key + SAMPLE_KEY;
+    const held = fresh ? undefined : ctx.previousSelectors[sampleKey]?.[0];
+    const index = nearestBlendSpaceSample(resolved.layout, scratchBlendPoint, held ?? null, resolved.hysteresis);
+    ctx.selectors[sampleKey] = [index];
     const sample = resolved.samples[index];
     const tick: BlendSpaceTick = {
       samples: resolved.samples,
-      weights: resolved.samples.map((_, position) => (position === index ? 1 : 0)),
+      weights: EMPTY_WEIGHTS,
+      activeIndex: index,
       cycleMs: sample ? sample.durationMs / sample.rateScale : STATE_CLOCK_MS,
       restart: held !== undefined && held !== index && !resolved.keepTime,
     };
     ctx.blendSpaces.set(cacheKey, tick);
     return tick;
   }
-  const weights = blendSpaceWeights(resolved.layout, point, resolved.triangles);
+  const weights = blendSpaceWeightsPrepared(resolved.prepared, scratchBlendPoint);
   let cycleMs = 0;
-  resolved.samples.forEach((sample, index) => {
+  const samples = resolved.samples;
+  for (let index = 0; index < samples.length; index++) {
+    const sample = samples[index]!;
     cycleMs += (weights[index] ?? 0) * (sample.durationMs / sample.rateScale);
-  });
-  const tick = { samples: resolved.samples, weights, cycleMs: cycleMs > 0 ? cycleMs : STATE_CLOCK_MS, restart: false };
+  }
+  const tick: BlendSpaceTick = { samples, weights, cycleMs: cycleMs > 0 ? cycleMs : STATE_CLOCK_MS, restart: false };
   ctx.blendSpaces.set(cacheKey, tick);
   return tick;
 }
@@ -647,32 +730,71 @@ function vectorOf(value: unknown, fallback: number): number[] {
   return [finiteOr(row.x, fallback), finiteOr(row.y, fallback), finiteOr(row.z, fallback)];
 }
 
+interface StaticTransformBoneConfig {
+  bone: string;
+  translationMode: ReturnType<typeof parseAnimBoneModifyMode>;
+  translationSpace: ReturnType<typeof parseAnimBoneSpace>;
+  rotationMode: ReturnType<typeof parseAnimBoneModifyMode>;
+  rotationSpace: ReturnType<typeof parseAnimBoneSpace>;
+  scaleMode: ReturnType<typeof parseAnimBoneModifyMode>;
+  scaleSpace: ReturnType<typeof parseAnimBoneSpace>;
+}
+const transformBoneConfigs = new WeakMap<GraphNode, StaticTransformBoneConfig>();
+
+function transformBoneConfigOf(node: GraphNode): StaticTransformBoneConfig {
+  let config = transformBoneConfigs.get(node);
+  if (!config) {
+    config = {
+      bone: boneOf(node),
+      translationMode: parseAnimBoneModifyMode(node.data.translationMode),
+      translationSpace: parseAnimBoneSpace(node.data.translationSpace),
+      rotationMode: parseAnimBoneModifyMode(node.data.rotationMode),
+      rotationSpace: parseAnimBoneSpace(node.data.rotationSpace),
+      scaleMode: parseAnimBoneModifyMode(node.data.scaleMode),
+      scaleSpace: parseAnimBoneSpace(node.data.scaleSpace),
+    };
+    transformBoneConfigs.set(node, config);
+  }
+  return config;
+}
+
 /**
  * A Transform Bone's change at `alpha`: its Translation, Rotation (a rotator, sent as a quaternion) and Scale
  * channels whose mode is not Ignore. Null when it names no bone or changes nothing.
  */
 function transformBoneModifier(node: GraphNode, data: AnimPoseData | undefined, alpha: number): AnimBoneModifier | null {
-  const bone = typeof node.data.bone === "string" ? node.data.bone.trim() : "";
-  if (!bone || !(alpha > 0)) return null;
-  const channel = (name: "translation" | "rotation" | "scale", value: () => number[]): AnimBoneChannel | undefined => {
-    const mode = parseAnimBoneModifyMode(node.data[`${name}Mode`]);
-    return mode === "ignore" ? undefined : { value: value(), mode, space: parseAnimBoneSpace(node.data[`${name}Space`]) };
-  };
-  const translation = channel("translation", () => vectorOf(dataValue<unknown>(data, node, "translation", null), 0));
-  const rotation = channel("rotation", () => {
+  const cfg = transformBoneConfigOf(node);
+  if (!cfg.bone || !(alpha > 0)) return null;
+  let translation: AnimBoneChannel | undefined;
+  if (cfg.translationMode !== "ignore") {
+    translation = {
+      value: vectorOf(dataValue<unknown>(data, node, "translation", null), 0),
+      mode: cfg.translationMode,
+      space: cfg.translationSpace,
+    };
+  }
+  let rotation: AnimBoneChannel | undefined;
+  if (cfg.rotationMode !== "ignore") {
     const rotator = dataValue<unknown>(data, node, "rotation", null) as Record<string, unknown> | null;
     const q = rotatorToQuat({
       pitch: finiteOr(rotator?.pitch, 0),
       yaw: finiteOr(rotator?.yaw, 0),
       roll: finiteOr(rotator?.roll, 0),
     });
-    return [q.x, q.y, q.z, q.w];
-  });
-  const scale = channel("scale", () => vectorOf(dataValue<unknown>(data, node, "scale", null), 1));
+    rotation = { value: [q.x, q.y, q.z, q.w], mode: cfg.rotationMode, space: cfg.rotationSpace };
+  }
+  let scale: AnimBoneChannel | undefined;
+  if (cfg.scaleMode !== "ignore") {
+    scale = {
+      value: vectorOf(dataValue<unknown>(data, node, "scale", null), 1),
+      mode: cfg.scaleMode,
+      space: cfg.scaleSpace,
+    };
+  }
   if (!translation && !rotation && !scale) return null;
   return {
     kind: "transform",
-    bone,
+    bone: cfg.bone,
     alpha: Math.min(1, alpha),
     ...(translation ? { translation } : {}),
     ...(rotation ? { rotation } : {}),
@@ -684,18 +806,49 @@ function boneOf(node: GraphNode): string {
   return typeof node.data.bone === "string" ? node.data.bone.trim() : "";
 }
 
+interface StaticLookAtConfig {
+  bone: string;
+  targetSpace: ReturnType<typeof parseAnimTargetSpace>;
+  aimAxis: number[];
+  upAxis?: number[];
+  limitDegrees: number;
+  interpSeconds: number;
+}
+const lookAtConfigs = new WeakMap<GraphNode, StaticLookAtConfig>();
+
+function lookAtConfigOf(node: GraphNode): StaticLookAtConfig {
+  let config = lookAtConfigs.get(node);
+  if (!config) {
+    const up = node.data.upAxis;
+    config = {
+      bone: boneOf(node),
+      targetSpace: parseAnimTargetSpace(node.data.targetSpace),
+      aimAxis: animBoneAxisVector(node.data.aimAxis, "z"),
+      ...(typeof up === "string" && up !== "none" ? { upAxis: animBoneAxisVector(up, "y") } : {}),
+      limitDegrees: Math.min(180, Math.max(0, finiteOr(node.data.limitDegrees, 180))),
+      interpSeconds: finiteOr(node.data.interpSeconds, 0),
+    };
+    lookAtConfigs.set(node, config);
+  }
+  return config;
+}
+
 /**
  * A Look At's target this tick: the one its Target pin gives, or, with an Interpolation Time, last tick's eased toward
  * it (a fresh visit starts at it). Kept in `ctx.lookAtTargets` for next tick.
  */
 function easedLookAtTarget(ctx: EvalContext, key: string, node: GraphNode, target: number[], dtSeconds: number, fresh: boolean): number[] {
-  const seconds = finiteOr(node.data.interpSeconds, 0);
+  const seconds = lookAtConfigOf(node).interpSeconds;
   const previous = fresh ? undefined : ctx.previousLookAtTargets[key];
   let eased = target;
   if (seconds > 0 && previous && previous.length === 3) {
     // Exponential ease: about 95% of the way there after Interpolation Time.
     const t = 1 - Math.exp((-3 * Math.max(0, dtSeconds)) / seconds);
-    eased = previous.map((value, i) => value + (target[i]! - value) * t);
+    eased = [
+      previous[0]! + (target[0]! - previous[0]!) * t,
+      previous[1]! + (target[1]! - previous[1]!) * t,
+      previous[2]! + (target[2]! - previous[2]!) * t,
+    ];
   }
   ctx.lookAtTargets[key] = eased;
   return eased;
@@ -703,35 +856,60 @@ function easedLookAtTarget(ctx: EvalContext, key: string, node: GraphNode, targe
 
 /** A Look At's change at `alpha`: its bone aimed at Target. Null when it names no bone. */
 function lookAtModifier(node: GraphNode, target: number[], alpha: number): AnimBoneModifier | null {
-  const bone = boneOf(node);
-  if (!bone || !(alpha > 0)) return null;
-  const up = node.data.upAxis;
+  const cfg = lookAtConfigOf(node);
+  if (!cfg.bone || !(alpha > 0)) return null;
   return {
     kind: "lookAt",
-    bone,
+    bone: cfg.bone,
     alpha: Math.min(1, alpha),
     target,
-    targetSpace: parseAnimTargetSpace(node.data.targetSpace),
-    aimAxis: animBoneAxisVector(node.data.aimAxis, "z"),
-    ...(typeof up === "string" && up !== "none" ? { upAxis: animBoneAxisVector(up, "y") } : {}),
-    limitDegrees: Math.min(180, Math.max(0, finiteOr(node.data.limitDegrees, 180))),
+    targetSpace: cfg.targetSpace,
+    aimAxis: cfg.aimAxis,
+    ...(cfg.upAxis ? { upAxis: cfg.upAxis } : {}),
+    limitDegrees: cfg.limitDegrees,
   };
+}
+
+interface StaticTwoBoneIkConfig {
+  bone: string;
+  effectorSpace: ReturnType<typeof parseAnimTargetSpace>;
+  useJointTarget: boolean;
+  jointTargetSpace: ReturnType<typeof parseAnimTargetSpace>;
+  maxStretch: number;
+  keepEffectorRotation: boolean;
+}
+const twoBoneIkConfigs = new WeakMap<GraphNode, StaticTwoBoneIkConfig>();
+
+function twoBoneIkConfigOf(node: GraphNode): StaticTwoBoneIkConfig {
+  let config = twoBoneIkConfigs.get(node);
+  if (!config) {
+    config = {
+      bone: boneOf(node),
+      effectorSpace: parseAnimTargetSpace(node.data.effectorSpace),
+      useJointTarget: node.data.useJointTarget === true,
+      jointTargetSpace: parseAnimTargetSpace(node.data.jointTargetSpace),
+      maxStretch: Math.max(1, finiteOr(node.data.maxStretch, 1)),
+      keepEffectorRotation: node.data.keepEffectorRotation === true,
+    };
+    twoBoneIkConfigs.set(node, config);
+  }
+  return config;
 }
 
 /** A Two Bone IK's change at `alpha`: its bone reaching Effector. Null when it names no bone. */
 function twoBoneIkModifier(node: GraphNode, data: AnimPoseData | undefined, alpha: number): AnimBoneModifier | null {
-  const bone = boneOf(node);
-  if (!bone || !(alpha > 0)) return null;
+  const cfg = twoBoneIkConfigOf(node);
+  if (!cfg.bone || !(alpha > 0)) return null;
   return {
     kind: "twoBoneIk",
-    bone,
+    bone: cfg.bone,
     alpha: Math.min(1, alpha),
     effector: vectorOf(dataValue<unknown>(data, node, "effector", null), 0),
-    effectorSpace: parseAnimTargetSpace(node.data.effectorSpace),
-    ...(node.data.useJointTarget === true ? { jointTarget: vectorOf(dataValue<unknown>(data, node, "jointTarget", null), 0) } : {}),
-    jointTargetSpace: parseAnimTargetSpace(node.data.jointTargetSpace),
-    maxStretch: Math.max(1, finiteOr(node.data.maxStretch, 1)),
-    keepEffectorRotation: node.data.keepEffectorRotation === true,
+    effectorSpace: cfg.effectorSpace,
+    ...(cfg.useJointTarget ? { jointTarget: vectorOf(dataValue<unknown>(data, node, "jointTarget", null), 0) } : {}),
+    jointTargetSpace: cfg.jointTargetSpace,
+    maxStretch: cfg.maxStretch,
+    keepEffectorRotation: cfg.keepEffectorRotation,
   };
 }
 
@@ -886,12 +1064,7 @@ function visitPoseGraph(
         if (!kept) pending.push({ restart: key });
         sources.push({ key, weight });
         const sweep = animClipSweep(previous, clock, timing.loop, !kept);
-        sweepEvents(pending, poseClipEvents(node), sweep, timing.durationMs, {
-          clipAssetGuid: clip.assetGuid,
-          stateId,
-          weight,
-          source: key,
-        });
+        sweepEvents(pending, poseClipEvents(node), sweep, timing.durationMs, clip.assetGuid, stateId, weight, key);
         addRootMotion(motion, poseClipRootMotion(node), sweep, weight, masks, additive);
       }
       return;
@@ -923,17 +1096,14 @@ function visitPoseGraph(
         if (!sample) return;
         const source = `${key}@${position}`;
         sources.push({ key: source, weight: sampleWeight });
-        sweepEvents(pending, sample.events ?? [], sweep, sample.durationMs, {
-          clipAssetGuid: sample.animationGuid,
-          stateId,
-          weight: sampleWeight,
-          source,
-        });
+        if (sample.events && sample.events.length > 0) {
+          sweepEvents(pending, sample.events, sweep, sample.durationMs, sample.animationGuid, stateId, sampleWeight, source);
+        }
       };
       if (node.type === ANIM_FRAME_SPRITE_BLEND_SPACE_PLAYER_TYPE) {
         // Frames cannot blend: the playing sample shows alone, flipped as the graph flips it.
-        const position = tick.weights.indexOf(1);
-        const playing = tick.samples[position];
+        const position = tick.activeIndex ?? -1;
+        const playing = position >= 0 ? tick.samples[position] : undefined;
         if (playing) {
           emit({ clipAssetGuid: playing.animationGuid, clipName: "", clipKind: "sprite", normalisedTime: clock.normalised });
           sampleEvents(position, weight);
@@ -1155,14 +1325,29 @@ function blendSelector(
   fresh: boolean,
 ): number[] {
   const previous = fresh ? undefined : ctx.previousSelectors[key];
-  let weights = previous && previous.length === count ? [...previous] : Array.from({ length: count }, (_, i) => (i === target ? 1 : 0));
+  let weights: number[];
+  if (previous && previous.length === count) {
+    weights = previous.slice();
+  } else {
+    weights = new Array<number>(count).fill(0);
+    if (target >= 0 && target < count) weights[target] = 1;
+  }
   const blendSeconds = node.type === ANIM_POSE_BLEND_BY_BOOL_TYPE
     ? Number(target === 0 ? node.data.trueBlendSeconds ?? 0.2 : node.data.falseBlendSeconds ?? 0.2)
     : Number(node.data.blendSeconds ?? 0.2);
   const step = blendSeconds > 0 && Number.isFinite(blendSeconds) ? Math.max(0, dtSeconds) / blendSeconds : 1;
-  weights = weights.map((weight, i) => (i === target ? Math.min(1, weight + step) : Math.max(0, weight - step)));
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  weights = total > 0 ? weights.map((weight) => weight / total) : weights.map((_, i) => (i === target ? 1 : 0));
+  let total = 0;
+  for (let i = 0; i < count; i++) {
+    const w = i === target ? Math.min(1, weights[i]! + step) : Math.max(0, weights[i]! - step);
+    weights[i] = w;
+    total += w;
+  }
+  if (total > 0) {
+    const invTotal = 1 / total;
+    for (let i = 0; i < count; i++) weights[i] = weights[i]! * invTotal;
+  } else {
+    for (let i = 0; i < count; i++) weights[i] = i === target ? 1 : 0;
+  }
   ctx.selectors[key] = weights;
   return weights;
 }
@@ -1324,7 +1509,6 @@ function evaluateMachine(
   const blendWeights: Record<string, number> = {};
   let toWeight = 1;
   let fromWeight = 0;
-  const layers: AnimClipLayer[] = [];
   const blendDurationMs = Math.max(0, blendSeconds) * 1000;
   if (blendFromStateId && blendDurationMs > 0) {
     const t = Math.min(1, blendElapsedMs / blendDurationMs);
@@ -1342,31 +1526,43 @@ function evaluateMachine(
     blendElapsedMs = 0;
     blendSeconds = 0;
   }
+  blendWeights[nextId] = (blendWeights[nextId] ?? 0) + toWeight;
   const from = scaleVisit(fromVisit, fromWeight);
   const to = scaleVisit(nextVisit, toWeight);
-  layers.push(...from.layers, ...to.layers);
-  blendWeights[nextId] = (blendWeights[nextId] ?? 0) + toWeight;
+  const steadyToOnly = from === EMPTY_VISIT;
+  const layers = steadyToOnly ? to.layers : [...from.layers, ...to.layers];
+  const sources = steadyToOnly ? to.sources : [...from.sources, ...to.sources];
+  const modifiers = steadyToOnly ? to.modifiers : [...from.modifiers, ...to.modifiers];
+  const motion = steadyToOnly ? to.motion : [...from.motion, ...to.motion];
 
   // Events in the order they happened: the state left (its own crossings, then Exit), the state entered (Enter, then
   // its crossings), and Fully Blended once it plays alone.
-  const pending: Pending[] = [];
-  const sources = [...from.sources, ...to.sources];
   const enteredFresh = previous === null || previous.timeMs < 0;
-  // A jump left a state: its Exit fires before the target's Enter.
-  if (enteredFresh && previous?.exitingStateId) pending.push(...stateEvent(states.get(previous.exitingStateId)?.events?.exit, previous.exitingStateId));
-  if (enteredFresh) pending.push(...stateEvent(current.events?.enter, stateId));
-  if (transitioned) {
-    // A crossfade keeps the left state playing in `from`; an instant transition stops it at once.
-    pending.push(...(startedBlend ? from.pending : scaleVisit(currentVisit, 0).pending));
-    pending.push(...stateEvent(current.events?.exit, stateId));
-    pending.push(...stateEvent(states.get(nextId)?.events?.enter, nextId));
-    pending.push(...to.pending);
-  } else {
-    pending.push(...from.pending, ...to.pending);
-  }
-  // Fully Blended: on entry with no crossfade, or the tick a crossfade into this state completes.
   const fullyBlended = !blendFromStateId && (transitioned || enteredFresh || (wasBlending && previous?.stateId === nextId));
-  if (fullyBlended) pending.push(...stateEvent(states.get(nextId)?.events?.fullyBlended, nextId));
+  let pending: Pending[];
+  if (!enteredFresh && !transitioned && !fullyBlended && steadyToOnly) {
+    pending = to.pending;
+  } else {
+    pending = [];
+    // A jump left a state: its Exit fires before the target's Enter.
+    if (enteredFresh && previous?.exitingStateId) {
+      pushStateEvent(pending, states.get(previous.exitingStateId)?.events?.exit, previous.exitingStateId);
+    }
+    if (enteredFresh) pushStateEvent(pending, current.events?.enter, stateId);
+    if (transitioned) {
+      // A crossfade keeps the left state playing in `from`; an instant transition stops it at once.
+      const leftPending = startedBlend ? from.pending : scaleVisit(currentVisit, 0).pending;
+      for (let i = 0; i < leftPending.length; i++) pending.push(leftPending[i]!);
+      pushStateEvent(pending, current.events?.exit, stateId);
+      pushStateEvent(pending, states.get(nextId)?.events?.enter, nextId);
+      for (let i = 0; i < to.pending.length; i++) pending.push(to.pending[i]!);
+    } else {
+      for (let i = 0; i < from.pending.length; i++) pending.push(from.pending[i]!);
+      for (let i = 0; i < to.pending.length; i++) pending.push(to.pending[i]!);
+    }
+    // Fully Blended: on entry with no crossfade, or the tick a crossfade into this state completes.
+    if (fullyBlended) pushStateEvent(pending, states.get(nextId)?.events?.fullyBlended, nextId);
+  }
 
   const state: AnimMachineEvalState = {
     stateId: nextId,
@@ -1379,7 +1575,7 @@ function evaluateMachine(
     blendSeconds,
     loopCount: nextClock.loopCount,
   };
-  return { state, layers, pending, sources, modifiers: [...from.modifiers, ...to.modifiers], motion: [...from.motion, ...to.motion] };
+  return { state, layers, pending, sources, modifiers, motion };
 }
 
 /**
@@ -1474,50 +1670,60 @@ export function evaluateAnimGraph(
       dtSeconds,
       layerBlends: [],
       cachedPoses: scratch.cachedPoses,
-      previousPlayers: previous?.players ?? {},
+      previousPlayers: previous?.players ?? EMPTY_RECORD,
       players: {},
-      previousSelectors: previous?.selectors ?? {},
+      previousSelectors: previous?.selectors ?? EMPTY_RECORD,
       selectors: {},
       blendSpaces: scratch.blendSpaces,
       dtMs,
-      previousLookAtTargets: previous?.lookAtTargets ?? {},
+      previousLookAtTargets: previous?.lookAtTargets ?? EMPTY_RECORD,
       lookAtTargets: {},
-      previousSyncGroups: previous?.syncGroups ?? {},
+      previousSyncGroups: previous?.syncGroups ?? EMPTY_RECORD,
       syncGroups: scratch.syncGroups,
     };
     const { state, layers, pending, sources, modifiers, motion } = evaluateMachine(ctx, doc.stateMachine, previous, dtSeconds);
     // A slot animation's clip events fire at its weight, under the state playing.
-    for (const sweep of slotTick.sweeps) {
+    const slotSweeps = slotTick.sweeps;
+    const effectivePending = slotSweeps.length > 0 && pending === EMPTY_VISIT.pending ? [] : pending;
+    const effectiveSources = slotSweeps.length > 0 && sources === EMPTY_VISIT.sources ? [] : sources;
+    const effectiveMotion = slotSweeps.length > 0 && motion === EMPTY_VISIT.motion ? [] : motion;
+    for (let i = 0; i < slotSweeps.length; i++) {
+      const sweep = slotSweeps[i]!;
       const { playback } = sweep;
       const source = `slot:${sweep.slot}#${playback.id}`;
-      if (sweep.fresh) pending.push({ restart: source });
-      sources.push({ key: source, weight: playback.weight });
+      if (sweep.fresh) effectivePending.push({ restart: source });
+      effectiveSources.push({ key: source, weight: playback.weight });
       const clipSweep = animClipSweep(sweep.previous, sweep.next, playback.loopCount !== 1, sweep.fresh);
-      sweepEvents(
-        pending,
-        playback.clip.events ?? [],
-        clipSweep,
-        playback.clip.durationMs,
-        { clipAssetGuid: playback.clip.assetGuid, stateId: state.stateId, weight: playback.weight, source },
-      );
+      if (playback.clip.events && playback.clip.events.length > 0) {
+        sweepEvents(
+          effectivePending,
+          playback.clip.events,
+          clipSweep,
+          playback.clip.durationMs,
+          playback.clip.assetGuid,
+          state.stateId,
+          playback.weight,
+          source,
+        );
+      }
       // A slot's root motion moves the actor at its weight, as the pose under it gives way.
-      addRootMotion(motion, playback.clip.rootMotion, clipSweep, playback.weight, undefined, false);
+      addRootMotion(effectiveMotion, playback.clip.rootMotion, clipSweep, playback.weight, undefined, false);
     }
     const result: AnimEvalState = { ...state, players: ctx.players, selectors: ctx.selectors, layers };
-    if (Object.keys(slotTick.slots).length > 0) result.slots = slotTick.slots;
+    if (hasOwnKeys(slotTick.slots)) result.slots = slotTick.slots;
     // A non-empty list is the tick's own; only the shared empty one is frozen.
     if (slotTick.events.length > 0) result.slotEvents = slotTick.events as AnimSlotEvent[];
     if (ctx.layerBlends.length > 0) result.layerBlends = ctx.layerBlends;
     if (modifiers.length > 0) result.boneModifiers = modifiers;
-    if (Object.keys(ctx.lookAtTargets).length > 0) result.lookAtTargets = ctx.lookAtTargets;
-    const rootMotion = sumAnimRootMotion(motion);
+    if (hasOwnKeys(ctx.lookAtTargets)) result.lookAtTargets = ctx.lookAtTargets;
+    const rootMotion = effectiveMotion.length > 0 ? sumAnimRootMotion(effectiveMotion) : undefined;
     if (rootMotion) result.rootMotion = rootMotion;
     const playing = scratch.playing;
-    if (pending.length > 0 || previous?.openWindows) {
-      for (const source of sources) playing.set(source.key, Math.max(playing.get(source.key) ?? 0, source.weight));
+    if (effectivePending.length > 0 || previous?.openWindows) {
+      for (const source of effectiveSources) playing.set(source.key, Math.max(playing.get(source.key) ?? 0, source.weight));
     }
     const { fired, open } = fireEvents(
-      resolveCachedPoseEvents(ctx, pending, scratch.totals, scratch.placed),
+      resolveCachedPoseEvents(ctx, effectivePending, scratch.totals, scratch.placed),
       playing,
       previous?.openWindows,
       scratch.open,

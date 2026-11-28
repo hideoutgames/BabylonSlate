@@ -40,6 +40,11 @@ import { isThenable } from "./tick-wait";
 export type {
   AnimGraphControl, ScriptAssetLoadResult, ScriptColor, ScriptHostServices, SlotClipLoad, SlotClipLoader, SpawnActorOptions,
 } from "./script-host-services";
+
+const DECISION_TT: AnimTransitionDecision = Object.freeze({ enter: true, exit: true });
+const DECISION_TF: AnimTransitionDecision = Object.freeze({ enter: true, exit: false });
+const DECISION_FT: AnimTransitionDecision = Object.freeze({ enter: false, exit: true });
+const DECISION_FF: AnimTransitionDecision = Object.freeze({ enter: false, exit: false });
 export type {
   CompiledScript,
   HostContextKey,
@@ -694,16 +699,20 @@ export class ScriptHost {
     return (this.byClassId.get(classId)?.length ?? 0) > 0;
   }
 
+  /** Tracks whether the most recent `dispatchEvent` call retained a latent continuation (saved per call via local flag). */
+  private lastDispatchLatent = false;
+
   invokeBtEvent(
     classId: string,
     event: string,
     self: Actor | null,
     deltaSeconds: number,
     extras: BtScriptExtras,
-  ): void {
+  ): boolean {
     const loaded = this.byClassId.get(classId);
-    if (!loaded || loaded.length === 0) return;
-    this.dispatchEvent(loaded, event, self, deltaSeconds, 0, {}, extras);
+    if (!loaded || loaded.length === 0) return false;
+    this.dispatchEvent(loaded, event, self, deltaSeconds, 0, undefined, extras);
+    return this.lastDispatchLatent;
   }
 
   /**
@@ -719,10 +728,7 @@ export class ScriptHost {
     const loaded = this.byClassId.get(classId);
     if (!loaded || loaded.length === 0) return false;
     for (let i = 0; i < loaded.length; i++) {
-      const entries = loaded[i]!.script.entryPoints;
-      for (let j = 0; j < entries.length; j++) {
-        if (entries[j]!.event === event) return true;
-      }
+      if (this.entryPointsFor(loaded[i]!, event).length > 0) return true;
     }
     return false;
   }
@@ -733,8 +739,8 @@ export class ScriptHost {
     event: string,
     self: Actor | null,
     deltaSeconds: number,
-    extras: ScriptExtras = {},
-    args: Record<string, unknown> = {},
+    extras?: ScriptExtras,
+    args?: Record<string, unknown>,
   ): void {
     const loaded = this.byClassId.get(classId);
     if (!loaded || loaded.length === 0) return;
@@ -744,7 +750,7 @@ export class ScriptHost {
   invokeAnimRule(
     classId: string,
     self: Actor | null,
-    extras: ScriptExtras = {},
+    extras?: ScriptExtras,
   ): AnimTransitionDecision | undefined {
     const loaded = this.byClassId.get(classId);
     if (!loaded || loaded.length === 0) return undefined;
@@ -757,10 +763,9 @@ export class ScriptHost {
       const result = this.invokeEntry(self, loaded[0]!.script, "evaluate", evaluate as (context: ScriptContext) => unknown, ctx);
       if (!result || typeof result !== "object") return undefined;
       const row = result as { enter?: unknown; exit?: unknown };
-      return {
-        enter: row.enter !== false,
-        exit: row.exit !== false,
-      };
+      const enter = row.enter !== false;
+      const exit = row.exit !== false;
+      return enter ? (exit ? DECISION_TT : DECISION_TF) : (exit ? DECISION_FT : DECISION_FF);
     } catch (error) {
       this.services.reportError(error);
       if (isInfiniteLoopError(error)) throw error;
@@ -777,7 +782,7 @@ export class ScriptHost {
   invokeAnimPose(
     classId: string,
     self: Actor | null,
-    extras: ScriptExtras = {},
+    extras?: ScriptExtras,
   ): Record<string, Record<string, unknown>> | undefined {
     const loaded = this.byClassId.get(classId);
     if (!loaded || loaded.length === 0) return undefined;
@@ -980,6 +985,7 @@ export class ScriptHost {
     componentId?: string,
   ): { error: unknown } | null {
     let failure: { error: unknown } | null = null;
+    let anyLatent = false;
     for (const entry of loaded) {
       for (const { point, fn } of this.entryPointsFor(entry, event)) {
         if (!entryMatchesComponentInvoke(point.componentId, componentId, self)) {
@@ -996,6 +1002,7 @@ export class ScriptHost {
           // module's own thenable, which settles inside the tick its last wait ended in.
           if (isThenable(result)) {
             keepContext = true;
+            anyLatent = true;
             result.then(undefined, (error) => this.reportLatentError(error, self));
           }
         } catch (error) {
@@ -1007,6 +1014,7 @@ export class ScriptHost {
         }
       }
     }
+    this.lastDispatchLatent = anyLatent;
     return failure;
   }
 

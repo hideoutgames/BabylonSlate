@@ -46,13 +46,13 @@ function normalised(axis: BlendSpaceAxis, value: number): number {
   return span > 0 ? (value - axis.min) / span : 0;
 }
 
-/** Weights along one axis: the two neighbours around `x` interpolate; past either end, the end sample plays alone. */
-function weights1d(xs: readonly number[], x: number): number[] {
-  const weights = xs.map(() => 0);
-  if (xs.length === 0) return weights;
-  const order = xs.map((_, index) => index).sort((a, b) => xs[a]! - xs[b]! || a - b);
+/** Weights along one axis using a pre-sorted sample index order: the two neighbours around `x` interpolate; past either end, the end sample plays alone. */
+function weights1dOrdered(xs: readonly number[], order: readonly number[], x: number): number[] {
+  const n = xs.length;
+  const weights = new Array<number>(n).fill(0);
+  if (n === 0) return weights;
   const first = order[0]!;
-  const last = order[order.length - 1]!;
+  const last = order[n - 1]!;
   if (x <= xs[first]!) {
     weights[first] = 1;
     return weights;
@@ -61,7 +61,7 @@ function weights1d(xs: readonly number[], x: number): number[] {
     weights[last] = 1;
     return weights;
   }
-  for (let index = 0; index < order.length - 1; index++) {
+  for (let index = 0; index < n - 1; index++) {
     const a = order[index]!;
     const b = order[index + 1]!;
     const xa = xs[a]!;
@@ -165,80 +165,149 @@ export function delaunayTriangles(points: readonly P[]): BlendSpaceTriangle[] {
     .map(([a, b, c]) => [a, b, c] as const);
 }
 
-/** The closest point to `p` on segment ab, as the fraction along it. */
-function segmentT(a: P, b: P, p: P): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const length = dx * dx + dy * dy;
-  if (length === 0) return 0;
-  return Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
+/** Precomputed Blend Space geometry (sorted 1D order or 2D normalised points, Delaunay triangles, and outer hull edges). */
+export interface PreparedBlendSpace {
+  readonly layout: BlendSpaceLayout;
+  readonly is2d: boolean;
+  readonly xs: readonly number[];
+  readonly order1d: readonly number[];
+  readonly points2d: readonly BlendSpacePoint[];
+  readonly triangles: readonly BlendSpaceTriangle[];
+  readonly boundaryEdges: readonly (readonly [number, number])[];
 }
 
-function distanceSq(a: P, b: P): number {
-  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+function buildBoundaryEdges(
+  pointCount: number,
+  triangles: readonly BlendSpaceTriangle[],
+): Array<readonly [number, number]> {
+  const edges: Array<readonly [number, number]> = [];
+  if (triangles.length > 0) {
+    const count = new Map<string, number>();
+    for (let i = 0; i < triangles.length; i++) {
+      const [a, b, c] = triangles[i]!;
+      const k1 = a < b ? `${a}:${b}` : `${b}:${a}`;
+      count.set(k1, (count.get(k1) ?? 0) + 1);
+      const k2 = b < c ? `${b}:${c}` : `${c}:${b}`;
+      count.set(k2, (count.get(k2) ?? 0) + 1);
+      const k3 = c < a ? `${c}:${a}` : `${a}:${c}`;
+      count.set(k3, (count.get(k3) ?? 0) + 1);
+    }
+    for (const [key, uses] of count) {
+      if (uses !== 1) continue;
+      const sep = key.indexOf(":");
+      edges.push([Number(key.slice(0, sep)), Number(key.slice(sep + 1))]);
+    }
+  } else {
+    for (let u = 0; u < pointCount; u++) {
+      for (let v = u + 1; v < pointCount; v++) edges.push([u, v]);
+    }
+  }
+  return edges;
 }
 
-/** Weights on two axes: barycentric in the triangle holding the point, else on the nearest outer edge. */
-function weights2d(points: readonly P[], triangles: readonly BlendSpaceTriangle[], p: P): number[] {
-  const weights = points.map(() => 0);
-  if (points.length === 0) return weights;
-  for (const [a, b, c] of triangles) {
+/** Precomputes 1D sorted indices or 2D normalised coordinates, Delaunay triangles, and outer hull edges once per layout. */
+export function prepareBlendSpace(
+  layout: BlendSpaceLayout,
+  triangles?: readonly BlendSpaceTriangle[],
+): PreparedBlendSpace {
+  const [xAxis, yAxis] = layout.axes;
+  if (!yAxis) {
+    const xs = layout.samples.map((sample) => sample.x);
+    const order1d = xs.map((_, index) => index).sort((a, b) => xs[a]! - xs[b]! || a - b);
+    return { layout, is2d: false, xs, order1d, points2d: [], triangles: [], boundaryEdges: [] };
+  }
+  const points2d = layout.samples.map((sample) => ({ x: normalised(xAxis, sample.x), y: normalised(yAxis, sample.y) }));
+  const tris = triangles ?? delaunayTriangles(points2d);
+  const boundaryEdges = buildBoundaryEdges(points2d.length, tris);
+  return { layout, is2d: true, xs: [], order1d: [], points2d, triangles: tris, boundaryEdges };
+}
+
+/** Weights on two axes using precomputed triangles and boundary edges: zero intermediate object allocations. */
+function weights2dPrepared(
+  points: readonly P[],
+  triangles: readonly BlendSpaceTriangle[],
+  boundaryEdges: readonly (readonly [number, number])[],
+  px: number,
+  py: number,
+): number[] {
+  const n = points.length;
+  const weights = new Array<number>(n).fill(0);
+  if (n === 0) return weights;
+  for (let i = 0; i < triangles.length; i++) {
+    const [a, b, c] = triangles[i]!;
     const pa = points[a]!;
     const pb = points[b]!;
     const pc = points[c]!;
-    const total = area2(pa, pb, pc);
-    const wa = area2(pb, pc, p) / total;
-    const wb = area2(pc, pa, p) / total;
+    const total = (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
+    const wa = ((pc.x - pb.x) * (py - pb.y) - (pc.y - pb.y) * (px - pb.x)) / total;
+    const wb = ((pa.x - pc.x) * (py - pc.y) - (pa.y - pc.y) * (px - pc.x)) / total;
     const wc = 1 - wa - wb;
     if (wa >= -1e-9 && wb >= -1e-9 && wc >= -1e-9) {
-      const ca = Math.max(0, wa);
-      const cb = Math.max(0, wb);
-      const cc = Math.max(0, wc);
-      const sum = ca + cb + cc;
-      weights[a] = ca / sum;
-      weights[b] = cb / sum;
-      weights[c] = cc / sum;
+      const ca = wa > 0 ? wa : 0;
+      const cb = wb > 0 ? wb : 0;
+      const cc = wc > 0 ? wc : 0;
+      const invSum = 1 / (ca + cb + cc);
+      weights[a] = ca * invSum;
+      weights[b] = cb * invSum;
+      weights[c] = cc * invSum;
       return weights;
     }
   }
   // Outside the hull (or no triangles): the nearest point on an edge, or the nearest sample.
-  const edges: Array<[number, number]> = [];
-  if (triangles.length > 0) {
-    const count = new Map<string, number>();
-    for (const [a, b, c] of triangles) {
-      for (const [u, v] of [[a, b], [b, c], [c, a]] as Array<[number, number]>) {
-        const key = u < v ? `${u}:${v}` : `${v}:${u}`;
-        count.set(key, (count.get(key) ?? 0) + 1);
-      }
-    }
-    for (const [key, uses] of count) {
-      if (uses !== 1) continue;
-      const [u, v] = key.split(":").map(Number) as [number, number];
-      edges.push([u, v]);
-    }
-  } else {
-    for (let u = 0; u < points.length; u++) {
-      for (let v = u + 1; v < points.length; v++) edges.push([u, v]);
-    }
-  }
   // On a tie (collinear samples, where every pair is an edge), the shorter edge holds the point's neighbours.
-  let best = { distance: Infinity, length: Infinity, a: 0, b: 0, t: 0 };
-  for (const [a, b] of edges) {
-    const t = segmentT(points[a]!, points[b]!, p);
-    const q = { x: points[a]!.x + (points[b]!.x - points[a]!.x) * t, y: points[a]!.y + (points[b]!.y - points[a]!.y) * t };
-    const distance = distanceSq(q, p);
-    const length = distanceSq(points[a]!, points[b]!);
-    const closer = distance < best.distance - 1e-12;
-    const tied = Math.abs(distance - best.distance) <= 1e-12 && length < best.length;
-    if (closer || tied) best = { distance, length, a, b, t };
+  let bestDistance = Infinity;
+  let bestLength = Infinity;
+  let bestA = 0;
+  let bestB = 0;
+  let bestT = 0;
+  for (let i = 0; i < boundaryEdges.length; i++) {
+    const edge = boundaryEdges[i]!;
+    const a = edge[0];
+    const b = edge[1];
+    const pa = points[a]!;
+    const pb = points[b]!;
+    const dx = pb.x - pa.x;
+    const dy = pb.y - pa.y;
+    const length = dx * dx + dy * dy;
+    let t = 0;
+    if (length !== 0) {
+      t = ((px - pa.x) * dx + (py - pa.y) * dy) / length;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+    }
+    const qx = pa.x + dx * t - px;
+    const qy = pa.y + dy * t - py;
+    const distance = qx * qx + qy * qy;
+    if (distance < bestDistance - 1e-12 || (Math.abs(distance - bestDistance) <= 1e-12 && length < bestLength)) {
+      bestDistance = distance;
+      bestLength = length;
+      bestA = a;
+      bestB = b;
+      bestT = t;
+    }
   }
-  if (best.distance === Infinity) {
+  if (bestDistance === Infinity) {
     weights[0] = 1;
     return weights;
   }
-  weights[best.a] = 1 - best.t;
-  weights[best.b] = (weights[best.b] ?? 0) + best.t;
+  weights[bestA] = 1 - bestT;
+  weights[bestB] = (weights[bestB] ?? 0) + bestT;
   return weights;
+}
+
+/** One weight per sample for `point` using a `PreparedBlendSpace` (no per-tick sorting or hull edge rebuilds). */
+export function blendSpaceWeightsPrepared(prepared: PreparedBlendSpace, point: BlendSpacePoint): number[] {
+  const [xAxis, yAxis] = prepared.layout.axes;
+  const x = blendSpaceAxisValue(xAxis, point.x);
+  if (!prepared.is2d || !yAxis) return weights1dOrdered(prepared.xs, prepared.order1d, x);
+  const y = blendSpaceAxisValue(yAxis, point.y);
+  return weights2dPrepared(
+    prepared.points2d,
+    prepared.triangles,
+    prepared.boundaryEdges,
+    normalised(xAxis, x),
+    normalised(yAxis, y),
+  );
 }
 
 /** The triangulation of a two-axis space on its normalised grid, so axes in different units weigh alike. */
@@ -257,19 +326,20 @@ export function blendSpaceWeights(
   point: BlendSpacePoint,
   triangles?: readonly BlendSpaceTriangle[],
 ): number[] {
-  const [xAxis, yAxis] = layout.axes;
-  const x = blendSpaceAxisValue(xAxis, point.x);
-  if (!yAxis) return weights1d(layout.samples.map((sample) => sample.x), x);
-  const y = blendSpaceAxisValue(yAxis, point.y);
-  const points = layout.samples.map((sample) => ({ x: normalised(xAxis, sample.x), y: normalised(yAxis, sample.y) }));
-  return weights2d(points, triangles ?? blendSpaceTriangles(layout), { x: normalised(xAxis, x), y: normalised(yAxis, y) });
+  return blendSpaceWeightsPrepared(prepareBlendSpace(layout, triangles), point);
 }
 
 /** How far apart two points are in grid widths (each axis's range is 1), the short way round a wrapping axis. */
-function gridDistance(layout: BlendSpaceLayout, a: BlendSpacePoint, b: BlendSpacePoint): number {
-  const [xAxis, yAxis] = layout.axes;
-  const dx = blendSpaceAxisDelta(xAxis, a.x, b.x) / Math.max(1e-9, xAxis.max - xAxis.min);
-  const dy = yAxis ? blendSpaceAxisDelta(yAxis, a.y, b.y) / Math.max(1e-9, yAxis.max - yAxis.min) : 0;
+function gridDistanceXY(
+  xAxis: BlendSpaceAxis,
+  yAxis: BlendSpaceAxis | undefined,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = blendSpaceAxisDelta(xAxis, ax, bx) / Math.max(1e-9, xAxis.max - xAxis.min);
+  const dy = yAxis ? blendSpaceAxisDelta(yAxis, ay, by) / Math.max(1e-9, yAxis.max - yAxis.min) : 0;
   return Math.hypot(dx, dy);
 }
 
@@ -284,18 +354,22 @@ export function nearestBlendSpaceSample(
   hysteresis: number,
 ): number {
   const [xAxis, yAxis] = layout.axes;
-  const at = { x: blendSpaceAxisValue(xAxis, point.x), y: yAxis ? blendSpaceAxisValue(yAxis, point.y) : 0 };
+  const atX = blendSpaceAxisValue(xAxis, point.x);
+  const atY = yAxis ? blendSpaceAxisValue(yAxis, point.y) : 0;
   let best = -1;
   let bestDistance = Infinity;
-  layout.samples.forEach((sample, index) => {
-    const distance = gridDistance(layout, sample, at);
+  const samples = layout.samples;
+  for (let index = 0; index < samples.length; index++) {
+    const sample = samples[index]!;
+    const distance = gridDistanceXY(xAxis, yAxis, sample.x, sample.y, atX, atY);
     if (distance < bestDistance - 1e-12) {
       best = index;
       bestDistance = distance;
     }
-  });
-  if (current !== null && current !== best && layout.samples[current]) {
-    const held = gridDistance(layout, layout.samples[current], at);
+  }
+  if (current !== null && current !== best && samples[current]) {
+    const sample = samples[current]!;
+    const held = gridDistanceXY(xAxis, yAxis, sample.x, sample.y, atX, atY);
     if (held - bestDistance <= Math.max(0, hysteresis)) return current;
   }
   return best;

@@ -186,7 +186,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getGlobalParameter: (collection, name, types) => rt.globalParameters.get(collection, name, types),
     ...createNavigationHostBindings({ navigation: () => rt.navigation }),
     ...createSceneStreamHostBindings({ streams: rt.streams, world: () => rt.world }),
-    animGraphControl: (target) => rt.animGraphs.control(target),
+    animGraphs: rt.animGraphs,
     // A slot play's wait resumes in the tick its play blends out or ends, through the session boundary.
     waitSlotAnimation: (handle, phase, owner) => {
       const reached = rt.animGraphs.waitSlot(handle, phase);
