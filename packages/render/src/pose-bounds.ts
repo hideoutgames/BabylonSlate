@@ -86,7 +86,7 @@ interface SkeletonPoseGuard {
   hasSnapshot: boolean;
   linkedCount: number;
   linkedNodes: Array<TransformNode | null>;
-  linkedTrs: Float32Array;
+  linkedTrs: Float64Array;
 }
 
 const skeletonGuards = new WeakMap<Skeleton, SkeletonPoseGuard>();
@@ -98,7 +98,7 @@ function linkedNodesChanged(skeleton: Skeleton, guard: SkeletonPoseGuard, record
     if (!record) return true;
     guard.linkedCount = linkedCount;
     guard.linkedNodes = new Array(linkedCount).fill(null);
-    guard.linkedTrs = new Float32Array(linkedCount * LINKED_TRS_STRIDE);
+    guard.linkedTrs = new Float64Array(linkedCount * LINKED_TRS_STRIDE);
   }
   if (linkedCount === 0) return false;
   let changed = !guard.hasSnapshot;
@@ -166,7 +166,7 @@ function retainSkeletonGuard(skeleton: Skeleton): SkeletonPoseGuard {
     hasSnapshot: false,
     linkedCount: 0,
     linkedNodes: [],
-    linkedTrs: new Float32Array(0),
+    linkedTrs: new Float64Array(0),
   };
   skeletonGuards.set(skeleton, guard);
   const owned = guard;

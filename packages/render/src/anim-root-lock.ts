@@ -21,6 +21,8 @@ export interface RootLock {
   /** The parents' rotation into the Model's axes, and back. */
   readonly parent: Quaternion;
   readonly parentInverse: Quaternion;
+  /** Precomputed `Inverse(parent * firstRotation)` so `holdRoot` allocates no quaternions. */
+  readonly firstModelInverse: Quaternion;
 }
 
 const LOADER_ROOTS: ReadonlySet<string> = new Set(["__root__", "__fbx_root__"]);
@@ -79,14 +81,22 @@ export function rootLockOf(clip: PoseClip, bone: string, samplePoseTrack: TrackS
     firstRotation.set(first[0]!, first[1]!, first[2]!, first[3]!).normalize();
   }
   const parent = parentRotation(target);
-  const lock: RootLock = { position, rotation, firstPosition, firstRotation, parent, parentInverse: Quaternion.Inverse(parent) };
+  const firstModel = parent.multiply(firstRotation);
+  const lock: RootLock = {
+    position,
+    rotation,
+    firstPosition,
+    firstRotation,
+    parent,
+    parentInverse: Quaternion.Inverse(parent),
+    firstModelInverse: Quaternion.Inverse(firstModel),
+  };
   byBone.set(bone, lock);
   return lock;
 }
 
 const travel = new Vector3();
 const model = new Quaternion();
-const firstModel = new Quaternion();
 const delta = new Quaternion();
 const twist = new Quaternion();
 
@@ -109,12 +119,13 @@ export function holdRoot(lock: RootLock, channel: number, values: Float64Array, 
   if (channel !== lock.rotation) return;
   model.set(values[offset]!, values[offset + 1]!, values[offset + 2]!, values[offset + 3]!);
   lock.parent.multiplyToRef(model, model);
-  lock.parent.multiplyToRef(lock.firstRotation, firstModel);
-  model.multiplyToRef(Quaternion.Inverse(firstModel), delta);
+  model.multiplyToRef(lock.firstModelInverse, delta);
   twist.set(0, delta.y, 0, delta.w);
   if (twist.lengthSquared() < 1e-12) return;
   twist.normalize();
-  Quaternion.Inverse(twist).multiplyToRef(model, model);
+  // Unit quaternion (0, y, 0, w) inverse is its conjugate (0, -y, 0, w).
+  twist.y = -twist.y;
+  twist.multiplyToRef(model, model);
   lock.parentInverse.multiplyToRef(model, model);
   values[offset] = model.x;
   values[offset + 1] = model.y;

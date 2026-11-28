@@ -6,7 +6,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage } from "@haptic/bridge";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnimVisibilityGate } from "./anim-visibility";
 
 type AnimStateCommand = Extract<CommandMessage, { type: "animState" }>;
@@ -180,5 +180,67 @@ describe("AnimVisibilityGate", () => {
     gate.offer(state(1, "walk"));
     gate.flush();
     expect(applied).toEqual(["1:walk"]);
+  });
+
+  it("coalesces stateless footPlacement and world-space lookAt/twoBoneIk across catch-up offers into one flush", () => {
+    const { gate, applied, state, place } = setup(false);
+    place(1, new Vector3(0, 0, 10));
+    const withModifier = (stateId: string, modifier: NonNullable<AnimStateCommand["boneModifiers"]>[number]): AnimStateCommand => {
+      const command = state(1, stateId, false);
+      command.boneModifiers = [modifier];
+      return command;
+    };
+    gate.offer(withModifier("fp1", { kind: "footPlacement", bone: "FootL", alpha: 1, feet: ["FootL"], traceUp: 0.5, traceDown: 0.5, alignToGround: true }));
+    gate.offer(withModifier("fp2", { kind: "footPlacement", bone: "FootL", alpha: 1, feet: ["FootL"], traceUp: 0.5, traceDown: 0.5, alignToGround: true }));
+    expect(applied).toEqual([]);
+    gate.flush();
+    expect(applied).toEqual(["1:fp2"]);
+
+    gate.offer(withModifier("la1", { kind: "lookAt", bone: "Head", alpha: 1, target: [0, 1, 5], targetSpace: "world", aimAxis: [0, 0, 1], limitDegrees: 90 }));
+    gate.offer(withModifier("ik1", { kind: "twoBoneIk", bone: "Hand", alpha: 1, effector: [1, 1, 5], effectorSpace: "world", jointTargetSpace: "actor", maxStretch: 1, keepEffectorRotation: false }));
+    expect(applied).toEqual(["1:fp2"]);
+    gate.flush();
+    expect(applied).toEqual(["1:fp2", "1:ik1"]);
+  });
+
+  it("tests visibility once per tracked slot per flush and skips publishing when flush(false) is called", () => {
+    const meshes = new Map<number, AbstractMesh>();
+    const pendingAnimState = new Map<number, AnimStateCommand>();
+    const meshSorting = new Map<number, { castShadows?: boolean }>();
+    const applied: string[] = [];
+    const masks: Array<{ bits: number; maxSlot: number }> = [];
+    const gate = new AnimVisibilityGate(
+      scene,
+      { meshes, pendingAnimState, meshSorting },
+      (command) => applied.push(`${command.slotId}:${command.stateId}`),
+      (visible, maxSlotId) => masks.push({ bits: visible[0]!, maxSlot: maxSlotId }),
+    );
+    const inView = actorAt("in-view", new Vector3(0, 0, 10));
+    const behind = actorAt("behind", new Vector3(0, 0, -10));
+    meshes.set(0, inView);
+    meshes.set(1, behind);
+    meshSorting.set(0, { castShadows: false });
+    meshSorting.set(1, { castShadows: false });
+    const offerState = (slotId: number, stateId: string) => {
+      const command: AnimStateCommand = { type: "animState", slotId, stateId, normalisedTime: 0, blendWeights: {}, whenVisible: true };
+      pendingAnimState.set(slotId, command);
+      gate.offer(command);
+    };
+    offerState(0, "walk");
+    offerState(1, "idle");
+    // Pre-snapshot flush(false) poses visible waiting slots without publishing a visibility mask.
+    gate.flush(false);
+    expect(applied).toEqual(["0:walk"]);
+    expect(masks).toEqual([]);
+
+    // Offer again and run full flush(true): camera.isInFrustum runs once per tracked slot (2 total, not 4).
+    offerState(0, "run");
+    const frustumSpy = vi.spyOn(scene.activeCamera!, "isInFrustum");
+    gate.flush(true);
+    expect(frustumSpy).toHaveBeenCalledTimes(2);
+    expect(applied).toEqual(["0:walk", "0:run"]);
+    expect(masks).toEqual([{ bits: (0xffffffff & ~(1 << 1)) >>> 0, maxSlot: 1 }]);
+    expect((masks[0]!.bits & (1 << 0)) !== 0).toBe(true);
+    expect((masks[0]!.bits & (1 << 1)) !== 0).toBe(false);
   });
 });

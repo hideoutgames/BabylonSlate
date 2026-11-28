@@ -524,5 +524,44 @@ describe("AnimGraphRuntime slots", () => {
     ev.runtime.setVisibility(new Uint32Array([0]), 0);
     ev.runtime.tick(0.1);
     expect(ev.emitted).toHaveLength(2);
+
+    // A Blend Space whose sample carries clip events or root motion must NOT be culled off-screen.
+    const makeBlendSpaceDoc = (sampleExtra: Record<string, unknown>) => {
+      const doc = createDefaultAnimGraph();
+      doc.stateMachine.states[0]!.stateGraph.nodes.push({
+        id: "bs-1",
+        type: "blendSpacePlayer",
+        position: { x: 0, y: 0 },
+        data: {
+          blendSpace: {
+            axes: [{ name: "Speed", min: 0, max: 1 }],
+            samples: [{ x: 0, clipAssetGuid: "clip-1", clipName: "Walk", durationMs: 1000, ...sampleExtra }],
+          },
+        },
+      });
+      return doc;
+    };
+
+    const bsEvents = setup(makeBlendSpaceDoc({ events: [{ name: "Step", time: 0.5 }] }));
+    bsEvents.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    bsEvents.runtime.tick(0.1);
+    bsEvents.runtime.setVisibility(new Uint32Array([0]), 0);
+    bsEvents.runtime.tick(0.1);
+    expect(bsEvents.emitted).toHaveLength(2);
+
+    const bsRootMotion = setup(makeBlendSpaceDoc({ rootMotion: { bone: "Hips", durationMs: 1000, frames: [], positions: [], yaws: [] } }));
+    bsRootMotion.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    bsRootMotion.runtime.tick(0.1);
+    bsRootMotion.runtime.setVisibility(new Uint32Array([0]), 0);
+    bsRootMotion.runtime.tick(0.1);
+    expect(bsRootMotion.emitted).toHaveLength(2);
+
+    // A Blend Space without events or root motion IS still culled off-screen.
+    const bsPlain = setup(makeBlendSpaceDoc({}));
+    bsPlain.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    bsPlain.runtime.tick(0.1);
+    bsPlain.runtime.setVisibility(new Uint32Array([0]), 0);
+    bsPlain.runtime.tick(0.1);
+    expect(bsPlain.emitted).toHaveLength(1);
   });
 });

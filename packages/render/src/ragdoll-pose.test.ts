@@ -325,4 +325,47 @@ describe("skeletal ragdoll pose handoff", () => {
     expect(capture("partial", ["Arm"]).bones![0]!.position.x).toBe(6);
     expect(hip.position.x).toBe(5);
   });
+
+  it("skips redundant bone writes on idle frames and re-applies when pose or parent transform changes", () => {
+    const { scene, root, controller, capture } = fixture();
+    const hip = new TransformNode("Hip", scene);
+    hip.parent = root;
+    hip.position.y = 2;
+    const arm = new TransformNode("Arm", scene);
+    arm.parent = hip;
+    arm.position.x = 1;
+    const captured = capture();
+    const bones = captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 1 } }));
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones });
+    controller.update();
+    expect(hip.getAbsolutePosition().asArray()).toEqual([0, 1, 0]);
+
+    // Idle update with unchanged poseVersion and unchanged parent world matrix skips writing bone transforms.
+    const hipCompute = vi.spyOn(hip, "computeWorldMatrix");
+    const armCompute = vi.spyOn(arm, "computeWorldMatrix");
+    controller.update();
+    expect(hipCompute).not.toHaveBeenCalled();
+    expect(armCompute).not.toHaveBeenCalled();
+
+    // Moving the actor root invalidates the external parent cache and re-applies world-space bones immediately.
+    root.position.x = 5;
+    controller.update();
+    expect(hipCompute).toHaveBeenCalled();
+    expect(hip.getAbsolutePosition().asArray()).toEqual([0, 1, 0]);
+    expect(arm.getAbsolutePosition().asArray()).toEqual([1, 1, 0]);
+
+    // Subsequent idle update skips again, and a new setPose re-applies immediately.
+    hipCompute.mockClear();
+    controller.update();
+    expect(hipCompute).not.toHaveBeenCalled();
+    controller.setPose({
+      type: "setRagdollPose",
+      slotId: 1,
+      requestId: "first",
+      bones: captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 3 } })),
+    });
+    controller.update();
+    expect(hipCompute).toHaveBeenCalled();
+    expect(hip.getAbsolutePosition().asArray()).toEqual([0, 3, 0]);
+  });
 });

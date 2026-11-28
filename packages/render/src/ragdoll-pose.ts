@@ -21,7 +21,13 @@ type Session = {
   targets?: CapturedTarget[];
   byName?: Map<string, CapturedTarget>;
   byBone?: Map<Bone, CapturedTarget>;
+  hasUnlinkedBones?: boolean;
+  /** Targets whose immediate parent is outside the ragdoll subset, so their parent world matrix can move independently. */
+  externalRoots?: CapturedTarget[];
+  /** Flattened 16-float parent world matrices last applied for each entry in `externalRoots`. */
+  externalParentMatrices?: Float64Array;
   poseVersion: number;
+  appliedPoseVersion: number;
   failed?: boolean;
   observedLoad?: Promise<void>;
   loadReady?: boolean;
@@ -156,7 +162,7 @@ export class RagdollPoseController {
 
   capture(request: Capture): void {
     this.retire(request.slotId);
-    this.sessions.set(request.slotId, { request, poseVersion: 0 });
+    this.sessions.set(request.slotId, { request, poseVersion: 0, appliedPoseVersion: -1 });
   }
 
   setPose(command: Extract<CommandMessage, { type: "setRagdollPose" }>): void {
@@ -243,10 +249,20 @@ export class RagdollPoseController {
         this.fail(session, "Ragdoll model changed during simulation. Enable the ragdoll again after the new model loads.");
         continue;
       }
-      if (session.targets?.some((target) => target.node?.isDisposed() || target.mesh?.isDisposed() ||
-        (target.bone && target.mesh?.skeleton !== target.bone.getSkeleton()))) {
-        this.fail(session, "Ragdoll model bones were replaced during simulation. Enable the ragdoll again after the new model loads.");
-        continue;
+      if (session.targets) {
+        let invalidTarget = false;
+        for (let i = 0; i < session.targets.length; i++) {
+          const target = session.targets[i]!;
+          if (target.node?.isDisposed() || target.mesh?.isDisposed() ||
+            (target.bone && target.mesh?.skeleton !== target.bone.getSkeleton())) {
+            invalidTarget = true;
+            break;
+          }
+        }
+        if (invalidTarget) {
+          this.fail(session, "Ragdoll model bones were replaced during simulation. Enable the ragdoll again after the new model loads.");
+          continue;
+        }
       }
       try {
         if (!session.targets) {
@@ -271,10 +287,30 @@ export class RagdollPoseController {
             bones.push(pose);
             return { ...target, scale, original: localMatrix(target), world: Matrix.Identity(), pose, poseVersion: session.poseVersion };
           });
+          const byBone = new Map(targets.filter((target) => target.bone).map((target) => [target.bone!, target]));
+          const nodeSet = new Set<Node>();
+          let hasUnlinkedBones = false;
+          for (const target of targets) {
+            if (target.node) nodeSet.add(target.node);
+            else if (target.bone) hasUnlinkedBones = true;
+          }
+          const externalRoots: CapturedTarget[] = [];
+          for (const target of targets) {
+            if (target.node) {
+              if (target.node.parent && !nodeSet.has(target.node.parent)) externalRoots.push(target);
+            } else {
+              const parentBone = target.bone!.getParent();
+              const selectedParent = parentBone && byBone.get(parentBone);
+              if (!selectedParent || selectedParent.node) externalRoots.push(target);
+            }
+          }
           session.root = root;
           session.targets = targets;
           session.byName = new Map(targets.map((target) => [target.name, target]));
-          session.byBone = new Map(targets.filter((target) => target.bone).map((target) => [target.bone!, target]));
+          session.byBone = byBone;
+          session.hasUnlinkedBones = hasUnlinkedBones;
+          session.externalRoots = externalRoots;
+          session.externalParentMatrices = new Float64Array(externalRoots.length * 16);
           this.reply({ type: "ragdollPoseCaptured", slotId, requestId: session.request.requestId, bones });
         }
         // An in-process reply may synchronously disable or destroy this actor.
@@ -282,6 +318,29 @@ export class RagdollPoseController {
         if (!session.targets) continue;
         const scratch = this.scratch;
         this.nodeWorlds.clear();
+        const externalRoots = session.externalRoots!;
+        const parentCache = session.externalParentMatrices!;
+        let needsApply = session.appliedPoseVersion !== session.poseVersion;
+        for (let r = 0; r < externalRoots.length; r++) {
+          const target = externalRoots[r]!;
+          const parent = target.node
+            ? (target.node.parent ? this.nodeWorld(target.node.parent) : Matrix.IdentityReadOnly)
+            : this.unlinkedExternalParent(target, scratch.parent);
+          const m = parent.m;
+          const base = r * 16;
+          if (!needsApply) {
+            for (let k = 0; k < 16; k++) {
+              if (parentCache[base + k] !== m[k]) {
+                needsApply = true;
+                break;
+              }
+            }
+          }
+          if (needsApply) {
+            for (let k = 0; k < 16; k++) parentCache[base + k] = m[k]!;
+          }
+        }
+        if (!needsApply) continue;
         // Keep desired parent worlds independent of partially updated skeleton
         // matrices. Reuse owned matrices/vectors; command payloads stay untouched.
         for (const target of session.targets) {
@@ -300,21 +359,25 @@ export class RagdollPoseController {
             const parentBone = target.bone!.getParent();
             const selectedParent = parentBone && session.byBone!.get(parentBone);
             if (selectedParent && !selectedParent.node) parent = selectedParent.world;
-            else {
-              parent = this.nodeWorld(target.mesh!);
-              if (parentBone) parent = parentBone.getAbsoluteMatrix().multiplyToRef(parent, scratch.parent);
-            }
+            else parent = this.unlinkedExternalParent(target, scratch.parent);
           }
           parent.invertToRef(scratch.inverse);
           target.world.multiplyToRef(scratch.inverse, scratch.local);
           writeLocal(target, scratch.local, scratch, false);
           if (target.node) this.nodeWorlds.set(target.node, target.node.getWorldMatrix());
         }
-        refreshBones(session);
+        if (session.hasUnlinkedBones) refreshBones(session);
+        session.appliedPoseVersion = session.poseVersion;
       } catch (error) { this.fail(session, error instanceof Error ? error.message : String(error)); }
     }
     // Do not retain retired models through a controller-owned scratch cache.
     this.nodeWorlds.clear();
+  }
+
+  private unlinkedExternalParent(target: CapturedTarget, out: Matrix): Matrix {
+    const parentBone = target.bone!.getParent();
+    const meshWorld = this.nodeWorld(target.mesh!);
+    return parentBone ? parentBone.getAbsoluteMatrix().multiplyToRef(meshWorld, out) : meshWorld;
   }
 
   private nodeWorld(node: Node): Matrix {

@@ -1,7 +1,7 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage } from "@haptic/bridge";
-import { viewOfBox, type BoxView } from "./active-view";
+import { boxInActiveView } from "./active-view";
 import { posesEveryCommand } from "./anim-pose";
 import { createSpriteBounds, worldSpriteBounds } from "./sprite-batch-handle";
 
@@ -25,7 +25,6 @@ interface ActorSphere {
 }
 
 const spheres = new WeakMap<AbstractMesh, ActorSphere>();
-const view: BoxView = { visible: false, distance: 0 };
 const spriteBounds = createSpriteBounds();
 
 /**
@@ -109,58 +108,64 @@ export class AnimVisibilityGate {
   }
 
   /** Before a snapshot is applied and before each render: poses the waiting slots that are Always or in view. */
-  flush(): void {
+  flush(publishVisibility = true): void {
+    let maskWordCount = -1;
+    let maskMaxSlot = -1;
+    let maskChanged = false;
+    if (publishVisibility && this.onVisibilityChanged && this.trackedWhenVisible.size > 0) {
+      const pendingMap = this.binding.pendingAnimState;
+      for (const slotId of this.trackedWhenVisible) {
+        const pending = pendingMap?.get(slotId);
+        if (!pending || !pending.whenVisible) {
+          this.trackedWhenVisible.delete(slotId);
+          continue;
+        }
+        if (slotId > maskMaxSlot) maskMaxSlot = slotId;
+      }
+      maskWordCount = maskMaxSlot >= 0 ? (maskMaxSlot >>> 5) + 1 : 0;
+      if (this.scratchVisibilityMask.length < maskWordCount) {
+        this.scratchVisibilityMask = new Uint32Array(maskWordCount);
+      }
+      // Untracked slots default to 1 (visible) so non-whenVisible or freshly spawned slots are never culled.
+      this.scratchVisibilityMask.fill(0xffffffff, 0, maskWordCount);
+      for (const slotId of this.trackedWhenVisible) {
+        if (!this.seen(slotId)) {
+          this.scratchVisibilityMask[slotId >>> 5]! &= ~(1 << (slotId & 31));
+        }
+      }
+      maskChanged = maskMaxSlot !== this.lastVisibilityMaxSlot || this.lastVisibilityMask.length !== maskWordCount;
+      if (!maskChanged) {
+        for (let i = 0; i < maskWordCount; i++) {
+          if (this.scratchVisibilityMask[i] !== this.lastVisibilityMask[i]) {
+            maskChanged = true;
+            break;
+          }
+        }
+      }
+    }
     if (this.waiting.size > 0) {
       for (const slotId of this.waiting) {
         const pending = this.binding.pendingAnimState?.get(slotId);
         if (!pending) this.waiting.delete(slotId);
-        else if (!pending.whenVisible || this.seen(slotId)) {
-          this.waiting.delete(slotId);
-          this.apply(pending);
+        else {
+          const isVisible = !pending.whenVisible || (
+            maskWordCount >= 0 && this.trackedWhenVisible.has(slotId)
+              ? (this.scratchVisibilityMask[slotId >>> 5]! & (1 << (slotId & 31))) !== 0
+              : this.seen(slotId)
+          );
+          if (isVisible) {
+            this.waiting.delete(slotId);
+            this.apply(pending);
+          }
         }
       }
     }
-    if (this.onVisibilityChanged && this.trackedWhenVisible.size > 0) {
-      this.publishVisibilityMask();
+    if (maskChanged) {
+      this.lastVisibilityMaxSlot = maskMaxSlot;
+      this.lastVisibilityMask = this.scratchVisibilityMask.slice(0, maskWordCount);
+      // Pass a fresh copy so controlTransferables can transfer ownership without detaching `lastVisibilityMask`.
+      this.onVisibilityChanged!(this.lastVisibilityMask.slice(), maskMaxSlot);
     }
-  }
-
-  private publishVisibilityMask(): void {
-    let maxSlot = -1;
-    const pendingMap = this.binding.pendingAnimState;
-    for (const slotId of this.trackedWhenVisible) {
-      const pending = pendingMap?.get(slotId);
-      if (!pending || !pending.whenVisible) {
-        this.trackedWhenVisible.delete(slotId);
-        continue;
-      }
-      if (slotId > maxSlot) maxSlot = slotId;
-    }
-    const wordCount = maxSlot >= 0 ? (maxSlot >>> 5) + 1 : 0;
-    if (this.scratchVisibilityMask.length < wordCount) {
-      this.scratchVisibilityMask = new Uint32Array(wordCount);
-    }
-    // Untracked slots default to 1 (visible) so non-whenVisible or freshly spawned slots are never culled.
-    this.scratchVisibilityMask.fill(0xffffffff, 0, wordCount);
-    for (const slotId of this.trackedWhenVisible) {
-      if (!this.seen(slotId)) {
-        this.scratchVisibilityMask[slotId >>> 5]! &= ~(1 << (slotId & 31));
-      }
-    }
-    let changed = maxSlot !== this.lastVisibilityMaxSlot || this.lastVisibilityMask.length !== wordCount;
-    if (!changed) {
-      for (let i = 0; i < wordCount; i++) {
-        if (this.scratchVisibilityMask[i] !== this.lastVisibilityMask[i]) {
-          changed = true;
-          break;
-        }
-      }
-    }
-    if (!changed) return;
-    this.lastVisibilityMaxSlot = maxSlot;
-    this.lastVisibilityMask = this.scratchVisibilityMask.slice(0, wordCount);
-    // Pass a fresh copy so controlTransferables can transfer ownership without detaching `lastVisibilityMask`.
-    this.onVisibilityChanged!(this.lastVisibilityMask.slice(), maxSlot);
   }
 
   /** Poses the slot's waiting state now, seen or not: something is about to read its pose. */
@@ -189,7 +194,7 @@ export class AnimVisibilityGate {
       const cx = (minX + maxX) * 0.5;
       const cy = (minY + maxY) * 0.5;
       const cz = (minZ + maxZ) * 0.5;
-      return viewOfBox(this.scene, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half, view).visible;
+      return boxInActiveView(this.scene, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half);
     }
     const sphere = actorSphere(root);
     if (!sphere) return true;
@@ -198,6 +203,6 @@ export class AnimVisibilityGate {
     const reach = this.binding.meshSorting.get(slotId)?.castShadows === false ? 1 : SHADOW_REACH;
     const r = sphere.radius * unit * POSE_MARGIN * reach;
     const at = root.getAbsolutePosition();
-    return viewOfBox(this.scene, at.x - r, at.y - r, at.z - r, at.x + r, at.y + r, at.z + r, view).visible;
+    return boxInActiveView(this.scene, at.x - r, at.y - r, at.z - r, at.x + r, at.y + r, at.z + r);
   }
 }
