@@ -95,6 +95,7 @@ function joinSetup(a?: string, b?: string): string | undefined {
 function boxComponentsLiteral(vec: UnboxedVector): string {
   if (vec.kind === "vec2") return `{ x: ${vec.x}, y: ${vec.y} }`;
   if (vec.kind === "vec3") return `{ x: ${vec.x}, y: ${vec.y}, z: ${vec.z} }`;
+  if (vec.kind === "rotator") return `{ pitch: ${vec.pitch}, yaw: ${vec.yaw}, roll: ${vec.roll} }`;
   return `{ x: ${vec.x}, y: ${vec.y}, z: ${vec.z}, w: ${vec.w} }`;
 }
 
@@ -180,7 +181,8 @@ function ensurePureUnboxed(s: CodegenState, node: GraphNode, pinId: string): Unb
       const anyDead = guardNames.map((g) => deadReference(g)).join(" || ");
       const axes = vec.kind === "vec2" ? (["x", "y"] as const)
         : vec.kind === "vec3" ? (["x", "y", "z"] as const)
-          : (["x", "y", "z", "w"] as const);
+          : vec.kind === "rotator" ? (["pitch", "yaw", "roll"] as const)
+            : (["x", "y", "z", "w"] as const);
       const temps = axes.map(() => allocScalarTemp(s));
       const fallbacks = axes.map((axis) => (vec.kind === "quat" && axis === "w" ? "1" : "0"));
       const deadAssigns = temps.map((t, i) => `${t} = ${fallbacks[i]}`).join(", ");
@@ -191,7 +193,9 @@ function ensurePureUnboxed(s: CodegenState, node: GraphNode, pinId: string): Unb
         ? { kind: "vec2", x: temps[0]!, y: temps[1]!, setup: guardedSetup }
         : vec.kind === "vec3"
           ? { kind: "vec3", x: temps[0]!, y: temps[1]!, z: temps[2]!, setup: guardedSetup }
-          : { kind: vec.kind, x: temps[0]!, y: temps[1]!, z: temps[2]!, w: temps[3]!, setup: guardedSetup };
+          : vec.kind === "rotator"
+            ? { kind: "rotator", pitch: temps[0]!, yaw: temps[1]!, roll: temps[2]!, setup: guardedSetup }
+            : { kind: vec.kind, x: temps[0]!, y: temps[1]!, z: temps[2]!, w: temps[3]!, setup: guardedSetup };
     }
     if (s.sharedOutputs.has(`${node.id}:${outPin.id}`) && !s.pureExpressions.isConstant(node, outPin)) {
       vec = memoUnboxedVector(s, `out:${node.id}:${outPin.id}`, vec);

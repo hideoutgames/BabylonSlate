@@ -1,7 +1,16 @@
-import { ACTOR_TAGS_PROPERTY, normalizeQuat, normalizeTagContainer, rotatorToQuat, type TagContainer, type Transform } from "@haptic/core";
-import { Actor, ActorComponent, EngineObject } from "@haptic/object-model";
 import {
-  actorChainWorldTransform, actorParentGuid, copyTransform, inverseQuaternion, multiplyQuaternion, rotateVector,
+  ACTOR_TAGS_PROPERTY,
+  EULER_SCRATCH,
+  eulerToQuatScratch,
+  normalizeQuatScratch,
+  normalizeTagContainer,
+  rotatorToQuat,
+  type TagContainer,
+  type Transform,
+} from "@haptic/core";
+import { Actor, ActorComponent, EngineObject, writeObservedPosition, writeObservedRotation } from "@haptic/object-model";
+import {
+  actorChainWorldTransform, actorParentGuid, copyTransform, inverseQuaternionInto,
 } from "./actor-world-transform";
 import type { HostContextMembers } from "./script-context-types";
 import { asActor, asActorComponent, finiteRotator, finiteVector, transformTarget } from "./script-host-helpers";
@@ -11,9 +20,14 @@ import { componentWorldTransform } from "./tween-transforms";
 
 type ObjectMemberKey =
   | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible"
-  | "componentTransform" | "setComponentTransform" | "actorDistance" | "addActorLocalOffset"
-  | "addActorLocalRotation" | "addActorWorldRotation" | "teleportActor" | "getActorTags" | "setActorTags"
+  | "componentTransform" | "setComponentTransform" | "actorDistance"
+  | "addActorLocalOffset" | "addActorLocalOffsetXYZ"
+  | "addActorLocalRotation" | "addActorLocalRotationPYR"
+  | "addActorWorldRotation" | "addActorWorldRotationPYR"
+  | "teleportActor" | "getActorTags" | "setActorTags"
   | "getObjectClass" | "classIsChildOf" | "getDisplayName";
+
+const INV_PARENT_SCRATCH: Transform["rotation"] = { x: 0, y: 0, z: 0, w: 1 };
 
 const TRANSFORM_VALUE_TYPES = { position: "vec3", rotation: "rotator", scale: "vec3", transform: "transform" } as const;
 
@@ -55,6 +69,64 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     const parent = parentId ? findActor(parentId) : undefined;
     return parent ? worldOf(parent)?.rotation ?? null : { x: 0, y: 0, z: 0, w: 1 };
   };
+  const addActorLocalOffsetXYZ = (actor: unknown, dx: number, dy: number, dz: number): void => {
+    const target = transformTarget(actor);
+    if (!target || !Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return;
+    // Local axes are the actor's own rotation; its scale does not stretch the offset.
+    const r = target.transform.rotation;
+    const ix = r.w * dx + r.y * dz - r.z * dy;
+    const iy = r.w * dy + r.z * dx - r.x * dz;
+    const iz = r.w * dz + r.x * dy - r.y * dx;
+    const iw = -r.x * dx - r.y * dy - r.z * dz;
+    const nx = target.transform.position.x + (ix * r.w + iw * -r.x + iy * -r.z - iz * -r.y);
+    const ny = target.transform.position.y + (iy * r.w + iw * -r.y + iz * -r.x - ix * -r.z);
+    const nz = target.transform.position.z + (iz * r.w + iw * -r.z + ix * -r.y - iy * -r.x);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) return;
+    writeObservedPosition(target.transform, nx, ny, nz);
+    services.teleportActor?.(target);
+  };
+  const addActorLocalRotationPYR = (actor: unknown, pitch: number, yaw: number, roll: number): void => {
+    const target = transformTarget(actor);
+    if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
+    eulerToQuatScratch(pitch, yaw, roll);
+    const bx = EULER_SCRATCH.x, by = EULER_SCRATCH.y, bz = EULER_SCRATCH.z, bw = EULER_SCRATCH.w;
+    const a = target.transform.rotation;
+    const px = a.w * bx + a.x * bw + a.y * bz - a.z * by;
+    const py = a.w * by - a.x * bz + a.y * bw + a.z * bx;
+    const pz = a.w * bz + a.x * by - a.y * bx + a.z * bw;
+    const pw = a.w * bw - a.x * bx - a.y * by - a.z * bz;
+    normalizeQuatScratch(px, py, pz, pw);
+    writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
+    services.teleportActor?.(target);
+  };
+  const addActorWorldRotationPYR = (actor: unknown, pitch: number, yaw: number, roll: number): void => {
+    const target = transformTarget(actor);
+    if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
+    eulerToQuatScratch(pitch, yaw, roll);
+    let dx = EULER_SCRATCH.x, dy = EULER_SCRATCH.y, dz = EULER_SCRATCH.z, dw = EULER_SCRATCH.w;
+    if (actorParentGuid(target) !== null) {
+      const parent = parentRotation(target);
+      if (!parent) return;
+      // World delta in the parent's frame: parent⁻¹ × delta × parent, applied before the local rotation.
+      const inv = inverseQuaternionInto(parent, INV_PARENT_SCRATCH);
+      const tx = inv.w * dx + inv.x * dw + inv.y * dz - inv.z * dy;
+      const ty = inv.w * dy - inv.x * dz + inv.y * dw + inv.z * dx;
+      const tz = inv.w * dz + inv.x * dy - inv.y * dx + inv.z * dw;
+      const tw = inv.w * dw - inv.x * dx - inv.y * dy - inv.z * dz;
+      dx = tw * parent.x + tx * parent.w + ty * parent.z - tz * parent.y;
+      dy = tw * parent.y - tx * parent.z + ty * parent.w + tz * parent.x;
+      dz = tw * parent.z + tx * parent.y - ty * parent.x + tz * parent.w;
+      dw = tw * parent.w - tx * parent.x - ty * parent.y - tz * parent.z;
+    }
+    const r = target.transform.rotation;
+    const px = dw * r.x + dx * r.w + dy * r.z - dz * r.y;
+    const py = dw * r.y - dx * r.z + dy * r.w + dz * r.x;
+    const pz = dw * r.z + dx * r.y - dy * r.x + dz * r.w;
+    const pw = dw * r.w - dx * r.x - dy * r.y - dz * r.z;
+    normalizeQuatScratch(px, py, pz, pw);
+    writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
+    services.teleportActor?.(target);
+  };
   return {
     setActorHidden: (actor, hidden) => {
       const target = asActor(actor);
@@ -94,37 +166,20 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       return start && end ? Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) : 0;
     },
     addActorLocalOffset: (actor, offset) => {
-      const target = transformTarget(actor);
       const delta = finiteVector(offset, 0);
-      if (!target || !delta) return;
-      // Local axes are the actor's own rotation; its scale does not stretch the offset.
-      const moved = rotateVector(target.transform.rotation, delta);
-      const position = finiteVector({
-        x: target.transform.position.x + moved.x,
-        y: target.transform.position.y + moved.y,
-        z: target.transform.position.z + moved.z,
-      }, 0);
-      if (!position) return;
-      Object.assign(target.transform.position, position);
-      services.teleportActor?.(target);
+      if (delta) addActorLocalOffsetXYZ(actor, delta.x, delta.y, delta.z);
     },
+    addActorLocalOffsetXYZ,
     addActorLocalRotation: (actor, rotation) => {
-      const target = transformTarget(actor);
       const rotator = finiteRotator(rotation);
-      if (!target || !rotator) return;
-      Object.assign(target.transform.rotation, normalizeQuat(multiplyQuaternion(target.transform.rotation, rotatorToQuat(rotator))));
-      services.teleportActor?.(target);
+      if (rotator) addActorLocalRotationPYR(actor, rotator.pitch, rotator.yaw, rotator.roll);
     },
+    addActorLocalRotationPYR,
     addActorWorldRotation: (actor, rotation) => {
-      const target = transformTarget(actor);
       const rotator = finiteRotator(rotation);
-      const parent = target ? parentRotation(target) : null;
-      if (!target || !rotator || !parent) return;
-      // World delta in the parent's frame: parent⁻¹ × delta × parent, applied before the local rotation.
-      const delta = multiplyQuaternion(multiplyQuaternion(inverseQuaternion(parent), rotatorToQuat(rotator)), parent);
-      Object.assign(target.transform.rotation, normalizeQuat(multiplyQuaternion(delta, target.transform.rotation)));
-      services.teleportActor?.(target);
+      if (rotator) addActorWorldRotationPYR(actor, rotator.pitch, rotator.yaw, rotator.roll);
     },
+    addActorWorldRotationPYR,
     teleportActor: (actor, location, rotation, resetVelocity) => {
       const target = transformTarget(actor);
       const position = finiteVector(location, 0);

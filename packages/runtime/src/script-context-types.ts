@@ -30,6 +30,7 @@ import type {
   Transform,
   TimeOfDay,
   WaterSample,
+  EULER_SCRATCH,
 } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import type {
@@ -181,6 +182,12 @@ export interface ScriptContext {
     actor: EngineObject | null | undefined,
     rotation: { pitch: number; yaw: number; roll: number },
   ): void;
+  setActorRotationPYR(
+    actor: EngineObject | null | undefined,
+    pitch: number,
+    yaw: number,
+    roll: number,
+  ): void;
   setActorScale(
     actor: EngineObject | null | undefined,
     scale: { x: number; y: number; z: number },
@@ -200,28 +207,36 @@ export interface ScriptContext {
     } | null | undefined,
     options?: TeleportOptions,
   ): void;
+  /** Shared scalar scratch buffer populated by `*Scalar` rotation/quaternion helpers. */
+  eulerScratch: typeof EULER_SCRATCH;
   rotatorToQuat(
     rotator: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
   ): { x: number; y: number; z: number; w: number };
+  rotatorToQuatScalar(pitch: number, yaw: number, roll: number): void;
   quatToRotator(
     quat: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
   ): { pitch: number; yaw: number; roll: number };
+  quatToRotatorScalar(qx: number, qy: number, qz: number, qw: number): void;
   combineRotators(
     a: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
     b: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
   ): { pitch: number; yaw: number; roll: number };
+  combineRotatorsScalar(ap: number, ay: number, ar: number, bp: number, by: number, br: number): void;
   inverseRotator(
     rotator: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
   ): { pitch: number; yaw: number; roll: number };
+  inverseRotatorScalar(pitch: number, yaw: number, roll: number): void;
   deltaRotator(
     from: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
     to: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
   ): { pitch: number; yaw: number; roll: number };
+  deltaRotatorScalar(fp: number, fy: number, fr: number, tp: number, ty: number, tr: number): void;
   lerpRotator(
     a: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
     b: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
     alpha: number,
   ): { pitch: number; yaw: number; roll: number };
+  lerpRotatorScalar(ap: number, ay: number, ar: number, bp: number, by: number, br: number, alpha: number): void;
   rotatorForward(
     rotator: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
   ): { x: number; y: number; z: number };
@@ -231,29 +246,36 @@ export interface ScriptContext {
   rotatorUp(
     rotator: { pitch?: number; yaw?: number; roll?: number } | null | undefined,
   ): { x: number; y: number; z: number };
+  rotatorAxisScalar(pitch: number, yaw: number, roll: number, vx: number, vy: number, vz: number): void;
   lookAtRotator(
     from: { x?: number; y?: number; z?: number } | null | undefined,
     target: { x?: number; y?: number; z?: number } | null | undefined,
   ): { pitch: number; yaw: number; roll: number };
+  lookAtRotatorScalar(fx: number, fy: number, fz: number, tx: number, ty: number, tz: number): void;
   multiplyQuats(
     a: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
     b: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
   ): { x: number; y: number; z: number; w: number };
+  multiplyQuatsScalar(ax: number, ay: number, az: number, aw: number, bx: number, by: number, bz: number, bw: number): void;
   inverseQuat(
     quat: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
   ): { x: number; y: number; z: number; w: number };
+  inverseQuatScalar(qx: number, qy: number, qz: number, qw: number): void;
   slerpQuats(
     a: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
     b: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
     alpha: number,
   ): { x: number; y: number; z: number; w: number };
+  slerpQuatsScalar(ax: number, ay: number, az: number, aw: number, bx: number, by: number, bz: number, bw: number, alpha: number): void;
   quatRotateVector(
     quat: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
     vector: { x?: number; y?: number; z?: number } | null | undefined,
   ): { x: number; y: number; z: number };
+  quatRotateVecScalar(qx: number, qy: number, qz: number, qw: number, vx: number, vy: number, vz: number): void;
   normalizeQuat(
     quat: { x?: number; y?: number; z?: number; w?: number } | null | undefined,
   ): { x: number; y: number; z: number; w: number };
+  normalizeQuatScalar(qx: number, qy: number, qz: number, qw: number): void;
   /** Seeded PRNG surface — never Math.random. */
   random: {
     float(): number;
@@ -288,8 +310,11 @@ export interface ScriptContext {
   /** Get Distance To: between the two actors' world locations; 0 when either is missing. */
   actorDistance(a: unknown, b: unknown): number;
   addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
+  addActorLocalOffsetXYZ(actor: unknown, dx: number, dy: number, dz: number): void;
   addActorLocalRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
+  addActorLocalRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
   addActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
+  addActorWorldRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
   /** Teleport: location and rotation at once, keeping or zeroing a physics body's velocity. */
   teleportActor(
     actor: unknown,
@@ -860,12 +885,17 @@ export type HostContextKey =
   | "getMaterialVector2Parameter" | "getMaterialVector3Parameter" | "getMaterialVector4Parameter" | "getMaterialTextureParameter" | "resetMaterialFloatParameter"
   | "resetMaterialColorParameter" | "resetMaterialVector2Parameter" | "resetMaterialVector3Parameter" | "resetMaterialVector4Parameter" | "resetMaterialTextureParameter"
   | "setMeshMaterial" | "getMaterialAsset" | "setMaterialFloatParameter"
-  | "setMaterialColorParameter" | "setMaterialVector2Parameter" | "setMaterialVector3Parameter" | "setMaterialVector4Parameter" | "setMaterialTextureParameter" | "rotatorToQuat" | "quatToRotator"
-  | "combineRotators" | "inverseRotator" | "deltaRotator" | "lerpRotator" | "rotatorForward" | "rotatorRight"
-  | "rotatorUp" | "lookAtRotator" | "multiplyQuats" | "inverseQuat" | "slerpQuats" | "quatRotateVector"
-  | "normalizeQuat" | "randomInRange" | "randomDraw" | "seededRandomDraw" | "getGlobalRandomSeed" | "setGlobalRandomSeed"
+  | "setMaterialColorParameter" | "setMaterialVector2Parameter" | "setMaterialVector3Parameter" | "setMaterialVector4Parameter" | "setMaterialTextureParameter"
+  | "eulerScratch" | "rotatorToQuat" | "rotatorToQuatScalar" | "quatToRotator" | "quatToRotatorScalar"
+  | "combineRotators" | "combineRotatorsScalar" | "inverseRotator" | "inverseRotatorScalar" | "deltaRotator" | "deltaRotatorScalar"
+  | "lerpRotator" | "lerpRotatorScalar" | "rotatorForward" | "rotatorRight" | "rotatorUp" | "rotatorAxisScalar"
+  | "lookAtRotator" | "lookAtRotatorScalar" | "multiplyQuats" | "multiplyQuatsScalar" | "inverseQuat" | "inverseQuatScalar"
+  | "slerpQuats" | "slerpQuatsScalar" | "quatRotateVector" | "quatRotateVecScalar" | "normalizeQuat" | "normalizeQuatScalar"
+  | "randomInRange" | "randomDraw" | "seededRandomDraw" | "getGlobalRandomSeed" | "setGlobalRandomSeed"
   | "randomSeedStep" | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible" | "componentTransform"
-  | "setComponentTransform" | "actorDistance" | "addActorLocalOffset" | "addActorLocalRotation" | "addActorWorldRotation"
+  | "setComponentTransform" | "actorDistance"
+  | "addActorLocalOffset" | "addActorLocalOffsetXYZ" | "addActorLocalRotation" | "addActorLocalRotationPYR"
+  | "addActorWorldRotation" | "addActorWorldRotationPYR"
   | "teleportActor" | "getActorTags" | "setActorTags" | "getObjectClass" | "classIsChildOf" | "getDisplayName"
   | "playCameraShake" | "playCameraShakeOnSceneLayer" | "playWorldCameraShake" | "stopCameraShake" | "stopAllCameraShakes"
   | "setCameraShakePaused" | "setCameraShakeScale" | "isCameraShakePlaying" | "isCameraShakePaused"

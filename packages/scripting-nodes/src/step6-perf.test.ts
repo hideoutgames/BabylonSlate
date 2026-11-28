@@ -330,4 +330,152 @@ describe("COW containers and O(1) value-keyed Map", () => {
     expect(vars.get("A")).toEqual([10, 20]);
     expect(ctxObj.stashed).not.toBe(vars.get("A"));
   });
+
+  it("unboxes rotator chains end-to-end with zero closures and preserves debugger tracing and destroyed diagnostics", () => {
+    const graph: LogicGraph = {
+      id: "rotChain",
+      kind: "event",
+      nodes: [
+        node(registry, "tick", "flow.event.tick"),
+        node(registry, "getRot", "transform.getRotation"),
+        node(registry, "delta", "struct.makeRotator", { "default:pitch": 0, "default:yaw": 45, "default:roll": 0 }),
+        node(registry, "comb", "rotator.combine"),
+        node(registry, "setRot", "transform.setRotation"),
+      ],
+      edges: [
+        edge("x1", "tick", "execOut", "setRot", "execIn"),
+        edge("d1", "getRot", "out", "comb", "a"),
+        edge("d2", "delta", "out", "comb", "b"),
+        edge("d3", "comb", "out", "setRot", "rotation"),
+      ],
+    };
+
+    const compiled = compileGraph(graph, { assetGuid: "a", registry, className: "Turret" });
+    const tickBody = compiled.source.slice(compiled.source.indexOf("export function onTick("));
+    expect(tickBody).not.toContain("=>");
+    expect(tickBody).toContain("ctx.quatToRotatorScalar(");
+    expect(tickBody).toContain("ctx.combineRotatorsScalar(");
+    expect(tickBody).toContain("ctx.setActorRotationPYR(");
+
+    // Traced compilation still emits boxed write/read trace records.
+    const traced = compileGraph(graph, { assetGuid: "a", registry, instrumentExecutionTrace: true });
+    const writes: Array<[string, string, unknown]> = [];
+    const reads: Array<[string, string, unknown]> = [];
+    const applied: Array<[number, number, number]> = [];
+    const scratch = { x: 0, y: 0, z: 0, w: 1, pitch: 0, yaw: 0, roll: 0 };
+    loadEntry(traced.source, "onTick")({
+      self: { guid: "t1", destroyed: false, transform: { rotation: { x: 0, y: 0, z: 0, w: 1 } } },
+      eulerScratch: scratch,
+      quatToRotatorScalar: () => { scratch.pitch = 10; scratch.yaw = 20; scratch.roll = 0; },
+      combineRotatorsScalar: (ap: number, ay: number, ar: number, bp: number, by: number, br: number) => {
+        scratch.pitch = ap + bp; scratch.yaw = ay + by; scratch.roll = ar + br;
+      },
+      setActorRotationPYR: (_t: unknown, p: number, y: number, r: number) => applied.push([p, y, r]),
+      debugTrace: {
+        graph: () => ({
+          exec: () => {},
+          edge: () => {},
+          write: (nodeId: string, pinId: string, value: unknown) => writes.push([nodeId, pinId, value]),
+          read: (nodeId: string, pinId: string, value: unknown) => reads.push([nodeId, pinId, value]),
+        }),
+      },
+      breakpoints: null,
+    });
+    expect(applied).toEqual([[10, 65, 0]]);
+    expect(writes).toContainEqual(["comb", "out", { pitch: 10, yaw: 65, roll: 0 }]);
+    expect(reads).toContainEqual(["setRot", "rotation", { pitch: 10, yaw: 65, roll: 0 }]);
+
+    // Destroyed target still reports destroyedAccess and skips setter.
+    const destroyedLogs: unknown[] = [];
+    loadEntry(compiled.source, "onTick")({
+      self: { guid: "dead", destroyed: true },
+      eulerScratch: scratch,
+      quatToRotatorScalar: () => { throw new Error("should skip dead target"); },
+      combineRotatorsScalar: (ap: number, ay: number, ar: number, bp: number, by: number, br: number) => {
+        scratch.pitch = ap + bp; scratch.yaw = ay + by; scratch.roll = ar + br;
+      },
+      nullAccess: () => { throw new Error("unexpected nullAccess"); },
+      destroyedAccess: (loc: unknown, target: unknown) => destroyedLogs.push([loc, target]),
+      setActorRotationPYR: () => { throw new Error("should skip dead target"); },
+    });
+    expect(destroyedLogs.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("applies multi-step COW to linear chains while keeping alias isolation and rejecting self-reading side inputs", () => {
+    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+
+    // Multi-step linear chain: A = Reverse(Append(Append(A, 2), 3))
+    const chainGraph: LogicGraph = {
+      id: "multiCow",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "make", "array.make", { count: 1, "default:item0": 1 }),
+        node(registry, "setA0", "variables.set", arrProp("A")),
+        node(registry, "getA1", "variables.get", arrProp("A")),
+        node(registry, "setB", "variables.set", arrProp("B")),
+        node(registry, "getA2", "variables.get", arrProp("A")),
+        node(registry, "app1", "array.append", { "default:item": 2 }),
+        node(registry, "app2", "array.append", { "default:item": 3 }),
+        node(registry, "rev", "array.reverse"),
+        node(registry, "setA1", "variables.set", arrProp("A")),
+      ],
+      edges: [
+        edge("x1", "begin", "execOut", "setA0", "execIn"),
+        edge("d1", "make", "out", "setA0", "value"),
+        edge("x2", "setA0", "execOut", "setB", "execIn"),
+        edge("d2", "getA1", "value", "setB", "value"),
+        edge("x3", "setB", "execOut", "setA1", "execIn"),
+        edge("d3", "getA2", "value", "app1", "array"),
+        edge("d4", "app1", "out", "app2", "array"),
+        edge("d5", "app2", "out", "rev", "array"),
+        edge("d6", "rev", "out", "setA1", "value"),
+      ],
+    };
+    const chainCompiled = compileGraph(chainGraph, { assetGuid: "a", registry });
+    expect(chainCompiled.source).toContain("__arr_append_cow");
+    expect(chainCompiled.source).toContain("__arr_reverse_cow");
+    const vars = new Map<string, unknown>();
+    loadEntry(chainCompiled.source, "onBeginPlay")({
+      getVariable: (k: string) => vars.get(k),
+      setVariable: (k: string, v: unknown) => vars.set(k, v),
+    });
+    expect(vars.get("B")).toEqual([1]);
+    expect(vars.get("A")).toEqual([3, 2, 1]);
+
+    // Self-reading side input: A = Append(Append(A, 99), Length(A)) -> Length(A) MUST see original length 1!
+    const sideAliasGraph: LogicGraph = {
+      id: "sideAliasCow",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "make", "array.make", { count: 1, "default:item0": 10 }),
+        node(registry, "setA0", "variables.set", arrProp("A")),
+        node(registry, "getA1", "variables.get", arrProp("A")),
+        node(registry, "getA2", "variables.get", arrProp("A")),
+        node(registry, "len", "array.length"),
+        node(registry, "app1", "array.append", { "default:item": 99 }),
+        node(registry, "app2", "array.append"),
+        node(registry, "setA1", "variables.set", arrProp("A")),
+      ],
+      edges: [
+        edge("x1", "begin", "execOut", "setA0", "execIn"),
+        edge("d1", "make", "out", "setA0", "value"),
+        edge("x2", "setA0", "execOut", "setA1", "execIn"),
+        edge("d2", "getA1", "value", "app1", "array"),
+        edge("d3", "app1", "out", "app2", "array"),
+        edge("d4", "getA2", "value", "len", "array"),
+        edge("d5", "len", "out", "app2", "item"),
+        edge("d6", "app2", "out", "setA1", "value"),
+      ],
+    };
+    const sideCompiled = compileGraph(sideAliasGraph, { assetGuid: "a", registry });
+    expect(sideCompiled.source).not.toContain("__arr_append_cow");
+    const sideVars = new Map<string, unknown>();
+    loadEntry(sideCompiled.source, "onBeginPlay")({
+      getVariable: (k: string) => sideVars.get(k),
+      setVariable: (k: string, v: unknown) => sideVars.set(k, v),
+    });
+    expect(sideVars.get("A")).toEqual([10, 99, 1]);
+  });
 });

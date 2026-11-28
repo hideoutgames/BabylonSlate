@@ -26,7 +26,6 @@ import {
   joinSetups,
   readVectorAsUnboxed,
   vecAxis,
-  type VecKind,
 } from "./unboxed-helpers";
 
 /**
@@ -313,7 +312,7 @@ function binaryUnboxed(ctx: CodegenContext, op: BinaryOperator): UnboxedVector |
     });
     return bindUnboxedComponents(ctx, aType, exprs, joinSetups([v.setup, sAssign]));
   }
-  const vecKind = bType as VecKind;
+  const vecKind = bType as "vec2" | "vec3" | "vec4";
   const s = ctx.allocTemp();
   const sAssign = `${s} = (${ctx.input("a")})`;
   const v = readVectorAsUnboxed(ctx, "b", vecKind);

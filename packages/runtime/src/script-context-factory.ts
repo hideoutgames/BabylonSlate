@@ -3,6 +3,8 @@ import {
   cloneSaveGameValue,
   DEFORMER_PROPERTY_KEYS,
   emptyWaterSample,
+  EULER_SCRATCH,
+  eulerToQuatScratch,
   idleDeviceMotion,
   lookAtRotator,
   randomInt,
@@ -731,8 +733,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const target = transformTarget(actor);
           const rotator = finiteRotator(rotation);
           if (!target || !rotator) return;
-          const q = rotatorToQuat(rotator);
-          writeObservedRotation(target.transform, q.x, q.y, q.z, q.w);
+          eulerToQuatScratch(rotator.pitch, rotator.yaw, rotator.roll);
+          writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
+          services.teleportActor?.(target);
+        },
+        setActorRotationPYR(actor, pitch, yaw, roll) {
+          const target = transformTarget(actor);
+          if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
+          eulerToQuatScratch(pitch, yaw, roll);
+          writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
           services.teleportActor?.(target);
         },
         setActorScale(actor, scale) {

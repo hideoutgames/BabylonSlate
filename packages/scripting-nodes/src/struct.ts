@@ -12,6 +12,7 @@ import {
 } from "@haptic/scripting";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { titleCaseEnumMember } from "./enum";
+import { bindUnboxedComponents, withSetup } from "./unboxed-helpers";
 
 function structGuidOf(properties: Record<string, unknown>): string {
   return typeof properties.structGuid === "string" &&
@@ -131,6 +132,14 @@ export const structNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `{ pitch: ${ctx.input("pitch")}, yaw: ${ctx.input("yaw")}, roll: ${ctx.input("roll")} }`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) {
+        return { out: { kind: "rotator", pitch: ctx.input("pitch"), yaw: ctx.input("yaw"), roll: ctx.input("roll") } };
+      }
+      return {
+        out: bindUnboxedComponents(ctx, "rotator", [ctx.input("pitch"), ctx.input("yaw"), ctx.input("roll")]),
+      };
+    },
   },
   {
     id: "struct.breakRotator",
@@ -144,6 +153,14 @@ export const structNodes: NodeDefinition[] = [
       pin("roll", "Roll", "out", FLOAT),
     ],
     codegen: (ctx) => {
+      const u = ctx.inputUnboxed?.("in");
+      if (u && u.kind === "rotator") {
+        return {
+          pitch: withSetup(u.setup, u.pitch),
+          yaw: withSetup(u.setup, u.yaw),
+          roll: withSetup(u.setup, u.roll),
+        };
+      }
       const v = ctx.input("in");
       return {
         pitch: `(${v}).pitch`,
@@ -167,6 +184,14 @@ export const structNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `{ x: ${ctx.input("r")}, y: ${ctx.input("g")}, z: ${ctx.input("b")}, w: ${ctx.input("a")} }`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) {
+        return { out: { kind: "color", x: ctx.input("r"), y: ctx.input("g"), z: ctx.input("b"), w: ctx.input("a") } };
+      }
+      return {
+        out: bindUnboxedComponents(ctx, "color", [ctx.input("r"), ctx.input("g"), ctx.input("b"), ctx.input("a")]),
+      };
+    },
   },
   {
     id: "struct.breakColor",
@@ -181,6 +206,15 @@ export const structNodes: NodeDefinition[] = [
       pin("a", "A", "out", FLOAT),
     ],
     codegen: (ctx) => {
+      const u = ctx.inputUnboxed?.("in");
+      if (u && u.kind === "color") {
+        return {
+          r: withSetup(u.setup, u.x),
+          g: withSetup(u.setup, u.y),
+          b: withSetup(u.setup, u.z),
+          a: withSetup(u.setup, u.w),
+        };
+      }
       const v = ctx.input("in");
       return {
         r: `(${v}).x`,

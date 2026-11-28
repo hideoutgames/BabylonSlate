@@ -19,6 +19,7 @@ export type HoistBodyAnchor = {
 export type UnboxedVector =
   | { kind: "vec2"; x: string; y: string; setup?: string }
   | { kind: "vec3"; x: string; y: string; z: string; setup?: string }
+  | { kind: "rotator"; pitch: string; yaw: string; roll: string; setup?: string }
   | { kind: "vec4" | "quat" | "color"; x: string; y: string; z: string; w: string; setup?: string };
 
 export type CodegenContext = {

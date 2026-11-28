@@ -1,11 +1,14 @@
 import type { CodegenContext, UnboxedVector } from "@haptic/scripting";
 
-export type VecKind = "vec2" | "vec3" | "vec4";
+export type VecKind = "vec2" | "vec3" | "vec4" | "quat" | "color" | "rotator";
 
 export const VEC_AXES: Readonly<Record<VecKind, readonly string[]>> = {
   vec2: ["x", "y"],
   vec3: ["x", "y", "z"],
   vec4: ["x", "y", "z", "w"],
+  quat: ["x", "y", "z", "w"],
+  color: ["x", "y", "z", "w"],
+  rotator: ["pitch", "yaw", "roll"],
 };
 
 export function joinSetup(a?: string, b?: string): string | undefined {
@@ -25,13 +28,15 @@ export function vecAxis(vec: UnboxedVector, axis: string): string {
 export function makeUnboxed(kind: VecKind, values: readonly string[], setup?: string): UnboxedVector {
   if (kind === "vec2") return { kind: "vec2", x: values[0]!, y: values[1]!, ...(setup ? { setup } : {}) };
   if (kind === "vec3") return { kind: "vec3", x: values[0]!, y: values[1]!, z: values[2]!, ...(setup ? { setup } : {}) };
-  return { kind: "vec4", x: values[0]!, y: values[1]!, z: values[2]!, w: values[3]!, ...(setup ? { setup } : {}) };
+  if (kind === "rotator") return { kind: "rotator", pitch: values[0]!, yaw: values[1]!, roll: values[2]!, ...(setup ? { setup } : {}) };
+  return { kind, x: values[0]!, y: values[1]!, z: values[2]!, w: values[3]!, ...(setup ? { setup } : {}) };
 }
 
 /**
- * Reads a vector input pin as unboxed scalar components. If the producer is
- * already unboxed (or disconnected constant), uses its scalars directly;
- * otherwise binds the boxed input once into a scalar temp and reads `.x/.y/.z/.w`.
+ * Reads a vector/quat/color/rotator input pin as unboxed scalar components. If
+ * the producer is already unboxed (or disconnected constant), uses its scalars
+ * directly; otherwise binds the boxed input once into a scalar temp and reads
+ * its fields safely (applying nullish defaults for rotator/quat inputs).
  */
 export function readVectorAsUnboxed(
   ctx: CodegenContext,
@@ -44,7 +49,12 @@ export function readVectorAsUnboxed(
   const tmp = ctx.allocTemp();
   const expr = ctx.input(pinName);
   const axes = VEC_AXES[kind];
-  return makeUnboxed(kind, axes.map((axis) => `${tmp}.${axis}`), `${tmp} = (${expr})`);
+  const readAxis = (axis: string): string => {
+    if (kind === "rotator") return `${tmp}?.${axis} ?? 0`;
+    if (kind === "quat") return `${tmp}?.${axis} ?? ${axis === "w" ? "1" : "0"}`;
+    return `${tmp}.${axis}`;
+  };
+  return makeUnboxed(kind, axes.map(readAxis), `${tmp} = (${expr})`);
 }
 
 /** Wraps an unboxed vector into a single boxed object expression (evaluating `setup` first). */
@@ -53,7 +63,9 @@ export function boxUnboxedVector(vec: UnboxedVector): string {
     ? `{ x: ${vec.x}, y: ${vec.y} }`
     : vec.kind === "vec3"
       ? `{ x: ${vec.x}, y: ${vec.y}, z: ${vec.z} }`
-      : `{ x: ${vec.x}, y: ${vec.y}, z: ${vec.z}, w: ${vec.w} }`;
+      : vec.kind === "rotator"
+        ? `{ pitch: ${vec.pitch}, yaw: ${vec.yaw}, roll: ${vec.roll} }`
+        : `{ x: ${vec.x}, y: ${vec.y}, z: ${vec.z}, w: ${vec.w} }`;
   return vec.setup ? `(${vec.setup}, ${obj})` : obj;
 }
 
@@ -75,4 +87,21 @@ export function bindUnboxedComponents(
   const temps = exprs.map(() => ctx.allocTemp!());
   const assigns = temps.map((t, i) => `${t} = (${exprs[i]})`).join(", ");
   return makeUnboxed(kind, temps, joinSetup(priorSetup, assigns));
+}
+
+/**
+ * Invokes a `ctx.*Scalar(...)` helper that writes into `ctx.eulerScratch` and
+ * immediately captures its scalar fields into fresh entry-local temps so nested
+ * calls never clobber each other's outputs.
+ */
+export function readEulerScratch(
+  ctx: CodegenContext,
+  kind: "vec3" | "quat" | "rotator",
+  callExpr: string,
+  priorSetup?: string,
+): UnboxedVector {
+  const axes = VEC_AXES[kind];
+  const temps = axes.map(() => ctx.allocTemp!());
+  const reads = temps.map((t, i) => `${t} = ctx.eulerScratch.${axes[i]}`).join(", ");
+  return makeUnboxed(kind, temps, joinSetup(priorSetup, `${callExpr}, ${reads}`));
 }
