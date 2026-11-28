@@ -19,8 +19,9 @@ import { isGltfModelBytes } from "./model-mesh";
 import {
   bindAnimationGroupByName,
   buildAnimationTargetLookup,
-  retargetAnimationGroupWithMeshProxy,
+  createRetargetTarget,
   type AnimationTargetLookup,
+  type RetargetTarget,
 } from "./node-rig";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
 import { RENDERING_GROUP } from "./sorting";
@@ -674,22 +675,27 @@ export function beginSlotModelAnimLoad(
         const sourceContainers = await wait(Promise.all(retargetLoads.map((item) => item.load)));
         if (!request.isCurrent()) return;
         let targetLookup: AnimationTargetLookup | undefined;
-        for (let index = 0; index < retargetLoads.length; index += 1) {
-          const { row } = retargetLoads[index]!;
-          const sourceContainer = sourceContainers[index]!;
-          const sourceGroup = sourceContainer.animationGroups.find(
-            (group) => group.name === row.clipName,
-          );
-          if (sourceGroup) {
-            // Another Model's clip on the same Skeleton binds as it is; a clip from another rig is retargeted.
-            const retargeted = row.bindByName
-              ? bindAnimationGroupByName(sourceGroup, prepared.staging, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
-              : retargetAnimationGroupWithMeshProxy(sourceGroup, prepared.staging);
-            if (retargeted) {
-              prepared.bundle.ownRenderUser(retargeted);
-              wrapped.push(bindGameplayAnimationGroup(retargeted, row.animationGuid));
+        let retargetTarget: RetargetTarget | undefined;
+        try {
+          for (let index = 0; index < retargetLoads.length; index += 1) {
+            const { row } = retargetLoads[index]!;
+            const sourceContainer = sourceContainers[index]!;
+            const sourceGroup = sourceContainer.animationGroups.find(
+              (group) => group.name === row.clipName,
+            );
+            if (sourceGroup) {
+              // Another Model's clip on the same Skeleton binds as it is; a clip from another rig is retargeted.
+              const retargeted = row.bindByName
+                ? bindAnimationGroupByName(sourceGroup, prepared.staging, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
+                : (retargetTarget ??= createRetargetTarget(prepared.staging)).retarget(sourceGroup);
+              if (retargeted) {
+                prepared.bundle.ownRenderUser(retargeted);
+                wrapped.push(bindGameplayAnimationGroup(retargeted, row.animationGuid));
+              }
             }
           }
+        } finally {
+          retargetTarget?.dispose();
         }
       }
       await wait(Promise.resolve(prepareInstance?.(prepared.staging)));
@@ -806,7 +812,7 @@ export function publishModelHierarchyAnimations(
 }
 
 /** Clip names whose name-match retarget onto the target keeps at least one
- * channel. Both GLBs load once for the whole batch. */
+ * channel. Both GLBs load and instantiate once for the whole batch. */
 export async function animationRetargetMatchingClips(
   engine: AbstractEngine,
   sourceBytes: Uint8Array,
@@ -820,51 +826,43 @@ export async function animationRetargetMatchingClips(
   const scene = new Scene(engine);
   let sourceContainer: AssetContainer | undefined;
   let targetContainer: AssetContainer | undefined;
+  let instance: InstantiatedEntries | undefined;
+  let retargetTarget: RetargetTarget | undefined;
   try {
     sourceContainer = await loadModelContainer(scene, sourceBytes, "retarget-src.glb");
     targetContainer = await loadModelContainer(scene, targetBytes, "retarget-dst.glb");
-    for (const clipName of new Set(clipNames)) {
-      if (retargetKeepsChannels(sourceContainer, targetContainer, clipName)) {
-        matching.add(clipName);
-      }
-    }
-  } catch {
-    // A GLB that fails to load matches no clip.
-  } finally {
-    sourceContainer?.dispose();
-    targetContainer?.dispose();
-    scene.dispose();
-  }
-  return matching;
-}
-
-/** Probes one clip against a fresh target instance, as an isolated retarget would. */
-function retargetKeepsChannels(
-  sourceContainer: AssetContainer,
-  targetContainer: AssetContainer,
-  clipName: string,
-): boolean {
-  let instance: ReturnType<typeof targetContainer.instantiateModelsToScene> | undefined;
-  try {
     instance = targetContainer.instantiateModelsToScene(
       keepSourceName,
       false,
       { doNotInstantiate: true },
     );
-    const sourceGroup = sourceContainer.animationGroups.find(
-      (group) => group.name === clipName,
-    );
     const root =
       (instance.rootNodes[0] as TransformNode | undefined) ??
       targetContainer.transformNodes[0] ??
       targetContainer.meshes[0];
-    if (!sourceGroup || !root) return false;
-    const retargeted = retargetAnimationGroupWithMeshProxy(sourceGroup, root);
-    retargeted?.dispose();
-    return retargeted != null;
+    if (!root) return matching;
+    retargetTarget = createRetargetTarget(root);
+    for (const clipName of new Set(clipNames)) {
+      const sourceGroup = sourceContainer.animationGroups.find(
+        (group) => group.name === clipName,
+      );
+      if (!sourceGroup) continue;
+      try {
+        const retargeted = retargetTarget.retarget(sourceGroup);
+        retargeted?.dispose();
+        if (retargeted != null) matching.add(clipName);
+      } catch {
+        // A clip that fails to retarget does not block probing the remaining clips.
+      }
+    }
   } catch {
-    return false;
+    // A GLB that fails to load matches no clip.
   } finally {
+    retargetTarget?.dispose();
     instance?.dispose();
+    sourceContainer?.dispose();
+    targetContainer?.dispose();
+    scene.dispose();
   }
+  return matching;
 }

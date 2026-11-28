@@ -6,6 +6,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import type { AnimLookAtChange, AnimTwoBoneIkChange } from "@haptic/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { modifiedLocalTrs, readNodeTrs, TRS_LENGTH, turnAbout } from "./anim-bone-modifiers";
 import { applyPose, bindPoseClip, poseRigFor, type PoseClip, type PoseLayering } from "./anim-pose";
 import { attachSkeletalControlPreview } from "./skeletal-control-preview";
 
@@ -176,5 +177,56 @@ describe("IK target markers", () => {
     expect(markers.targetCount).toBe(0);
     expect(scene.meshes.some((mesh) => mesh.name.startsWith("ik_target_") && mesh.isEnabled())).toBe(false);
     markers.dispose();
+  });
+});
+
+describe("turnAbout and multi-channel actor-space parity", () => {
+  it("matches T(-p) * R * T(p) across 100 rotations, pivots, and mirrored negative-scale matrices", () => {
+    const out = new Matrix();
+    const expected = new Matrix();
+    for (let i = 0; i < 100; i++) {
+      const s = i % 3 === 0 ? -1 : 1;
+      const base = Matrix.Compose(
+        new Vector3(1 + (i % 5) * 0.25, 1 + ((i + 1) % 4) * 0.2, s * (1 + (i % 3) * 0.3)),
+        Quaternion.RotationYawPitchRoll(i * 0.31, i * 0.19 - 0.5, i * 0.47),
+        new Vector3((i % 7) - 3, ((i * 3) % 11) - 5, ((i * 5) % 9) - 4),
+      );
+      const axis = new Vector3(Math.sin(i * 1.1 + 0.2), Math.cos(i * 0.7 + 0.5), Math.sin(i * 0.3 - 0.4)).normalize();
+      const rot = Quaternion.RotationAxis(axis, (i * 0.23) % (Math.PI * 2));
+      const point = new Vector3((i % 5) * 0.7 - 1.4, ((i * 2) % 7) * 0.6 - 2.1, ((i * 3) % 5) * 0.8 - 1.6);
+
+      turnAbout(base, rot, point, out);
+      const refPivot = Matrix.Translation(-point.x, -point.y, -point.z)
+        .multiply(Matrix.FromQuaternionToRef(rot, new Matrix()))
+        .multiply(Matrix.Translation(point.x, point.y, point.z));
+      base.multiplyToRef(refPivot, expected);
+
+      for (let k = 0; k < 16; k++) {
+        expect(out.m[k]).toBeCloseTo(expected.m[k]!, 5);
+      }
+    }
+  });
+
+  it("batches actor-space scale, rotation, and translation identically under a rotated scaled parent", () => {
+    nodes.hips.rotationQuaternion = Quaternion.RotationYawPitchRoll(0.4, -0.3, 0.2);
+    nodes.hips.scaling.set(1.5, 1.5, -1.5);
+    nodes.spine.rotationQuaternion = Quaternion.RotationAxis(Vector3.Right(), 0.5);
+    const base = new Float64Array(TRS_LENGTH);
+    const out = new Float64Array(TRS_LENGTH);
+    readNodeTrs(nodes.arm, base);
+    const rot = Quaternion.RotationAxis(Vector3.Up(), Math.PI / 4);
+    modifiedLocalTrs(nodes.arm, {
+      kind: "transform",
+      bone: "arm",
+      alpha: 1,
+      scale: { mode: "replace", space: "actor", value: [2, 2, 2] },
+      rotation: { mode: "add", space: "actor", value: [rot.x, rot.y, rot.z, rot.w] },
+      translation: { mode: "replace", space: "actor", value: [1, 3, -2] },
+    }, base, out);
+    // Applying the result and computing arm's actor matrix should land at actor translation (1, 3, -2).
+    nodes.arm.position.set(out[0]!, out[1]!, out[2]!);
+    nodes.arm.rotationQuaternion!.set(out[3]!, out[4]!, out[5]!, out[6]!);
+    nodes.arm.scaling.set(out[7]!, out[8]!, out[9]!);
+    expect(actorAt(nodes.arm)).toEqual([1, 3, -2]);
   });
 });

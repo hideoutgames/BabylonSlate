@@ -10,6 +10,7 @@ import type { AnimFootPlacementChange, AnimTwoBoneIkChange } from "@haptic/core"
 import {
   actorRootOf,
   composeTrs,
+  copyTrs,
   ikChainOf,
   localMatrixOf,
   parentActorMatrix,
@@ -22,6 +23,7 @@ import {
   WRITE_ROTATION,
   WRITE_TRANSLATION,
   type BoneNode,
+  type IkChain,
 } from "./anim-bone-modifiers";
 import { isColliderVisualTree } from "./collider-visual";
 import { isEditorHelperMesh } from "./helper-mesh";
@@ -52,27 +54,32 @@ const ikSolved = [new Float64Array(TRS_LENGTH), new Float64Array(TRS_LENGTH), ne
 const turn = new Quaternion();
 
 /**
- * Whether a mesh is ground a foot can stand on: drawn, solid, not a helper and not the actor's own. Skinned meshes are
- * not ground: a trace meets their triangles in the bind pose, not as drawn.
+ * Static mesh properties that qualify a mesh as potential ground: solid, non-skinned, not a helper or skybox.
+ * Skinned meshes are not ground: a trace meets their triangles in the bind pose, not as drawn.
  */
-function isGround(mesh: AbstractMesh, actorRoot: unknown): boolean {
-  return mesh.isEnabled() &&
-    mesh.isVisible &&
-    mesh.visibility > 0 &&
-    !(mesh instanceof LinesMesh) &&
+function isPotentialGround(mesh: AbstractMesh): boolean {
+  return !(mesh instanceof LinesMesh) &&
     mesh.getTotalVertices() > 0 &&
     !mesh.skeleton &&
     !mesh.infiniteDistance &&
     !isSkyboxMesh(mesh) &&
     !isEditorHelperMesh(mesh) &&
-    !isColliderVisualTree(mesh) &&
-    !mesh.isDescendantOf(actorRoot as TransformNode) &&
-    mesh !== actorRoot;
+    !isColliderVisualTree(mesh);
+}
+
+/** Per-actor and visibility checks for a mesh that already passed `isPotentialGround`. */
+function isGroundForActor(mesh: AbstractMesh, actorRoot: unknown): boolean {
+  return mesh.isEnabled() &&
+    mesh.isVisible &&
+    mesh.visibility > 0 &&
+    mesh !== actorRoot &&
+    !mesh.isDescendantOf(actorRoot as TransformNode);
 }
 
 // One Foot Placement's traces: the ground meshes their box meets, and each one's inverse world matrix.
 const candidates: AbstractMesh[] = [];
-const inverses: Matrix[] = [];
+const candidateInverses: Matrix[] = [];
+const localInverses: Matrix[] = [];
 const traceMin = new Vector3();
 const traceMax = new Vector3();
 const localRay = new Ray(Vector3.Zero(), Vector3.Down(), 1);
@@ -85,22 +92,38 @@ function boundsMiss(mesh: AbstractMesh, min: Vector3, max: Vector3): boolean {
 }
 
 /** Adds `mesh` to the candidates when it is ground; its world matrix is current. */
-function addCandidate(mesh: AbstractMesh, actorRoot: unknown, count: number): number {
-  if (!isGround(mesh, actorRoot)) return count;
+function addCandidate(mesh: AbstractMesh, actorRoot: unknown, count: number, prefiltered: boolean, shared?: SharedBounds, sharedIndex = -1): number {
+  if (!isGroundForActor(mesh, actorRoot)) return count;
+  if (!prefiltered && !isPotentialGround(mesh)) return count;
   candidates[count] = mesh;
-  while (inverses.length <= count) inverses.push(new Matrix());
-  mesh.getWorldMatrix().invertToRef(inverses[count]!);
+  if (shared && sharedIndex >= 0) {
+    let inv = shared.inverses[sharedIndex];
+    if (!inv) inv = shared.inverses[sharedIndex] = new Matrix();
+    if (shared.inverseStamps[sharedIndex] !== shared.frameStamp) {
+      mesh.getWorldMatrix().invertToRef(inv);
+      shared.inverseStamps[sharedIndex] = shared.frameStamp;
+    }
+    candidateInverses[count] = inv;
+  } else {
+    while (localInverses.length <= count) localInverses.push(new Matrix());
+    const inv = localInverses[count]!;
+    mesh.getWorldMatrix().invertToRef(inv);
+    candidateInverses[count] = inv;
+  }
   return count + 1;
 }
 
 /**
- * One rendered frame's world bounds of a scene's meshes, packed (min xyz, max xyz per mesh; infinite where bounds are
- * not kept in sync or not finite), shared by the frame's Foot Placements. Dropped before each render and when a mesh
- * leaves the scene; retaken when the scene's mesh count changed (Babylon announces a new mesh only later).
+ * One rendered frame's world bounds of a scene's potential ground meshes, packed (min xyz, max xyz per mesh; infinite
+ * where bounds are not kept in sync or not finite), shared by the frame's Foot Placements together with lazily-cached
+ * inverse world matrices. Dropped before each render and when a mesh leaves the scene; retaken when `scene.meshes.length` changes.
  */
 interface SharedBounds {
   meshes: AbstractMesh[];
   bounds: Float64Array;
+  inverses: Matrix[];
+  inverseStamps: Uint32Array;
+  frameStamp: number;
   count: number;
   /** `scene.meshes.length` when taken. */
   sceneMeshes: number;
@@ -109,6 +132,14 @@ interface SharedBounds {
 
 const sharedBounds = new WeakMap<Scene, SharedBounds>();
 
+function bumpSharedStamp(shared: SharedBounds): void {
+  shared.frameStamp = (shared.frameStamp + 1) >>> 0;
+  if (shared.frameStamp === 0) {
+    shared.inverseStamps.fill(0);
+    shared.frameStamp = 1;
+  }
+}
+
 /**
  * Lets the scene's Foot Placements share one snapshot of its meshes' world bounds per rendered frame, so each costs a
  * few comparisons per mesh rather than bringing every mesh's bounds up to date: for Play's scene, where many actors
@@ -116,11 +147,21 @@ const sharedBounds = new WeakMap<Scene, SharedBounds>();
  * scene that never shares brings each mesh up to date for each Foot Placement. Returns the undo.
  */
 export function shareFootPlacementBounds(scene: Scene): () => void {
-  const shared: SharedBounds = { meshes: [], bounds: new Float64Array(0), count: 0, sceneMeshes: 0, valid: false };
+  const shared: SharedBounds = {
+    meshes: [],
+    bounds: new Float64Array(0),
+    inverses: [],
+    inverseStamps: new Uint32Array(0),
+    frameStamp: 1,
+    count: 0,
+    sceneMeshes: 0,
+    valid: false,
+  };
   const drop = () => {
     shared.valid = false;
     shared.meshes.length = 0;
     shared.count = 0;
+    bumpSharedStamp(shared);
   };
   const observers = [scene.onBeforeRenderObservable.add(drop), scene.onMeshRemovedObservable.add(drop)] as const;
   sharedBounds.set(scene, shared);
@@ -140,11 +181,13 @@ export function shareFootPlacementBounds(scene: Scene): () => void {
 function snapshotBounds(scene: Scene, shared: SharedBounds): void {
   const meshes = scene.meshes;
   if (shared.bounds.length < meshes.length * 6) shared.bounds = new Float64Array(meshes.length * 6);
+  if (shared.inverseStamps.length < meshes.length) shared.inverseStamps = new Uint32Array(meshes.length);
+  bumpSharedStamp(shared);
   const { bounds } = shared;
   let count = 0;
   for (let i = 0; i < meshes.length; i++) {
     const mesh = meshes[i]!;
-    if (!mesh.subMeshes?.length) continue;
+    if (!mesh.subMeshes?.length || !isPotentialGround(mesh)) continue;
     mesh.computeWorldMatrix();
     const at = count * 6;
     const { minimumWorld: lo, maximumWorld: hi } = mesh.getBoundingInfo().boundingBox;
@@ -183,7 +226,7 @@ function gatherGround(scene: Scene, actorRoot: unknown, min: Vector3, max: Vecto
       if (mesh.isDisposed()) continue;
       mesh.computeWorldMatrix();
       if (boundsMiss(mesh, min, max)) continue;
-      count = addCandidate(mesh, actorRoot, count);
+      count = addCandidate(mesh, actorRoot, count, true, shared, i);
     }
     return count;
   }
@@ -193,7 +236,7 @@ function gatherGround(scene: Scene, actorRoot: unknown, min: Vector3, max: Vecto
     if (!mesh.subMeshes?.length) continue;
     mesh.computeWorldMatrix();
     if (boundsMiss(mesh, min, max)) continue;
-    count = addCandidate(mesh, actorRoot, count);
+    count = addCandidate(mesh, actorRoot, count, false);
   }
   return count;
 }
@@ -234,15 +277,15 @@ function nearestHit(ray: Ray, count: number): PickingInfo | null {
   for (let i = 0; i < count; i++) {
     const mesh = candidates[i]!;
     // As `Scene.pickWithRay` passes it: the ray in the mesh's own space; the hit answers in world units.
-    Ray.TransformToRef(ray, inverses[i]!, localRay);
+    Ray.TransformToRef(ray, candidateInverses[i]!, localRay);
     const bounds = mesh.getBoundingInfo();
     if (!localRay.intersectsSphere(bounds.boundingSphere, 0) || !localRay.intersectsBox(bounds.boundingBox, 0)) continue;
     if ((mesh as Mesh).hasThinInstances && (mesh as Mesh).thinInstanceEnablePicking) {
       nearest = nearestInstanceHit(mesh as Mesh, ray, nearest);
       continue;
     }
-    // A landscape chunk tests only the cells under the trace.
-    const info = intersectLandscapeChunk(mesh as Mesh, localRay, mesh.getWorldMatrix()) ??
+    // A landscape chunk tests only the cells under the trace; sphere & box bounds were already checked above.
+    const info = intersectLandscapeChunk(mesh as Mesh, localRay, mesh.getWorldMatrix(), true) ??
       mesh.intersects(localRay, false, undefined, false, mesh.getWorldMatrix());
     if (info.hit && (!nearest || info.distance < nearest.distance)) nearest = info;
   }
@@ -265,61 +308,106 @@ interface FootTrace {
   animated: Vector3;
 }
 
+const fpUp = new Vector3();
+const fpDown = new Vector3();
+const fpEnd = new Vector3();
+const fpPoint = new Vector3();
+const fpNormal = new Vector3();
+const fpShift = new Vector3();
+const fpOrigin = new Vector3();
+const footBones: BoneNode[] = [];
+const footChains: IkChain[] = [];
+const footTraces: FootTrace[] = [];
+const footRays: Ray[] = [];
+const scratchIkEffector: [number, number, number] = [0, 0, 0];
+const scratchIk: AnimTwoBoneIkChange = {
+  kind: "twoBoneIk",
+  bone: "",
+  alpha: 1,
+  effector: scratchIkEffector,
+  effectorSpace: "actor",
+  jointTargetSpace: "actor",
+  maxStretch: 1,
+  keepEffectorRotation: true,
+};
+
 /**
  * Traces below each foot: from Trace Up above it to Trace Down below, along the actor's down axis, against the ground
- * gathered once for all of them.
+ * gathered once for all of them. Populates `footTraces[0..footCount-1]`.
  */
-function traceFeet(scene: Scene, feet: readonly BoneNode[], change: AnimFootPlacementChange): FootTrace[] {
-  const root = actorRootOf(feet[0]!);
+function traceFeet(scene: Scene, footCount: number, change: AnimFootPlacementChange): void {
+  const root = actorRootOf(footBones[0]!);
   localMatrixOf(root, rootMatrix);
   rootMatrix.invertToRef(worldToActor);
-  const up = Vector3.TransformNormal(Vector3.UpReadOnly, rootMatrix);
-  if (up.lengthSquared() < 1e-12) up.copyFrom(Vector3.UpReadOnly);
-  up.normalize();
-  const down = up.negate();
+  Vector3.TransformNormalToRef(Vector3.UpReadOnly, rootMatrix, fpUp);
+  if (fpUp.lengthSquared() < 1e-12) fpUp.copyFrom(Vector3.UpReadOnly);
+  fpUp.normalize();
+  fpDown.set(-fpUp.x, -fpUp.y, -fpUp.z);
   const length = change.traceUp + change.traceDown;
-  const rays = feet.map((foot) => {
-    const animated = actorPosition(foot, new Vector3());
-    const origin = Vector3.TransformCoordinates(animated, rootMatrix).addInPlace(up.scale(change.traceUp));
-    return { animated, ray: new Ray(origin, down, length) };
-  });
-  let count = 0;
-  if (length > 0) {
-    traceMin.setAll(Infinity);
-    traceMax.setAll(-Infinity);
-    for (const { ray } of rays) {
-      traceMin.minimizeInPlace(ray.origin);
-      traceMax.maximizeInPlace(ray.origin);
-      const end = ray.origin.add(down.scale(length));
-      traceMin.minimizeInPlace(end);
-      traceMax.maximizeInPlace(end);
-    }
-    count = gatherGround(scene, root, traceMin, traceMax);
+  for (let i = 0; i < footCount; i++) {
+    let trace = footTraces[i];
+    if (!trace) trace = footTraces[i] = { height: null, normal: new Vector3(0, 1, 0), animated: new Vector3() };
+    let ray = footRays[i];
+    if (!ray) ray = footRays[i] = new Ray(new Vector3(), new Vector3(), 1);
+    actorPosition(footBones[i]!, trace.animated);
+    Vector3.TransformCoordinatesToRef(trace.animated, rootMatrix, ray.origin);
+    ray.origin.x += fpUp.x * change.traceUp;
+    ray.origin.y += fpUp.y * change.traceUp;
+    ray.origin.z += fpUp.z * change.traceUp;
+    ray.direction.copyFrom(fpDown);
+    ray.length = length;
   }
-  const traces = rays.map(({ animated, ray }): FootTrace => {
-    const hit = count > 0 ? nearestHit(ray, count) : null;
-    if (!hit?.hit || !hit.pickedPoint) return { height: null, normal: Vector3.Up(), animated };
-    const point = Vector3.TransformCoordinates(hit.pickedPoint, worldToActor);
-    const normal = hit.getNormal(true, true) ?? up;
-    const actorNormal = Vector3.TransformNormal(normal, worldToActor).normalize();
-    // A surface facing away is the underside of something: stand on its plane all the same, upright.
-    return { height: point.y, normal: actorNormal.y > 0.2 ? actorNormal : Vector3.Up(), animated };
-  });
-  // The candidates are this call's: hold no mesh past it.
-  candidates.length = 0;
-  return traces;
+  let count = 0;
+  try {
+    if (length > 0) {
+      traceMin.setAll(Infinity);
+      traceMax.setAll(-Infinity);
+      const dx = fpDown.x * length, dy = fpDown.y * length, dz = fpDown.z * length;
+      for (let i = 0; i < footCount; i++) {
+        const origin = footRays[i]!.origin;
+        traceMin.minimizeInPlace(origin);
+        traceMax.maximizeInPlace(origin);
+        fpEnd.set(origin.x + dx, origin.y + dy, origin.z + dz);
+        traceMin.minimizeInPlace(fpEnd);
+        traceMax.maximizeInPlace(fpEnd);
+      }
+      count = gatherGround(scene, root, traceMin, traceMax);
+    }
+    for (let i = 0; i < footCount; i++) {
+      const trace = footTraces[i]!;
+      const hit = count > 0 ? nearestHit(footRays[i]!, count) : null;
+      if (!hit?.hit || !hit.pickedPoint) {
+        trace.height = null;
+        trace.normal.set(0, 1, 0);
+        continue;
+      }
+      Vector3.TransformCoordinatesToRef(hit.pickedPoint, worldToActor, fpPoint);
+      const normal = hit.getNormal(true, true) ?? fpUp;
+      Vector3.TransformNormalToRef(normal, worldToActor, fpNormal);
+      fpNormal.normalize();
+      trace.height = fpPoint.y;
+      // A surface facing away is the underside of something: stand on its plane all the same, upright.
+      if (fpNormal.y > 0.2) trace.normal.copyFrom(fpNormal);
+      else trace.normal.set(0, 1, 0);
+    }
+  } finally {
+    // The candidates are this call's: hold no mesh or matrix past it.
+    candidates.length = 0;
+    candidateInverses.length = 0;
+  }
 }
 
 /** Lowers `pelvis` by `drop` along the actor's up axis, through its parent's axes. */
 function dropPelvis(pelvis: BoneNode, drop: number, write: BoneWrite): void {
   parentActorMatrix(pelvis, parentMatrix);
   parentMatrix.invertToRef(inverse);
-  const shift = Vector3.TransformNormal(new Vector3(0, drop, 0), inverse);
+  fpShift.set(0, drop, 0);
+  Vector3.TransformNormalToRef(fpShift, inverse, fpShift);
   readNodeTrs(pelvis, base);
-  solved.set(base);
-  solved[TRANSLATION] = base[TRANSLATION]! + shift.x;
-  solved[TRANSLATION + 1] = base[TRANSLATION + 1]! + shift.y;
-  solved[TRANSLATION + 2] = base[TRANSLATION + 2]! + shift.z;
+  copyTrs(base, solved);
+  solved[TRANSLATION] = base[TRANSLATION]! + fpShift.x;
+  solved[TRANSLATION + 1] = base[TRANSLATION + 1]! + fpShift.y;
+  solved[TRANSLATION + 2] = base[TRANSLATION + 2]! + fpShift.z;
   write(pelvis, base, solved, WRITE_TRANSLATION);
 }
 
@@ -329,7 +417,8 @@ function alignFoot(foot: BoneNode, normal: Vector3, write: BoneWrite): void {
   readNodeTrs(foot, base);
   composeTrs(base, local).multiplyToRef(parentMatrix, actorMatrix);
   Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, normal, turn);
-  turnAbout(actorMatrix, turn, actorMatrix.getTranslation(), actorMatrix);
+  actorMatrix.getTranslationToRef(fpOrigin);
+  turnAbout(actorMatrix, turn, fpOrigin, actorMatrix);
   parentMatrix.invertToRef(inverse);
   actorMatrix.multiplyToRef(inverse, local);
   storeRotation(local, base, solved);
@@ -341,27 +430,50 @@ function alignFoot(foot: BoneNode, normal: Vector3, write: BoneWrite): void {
  * bone's change. Feet whose leg is not two bones under a parent, or that the rig lacks, are left as posed.
  */
 export function applyFootPlacement(scene: Scene, change: AnimFootPlacementChange, boneOf: (name: string) => BoneNode | null, write: BoneWrite): void {
-  const feet = change.feet.map(boneOf).filter((foot): foot is BoneNode => foot !== null && ikChainOf(foot) !== null);
-  if (feet.length === 0) return;
-  const traces = traceFeet(scene, feet, change);
-  const lowest = Math.min(0, ...traces.map((trace) => trace.height ?? 0));
-  const pelvis = change.pelvisBone ? boneOf(change.pelvisBone) : null;
-  if (pelvis && lowest < 0) dropPelvis(pelvis, lowest, write);
-  feet.forEach((foot, index) => {
-    const trace = traces[index]!;
-    const height = trace.height ?? 0;
-    const chain = ikChainOf(foot)!;
-    const bones = [chain.root, chain.joint, chain.end] as const;
-    bones.forEach((bone, i) => readNodeTrs(bone, ikBases[i]!));
-    const effector = trace.animated.add(new Vector3(0, height, 0));
-    const ik: AnimTwoBoneIkChange = {
-      kind: "twoBoneIk", bone: foot.name, alpha: 1, effector: [effector.x, effector.y, effector.z], effectorSpace: "actor",
-      jointTargetSpace: "actor", maxStretch: 1, keepEffectorRotation: true,
-    };
-    const writes = twoBoneIkLocalTrs(chain, ik, ikBases, ikSolved);
-    if (writes) bones.forEach((bone, i) => write(bone, ikBases[i]!, ikSolved[i]!, writes[i]!));
-    if (change.alignToGround && trace.height !== null && trace.normal.y < 0.9999) alignFoot(foot, trace.normal, write);
-  });
+  let footCount = 0;
+  try {
+    for (let i = 0; i < change.feet.length; i++) {
+      const foot = boneOf(change.feet[i]!);
+      if (!foot) continue;
+      const chain = ikChainOf(foot);
+      if (!chain) continue;
+      footBones[footCount] = foot;
+      footChains[footCount] = chain;
+      footCount++;
+    }
+    if (footCount === 0) return;
+    traceFeet(scene, footCount, change);
+    let lowest = 0;
+    for (let i = 0; i < footCount; i++) {
+      const h = footTraces[i]!.height;
+      if (h !== null && h < lowest) lowest = h;
+    }
+    const pelvis = change.pelvisBone ? boneOf(change.pelvisBone) : null;
+    if (pelvis && lowest < 0) dropPelvis(pelvis, lowest, write);
+    for (let index = 0; index < footCount; index++) {
+      const foot = footBones[index]!;
+      const chain = footChains[index]!;
+      const trace = footTraces[index]!;
+      const height = trace.height ?? 0;
+      readNodeTrs(chain.root, ikBases[0]);
+      readNodeTrs(chain.joint, ikBases[1]);
+      readNodeTrs(chain.end, ikBases[2]);
+      scratchIk.bone = foot.name;
+      scratchIkEffector[0] = trace.animated.x;
+      scratchIkEffector[1] = trace.animated.y + height;
+      scratchIkEffector[2] = trace.animated.z;
+      const writes = twoBoneIkLocalTrs(chain, scratchIk, ikBases, ikSolved);
+      if (writes) {
+        write(chain.root, ikBases[0], ikSolved[0], writes[0]);
+        write(chain.joint, ikBases[1], ikSolved[1], writes[1]);
+        write(chain.end, ikBases[2], ikSolved[2], writes[2]);
+      }
+      if (change.alignToGround && trace.height !== null && trace.normal.y < 0.9999) alignFoot(foot, trace.normal, write);
+    }
+  } finally {
+    footBones.length = 0;
+    footChains.length = 0;
+  }
 }
 
 /** The scene a posed node is in, for its traces. */

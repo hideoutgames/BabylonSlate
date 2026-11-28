@@ -47,13 +47,22 @@ interface Particle {
   pos: Vector3;
   prev: Vector3;
   anim: Vector3;
+  /** Animated offset from parent (`anim - parent.anim`), refreshed once per pose in `readPose`. */
+  animOffset: Vector3;
   length: number;
+  reach: number;
+  /** Per-pose curve-evaluated simulation parameters, shared across all 120 Hz substeps of the tick. */
+  stiffness: number;
+  damping: number;
+  radius: number;
+  maxAngle: number;
   /** A tip's place in its bone's own axes, from the pose. */
   tipLocal: Vector3;
 }
 
 interface SpringChain {
-  signature: string;
+  excludeBones: readonly string[];
+  hasTip: boolean;
   particles: Particle[];
   accumulator: number;
   time: number;
@@ -64,20 +73,30 @@ interface SpringChain {
 
 const chainsByRig = new WeakMap<object, Map<string, SpringChain>>();
 
+function sameChainConfig(chain: SpringChain, settings: AnimSpringBoneSettings): boolean {
+  if (chain.hasTip !== (settings.tipLength > 0)) return false;
+  if (chain.excludeBones.length !== settings.excludeBones.length) return false;
+  for (let i = 0; i < chain.excludeBones.length; i++) {
+    if (chain.excludeBones[i] !== settings.excludeBones[i]) return false;
+  }
+  return true;
+}
+
 function jointChildren(node: BoneNode): BoneNode[] {
   const children = (node as unknown as { getChildren?: () => unknown[] }).getChildren?.() ?? [];
   return children.filter((child): child is BoneNode =>
     !!child && typeof child === "object" && "position" in child && isRigJointNode(child as TransformNode));
 }
 
-function buildChain(root: BoneNode, settings: AnimSpringBoneSettings, signature: string): SpringChain {
+function buildChain(root: BoneNode, settings: AnimSpringBoneSettings): SpringChain {
   const excluded = new Set(settings.excludeBones);
   const particles: Particle[] = [];
   const add = (node: BoneNode | null, parent: number): number => {
     const index = particles.length;
     particles.push({
       node, parent, children: [], t: 0,
-      pos: new Vector3(), prev: new Vector3(), anim: new Vector3(), length: 0, tipLocal: new Vector3(),
+      pos: new Vector3(), prev: new Vector3(), anim: new Vector3(), animOffset: new Vector3(),
+      length: 0, reach: 0, stiffness: 0, damping: 0, radius: 0, maxAngle: 0, tipLocal: new Vector3(),
     });
     if (parent >= 0) particles[parent]!.children.push(index);
     return index;
@@ -89,7 +108,15 @@ function buildChain(root: BoneNode, settings: AnimSpringBoneSettings, signature:
     if (children.length === 0 && settings.tipLength > 0) add(null, index);
   };
   visit(root, -1);
-  return { signature, particles, accumulator: 0, time: 0, actor: null, generation: 0 };
+  return {
+    excludeBones: settings.excludeBones.slice(),
+    hasTip: settings.tipLength > 0,
+    particles,
+    accumulator: 0,
+    time: 0,
+    actor: null,
+    generation: 0,
+  };
 }
 
 const animated: Matrix[] = [];
@@ -97,9 +124,13 @@ const current: Matrix[] = [];
 const rootParent = new Matrix();
 const inverse = new Matrix();
 const local = new Matrix();
+const childLocal = new Matrix();
+const childWorld = new Matrix();
 const actorNow = new Matrix();
 const actorDelta = new Matrix();
 const worldToActor = new Matrix();
+const colliderParent = new Matrix();
+const colliderMatrix = new Matrix();
 const deltaScale = new Vector3();
 const deltaRotation = new Quaternion();
 const deltaTranslation = new Vector3();
@@ -108,8 +139,26 @@ const turn = new Quaternion();
 const gravity = new Vector3();
 const wind = new Vector3();
 const scratch = new Vector3();
-const scratch2 = new Vector3();
+const tipAlong = new Vector3();
+const shiftVec = new Vector3();
+const windDirVec = new Vector3();
+const colliderVec = new Vector3();
+const colliderNearest = new Vector3();
+const colliderToPos = new Vector3();
+const stepForce = new Vector3();
+const stepTarget = new Vector3();
+const stepNext = new Vector3();
+const stepOffset = new Vector3();
+const stepUnitA = new Vector3();
+const stepUnitB = new Vector3();
+const rotOrigin = new Vector3();
+const rotFrom = new Vector3();
+const rotTo = new Vector3();
+const rotAt = new Vector3();
+const rotPosed = new Vector3();
+const rotWanted = new Vector3();
 const trs = new Float64Array(TRS_LENGTH);
+const childTrs = new Float64Array(TRS_LENGTH);
 const solved = new Float64Array(TRS_LENGTH);
 const IDENTITY = Quaternion.Identity();
 
@@ -123,7 +172,6 @@ function readPose(chain: SpringChain, root: BoneNode, tipLength: number): void {
   const { particles } = chain;
   parentActorMatrix(root, rootParent);
   let longest = 0;
-  const reach: number[] = [];
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i]!;
     const m = matrixAt(animated, i);
@@ -135,21 +183,33 @@ function readPose(chain: SpringChain, root: BoneNode, tipLength: number): void {
       // A tip continues its bone's direction (from its parent), or its Y axis for a lone bone.
       const bone = particles[p.parent]!;
       const boneMatrix = animated[p.parent]!;
-      const along = bone.parent >= 0 ? bone.anim.subtract(particles[bone.parent]!.anim) : Vector3.TransformNormal(Vector3.UpReadOnly, boneMatrix);
-      if (along.lengthSquared() < EPSILON) along.copyFrom(Vector3.UpReadOnly);
-      p.anim.copyFrom(bone.anim).addInPlace(along.normalize().scaleInPlace(tipLength));
+      if (bone.parent >= 0) bone.anim.subtractToRef(particles[bone.parent]!.anim, tipAlong);
+      else Vector3.TransformNormalToRef(Vector3.UpReadOnly, boneMatrix, tipAlong);
+      if (tipAlong.lengthSquared() < EPSILON) tipAlong.copyFrom(Vector3.UpReadOnly);
+      tipAlong.normalize().scaleInPlace(tipLength);
+      p.anim.copyFrom(bone.anim).addInPlace(tipAlong);
       boneMatrix.invertToRef(inverse);
       Vector3.TransformCoordinatesToRef(p.anim, inverse, p.tipLocal);
     }
-    p.length = p.parent < 0 ? 0 : Vector3.Distance(p.anim, particles[p.parent]!.anim);
-    reach[i] = p.parent < 0 ? 0 : reach[p.parent]! + p.length;
-    longest = Math.max(longest, reach[i]!);
+    if (p.parent < 0) {
+      p.animOffset.set(0, 0, 0);
+      p.length = 0;
+      p.reach = 0;
+    } else {
+      const parent = particles[p.parent]!;
+      p.anim.subtractToRef(parent.anim, p.animOffset);
+      p.length = p.animOffset.length();
+      p.reach = parent.reach + p.length;
+      if (p.reach > longest) longest = p.reach;
+    }
   }
-  for (let i = 0; i < particles.length; i++) particles[i]!.t = longest > EPSILON ? reach[i]! / longest : 0;
+  const invLongest = longest > EPSILON ? 1 / longest : 0;
+  for (let i = 0; i < particles.length; i++) particles[i]!.t = particles[i]!.reach * invLongest;
 }
 
 function resetToPose(chain: SpringChain): void {
-  for (const p of chain.particles) {
+  for (let i = 0; i < chain.particles.length; i++) {
+    const p = chain.particles[i]!;
     p.pos.copyFrom(p.anim);
     p.prev.copyFrom(p.anim);
   }
@@ -162,98 +222,151 @@ interface PlacedCollider {
   center: Vector3;
   a: Vector3;
   b: Vector3;
+  ab: Vector3;
+  invSpan: number;
   axis: Vector3;
   radius: number;
 }
 
-function placeColliders(settings: AnimSpringBoneSettings, boneOf: (name: string) => BoneNode | null): PlacedCollider[] {
-  const placed: PlacedCollider[] = [];
-  const parent = new Matrix();
-  const matrix = new Matrix();
-  for (const collider of settings.colliders) {
+const placedColliders: PlacedCollider[] = [];
+
+function placeColliders(settings: AnimSpringBoneSettings, boneOf: (name: string) => BoneNode | null): number {
+  let count = 0;
+  const list = settings.colliders;
+  for (let i = 0; i < list.length; i++) {
+    const collider = list[i]!;
     const node = boneOf(collider.bone);
     if (!node) continue;
-    parentActorMatrix(node, parent);
-    localMatrixOf(node, matrix);
-    matrix.multiplyToRef(parent, matrix);
-    const center = Vector3.TransformCoordinates(Vector3.FromArray(collider.offset), matrix);
-    const axis = Vector3.TransformNormal(Vector3.FromArray(animBoneAxisVector(collider.axis, "y")), matrix);
-    if (axis.lengthSquared() < EPSILON) axis.copyFrom(Vector3.UpReadOnly);
-    axis.normalize();
-    const half = axis.scale(collider.kind === "capsule" ? collider.length / 2 : 0);
-    placed.push({ kind: collider.kind, center, a: center.subtract(half), b: center.add(half), axis, radius: collider.radius });
+    parentActorMatrix(node, colliderParent);
+    localMatrixOf(node, colliderMatrix);
+    colliderMatrix.multiplyToRef(colliderParent, colliderMatrix);
+    let slot = placedColliders[count];
+    if (!slot) {
+      slot = {
+        kind: "sphere",
+        center: new Vector3(),
+        a: new Vector3(),
+        b: new Vector3(),
+        ab: new Vector3(),
+        invSpan: 0,
+        axis: new Vector3(),
+        radius: 0,
+      };
+      placedColliders[count] = slot;
+    }
+    slot.kind = collider.kind;
+    slot.radius = collider.radius;
+    Vector3.FromArrayToRef(collider.offset, 0, colliderVec);
+    Vector3.TransformCoordinatesToRef(colliderVec, colliderMatrix, slot.center);
+    Vector3.FromArrayToRef(animBoneAxisVector(collider.axis, "y"), 0, colliderVec);
+    Vector3.TransformNormalToRef(colliderVec, colliderMatrix, slot.axis);
+    if (slot.axis.lengthSquared() < EPSILON) slot.axis.copyFrom(Vector3.UpReadOnly);
+    slot.axis.normalize();
+    if (collider.kind === "capsule") {
+      const half = collider.length * 0.5;
+      const hx = slot.axis.x * half, hy = slot.axis.y * half, hz = slot.axis.z * half;
+      slot.a.set(slot.center.x - hx, slot.center.y - hy, slot.center.z - hz);
+      slot.b.set(slot.center.x + hx, slot.center.y + hy, slot.center.z + hz);
+      slot.b.subtractToRef(slot.a, slot.ab);
+      const span = slot.ab.lengthSquared();
+      slot.invSpan = span > EPSILON ? 1 / span : 0;
+    } else {
+      slot.invSpan = 0;
+    }
+    count++;
   }
-  return placed;
+  return count;
 }
 
 /** Moves `pos` out of a collider it is within `radius` of. */
 function pushOut(pos: Vector3, collider: PlacedCollider, radius: number): void {
   if (collider.kind === "plane") {
     const depth = Vector3.Dot(pos.subtractToRef(collider.center, scratch), collider.axis);
-    if (depth < radius) pos.addInPlace(collider.axis.scale(radius - depth));
+    if (depth < radius) {
+      const push = radius - depth;
+      pos.x += collider.axis.x * push;
+      pos.y += collider.axis.y * push;
+      pos.z += collider.axis.z * push;
+    }
     return;
   }
-  let nearest = collider.center;
+  let nearest: Vector3;
   if (collider.kind === "capsule") {
-    const ab = collider.b.subtractToRef(collider.a, scratch2);
-    const span = ab.lengthSquared();
-    const at = span > EPSILON ? Math.min(1, Math.max(0, Vector3.Dot(pos.subtract(collider.a), ab) / span)) : 0;
-    nearest = collider.a.add(ab.scale(at));
+    let at = 0;
+    if (collider.invSpan > 0) {
+      pos.subtractToRef(collider.a, colliderToPos);
+      at = Math.min(1, Math.max(0, Vector3.Dot(colliderToPos, collider.ab) * collider.invSpan));
+    }
+    colliderNearest.set(
+      collider.a.x + collider.ab.x * at,
+      collider.a.y + collider.ab.y * at,
+      collider.a.z + collider.ab.z * at,
+    );
+    nearest = colliderNearest;
+  } else {
+    nearest = collider.center;
   }
   const away = pos.subtractToRef(nearest, scratch);
   const reach = collider.radius + radius;
-  const distance = away.length();
-  if (distance >= reach) return;
+  const distSq = away.lengthSquared();
+  if (distSq >= reach * reach) return;
+  const distance = Math.sqrt(distSq);
   if (distance < EPSILON) away.copyFrom(Vector3.UpReadOnly);
   else away.scaleInPlace(1 / distance);
-  pos.copyFrom(nearest).addInPlace(away.scaleInPlace(reach));
+  pos.set(nearest.x + away.x * reach, nearest.y + away.y * reach, nearest.z + away.z * reach);
 }
 
 const PLANAR_AXIS = { x: "x", y: "y", z: "z" } as const;
 
-function stepChain(chain: SpringChain, settings: AnimSpringBoneSettings, colliders: readonly PlacedCollider[], h: number): void {
+function stepChain(chain: SpringChain, settings: AnimSpringBoneSettings, colliderCount: number, h: number): void {
   const { particles } = chain;
-  const { curves } = settings;
   const root = particles[0]!;
   root.prev.copyFrom(root.anim);
   root.pos.copyFrom(root.anim);
   const gust = settings.windStrength > 0 ? animWindGust(settings.windSeed, chain.time) : 0;
-  const force = gravity.add(wind.scale(gust)).scaleInPlace(h * h);
-  const limit = (settings.limitDegrees * Math.PI) / 180;
+  const h2 = h * h;
+  stepForce.set((gravity.x + wind.x * gust) * h2, (gravity.y + wind.y * gust) * h2, (gravity.z + wind.z * gust) * h2);
+  const hasLimit = settings.limitDegrees > 0;
   const planar = settings.planarConstraint === "none" ? null : PLANAR_AXIS[settings.planarConstraint];
   for (let i = 1; i < particles.length; i++) {
     const p = particles[i]!;
     const parent = particles[p.parent]!;
-    const stiffness = Math.min(1, Math.max(0, settings.stiffness * animChainCurveAt(curves.stiffness, p.t)));
-    const damping = Math.min(1, Math.max(0, settings.damping * animChainCurveAt(curves.damping, p.t)));
-    const radius = Math.max(0, settings.radius * animChainCurveAt(curves.radius, p.t));
     // The pose, hung from where the parent is now.
-    const target = parent.pos.add(p.anim.subtract(parent.anim));
-    const next = p.pos.subtract(p.prev).scaleInPlace(1 - damping).addInPlace(p.pos).addInPlace(force);
-    next.addInPlace(target.subtract(next).scaleInPlace(stiffness));
+    stepTarget.set(parent.pos.x + p.animOffset.x, parent.pos.y + p.animOffset.y, parent.pos.z + p.animOffset.z);
+    const keepVel = 1 - p.damping;
+    let nx = p.pos.x + (p.pos.x - p.prev.x) * keepVel + stepForce.x;
+    let ny = p.pos.y + (p.pos.y - p.prev.y) * keepVel + stepForce.y;
+    let nz = p.pos.z + (p.pos.z - p.prev.z) * keepVel + stepForce.z;
+    nx += (stepTarget.x - nx) * p.stiffness;
+    ny += (stepTarget.y - ny) * p.stiffness;
+    nz += (stepTarget.z - nz) * p.stiffness;
+    stepNext.set(nx, ny, nz);
     p.prev.copyFrom(p.pos);
-    p.pos.copyFrom(next);
-    for (const collider of colliders) pushOut(p.pos, collider, radius);
-    if (planar) p.pos[planar] = target[planar];
-    const offset = p.pos.subtract(parent.pos);
-    const length = offset.length();
+    p.pos.copyFrom(stepNext);
+    for (let c = 0; c < colliderCount; c++) pushOut(p.pos, placedColliders[c]!, p.radius);
+    if (planar) p.pos[planar] = stepTarget[planar];
+    p.pos.subtractToRef(parent.pos, stepOffset);
+    const length = stepOffset.length();
     if (length < EPSILON) {
-      p.pos.copyFrom(target);
+      p.pos.copyFrom(stepTarget);
       continue;
     }
-    offset.scaleInPlace(p.length / length);
-    const maxAngle = limit * animChainCurveAt(curves.limitAngle, p.t);
-    if (limit > 0 && p.length > EPSILON) {
-      const posed = p.anim.subtract(parent.anim);
-      const angle = Math.acos(Math.min(1, Math.max(-1, Vector3.Dot(offset, posed) / (p.length * posed.length() || 1))));
-      if (angle > maxAngle && angle > EPSILON) {
+    stepOffset.scaleInPlace(p.length / length);
+    if (hasLimit && p.length > EPSILON) {
+      const posed = p.animOffset;
+      const denom = p.length * p.length || 1;
+      const angle = Math.acos(Math.min(1, Math.max(-1, Vector3.Dot(stepOffset, posed) / denom)));
+      if (angle > p.maxAngle && angle > EPSILON) {
         // Turned back toward the pose's direction until within the limit.
-        Quaternion.FromUnitVectorsToRef(offset.normalizeToNew(), posed.normalizeToNew(), turn);
-        Quaternion.SlerpToRef(IDENTITY, turn, 1 - Math.max(0, maxAngle) / angle, turn);
-        offset.applyRotationQuaternionInPlace(turn);
+        const invLen = 1 / p.length;
+        stepUnitA.set(stepOffset.x * invLen, stepOffset.y * invLen, stepOffset.z * invLen);
+        stepUnitB.set(posed.x * invLen, posed.y * invLen, posed.z * invLen);
+        Quaternion.FromUnitVectorsToRef(stepUnitA, stepUnitB, turn);
+        Quaternion.SlerpToRef(IDENTITY, turn, 1 - Math.max(0, p.maxAngle) / angle, turn);
+        stepOffset.applyRotationQuaternionInPlace(turn);
       }
     }
-    p.pos.copyFrom(parent.pos).addInPlace(offset);
+    p.pos.set(parent.pos.x + stepOffset.x, parent.pos.y + stepOffset.y, parent.pos.z + stepOffset.z);
   }
 }
 
@@ -276,10 +389,18 @@ export function applySpringBones(
     chains = new Map();
     chainsByRig.set(rig, chains);
   }
-  const signature = JSON.stringify([settings.excludeBones, settings.tipLength > 0]);
   let chain = chains.get(change.bone);
-  if (!chain || chain.signature !== signature || chain.particles.some((p) => p.node?.isDisposed?.())) {
-    chain = buildChain(root, settings, signature);
+  let disposed = false;
+  if (chain) {
+    for (let i = 0; i < chain.particles.length; i++) {
+      if (chain.particles[i]!.node?.isDisposed?.()) {
+        disposed = true;
+        break;
+      }
+    }
+  }
+  if (!chain || !sameChainConfig(chain, settings) || disposed) {
+    chain = buildChain(root, settings);
     chains.set(change.bone, chain);
   }
   readPose(chain, root, settings.tipLength);
@@ -287,11 +408,11 @@ export function applySpringBones(
   localMatrixOf(actorRootOf(root), actorNow);
   const fresh = !chain.actor || (chain.generation !== generation && chain.generation !== generation - 1);
   if (chain.generation !== generation) {
+    actorNow.invertToRef(worldToActor);
     if (fresh) {
       resetToPose(chain);
     } else {
-      actorNow.invertToRef(inverse);
-      chain.actor!.multiplyToRef(inverse, actorDelta);
+      chain.actor!.multiplyToRef(worldToActor, actorDelta);
       actorDelta.decompose(deltaScale, deltaRotation, deltaTranslation);
       const moved = deltaTranslation.length();
       const turned = 2 * Math.acos(Math.min(1, Math.abs(deltaRotation.w)));
@@ -302,26 +423,36 @@ export function applySpringBones(
       } else {
         // Inertia: the chain keeps its place in the world, less its World Damping.
         Quaternion.SlerpToRef(IDENTITY, deltaRotation, 1 - settings.worldDampingRotation, partial);
-        const shift = deltaTranslation.scale(1 - settings.worldDampingLocation);
+        deltaTranslation.scaleToRef(1 - settings.worldDampingLocation, shiftVec);
         for (let i = 1; i < chain.particles.length; i++) {
           const p = chain.particles[i]!;
-          p.pos.applyRotationQuaternionInPlace(partial).addInPlace(shift);
-          p.prev.applyRotationQuaternionInPlace(partial).addInPlace(shift);
+          p.pos.applyRotationQuaternionInPlace(partial).addInPlace(shiftVec);
+          p.prev.applyRotationQuaternionInPlace(partial).addInPlace(shiftVec);
         }
       }
     }
     chain.actor = (chain.actor ?? new Matrix()).copyFrom(actorNow);
-    actorNow.invertToRef(worldToActor);
     Vector3.TransformNormalToRef(Vector3.FromArrayToRef(settings.gravity, 0, scratch), worldToActor, gravity);
-    const direction = Vector3.FromArray(settings.windDirection);
-    if (direction.lengthSquared() > EPSILON) direction.normalize();
-    Vector3.TransformNormalToRef(direction.scaleInPlace(settings.windStrength), worldToActor, wind);
-    const colliders = placeColliders(settings, boneOf);
+    Vector3.FromArrayToRef(settings.windDirection, 0, windDirVec);
+    if (windDirVec.lengthSquared() > EPSILON) windDirVec.normalize();
+    Vector3.TransformNormalToRef(windDirVec.scaleInPlace(settings.windStrength), worldToActor, wind);
+    const colliderCount = placeColliders(settings, boneOf);
+    // Precompute per-particle curve values once per pose outside the 120 Hz substep loop.
+    const { curves } = settings;
+    const limit = (settings.limitDegrees * Math.PI) / 180;
+    const { particles } = chain;
+    for (let i = 1; i < particles.length; i++) {
+      const p = particles[i]!;
+      p.stiffness = Math.min(1, Math.max(0, settings.stiffness * animChainCurveAt(curves.stiffness, p.t)));
+      p.damping = Math.min(1, Math.max(0, settings.damping * animChainCurveAt(curves.damping, p.t)));
+      p.radius = Math.max(0, settings.radius * animChainCurveAt(curves.radius, p.t));
+      p.maxAngle = limit * animChainCurveAt(curves.limitAngle, p.t);
+    }
     chain.accumulator += Math.min(MAX_TICK_SECONDS, Math.max(0, Number.isFinite(change.dtSeconds) ? change.dtSeconds : 0));
     while (chain.accumulator >= SPRING_STEP_SECONDS) {
       chain.accumulator -= SPRING_STEP_SECONDS;
       chain.time += SPRING_STEP_SECONDS;
-      stepChain(chain, settings, colliders, SPRING_STEP_SECONDS);
+      stepChain(chain, settings, colliderCount, SPRING_STEP_SECONDS);
     }
     chain.generation = generation;
   }
@@ -339,26 +470,29 @@ function writeRotations(chain: SpringChain, write: (node: BoneNode, base: Float6
     const m = matrixAt(current, i);
     composeTrs(trs, local).multiplyToRef(parentMatrix, m);
     if (p.children.length === 0) continue;
-    const origin = m.getTranslation();
-    const from = new Vector3();
-    const to = new Vector3();
-    for (const c of p.children) {
-      const child = particles[c]!;
-      const at = child.node
-        ? (readNodeTrs(child.node, trs), composeTrs(trs, local).multiply(m).getTranslation())
-        : Vector3.TransformCoordinates(child.tipLocal, m);
-      const posed = at.subtractInPlace(origin);
-      const wanted = child.pos.subtract(origin);
-      if (posed.lengthSquared() < EPSILON || wanted.lengthSquared() < EPSILON) continue;
-      from.addInPlace(posed.normalize());
-      to.addInPlace(wanted.normalize());
+    m.getTranslationToRef(rotOrigin);
+    rotFrom.set(0, 0, 0);
+    rotTo.set(0, 0, 0);
+    for (let j = 0; j < p.children.length; j++) {
+      const child = particles[p.children[j]!]!;
+      if (child.node) {
+        readNodeTrs(child.node, childTrs);
+        composeTrs(childTrs, childLocal).multiplyToRef(m, childWorld);
+        childWorld.getTranslationToRef(rotAt);
+      } else {
+        Vector3.TransformCoordinatesToRef(child.tipLocal, m, rotAt);
+      }
+      rotAt.subtractToRef(rotOrigin, rotPosed);
+      child.pos.subtractToRef(rotOrigin, rotWanted);
+      if (rotPosed.lengthSquared() < EPSILON || rotWanted.lengthSquared() < EPSILON) continue;
+      rotFrom.addInPlace(rotPosed.normalize());
+      rotTo.addInPlace(rotWanted.normalize());
     }
-    if (from.lengthSquared() < EPSILON || to.lengthSquared() < EPSILON) continue;
-    Quaternion.FromUnitVectorsToRef(from.normalize(), to.normalize(), turn);
-    turnAbout(m, turn, origin, m);
+    if (rotFrom.lengthSquared() < EPSILON || rotTo.lengthSquared() < EPSILON) continue;
+    Quaternion.FromUnitVectorsToRef(rotFrom.normalize(), rotTo.normalize(), turn);
+    turnAbout(m, turn, rotOrigin, m);
     parentMatrix.invertToRef(inverse);
     m.multiplyToRef(inverse, local);
-    readNodeTrs(p.node, trs);
     storeRotation(local, trs, solved);
     write(p.node, trs, solved);
   }
