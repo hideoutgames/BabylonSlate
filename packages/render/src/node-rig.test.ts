@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Animation } from "@babylonjs/core/Animations/animation";
 import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import { Bone } from "@babylonjs/core/Bones/bone";
@@ -13,6 +13,7 @@ import {
   attachSkeletonPreview,
   bindAnimationGroupByName,
   createLinkedSkeletonFromNodeRig,
+  createRetargetTarget,
   ensureNodeRotationQuaternion,
   retargetAnimationGroupWithMeshProxy,
   withTransformNodeAnimationTargets,
@@ -324,6 +325,64 @@ describe("node-rig helpers", () => {
     createLinkedSkeletonFromNodeRig(target.root, { createMesh: true });
     const group = rotationClip(scene, source, "spin");
     expect(retargetAnimationGroupWithMeshProxy(group, target.root)).toBeNull();
+  });
+
+  it("skips cloning AnimationGroup when all targets are already exact TransformNodes", () => {
+    const { engine, scene } = makeScene();
+    engines.push(engine);
+    const joint = new TransformNode("joint", scene);
+    const group = rotationClip(scene, joint, "walk");
+    const cloneSpy = vi.spyOn(group, "clone");
+    try {
+      const result = withTransformNodeAnimationTargets(group);
+      expect(result.group).toBe(group);
+      expect(cloneSpy).not.toHaveBeenCalled();
+      result.dispose();
+      // Disposing the no-op handle must not dispose the caller's original group.
+      expect(group.targetedAnimations).toHaveLength(1);
+    } finally {
+      cloneSpy.mockRestore();
+    }
+  });
+
+  it("retargets multiple clips cleanly through a shared createRetargetTarget batch", () => {
+    const source = makeScene();
+    const target = makeScene();
+    try {
+      const sourceRig = makeHierarchy(source.scene);
+      const targetRig = makeHierarchy(target.scene);
+      ensureNodeRotationQuaternion(sourceRig.torso);
+      ensureNodeRotationQuaternion(sourceRig.arm);
+      ensureNodeRotationQuaternion(targetRig.torso);
+      ensureNodeRotationQuaternion(targetRig.arm);
+      const clipA = rotationClip(source.scene, sourceRig.torso, "TurnTorso");
+      const clipB = rotationClip(source.scene, sourceRig.arm, "WaveArm");
+      const batch = createRetargetTarget(targetRig.root);
+      const skeletonCountBefore = target.scene.skeletons.length;
+      try {
+        const retargetedA = batch.retarget(clipA);
+        const retargetedB = batch.retarget(clipB);
+        expect(retargetedA).not.toBeNull();
+        expect(retargetedB).not.toBeNull();
+        expect(retargetedA!.name).toBe("TurnTorso");
+        expect(retargetedB!.name).toBe("WaveArm");
+        expect(retargetedA!.targetedAnimations[0]!.target.name).toBe("torso");
+        expect(retargetedB!.targetedAnimations[0]!.target.name).toBe("arm-left");
+        // No extra synthetic skeletons created per clip inside the batch.
+        expect(target.scene.skeletons.length).toBe(skeletonCountBefore);
+        retargetedA!.dispose();
+        retargetedB!.dispose();
+      } finally {
+        batch.dispose();
+      }
+      // Synthetic skeleton and overlay are cleaned up on dispose.
+      expect(target.scene.skeletons.length).toBe(0);
+    } finally {
+      source.scene.dispose();
+      source.engine.dispose();
+      target.scene.dispose();
+      target.engine.dispose();
+    }
   });
 });
 

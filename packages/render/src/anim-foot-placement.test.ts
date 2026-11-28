@@ -8,7 +8,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { normalizeAnimFootPlacement, type AnimFootPlacementChange } from "@haptic/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
 import { applyPose, bindPoseClip, poseRigFor, type PoseClip, type PoseRig } from "./anim-pose";
 
@@ -199,5 +199,36 @@ describe("Foot Placement with shared bounds", () => {
     moved.computeWorldMatrix(true);
     place({});
     expect(at("foot.l").y).toBeCloseTo(0.4, 4);
+  });
+
+  it("filters non-ground meshes once per frame and reuses cached ground inverse matrices across placements", () => {
+    shareFootPlacementBounds(scene);
+    const floor = ground("floor", -1, 1, 0.2);
+    // Non-ground meshes that must be excluded from shared ground candidates.
+    const skinned = CreateBox("skinned", { width: 2, height: 1, depth: 2 }, scene);
+    skinned.position.set(0, 0.5, 0);
+    skinned.skeleton = new Skeleton("sk", "sk", scene);
+    skinned.computeWorldMatrix(true);
+    const sky = CreateBox("sky", { width: 2, height: 1, depth: 2 }, scene);
+    sky.infiniteDistance = true;
+    sky.computeWorldMatrix(true);
+
+    const invertSpy = vi.spyOn(floor.getWorldMatrix(), "invertToRef");
+    try {
+      // Multiple foot placements in the same frame invert the shared floor matrix only once.
+      place({});
+      place({});
+      place({});
+      expect(at("foot.l").y).toBeCloseTo(0.3, 4);
+      expect(invertSpy).toHaveBeenCalledTimes(1);
+
+      // On the next frame, the shared snapshot drops and refreshes the cached inverse once.
+      nextFrame();
+      place({});
+      place({});
+      expect(invertSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      invertSpy.mockRestore();
+    }
   });
 });
