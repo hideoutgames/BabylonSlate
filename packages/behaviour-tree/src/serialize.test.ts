@@ -328,4 +328,62 @@ describe("behaviour tree serialize", () => {
       (graph.nodes[0]?.data.__pins as Array<{ id: string }>)?.map((pin) => pin.id),
     ).toEqual([BT_CHILDREN_HANDLE]);
   });
+
+  it("returns exact cloned editorPositions on the fast path, computes layout for missing nodes, and keeps identity when sibling order is unchanged", () => {
+    const doc: BehaviourTreeDocument = {
+      name: "MultiBranch",
+      rootId: "root",
+      blackboardGuid: null,
+      nodes: [
+        node("root", "selector", "bt.composite.selector", ["left", "right"]),
+        node("left", "sequence", "bt.composite.sequence", ["l1", "l2"]),
+        node("right", "sequence", "bt.composite.sequence", ["r1", "r2"]),
+        node("l1", "task", "bt.task.succeed"),
+        node("l2", "task", "bt.task.fail"),
+        node("r1", "task", "bt.task.wait"),
+        node("r2", "task", "bt.task.succeed"),
+      ],
+      editorPositions: {
+        root: { x: 200, y: 10 },
+        left: { x: 50, y: 120 },
+        right: { x: 350, y: 120 },
+        l1: { x: 10, y: 240 },
+        l2: { x: 90, y: 240 },
+        r1: { x: 310, y: 240 },
+        r2: { x: 390, y: 240 },
+      },
+    };
+
+    const fast = layoutBehaviourTree(doc);
+    expect(fast.size).toBe(doc.nodes.length);
+    for (const entry of doc.nodes) {
+      expect(fast.get(entry.id)).toEqual(doc.editorPositions![entry.id]);
+      expect(fast.get(entry.id)).not.toBe(doc.editorPositions![entry.id]);
+    }
+
+    // Reordering when positions already match child order preserves document identity.
+    expect(reorderSiblingsByPosition(doc, doc.editorPositions!)).toBe(doc);
+
+    // Serializing -> deserializing preserves multi-branch sortIndex and sibling order.
+    const serialized = behaviourTreeToSerialized(doc);
+    expect(serialized.nodes.find((entry) => entry.id === "l2")?.data.sortIndex).toBe(1);
+    expect(serialized.nodes.find((entry) => entry.id === "r2")?.data.sortIndex).toBe(1);
+    const roundTripped = serializedToBehaviourTree(serialized, doc);
+    expect(roundTripped.nodes.find((entry) => entry.id === "left")?.children).toEqual(["l1", "l2"]);
+    expect(roundTripped.nodes.find((entry) => entry.id === "right")?.children).toEqual(["r1", "r2"]);
+
+    // Adding a node missing from editorPositions falls back to layout for the new node while honoring saved positions.
+    const withNewNode: BehaviourTreeDocument = {
+      ...doc,
+      nodes: [
+        ...doc.nodes.map((entry) => (entry.id === "right" ? { ...entry, children: ["r1", "r2", "r3"] } : entry)),
+        node("r3", "task", "bt.task.fail"),
+      ],
+    };
+    const mixed = layoutBehaviourTree(withNewNode);
+    expect(mixed.get("root")).toEqual({ x: 200, y: 10 });
+    expect(mixed.get("r3")).toBeDefined();
+    expect(Number.isFinite(mixed.get("r3")!.x)).toBe(true);
+    expect(Number.isFinite(mixed.get("r3")!.y)).toBe(true);
+  });
 });

@@ -136,68 +136,87 @@ function field(
   return { id, label, kind, key, ...extra };
 }
 
+const EMPTY_FIELDS: readonly BtPropertyField[] = Object.freeze([]);
+const DURATION_MS_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("durationMs", "Duration MS", "number", "durationMs", { min: 0 })),
+]);
+const SET_BLACKBOARD_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("key", "Key", "blackboardKey", "key")),
+  Object.freeze(field("value", "Value", "text", "value")),
+]);
+const MOVE_TO_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("destination", "Destination", "vector3", "destination")),
+  Object.freeze(field("acceptRadius", "Accept Radius", "number", "acceptRadius", { min: 0 })),
+]);
+const MOVE_TO_BLACKBOARD_KEY_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(
+    field("key", "Blackboard Key", "blackboardKey", "key", {
+      blackboardKeyKinds: ["vec2", "vec3", "objectRef"],
+    }),
+  ),
+  Object.freeze(field("acceptRadius", "Accept Radius", "number", "acceptRadius", { min: 0 })),
+]);
+const ROTATE_TO_FACE_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("target", "Target", "vector3", "target")),
+]);
+const CLIP_KIND_OPTIONS = Object.freeze([
+  Object.freeze({ value: "animation", label: "Animation" }),
+  Object.freeze({ value: "sprite", label: "Sprite" }),
+]);
+const PLAY_ANIMATION_FIELDS_ANIM: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("clipKind", "Clip Kind", "enum", "clipKind", { options: [...CLIP_KIND_OPTIONS] })),
+  Object.freeze(field("clipAssetGuid", "Clip Asset", "asset", "clipAssetGuid", { assetType: "Animation" })),
+]);
+const PLAY_ANIMATION_FIELDS_SPRITE: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("clipKind", "Clip Kind", "enum", "clipKind", { options: [...CLIP_KIND_OPTIONS] })),
+  Object.freeze(field("clipAssetGuid", "Clip Asset", "asset", "clipAssetGuid", { assetType: "SpriteAnimation" })),
+]);
+const PLAY_SOUND_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("audioAssetGuid", "Audio", "asset", "audioAssetGuid", { assetType: "Audio" })),
+  Object.freeze(field("volume", "Volume", "number", "volume", { min: 0, max: 1 })),
+]);
+const BLACKBOARD_IS_SET_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("key", "Key", "blackboardKey", "key")),
+]);
+const COMPARE_BLACKBOARD_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("key", "Key", "blackboardKey", "key")),
+  Object.freeze(field("op", "Op", "enum", "op", { options: BT_COMPARE_OPS })),
+  Object.freeze(field("value", "Value", "text", "value")),
+]);
+const LOOP_FIELDS: readonly BtPropertyField[] = Object.freeze([
+  Object.freeze(field("numLoops", "Num Loops", "number", "numLoops", { min: 0 })),
+]);
+
 export function propertyFieldsForClassId(
   classId: string,
   properties: Record<string, unknown> = {},
-): BtPropertyField[] {
+): readonly BtPropertyField[] {
   switch (builtinClassId(classId)) {
     case "bt.task.wait":
     case "bt.decorator.cooldown":
     case "bt.decorator.timeLimit":
-      return [field("durationMs", "Duration MS", "number", "durationMs", { min: 0 })];
+      return DURATION_MS_FIELDS;
     case "bt.task.setBlackboard":
     case "bt.service.setBlackboard":
-      return [
-        field("key", "Key", "blackboardKey", "key"),
-        field("value", "Value", "text", "value"),
-      ];
+      return SET_BLACKBOARD_FIELDS;
     case "bt.task.moveTo":
-      return [
-        field("destination", "Destination", "vector3", "destination"),
-        field("acceptRadius", "Accept Radius", "number", "acceptRadius", { min: 0 }),
-      ];
+      return MOVE_TO_FIELDS;
     case "bt.task.moveToBlackboardKey":
-      return [
-        field("key", "Blackboard Key", "blackboardKey", "key", {
-          blackboardKeyKinds: ["vec2", "vec3", "objectRef"],
-        }),
-        field("acceptRadius", "Accept Radius", "number", "acceptRadius", { min: 0 }),
-      ];
+      return MOVE_TO_BLACKBOARD_KEY_FIELDS;
     case "bt.task.rotateToFace":
-      return [field("target", "Target", "vector3", "target")];
-    case "bt.task.playAnimation": {
-      const sprite = properties.clipKind === "sprite";
-      return [
-        field("clipKind", "Clip Kind", "enum", "clipKind", {
-          options: [
-            { value: "animation", label: "Animation" },
-            { value: "sprite", label: "Sprite" },
-          ],
-        }),
-        field("clipAssetGuid", "Clip Asset", "asset", "clipAssetGuid", {
-          assetType: sprite ? "SpriteAnimation" : "Animation",
-        }),
-      ];
-    }
+      return ROTATE_TO_FACE_FIELDS;
+    case "bt.task.playAnimation":
+      return properties.clipKind === "sprite" ? PLAY_ANIMATION_FIELDS_SPRITE : PLAY_ANIMATION_FIELDS_ANIM;
     case "bt.task.playSound":
-      return [
-        field("audioAssetGuid", "Audio", "asset", "audioAssetGuid", {
-          assetType: "Audio",
-        }),
-        field("volume", "Volume", "number", "volume", { min: 0, max: 1 }),
-      ];
+      return PLAY_SOUND_FIELDS;
     case "bt.decorator.blackboardIsSet":
-      return [field("key", "Key", "blackboardKey", "key")];
+      return BLACKBOARD_IS_SET_FIELDS;
     case "bt.decorator.compareBlackboardValue":
-      return [
-        field("key", "Key", "blackboardKey", "key"),
-        field("op", "Op", "enum", "op", { options: BT_COMPARE_OPS }),
-        field("value", "Value", "text", "value"),
-      ];
+      return COMPARE_BLACKBOARD_FIELDS;
     case "bt.decorator.loop":
-      return [field("numLoops", "Num Loops", "number", "numLoops", { min: 0 })];
+      return LOOP_FIELDS;
     default:
-      return [];
+      return EMPTY_FIELDS;
   }
 }
 

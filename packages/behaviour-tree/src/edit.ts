@@ -347,9 +347,32 @@ export function canReparentNode(
   newParentId: string,
 ): boolean {
   if (nodeId === doc.rootId || nodeId === newParentId) return false;
-  const child = doc.nodes.find((node) => node.id === nodeId);
-  const parent = doc.nodes.find((node) => node.id === newParentId);
+  let child: BtNode | undefined;
+  let parent: BtNode | undefined;
+  for (let i = 0; i < doc.nodes.length; i += 1) {
+    const entry = doc.nodes[i]!;
+    if (entry.id === nodeId) child = entry;
+    if (entry.id === newParentId) parent = entry;
+  }
   if (!child || !parent || parent.kind === "task") return false;
-  if (subtreeIds(doc, nodeId).has(newParentId)) return false;
+  if (child.children.length === 0) return true;
+  const byId = new Map<string, BtNode>();
+  for (let i = 0; i < doc.nodes.length; i += 1) {
+    const entry = doc.nodes[i]!;
+    byId.set(entry.id, entry);
+  }
+  const visited = new Set<string>([nodeId]);
+  const stack: string[] = [...child.children];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (id === newParentId) return false;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const node = byId.get(id);
+    if (!node) continue;
+    for (let i = 0; i < node.children.length; i += 1) {
+      stack.push(node.children[i]!);
+    }
+  }
   return true;
 }

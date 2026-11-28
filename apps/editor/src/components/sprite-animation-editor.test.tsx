@@ -334,6 +334,44 @@ describe("SpriteAnimation editor", () => {
     expect(preview.getAttribute("data-frame-index")).toBe("1");
   });
 
+  it("pauses its animation frame loop while inactive and resumes when active again", () => {
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const caf = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+    try {
+      const payload = {
+        frames: [
+          { textureGuid: "a", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: { x: 0, y: 0, width: 1, height: 1 } },
+          { textureGuid: "b", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: { x: 0, y: 0, width: 1, height: 1 } },
+        ],
+      } as unknown as Record<string, unknown>;
+      const { rerender } = render(<SpriteAnimationPreview payload={payload} active />);
+      fireEvent.click(screen.getByTestId("sprite-animation-play"));
+      expect(raf).toHaveBeenCalledTimes(1);
+      expect(rafCallbacks.size).toBe(1);
+
+      // Hiding the panel cancels the pending RAF and schedules no further frames.
+      rerender(<SpriteAnimationPreview payload={payload} active={false} />);
+      expect(caf).toHaveBeenCalledTimes(1);
+      expect(rafCallbacks.size).toBe(0);
+
+      // Returning the panel to view resumes playback's RAF loop.
+      rerender(<SpriteAnimationPreview payload={payload} active />);
+      expect(raf).toHaveBeenCalledTimes(2);
+      expect(rafCallbacks.size).toBe(1);
+    } finally {
+      raf.mockRestore();
+      caf.mockRestore();
+    }
+  });
+
   it("edits Frame Duration on the animation payload", () => {
     const payload = createDefaultSpriteAnimationPayload();
     const onChange = vi.fn();

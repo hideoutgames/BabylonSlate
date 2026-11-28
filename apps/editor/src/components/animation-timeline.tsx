@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   KeyframeTimeline,
@@ -65,6 +65,8 @@ function timelineRows(events: readonly AnimationEventPayload[]): KeyframeTimelin
  * place a new one there. Drag keys to move them (a window's end alone changes its Duration); selected keys open their
  * events in the Inspector.
  */
+const EMPTY_EVENTS: AnimationEventPayload[] = [];
+
 export function AnimationEventTimeline({
   animation,
   clock,
@@ -80,10 +82,14 @@ export function AnimationEventTimeline({
 }) {
   const timeMs = useSyncExternalStore(clock.subscribe, clock.get, clock.get);
   const lengthMs = animation.durationMs ?? animation.clipDurationMs ?? 1000;
-  const events = animation.events ?? [];
+  const events = animation.events ?? EMPTY_EVENTS;
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(() => new Set());
   // Keys whose event is no longer selected (picked in the Inspector, or removed) drop out.
-  const shownKeys = new Set([...selectedKeys].filter((id) => selectedEventIds.has(eventOfKey(keyRefFromId(id)).id)));
+  const shownKeys = useMemo(
+    () => new Set([...selectedKeys].filter((id) => selectedEventIds.has(eventOfKey(keyRefFromId(id)).id))),
+    [selectedEventIds, selectedKeys],
+  );
+  const rows = useMemo(() => timelineRows(events), [events]);
   const drag = useRef<{ base: AnimationEventPayload[]; key: string } | null>(null);
   const select = (ids: ReadonlySet<string>) => {
     setSelectedKeys(ids);
@@ -120,7 +126,7 @@ export function AnimationEventTimeline({
       </ToolbarStrip>
       <KeyframeTimeline
         className="min-h-0 flex-1"
-        rows={timelineRows(events)}
+        rows={rows}
         length={lengthMs / 1000}
         frameRate={TIMELINE_FRAME_RATE}
         snap
@@ -169,7 +175,7 @@ export function AnimationTimelinePanel(_props: IDockviewPanelProps) {
   const doc = useOpenDocument(documentId);
   const editing = useOptionalAnimationEditing();
   const payload = asRecord(doc?.content);
-  const animation = normalizeAnimationPayload(payload);
+  const animation = useMemo(() => normalizeAnimationPayload(payload), [payload]);
   return (
     <PanelFrame data-testid="animation-timeline-panel">
       {editing ? (
