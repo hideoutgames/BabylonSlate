@@ -17,6 +17,45 @@ let outPitch = 0;
 let outYaw = 0;
 let outRoll = 0;
 
+/**
+ * Shared scalar output buffer populated by the `*Scratch` kernels below.
+ * Callers read the relevant fields (`x/y/z/w` or `pitch/yaw/roll`) immediately
+ * before invoking another `*Scratch` kernel so rotation/quaternion math chains
+ * allocate zero intermediate objects.
+ */
+export const EULER_SCRATCH = {
+  x: 0,
+  y: 0,
+  z: 0,
+  w: 1,
+  pitch: 0,
+  yaw: 0,
+  roll: 0,
+};
+
+function flushQuatScratch(): void {
+  EULER_SCRATCH.x = outX;
+  EULER_SCRATCH.y = outY;
+  EULER_SCRATCH.z = outZ;
+  EULER_SCRATCH.w = outW;
+}
+
+function flushRotatorScratch(): void {
+  EULER_SCRATCH.pitch = outPitch;
+  EULER_SCRATCH.yaw = outYaw;
+  EULER_SCRATCH.roll = outRoll;
+}
+
+function rotateOutIntoScratch(vx: number, vy: number, vz: number): void {
+  const qx = outX, qy = outY, qz = outZ, qw = outW;
+  const tx = 2 * (qy * vz - qz * vy);
+  const ty = 2 * (qz * vx - qx * vz);
+  const tz = 2 * (qx * vy - qy * vx);
+  EULER_SCRATCH.x = vx + qw * tx + (qy * tz - qz * ty);
+  EULER_SCRATCH.y = vy + qw * ty + (qz * tx - qx * tz);
+  EULER_SCRATCH.z = vz + qw * tz + (qx * ty - qy * tx);
+}
+
 /** Pitch (X), yaw (Y), roll (Z) in degrees to a quaternion in `outX`..`outW` (YXZ / Babylon yaw-pitch-roll). */
 function eulerToQuat(pitch: number, yaw: number, roll: number): void {
   const x = pitch * DEG;
@@ -330,4 +369,146 @@ export function normalizeQuat(quat: QuatInput): QuatObject {
   const length = Math.hypot(outX, outY, outZ, outW);
   if (length < 1e-8) return { x: 0, y: 0, z: 0, w: 1 };
   return { x: outX / length, y: outY / length, z: outZ / length, w: outW / length };
+}
+
+// ---------------------------------------------------------------------------
+// Zero-allocation scalar scratch kernels (write results into `EULER_SCRATCH`)
+// ---------------------------------------------------------------------------
+
+export function eulerToQuatScratch(pitch: number, yaw: number, roll: number): void {
+  eulerToQuat(Number(pitch ?? 0), Number(yaw ?? 0), Number(roll ?? 0));
+  flushQuatScratch();
+}
+
+export function quatToEulerScratch(qx: number, qy: number, qz: number, qw: number): void {
+  setQuat(Number(qx ?? 0), Number(qy ?? 0), Number(qz ?? 0), Number(qw ?? 1));
+  outToEuler();
+  flushRotatorScratch();
+}
+
+export function multiplyQuatsScratch(
+  ax: number, ay: number, az: number, aw: number,
+  bx: number, by: number, bz: number, bw: number,
+): void {
+  setQuat(Number(ax ?? 0), Number(ay ?? 0), Number(az ?? 0), Number(aw ?? 1));
+  const lax = outX, lay = outY, laz = outZ, law = outW;
+  setQuat(Number(bx ?? 0), Number(by ?? 0), Number(bz ?? 0), Number(bw ?? 1));
+  multiply(lax, lay, laz, law, outX, outY, outZ, outW);
+  flushQuatScratch();
+}
+
+export function inverseQuatScratch(qx: number, qy: number, qz: number, qw: number): void {
+  setQuat(Number(qx ?? 0), Number(qy ?? 0), Number(qz ?? 0), Number(qw ?? 1));
+  normalizeOut();
+  EULER_SCRATCH.x = -outX;
+  EULER_SCRATCH.y = -outY;
+  EULER_SCRATCH.z = -outZ;
+  EULER_SCRATCH.w = outW;
+}
+
+export function normalizeQuatScratch(qx: number, qy: number, qz: number, qw: number): void {
+  setQuat(Number(qx ?? 0), Number(qy ?? 0), Number(qz ?? 0), Number(qw ?? 1));
+  const length = Math.hypot(outX, outY, outZ, outW);
+  if (length < 1e-8) {
+    EULER_SCRATCH.x = 0;
+    EULER_SCRATCH.y = 0;
+    EULER_SCRATCH.z = 0;
+    EULER_SCRATCH.w = 1;
+    return;
+  }
+  EULER_SCRATCH.x = outX / length;
+  EULER_SCRATCH.y = outY / length;
+  EULER_SCRATCH.z = outZ / length;
+  EULER_SCRATCH.w = outW / length;
+}
+
+export function slerpQuatsScratch(
+  ax: number, ay: number, az: number, aw: number,
+  bx: number, by: number, bz: number, bw: number,
+  alpha: number,
+): void {
+  setQuat(Number(ax ?? 0), Number(ay ?? 0), Number(az ?? 0), Number(aw ?? 1));
+  const lax = outX, lay = outY, laz = outZ, law = outW;
+  setQuat(Number(bx ?? 0), Number(by ?? 0), Number(bz ?? 0), Number(bw ?? 1));
+  slerp(lax, lay, laz, law, outX, outY, outZ, outW, alpha);
+  flushQuatScratch();
+}
+
+export function quatRotateVecScratch(
+  qx: number, qy: number, qz: number, qw: number,
+  vx: number, vy: number, vz: number,
+): void {
+  setQuat(Number(qx ?? 0), Number(qy ?? 0), Number(qz ?? 0), Number(qw ?? 1));
+  normalizeOut();
+  rotateOutIntoScratch(Number(vx ?? 0), Number(vy ?? 0), Number(vz ?? 0));
+}
+
+export function combineRotatorsScratch(
+  ap: number, ay: number, ar: number,
+  bp: number, by: number, br: number,
+): void {
+  eulerToQuat(Number(ap ?? 0), Number(ay ?? 0), Number(ar ?? 0));
+  const ax = outX, ayQ = outY, az = outZ, aw = outW;
+  eulerToQuat(Number(bp ?? 0), Number(by ?? 0), Number(br ?? 0));
+  multiply(ax, ayQ, az, aw, outX, outY, outZ, outW);
+  outToEuler();
+  flushRotatorScratch();
+}
+
+export function inverseRotatorScratch(p: number, y: number, r: number): void {
+  eulerToQuat(Number(p ?? 0), Number(y ?? 0), Number(r ?? 0));
+  normalizeOut();
+  outX = -outX;
+  outY = -outY;
+  outZ = -outZ;
+  outToEuler();
+  flushRotatorScratch();
+}
+
+export function deltaRotatorScratch(
+  fp: number, fy: number, fr: number,
+  tp: number, ty: number, tr: number,
+): void {
+  eulerToQuat(Number(fp ?? 0), Number(fy ?? 0), Number(fr ?? 0));
+  normalizeOut();
+  outX = -outX;
+  outY = -outY;
+  outZ = -outZ;
+  outToEuler();
+  const invP = outPitch, invY = outYaw, invR = outRoll;
+  combineRotatorsScratch(invP, invY, invR, tp, ty, tr);
+}
+
+export function lerpRotatorScratch(
+  ap: number, ay: number, ar: number,
+  bp: number, by: number, br: number,
+  alpha: number,
+): void {
+  eulerToQuat(Number(ap ?? 0), Number(ay ?? 0), Number(ar ?? 0));
+  const ax = outX, ayQ = outY, az = outZ, aw = outW;
+  eulerToQuat(Number(bp ?? 0), Number(by ?? 0), Number(br ?? 0));
+  slerp(ax, ayQ, az, aw, outX, outY, outZ, outW, alpha);
+  outToEuler();
+  flushRotatorScratch();
+}
+
+export function rotatorAxisScratch(
+  p: number, y: number, r: number,
+  vx: number, vy: number, vz: number,
+): void {
+  eulerToQuat(Number(p ?? 0), Number(y ?? 0), Number(r ?? 0));
+  normalizeOut();
+  rotateOutIntoScratch(vx, vy, vz);
+}
+
+export function lookAtRotatorScratch(
+  fx: number, fy: number, fz: number,
+  tx: number, ty: number, tz: number,
+): void {
+  lookAt(
+    Number(fx ?? 0), Number(fy ?? 0), Number(fz ?? 0),
+    Number(tx ?? 0), Number(ty ?? 0), Number(tz ?? 0),
+  );
+  outToEuler();
+  flushRotatorScratch();
 }

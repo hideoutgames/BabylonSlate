@@ -394,6 +394,17 @@ export const arrayMapNodes: NodeDefinition[] = [
     ],
     codegen: (ctx) => {
       hoistCowHelpers(ctx);
+      if (ctx.isLinearSelfUpdate) {
+        return {
+          out: hoistedCall(
+            ctx,
+            "__arr_reverse_cow",
+            "a",
+            "(a != null && __cowUnique.has(a) ? a.reverse() : __cowOwn(a != null ? a.slice().reverse() : []))",
+            [ctx.input("array")],
+          ),
+        };
+      }
       return {
         out: hoistedCall(ctx, "__arr_reverse", "a", "__cowOwn(a != null ? a.slice().reverse() : [])", [ctx.input("array")]),
       };

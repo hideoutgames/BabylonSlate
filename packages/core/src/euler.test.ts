@@ -1,21 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
+  EULER_SCRATCH,
   combineRotators,
+  combineRotatorsScratch,
+  deltaRotator,
+  deltaRotatorScratch,
   eulerDegreesToQuaternion,
+  eulerToQuatScratch,
   inverseRotator,
+  inverseRotatorScratch,
   lerpRotator,
+  lerpRotatorScratch,
   slerpQuats,
+  slerpQuatsScratch,
   lookAtRotation,
   lookAtRotator,
+  lookAtRotatorScratch,
   inverseQuat,
+  inverseQuatScratch,
+  multiplyQuats,
+  multiplyQuatsScratch,
+  quatRotateVecScratch,
   quatRotateVector,
+  quatToEulerScratch,
   quatToRotator,
   quaternionToEulerDegrees,
+  rotatorAxisScratch,
   rotatorForward,
   rotatorRight,
   rotatorToQuat,
   rotatorUp,
   normalizeQuat,
+  normalizeQuatScratch,
 } from "./euler";
 
 const SQRT_HALF = Math.SQRT1_2;
@@ -157,5 +173,93 @@ describe("rotator object helpers", () => {
     expect([rotated.x, rotated.y, rotated.z].map((n) => Math.round(n * 1e9) / 1e9 + 0)).toEqual([1, 0, 0]);
     const back = quatRotateVector(inverseQuat(long), rotated);
     expect([back.x, back.y, back.z].map((n) => Math.round(n * 1e9) / 1e9 + 0)).toEqual([0, 0, 1]);
+  });
+
+  it("matches boxed rotation and quaternion helpers bit-for-bit across 500 deterministic edge and fuzzed inputs", () => {
+    let seed = 0x12345678;
+    const next = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const angle = (i: number) => {
+      if (i % 25 === 0) return 90;
+      if (i % 25 === 1) return -90;
+      if (i % 25 === 2) return 0;
+      if (i % 25 === 3) return 180;
+      if (i % 25 === 4) return -360;
+      return (next() - 0.5) * 720;
+    };
+    const expectRot = (boxed: { pitch: number; yaw: number; roll: number }) => {
+      expect(Object.is(EULER_SCRATCH.pitch, boxed.pitch)).toBe(true);
+      expect(Object.is(EULER_SCRATCH.yaw, boxed.yaw)).toBe(true);
+      expect(Object.is(EULER_SCRATCH.roll, boxed.roll)).toBe(true);
+    };
+    const expectQuat = (boxed: { x: number; y: number; z: number; w: number }) => {
+      expect(Object.is(EULER_SCRATCH.x, boxed.x)).toBe(true);
+      expect(Object.is(EULER_SCRATCH.y, boxed.y)).toBe(true);
+      expect(Object.is(EULER_SCRATCH.z, boxed.z)).toBe(true);
+      expect(Object.is(EULER_SCRATCH.w, boxed.w)).toBe(true);
+    };
+    const expectVec = (boxed: { x: number; y: number; z: number }) => {
+      expect(Object.is(EULER_SCRATCH.x, boxed.x)).toBe(true);
+      expect(Object.is(EULER_SCRATCH.y, boxed.y)).toBe(true);
+      expect(Object.is(EULER_SCRATCH.z, boxed.z)).toBe(true);
+    };
+
+    for (let i = 0; i < 500; i++) {
+      const a = { pitch: angle(i), yaw: angle(i + 7), roll: angle(i + 13) };
+      const b = { pitch: angle(i + 3), yaw: angle(i + 11), roll: angle(i + 19) };
+      const alpha = i % 30 === 0 ? Number.NaN : (next() - 0.25) * 2;
+
+      eulerToQuatScratch(a.pitch, a.yaw, a.roll);
+      expectQuat(rotatorToQuat(a));
+
+      combineRotatorsScratch(a.pitch, a.yaw, a.roll, b.pitch, b.yaw, b.roll);
+      expectRot(combineRotators(a, b));
+
+      deltaRotatorScratch(a.pitch, a.yaw, a.roll, b.pitch, b.yaw, b.roll);
+      expectRot(deltaRotator(a, b));
+
+      inverseRotatorScratch(a.pitch, a.yaw, a.roll);
+      expectRot(inverseRotator(a));
+
+      lerpRotatorScratch(a.pitch, a.yaw, a.roll, b.pitch, b.yaw, b.roll, alpha);
+      expectRot(lerpRotator(a, b, alpha));
+
+      rotatorAxisScratch(a.pitch, a.yaw, a.roll, 0, 0, 1);
+      expectVec(rotatorForward(a));
+      rotatorAxisScratch(a.pitch, a.yaw, a.roll, 1, 0, 0);
+      expectVec(rotatorRight(a));
+      rotatorAxisScratch(a.pitch, a.yaw, a.roll, 0, 1, 0);
+      expectVec(rotatorUp(a));
+
+      const qa = i % 40 === 0
+        ? { x: 0, y: 0, z: 0, w: 0 }
+        : { x: (next() - 0.5) * 4, y: (next() - 0.5) * 4, z: (next() - 0.5) * 4, w: (next() - 0.5) * 4 };
+      const qb = { x: (next() - 0.5) * 4, y: (next() - 0.5) * 4, z: (next() - 0.5) * 4, w: (next() - 0.5) * 4 };
+
+      quatToEulerScratch(qa.x, qa.y, qa.z, qa.w);
+      expectRot(quatToRotator(qa));
+
+      multiplyQuatsScratch(qa.x, qa.y, qa.z, qa.w, qb.x, qb.y, qb.z, qb.w);
+      expectQuat(multiplyQuats(qa, qb));
+
+      inverseQuatScratch(qa.x, qa.y, qa.z, qa.w);
+      expectQuat(inverseQuat(qa));
+
+      normalizeQuatScratch(qa.x, qa.y, qa.z, qa.w);
+      expectQuat(normalizeQuat(qa));
+
+      slerpQuatsScratch(qa.x, qa.y, qa.z, qa.w, qb.x, qb.y, qb.z, qb.w, alpha);
+      expectQuat(slerpQuats(qa, qb, alpha));
+
+      const v = { x: (next() - 0.5) * 20, y: (next() - 0.5) * 20, z: (next() - 0.5) * 20 };
+      quatRotateVecScratch(qa.x, qa.y, qa.z, qa.w, v.x, v.y, v.z);
+      expectVec(quatRotateVector(qa, v));
+
+      const target = i % 50 === 0 ? { ...v } : { x: (next() - 0.5) * 20, y: (next() - 0.5) * 20, z: (next() - 0.5) * 20 };
+      lookAtRotatorScratch(v.x, v.y, v.z, target.x, target.y, target.z);
+      expectRot(lookAtRotator(v, target));
+    }
   });
 });

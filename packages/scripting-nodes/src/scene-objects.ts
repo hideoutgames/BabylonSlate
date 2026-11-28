@@ -127,18 +127,63 @@ export const sceneObjectNodes: NodeDefinition[] = [
   // Component transforms
   ...componentTransformNodes(),
   // Actor offsets, rotations and distance
-  execNode("transform.addLocalOffset", "Add Actor Local Offset", "transform",
-    "Moves the actor along its own axes, as its rotation turns them; its scale does not stretch the move.",
-    [selfActorPin("target", "Target"), input("offset", "Delta Location", VEC3, { x: 0, y: 0, z: 0 })],
-    (ctx) => `ctx.addActorLocalOffset(${ctx.input("target")}, ${ctx.input("offset")});`),
-  execNode("transform.addLocalRotation", "Add Actor Local Rotation", "transform",
-    "Turns the actor about its own axes.",
-    [selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 })],
-    (ctx) => `ctx.addActorLocalRotation(${ctx.input("target")}, ${ctx.input("rotation")});`),
-  execNode("transform.addWorldRotation", "Add Actor World Rotation", "transform",
-    "Turns the actor about the world's axes.",
-    [selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 })],
-    (ctx) => `ctx.addActorWorldRotation(${ctx.input("target")}, ${ctx.input("rotation")});`),
+  {
+    id: "transform.addLocalOffset",
+    title: "Add Actor Local Offset",
+    category: "transform",
+    description: "Moves the actor along its own axes, as its rotation turns them; its scale does not stretch the move.",
+    pins: () => [...execPins(), selfActorPin("target", "Target"), input("offset", "Delta Location", VEC3, { x: 0, y: 0, z: 0 })],
+    codegen: (ctx) => {
+      const target = ctx.input("target");
+      if (ctx.isWired("offset")) {
+        const u = ctx.inputUnboxed?.("offset");
+        if (u && u.kind === "vec3") {
+          if (u.setup) ctx.emit(`${u.setup};`);
+          ctx.emit(`ctx.addActorLocalOffsetXYZ(${target}, ${u.x}, ${u.y}, ${u.z});`);
+          return;
+        }
+      }
+      ctx.emit(`ctx.addActorLocalOffset(${target}, ${ctx.input("offset")});`);
+    },
+  },
+  {
+    id: "transform.addLocalRotation",
+    title: "Add Actor Local Rotation",
+    category: "transform",
+    description: "Turns the actor about its own axes.",
+    pins: () => [...execPins(), selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 })],
+    codegen: (ctx) => {
+      const target = ctx.input("target");
+      if (ctx.isWired("rotation")) {
+        const u = ctx.inputUnboxed?.("rotation");
+        if (u && u.kind === "rotator") {
+          if (u.setup) ctx.emit(`${u.setup};`);
+          ctx.emit(`ctx.addActorLocalRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll});`);
+          return;
+        }
+      }
+      ctx.emit(`ctx.addActorLocalRotation(${target}, ${ctx.input("rotation")});`);
+    },
+  },
+  {
+    id: "transform.addWorldRotation",
+    title: "Add Actor World Rotation",
+    category: "transform",
+    description: "Turns the actor about the world's axes.",
+    pins: () => [...execPins(), selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 })],
+    codegen: (ctx) => {
+      const target = ctx.input("target");
+      if (ctx.isWired("rotation")) {
+        const u = ctx.inputUnboxed?.("rotation");
+        if (u && u.kind === "rotator") {
+          if (u.setup) ctx.emit(`${u.setup};`);
+          ctx.emit(`ctx.addActorWorldRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll});`);
+          return;
+        }
+      }
+      ctx.emit(`ctx.addActorWorldRotation(${target}, ${ctx.input("rotation")});`);
+    },
+  },
   execNode("transform.teleport", "Teleport", "transform",
     "Moves and turns the actor at once, without sweeping through what lies between.",
     [selfActorPin("target", "Target"), input("location", "Dest Location", VEC3, { x: 0, y: 0, z: 0 }),

@@ -214,6 +214,7 @@ export function createCodegenState(
 const COW_PURE_MUTATORS: Readonly<Record<string, string>> = {
   "array.append": "array",
   "array.appendArray": "array",
+  "array.reverse": "array",
 };
 const COW_EXEC_MUTATORS: Readonly<Record<string, string>> = {
   "array.set": "array",
@@ -387,7 +388,43 @@ function variableIdentityKey(node: GraphNode): string | undefined {
 }
 
 /**
- * Identifies linear container self-updates (`SetVar(v, Mutate(GetVar(v), ...))`)
+ * Returns true if any pure data dependency feeding `node`'s non-container input
+ * pins reads the same variable (`varKey`) or calls an opaque node. Used to keep
+ * multi-step COW chains sound so step 1's in-place mutation cannot be observed
+ * by step 2's other argument expressions.
+ */
+function sideInputsReadVariable(
+  index: GraphIndex,
+  node: GraphNode,
+  skipPinId: string,
+  varKey: string,
+): boolean {
+  const visited = new Set<string>();
+  const stack: string[] = [];
+  for (const pin of node.pins) {
+    if (pin.direction !== "in" || pin.kind !== "data" || pin.id === skipPinId) continue;
+    const edge = index.incoming(node.id, pin.id);
+    if (edge) stack.push(edge.sourceNodeId);
+  }
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const dep = index.node(id);
+    if (!dep) continue;
+    if (dep.typeId === "debug.executeJavaScript" || dep.typeId === "functions.call") return true;
+    if (dep.typeId === "variables.get" && variableIdentityKey(dep) === varKey) return true;
+    for (const pin of dep.pins) {
+      if (pin.direction !== "in" || pin.kind !== "data") continue;
+      const edge = index.incoming(dep.id, pin.id);
+      if (edge) stack.push(edge.sourceNodeId);
+    }
+  }
+  return false;
+}
+
+/**
+ * Identifies linear container self-updates (`SetVar(v, Mutate...(GetVar(v)))`)
  * and `variables.get` reads of containers whose references escape to non-observer nodes.
  */
 function analyzeContainerOwnership(
@@ -397,43 +434,81 @@ function analyzeContainerOwnership(
   const linearSelfUpdates = new Set<string>();
   const linearReadNodes = new Set<string>();
 
-  for (const node of graph.nodes) {
-    const purePin = COW_PURE_MUTATORS[node.typeId];
-    const execPin = COW_EXEC_MUTATORS[node.typeId];
-    const containerPin = purePin ?? execPin;
-    if (!containerPin) continue;
-
-    // Input container must come directly from a local or implicitSelf `variables.get`.
-    const inEdge = index.incoming(node.id, containerPin);
-    if (!inEdge) continue;
-    const getter = index.node(inEdge.sourceNodeId);
-    if (!getter || getter.typeId !== "variables.get") continue;
+  for (const getter of graph.nodes) {
+    if (getter.typeId !== "variables.get") continue;
     const getVarKey = variableIdentityKey(getter);
     if (!getVarKey) continue;
 
-    // Getter must only feed this mutator's container pin (no other consumer can alias it).
-    const getterOuts = index.outgoing(getter.id).filter((edge) => edge.sourcePinId === "value");
-    if (getterOuts.length !== 1 || getterOuts[0]!.targetNodeId !== node.id || getterOuts[0]!.targetPinId !== containerPin) {
-      continue;
+    // Follow a unique single-consumer chain of pure COW mutators (optionally ending in
+    // one exec COW mutator) terminating at a matching `variables.set` with unwired `out`.
+    const chain: Array<{ node: GraphNode; containerPin: string; isExec: boolean }> = [];
+    const seen = new Set<string>([getter.id]);
+    let currentId = getter.id;
+    let currentOutPin = "value";
+    let matchedSetter: GraphNode | undefined;
+
+    while (true) {
+      const outs = index.outgoing(currentId).filter((edge) => edge.sourcePinId === currentOutPin);
+      if (outs.length !== 1) break;
+      const edge = outs[0]!;
+      const next = index.node(edge.targetNodeId);
+      if (!next || seen.has(next.id)) break;
+      seen.add(next.id);
+
+      if (next.typeId === "variables.set" && edge.targetPinId === "value") {
+        if (
+          chain.length > 0 &&
+          variableIdentityKey(next) === getVarKey &&
+          index.outgoing(next.id).filter((e) => e.sourcePinId === "out").length === 0
+        ) {
+          matchedSetter = next;
+        }
+        break;
+      }
+
+      const purePin = COW_PURE_MUTATORS[next.typeId];
+      if (purePin !== undefined && edge.targetPinId === purePin) {
+        // An exec mutator cannot be followed by further pure mutators before the setter.
+        if (chain.length > 0 && chain[chain.length - 1]!.isExec) break;
+        chain.push({ node: next, containerPin: purePin, isExec: false });
+        currentId = next.id;
+        currentOutPin = "out";
+        continue;
+      }
+
+      const execPin = COW_EXEC_MUTATORS[next.typeId];
+      if (execPin !== undefined && edge.targetPinId === execPin) {
+        if (chain.length > 0 && chain[chain.length - 1]!.isExec) break;
+        chain.push({ node: next, containerPin: execPin, isExec: true });
+        currentId = next.id;
+        currentOutPin = "out";
+        continue;
+      }
+
+      break;
     }
 
-    // Mutator's `out` must feed a single `variables.set` writing back to the exact same variable,
-    // and that `variables.set`'s `out` must be unwired (no downstream alias).
-    const mutOuts = index.outgoing(node.id).filter((edge) => edge.sourcePinId === "out");
-    if (mutOuts.length !== 1 || mutOuts[0]!.targetPinId !== "value") continue;
-    const setter = index.node(mutOuts[0]!.targetNodeId);
-    if (!setter || setter.typeId !== "variables.set") continue;
-    if (variableIdentityKey(setter) !== getVarKey) continue;
-    const setterOuts = index.outgoing(setter.id).filter((edge) => edge.sourcePinId === "out");
-    if (setterOuts.length > 0) continue;
+    if (!matchedSetter || chain.length === 0) continue;
 
-    // For exec mutators, exec flow must run directly from the mutator into the setter.
-    if (execPin !== undefined) {
-      const nextExec = execSuccessorEdges(index, node.id);
-      if (nextExec.length !== 1 || nextExec[0]!.targetNodeId !== setter.id) continue;
+    // For a trailing exec mutator, exec flow must run directly from it into the setter.
+    const lastStep = chain[chain.length - 1]!;
+    if (lastStep.isExec) {
+      const nextExec = execSuccessorEdges(index, lastStep.node.id);
+      if (nextExec.length !== 1 || nextExec[0]!.targetNodeId !== matchedSetter.id) continue;
     }
 
-    linearSelfUpdates.add(node.id);
+    // For multi-step chains, no later step's other inputs may read the same variable
+    // (otherwise an earlier step's in-place mutation would be observed before SetVar runs).
+    let sideAlias = false;
+    for (let i = 1; i < chain.length; i++) {
+      if (sideInputsReadVariable(index, chain[i]!.node, chain[i]!.containerPin, getVarKey)) {
+        sideAlias = true;
+        break;
+      }
+    }
+    if (sideAlias) continue;
+
+    for (const step of chain) linearSelfUpdates.add(step.node.id);
     linearReadNodes.add(getter.id);
   }
 
@@ -623,7 +698,7 @@ export function trackEpochFragment(s: CodegenState, line: BodyLine, fragment: st
 }
 
 /** Names of memo slots, pure-expression helpers and entry-local temps referenced by `text`. */
-const DECLARED_CLOSURE = /(?<![\w$])(__memo_\d+|_pure_\d+)(?:_at|_v|_x|_y|_z|_w)?(?![\w$])/g;
+const DECLARED_CLOSURE = /(?<![\w$])(__memo_\d+|_pure_\d+)(?:_at|_v|_x|_y|_z|_w|_pitch|_yaw|_roll)?(?![\w$])/g;
 const ENTRY_TEMP = /(?<![\w$])(__s\d+|__u\d+)(?![\w$])/g;
 
 /**
@@ -696,7 +771,8 @@ export function memoUnboxedVector(s: CodegenState, key: string, vec: UnboxedVect
   if (cached) return cached;
   const axes = vec.kind === "vec2" ? (["x", "y"] as const)
     : vec.kind === "vec3" ? (["x", "y", "z"] as const)
-      : (["x", "y", "z", "w"] as const);
+      : vec.kind === "rotator" ? (["pitch", "yaw", "roll"] as const)
+        : (["x", "y", "z", "w"] as const);
   const name = `__memo_${s.memoDecls.length}`;
   const slots = axes.map((a) => `${name}_${a}`).join(", ");
   s.memoDecls.push(`  let ${name}_at = -1, ${slots};`);
@@ -707,7 +783,9 @@ export function memoUnboxedVector(s: CodegenState, key: string, vec: UnboxedVect
     ? { kind: "vec2", x: `${name}_x`, y: `${name}_y`, setup }
     : vec.kind === "vec3"
       ? { kind: "vec3", x: `${name}_x`, y: `${name}_y`, z: `${name}_z`, setup }
-      : { kind: vec.kind, x: `${name}_x`, y: `${name}_y`, z: `${name}_z`, w: `${name}_w`, setup };
+      : vec.kind === "rotator"
+        ? { kind: "rotator", pitch: `${name}_pitch`, yaw: `${name}_yaw`, roll: `${name}_roll`, setup }
+        : { kind: vec.kind, x: `${name}_x`, y: `${name}_y`, z: `${name}_z`, w: `${name}_w`, setup };
   s.memoUnboxedByKey.set(key, result);
   return result;
 }

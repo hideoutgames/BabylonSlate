@@ -252,7 +252,7 @@ export function disconnectedPinLiteral(
 }
 
 /**
- * Unboxed numeric component literals for a disconnected `vec2`/`vec3`/`vec4`/`quat`/`color`
+ * Unboxed numeric component literals for a disconnected `vec2`/`vec3`/`vec4`/`rotator`/`quat`/`color`
  * input pin, or undefined when the pin is not a vector-like kind.
  */
 export function disconnectedVectorComponents(
@@ -261,7 +261,14 @@ export function disconnectedVectorComponents(
   registry: NodeRegistry,
 ): UnboxedVector | undefined {
   const kind = dataPin.type.kind;
-  if (kind !== "vec2" && kind !== "vec3" && kind !== "vec4" && kind !== "quat" && kind !== "color") {
+  if (
+    kind !== "vec2" &&
+    kind !== "vec3" &&
+    kind !== "vec4" &&
+    kind !== "rotator" &&
+    kind !== "quat" &&
+    kind !== "color"
+  ) {
     return undefined;
   }
   const prop = readPinDefaultForPin(node.properties, dataPin);
@@ -274,6 +281,7 @@ export function disconnectedVectorComponents(
   };
   if (kind === "vec2") return { kind: "vec2", x: num("x", 0), y: num("y", 0) };
   if (kind === "vec3") return { kind: "vec3", x: num("x", 0), y: num("y", 0), z: num("z", 0) };
+  if (kind === "rotator") return { kind: "rotator", pitch: num("pitch", 0), yaw: num("yaw", 0), roll: num("roll", 0) };
   return {
     kind,
     x: num("x", 0),

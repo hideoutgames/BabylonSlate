@@ -9,6 +9,7 @@ import {
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
 import { selfActorPin } from "./self-pin";
+import { readEulerScratch } from "./unboxed-helpers";
 
 type Ctx = Parameters<NodeDefinition["codegen"]>[0];
 
@@ -127,6 +128,18 @@ export const transformNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.quatToRotator(${ctx.input("target")}?.transform?.rotation)`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) return undefined;
+      const q = ctx.allocTemp();
+      return {
+        out: readEulerScratch(
+          ctx,
+          "rotator",
+          `ctx.quatToRotatorScalar(${q}?.x ?? 0, ${q}?.y ?? 0, ${q}?.z ?? 0, ${q}?.w ?? 1)`,
+          `${q} = (${ctx.input("target")})?.transform?.rotation`,
+        ),
+      };
+    },
   },
   {
     id: "transform.setRotation",
@@ -139,9 +152,16 @@ export const transformNodes: NodeDefinition[] = [
       pin("rotation", "Rotation", "in", ROTATOR),
     ],
     codegen: (ctx) => {
-      ctx.emit(
-        `ctx.setActorRotation(${ctx.input("target")}, ${ctx.input("rotation")});`,
-      );
+      const target = ctx.input("target");
+      if (ctx.isWired("rotation")) {
+        const u = ctx.inputUnboxed?.("rotation");
+        if (u && u.kind === "rotator") {
+          if (u.setup) ctx.emit(`${u.setup};`);
+          ctx.emit(`ctx.setActorRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll});`);
+          return;
+        }
+      }
+      ctx.emit(`ctx.setActorRotation(${target}, ${ctx.input("rotation")});`);
     },
   },
   {

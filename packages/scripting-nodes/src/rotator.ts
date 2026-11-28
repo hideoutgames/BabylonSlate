@@ -8,6 +8,29 @@ import {
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
 import { NEARLY_EQUAL_TOLERANCE } from "./math";
+import {
+  joinSetups,
+  readEulerScratch,
+  readVectorAsUnboxed,
+  vecAxis,
+  withSetup,
+} from "./unboxed-helpers";
+
+type Ctx = Parameters<NodeDefinition["codegen"]>[0];
+
+function rotatorAxisUnboxed(ctx: Ctx, vx: number, vy: number, vz: number) {
+  if (!ctx.allocTemp) return undefined;
+  const r = readVectorAsUnboxed(ctx, "in", "rotator");
+  if (!r) return undefined;
+  return {
+    out: readEulerScratch(
+      ctx,
+      "vec3",
+      `ctx.rotatorAxisScalar(${vecAxis(r, "pitch")}, ${vecAxis(r, "yaw")}, ${vecAxis(r, "roll")}, ${vx}, ${vy}, ${vz})`,
+      r.setup,
+    ),
+  };
+}
 
 export const rotatorNodes: NodeDefinition[] = [
   {
@@ -23,6 +46,20 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.combineRotators(${ctx.input("a")}, ${ctx.input("b")})`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) return undefined;
+      const a = readVectorAsUnboxed(ctx, "a", "rotator");
+      const b = readVectorAsUnboxed(ctx, "b", "rotator");
+      if (!a || !b) return undefined;
+      return {
+        out: readEulerScratch(
+          ctx,
+          "rotator",
+          `ctx.combineRotatorsScalar(${vecAxis(a, "pitch")}, ${vecAxis(a, "yaw")}, ${vecAxis(a, "roll")}, ${vecAxis(b, "pitch")}, ${vecAxis(b, "yaw")}, ${vecAxis(b, "roll")})`,
+          joinSetups([a.setup, b.setup]),
+        ),
+      };
+    },
   },
   {
     id: "rotator.delta",
@@ -37,6 +74,20 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.deltaRotator(${ctx.input("from")}, ${ctx.input("to")})`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) return undefined;
+      const from = readVectorAsUnboxed(ctx, "from", "rotator");
+      const to = readVectorAsUnboxed(ctx, "to", "rotator");
+      if (!from || !to) return undefined;
+      return {
+        out: readEulerScratch(
+          ctx,
+          "rotator",
+          `ctx.deltaRotatorScalar(${vecAxis(from, "pitch")}, ${vecAxis(from, "yaw")}, ${vecAxis(from, "roll")}, ${vecAxis(to, "pitch")}, ${vecAxis(to, "yaw")}, ${vecAxis(to, "roll")})`,
+          joinSetups([from.setup, to.setup]),
+        ),
+      };
+    },
   },
   {
     id: "rotator.inverse",
@@ -50,6 +101,19 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.inverseRotator(${ctx.input("in")})`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) return undefined;
+      const r = readVectorAsUnboxed(ctx, "in", "rotator");
+      if (!r) return undefined;
+      return {
+        out: readEulerScratch(
+          ctx,
+          "rotator",
+          `ctx.inverseRotatorScalar(${vecAxis(r, "pitch")}, ${vecAxis(r, "yaw")}, ${vecAxis(r, "roll")})`,
+          r.setup,
+        ),
+      };
+    },
   },
   {
     id: "rotator.lerp",
@@ -66,6 +130,20 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.lerpRotator(${ctx.input("a")}, ${ctx.input("b")}, ${ctx.input("alpha")})`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) return undefined;
+      const a = readVectorAsUnboxed(ctx, "a", "rotator");
+      const b = readVectorAsUnboxed(ctx, "b", "rotator");
+      if (!a || !b) return undefined;
+      return {
+        out: readEulerScratch(
+          ctx,
+          "rotator",
+          `ctx.lerpRotatorScalar(${vecAxis(a, "pitch")}, ${vecAxis(a, "yaw")}, ${vecAxis(a, "roll")}, ${vecAxis(b, "pitch")}, ${vecAxis(b, "yaw")}, ${vecAxis(b, "roll")}, ${ctx.input("alpha")})`,
+          joinSetups([a.setup, b.setup]),
+        ),
+      };
+    },
   },
   {
     id: "rotator.forward",
@@ -79,6 +157,7 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.rotatorForward(${ctx.input("in")})`,
     }),
+    codegenUnboxed: (ctx) => rotatorAxisUnboxed(ctx, 0, 0, 1),
   },
   {
     id: "rotator.right",
@@ -92,6 +171,7 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.rotatorRight(${ctx.input("in")})`,
     }),
+    codegenUnboxed: (ctx) => rotatorAxisUnboxed(ctx, 1, 0, 0),
   },
   {
     id: "rotator.up",
@@ -105,6 +185,7 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.rotatorUp(${ctx.input("in")})`,
     }),
+    codegenUnboxed: (ctx) => rotatorAxisUnboxed(ctx, 0, 1, 0),
   },
   {
     id: "rotator.lookAt",
@@ -119,6 +200,20 @@ export const rotatorNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `ctx.lookAtRotator(${ctx.input("from")}, ${ctx.input("target")})`,
     }),
+    codegenUnboxed: (ctx) => {
+      if (!ctx.allocTemp) return undefined;
+      const from = readVectorAsUnboxed(ctx, "from", "vec3");
+      const target = readVectorAsUnboxed(ctx, "target", "vec3");
+      if (!from || !target) return undefined;
+      return {
+        out: readEulerScratch(
+          ctx,
+          "rotator",
+          `ctx.lookAtRotatorScalar(${vecAxis(from, "x")}, ${vecAxis(from, "y")}, ${vecAxis(from, "z")}, ${vecAxis(target, "x")}, ${vecAxis(target, "y")}, ${vecAxis(target, "z")})`,
+          joinSetups([from.setup, target.setup]),
+        ),
+      };
+    },
   },
   {
     id: "rotator.nearlyEqual",
@@ -135,6 +230,19 @@ export const rotatorNodes: NodeDefinition[] = [
     // Each axis difference wraps to [-180, 180), so 0 and 360 are equal. Tolerance is in degrees.
     codegen: (ctx) => {
       ctx.hoist("var __rot_axisDelta = (x) => Math.abs((((x % 360) + 540) % 360) - 180);");
+      if (ctx.allocTemp && ((ctx.isWired("a") && ctx.inputUnboxed?.("a")) || (ctx.isWired("b") && ctx.inputUnboxed?.("b")))) {
+        const a = readVectorAsUnboxed(ctx, "a", "rotator");
+        const b = readVectorAsUnboxed(ctx, "b", "rotator");
+        if (a && b) {
+          const t = ctx.allocTemp();
+          const tAssign = `${t} = (${ctx.input("tolerance")})`;
+          const cond =
+            `__rot_axisDelta(${vecAxis(a, "pitch")} - ${vecAxis(b, "pitch")}) <= ${t} && ` +
+            `__rot_axisDelta(${vecAxis(a, "yaw")} - ${vecAxis(b, "yaw")}) <= ${t} && ` +
+            `__rot_axisDelta(${vecAxis(a, "roll")} - ${vecAxis(b, "roll")}) <= ${t}`;
+          return { out: withSetup(joinSetups([a.setup, b.setup, tAssign]), cond) };
+        }
+      }
       return {
         out: hoistedCall(
           ctx,
