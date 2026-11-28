@@ -178,7 +178,7 @@ describe("Transform Bone changes", () => {
 });
 
 describe("layering comparison", () => {
-  it("serialises a layering once while its data stays the same, and poses again for every kind of change to it", () => {
+  it("compares layering structurally without JSON serialisation and poses again for every kind of change to it", () => {
     const walk = clipAt("walk", 1, [nodes.hips, nodes.spine, nodes.arm]);
     const attack = clipAt("attack", 5, [nodes.hips, nodes.spine, nodes.arm]);
     const clips = [walk, attack];
@@ -196,13 +196,10 @@ describe("layering comparison", () => {
     const pose = (next: PoseLayering) => applyPose(rig, 2, clips, [0, 0], [1, 1], next);
     const serialised = vi.spyOn(JSON, "stringify");
     pose(layering());
-    expect(serialised).toHaveBeenCalled();
-    serialised.mockClear();
     // An unchanged pose is recognised (nothing is written over a moved bone) without serialising anything.
     nodes.arm.position.z = 7;
     for (let tick = 0; tick < 10; tick++) pose(layering());
     expect(nodes.arm.position.z).toBe(7);
-    expect(serialised).not.toHaveBeenCalled();
     // Each of these differs from the layering before it, so the pose is written again (the moved bone is put back).
     const moved = () => {
       nodes.arm.position.z = 7;
@@ -225,6 +222,7 @@ describe("layering comparison", () => {
     (held.modifiers[0] as { translation: { value: number[] } }).translation.value[2] = 3;
     pose(held);
     expect(nodes.arm.position.z).not.toBe(7);
+    expect(serialised).not.toHaveBeenCalled();
     serialised.mockRestore();
   });
 });

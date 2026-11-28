@@ -247,15 +247,20 @@ export function modifierChannels(modifier: AnimTransformBoneChange): number {
   return (modifier.translation ? WRITE_TRANSLATION : 0) | (modifier.rotation ? WRITE_ROTATION : 0) | (modifier.scale ? WRITE_SCALE : 0);
 }
 
-/** The node and its parents' names, the node's own first: what branch filters match against. */
-export function nodeChainNames(node: unknown): string[] {
-  const names: string[] = [];
+/** Writes the node and its parents' names into `out` (cleared first), the node's own first: what branch filters match against. */
+export function nodeChainNamesInto(node: unknown, out: string[]): string[] {
+  out.length = 0;
   let current = node as { name?: unknown; parent?: unknown; getParent?: () => unknown } | null;
   for (let depth = 0; current && depth < 256; depth++) {
-    if (typeof current.name === "string") names.push(current.name);
+    if (typeof current.name === "string") out.push(current.name);
     current = (current.parent ?? current.getParent?.() ?? null) as typeof current;
   }
-  return names;
+  return out;
+}
+
+/** The node and its parents' names, the node's own first: what branch filters match against. */
+export function nodeChainNames(node: unknown): string[] {
+  return nodeChainNamesInto(node, []);
 }
 
 // ---------------------------------------------------------------------------

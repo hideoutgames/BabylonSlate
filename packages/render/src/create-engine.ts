@@ -1195,7 +1195,8 @@ function initializeEngine(
     (command) => applyAnimStateToScene(animHostReportingMissing, command),
     options.onAnimVisibility,
   );
-  scene.onBeforeRenderObservable.add(() => animVisibility.flush());
+  // Registered with insertFirst after SceneRenderCoordinator so animations pose before updatePoseBounds and culling.
+  scene.onBeforeRenderObservable.add(() => animVisibility.flush(), undefined, true);
   // Play world sprites batch into persistent thin-instanced quads, flushed after animVisibility and LayerImageAtlas.
   // Simulation Edit's transform tools pick and outline meshes, which a batch's sprites are not, and
   // `worlddebug spritebatching off` sizes what batching saves: both eject every sprite to a quad of its own (the
@@ -2419,7 +2420,8 @@ function initializeEngine(
   function prepareSnapshot() {
     syncSharedSnapshot();
     // What a snapshot places from the pose (bone attachments, the lights and cameras they carry) reads the latest one.
-    animVisibility.flush();
+    // Defer visibility publication to onBeforeRenderObservable after applySnapshotToScene updates cameras and actors.
+    animVisibility.flush(false);
     const sampled = snapshots.sample();
     if (!sampled) return null;
     const layoutGeneration = snapshots.layoutGeneration;

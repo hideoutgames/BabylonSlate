@@ -101,8 +101,9 @@ function graphCanCullOffscreen(document: AnimGraphDocument): boolean {
         cullable = false;
         break;
       }
-      if (Array.isArray(data.samples)) {
-        for (const sample of data.samples as Array<Record<string, unknown>>) {
+      const blendSpace = data.blendSpace as { samples?: unknown } | undefined;
+      if (Array.isArray(blendSpace?.samples)) {
+        for (const sample of blendSpace.samples as Array<Record<string, unknown>>) {
           if (sample?.rootMotion || (Array.isArray(sample?.events) && sample.events.length > 0)) {
             cullable = false;
             break;

@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   animBranchWeight,
   parseAnimBranchFilterKey,
+  type AnimBoneChannel,
   type AnimBoneModifier,
   type AnimLayerBlend,
   type AnimLayerMaskRef,
@@ -12,7 +13,7 @@ import {
   lookAtLocalTrs,
   modifiedLocalTrs,
   modifierChannels,
-  nodeChainNames,
+  nodeChainNamesInto,
   readNodeTrs,
   twoBoneIkLocalTrs,
   TRS_LENGTH,
@@ -473,10 +474,12 @@ export interface PoseRig {
   readonly lastClips: (PoseClip | undefined)[];
   readonly lastFrames: number[];
   readonly lastWeights: number[];
-  /** The last pose's layering (`layeringSignature`), "" for none. */
-  lastLayering: string;
-  /** The last layering serialised for this rig, so the same one is not serialised again. */
-  layeringMemo: LayeringMemo | null;
+  /** The last pose's layering snapshot (value copy), null for none. */
+  lastLayering: LayeringSnapshot | null;
+  /** The blends last summed into `blendSums`, so unchanged blends skip recomputing sums; -1 when stale. */
+  lastBlendsCount: number;
+  readonly lastBlendWeights: number[][];
+  readonly lastBlendFilters: string[][];
   /** Per branch filter key: each property's weight under it, worked out from its target's chain of names once. */
   readonly branchWeights: Map<string, Float64Array>;
   /** Per-pose scratch: each blend's summed input weight per property, and each layer's weight per property. */
@@ -559,8 +562,10 @@ function buildPoseRig(clips: readonly PoseClip[]): PoseRig {
     lastClips: [],
     lastFrames: [],
     lastWeights: [],
-    lastLayering: "",
-    layeringMemo: null,
+    lastLayering: null,
+    lastBlendsCount: -1,
+    lastBlendWeights: [],
+    lastBlendFilters: [],
     branchWeights: new Map(),
     blendSums: [],
     layerFactors: [],
@@ -601,7 +606,8 @@ export function invalidatePoseRig(clips: readonly PoseClip[] | undefined): void 
   rig.written.fill(0);
   rig.posed.fill(1);
   rig.lastCount = -1;
-  rig.lastLayering = "";
+  rig.lastLayering = null;
+  rig.lastBlendsCount = -1;
 }
 
 /**
@@ -627,108 +633,227 @@ export interface PoseAdditive {
   readonly frame: number;
 }
 
-/** A forced pose's layering: never a signature, so the pose after it poses again. */
-const FORCED_LAYERING = "\u0000forced";
-
-/**
- * Whether `value` serialises to the JSON text `parsed` was read from, up to the order of an object's keys, without
- * serialising it: an array entry that is undefined or not finite reads as null, and an object key holding undefined
- * is absent, as `JSON.stringify` writes them.
- */
-function matchesParsedJson(value: unknown, parsed: unknown): boolean {
-  if (value === null || typeof value !== "object") {
-    if (typeof value === "number") return Number.isFinite(value) ? value === parsed : parsed === null;
-    if (typeof value === "string" || typeof value === "boolean") return value === parsed;
-    return parsed === null;
-  }
-  if (Array.isArray(value)) {
-    if (!Array.isArray(parsed) || parsed.length !== value.length) return false;
-    for (let at = 0; at < value.length; at++) if (!matchesParsedJson(value[at], parsed[at])) return false;
-    return true;
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-  const expected = parsed as Record<string, unknown>;
-  const holder = value as Record<string, unknown>;
-  for (const key in holder) {
-    const entry = holder[key];
-    if (entry === undefined) continue;
-    if (!(key in expected) || !matchesParsedJson(entry, expected[key])) return false;
-  }
-  // And nothing the text holds is missing from the value.
-  for (const key in expected) if (holder[key] === undefined) return false;
-  return true;
+interface ChannelSnapshot {
+  mode: AnimBoneChannel["mode"];
+  space: AnimBoneChannel["space"];
+  value: number[];
 }
 
-/** The last layering a rig serialised: its signature, and what it was built from, to recognise the same layering. */
-interface LayeringMemo {
+type ModifierSnapshot =
+  | {
+    kind: "transform";
+    bone: string;
+    alpha: number;
+    translation?: ChannelSnapshot;
+    rotation?: ChannelSnapshot;
+    scale?: ChannelSnapshot;
+    masks?: AnimLayerMaskRef[];
+  }
+  | {
+    kind: "lookAt";
+    bone: string;
+    alpha: number;
+    target: number[];
+    targetSpace: string;
+    aimAxis: number[];
+    upAxis?: number[];
+    limitDegrees: number;
+    masks?: AnimLayerMaskRef[];
+  }
+  | {
+    kind: "twoBoneIk";
+    bone: string;
+    alpha: number;
+    effector: number[];
+    effectorSpace: string;
+    jointTarget?: number[];
+    jointTargetSpace: string;
+    maxStretch: number;
+    keepEffectorRotation: boolean;
+    masks?: AnimLayerMaskRef[];
+  };
+
+/** Value snapshot of the last non-forced layering applied to a rig, immune to in-place command mutations. */
+interface LayeringSnapshot {
   count: number;
-  signature: string;
-  /** `[masks, blends, modifiers]` as parsed back from the signature: a copy no later edit of a command reaches. */
-  parsed: [unknown[], unknown, unknown];
+  masks: Array<AnimLayerMaskRef[] | null>;
+  blends: Array<{ filters: string[]; weights: number[] }>;
+  modifiers: ModifierSnapshot[];
   additive: Array<{ reference: PoseClip | null; frame: number } | null>;
   locks: Array<string | null>;
 }
 
-/** Whether `layering` over `count` clips is the layering `memo` holds: equal data, whichever objects hold it. */
-function sameLayering(memo: LayeringMemo, count: number, layering: PoseLayering): boolean {
-  if (memo.count !== count) return false;
-  for (let l = 0; l < count; l++) {
-    const entry = layering.additive?.[l];
-    const known = memo.additive[l]!;
-    // The same base clip has the same asset and name, which is what the signature holds of it.
-    if (entry ? !known || known.reference !== entry.reference || known.frame !== entry.frame : known !== null) return false;
-    if ((layering.rootLock?.[l] ?? null) !== memo.locks[l]) return false;
-  }
-  const [masks, blends, modifiers] = memo.parsed;
-  for (let l = 0; l < count; l++) if (!matchesParsedJson(layering.masks[l] ?? null, masks[l])) return false;
-  return matchesParsedJson(layering.blends, blends) && matchesParsedJson(layering.modifiers, modifiers);
+function sameNum(a: number, b: number): boolean {
+  return a === b || (a !== a && b !== b);
 }
 
-/**
- * The layering as one string, so a pose whose clips and layering are unchanged writes nothing. Every pose of a rig
- * with blends, changes, additive clips or root motion needs it, and a state usually sends the same layering tick
- * after tick in new objects: the layering is compared with the last one serialised for the rig (`sameLayering`, by
- * value, so a command edited in place is still seen) and serialised only when it differs.
- */
-function layeringSignature(rig: PoseRig, count: number, layering: PoseLayering | null | undefined): string {
-  if (!layering) return "";
-  let anyAdditive = false;
-  let anyLock = false;
-  for (let l = 0; l < count; l++) {
-    anyAdditive ||= layering.additive?.[l] !== undefined;
-    anyLock ||= layering.rootLock?.[l] !== undefined;
+function sameNumberList(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!sameNum(a[i]!, b[i]!)) return false;
+  return true;
+}
+
+function sameMaskRefs(a: readonly AnimLayerMaskRef[] | undefined, b: readonly AnimLayerMaskRef[] | null | undefined): boolean {
+  if (!a || a.length === 0) return !b || b.length === 0;
+  if (!b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.blend !== b[i]!.blend || a[i]!.input !== b[i]!.input) return false;
   }
-  if (layering.blends.length === 0 && layering.modifiers.length === 0 && !anyAdditive && !anyLock) return "";
-  const memo = rig.layeringMemo;
-  if (memo && sameLayering(memo, count, layering)) return memo.signature;
-  const additive: Array<string | null> = [];
-  const additiveBases: LayeringMemo["additive"] = [];
-  const locks: Array<string | null> = [];
-  const masks: Array<readonly AnimLayerMaskRef[] | null> = [];
+  return true;
+}
+
+function sameChannel(a: AnimBoneChannel | undefined, b: ChannelSnapshot | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.mode === b.mode && a.space === b.space && sameNumberList(a.value, b.value);
+}
+
+function sameModifier(a: AnimBoneModifier, b: ModifierSnapshot): boolean {
+  if (a.kind !== b.kind || a.bone !== b.bone || !sameNum(a.alpha, b.alpha) || !sameMaskRefs(a.masks, b.masks)) return false;
+  if (a.kind === "transform" && b.kind === "transform") {
+    return sameChannel(a.translation, b.translation) && sameChannel(a.rotation, b.rotation) && sameChannel(a.scale, b.scale);
+  }
+  if (a.kind === "lookAt" && b.kind === "lookAt") {
+    return a.targetSpace === b.targetSpace && sameNum(a.limitDegrees, b.limitDegrees) &&
+      sameNumberList(a.target, b.target) && sameNumberList(a.aimAxis, b.aimAxis) && sameNumberList(a.upAxis, b.upAxis);
+  }
+  if (a.kind === "twoBoneIk" && b.kind === "twoBoneIk") {
+    return a.effectorSpace === b.effectorSpace && a.jointTargetSpace === b.jointTargetSpace &&
+      sameNum(a.maxStretch, b.maxStretch) && a.keepEffectorRotation === b.keepEffectorRotation &&
+      sameNumberList(a.effector, b.effector) && sameNumberList(a.jointTarget, b.jointTarget);
+  }
+  return false;
+}
+
+function cloneMaskRefs(masks: readonly AnimLayerMaskRef[] | undefined): AnimLayerMaskRef[] | undefined {
+  if (!masks || masks.length === 0) return undefined;
+  const copy: AnimLayerMaskRef[] = new Array(masks.length);
+  for (let i = 0; i < masks.length; i++) copy[i] = { blend: masks[i]!.blend, input: masks[i]!.input };
+  return copy;
+}
+
+function cloneChannel(channel: AnimBoneChannel | undefined): ChannelSnapshot | undefined {
+  return channel ? { mode: channel.mode, space: channel.space, value: channel.value.slice() } : undefined;
+}
+
+function cloneModifier(modifier: AnimBoneModifier): ModifierSnapshot {
+  const masks = cloneMaskRefs(modifier.masks);
+  if (modifier.kind === "transform") {
+    return {
+      kind: "transform",
+      bone: modifier.bone,
+      alpha: modifier.alpha,
+      translation: cloneChannel(modifier.translation),
+      rotation: cloneChannel(modifier.rotation),
+      scale: cloneChannel(modifier.scale),
+      masks,
+    };
+  }
+  if (modifier.kind === "lookAt") {
+    return {
+      kind: "lookAt",
+      bone: modifier.bone,
+      alpha: modifier.alpha,
+      target: modifier.target.slice(),
+      targetSpace: modifier.targetSpace,
+      aimAxis: modifier.aimAxis.slice(),
+      upAxis: modifier.upAxis?.slice(),
+      limitDegrees: modifier.limitDegrees,
+      masks,
+    };
+  }
+  if (modifier.kind === "twoBoneIk") {
+    return {
+      kind: "twoBoneIk",
+      bone: modifier.bone,
+      alpha: modifier.alpha,
+      effector: modifier.effector.slice(),
+      effectorSpace: modifier.effectorSpace,
+      jointTarget: modifier.jointTarget?.slice(),
+      jointTargetSpace: modifier.jointTargetSpace,
+      maxStretch: modifier.maxStretch,
+      keepEffectorRotation: modifier.keepEffectorRotation,
+      masks,
+    };
+  }
+  throw new Error(`Unexpected non-forced modifier kind: ${modifier.kind}`);
+}
+
+function hasActiveLayering(count: number, layering: PoseLayering | null | undefined): boolean {
+  if (!layering) return false;
+  if (layering.blends.length > 0 || layering.modifiers.length > 0) return true;
+  for (let l = 0; l < count; l++) {
+    if (layering.additive?.[l] !== undefined || layering.rootLock?.[l] !== undefined) return true;
+  }
+  return false;
+}
+
+function sameLayeringSnapshot(snapshot: LayeringSnapshot, count: number, layering: PoseLayering): boolean {
+  if (snapshot.count !== count) return false;
+  if (snapshot.blends.length !== layering.blends.length) return false;
+  if (snapshot.modifiers.length !== layering.modifiers.length) return false;
   for (let l = 0; l < count; l++) {
     const entry = layering.additive?.[l];
-    additive.push(entry ? `${entry.reference?.clipAssetGuid ?? ""}\0${entry.reference?.name ?? ""}\0${entry.frame}` : null);
-    additiveBases.push(entry ? { reference: entry.reference, frame: entry.frame } : null);
-    locks.push(layering.rootLock?.[l] ?? null);
-    masks.push(layering.masks[l] ?? null);
+    const known = snapshot.additive[l]!;
+    if (entry ? !known || known.reference !== entry.reference || !sameNum(known.frame, entry.frame) : known !== null) return false;
+    if ((layering.rootLock?.[l] ?? null) !== snapshot.locks[l]) return false;
+    if (!sameMaskRefs(layering.masks[l], snapshot.masks[l])) return false;
   }
-  const serialised = JSON.stringify([masks, layering.blends, layering.modifiers]);
-  const signature = `${serialised}${JSON.stringify([additive, locks])}`;
-  rig.layeringMemo = { count, signature, parsed: JSON.parse(serialised) as LayeringMemo["parsed"], additive: additiveBases, locks };
-  return signature;
+  for (let b = 0; b < layering.blends.length; b++) {
+    const blend = layering.blends[b]!;
+    const known = snapshot.blends[b]!;
+    if (blend.filters.length !== known.filters.length || blend.weights.length !== known.weights.length) return false;
+    for (let i = 0; i < blend.filters.length; i++) if (blend.filters[i] !== known.filters[i]) return false;
+    for (let i = 0; i < blend.weights.length; i++) if (!sameNum(blend.weights[i]!, known.weights[i]!)) return false;
+  }
+  for (let m = 0; m < layering.modifiers.length; m++) {
+    if (!sameModifier(layering.modifiers[m]!, snapshot.modifiers[m]!)) return false;
+  }
+  return true;
+}
+
+function recordLayeringSnapshot(count: number, layering: PoseLayering): LayeringSnapshot {
+  const masks: Array<AnimLayerMaskRef[] | null> = new Array(count);
+  const additive: LayeringSnapshot["additive"] = new Array(count);
+  const locks: Array<string | null> = new Array(count);
+  for (let l = 0; l < count; l++) {
+    masks[l] = cloneMaskRefs(layering.masks[l]) ?? null;
+    const entry = layering.additive?.[l];
+    additive[l] = entry ? { reference: entry.reference, frame: entry.frame } : null;
+    locks[l] = layering.rootLock?.[l] ?? null;
+  }
+  const blends: LayeringSnapshot["blends"] = new Array(layering.blends.length);
+  for (let b = 0; b < layering.blends.length; b++) {
+    const blend = layering.blends[b]!;
+    blends[b] = { filters: blend.filters.slice(), weights: blend.weights.slice() };
+  }
+  const modifiers: ModifierSnapshot[] = new Array(layering.modifiers.length);
+  for (let m = 0; m < layering.modifiers.length; m++) {
+    modifiers[m] = cloneModifier(layering.modifiers[m]!);
+  }
+  return { count, masks, blends, modifiers, additive, locks };
 }
 
 /** Whether the pose's layers are the last pose's, which then still stands. Records them otherwise. */
 function samePose(
-  rig: PoseRig, count: number, clips: ArrayLike<PoseClip | undefined>, frames: ArrayLike<number>, weights: ArrayLike<number>,
-  layering: string,
+  rig: PoseRig,
+  count: number,
+  clips: ArrayLike<PoseClip | undefined>,
+  frames: ArrayLike<number>,
+  weights: ArrayLike<number>,
+  layering: PoseLayering | null | undefined,
 ): boolean {
-  let same = rig.lastCount === count && rig.lastLayering === layering;
-  rig.lastLayering = layering;
+  let same = rig.lastCount === count;
   for (let l = 0; same && l < count; l++) {
-    same = rig.lastClips[l] === clips[l] && rig.lastFrames[l] === frames[l] && rig.lastWeights[l] === weights[l];
+    same = rig.lastClips[l] === clips[l] && sameNum(rig.lastFrames[l]!, frames[l]!) && sameNum(rig.lastWeights[l]!, weights[l]!);
   }
-  if (same) return true;
+  const active = hasActiveLayering(count, layering);
+  if (same) {
+    if (!active && rig.lastLayering === null) return true;
+    if (active && rig.lastLayering !== null && sameLayeringSnapshot(rig.lastLayering, count, layering!)) return true;
+    rig.lastLayering = active ? recordLayeringSnapshot(count, layering!) : null;
+    return false;
+  }
   rig.lastCount = count;
   rig.lastClips.length = count;
   rig.lastFrames.length = count;
@@ -737,6 +862,11 @@ function samePose(
     rig.lastClips[l] = clips[l];
     rig.lastFrames[l] = frames[l]!;
     rig.lastWeights[l] = weights[l]!;
+  }
+  if (!active) {
+    rig.lastLayering = null;
+  } else if (rig.lastLayering === null || !sameLayeringSnapshot(rig.lastLayering, count, layering!)) {
+    rig.lastLayering = recordLayeringSnapshot(count, layering!);
   }
   return false;
 }
@@ -781,10 +911,14 @@ export function applyPose(
   layering?: PoseLayering | null,
 ): void {
   // A change toward a world-space target follows the actor as it moves, and Spring Bones and Foot Placement step or
-  // trace each pose: these pose again every time, with no signature to compare (the next pose differs from it).
+  // trace each pose: these pose again every time, invalidating `lastCount` so the pose after also poses again.
   const forced = layering?.modifiers.some(posesEveryTime) ?? false;
-  if (forced) rig.lastLayering = "";
-  if (samePose(rig, count, clips, frames, weights, forced ? FORCED_LAYERING : layeringSignature(rig, count, layering))) return;
+  if (forced) {
+    rig.lastCount = -1;
+    rig.lastLayering = null;
+  } else if (samePose(rig, count, clips, frames, weights, layering)) {
+    return;
+  }
   const { properties, stamps, weights: totals, blended, posed, quaternions, components, clipProperties } = rig;
   // Stamps mark the properties this pose blends; a wrapped counter clears them.
   rig.generation = (rig.generation + 1) >>> 0;
@@ -885,11 +1019,14 @@ export function applyPose(
 const NO_BLENDS: readonly AnimLayerBlend[] = [];
 
 /**
- * Whether a state must be posed for every command rather than only its latest: one of its changes steps or traces
- * with each pose (`posesEveryTime`), so a skipped command would change where its bones end up.
+ * Whether a state must be posed for every command rather than only its latest: Spring Bones integrate each command's
+ * time step, so skipping catch-up commands would change their trajectory. Stateless world-space IK / Foot Placement
+ * still re-evaluate every frame (`posesEveryTime`) when flushed, so they coalesce across catch-up commands.
  */
 export function posesEveryCommand(modifiers: readonly AnimBoneModifier[] | undefined): boolean {
-  return modifiers?.some(posesEveryTime) ?? false;
+  if (!modifiers) return false;
+  for (let i = 0; i < modifiers.length; i++) if (modifiers[i]!.kind === "springBones") return true;
+  return false;
 }
 
 function posesEveryTime(change: AnimBoneModifier): boolean {
@@ -901,6 +1038,48 @@ function posesEveryTime(change: AnimBoneModifier): boolean {
 
 /** Per additive clip: its channels' base values for each base pose it has been played from. */
 const additiveReferences = new WeakMap<PoseClip, Array<{ reference: PoseClip | null; frame: number; values: Float64Array }>>();
+/** Per (additive clip, base clip): channel index in `base.channels` matching each channel of `clip`, or -1. */
+const additiveChannelMaps = new WeakMap<PoseClip, WeakMap<PoseClip, Int32Array>>();
+
+function additiveChannelMapFor(clip: PoseClip, reference: PoseClip): Int32Array {
+  let byRef = additiveChannelMaps.get(clip);
+  if (!byRef) {
+    byRef = new WeakMap();
+    additiveChannelMaps.set(clip, byRef);
+  }
+  let map = byRef.get(reference);
+  if (map) return map;
+  const refByTarget = new Map<unknown, Map<string, number>>();
+  const refChannels = reference.channels;
+  for (let r = 0; r < refChannels.length; r++) {
+    const candidate = refChannels[r]!;
+    let byKey = refByTarget.get(candidate.binding.target);
+    if (!byKey) {
+      byKey = new Map();
+      refByTarget.set(candidate.binding.target, byKey);
+    }
+    const key = candidate.path.length === 1
+      ? `${candidate.track.components}\0${candidate.path[0]!}`
+      : `${candidate.track.components}\0${candidate.path.join(".")}`;
+    if (!byKey.has(key)) byKey.set(key, r);
+  }
+  const channels = clip.channels;
+  map = new Int32Array(channels.length);
+  for (let i = 0; i < channels.length; i++) {
+    const channel = channels[i]!;
+    const byKey = refByTarget.get(channel.binding.target);
+    if (!byKey) {
+      map[i] = -1;
+      continue;
+    }
+    const key = channel.path.length === 1
+      ? `${channel.track.components}\0${channel.path[0]!}`
+      : `${channel.track.components}\0${channel.path.join(".")}`;
+    map[i] = byKey.get(key) ?? -1;
+  }
+  byRef.set(reference, map);
+  return map;
+}
 
 /**
  * The base values an additive clip's channels change from: each channel's value in the base clip at its frame (the
@@ -912,18 +1091,30 @@ function additiveReference(clip: PoseClip, base: PoseAdditive): Float64Array {
     list = [];
     additiveReferences.set(clip, list);
   }
-  for (const entry of list) if (entry.reference === base.reference && entry.frame === base.frame) return entry.values;
-  const values = new Float64Array(clip.channels.length * STRIDE);
-  clip.channels.forEach((channel, i) => {
-    const source = base.reference === clip
-      ? channel
-      : base.reference?.channels.find((candidate) =>
-        candidate.binding.target === channel.binding.target &&
-        candidate.track.components === channel.track.components &&
-        candidate.path.join(".") === channel.path.join("."));
+  for (let e = 0; e < list.length; e++) {
+    const entry = list[e]!;
+    if (entry.reference === base.reference && entry.frame === base.frame) return entry.values;
+  }
+  const channels = clip.channels;
+  const values = new Float64Array(channels.length * STRIDE);
+  const ref = base.reference;
+  const channelMap = ref && ref !== clip ? additiveChannelMapFor(clip, ref) : null;
+  for (let i = 0; i < channels.length; i++) {
+    const channel = channels[i]!;
+    let source: PoseClipChannel | undefined;
+    if (ref === clip) {
+      source = channel;
+    } else if (ref && channelMap) {
+      const refIdx = channelMap[i]!;
+      if (refIdx >= 0) source = ref.channels[refIdx];
+    }
     if (source) samplePoseTrack(source.track, base.frame, values, i * STRIDE);
-    else values.set(channel.rest.subarray(0, channel.track.components), i * STRIDE);
-  });
+    else {
+      const n = channel.track.components;
+      const offset = i * STRIDE;
+      for (let c = 0; c < n; c++) values[offset + c] = channel.rest[c]!;
+    }
+  }
   if (list.length >= 8) list.shift();
   list.push({ reference: base.reference, frame: base.frame, values });
   return values;
@@ -1022,6 +1213,8 @@ function branchFilter(key: string): Map<string, number> {
   return filter;
 }
 
+const scratchChain: string[] = [];
+
 /** Each property's weight under a branch filter, from its target's chain of names; worked out once per rig. */
 function branchWeights(rig: PoseRig, key: string): Float64Array {
   let weights = rig.branchWeights.get(key);
@@ -1029,8 +1222,9 @@ function branchWeights(rig: PoseRig, key: string): Float64Array {
     const filter = branchFilter(key);
     weights = new Float64Array(rig.properties.length);
     for (let index = 0; index < weights.length; index++) {
-      weights[index] = animBranchWeight(filter, nodeChainNames(rig.properties[index]!.binding.target));
+      weights[index] = animBranchWeight(filter, nodeChainNamesInto(rig.properties[index]!.binding.target, scratchChain));
     }
+    scratchChain.length = 0;
     rig.branchWeights.set(key, weights);
   }
   return weights;
@@ -1038,9 +1232,43 @@ function branchWeights(rig: PoseRig, key: string): Float64Array {
 
 /** Per blend, each property's summed input weight: the inputs' Blend Weights times their branch weights. */
 function sumBlends(rig: PoseRig, blends: readonly AnimLayerBlend[]): void {
+  let same = rig.lastBlendsCount === blends.length;
+  for (let b = 0; same && b < blends.length; b++) {
+    const blend = blends[b]!;
+    const prevWeights = rig.lastBlendWeights[b];
+    const prevFilters = rig.lastBlendFilters[b];
+    if (!prevWeights || !prevFilters || prevWeights.length !== blend.weights.length || prevFilters.length !== blend.filters.length) {
+      same = false;
+      break;
+    }
+    for (let i = 0; i < blend.filters.length; i++) {
+      if (prevFilters[i] !== blend.filters[i]) {
+        same = false;
+        break;
+      }
+    }
+    for (let i = 0; same && i < blend.weights.length; i++) {
+      if (!sameNum(prevWeights[i]!, blend.weights[i]!)) {
+        same = false;
+        break;
+      }
+    }
+  }
+  if (same) return;
   const count = rig.properties.length;
+  rig.lastBlendsCount = blends.length;
+  rig.lastBlendWeights.length = blends.length;
+  rig.lastBlendFilters.length = blends.length;
   for (let b = 0; b < blends.length; b++) {
     const blend = blends[b]!;
+    let prevW = rig.lastBlendWeights[b];
+    if (!prevW) prevW = rig.lastBlendWeights[b] = [];
+    prevW.length = blend.weights.length;
+    for (let i = 0; i < blend.weights.length; i++) prevW[i] = blend.weights[i]!;
+    let prevF = rig.lastBlendFilters[b];
+    if (!prevF) prevF = rig.lastBlendFilters[b] = [];
+    prevF.length = blend.filters.length;
+    for (let i = 0; i < blend.filters.length; i++) prevF[i] = blend.filters[i]!;
     let sums = rig.blendSums[b];
     if (!sums || sums.length !== count) sums = rig.blendSums[b] = new Float64Array(count);
     sums.fill(0);
@@ -1062,6 +1290,10 @@ function maskFactor(sum: number, input: number, branch: number): number {
   return sum > 1 ? branch / sum : branch;
 }
 
+const resolvedMaskSums: (Float64Array | undefined)[] = [];
+const resolvedMaskBranches: (Float64Array | undefined)[] = [];
+const resolvedMaskInputs: number[] = [];
+
 /** The clip's weight factor per property under its Layered Blend inputs, or null when it plays under none. */
 function layerFactors(
   rig: PoseRig,
@@ -1073,25 +1305,38 @@ function layerFactors(
   if (!masks || masks.length === 0) return null;
   let factors = rig.layerFactors[layer];
   if (!factors || factors.length !== rig.properties.length) factors = rig.layerFactors[layer] = new Float64Array(rig.properties.length);
+  let maskCount = 0;
+  for (let m = 0; m < masks.length; m++) {
+    const ref = masks[m]!;
+    const blend = blends[ref.blend];
+    const sums = rig.blendSums[ref.blend];
+    if (!blend || !sums) continue;
+    resolvedMaskSums[maskCount] = sums;
+    resolvedMaskInputs[maskCount] = ref.input;
+    resolvedMaskBranches[maskCount] = ref.input < 0 ? undefined : branchWeights(rig, blend.filters[ref.input] ?? "[]");
+    maskCount++;
+  }
   for (let i = 0; i < indices.length; i++) {
     const index = indices[i]!;
     if (index < 0) continue;
     let factor = 1;
-    for (const ref of masks) {
-      const blend = blends[ref.blend];
-      const sums = rig.blendSums[ref.blend];
-      if (!blend || !sums) continue;
-      const branch = ref.input < 0 ? 0 : branchWeights(rig, blend.filters[ref.input] ?? "[]")[index]!;
-      factor *= maskFactor(sums[index]!, ref.input, branch);
+    for (let m = 0; m < maskCount; m++) {
+      const input = resolvedMaskInputs[m]!;
+      const branch = input < 0 ? 0 : resolvedMaskBranches[m]![index]!;
+      factor *= maskFactor(resolvedMaskSums[m]![index]!, input, branch);
     }
     factors[index] = factor;
+  }
+  for (let m = 0; m < maskCount; m++) {
+    resolvedMaskSums[m] = undefined;
+    resolvedMaskBranches[m] = undefined;
   }
   return factors;
 }
 
 /** A bone's weight under its Layered Blend inputs, from its chain of names. */
 function nodeMaskFactor(node: BoneNode, masks: readonly AnimLayerMaskRef[], blends: readonly AnimLayerBlend[]): number {
-  const chain = nodeChainNames(node);
+  const chain = nodeChainNamesInto(node, scratchChain);
   let factor = 1;
   for (const ref of masks) {
     const blend = blends[ref.blend];
@@ -1105,6 +1350,7 @@ function nodeMaskFactor(node: BoneNode, masks: readonly AnimLayerMaskRef[], blen
     }
     factor *= maskFactor(sum, ref.input, own);
   }
+  scratchChain.length = 0;
   return factor;
 }
 
