@@ -287,6 +287,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tags,
       collectDataGraphAssets(assets, openDocuments),
       collectGraphTypeSchemas(assets, openDocuments),
+      collectGlobalEventCatalog(assets, openDocuments),
     );
   };
 
@@ -349,6 +350,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tags,
       dataAssets,
       typeSchemas,
+      globalEvents,
     );
   };
 

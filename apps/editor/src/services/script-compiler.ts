@@ -517,6 +517,8 @@ export function graphCompileSignature(
   tagRegistry?: TagRegistry,
   dataAssets?: HydrateGraphOptions["dataAssets"],
   typeSchemas?: Pick<HydrateGraphOptions, "enums" | "structs" | "dataDefinitions">,
+  /** The project's Global Events: a graph using one compiles differently once its fields change. */
+  globalEvents?: HydrateGraphOptions["globalEvents"],
 ): string {
   const payload = [...documents]
     .map((doc) => ({
@@ -529,9 +531,9 @@ export function graphCompileSignature(
   const nodes = extensionNodesFingerprint();
   const extensionNodes = nodes === "[]" ? {} : { extensionNodes: fnv1a(nodes) };
   return JSON.stringify(
-    inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined
+    inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined && globalEvents === undefined
       ? (nodes === "[]" ? payload : { graphs: payload, ...extensionNodes })
-      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, ...extensionNodes },
+      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, ...extensionNodes },
   );
 }
 
