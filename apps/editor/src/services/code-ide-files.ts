@@ -1,5 +1,5 @@
 import { isStorageNotFound, type ProjectStorage } from "@haptic/core";
-import type { IndexedAsset } from "@haptic/assets";
+import type { ContentRoot, IndexedAsset } from "@haptic/assets";
 import { codeIdeTypesInput, HAPTIC_DTS_FILE, hapticDts, IDE_TSCONFIG_FILE, ideTsconfig } from "../lib/code-ide-types";
 import { scriptContextMemberNames } from "../lib/code-completions";
 
@@ -18,9 +18,16 @@ async function readOptionalText(storage: ProjectStorage, path: string): Promise<
  * project has none, so a user's own is never touched. Ordinary project files, written at once (never
  * pending); returns the files written.
  */
-export async function syncCodeIdeFiles(storage: ProjectStorage, assets: readonly IndexedAsset[]): Promise<string[]> {
+export async function syncCodeIdeFiles(
+  storage: ProjectStorage,
+  assets: readonly IndexedAsset[],
+  /** The asset's content root; an engine plugin's (its own storage) is outside the project folder. */
+  rootOf: (asset: IndexedAsset) => ContentRoot | undefined = () => undefined,
+): Promise<string[]> {
   const written: string[] = [];
-  const dts = hapticDts(codeIdeTypesInput(assets.filter((asset) => !asset.placeholder && asset.rootId !== "unresolved"), scriptContextMemberNames()));
+  const listed = assets.filter((asset) => !asset.placeholder && asset.rootId !== "unresolved");
+  const inProjectFolder = (asset: IndexedAsset) => !rootOf(asset)?.storage;
+  const dts = hapticDts(codeIdeTypesInput(listed, scriptContextMemberNames(), (asset) => inProjectFolder(asset as IndexedAsset)));
   if (await readOptionalText(storage, HAPTIC_DTS_FILE) !== dts) {
     await storage.writeText(HAPTIC_DTS_FILE, dts);
     written.push(HAPTIC_DTS_FILE);
@@ -32,7 +39,7 @@ export async function syncCodeIdeFiles(storage: ProjectStorage, assets: readonly
   return written;
 }
 
-/** What a set of assets means for `haptic.d.ts`: its Code assets' class ids and paths. */
+/** What a set of assets means for `haptic.d.ts`: its Code assets' paths, project and plugin roots alike. */
 export function codeIdeFilesKey(assets: readonly IndexedAsset[]): string {
-  return assets.filter((asset) => asset.header.type === "Code").map((asset) => asset.path).sort().join("\n");
+  return assets.filter((asset) => asset.header.type === "Code" && !asset.placeholder).map((asset) => `${asset.rootId}:${asset.path}`).sort().join("\n");
 }

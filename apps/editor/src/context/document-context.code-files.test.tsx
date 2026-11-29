@@ -186,4 +186,46 @@ describe("Code documents and their .ts file", () => {
     expect(codeDirty()).toBe(false);
     expect(decoder.decode(await (await outside()).readBinary(SOURCE))).toBe("export default class Mover extends Actor {} // theirs\n");
   });
+
+  it("Auto-Save leaves the file alone too when the .ts changed outside a dirty tab", async () => {
+    const actions = await openCodeProject();
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));
+    await editOutside("export default class Mover extends Actor {} // theirs\n");
+    // The edit's interval restarts under fake timers.
+    act(() => actions.setAutoSavePaused(true));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => actions.setAutoSavePaused(false));
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state !== "saved"; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+    expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {} // theirs\n");
+    expect(codeDirty()).toBe(true);
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
+  });
+
+  it("Create From Template writes a missing .ts at once, with no Undo step or unsaved mark", async () => {
+    const actions = await openCodeProject();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await (await outside()).remove(SOURCE);
+    await foreground();
+    await waitFor(() => expect(openCode().sourceMissing).toBe(true));
+
+    await act(() => actions.restoreCodeSource(CODE_ID, "export default class Mover extends Actor {}\n"));
+    expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {}\n");
+    expect(openCode()).toEqual({ source: "export default class Mover extends Actor {}\n", tickEnabled: true, tickInterval: 0, defaults: {} });
+    expect(codeDirty()).toBe(false);
+    await act(() => actions.setActiveDocument(CODE_ID));
+    expect(documents().canUndoActiveDocument).toBe(false);
+    expect(documents().assetRegistry!.isCodeSourceMissing(ASSET)).toBe(false);
+  });
 });
+

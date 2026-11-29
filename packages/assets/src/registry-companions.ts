@@ -86,3 +86,13 @@ export async function removeCompanion(host: RegistryHost, storage: ProjectStorag
   }
   host.noteCompanion(companion, false);
 }
+
+/**
+ * A Code asset's mtime from its two files: the later one's, so an edit to either is a change. With the `.ts`
+ * missing (`sourceMtime` undefined) half a millisecond is added, so deleting or restoring the source alone is a
+ * change too, even when the `.code.hasset` is the newer file.
+ */
+export function combinedCodeMtime(mtime: number | null, sourceMtime: number | null | undefined): number | null {
+  if (sourceMtime === undefined) return mtime === null ? null : mtime + 0.5;
+  return mtime === null ? sourceMtime : sourceMtime === null ? mtime : Math.max(mtime, sourceMtime);
+}

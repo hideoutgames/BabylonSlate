@@ -1,5 +1,5 @@
 import { isProjectOpenElsewhere, isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
-import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
 import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
@@ -1832,6 +1832,21 @@ export class ProjectService {
   async codeSourceChangedOnDisk(path: string, content: unknown): Promise<boolean> {
     if (!isCodeAssetPath(path)) return false;
     return (await this.codeSourceWrite(path, this.storageForPath(path), normalizeCodeAsset(content))).conflict;
+  }
+
+  /**
+   * Writes a missing `.ts` source for the Code asset at `path` at once (restoring a file, not an edit), in
+   * its asset's write queue. Refuses when the file exists by then. Returns the revision written.
+   */
+  async restoreCodeSource(path: string, source: string): Promise<void> {
+    await this.withDocumentWrite(path, async (currentPath) => {
+      const storage = this.storageForPath(currentPath);
+      if (await readCodeSource(storage, currentPath)) throw new Error(`${codeSourceFileName(currentPath)} exists already.`);
+      const { sourceRevision } = await writeCodeAsset(storage, currentPath, { source });
+      this.codeSourceRevisions.set(this.codeSourceKey(currentPath), sourceRevision);
+      await this.assetRegistry?.reindexPath(currentPath);
+    });
+    this.emitRegistryChange();
   }
 
   /** Resolve a queued write's location after earlier moves/deletions finish. */

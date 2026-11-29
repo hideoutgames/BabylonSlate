@@ -117,7 +117,7 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
  */
 export function CodeSourcePanel(_props: IDockviewPanelProps) {
   void _props;
-  const { code, path, parentClass, assets, commit } = useCodeDocument();
+  const { documentId, code, path, parentClass, assets, commit } = useCodeDocument();
   const latest = useRef(code);
   latest.current = code;
   const onCommit = useCallback((source: string) => commit({ ...latest.current, source }, "source"), [commit]);
@@ -150,7 +150,7 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
     if (focusLine) setJumpLine(focusLine);
   }, [focusLine]);
 
-  if (code.sourceMissing) return <CodeSourceMissing path={path} parentClass={parentClass} assets={assets} code={code} commit={commit} />;
+  if (code.sourceMissing) return <CodeSourceMissing documentId={documentId} path={path} parentClass={parentClass} assets={assets} />;
 
   return (
     <PanelFrame data-testid="code-source-panel">
@@ -210,19 +210,20 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
  * A Code asset whose `.ts` file is missing (deleted or renamed outside the editor): one state line and a
  * button that gives the document the template source for its Parent; saving writes the file.
  */
-function CodeSourceMissing({ path, parentClass, assets, code, commit }: {
+function CodeSourceMissing({ documentId, path, parentClass, assets }: {
+  documentId: string;
   path: string;
   parentClass: string;
-  assets: ReturnType<typeof useCodeDocument>["assets"];
-  code: CodeAssetPayload;
-  commit: ReturnType<typeof useCodeDocument>["commit"];
+  assets: RegistryAssets;
 }) {
+  const { restoreCodeSource } = useDocumentActions();
+  const [error, setError] = useState<string | null>(null);
   const asset = assets.find((entry) => entry.path === path);
   const create = () => {
-    const { sourceMissing: _missing, ...rest } = code;
-    void _missing;
     const className = asset ? classIdFromClassAsset(asset) : "MyCode";
-    commit({ ...rest, source: codeTemplateSource(className, parentClass, classParentLookup(assets)) }, "source");
+    // Written at once: it restores the missing file, so the asset is whole on disk and in an external editor.
+    restoreCodeSource(documentId, codeTemplateSource(className, parentClass, classParentLookup(assets)))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
   };
   return (
     <PanelFrame data-testid="code-source-panel">
@@ -230,6 +231,7 @@ function CodeSourceMissing({ path, parentClass, assets, code, commit }: {
         <CircleXIcon className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <span className="min-w-0">The source file {codeSourceFileName(path)} is missing.</span>
         <Button size="xs" variant="outline" onClick={create} data-testid="code-source-create">Create From Template</Button>
+        {error ? <span role="alert" className="text-destructive">{error}</span> : null}
       </div>
     </PanelFrame>
   );

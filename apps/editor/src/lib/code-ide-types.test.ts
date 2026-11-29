@@ -15,18 +15,35 @@ import {
 } from "./code-ide-types";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeTemplateSource } from "./code-template";
+import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 
 const FIXTURE: CodeIdeTypesInput = {
   engineVersion: "1.2.3",
   bases: [
-    { id: "Object", parent: null, lifecycle: [{ method: "init", params: [] }, { method: "end", params: [] }] },
-    { id: "Actor", parent: null, lifecycle: [{ method: "beginPlay", params: [] }, { method: "tick", params: [{ name: "deltaSeconds", type: "number" }] }] },
-    { id: "Pawn", parent: "Actor", lifecycle: [{ method: "beginPlay", params: [] }, { method: "tick", params: [{ name: "deltaSeconds", type: "number" }] }] },
+    { id: "Object", parent: null },
+    { id: "Actor", parent: "Object" },
+    { id: "BTTask", parent: "Object" },
+    { id: "SceneLayerActor", parent: "Actor" },
   ],
+  baseMembers: {
+    Object: [{ name: "init", kind: "event", params: [] }],
+    Actor: [
+      { name: "beginPlay", kind: "event", params: [] },
+      { name: "tick", kind: "event", params: [{ name: "deltaSeconds", type: "number" }] },
+    ],
+    BTTask: [{ name: "activate", kind: "event", params: [{ name: "owner", type: "Actor" }], returns: '"success" | "failure" | "running"' }],
+    SceneLayerActor: [
+      { name: "beginPlay", kind: "event", params: [] },
+      { name: "tick", kind: "event", params: [{ name: "deltaSeconds", type: "number" }] },
+      { name: "getLayer", kind: "function", params: [{ name: "slot", type: "SceneLayer" }], returns: "Texture[]", description: "The layer in a slot." },
+    ],
+  },
   contextMembers: ["getActorLocation", "spawnActor"],
   codeClasses: [
     { classId: "Walker", sourcePath: "assets/Code/Walker.ts" },
     { classId: "Mover", sourcePath: "assets/Code/Mover.ts" },
+    { classId: "Glider", sourcePath: "plugins/Flight/assets/Glider.ts" },
+    { classId: "Hover" },
   ],
 };
 
@@ -76,19 +93,33 @@ describe("haptic.d.ts", () => {
       "interface Object {",
       ...COMMON.map((line) => line.replace(/^ {2}(\w+)(\(|:)/, "  $1?$2")),
       "  init?(): void;",
-      "  end?(): void;",
       "}",
       "declare class Actor {",
       ...COMMON,
       "  beginPlay(): void;",
       "  tick(deltaSeconds: number): void;",
       "}",
-      "declare class Pawn extends Actor {}",
+      "declare class BTTask {",
+      ...COMMON,
+      '  activate(owner: Actor): "success" | "failure" | "running";',
+      "}",
+      "declare class SceneLayerActor extends Actor {",
+      "  /** The layer in a slot. */",
+      "  getLayer(slot: SceneLayer): Texture[];",
+      "}",
+      "",
+      "// Engine types",
+      "type SceneLayer = any;",
+      "type Texture = any;",
       "",
       "// Engine API",
       "declare const Engine: any;",
       "",
       "// Project Code classes",
+      "declare const Glider: typeof import(\"./plugins/Flight/assets/Glider\").default;",
+      "type Glider = InstanceType<typeof Glider>;",
+      "declare const Hover: any;",
+      "type Hover = any;",
       "declare const Mover: typeof import(\"./assets/Code/Mover\").default;",
       "type Mover = InstanceType<typeof Mover>;",
       "declare const Walker: typeof import(\"./assets/Code/Walker\").default;",
@@ -99,21 +130,22 @@ describe("haptic.d.ts", () => {
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
-      "Value types", "Script context", "Engine base classes", "Engine API", "Project Code classes",
+      "Value types", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
     ]);
   });
 
-  it("has two extension points that are empty until filled", () => {
+  it("leaves the Engine API extension point empty, and fills base members from the shared table", () => {
     expect(engineApiDeclarations()).toEqual([]);
+    expect(engineApiDeclarations({ functions: [{ namespace: "Engine", name: "now", params: [], returns: "number" }], mathAdditions: ["lerp"] })).toEqual([]);
     expect([...baseClassMembers()]).toEqual([]);
-    const filled = hapticDts({
-      ...FIXTURE,
-      engineApi: { declarations: ["declare namespace Engine { function now(): number; }"] },
-      baseMembers: { Actor: ["getLocation(): Vector3;"] },
-    });
-    expect(filled).toContain("// Engine API\ndeclare namespace Engine { function now(): number; }\n");
-    expect(filled).not.toContain("declare const Engine: any;");
-    expect(filled).toContain("  tick(deltaSeconds: number): void;\n  getLocation(): Vector3;\n}");
+    expect(baseClassMembers(FIXTURE.baseMembers).get("SceneLayerActor")).toEqual([
+      "beginPlay(): void;", "tick(deltaSeconds: number): void;", "/** The layer in a slot. */", "getLayer(slot: SceneLayer): Texture[];",
+    ]);
+    // Every engine base a Code asset can extend is declared, with its members from the shared table.
+    const real = codeIdeTypesInput([], []);
+    expect(real.bases.map((base) => base.id)).toEqual([...ENGINE_BASE_CLASSES]);
+    expect(Object.keys(real.baseMembers!)).toEqual([...ENGINE_BASE_CLASSES]);
+    expect(hapticDts(real)).toContain("declare class BTTask {");
   });
 
   it("writes a tsconfig.json that reads the Code sources and haptic.d.ts and emits nothing", () => {
@@ -132,15 +164,15 @@ describe("an IDE reads Code assets without errors", () => {
     const folder = await mkdtemp(join(tmpdir(), "haptic-ide-"));
     try {
       const parentOf = (id: string) => (id === "Mover" ? "Actor" : null);
-      const sources: Record<string, string> = {
-        "assets/Code/Mover.ts": codeTemplateSource("Mover", "Actor").replace(
-          "    super.tick(deltaSeconds);",
-          "    super.tick(deltaSeconds);\n    this.log(this.self, this.ctx.args, this.deltaSeconds);\n    this.print(\"moving\", 2);",
-        ),
-        "assets/Code/Walker.ts": codeTemplateSource("Walker", "Mover", parentOf),
-        "assets/Data/Keeper.ts": codeTemplateSource("Keeper", "Object"),
-        "assets/Data/Session.ts": codeTemplateSource("Session", "GameInstance"),
-      };
+      // New Asset's template for every engine base a Code asset can extend, and a Code child of one.
+      const sources: Record<string, string> = Object.fromEntries(ENGINE_BASE_CLASSES.map((base) => [
+        `assets/Bases/${base}Code.ts`, codeTemplateSource(`${base}Code`, base),
+      ]));
+      sources["assets/Code/Mover.ts"] = codeTemplateSource("Mover", "Actor").replace(
+        "    super.tick(deltaSeconds);",
+        "    super.tick(deltaSeconds);\n    this.log(this.self, this.ctx.args, this.deltaSeconds);\n    this.print(\"moving\", 2);",
+      );
+      sources["assets/Code/Walker.ts"] = codeTemplateSource("Walker", "Mover", parentOf);
       for (const [path, text] of Object.entries(sources)) {
         await mkdir(dirname(join(folder, path)), { recursive: true });
         await writeFile(join(folder, path), text);

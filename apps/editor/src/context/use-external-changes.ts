@@ -196,6 +196,20 @@ export function useExternalChanges({
     [applyOpenDocuments, documentService, readOpenDocuments],
   );
 
+  const restoreCodeSource = useCallback(async (documentId: string, source: string) => {
+    const doc = documentService.getDocument(documentId);
+    if (!doc || doc.ref.kind !== "code") return;
+    await projectService.restoreCodeSource(doc.ref.path, source);
+    const live = documentService.getDocument(documentId);
+    if (!live?.content) return;
+    const { sourceMissing: _missing, ...content } = live.content as Record<string, unknown>;
+    void _missing;
+    // The file now matches: history from before it was restored would bring the missing state back.
+    documentService.patchLoadedContent(documentId, { ...content, source } as NonNullable<OpenDocument["content"]>);
+    editSessionRef.current.dropDocument(documentId);
+    bump();
+  }, [bump, documentService, editSessionRef, projectService]);
+
   const discardDocumentChanges = useCallback(async (paths: string[]) => {
     const failed = await reloadDocumentsFromDisk(paths);
     return failed !== null && failed.length === 0;
@@ -381,13 +395,16 @@ export function useExternalChanges({
       | "confirmExternalChangeReloadDocs"
       | "dismissExternalChange"
       | "discardDocumentChanges"
+      | "restoreCodeSource"
     > => ({
       confirmExternalChangeReloadProject,
       confirmExternalChangeReloadDocs,
       dismissExternalChange,
       discardDocumentChanges,
+      restoreCodeSource,
     }),
     [
+      restoreCodeSource,
       confirmExternalChangeReloadProject,
       confirmExternalChangeReloadDocs,
       dismissExternalChange,

@@ -314,6 +314,11 @@ export interface DocumentContextValue {
    * Simulation, a pull) or a file could not be read.
    */
   discardDocumentChanges: (paths: string[]) => Promise<boolean>;
+  /**
+   * Writes a Code document's missing `.ts` source with `source` at once and shows it in the open tab, without an
+   * Undo step or a dirty mark (restoring a file, not an edit). The tab's other unsaved edits stay.
+   */
+  restoreCodeSource: (documentId: string, source: string) => Promise<void>;
   /** Closes a clean project; unsaved work returns it without asking a session to stop. */
   closeProject: () => Promise<CloseProjectResult>;
   /**

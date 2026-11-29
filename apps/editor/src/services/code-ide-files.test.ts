@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStorageAdapter } from "@haptic/vfs";
-import { AssetRegistry, decodeProjectZip, exportProjectZip, projectContentRoot, type ImportResult } from "@haptic/assets";
+import { AssetRegistry, decodeProjectZip, exportProjectZip, pluginContentRoot, projectContentRoot, type ImportResult } from "@haptic/assets";
 import { HAPTIC_DTS_FILE, IDE_TSCONFIG_FILE, ideTsconfig } from "../lib/code-ide-types";
 import { codeIdeFilesKey, syncCodeIdeFiles } from "./code-ide-files";
 
@@ -84,6 +84,29 @@ describe("syncCodeIdeFiles", () => {
     await registry.createAsset("project", "Other/Notes.hasset", { guid: "m", type: "Material", name: "Notes", version: 1, dependencies: [], payload: {}, chunks: [] });
     expect(codeIdeFilesKey(registry.list())).toBe(before);
     await registry.renameAsset("mover", "Walker");
-    expect(codeIdeFilesKey(registry.list())).toBe("assets/Code/Walker.code.hasset");
+    expect(codeIdeFilesKey(registry.list())).toBe("project:assets/Code/Walker.code.hasset");
+  });
+
+  it("declares enabled plugins' Code classes: a project plugin's by its .ts, an engine plugin's loosely", async () => {
+    const { storage, registry } = await project();
+    await storage.mkdir("plugins/Flight/assets", true);
+    await registry.mountRoot(pluginContentRoot({ id: "plugin:flight", pathPrefix: "plugins/Flight/assets" }));
+    await registry.createAsset("plugin:flight", "Glider.code.hasset", code("glider", "Glider"));
+    const engine = new MemoryStorageAdapter("opfs");
+    await engine.openDocumentsProject("engine-plugins");
+    await engine.mkdir("Hover/assets", true);
+    const engineRoot = pluginContentRoot({ id: "plugin:hover", pathPrefix: "Hover/assets", storage: engine });
+    await registry.mountRoot(engineRoot);
+    await registry.createAsset("plugin:hover", "Hover.code.hasset", code("hover", "Hover"));
+
+    await syncCodeIdeFiles(storage, registry.list(), (asset) => registry.getRoot(asset.rootId));
+    const dts = await storage.readText(HAPTIC_DTS_FILE);
+    expect(dts).toContain('declare const Glider: typeof import("./plugins/Flight/assets/Glider").default;');
+    expect(dts).toContain("declare const Hover: any;");
+
+    // Disabling a plugin unmounts its root: the class leaves the file.
+    registry.unmountRoot("plugin:flight");
+    await syncCodeIdeFiles(storage, registry.list(), (asset) => registry.getRoot(asset.rootId));
+    expect(await storage.readText(HAPTIC_DTS_FILE)).not.toContain("Glider");
   });
 });

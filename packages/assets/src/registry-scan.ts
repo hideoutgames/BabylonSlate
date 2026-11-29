@@ -1,4 +1,5 @@
 import { codeAssetPathForSource, codeSourcePathFor, isCodeAssetPath, isStorageNotFound, SourceRevisionChangedError, type ProjectStorageReader } from "@haptic/core";
+import { combinedCodeMtime } from "./registry-companions";
 import { createReadAhead } from "./bounded-concurrency";
 import type { ContentRoot } from "./content-root";
 import { readAssetCatalog } from "./payload-loader";
@@ -54,10 +55,9 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
     const source = codeSourcePathFor(path);
     if (!sourceMtimes.has(source)) {
       host.noteCompanion(source, false);
-      return mtime;
+      return combinedCodeMtime(mtime, undefined);
     }
-    const sourceMtime = sourceMtimes.get(source) ?? null;
-    return mtime === null ? sourceMtime : sourceMtime === null ? mtime : Math.max(mtime, sourceMtime);
+    return combinedCodeMtime(mtime, sourceMtimes.get(source) ?? null);
   };
   const readCatalog = createReadAhead(SCAN_CATALOG_READS, (path: string) => readScannedCatalog(storage, path, sizes.get(path)));
   let nextSlot = 0;

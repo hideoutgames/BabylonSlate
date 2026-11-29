@@ -26,7 +26,7 @@ import { createAssetUnlocked, importFile, type ImportFileExtras } from "./regist
 import { copyFolder, duplicateAssetUnlocked } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked } from "./registry-folders";
 import { moveAssetUnlocked, renameAssetUnlocked } from "./registry-asset-moves";
-import { removeCompanion } from "./registry-companions";
+import { combinedCodeMtime, removeCompanion } from "./registry-companions";
 import {
   alignCreatedTextures,
   isTextureAlignmentStale,
@@ -978,7 +978,7 @@ export class AssetRegistry {
       present = false;
     }
     this.noteCompanion(source, present);
-    return mtime === null ? sourceMtime : sourceMtime === null ? mtime : Math.max(mtime, sourceMtime);
+    return combinedCodeMtime(mtime, present ? sourceMtime : undefined);
   }
 
   private noteCompanion(path: string, present: boolean): void {

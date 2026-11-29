@@ -202,6 +202,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     dismissSaveFailed: noop,
     discardUnsavedAssets: noop,
     discardDocumentChanges: async () => true,
+    restoreCodeSource: async () => {},
     closeProject: async () => ({ outcome: "closed" }),
     releaseSessionsForProjectClose: async () => true,
     forceCloseProject: async () => true,
