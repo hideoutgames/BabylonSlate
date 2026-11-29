@@ -423,8 +423,6 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
     ui("ft-ui-safe-area-box", "2DSafeAreaComponent", {
       width: 19.2,
       height: 10.8,
-      horizontalAlignment: "start",
-      verticalAlignment: "start",
       insetLeft: 0.18,
       insetRight: 0.18,
       insetTop: 0.15,
@@ -447,7 +445,7 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
   // No Font of its own: the label draws with the project Default Font (Onest).
   add(layerActor("ft-ui-safe-area-label", "Safe Area Label", [
     ui("ft-ui-safe-area-label-text", "2DTextComponent", text(refs, "Safe Area", 14.4, [132, 19.2], { color: [0.7, 0.9, 1], fontAssetGuid: null })),
-  ], { parentId: "ft-ui-safe-area" }));
+  ], { parentId: "ft-ui-safe-area", slot: { horizontalAlignment: "left", verticalAlignment: "top" } }));
 }
 
 /** The `tilt` keyword the Letter Effect declares with Get Keys and reads with Get Tag Value. */
@@ -662,8 +660,6 @@ function addForms(refs: LayerRefs, add: AddActor): void {
       paddingTop: 0.12,
       paddingLeft: 0.12,
       paddingRight: 0.12,
-      horizontalAlignment: "start",
-      verticalAlignment: "start",
     }),
   ], { position: [-8.07, 1.53], folderId }));
   const control = (id: string, name: string, classId: string, properties: Record<string, unknown>, parentId = column) =>
@@ -690,7 +686,7 @@ function addForms(refs: LayerRefs, add: AddActor): void {
   });
   const toggles = "ft-ui-toggle-row";
   add(layerActor(toggles, "Toggle Row", [
-    ui(`${toggles}-box`, "2DHorizontalBoxComponent", { width: 2.46, height: 0.3, gap: 0.21, verticalAlignment: "center" }),
+    ui(`${toggles}-box`, "2DHorizontalBoxComponent", { width: 2.46, height: 0.3, gap: 0.21 }),
   ], { parentId: column }));
   control("ft-ui-checkbox", "Checkbox", "2DCheckboxComponent", { width: 0.3, checked: true }, toggles);
   control("ft-ui-radio-low", "Radio Low", "2DRadioButtonComponent", { width: 0.3, group: "quality", checked: true }, toggles);
@@ -743,8 +739,6 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
       paddingTop: 0.12,
       paddingLeft: 0.12,
       paddingRight: 0.12,
-      horizontalAlignment: "start",
-      verticalAlignment: "start",
     }),
   ], { position: [8.07, 1.32], folderId }));
   add(layerActor("ft-ui-containers-header", "Containers Header", [
@@ -762,7 +756,6 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
       heightMode: "content",
       gap: 0.036,
       paddingLeft: 0.06,
-      horizontalAlignment: "start",
     }),
   ], { parentId: "ft-ui-scroll-box" }));
   for (let row = 1; row <= KNOBS.scrollRows; row += 1) {
@@ -807,10 +800,12 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
  * Bottom Horizontal Box (with padding): Texture, Material, the click
  * counter Button, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
  */
-function addWidgetRow(refs: LayerRefs, add: AddActor): void {
+function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   const row = "ft-ui-widget-row";
+  // Row items keep their own height, centred: a stack's children fill its cross axis by default.
+  const add: AddActor = (actor) => addActor(actor.parentId === row ? { ...actor, layoutSlot: { verticalAlignment: "center", ...actor.layoutSlot } } : actor);
   add(layerActor(row, "Widget Row", [
-    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, verticalAlignment: "center", paddingLeft: 0.18, paddingRight: 0.18 }),
+    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, paddingLeft: 0.18, paddingRight: 0.18 }),
   ], { position: [0, -3.93], folderId: "ft-ui-folder-widgets" }));
   // A Post Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
   // benchmark, and an enabled panel adds a target and a pass every frame. See the Feature Test reference's Known gaps.
@@ -825,8 +820,8 @@ function addWidgetRow(refs: LayerRefs, add: AddActor): void {
   ], { parentId: row }));
   add(classInstance(refs.classes.clickButton, "ft-ui-click-button", "Click Button", { parentId: row }));
   add(layerActor("ft-ui-widget-spacer", "Widget Spacer", [
-    ui("ft-ui-widget-spacer-fill", "2DSpacerComponent", { fillWeight: 1 }),
-  ], { parentId: row }));
+    ui("ft-ui-widget-spacer-fill", "2DSpacerComponent", { width: 0, height: 0 }),
+  ], { parentId: row, slot: { size: "fill" } }));
 
   const overlay = "ft-ui-overlay-box-layout";
   add(layerActor("ft-ui-overlay-box", "Overlay Box", [
@@ -835,14 +830,11 @@ function addWidgetRow(refs: LayerRefs, add: AddActor): void {
       height: 0.48,
       paddingLeft: 0.06,
       paddingRight: 0.06,
-      horizontalAlignment: "center",
-      verticalAlignment: "center",
     }),
     ui("ft-ui-overlay-box-fill", "2DMaterialComponent", {
       materialGuid: refs.overlayMaterial,
       tint: [0.9, 0.5, 0.2, 0.9],
-      widthMode: "fill",
-      heightMode: "fill",
+      layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" },
     }, at(0, 0, ITEM_BACK_Z), overlay),
     ui("ft-ui-overlay-box-label", "2DTextComponent", text(refs, "Overlay Box", 14.4, [168, 18], { alignment: "center" }),
       at(0, 0, FRONT_Z), overlay),
@@ -854,8 +846,6 @@ function addWidgetRow(refs: LayerRefs, add: AddActor): void {
     ui(maskPanel, "2DMaskPanelComponent", {
       width: 1.08,
       height: 0.48,
-      horizontalAlignment: "center",
-      verticalAlignment: "center",
     }),
     ui("ft-ui-mask-panel-image", "2DTextureComponent", { textureGuid: refs.icons.spot_light }, at(0, 0, 0, 1.8), maskPanel),
   ], { parentId: row }));
@@ -874,8 +864,9 @@ function addWidgetRow(refs: LayerRefs, add: AddActor): void {
  * instance of every item and card Class. The samples keep those Classes in
  * Play's required closure: Switcher entries and `itemClassId` are soft refs.
  */
-function addClassRow(refs: LayerRefs, add: AddActor): void {
+function addClassRow(refs: LayerRefs, addActor: AddActor): void {
   const row = "ft-ui-class-row";
+  const add: AddActor = (actor) => addActor(actor.parentId === row ? { ...actor, layoutSlot: { verticalAlignment: "center", ...actor.layoutSlot } } : actor);
   const { classes } = refs;
   add(layerActor(row, "Class Row", [
     ui(`${row}-box`, "2DHorizontalBoxComponent", {
@@ -884,7 +875,6 @@ function addClassRow(refs: LayerRefs, add: AddActor): void {
       gap: 0.21,
       paddingLeft: 0.18,
       paddingRight: 0.18,
-      verticalAlignment: "center",
     }),
   ], { position: [0, -4.89], folderId: "ft-ui-folder-classes" }));
   add(classInstance(classes.switcher, "ft-ui-card-switcher", "Card Switcher", {
@@ -895,8 +885,8 @@ function addClassRow(refs: LayerRefs, add: AddActor): void {
     },
   }));
   add(layerActor("ft-ui-class-spacer", "Class Spacer", [
-    ui("ft-ui-class-spacer-fill", "2DSpacerComponent", { fillWeight: 1 }),
-  ], { parentId: row }));
+    ui("ft-ui-class-spacer-fill", "2DSpacerComponent", { width: 0, height: 0 }),
+  ], { parentId: row, slot: { size: "fill" } }));
   add(layerActor("ft-ui-samples-label", "Class Samples Label", [
     ui("ft-ui-samples-label-text", "2DTextComponent", text(refs, "Class Samples", 14.4, [138, 18], { color: [0.7, 0.9, 1] })),
   ], { parentId: row }));
@@ -933,15 +923,37 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
 /**
  * Slotted children: a scaled 9-slice panel with Padding places its header Left / Top, a Fill-width caption and a
  * nested badge panel Right / Bottom with margins, whose label is centred in it. None inherits a parent's scale.
+ * Below it, a Size To Content panel holds a fixed-width row whose two Fill buttons share what is left 1 : 2, and a
+ * third button sized to a Rich Text that types out with Size To Revealed, capped by a Max Width.
  */
 function addSlots(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-slots";
   const slot = (horizontalAlignment?: "left" | "center" | "right" | "fill", verticalAlignment?: "top" | "center" | "bottom" | "fill", margin = 0) => ({
     ...(horizontalAlignment ? { horizontalAlignment } : {}), ...(verticalAlignment ? { verticalAlignment } : {}),
-    marginLeft: margin, marginRight: margin, marginTop: margin, marginBottom: margin,
+    ...(margin ? { marginLeft: margin, marginRight: margin, marginTop: margin, marginBottom: margin } : {}),
   });
+  const padding = (value: number) => ({ paddingLeft: value, paddingTop: value, paddingRight: value, paddingBottom: value });
   add({ ...layerActor("ft-ui-slots", "Slot Panel", [texturePanel("ft-ui-slots-panel", refs.panelTexture)],
-    { position: [8.07, -2.16, BACK_Z], scale: [2.82, 1.62], folderId }), layoutPadding: { left: 0.12, right: 0.12, top: 0.12, bottom: 0.12 } });
+    { position: [8.07, -2.16, BACK_Z], scale: [2.82, 1.62], folderId }), layoutContainer: padding(0.12) });
+  const flex = "ft-ui-flex";
+  add({ ...layerActor(flex, "Size To Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture)], { position: [8.07, -3.39, BACK_Z], folderId }),
+    layoutContainer: { ...padding(0.06), sizeToContent: true } });
+  add(layerActor(`${flex}-row`, "Flex Row", [
+    ui(`${flex}-row-box`, "2DHorizontalBoxComponent", { width: 2.7, heightMode: "content", gap: 0.06 }),
+  ], { parentId: flex, position: [0, 0, -0.45] }));
+  const button = (id: string, name: string, label: Record<string, unknown>, layoutSlot: Record<string, unknown>, rich = false, layoutSize?: Record<string, number>) => {
+    add({ ...layerActor(id, name, [ui(`${id}-panel`, "2DPanelComponent", {
+      source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
+    })], { parentId: `${flex}-row`, position: [0, 0, -0.05] }), layoutSlot, layoutContainer: { ...padding(0.04), sizeToContent: true }, ...(layoutSize ? { layoutSize } : {}) });
+    add(layerActor(`${id}-label`, `${name} Label`, [
+      ui(`${id}-label-text`, rich ? "2DRichTextComponent" : "2DTextComponent", text(refs, "", 13.2, [0, 0], label)),
+    ], { parentId: id, position: [0, 0, -0.05] }));
+  };
+  button(`${flex}-one`, "Fill One", { text: "Fill 1" }, { size: "fill" });
+  button(`${flex}-two`, "Fill Two", { text: "Fill 2" }, { size: "fill", fillWeight: 2 });
+  button(`${flex}-typing`, "Typing Button", {
+    text: "Sized to its text", appearModes: ["fade"], appearStart: "play", appearInterval: 0.05, appearSizeToRevealed: true,
+  }, {}, true, { maxWidth: 1.5 });
   add({ ...layerActor("ft-ui-slots-header", "Slots Header", [
     ui("ft-ui-slots-header-text", "2DTextComponent", header(refs, "Slots")),
   ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("left", "top") });
@@ -1599,6 +1611,8 @@ interface LayerActorOptions {
   folderId?: string;
   classId?: string;
   properties?: Record<string, unknown>;
+  /** Its slot in its parent (`layoutSlot`). */
+  slot?: SerializedActor["layoutSlot"];
 }
 
 function layerActor(
@@ -1619,6 +1633,7 @@ function layerActor(
     }),
     components,
     ...(options.properties ? { properties: options.properties } : {}),
+    ...(options.slot ? { layoutSlot: options.slot } : {}),
   });
 }
 

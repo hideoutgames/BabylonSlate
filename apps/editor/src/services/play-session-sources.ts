@@ -62,7 +62,7 @@ export interface PlaySourceTracker {
  * registered, so one equal to the last applied changes nothing, except where a `loadSceneContent` pruned it since.
  */
 const SOURCE_CONTENT_CONTROLS: ReadonlySet<ControlMessage["type"]> = new Set([
-  "loadSceneContent", "loadModels", "loadSprites", "loadTilemaps", "loadWater", "loadAnimGraphs", "loadBehaviourTrees",
+  "loadSceneContent", "loadModels", "loadSprites", "loadTilemaps", "loadWater", "loadAnimGraphs", "loadBehaviourTrees", "loadText2DLayoutFonts",
 ]);
 
 /**

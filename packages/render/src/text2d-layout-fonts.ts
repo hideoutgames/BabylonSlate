@@ -57,7 +57,7 @@ export function measureText2DGlyphs(requests: Iterable<Text2DGlyphRequest>): Tex
  * characters of `texts`, the Fonts' stacks and Pixel Sizes, and their MSDF glyph metrics. Play sends it to the game
  * worker before any Scene Layer lays out, so the worker measures text exactly as this document's renderer draws it.
  */
-export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, faces: readonly FontAssetEntry[], texts: Iterable<string>, registry?: FontRegistry): Promise<Text2DLayoutFonts> {
+export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, faces: readonly FontAssetEntry[], texts: Iterable<string>, registry?: FontRegistry): Promise<Text2DLayoutFonts | null> {
   const owned = registry ? null : new FontRegistry();
   try {
     if (faces.length) await (registry ?? owned!).registerAll(faces);
@@ -66,13 +66,16 @@ export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, f
       const atlas = msdfAtlasFor(assets, guid);
       if (atlas) msdf[guid] = packText2DMsdfAtlas(atlas);
     }
+    const table = measureText2DGlyphs(text2DGlyphRequests(facesOf(assets), texts));
+    // A document without a 2D canvas measures nothing: its renderer draws the bundled face, as layout then does.
+    if (Object.keys(table.glyphs).length === 0 && Object.keys(table.pixel).length === 0) return null;
     return {
       fontCssStack: assets.fontCssStack ?? "",
       fontCssStackByGuid: Object.fromEntries(assets.fontCssStackByGuid ?? []),
       fontPixelSize: assets.fontPixelSize ?? 0,
       fontPixelSizeByGuid: Object.fromEntries(assets.fontPixelSizeByGuid ?? []),
       msdf,
-      table: measureText2DGlyphs(text2DGlyphRequests(facesOf(assets), texts)),
+      table,
     };
   } finally {
     // The faces stay in the document while another registry (the Engine's) holds them; measuring is done.

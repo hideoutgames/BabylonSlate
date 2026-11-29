@@ -742,6 +742,10 @@ export interface ScriptContext {
   registerScenePostProcess(materialGuid: string): PostProcessMaterialObject | null;
   unregisterScenePostProcess(materialGuid: string): void;
   getOwningSceneLayer(target: unknown): SceneLayer | null;
+  /** A Scene Layer actor's or 2D component's layout block (`slot`, `container`, `size`) as scripts read it (`scriptLayoutBlock`). */
+  getLayoutBlock(target: unknown, block: string): Record<string, unknown>;
+  /** Write fields of a Scene Layer actor's or 2D component's layout block; the layout runs again from it. */
+  setLayoutBlock(target: unknown, block: string, fields: Record<string, unknown>): void;
   getScalability(): ScalabilitySnapshot | null;
   requestScalability(request: ScalabilityRequest): ScalabilityResult;
   setMaterialFloatParameter(
@@ -926,7 +930,7 @@ export type HostContextKey =
   | "setGlobalVolume" | "changeScene" | "createSceneLayer" | "removeSceneLayer" | "clearSceneLayers"
   | "registerSceneLayerPostProcess" | "unregisterSceneLayerPostProcess"
   | "registerScenePostProcess" | "unregisterScenePostProcess"
-  | "getOwningSceneLayer"
+  | "getOwningSceneLayer" | "getLayoutBlock" | "setLayoutBlock"
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"

@@ -1,17 +1,26 @@
 import {
   pin,
   type NodeDefinition,
+  type PinType,
+  BOOL,
   EXEC,
+  FLOAT,
   INT,
+  STRING,
+  VEC4,
   assetRef,
   objectRef,
 } from "@haptic/scripting";
-import { selfActorPin, subject } from "./self-pin";
+import { selfActorPin, selfPin, subject } from "./self-pin";
 import { pinDefaultSceneLayerClassId } from "./selector-typed-output";
 
 const LAYER = objectRef("SceneLayer");
 const SCENE_LAYER_ASSET = assetRef("SceneLayer");
 const MATERIAL_ASSET = assetRef("Material");
+const ELEMENT = objectRef("Object");
+/** The element a layout node reads or writes: a Scene Layer actor or a 2D component, Self when unwired. */
+const elementPin = () => selfPin("target", "Target", ELEMENT);
+const block = (ctx: { input(id: string): string }, name: string) => `ctx.getLayoutBlock(${ctx.input("target")}, "${name}")`;
 export const sceneLayerNodes: NodeDefinition[] = [
   {
     id: "scene-layer.create",
@@ -104,4 +113,56 @@ export const sceneLayerNodes: NodeDefinition[] = [
       out: `ctx.getOwningSceneLayer(${ctx.input("actor")})`,
     }),
   },
+  ...layoutNodes(),
 ];
+
+
+/**
+ * Scene Layer layout from scripts, on a Scene Layer actor or a 2D component alike (`scriptLayoutBlock` in the runtime):
+ * the slot its parent places it by, its container settings and its size limits. Margins and padding are a Vector 4
+ * (x Left, y Top, z Right, w Bottom) in layer units; alignments are the names `left`, `center`, `right`, `fill` and
+ * `top`, `center`, `bottom`, `fill`; a size limit of -1 is none. Every write lays the layer out again.
+ */
+function layoutNodes(): NodeDefinition[] {
+  const setter = (id: string, title: string, blockName: string, inputs: Array<[string, string, PinType]>, fields: string[]): NodeDefinition => ({
+    id: `scene-layer.${id}`, title, category: "scene-layer",
+    pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), elementPin(),
+      ...inputs.map(([pinId, name, type]) => pin(pinId, name, "in", type))],
+    codegen: (ctx) => {
+      ctx.emit(`ctx.setLayoutBlock(${ctx.input("target")}, "${blockName}", { ${fields.map((field, index) => `${field}: ${ctx.input(inputs[index]![0])}`).join(", ")} });`);
+    },
+  });
+  return [
+    {
+      id: "scene-layer.getLayoutSlot", title: "Get Layout Slot", category: "scene-layer", pure: true,
+      pins: () => [elementPin(), pin("horizontalAlignment", "Horizontal Alignment", "out", STRING), pin("verticalAlignment", "Vertical Alignment", "out", STRING),
+        pin("margin", "Margin", "out", VEC4), pin("size", "Size", "out", STRING), pin("fillWeight", "Fill Weight", "out", FLOAT)],
+      codegen: (ctx) => ({
+        horizontalAlignment: `${block(ctx, "slot")}.horizontalAlignment`, verticalAlignment: `${block(ctx, "slot")}.verticalAlignment`,
+        margin: `${block(ctx, "slot")}.margin`, size: `${block(ctx, "slot")}.size`, fillWeight: `${block(ctx, "slot")}.fillWeight`,
+      }),
+    },
+    setter("setSlotAlignment", "Set Slot Alignment", "slot", [["horizontalAlignment", "Horizontal Alignment", STRING], ["verticalAlignment", "Vertical Alignment", STRING]], ["horizontalAlignment", "verticalAlignment"]),
+    setter("setSlotMargin", "Set Slot Margin", "slot", [["margin", "Margin", VEC4]], ["margin"]),
+    setter("setSlotSize", "Set Slot Size", "slot", [["size", "Size", STRING], ["fillWeight", "Fill Weight", FLOAT]], ["size", "fillWeight"]),
+    {
+      id: "scene-layer.getLayoutContainer", title: "Get Layout Container", category: "scene-layer", pure: true,
+      pins: () => [elementPin(), pin("padding", "Padding", "out", VEC4), pin("sizeToContent", "Size To Content", "out", BOOL)],
+      codegen: (ctx) => ({ padding: `${block(ctx, "container")}.padding`, sizeToContent: `${block(ctx, "container")}.sizeToContent` }),
+    },
+    setter("setContainerPadding", "Set Container Padding", "container", [["padding", "Padding", VEC4]], ["padding"]),
+    setter("setSizeToContent", "Set Size To Content", "container", [["sizeToContent", "Size To Content", BOOL]], ["sizeToContent"]),
+    {
+      id: "scene-layer.getSizeLimits", title: "Get Size Limits", category: "scene-layer", pure: true,
+      pins: () => [elementPin(), pin("minWidth", "Min Width", "out", FLOAT), pin("maxWidth", "Max Width", "out", FLOAT),
+        pin("minHeight", "Min Height", "out", FLOAT), pin("maxHeight", "Max Height", "out", FLOAT)],
+      codegen: (ctx) => ({
+        minWidth: `${block(ctx, "size")}.minWidth`, maxWidth: `${block(ctx, "size")}.maxWidth`,
+        minHeight: `${block(ctx, "size")}.minHeight`, maxHeight: `${block(ctx, "size")}.maxHeight`,
+      }),
+    },
+    setter("setSizeLimits", "Set Size Limits", "size", [["minWidth", "Min Width", FLOAT], ["maxWidth", "Max Width", FLOAT], ["minHeight", "Min Height", FLOAT], ["maxHeight", "Max Height", FLOAT]],
+      ["minWidth", "maxWidth", "minHeight", "maxHeight"]),
+  ];
+}
+

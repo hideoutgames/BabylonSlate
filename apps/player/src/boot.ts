@@ -1,9 +1,9 @@
-import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed } from "@haptic/core";
+import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed, text2DLayoutTexts } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
-import { captureShadowDiagnostics, lightsDebugText, setGlobalParameterCatalog } from "@haptic/render";
+import { captureShadowDiagnostics, lightsDebugText, measureText2DLayoutFonts, setGlobalParameterCatalog } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { applySnapshotTick, createSessionBoundaryClient, playInputStampTick, snapshotFloatCount, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
@@ -1184,6 +1184,18 @@ function initializePlayer(
         if (!halted) inProcess.reportError(error);
       });
   }
+  // Scene Layer text in the game lays out from the packed Fonts as this page draws them: measured once their faces
+  // load (the faces text visuals wait for too), sent to the game, and kept for every later source publication.
+  void measureText2DLayoutFonts(
+    { ...fontCss, fontMsdfJson: game.fontMsdfJson, fontMsdfPng: game.fontMsdfPng },
+    [...game.fontBytes].map(([guid, bytes]) => ({ guid, family: game.fontFamilies.get(guid) ?? guid, bytes: bytes.slice().buffer })),
+    [...game.sceneLayers.values()].flatMap((layer) => text2DLayoutTexts(layer.actors)),
+  ).then((fonts) => {
+    if (!fonts || halted) return;
+    game.text2dLayoutFonts = new Map([["boot", fonts]]);
+    if (worker) worker.postControl({ type: "loadText2DLayoutFonts", fonts });
+    else runtime?.addText2DLayoutFonts(fonts);
+  }).catch((error: unknown) => recordDiagnostic({ code: "player.text.layoutFonts", severity: "warning", message: error instanceof Error ? error.message : String(error) }));
   // The view size too: two-finger drags, cursor projection and Scene Layers measure against it.
   handle.publishSceneLayerSize();
   const initialScalability = handle.scalabilityStatus?.();

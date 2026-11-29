@@ -7,6 +7,7 @@ import {
   identitySerializedTransform,
   normalizeMaterialInstanceOverrides,
   springArmChildOffset,
+  normalizeOverlayLayoutBlocks,
   wouldCreateComponentCycle,
   type PhysicsWorldKind,
   type SerializedComponent,
@@ -535,8 +536,7 @@ export function previewSceneFor(
         createActor(component.id, component.classId, {
           parentId: component.parentId ?? null,
           // A stand-in is placed by its parent stand-in as the component is by its parent component.
-          layoutSlot: component.properties.layoutSlot as SerializedScene["actors"][number]["layoutSlot"],
-          layoutPadding: component.properties.layoutPadding as SerializedScene["actors"][number]["layoutPadding"],
+          ...normalizeOverlayLayoutBlocks(component.properties),
           transform: previewTransformFor(components, component),
           components: component.classId === "DeformerComponent" ? [] : [previewVisualComponent(components, component),
             ...(deformersByTarget.has(component.id) ? [{

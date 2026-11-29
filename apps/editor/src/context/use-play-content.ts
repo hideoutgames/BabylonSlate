@@ -11,6 +11,7 @@ import type {
   WaterDefinition,
 } from "@haptic/core";
 import type { FontAssetEntry, SpawnableLight } from "@haptic/render";
+import { unionText2DLayoutFonts } from "@haptic/exporter";
 import type { MaterialDocument, MaterialFunctionDocument } from "@haptic/shader-graph";
 import {
   emptyParticleLibrary,
@@ -67,6 +68,7 @@ export interface PlayContent {
   fontCssStackByGuid: Map<string, string>;
   fontPixelSize: number;
   fontPixelSizeByGuid: Map<string, number>;
+  text2dLayoutFonts: import("@haptic/core").Text2DLayoutFonts | undefined;
   modelBytes: Map<string, Uint8Array>;
   modelPayloads: Map<string, ModelPayload>;
   complexMeshes: ReadonlyMap<string, CollisionTriangleMesh>;
@@ -136,6 +138,7 @@ function emptyPlayContent(fontCssStack = "sans-serif"): PlayContent {
     fontCssStackByGuid: new Map(),
     fontPixelSize: 0,
     fontPixelSizeByGuid: new Map(),
+    text2dLayoutFonts: undefined,
     modelBytes: new Map(),
     modelPayloads: new Map(),
     complexMeshes: new Map(),
@@ -209,6 +212,7 @@ export function preparedPlayContent(
     fontCssStackByGuid: new Map(sources.assets?.fontCssStackByGuid ?? []),
     fontPixelSize: sources.assets?.fontPixelSize ?? 0,
     fontPixelSizeByGuid: new Map(sources.assets?.fontPixelSizeByGuid ?? []),
+    text2dLayoutFonts: unionText2DLayoutFonts(prepared.game.text2dLayoutFonts?.values() ?? []),
   };
 }
 

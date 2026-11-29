@@ -1,6 +1,6 @@
 import {
   SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  normalizePrefab, parseText2DProperties, readTimelineClipSummaries, renderEffectsAssetGuids, timelineClipSummaries,
+  normalizePrefab, parseText2DProperties, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
 import {
@@ -15,7 +15,7 @@ import {
 } from "@haptic/assets";
 import { componentChunkKey, packedContentFromGame, packedPlayControls, packedSourceControls, type GameSourceContent, type PackedGameContent } from "@haptic/exporter";
 import { editorBuildPlatform } from "@haptic/vfs";
-import type { SceneSourceAssets } from "@haptic/render";
+import { measureText2DLayoutFonts, type SceneSourceAssets } from "@haptic/render";
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import type { ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import type { Diagnostic } from "@haptic/scripting";
@@ -54,6 +54,8 @@ export interface PlayDocumentOverride {
 
 const documentIdentities = new WeakMap<object, number>();
 let nextDocumentIdentity = 0;
+/** Counts layout font measurements, one per acquisition, each kept under its own key in the merged sources. */
+let layoutFontLoads = 0;
 
 /**
  * Existing immutable working documents only: this never reads closed asset payloads. Each override's
@@ -571,7 +573,7 @@ async function acquirePlayAssetSourcesAttempt(
     modelBytes: new Map(), modelPayloads: new Map(), fontBytes: new Map(), fontFacetypeBytes: new Map(),
     fontMsdfJson: new Map(), fontMsdfPng: new Map(), fontFamilies: new Map(), audioBytes: new Map(),
     audioPayloads: new Map(), payloads: new Map(), decodedPayloads: new Map(), navmeshBytes: new Map(), audioReverbBytes: new Map(), componentChunks: new Map(),
-    complexMeshes,
+    complexMeshes, text2dLayoutFonts: new Map(),
   };
   // One cache entry per Model revision: up-front and on-demand cooking share it,
   // so a Model is cooked at most once while any consumer retains it.
@@ -971,6 +973,13 @@ async function acquirePlayAssetSourcesAttempt(
       }),
     };
     controls.push(...packedPlayControls(content).filter((control) => control.type !== "loadNavMesh"));
+    // Scene Layer text in the game worker lays out from these Fonts as this page draws them, measured once they load.
+    const layoutFonts = await measureText2DLayoutFonts(sources.assets ?? {}, fonts,
+      [...game.sceneLayers.values()].flatMap((layer) => text2DLayoutTexts(layer.actors)));
+    if (layoutFonts) {
+      game.text2dLayoutFonts!.set(`load:${++layoutFontLoads}`, layoutFonts);
+      controls.push({ type: "loadText2DLayoutFonts", fonts: layoutFonts });
+    }
     if (game.scripts.length) controls.unshift({ type: "loadScripts", scripts: game.scripts });
     /** On-demand fallback for a Model the content scan did not mark (for example a script switching Collision Mode). */
     const cookComplexCollision = async (guid: string): Promise<CollisionTriangleMesh | null> => {

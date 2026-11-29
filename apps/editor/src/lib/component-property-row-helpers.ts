@@ -1,4 +1,4 @@
-import { componentCastsShadows, defaultCastShadows, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
+import { componentCastsShadows, defaultCastShadows, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
 import type { ModelMaterialSlot } from "@haptic/assets";
 import { assetRowIdentity, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
@@ -202,8 +202,8 @@ export function genericRows(
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
   for (const [key, value] of Object.entries(component.properties)) {
-    // Slot data and padding have their own rows (`componentSlotPropertyRows`).
-    if (skip.has(key) || key === "layoutSlot" || key === "layoutPadding") continue;
+    // Layout blocks have their own rows (`componentSlotPropertyRows`).
+    if (skip.has(key) || (OVERLAY_LAYOUT_BLOCK_KEYS as readonly string[]).includes(key)) continue;
     const id = rowId(actorId, component.id, key);
     if (typeof value === "number") {
       rows.push({

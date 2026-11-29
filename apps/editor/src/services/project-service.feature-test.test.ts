@@ -3,7 +3,7 @@ import {
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
   isOverlaySlotBoxClass,
-  overlayLayoutSlotOf,
+  resolvedOverlayActorSlot,
   overlaySlotParent,
   type ProjectDocument,
   type SerializedComponent,
@@ -285,22 +285,27 @@ describe("FeatureTest starter", () => {
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
   });
 
-  it("places slotted children in a padded slot parent by every alignment kind, a Fill among them", async () => {
+  it("lays slotted children out by every slot kind: alignments, Fill, weighted stack Fill, Size To Content and size limits", async () => {
     const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
-    const shown = { padded: false, fill: false, aligned: false, nested: false };
+    const shown = { padded: false, fill: false, aligned: false, nested: false, weighted: false, sizedToContent: false, revealed: false, limited: false };
     for (const layer of layers) {
       const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
       for (const actor of layer.actors) {
+        if (actor.layoutContainer?.sizeToContent && !overlaySlotParent(actor, (id) => byId.get(id))) shown.sizedToContent = true;
+        if (actor.components.some((component) => component.properties.appearSizeToRevealed === true)) shown.revealed = true;
         const parent = overlaySlotParent(actor, (id) => byId.get(id));
         if (!parent) continue;
-        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom } = overlayLayoutSlotOf(actor);
-        if (parent.layoutPadding && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
+        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
+        const container = parent.layoutContainer;
+        if (container && (container.paddingLeft || container.paddingTop) && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
         if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
         if (horizontalAlignment === "right" && verticalAlignment === "bottom" && marginRight > 0 && marginBottom > 0) shown.aligned = true;
         if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
+        if (size === "fill" && fillWeight !== 1) shown.weighted = true;
+        if (actor.layoutSize) shown.limited = true;
       }
     }
-    expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true });
+    expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true, weighted: true, sizedToContent: true, revealed: true, limited: true });
   });
 
   it("opens every scene without rewriting its Class and Prefab instances", async () => {
