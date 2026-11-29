@@ -546,15 +546,6 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     return (
       <PanelFrame data-testid="inspector-panel">
         {classSettings({ id: doc.id, path: doc.ref.path, label: doc.ref.label }, graph)}
-        {classDocumentShowsPrefab(parentClass, parentOf) ? (
-          <p
-            className="p-4 text-sm text-muted-foreground"
-            data-testid="inspector-prefab-origin"
-          >
-            Prefab Origin is the actor transform in the Scene. Drag the viewport
-            gizmo on Prefab Root to move that origin relative to the components.
-          </p>
-        ) : null}
       </PanelFrame>
     );
   }

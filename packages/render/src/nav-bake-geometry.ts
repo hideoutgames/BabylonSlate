@@ -28,6 +28,7 @@ import {
 import {
   bakeColliderLocal,
   colliderAffectsNavigation,
+  meshAffectsNavigation,
   multiplyQuat,
   parseColliderProperties,
   placedShape2DCollider,
@@ -52,13 +53,15 @@ export type NavBakeCollectExtras = {
 };
 
 /**
- * Recast bake input. 3D uses MeshComponent world meshes, the shapes of
+ * Recast bake input. 3D uses the world meshes of MeshComponents that affect
+ * navigation (`meshAffectsNavigation`: by default those on actors that stay in
+ * place), the shapes of
  * Colliders set to Affects Navigation Always, and static blockers.
  * 2D uses an XY walkable quad, collider/tilemap walls, and remapped blockers
  * (engineplan §14.2). Lights, cameras, and NavMesh proxies stay out.
  */
 export function collectNavBakeGeometry(
-  sync: Pick<EditorSceneSync, "meshForActor">,
+  sync: Pick<EditorSceneSync, "meshForActor"> & Partial<Pick<EditorSceneSync, "meshForComponent">>,
   sceneData: SerializedScene,
   extras?: NavBakeCollectExtras,
 ): { positions: number[]; indices: number[] } {
@@ -92,15 +95,19 @@ export function collectNavBakeGeometry(
     if (clipped) parts.push(recastWalkableQuadFromXy(clipped));
     parts.push(...walls);
   } else {
+    let actorsById: Map<string, SerializedActor> | undefined;
     for (const actor of sceneData.actors) {
-      if (
-        !actor.components.some((component) => component.classId === "MeshComponent")
-      ) {
-        continue;
-      }
+      const meshes = actor.components.filter((component) => component.classId === "MeshComponent");
+      if (meshes.length === 0) continue;
+      actorsById ??= new Map(sceneData.actors.map((entry) => [entry.id, entry]));
+      const left = meshes.filter((component) => !meshAffectsNavigation(actor, component, actorsById));
+      // Affects Navigation: a moving actor's Meshes (Auto) and Never Meshes carve nothing.
+      if (left.length === meshes.length) continue;
       const root = sync.meshForActor(actor.id);
       if (!root) continue;
+      const leftRoots = left.flatMap((component) => sync.meshForComponent?.(actor.id, component.id) ?? []);
       for (const mesh of bakeVisualMeshes(root)) {
+        if (leftRoots.some((leftRoot) => mesh === leftRoot || mesh.isDescendantOf(leftRoot))) continue;
         if (bounds && !meshAabbIntersects(mesh, bounds)) continue;
         const part = meshPart(mesh, scratch);
         if (part) parts.push(part);

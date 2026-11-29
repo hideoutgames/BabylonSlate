@@ -29,22 +29,42 @@ export function navBodyMotion(actor: NavActor): "static" | "moving" | "none" {
     : "none";
 }
 
+/** Whether the bake treats an actor as moving: its own body moves (`navBodyMotion`), or a Nav Agent steers it. */
+function navActorMoves(actor: NavActor): boolean {
+  return navBodyMotion(actor) === "moving" || actor.components.some((component) => component.classId === "NavAgentComponent");
+}
+
 /**
- * Whether an actor's Colliders stay put: its own body does not move (a static body, or none: an authored fixed
- * shape), and no ancestor moves it (a static body under a moving one is hosted on that body, as `PhysicsHosting`
- * does, and a bodiless child follows its parent). A parent cycle stops the walk.
+ * Whether an actor's Colliders and Meshes stay put: it does not move itself (`navActorMoves`: a moving body or a Nav
+ * Agent; a static body or none, an authored fixed shape, stays), and no ancestor moves it (a static body under a
+ * moving one is hosted on that body, as `PhysicsHosting` does, and a bodiless child follows its parent). A parent
+ * cycle stops the walk.
  */
 export function navActorStaysPut(actor: NavActor, actorsById?: ReadonlyMap<string, NavActor>): boolean {
-  if (navBodyMotion(actor) === "moving") return false;
+  if (navActorMoves(actor)) return false;
   const seen = new Set<string>();
   for (let parentId = actor.parentId; parentId && actorsById && !seen.has(parentId);) {
     seen.add(parentId);
     const parent = actorsById.get(parentId);
     if (!parent) break;
-    if (navBodyMotion(parent) === "moving") return false;
+    if (navActorMoves(parent)) return false;
     parentId = parent.parentId;
   }
   return true;
+}
+
+/**
+ * Whether a 3D Mesh component's geometry carves the nav bake: `always` always, `never` never, `auto` only when its
+ * actor stays put (`navActorStaysPut`), so a character's own Mesh never blocks the navmesh it walks on.
+ */
+export function meshAffectsNavigation(
+  actor: NavActor,
+  mesh: NavComponent,
+  actorsById?: ReadonlyMap<string, NavActor>,
+): boolean {
+  const mode = parseColliderAffectsNavigation(mesh.properties?.affectsNavigation);
+  if (mode !== "auto") return mode === "always";
+  return navActorStaysPut(actor, actorsById);
 }
 
 /**

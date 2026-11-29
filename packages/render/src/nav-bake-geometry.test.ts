@@ -399,10 +399,49 @@ describe("collectNavBakeGeometry", () => {
     // A placed character: a dynamic body, or Movement, carves nothing.
     expect(wallCount([body("dynamic"), shape()])).toBe(0);
     expect(wallCount([{ id: "move", classId: "MovementComponent", properties: {} }, shape()])).toBe(0);
+    // A Nav Agent moves its actor too; a bodiless Collider without one stays put and walls.
+    expect(wallCount([{ id: "agent", classId: "NavAgentComponent", properties: {} }, shape()])).toBe(0);
+    expect(wallCount([{ id: "agent", classId: "NavAgentComponent", properties: {} }, shape({ affectsNavigation: "always" })])).toBeGreaterThan(0);
+    expect(wallCount([shape()])).toBeGreaterThan(0);
     expect(wallCount([body("static"), shape({ isTrigger: true })])).toBe(0);
     expect(wallCount([body("static"), shape({ blocks: "light" })])).toBe(0);
     expect(wallCount([body("static"), shape({ affectsNavigation: "never" })])).toBe(0);
     expect(wallCount([body("dynamic"), shape({ affectsNavigation: "always" })])).toBeGreaterThan(0);
+  });
+
+  it("bakes a 3D Mesh only while it affects navigation: not on a moving actor under Auto, nor under Never", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const sync = new EditorSceneSync(handle.scene);
+    const box = (id: string, properties: Record<string, unknown> = {}): SerializedComponent => {
+      const mesh = createMeshComponent(id, "box");
+      return { ...mesh, properties: { ...mesh.properties, ...properties } };
+    };
+    const body = (motionType: string): SerializedComponent => ({ id: "rb", classId: "RigidBodyComponent", properties: { motionType } });
+    const at = (x: number) => ({ position: [x, 0.75, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const scene = (actors: ReturnType<typeof createActor>[]): SerializedScene => ({ ...createDefaultScene(), actors });
+    const crate = createActor("crate", "Crate", { transform: at(0), components: [box("crate-mesh")] });
+    const bake = (actors: ReturnType<typeof createActor>[]) => {
+      sync.apply(scene(actors));
+      return collectNavBakeGeometry(sync, scene(actors)).positions.length;
+    };
+    const one = bake([crate]);
+    expect(one).toBeGreaterThan(0);
+    for (const moving of [
+      [body("dynamic"), box("m")],
+      [body("kinematic"), box("m")],
+      [{ id: "move", classId: "MovementComponent", properties: {} }, box("m")],
+      [{ id: "agent", classId: "NavAgentComponent", properties: {} }, box("m")],
+      [box("m", { affectsNavigation: "never" })],
+    ]) {
+      expect(bake([crate, createActor("other", "Other", { transform: at(4), components: moving })])).toBe(one);
+    }
+    expect(bake([crate, createActor("other", "Other", { transform: at(4), components: [body("dynamic"), box("m", { affectsNavigation: "always" })] })])).toBe(one * 2);
+    // On one actor, a Never Mesh drops out and its Auto sibling still bakes.
+    expect(bake([createActor("pair", "Pair", { transform: at(0), components: [
+      box("kept"), { ...box("dropped", { affectsNavigation: "never" }), transform: { ...identitySerializedTransform(), position: [3, 0, 0] } },
+    ] })])).toBe(one);
+    sync.dispose();
   });
 
   describe("3D Colliders", () => {
