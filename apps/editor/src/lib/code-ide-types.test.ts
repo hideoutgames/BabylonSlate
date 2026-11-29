@@ -158,47 +158,62 @@ describe("haptic.d.ts", () => {
     expect(JSON.parse(ideTsconfig())).toEqual({
       compilerOptions: {
         target: "ES2022", module: "ESNext", moduleResolution: "Bundler", strict: false, noEmit: true,
-        allowJs: true, checkJs: false, skipLibCheck: true, lib: ["ES2022"], types: [],
+        allowJs: true, checkJs: false, skipLibCheck: true, noImplicitOverride: true, lib: ["ES2022"], types: [],
       },
       include: ["haptic.d.ts", "assets/**/*.ts", "plugins/**/*.ts"],
     });
   });
 });
 
-describe("an IDE reads Code assets without errors", () => {
-  it("type-checks the generated templates with haptic.d.ts and tsconfig.json", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "haptic-ide-"));
-    try {
-      const parentOf = (id: string) => (id === "Mover" ? "Actor" : null);
-      // New Asset's template for every engine base a Code asset can extend, and a Code child of one.
-      const sources: Record<string, string> = Object.fromEntries(ENGINE_BASE_CLASSES.map((base) => [
-        `assets/Bases/${base}Code.ts`, codeTemplateSource(`${base}Code`, base),
-      ]));
-      sources["assets/Code/Mover.ts"] = codeTemplateSource("Mover", "Actor").replace(
-        "    super.tick(deltaSeconds);",
-        "    super.tick(deltaSeconds);\n    this.log(this.self, this.ctx.args, this.deltaSeconds);\n    this.print(\"moving\", 2);",
-      );
-      sources["assets/Code/Walker.ts"] = codeTemplateSource("Walker", "Mover", parentOf);
-      for (const [path, text] of Object.entries(sources)) {
-        await mkdir(dirname(join(folder, path)), { recursive: true });
-        await writeFile(join(folder, path), text);
-      }
-      const assets = Object.keys(sources).map((path) => ({
-        path: path.replace(/\.ts$/, ".code.hasset"),
-        header: { type: "Code", name: path.slice(path.lastIndexOf("/") + 1, -3), parentClass: null },
-      }));
-      await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput(assets, scriptContextMemberNames())));
-      await writeFile(join(folder, "tsconfig.json"), ideTsconfig());
-      const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
-      let output = "";
-      try {
-        output = execFileSync(process.execPath, [tsc, "--noEmit", "-p", folder], { encoding: "utf8" });
-      } catch (error) {
-        output = String((error as { stdout?: string }).stdout ?? error);
-      }
-      expect(output).toBe("");
-    } finally {
-      await rm(folder, { recursive: true, force: true });
+/** Writes `sources` with haptic.d.ts and tsconfig.json into a fresh folder and returns what tsc prints. */
+async function typeCheck(sources: Record<string, string>): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "haptic-ide-"));
+  try {
+    for (const [path, text] of Object.entries(sources)) {
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), text);
     }
+    const assets = Object.keys(sources).map((path) => ({
+      path: path.replace(/\.ts$/, ".code.hasset"),
+      header: { type: "Code", name: path.slice(path.lastIndexOf("/") + 1, -3), parentClass: null },
+    }));
+    await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput(assets, scriptContextMemberNames())));
+    await writeFile(join(folder, "tsconfig.json"), ideTsconfig());
+    const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
+    try {
+      return execFileSync(process.execPath, [tsc, "--noEmit", "-p", folder], { encoding: "utf8" });
+    } catch (error) {
+      return String((error as { stdout?: string }).stdout ?? error);
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+describe("an IDE reads Code assets without errors", () => {
+  it("type-checks the generated templates, override on every overridden member, with noImplicitOverride", async () => {
+    const parentOf = (id: string) => (id === "Mover" ? "Actor" : null);
+    // New Asset's template for every engine base a Code asset can extend, and a Code child of one.
+    const sources: Record<string, string> = Object.fromEntries(ENGINE_BASE_CLASSES.map((base) => [
+      `assets/Bases/${base}Code.ts`, codeTemplateSource(`${base}Code`, base),
+    ]));
+    sources["assets/Code/Mover.ts"] = codeTemplateSource("Mover", "Actor").replace(
+      "    super.tick(deltaSeconds);",
+      "    super.tick(deltaSeconds);\n    this.log(this.self, this.ctx.args, this.deltaSeconds);\n    this.print(\"moving\", 2);",
+    ).replace(/\n}\n$/, "\n\n  move(speed: number): number {\n    return speed;\n  }\n}\n");
+    // A Code child overrides its Code parent's method as well as the engine's.
+    sources["assets/Code/Walker.ts"] = codeTemplateSource("Walker", "Mover", parentOf)
+      .replace(/\n}\n$/, "\n\n  override move(speed: number): number {\n    return super.move(speed) * 2;\n  }\n}\n");
+    expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
+    expect(await typeCheck(sources)).toBe("");
+  }, 60_000);
+
+  it("reports a missing override and an override of nothing, as noImplicitOverride does", async () => {
+    const output = await typeCheck({
+      "assets/Bad/Unmarked.ts": "export default class Unmarked extends Actor {\n  beginPlay(): void {}\n}\n",
+      "assets/Bad/Nothing.ts": "export default class Nothing extends Actor {\n  override fly(): void {}\n}\n",
+    });
+    expect(output).toMatch(/Unmarked\.ts\(2,3\): error TS4114:/);
+    expect(output).toMatch(/Nothing\.ts\(2,12\): error TS4113:/);
   }, 60_000);
 });

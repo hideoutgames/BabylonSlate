@@ -39,6 +39,7 @@ Double-tap the asset to open it. The tab has one window, **Code**, which holds t
 | Class name | `export default class Name`. Other Code classes extend it by this name. |
 | Parent | `extends Parent`: an engine base, or another Code class by its class name. Changing it reparents the class when you save ([after changing the Parent](../scripting/code.md#after-changing-the-parent)). |
 | Tick | `this.tickEnabled` and `this.tickInterval`, set in the constructor ([Tick](../scripting/code.md#tick)). |
+| Overridden methods | Marked `override`, as in `override beginPlay() { super.beginPlay(); }`; the constructor is not ([override](../scripting/code.md#override)). |
 | Starting values | Each field's initialiser. A placed actor or a [Code Component](../components/code-component.md) can override a value for itself in the scene's **Inspector**; **Reset** returns to the code's value. |
 
 ## Notes

@@ -33,17 +33,17 @@ export default class FT_CodeSpinner extends Actor {
     this.tickEnabled = true;
   }
 
-  beginPlay() {
+  override beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpinner began at", this.degreesPerSecond, "degrees per second");
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
     this.ctx.addActorLocalRotation(this.self, { yaw: this.degreesPerSecond * deltaSeconds });
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -61,18 +61,18 @@ export default class FT_CodeSpin extends ActorComponent {
     this.tickInterval = 0;
   }
 
-  beginPlay() {
+  override beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpin turns", this.owner?.getVariable("name"), "at", this.speed);
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
     this.ctx.addActorLocalRotation(this.owner, { pitch: this.speed * deltaSeconds });
     this.turnedSeconds += deltaSeconds;
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -86,18 +86,18 @@ export default class FT_CodeHop extends BTTask {
     super();
   }
 
-  activate(): "success" | "failure" | "running" {
+  override activate(): "success" | "failure" | "running" {
     this.elapsed = 0;
     return super.activate();
   }
 
-  tick(deltaSeconds: number): "success" | "failure" | "running" {
+  override tick(deltaSeconds: number): "success" | "failure" | "running" {
     this.elapsed += deltaSeconds;
     this.ctx.addActorLocalRotation(this.self, { roll: 180 * deltaSeconds });
     return this.elapsed >= 1 ? "success" : super.tick(deltaSeconds);
   }
 
-  abort() {
+  override abort() {
     super.abort();
   }
 }

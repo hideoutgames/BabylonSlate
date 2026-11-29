@@ -1,7 +1,8 @@
 /**
  * Reading a Code asset's source: its TypeScript types stripped line for line, then the stripped
  * module parsed to find its one `export default class … extends …`, the class's methods and its
- * fields with initialisers. Pure: the caller passes Sucrase's transform and acorn's parser
+ * fields with initialisers, and which members are written with TypeScript's `override` (the strip removes the
+ * keyword, so it is read from the authored line). Pure: the caller passes Sucrase's transform and acorn's parser
  * (`code-tools.ts` loads both lazily), so nothing here type checks or transpiles beyond the strip.
  */
 import { humanizePropertyLabel } from "@haptic/core";
@@ -74,6 +75,20 @@ export interface CodeField {
   column: number;
 }
 
+/** A member of the class as written: what kind it is, its modifiers, and where its name is. */
+export interface CodeMember {
+  /** Its name, `#` included for a private name; computed names are not members here. */
+  name: string;
+  kind: "constructor" | "method" | "get" | "set" | "field";
+  static: boolean;
+  /** `#x`, or `_x` by convention. */
+  private: boolean;
+  /** Whether it is written with TypeScript's `override`, which the strip removes and the editor checks. */
+  override: boolean;
+  line: number;
+  column: number;
+}
+
 export interface CodeSourceAnalysis {
   /** The stripped JavaScript, with the authored source's lines; empty when the strip failed. */
   stripped: string;
@@ -94,6 +109,8 @@ export interface CodeSourceAnalysis {
   fields: CodeField[];
   /** Every `super.<name>(…)` call in the class's methods. */
   superCalls: CodeSuperCall[];
+  /** Every member with a written name, constructor and private ones included, in source order. */
+  members: CodeMember[];
   diagnostics: CodeSourceDiagnostic[];
 }
 
@@ -108,7 +125,7 @@ type Node = { type: string; start: number; end: number; loc?: { start: { line: n
 function emptyAnalysis(stripped: string, diagnostics: CodeSourceDiagnostic[]): CodeSourceAnalysis {
   return {
     stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null,
-    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], diagnostics,
+    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], members: [], diagnostics,
   };
 }
 
@@ -153,6 +170,39 @@ function findOnLine(source: string, starts: readonly number[], line: number, nam
   pattern.lastIndex = Math.min(fromColumn, text.length);
   const match = pattern.exec(text);
   return match ? lineStart + match.index : -1;
+}
+
+/** The words TypeScript and JavaScript allow before a class member's name (and the generator star). */
+const MEMBER_MODIFIERS = new Set(["public", "protected", "private", "readonly", "declare", "abstract", "override", "static", "async", "get", "set", "accessor"]);
+
+/**
+ * The modifiers written before the member name at `keyOffset`, read backwards over whitespace, block comments and
+ * the generator star until the first word that is not a modifier. Only the name's own line counts: TypeScript reads
+ * a modifier followed by a line break as a field of that name, and so does the strip.
+ */
+function modifiersBefore(source: string, lineStart: number, keyOffset: number): string[] {
+  const words: string[] = [];
+  let index = keyOffset;
+  for (;;) {
+    while (index > lineStart && /\s/.test(source[index - 1]!)) index--;
+    if (index - 2 >= lineStart && source[index - 1] === "/" && source[index - 2] === "*") {
+      const open = source.lastIndexOf("/*", index - 3);
+      if (open < lineStart) break;
+      index = open;
+      continue;
+    }
+    if (index > lineStart && source[index - 1] === "*") {
+      index--;
+      continue;
+    }
+    let start = index;
+    while (start > lineStart && /[\w$]/.test(source[start - 1]!)) start--;
+    const word = source.slice(start, index);
+    if (!MEMBER_MODIFIERS.has(word)) break;
+    words.push(word);
+    index = start;
+  }
+  return words;
 }
 
 /** The text from `open` (an opening bracket) to its matching closer, and the offset after it. */
@@ -397,6 +447,7 @@ export function analyzeCodeSource(
   const methods: CodeMethod[] = [];
   const fields: CodeField[] = [];
   const superCalls: CodeSuperCall[] = [];
+  const members: CodeMember[] = [];
   const variables = new Map<string, string>();
   const body = (declaration.body as Node).body as Node[];
   for (const member of body) {
@@ -405,6 +456,18 @@ export function analyzeCodeSource(
     const key = memberName(member.key as Node);
     if (!key) continue;
     const position = authoredAt(member.key as Node);
+    // The strip only removes text, so the authored name is at or after its stripped column.
+    const keyAt = at(member.key as Node);
+    const keyOffset = findOnLine(source, sourceStarts, keyAt.line, key.name, keyAt.column - 1);
+    const kind = member.type === "PropertyDefinition" ? "field" : member.kind as CodeMember["kind"];
+    members.push({
+      name: key.name,
+      kind,
+      static: member.static === true,
+      private: key.private,
+      override: keyOffset >= 0 && modifiersBefore(source, sourceStarts[keyAt.line - 1]!, keyOffset).includes("override"),
+      ...(keyOffset >= 0 ? { line: keyAt.line, column: keyOffset - sourceStarts[keyAt.line - 1]! + 1 } : position),
+    });
     if (!key.private && CODE_RESERVED_MEMBERS.includes(key.name) && member.static !== true) {
       report("code.reserved_member", `${key.name} is part of every Code class (this.${key.name}); give this member another name.`, member.key as Node);
       continue;
@@ -482,6 +545,7 @@ export function analyzeCodeSource(
     methods,
     fields,
     superCalls,
+    members,
     diagnostics,
   };
 }

@@ -76,25 +76,25 @@ describe("a Code Behaviour Tree task and decorator", () => {
     const code = await compile([
       { name: "Patrol", parent: "BTTask", source: `export default class Patrol extends BTTask {
   ticks = 0;
-  activate(): "success" | "failure" | "running" {
+  override activate(): "success" | "failure" | "running" {
     this.ticks = 0;
     this.log("activate", this.self.classId);
     return super.activate();
   }
-  tick(deltaSeconds: number): "success" | "failure" | "running" {
+  override tick(deltaSeconds: number): "success" | "failure" | "running" {
     this.ticks += 1;
     this.log("tick", this.ticks);
     return this.ticks >= 2 ? "success" : "running";
   }
 }` },
       { name: "Closed", parent: "BTDecorator", source: `export default class Closed extends BTDecorator {
-  evaluate(): boolean {
+  override evaluate(): boolean {
     this.log("evaluate");
     return false;
   }
 }` },
       { name: "Report", parent: "BTTask", source: `export default class Report extends BTTask {
-  activate() {
+  override activate() {
     this.log("report");
     return "success";
   }
@@ -134,13 +134,13 @@ describe("a Code Custom Easing Curve", () => {
   it("shapes a tween as its evaluate returns", async () => {
     const code = await compile([
       { name: "Squared", parent: "CustomEasingCurve", source: `export default class Squared extends CustomEasingCurve {
-  evaluate(alpha: number): number {
+  override evaluate(alpha: number): number {
     return alpha * alpha;
   }
 }` },
       { name: "Mover", parent: "Actor", source: `export default class Mover extends Actor {
   progress = 0;
-  beginPlay() {
+  override beginPlay() {
     void this.ctx.tweenValue(this.ctx.variableReference(this.self, "Progress", true), "float", 0, 1, 1, ${JSON.stringify(customEasingCurve("Squared"))});
   }
 }` },

@@ -274,7 +274,7 @@ describe("createProjectAsset for Code", () => {
     expect(path).toBe("Doors/SlidingDoor.code.hasset");
     expect(result).toMatchObject({ type: "Code", name: "SlidingDoor", parentClass: "Door" });
     expect(result.payload).toEqual({
-      source: "export default class SlidingDoor extends Door {\n  constructor() {\n    super();\n    this.tickEnabled = true;\n  }\n\n  beginPlay() {\n    super.beginPlay();\n  }\n\n  tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  destroyed() {\n    super.destroyed();\n  }\n}\n",
+      source: "export default class SlidingDoor extends Door {\n  constructor() {\n    super();\n    this.tickEnabled = true;\n  }\n\n  override beginPlay() {\n    super.beginPlay();\n  }\n\n  override tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  override destroyed() {\n    super.destroyed();\n  }\n}\n",
     });
   });
 

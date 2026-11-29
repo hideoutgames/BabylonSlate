@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 import { codeConstructorStub, codeTemplateMembers, codeTemplateSource } from "./code-template";
 
 describe("codeTemplateSource", () => {
@@ -9,15 +10,15 @@ describe("codeTemplateSource", () => {
     this.tickEnabled = true;
   }
 
-  beginPlay() {
+  override beginPlay() {
     super.beginPlay();
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -31,15 +32,15 @@ describe("codeTemplateSource", () => {
     this.tickEnabled = true;
   }
 
-  beginPlay() {
+  override beginPlay() {
     super.beginPlay();
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -53,15 +54,15 @@ describe("codeTemplateSource", () => {
     this.tickEnabled = true;
   }
 
-  init() {
+  override init() {
     super.init();
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
   }
 
-  end() {
+  override end() {
     super.end();
   }
 }
@@ -78,15 +79,15 @@ describe("codeTemplateSource", () => {
     super();
   }
 
-  activate(): "success" | "failure" | "running" {
+  override activate(): "success" | "failure" | "running" {
     return super.activate();
   }
 
-  tick(deltaSeconds: number): "success" | "failure" | "running" {
+  override tick(deltaSeconds: number): "success" | "failure" | "running" {
     return super.tick(deltaSeconds);
   }
 
-  abort() {
+  override abort() {
     super.abort();
   }
 }
@@ -99,7 +100,7 @@ describe("codeTemplateSource", () => {
     super();
   }
 
-  evaluate(): boolean {
+  override evaluate(): boolean {
     return super.evaluate();
   }
 }
@@ -112,7 +113,7 @@ describe("codeTemplateSource", () => {
     super();
   }
 
-  evaluate(alpha: number): number {
+  override evaluate(alpha: number): number {
     return super.evaluate(alpha);
   }
 }
@@ -125,7 +126,7 @@ describe("codeTemplateSource", () => {
     super();
   }
 
-  run() {
+  override run() {
     super.run();
   }
 }
@@ -138,11 +139,11 @@ describe("codeTemplateSource", () => {
     super();
   }
 
-  getTag(): string {
+  override getTag(): string {
     return super.getTag();
   }
 
-  decorate(value: string, content: string, component: ActorComponent): string {
+  override decorate(value: string, content: string, component: ActorComponent): string {
     return super.decorate(value, content, component);
   }
 }
@@ -157,15 +158,15 @@ describe("codeTemplateSource", () => {
     this.tickEnabled = true;
   }
 
-  beginPlay() {
+  override beginPlay() {
     super.beginPlay();
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -186,5 +187,15 @@ describe("codeTemplateSource", () => {
     expect(codeConstructorStub("Door", parentOf)).toContain("this.tickEnabled = true;");
     expect(codeTemplateSource("Hub", "Door", parentOf, "DoorClass")).toMatch(/^export default class Hub extends DoorClass \{\n {2}constructor\(\) \{/);
     expect(codeTemplateSource("Game", "GameInstance")).not.toContain("tickInterval");
+  });
+
+  it("marks every member of every base's template override, and never the constructor", () => {
+    for (const base of ENGINE_BASE_CLASSES) {
+      const source = codeTemplateSource("Made", base);
+      const members = codeTemplateMembers(base).map((member) => member.name);
+      for (const name of members) expect(source, base).toMatch(new RegExp(`\\n  override ${name}\\(`));
+      expect(source.match(/\n {2}override /g)?.length ?? 0, base).toBe(members.length);
+      expect(source, base).toContain("\n  constructor() {");
+    }
   });
 });

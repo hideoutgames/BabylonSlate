@@ -48,15 +48,15 @@ describe("Code assets compiled and run", () => {
   it("runs beginPlay, tick and destroyed once each per object, in order", async () => {
     const { bundles, diagnostics } = await compile([{
       name: "Door", parent: "Actor", source: `export default class Door extends Actor {
-  beginPlay(): void {
+  override beginPlay(): void {
     super.beginPlay();
     this.log("begin", this.self.classId);
   }
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
     this.log("tick", deltaSeconds.toFixed(4));
   }
-  destroyed() {
+  override destroyed() {
     this.log("destroyed");
   }
 }
@@ -76,18 +76,36 @@ describe("Code assets compiled and run", () => {
     }
   });
 
+  it("runs a class written with override and one in plain JavaScript without it alike, the keyword stripped", async () => {
+    const { bundles, diagnostics } = await compile([
+      { name: "Marked", parent: "Actor", source: "export default class Marked extends Actor {\n  override beginPlay(): void { this.log(\"marked\"); }\n}\n" },
+      { name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  beginPlay() { this.log(\"plain\"); }\n}\n" },
+    ]);
+    // Only a warning for the unmarked one, which never stops it.
+    expect(diagnostics.map((entry) => [entry.assetGuid, entry.severity, entry.code])).toEqual([["assets/Plain.code.hasset", "warning", "code.override_keyword"]]);
+    expect(bundles.find((bundle) => bundle.classId === "Marked")!.source).not.toMatch(/\boverride\b/);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Marked" });
+      runtime.spawnScriptedActor({ classId: "Plain" });
+      expect(logs()).toEqual(["marked", "plain"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("runs a Code parent's method through super exactly once, parent first", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "Door", parent: "Actor", source: `export default class Door extends Actor {
-  beginPlay() { this.log("Door.beginPlay"); }
+  override beginPlay() { this.log("Door.beginPlay"); }
   open() { return "door"; }
 }` },
       { name: "SlidingDoor", parent: "Door", source: `export default class SlidingDoor extends Door {
-  beginPlay() {
+  override beginPlay() {
     super.beginPlay();
     this.log("SlidingDoor.beginPlay", this.open());
   }
-  open() { return "sliding " + super.open(); }
+  override open() { return "sliding " + super.open(); }
 }` },
     ]);
     expect(diagnostics).toEqual([]);
@@ -107,7 +125,7 @@ describe("Code assets compiled and run", () => {
     super();
     ${settings}
   }
-  tick(deltaSeconds: number) { this.log("${name}", deltaSeconds.toFixed(3)); }
+  override tick(deltaSeconds: number) { this.log("${name}", deltaSeconds.toFixed(3)); }
 }`;
     const { bundles } = await compile([
       { name: "Slow", parent: "ActorComponent", source: source("Slow", "this.tickInterval = 0.05;") },
@@ -130,7 +148,7 @@ describe("Code assets compiled and run", () => {
   it("ticks an Actor class every step with no constructor, and as its constructor sets", async () => {
     const source = (name: string, constructor = "") => `export default class ${name} extends Actor {
   ${constructor}
-  tick(deltaSeconds: number) { this.log("${name}", deltaSeconds.toFixed(3)); }
+  override tick(deltaSeconds: number) { this.log("${name}", deltaSeconds.toFixed(3)); }
 }`;
     const { bundles } = await compile([
       { name: "Every", parent: "Actor", source: source("Every") },
@@ -158,8 +176,8 @@ export default class Pulse extends Actor {
     super();
     made.push("constructor");
   }
-  beginPlay() { this.log(made.join(","), "begin", this.tickEnabled, this.tickInterval); }
-  tick(deltaSeconds: number) {
+  override beginPlay() { this.log(made.join(","), "begin", this.tickEnabled, this.tickInterval); }
+  override tick(deltaSeconds: number) {
     this.count += 1;
     this.log("tick", this.count, deltaSeconds.toFixed(3));
     if (this.count === 2) this.tickInterval = 0.05;
@@ -184,7 +202,7 @@ export default class Pulse extends Actor {
     super();
     try { this.ctx; } catch (error) { globalThis.__codeError = String(error); }
   }
-  beginPlay() {}
+  override beginPlay() {}
 }`,
     }]);
     const { runtime } = await session(bundles);
@@ -206,7 +224,7 @@ export default class Pulse extends Actor {
   label = "lamp";
   items: string[] = this.makeItems();
   makeItems() { return ["a"]; }
-  beginPlay() {
+  override beginPlay() {
     this.log(this.brightness, this.label, this.items.length);
     this.brightness += 1;
   }
@@ -234,8 +252,8 @@ export default class Pulse extends Actor {
     const { bundles } = await compile([{
       name: "Spinner", parent: "ActorComponent", source: `export default class Spinner extends ActorComponent {
   speed = 90;
-  beginPlay() { this.log(this.self.classId, this.owner?.classId, this.speed); }
-  tick() { this.speed += 1; }
+  override beginPlay() { this.log(this.self.classId, this.owner?.classId, this.speed); }
+  override tick() { this.speed += 1; }
 }`,
     }]);
     // Play keys each script by its asset's guid, which the component names.
@@ -259,8 +277,8 @@ export default class Pulse extends Actor {
   it("runs a Game Instance class's init and end", async () => {
     const { bundles } = await compile([{
       name: "Match", parent: "GameInstance", source: `export default class Match extends GameInstance {
-  init() { this.log("init"); }
-  end() { this.log("end"); }
+  override init() { this.log("init"); }
+  override end() { this.log("end"); }
 }`,
     }]);
     const commands: CommandMessage[] = [];
@@ -275,7 +293,7 @@ export default class Pulse extends Actor {
   it("keeps this.ctx for an async method after it awaits", async () => {
     const { bundles } = await compile([{
       name: "Waiter", parent: "Actor", source: `export default class Waiter extends Actor {
-  async beginPlay() {
+  override async beginPlay() {
     this.log("start");
     await this.ctx.delay(0.03);
     this.log("after", this.self.classId);
@@ -300,7 +318,7 @@ export default class Pulse extends Actor {
     const { bundles } = await compile([{
       name: "Broken", parent: "Actor", source: `interface Unused { a: number }
 export default class Broken extends Actor {
-  beginPlay(): void {
+  override beginPlay(): void {
     const value: { b?: { c: number } } = {};
     this.log(value.b!.c);
   }
@@ -324,7 +342,7 @@ export default class Broken extends Actor {
     const version = (word: string) => [{
       name: "Counter", parent: "Actor", source: `export default class Counter extends Actor {
   count = 0;
-  tick() { this.count += 1; this.log("${word}", this.count); }
+  override tick() { this.count += 1; this.log("${word}", this.count); }
 }`,
     }];
     const first = await compile(version("v1"));
@@ -345,8 +363,8 @@ export default class Broken extends Actor {
     const { bundles } = await compile([{
       name: "Leaky", parent: "Actor", source: `let kept: Leaky | null = null;
 export default class Leaky extends Actor {
-  beginPlay() { kept = this; }
-  tick() { if (kept) { const held = kept; kept = null; Promise.resolve().then(() => { try { held.ctx; } catch (error) { globalThis.__codeError = String(error); } }); } }
+  override beginPlay() { kept = this; }
+  override tick() { if (kept) { const held = kept; kept = null; Promise.resolve().then(() => { try { held.ctx; } catch (error) { globalThis.__codeError = String(error); } }); } }
 }`,
     }]);
     const { runtime } = await session(bundles);
@@ -423,7 +441,7 @@ describe("a graph Class extending a Code class", () => {
     const code = await compile([{
       name: "Door", parent: "Actor", source: `export default class Door extends Actor {
   openings = 0;
-  beginPlay() { this.log("Door.beginPlay", this.openings); }
+  override beginPlay() { this.log("Door.beginPlay", this.openings); }
   open(by: number): number {
     this.openings += by;
     return this.openings * 10;
@@ -479,7 +497,7 @@ describe("codeHeaderMeta", () => {
   speed: number = 3;
   _hidden = 1;
   pos = { x: 0, y: 1, z: 2 };
-  beginPlay() {}
+  override beginPlay() {}
   openBy(amount: number, label?: string): string { return label ?? ""; }
   shut() {}
   _private() {}
@@ -505,11 +523,11 @@ describe("the parent is what extends names", () => {
     const tools = await loadCodeTools();
     const result = compileCodeDocumentsWith(tools, [
       { path: "assets/Gate.code.hasset", parentClassId: "Actor", content: { source: `export default class GateClass extends Actor {
-  beginPlay() { this.log("Gate.beginPlay"); }
+  override beginPlay() { this.log("Gate.beginPlay"); }
 }` } },
       // Saved as a child of Actor; its source now extends GateClass.
       { path: "assets/Sliding.code.hasset", parentClassId: "Actor", content: { source: `export default class Sliding extends GateClass {
-  beginPlay() { super.beginPlay(); this.log("Sliding.beginPlay"); }
+  override beginPlay() { super.beginPlay(); this.log("Sliding.beginPlay"); }
 }` } },
     ], { parentOf: () => null, codeClassIds: new Set(["Gate", "Sliding"]), parentCatalog: codeParentCatalog([]) });
     expect(result.diagnostics).toEqual([]);

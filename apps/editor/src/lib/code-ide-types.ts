@@ -256,6 +256,7 @@ export function ideTsconfig(): string {
       allowJs: true,
       checkJs: false,
       skipLibCheck: true,
+      noImplicitOverride: true,
       lib: ["ES2022"],
       types: [],
     },

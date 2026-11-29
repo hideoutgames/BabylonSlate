@@ -184,7 +184,7 @@ describe("Code assets", () => {
       className: HOSTILE,
       parentClassId: "Actor",
       content: {
-        source: "export default class Door extends Actor {\n  speed = 1;\n  open(by: number) { return by; }\n  tick(deltaSeconds: number) {}\n}\n",
+        source: "export default class Door extends Actor {\n  speed = 1;\n  open(by: number) { return by; }\n  override tick(deltaSeconds: number) {}\n}\n",
       },
     }], { parentOf: () => null, codeClassIds: new Set() });
     expect(diagnostics).toEqual([]);

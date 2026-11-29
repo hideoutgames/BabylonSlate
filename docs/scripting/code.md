@@ -15,17 +15,17 @@ export default class Door extends Actor {
     this.tickEnabled = true;
   }
 
-  beginPlay() {
+  override beginPlay() {
     super.beginPlay();
     this.log("Door ready");
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
     this.ctx.addActorLocalRotation(this.self, { yaw: this.openSpeed * deltaSeconds });
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -36,6 +36,18 @@ export default class Door extends Actor {
 - Functions and constants declared before or after the class are yours to use in it.
 - The code cannot `import` modules and exports only the class. Other `.ts` files in the project (helper modules) are not loaded by Haptic; put shared code in a Code asset your class extends.
 - Haptic creates the class's objects, so a constructor must not take required parameters, and must call `super()` first. The constructor runs once when the object's instance is made, before `beginPlay` or `init`. No call is in progress yet, so `this.ctx`, `this.log` and the rest of the script API are not available there: set fields and Tick settings, and do the rest in `beginPlay` or `init`.
+
+## override
+
+`override` marks a method that replaces one of its parent's: an event or function of the engine base, or a public method of a Code class it extends. New assets and [auto-complete](#override-with-auto-complete) write it on every such method. The constructor never takes it.
+
+`override` is TypeScript: Haptic removes it with the other types, so it costs nothing when the game runs, and plain JavaScript without it works the same. Haptic checks it every time it compiles:
+
+- `override` on a method or field no parent has is an error, such as **Actor has no Fly.** Usually the name is misspelt. A static member never overrides one.
+- A method that replaces a parent's without `override` is a warning, such as **beginPlay overrides Actor's beginPlay; mark it override.** It still runs.
+- `override` on the constructor is an error.
+
+Private members (`_name`, `#name`) are not checked. In an external editor, the `tsconfig.json` Haptic writes turns on TypeScript's `noImplicitOverride`, so the editor reports the same two mistakes.
 
 ## Tick
 
@@ -108,7 +120,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 `this.ctx` belongs to the call Haptic is making: use it inside methods Haptic calls, not from a timer or a promise you keep for later. An `async` method keeps it after each `await`:
 
 ```ts
-async beginPlay() {
+override async beginPlay() {
   await this.ctx.delay(2);
   this.log("two seconds later");
 }
@@ -118,7 +130,7 @@ In the **Code** window, typing `this.` suggests these members (and `tickEnabled`
 
 ## Override with auto-complete
 
-On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. Choosing one writes the whole method, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body.
+On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. Choosing one writes the whole method, marked `override`, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body.
 
 Inside a method, typing `super.` lists the parents' methods.
 
@@ -272,7 +284,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic: the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open **Code** window without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the **Code** window says so and **Create From Template** writes a new one at once.
 - If the **Code** window has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks), `this.ctx`, and the Code classes of your project and its enabled plugins, and `tsconfig.json`, only when the project has none (yours is never changed). Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks), `this.ctx`, and the Code classes of your project and its enabled plugins, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects
