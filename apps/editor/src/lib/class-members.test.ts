@@ -19,6 +19,7 @@ import {
   removeClassMember,
   renameCustomEvent,
   resolveClassMemberDrop,
+  sceneActorRows,
 } from "./class-members";
 
 function emptyGraph(): SerializedGraph {
@@ -639,6 +640,30 @@ describe("addClassMember", () => {
     });
   });
 
+  it("drops a Scene Actors row as Get <Actor> at once, and refuses it as a Set beside a variable", () => {
+    const graph = addClassMember(emptyGraph(), "variable", "Health", () => "var-1");
+    const hero = { id: "scene-actor:hero", kind: "variable" as const, name: "Hero", typeId: "object", typeClassId: "HeroClass",
+      sceneActor: { actorId: "hero", actorName: "Hero", actorClassId: "HeroClass" } };
+    const canvas = { containsClientPoint: () => true, clientToFlow: () => ({ x: 64, y: 32 }) };
+    const alone = resolveClassMemberDrop({
+      graph, memberIds: [hero.id], members: [hero], clientX: 1, clientY: 1, canvas, idFactory: () => "get-hero",
+    });
+    expect(alone.kind).toBe("spawn");
+    if (alone.kind !== "spawn") return;
+    expect(alone.graph.nodes).toEqual([{
+      id: "get-hero", type: "scene.getOwnedActor", position: { x: 64, y: 32 },
+      data: { sceneActorId: "hero", sceneActorName: "Hero", sceneActorClassId: "HeroClass", title: "Get Hero", __nodeType: "scene.getOwnedActor" },
+    }]);
+    expect(alone.graph.members).toEqual(graph.members);
+
+    const members = [{ id: "var-1", kind: "variable" as const, name: "Health" }, hero];
+    expect(resolveClassMemberDrop({ graph, memberIds: ["var-1", hero.id], members, clientX: 1, clientY: 1, canvas }))
+      .toMatchObject({ kind: "choose-access", memberIds: ["var-1", hero.id] });
+    const set = completeClassMemberDrop({ graph, memberIds: ["var-1", hero.id], members, position: { x: 0, y: 0 }, access: "set" });
+    expect(set.skipped).toEqual(["Hero"]);
+    expect(set.graph.nodes.map((node) => node.type)).toEqual(["variables.set"]);
+  });
+
   it("spawns Call nodes when a function or custom event is dropped on the canvas", () => {
     let graph = addClassMember(emptyGraph(), "function", "Jump", () => "fn-1");
     graph = addClassMember(graph, "event", "On Hit", () => "evt-1", {
@@ -1111,6 +1136,20 @@ describe("blueprintSectionsForClass", () => {
       expect(classAllowsMemberKind("dispatcher", { parentClass })).toBe(false);
     }
     expect(classAllowsMemberKind("dispatcher", { parentClass: "Actor" })).toBe(true);
+  });
+
+  it("gives Scene and Scene Layer scripts one read-only Scene Actors row per placed actor, in order", () => {
+    const actors = [{ id: "hero", name: "Hero", classId: "HeroClass" }, { id: "lamp", name: "Lamp", classId: "Actor" }];
+    for (const parentClass of ["Scene", "SceneLayer"]) {
+      expect(sceneActorRows({ parentClass }, actors)).toEqual([
+        { id: "scene-actor:hero", actorId: "hero", name: "Hero", classId: "HeroClass", readOnly: true },
+        { id: "scene-actor:lamp", actorId: "lamp", name: "Lamp", classId: "Actor", readOnly: true },
+      ]);
+      expect(sceneActorRows({ parentClass }, [])).toEqual([]);
+    }
+    expect(sceneActorRows({ parentClass: "Actor" }, actors)).toEqual([]);
+    expect(sceneActorRows({ parentClass: "Object" }, actors)).toEqual([]);
+    expect(sceneActorRows(undefined, actors)).toEqual([]);
   });
 
   it("lists Functions only for FunctionLibrary, plus Local Variables when a function is open", () => {
