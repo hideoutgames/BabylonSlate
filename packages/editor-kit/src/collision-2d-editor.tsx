@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { CircleIcon, PentagonIcon, PlusIcon, SplineIcon, SquareIcon, Trash2Icon, type LucideIcon } from "lucide-react";
 import {
   COLLISION_2D_SHAPE_LIMIT,
@@ -25,45 +25,17 @@ import {
 } from "@haptic/ui/components/dropdown-menu";
 import { cn } from "@haptic/ui/lib/utils";
 import { PropertyGrid, type PropertyRow } from "./property-grid";
+import { COLLISION_2D_SHAPE_LABELS as SHAPE_LABEL, collision2DShapeName, validCollision2DSelection } from "./collision-2d-selection";
 
 /** The host's pixel size (a tile, Sprite image or frame), when known: edits snap to whole pixels and rows read pixels. */
 export type Collision2DPixels = { width: number; height: number };
 
-const SHAPE_LABEL: Record<Collision2DShapeKind, string> = { box: "Box", circle: "Circle", polygon: "Polygon", chain: "Chain" };
 const SHAPE_ICON: Record<Collision2DShapeKind, LucideIcon> = { box: SquareIcon, circle: CircleIcon, polygon: PentagonIcon, chain: SplineIcon };
 const BLOCKS_COLOR: Record<Collision2DBlocks, string> = {
   physicsAndLight: "var(--primary)",
   physics: "var(--trace-physics)",
   light: "var(--warning)",
 };
-
-/** A shape's name in lists: its kind and its place among shapes of that kind. */
-export function collision2DShapeName(shapes: Collision2D, index: number): string {
-  const kind = shapes[index]!.kind;
-  const ordinal = shapes.slice(0, index + 1).filter((shape) => shape.kind === kind).length;
-  return `${SHAPE_LABEL[kind]} ${ordinal}`;
-}
-
-/* Selection is shared between a host's preview overlay and its Inspector list, which live in separate dock panels. */
-const selections = new Map<string, number | null>();
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-
-/** The selected shape of the collision host `key` (a document and host), shared by every panel that shows it. */
-export function useCollision2DSelection(key: string): [number | null, (index: number | null) => void] {
-  const selected = useSyncExternalStore(subscribe, () => selections.get(key) ?? null, () => null);
-  const select = useCallback((index: number | null) => {
-    if ((selections.get(key) ?? null) === index) return;
-    selections.set(key, index);
-    for (const listener of listeners) listener();
-  }, [key]);
-  return [selected, select];
-}
-
-/** `selected` if it names a shape of `shapes`, else null. */
-export function validCollision2DSelection(shapes: Collision2D, selected: number | null): number | null {
-  return selected !== null && selected >= 0 && selected < shapes.length ? selected : null;
-}
 
 const clamp01 = (value: number) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
 const snap = (value: number, count: number | undefined) => (count ? Math.round(value * count) / count : value);

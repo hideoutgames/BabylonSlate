@@ -349,12 +349,10 @@ export {
   type AtlasTileGridTool,
   type AtlasTileMark,
 } from "./atlas-tile-grid";
+export { collision2DShapeName, useCollision2DSelection, validCollision2DSelection } from "./collision-2d-selection";
 export {
   Collision2DOverlay,
   Collision2DShapeList,
-  collision2DShapeName,
-  useCollision2DSelection,
-  validCollision2DSelection,
   type Collision2DOverlayProps,
   type Collision2DPixels,
   type Collision2DShapeListProps,

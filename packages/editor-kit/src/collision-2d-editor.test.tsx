@@ -2,7 +2,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import type { Collision2D } from "@haptic/assets";
-import { Collision2DOverlay, Collision2DShapeList, useCollision2DSelection } from "./collision-2d-editor";
+import { Collision2DOverlay, Collision2DShapeList } from "./collision-2d-editor";
+import { useCollision2DSelection } from "./collision-2d-selection";
 import { dispatchPointerEvent, stubPointerCapture } from "./test-support/pointer-events";
 
 beforeAll(() => stubPointerCapture());
