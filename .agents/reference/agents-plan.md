@@ -6,9 +6,10 @@ Provider terms, store rules and protocol versions move quickly. Every statement 
 
 ## Scope
 
-- In: an agent client speaking JSON-RPC, a Haptic tool server agents call to read and edit the project, the pinned Agents tab (sessions, conversation, changes), agents running on the user's computer, agents on another computer reached from a tablet or phone, a built-in agent that runs on the device, per-device connections and keys, custom agents and custom model endpoints.
+- In: an agent client speaking JSON-RPC, a Haptic tool server agents call to read and edit the project, the pinned Agents tab (sessions, conversation, changes), agents running on the user's computer, agents on another computer reached from a tablet or phone with sessions continued across paired devices, a built-in agent that runs on the device, per-device connections and keys, custom agents and custom model endpoints.
 - Out for now:
   - The web build. It has no secret store, and an HTTPS page cannot reach a plain-HTTP or `ws://` host on the local network. It stays out as Source Control does.
+  - Provider-hosted cloud agents such as Devin's cloud sessions. They work on a Git repository in the provider's cloud and cannot reach the tool server. Devin is supported through its CLI on the user's computer.
   - Agents in exported games, and anything in the runtime. Game AI (behaviour trees, navigation) is unrelated.
   - Haptic-sold inference, a Haptic account for inference, usage metering or billing.
   - Background agents while the app is closed, and scheduled agents.
@@ -30,13 +31,13 @@ Three roles, joined by two protocols.
 
 | Role | What it is | Where it runs |
 | --- | --- | --- |
-| Agent | The loop that talks to a model and decides which tools to call | The user's computer, a paired computer, a provider's cloud, or the device (the built-in agent) |
+| Agent | The loop that talks to a model and decides which tools to call | The user's computer, a paired computer, or the device (the built-in agent) |
 | Client | The Agents tab: sessions, prompts, streamed updates, permission answers | The editor |
 | Tool server | Haptic's project tools: assets, Scenes, graphs, Play, logs, files | The editor |
 
 - Client and agent speak the **Agent Client Protocol** (ACP): JSON-RPC 2.0 with `initialize`, `session/new`, `session/prompt`, `session/update`, `session/request_permission` and `session/set_config_option`. Every agent, the built-in one included, sits behind this one interface, so the tab never branches on the agent.
-- The agent reaches the project through Haptic's **MCP** server, handed to it at `session/new`. Haptic does not implement ACP's client-side `fs/*` and `terminal/*` methods: the next ACP version removes them in favour of MCP servers, and the project is not always a folder the agent can see.
-- A session belongs to one project, one agent and one device. The agent is fixed when the session starts and shown as a label, never as a control; another agent means a new session.
+- The agent reaches the project through Haptic's **MCP** server, handed to it at `session/new`. It is required, not optional: `.hasset` files are binary containers an agent's own file tools cannot edit, a paired computer cannot see the device's files at all, and only the editor's services give validation, undo and live updates. It is also the one way the provider agents accept a host's tools. Users never see or configure it. Haptic does not implement ACP's client-side `fs/*` and `terminal/*` methods: the next ACP version removes them in favour of MCP servers, and the project is not always a folder the agent can see.
+- A session belongs to one project and one agent. The agent is fixed when the session starts and shown as a label, never as a control; another agent means a new session.
 - An agent signed in with its provider's subscription (Claude Agent, Codex, Devin) offers only that provider's models, as the agent reports them. Haptic never routes such a session to another provider, and never moves a subscription sign-in to a different agent. Only Haptic Agent, which holds the user's own keys and endpoints, lists models from more than one provider, and it too keeps one provider per session.
 - Model, effort and permission mode are whatever the agent reports as session config options (categories `model`, `thought_level`, `mode`). The tab renders the options it is given and hides the rest; it never hardcodes a model list.
 
@@ -47,7 +48,6 @@ Three roles, joined by two protocols.
 | Local agent | ACP over stdio to a process the desktop app starts | The agent's own sign-in or key, on that computer | Desktop |
 | Paired computer | ACP over a WebSocket to the Agent Bridge on a Mac or PC | The agent's own, on that computer; the pairing secret for the link | iPad, phone, desktop |
 | Built-in agent (**Haptic Agent**) | ACP in process, to a worker in the editor | An API key, a provider sign-in, or a custom endpoint | iPad, phone, desktop |
-| Cloud agent (Devin) | The provider's HTTPS API, wrapped as an ACP agent in a worker | The provider's API key | iPad, phone, desktop |
 
 ### Agent Bridge
 
@@ -72,10 +72,13 @@ Three roles, joined by two protocols.
   - just-bash is beta software under Apache-2.0. Pin it, vendor it behind a `ShellPort`, and keep the agent usable without it.
 - Small on-device models (Apple's on-device model, WebGPU models) have too little context for an editing loop and are not a target.
 
-### Cloud agents
+### Sessions across devices
 
-- Devin's sessions run in Cognition's cloud against a Git repository, not against the device's files. A Devin cloud session therefore needs the project in Integrated Source Control with a remote Devin can read; its result arrives as a branch that Source Control pulls. The tool server is not reachable from it.
-- The Devin CLI is also an ACP agent; on a computer it is a local agent like any other and edits through the tool server.
+- A session with an agent on a computer is hosted by that computer: the agent keeps its own session state there, and the bridge keeps the transcript beside it and serves the session list. Every device paired with the computer sees the same sessions for the same project and can attach to one and continue it.
+- One device drives a session at a time; the others may watch it read-only. Taking over is explicit.
+- Each device has its own copy of the project, and the agent edits the copy of the device that drives. On attach, Haptic compares the project id and Git commit with what the session last saw and warns when they differ; the agent is told the project changed and re-reads. Making the copies agree stays Source Control's job.
+- Each device has its own pairing secret, and the computer can revoke one device without touching the others.
+- Haptic Agent's sessions stay on the device that ran them: moving them would need a sync service, which is out of scope.
 
 ## Providers
 
@@ -85,7 +88,7 @@ No provider sign-in is built into Haptic unless the provider offers one to third
 | --- | --- | --- | --- |
 | Anthropic (Claude) | Through Claude Agent on the user's computer, with the user's own sign-in there | Yes, in Haptic Agent | Anthropic does not let third-party apps offer Claude sign-in or route requests through plan credentials. An unmodified agent the user signs in to themselves is permitted. Haptic never sees, stores or forwards the sign-in. |
 | OpenAI | Through Codex on the user's computer; inside Haptic only with **Sign in with ChatGPT** once Haptic is admitted to that programme | Yes, in Haptic Agent | Sign in with ChatGPT is OAuth with PKCE; its tokens must stay in local protected storage, which the native secret stores satisfy. Codex's own app-server sign-in is not permitted for commercial or hosted products. |
-| Cognition (Devin) | Through the Devin CLI on the user's computer | Yes: a Devin API key for cloud sessions | No OAuth exists. Keys are `cog_` service-user or personal tokens. |
+| Cognition (Devin) | Through the Devin CLI on the user's computer, with the CLI's own sign-in | No | The CLI is an ACP agent. Devin's cloud sessions are out of scope. |
 | Custom agent | The agent's own | The agent's own | Any ACP agent: a command on desktop, or an agent on a paired computer. |
 | Custom model endpoint | None | Optional | An OpenAI-compatible base URL that drives Haptic Agent. |
 
@@ -103,7 +106,7 @@ The iOS and iPadOS apps carry the constraints; the desktop and Android builds fo
 | 2.5.2 (no downloaded or executed code that changes the app) | An on-device shell and an agent that writes game scripts. Apple has blocked updates to apps that generate and run software in the app. | The shell is an interpreter shipped in the bundle; it downloads nothing, installs nothing and has no network. The agent edits the user's project through the same commands the user has, and Play already runs project scripts. No feature of Haptic itself changes. |
 | 3.1.1 (in-app purchase) | Reviewers have rejected apps where a pasted API key unlocks paid functionality. | Haptic sells and gates nothing: agents are a free feature and every connection is the user's own account. Paired computers involve no key in the app. If review rejects keys on iOS, the iOS build ships paired computers and custom endpoints only; the design does not depend on keys. |
 | 5.1.2(i) (disclose and get permission before sharing data with third-party AI) | Prompts and project content go to a provider. | A consent dialog names the provider and what is sent before a project's first message to it, per project and provider. The privacy policy lists the providers. |
-| 4.7 (chatbots and plug-ins not in the binary) | The agent list comes from a registry. | Agents run outside the app, on the user's computer or the provider's cloud. Nothing the registry names is downloaded into the app. |
+| 4.7 (chatbots and plug-ins not in the binary) | The agent list comes from a registry. | Agents run outside the app, on the user's computer. Nothing the registry names is downloaded into the app. |
 | 1.2 (AI content apps need reporting) | Agent output is generated content. | A **Report a Problem** action on each conversation opens the provider's reporting page. |
 | Local network privacy | Reaching a paired computer or a local model. | `NSLocalNetworkUsageDescription`, the bridge's Bonjour type in `NSBonjourServices`, and `NSAllowsLocalNetworking`. Requests leave through native code, never the WebView, which blocks plain-HTTP requests from the app's page. |
 
@@ -141,7 +144,7 @@ The iOS and iPadOS apps carry the constraints; the desktop and Android builds fo
 - **Engine Settings › Agents › Enable Agents** (per device, default off) shows the Agents tab in every project opened on the device. The tab also needs a host with a secret store, so it is hidden on the web. This differs from Source Control, whose tab follows a project setting: agents are a personal tool, and `project.json` records nothing about them.
 - **Account › Agents** lists the device's connections, reachable with no project open: agents on this computer, paired computers, Haptic Agent's keys and sign-ins, custom agents and endpoints. **Engine Settings › Agents** holds the defaults: default agent, default permission mode, the on-device shell switch.
 - Keys, tokens and pairing secrets live in the platform `SecretStore` under one `agents:credentials` value, per device, sent only to their own origin. Nothing secret reaches `project.json`, the project folder or a log.
-- Sessions and transcripts are stored per device and project in app data, outside the project folder and outside Git. Where an agent can resume a session, Haptic resumes it; otherwise the transcript is read-only history.
+- Sessions and transcripts are stored per project in app data, outside the project folder and outside Git: on the computer that runs the agent ([Sessions across devices](#sessions-across-devices)), or on the device for Haptic Agent. Where an agent can resume a session, Haptic resumes it; otherwise the transcript is read-only history.
 - A project may hold shared, non-secret agent instructions in a text file at its root that Haptic passes to every agent. Its name is an [open decision](#open-decisions).
 
 ## UI
@@ -191,12 +194,11 @@ What exists today and what each part must change. No agent, RPC or MCP code exis
 4. The Agents tab on desktop in expanded mode: Sessions, Conversation, Changes, the composer and pickers, against the fake agent. Then minimised mode and the remembered switch.
 5. Local agents on desktop: stdio transport, loopback MCP, the registry list, the agent's own sign-in.
 6. Gate: on desktop, a local agent adds a variable and graph nodes to a class, the user undoes them, and Source Control shows the saved change.
-7. Agent Bridge and pairing; native WebSocket; the tab on iPad and phone.
+7. Agent Bridge and pairing; native WebSocket; the tab on iPad and phone; sessions hosted on the computer and continued across paired devices.
 8. Haptic Agent: model adapters with API keys, streaming, the consent dialog.
 9. The on-device shell.
 10. Custom model endpoints on the local network.
-11. Devin cloud sessions through Source Control.
-12. Sign in with ChatGPT, if Haptic is admitted.
+11. Sign in with ChatGPT, if Haptic is admitted.
 
 ## Open decisions
 
