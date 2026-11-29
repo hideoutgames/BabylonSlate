@@ -10,6 +10,8 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createTestEngine } from "./test-support/test-engine";
 import { createGizmoHost } from "./gizmo-host";
+import { renderTransformOf } from "@haptic/core";
+import { setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
 import {
   applyOverlayBoxDrag,
   createOverlayTransformBox,
@@ -539,6 +541,60 @@ describe("createOverlayTransformBox", () => {
     expect(enabled()).toEqual(parts.map(() => true));
     box.dispose();
     layer.dispose();
+  });
+
+  it("moves, resizes and rotates a render-transformed actor, and one under a render-transformed parent, as without one", () => {
+    const turned = renderTransformOf({ rotation: 30, translation: [2, 1], scale: [1.5, 0.8], shear: [10, 0] });
+    /** Every gesture on a free actor and on a child of a turned, scaled parent; the poses they write. */
+    const run = (transformed: boolean) => {
+      const { scene } = createHandle();
+      const layer = new UtilityLayerRenderer(scene);
+      const free = MeshBuilder.CreatePlane("free", { size: 1 }, scene);
+      free.position.set(-2, 1, 0);
+      free.scaling.set(2, 1, 1);
+      free.rotationQuaternion = Quaternion.RotationAxis(Vector3.Forward(), 0.3);
+      const parent = MeshBuilder.CreatePlane("parent", { size: 1 }, scene);
+      parent.position.set(3, 0, 0);
+      parent.scaling.set(2, 2, 1);
+      parent.rotationQuaternion = Quaternion.RotationAxis(Vector3.Forward(), 0.4);
+      const child = MeshBuilder.CreatePlane("child", { size: 1 }, scene);
+      child.parent = parent;
+      child.position.set(0.25, 0.1, 0);
+      child.scaling.set(0.5, 0.5, 1);
+      if (transformed) {
+        setNodeRenderTransform(free, { actor: turned });
+        setNodeRenderTransform(parent, { actor: turned });
+        setNodeRenderTransform(child, { actor: turned });
+      }
+      const box = createOverlayTransformBox(layer, scene);
+      const util = layer.utilityLayerScene;
+      const gesture = (part: string, from: [number, number], to: [number, number]) => {
+        const drag = dragOf(util.getMeshByName(`overlay-box-${part}`));
+        drag.onDragStartObservable.notifyObservers(dragAt(...from));
+        drag.onDragObservable.notifyObservers(dragAt(...to));
+        drag.onDragEndObservable.notifyObservers(dragAt(...to));
+        // A frame passes: the render transform follows the new pose.
+        syncSceneRenderTransforms(scene);
+      };
+      const poses: number[][] = [];
+      for (const [mesh, at] of [[free, [-2, 1]], [child, [3.4, 0.6]]] as const) {
+        box.attachTo(mesh);
+        gesture("interior", [at[0], at[1]], [at[0] + 0.7, at[1] - 0.4]);
+        const east = util.getMeshByName("overlay-box-handle-e")!.computeWorldMatrix(true).getTranslation();
+        gesture("handle-e", [east.x, east.y], [east.x + 0.6, east.y + 0.2]);
+        const knob = util.getMeshByName("overlay-box-rotate")!.computeWorldMatrix(true).getTranslation();
+        gesture("rotate", [knob.x, knob.y], [knob.x - 1, knob.y - 0.5]);
+        const q = mesh.rotationQuaternion!;
+        poses.push([mesh.position.x, mesh.position.y, q.z, q.w, mesh.scaling.x, mesh.scaling.y]);
+      }
+      box.dispose();
+      layer.dispose();
+      return poses;
+    };
+    const plain = run(false), transformed = run(true);
+    plain.flat().forEach((value, index) => expect(transformed.flat()[index]).toBeCloseTo(value, 6));
+    // The gestures did change the poses.
+    expect(plain[0]![0]).not.toBeCloseTo(-2, 2);
   });
 
   it("resizes with the east handle without moving Z", () => {
