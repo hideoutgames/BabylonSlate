@@ -278,6 +278,21 @@ describe("createProjectAsset for Code", () => {
     });
   });
 
+  it("stays unsaved in memory, and reads and compiles from there, until Save All", async () => {
+    const registry = await registryWith([]);
+    const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
+    expect(registry.isUnsaved(created.path)).toBe(true);
+    const document = await registry.readAssetDocument(created.header.guid);
+    const { compileCodeDocuments } = await import("../services/code-compiler");
+    const { bundles, diagnostics } = await compileCodeDocuments(
+      [{ path: created.path, content: document.payload, parentClassId: "Actor" }],
+      { parentOf: () => null, codeClassIds: new Set(["Door"]) },
+    );
+    expect(diagnostics).toEqual([]);
+    expect(bundles.map((bundle) => [bundle.classId, bundle.entryPoints.map((point) => point.name)]))
+      .toEqual([["Door", ["__define", "onBeginPlay", "onTick", "onDestroyed"]]]);
+  });
+
   it("refuses a Class Name that is not an identifier, or names an engine class", async () => {
     await expect(create("Sliding Door", "Actor")).rejects.toThrow("A Class Name starts with a letter or _ and holds only letters, digits and _.");
     await expect(create("Actor", "Actor")).rejects.toThrow('"Actor" is an engine class name. Choose another Class Name.');

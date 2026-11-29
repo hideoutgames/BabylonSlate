@@ -5,25 +5,16 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import {
-  classHeaderMeta,
-  codeLifecycleMethod,
-  documentId,
-  humanizePropertyLabel,
-  normalizeCodeAsset,
-  type ClassHeaderMeta,
-} from "@haptic/core";
+import { documentId, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
 import { CODE_ENGINE_BASE_CLASSES, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import {
-  CODE_RETURN_VALUE,
   CODE_SOURCE_NODE_ID,
-  codeAnnotationType,
-  codeFieldType,
-  codeMethodReturns,
+  codeHeaderMeta,
   compileCodeAsset,
   type CodeAncestor,
+  type CodeHeaderMeta,
 } from "../lib/code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
 import { codeLifecycleFor } from "../lib/code-template";
@@ -54,7 +45,7 @@ export function codeGraphId(path: string): string {
 
 function diagnosticOf(path: string, entry: CodeSourceDiagnostic): Diagnostic {
   return {
-    severity: "error",
+    severity: entry.severity ?? "error",
     code: entry.code,
     message: `Line ${entry.line}: ${entry.message}`,
     assetGuid: path,
@@ -66,11 +57,14 @@ function diagnosticOf(path: string, entry: CodeSourceDiagnostic): Diagnostic {
 }
 
 /** Why `parentClassId` cannot be a Code asset's parent, or null. */
-export function codeParentError(parentClassId: string, options: Pick<CodeCompileOptions, "codeClassIds">): string | null {
+export function codeParentError(parentClassId: string, options: CodeCompileOptions): string | null {
   if (options.codeClassIds.has(parentClassId) || CODE_ENGINE_BASE_CLASSES.includes(parentClassId)) return null;
-  return engineParentOf(parentClassId) !== undefined || parentClassId === "Object"
-    ? `A Code class cannot extend ${parentClassId}; choose an Actor, component, Object, Game Instance or subsystem base, or another Code asset.`
-    : `A Code class extends an engine base or another Code asset, not the Class ${parentClassId}.`;
+  if (engineParentOf(parentClassId) !== undefined || parentClassId === "Object") {
+    return `A Code class cannot extend ${parentClassId}; choose an Actor, component, Object, Game Instance or subsystem base, or another Code asset.`;
+  }
+  // A Parent that is no class of the project was deleted (or never existed): choose another.
+  if (options.parentOf(parentClassId) == null) return `The Parent ${parentClassId} does not exist; choose another Parent in the Inspector.`;
+  return `A Code class extends an engine base or another Code asset, not the Class ${parentClassId}.`;
 }
 
 /**
@@ -137,62 +131,6 @@ export async function compileCodeDocuments(
 ): Promise<{ bundles: ScriptBundleEntry[]; diagnostics: Diagnostic[] }> {
   if (documents.length === 0) return { bundles: [], diagnostics: [] };
   return compileCodeDocumentsWith(await loadCodeTools(), documents, options);
-}
-
-/** A saved Code asset's header payload: its class members, its fields' values and its root engine base. */
-export type CodeHeaderMeta = ClassHeaderMeta & {
-  /** Each field's value as the class starts with it (the asset's default, else a literal initialiser), by variable name. */
-  variableDefaults: Record<string, unknown>;
-  /** The engine base at the root of its parents (`Actor`, `ActorComponent`, …). */
-  rootClass: string;
-};
-
-/**
- * The class members a saved Code asset's header lists, in a Class header's shape (`classHeaderMeta`),
- * so a graph Class extending it reads its functions and variables as it reads a closed Class's:
- * one function per public method (inputs per parameter, a Return Value when it returns one) and
- * one variable per field with an initialiser. A Code Component reads the defaults and root base.
- */
-export function codeHeaderMeta(
-  analysis: Pick<CodeSourceAnalysis, "methods" | "fields">,
-  payload?: unknown,
-  rootClass = "Object",
-): CodeHeaderMeta {
-  const defaults = normalizeCodeAsset(payload).defaults;
-  const variableDefaults: Record<string, unknown> = {};
-  for (const field of analysis.fields) {
-    if (Object.hasOwn(defaults, field.name)) variableDefaults[field.variable] = defaults[field.name];
-    else if (!field.computed) variableDefaults[field.variable] = field.literal;
-  }
-  return {
-    ...classHeaderMeta({
-      members: [
-        ...analysis.fields.map((field) => ({
-          id: `code:${field.name}`,
-          kind: "variable",
-          name: field.variable,
-          typeId: codeFieldType(field),
-        })),
-        ...analysis.methods.filter((method) => !codeLifecycleMethod(method.name) && !method.isGenerator).map((method) => ({
-          id: `code:${method.name}`,
-          kind: "function",
-          name: humanizePropertyLabel(method.name),
-          pins: [
-            ...method.params.map((param) => ({
-              name: humanizePropertyLabel(param.name),
-              typeId: codeAnnotationType(param.annotation),
-              direction: "in" as const,
-            })),
-            ...(codeMethodReturns(method)
-              ? [{ name: CODE_RETURN_VALUE, typeId: codeAnnotationType(method.returnAnnotation), direction: "out" as const }]
-              : []),
-          ],
-        })),
-      ],
-    }),
-    variableDefaults,
-    rootClass,
-  };
 }
 
 /** The engine base at the root of `parentClassId`'s ancestry. */

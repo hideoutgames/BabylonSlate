@@ -15,6 +15,16 @@ export interface CodeSourceDiagnostic {
   message: string;
   line: number;
   column: number;
+  /** A warning never stops the class compiling; absent means an error. */
+  severity?: "warning";
+}
+
+/** The `extends` identifier is not the Parent's current class name: harmless (it names the Parent inside the source), so a warning. */
+export const CODE_EXTENDS_PARENT = "code.extends_parent";
+
+/** Whether `diagnostics` hold an error (a warning alone lets the class compile). */
+export function hasCodeSourceErrors(diagnostics: readonly CodeSourceDiagnostic[]): boolean {
+  return diagnostics.some((entry) => entry.severity !== "warning");
 }
 
 /** A source range: 0-based offsets into the authored source. */
@@ -351,7 +361,14 @@ export function analyzeCodeSource(
     const offset = findOnLine(source, sourceStarts, at(superClass).line, extendsName);
     if (offset >= 0) extendsRange = { start: offset, end: offset + extendsName.length };
     if (extendsName !== options.expectedParent) {
-      report("code.extends_parent", `The class extends ${extendsName}, but its Parent is ${options.expectedParent}. Change the Parent or write extends ${options.expectedParent}.`, superClass);
+      // The identifier is the factory's parameter, bound to the Parent whatever it is called; a
+      // renamed Parent leaves the old name working.
+      diagnostics.push({
+        code: CODE_EXTENDS_PARENT,
+        severity: "warning",
+        message: `The class extends ${extendsName}, but its Parent is ${options.expectedParent}. It still runs as a child of ${options.expectedParent}; update the name to match.`,
+        ...authoredAt(superClass),
+      });
     }
   }
   const methods: CodeMethod[] = [];
@@ -453,6 +470,18 @@ function lineOfOffset(starts: readonly number[], offset: number): number {
     else hi = mid - 1;
   }
   return lo + 1;
+}
+
+/**
+ * `source` with its default class's `extends from` written `extends to` (a renamed Parent), or
+ * unchanged when the class extends something else. Textual, so it runs without the Code tools; a
+ * class written over several lines still matches.
+ */
+export function renameCodeExtends(source: string, from: string, to: string): string {
+  if (from === to || !isCodeClassName(to)) return source;
+  const escaped = from.replace(/[$]/g, "\\$");
+  const pattern = new RegExp(`(export\\s+default\\s+class(?:\\s+[A-Za-z_$][\\w$]*)?\\s*(?:<[^{]*?>)?\\s+extends\\s+)${escaped}(?![\\w$])`);
+  return source.replace(pattern, (_match, head: string) => `${head}${to}`);
 }
 
 /** `source` with the text in `range` replaced. */

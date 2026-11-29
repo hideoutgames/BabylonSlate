@@ -388,8 +388,13 @@ describe("collectAndExportGame", () => {
     });
 
     it("fails the export on a source error, naming the asset and line", async () => {
-      const result = await exportDoor(() => {}, { ...doorPayload, source: "export default class Door extends Pawn {}\n" });
-      expect(result).toEqual({ ok: false, error: "Door: Line 1: The class extends Pawn, but its Parent is Actor. Change the Parent or write extends Actor." });
+      const result = await exportDoor(() => {}, { ...doorPayload, source: "\nexport default class Door extends Actor {\n  ctx = 1;\n}\n" });
+      expect(result).toEqual({ ok: false, error: "Door: Line 3: ctx is part of every Code class (this.ctx); give this member another name." });
+    });
+
+    it("exports past a warning: extends naming an old name of the Parent", async () => {
+      const result = await exportDoor(() => {}, { ...doorPayload, source: "export default class Door extends OldActorName {}\n" });
+      expect(result.ok).toBe(true);
     });
   });
 

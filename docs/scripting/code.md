@@ -26,7 +26,7 @@ export default class Door extends Actor {
 }
 ```
 
-- `extends` names the Parent you chose: an engine base such as `Actor`, or another Code asset's class name.
+- `extends` names the Parent you chose: an engine base such as `Actor`, or another Code asset's class name. The class extends its **Parent** whatever the name says: a different name is a warning, and **Update** in the problem list writes the Parent's current name. Renaming a Parent in the **Content Browser** updates the `extends` of the Code assets that extend it. A Parent that was deleted is an error until you choose another.
 - Functions and constants declared before or after the class are yours to use in it.
 - The code cannot `import` modules and exports only the class.
 - Haptic creates the class's objects, so a constructor must not take required parameters. Set things up in `beginPlay` or `init` instead.
@@ -93,9 +93,11 @@ openBy(degrees: number): number {
 }
 ```
 
-A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins; without one a pin is a Wildcard. A graph that calls an `async` method does not wait for it.
+A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins; without one a pin is a Wildcard.
 
-The members graphs see come from the saved asset: save a Code asset after changing its methods or fields.
+A graph that calls an `async` method starts it and goes straight on to its next node without waiting, so the call has no **Return Value**; an `async` method that returns a value is reported as a warning. Let the method do the work itself, or have it set a field or call a function when it is done.
+
+Graphs see the members of an open Code asset as you type them, as they do an open graph Class's; a closed Code asset's members are the ones it was last saved with.
 
 ## Extend it with a graph Class
 

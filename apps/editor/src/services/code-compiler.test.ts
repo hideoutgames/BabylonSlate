@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import { FEATURE_TEST_CODE_SOURCES } from "../lib/feature-test/code";
-import { compileCodeDocumentsWith, codeHeaderMeta, type CodeCompileDocument } from "./code-compiler";
+import { codeHeaderMeta } from "../lib/code-compile";
+import { CODE_ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
+import { codeTemplateSource } from "../lib/code-template";
+import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
+import { compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "./graph-validation";
-import { compileGraphDocuments } from "./script-compiler";
+import { classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
 
 type CodeDoc = { name: string; parent: string; source: string; tickEnabled?: boolean; tickInterval?: number; defaults?: Record<string, unknown> };
 
@@ -410,5 +414,158 @@ describe("codeHeaderMeta", () => {
       ] },
       { id: "code:shut", name: "Shut", pins: [] },
     ]);
+  });
+});
+
+describe("every Parent New Asset offers", () => {
+  // The bases the Parent tree lists for Code, each with the lifecycle methods its template defines.
+  const offered: Record<string, string[]> = {
+    Object: ["init"],
+    Actor: ["beginPlay", "tick", "destroyed"],
+    RenderTargetCapture: ["beginPlay", "tick", "destroyed"],
+    SceneLayerActor: ["beginPlay", "tick", "destroyed"],
+    SceneLayerActorSwitcher: ["beginPlay", "tick", "destroyed"],
+    SceneStreamingActor: ["beginPlay", "tick", "destroyed"],
+    ActorComponent: ["beginPlay", "tick", "destroyed"],
+    GameInstance: ["init", "tick", "end"],
+    GameSubsystem: ["init", "tick", "end"],
+    SceneSubsystem: ["init", "tick", "end"],
+  };
+
+  it("lists exactly these bases", () => {
+    expect([...CODE_ENGINE_BASE_CLASSES].sort()).toEqual(Object.keys(offered).sort());
+  });
+
+  it.each(Object.entries(offered))("makes a %s template that compiles and runs its lifecycle", async (base, methods) => {
+    // The template, with a log after each super call.
+    const source = codeTemplateSource("Made", base).replace(/( +)super\.(\w+)\(([^)]*)\);\n/g, (line, indent: string, method: string) =>
+      `${line}${indent}this.log("${method}");\n`);
+    const docs: CodeDoc[] = [{ name: "Made", parent: base, source }];
+    // An Object is made by another class; the rest are spawned, attached or started by the engine.
+    if (base === "Object") docs.push({ name: "Maker", parent: "Actor", source: `export default class Maker extends Actor {
+  beginPlay() { this.ctx.createObject("Made"); }
+}` });
+    const { bundles, diagnostics } = await compile(docs);
+    expect(diagnostics).toEqual([]);
+    const commands: CommandMessage[] = [];
+    // A component on an actor of the scene; a Scene Layer Actor in a Scene Layer, as the editor places them.
+    const actors = base === "ActorComponent" ? [createActor("holder", "Holder", { components: [{ id: "made", classId: "Made", properties: {} }] })] : [];
+    const inLayer = base.startsWith("SceneLayerActor");
+    const scene = { ...createDefaultScene(), actors };
+    if (inLayer) scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+      playSceneGuid: "code-scene", playScene: scene,
+      ...(inLayer ? { sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("made", "Made", { classId: "Made" })] } } } : {}),
+      ...(base === "GameInstance" ? { gameInstanceClass: "Made" } : {}),
+    });
+    await runtime.loadScripts(bundles);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    const spawned = actors.length === 0 && !inLayer && methods.includes("beginPlay") ? runtime.spawnScriptedActor({ classId: "Made" }) : null;
+    if (base === "Object") runtime.spawnScriptedActor({ classId: "Maker" });
+    runtime.tick();
+    if (spawned) runtime.getWorld().destroyActor(spawned.guid);
+    const holder = runtime.getWorld().getActors().find((actor) => actor.classId === "Made" || actor.components.some((component) => component.classId === "Made"));
+    if (inLayer || base === "ActorComponent") runtime.getWorld().destroyActor(holder!.guid);
+    runtime.tick();
+    runtime.stop();
+    const ran = commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []);
+    // Each method ran (tick at least once), in lifecycle order.
+    expect([...new Set(ran)]).toEqual(methods);
+  });
+});
+
+describe("Parent names in the source", () => {
+  it("warns, but compiles and runs, when extends names an old name of the Parent", async () => {
+    const { bundles, diagnostics } = await compile([
+      { name: "Gate", parent: "Actor", source: `export default class Gate extends Actor {
+  beginPlay() { this.log("Gate.beginPlay"); }
+}` },
+      { name: "Sliding", parent: "Gate", source: `export default class Sliding extends Door {
+  beginPlay() { super.beginPlay(); this.log("Sliding.beginPlay"); }
+}` },
+    ]);
+    expect(diagnostics).toEqual([expect.objectContaining({ severity: "warning", code: "code.extends_parent", bodyLine: 1 })]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Sliding" });
+      expect(logs()).toEqual(["Gate.beginPlay", "Sliding.beginPlay"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("stops a class whose Parent does not exist", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "Sliding", parent: "Gate", source: "export default class Sliding extends Gate {}" }]
+      .map((doc) => ({ ...doc })));
+    // `compile` registers every document as a class; a deleted Parent is in none of them.
+    expect(bundles.filter((bundle) => bundle.classId === "Sliding")).toEqual([]);
+    expect(diagnostics).toEqual([expect.objectContaining({ severity: "error", code: "code.parent", message: "Line 1: The Parent Gate does not exist; choose another Parent in the Inspector." })]);
+  });
+});
+
+describe("async methods called from graphs", () => {
+  it("have no Return Value, and the calling graph goes on without waiting", async () => {
+    const tools = await loadCodeTools();
+    const source = `export default class Loader extends Actor {
+  async loadLater(seconds: number): Promise<number> {
+    await this.ctx.delay(seconds);
+    this.log("loaded");
+    return 7;
+  }
+}`;
+    expect(codeHeaderMeta(tools.analyze(source, "Actor")).functions).toEqual([
+      { id: "code:loadLater", name: "Load Later", pins: [{ name: "Seconds", typeId: "float", direction: "in" }] },
+    ]);
+    const code = await compile([{ name: "Loader", parent: "Actor", source }]);
+    expect(code.diagnostics).toEqual([expect.objectContaining({ severity: "warning", code: "code.async_return" })]);
+    const parentOf = (id: string) => (id === "Loader" ? "Actor" : id === "GraphLoader" ? "Loader" : null);
+    const seeded = createDefaultLogicGraphSerialized(defaultNodeRegistry(), { parentClass: "Loader", parentOf });
+    const callParent = seeded.nodes.find((node) => node.type === "flow.event.callParent" && node.data.eventType === "flow.event.beginPlay")!;
+    const graph = {
+      ...seeded,
+      members: [{ id: "after", kind: "variable" as const, name: "After", typeId: "float", defaultValue: 0 }],
+      nodes: [...seeded.nodes,
+        { id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { functionName: "Load Later", classId: "Loader", implicitSelf: true,
+          pins: [{ name: "Seconds", typeId: "float", direction: "in" }], "default:Seconds": 0.03 } },
+        { id: "set", type: "variables.set", position: { x: 0, y: 0 }, data: { variableName: "After", typeId: "float", implicitSelf: true, "default:value": 1 } },
+      ],
+      edges: [
+        ...seeded.edges.filter((edge) => edge.source !== callParent.id),
+        { id: "e1", source: callParent.id, sourceHandle: "execOut", target: "call", targetHandle: "execIn" },
+        { id: "e2", source: "call", sourceHandle: "execOut", target: "set", targetHandle: "execIn" },
+      ],
+    };
+    const graphScripts = compileGraphDocuments([{ path: "assets/GraphLoader.class.hasset", content: graph, parentClassId: "Loader" }]);
+    const { runtime, logs } = await session([...code.bundles, ...graphScripts]);
+    try {
+      const actor = runtime.spawnScriptedActor({ classId: "GraphLoader" })!;
+      // The node after the Call ran at once; the method finishes later on its own.
+      expect(actor.getVariable("After")).toBe(1);
+      expect(logs()).toEqual([]);
+      for (let index = 0; index < 4; index++) {
+        runtime.tick();
+        await settle();
+      }
+      expect(logs()).toEqual(["loaded"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+describe("an open Code tab's members", () => {
+  it("are what a graph child sees before the asset is saved, as for an open Class parent", async () => {
+    await loadCodeTools();
+    const saved = { type: "Code", name: "Door", parentClass: "Actor", payload: codeHeaderMeta({ methods: [], fields: [] }) as unknown as Record<string, unknown> };
+    const assets = [{ path: "assets/Door.code.hasset", header: saved }] as unknown as Parameters<typeof collectClassGraphsForPalette>[0]["assets"];
+    const open = (source: string) => [{ ref: { kind: "code", path: "assets/Door.code.hasset" }, content: { source, tickEnabled: true, tickInterval: 0, defaults: {} } }];
+    const members = (openDocuments: ReturnType<typeof open>) =>
+      collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }).Door!.members?.map((member) => member.name);
+    expect(members([])).toEqual([]);
+    expect(members(open("export default class Door extends Actor {\n  speed = 2;\n  openBy(by: number) {}\n}\n"))).toEqual(["Open By", "Speed"]);
+    // While the source does not parse, the saved members stand.
+    expect(members(open("export default class Door extends Actor {"))).toEqual([]);
   });
 });

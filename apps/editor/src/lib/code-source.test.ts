@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileCodeAsset } from "./code-compile";
 import { codeLifecycleFor } from "./code-template";
-import { isCodeClassName, replaceSourceRange } from "./code-source";
+import { hasCodeSourceErrors, isCodeClassName, renameCodeExtends, replaceSourceRange } from "./code-source";
 import { loadCodeTools } from "./code-tools";
 
 async function diagnose(source: string, parent = "Actor") {
@@ -89,6 +89,19 @@ describe("Code source edits from the Inspector", () => {
     const reparented = replaceSourceRange(renamed, tools.analyze(renamed, "Actor").extendsRange!, "Lockable");
     expect(reparented).toBe("// Door\nexport default class Gate<T = string> extends Lockable { beginPlay() { super.beginPlay(); } }\n");
     expect(tools.analyze(reparented, "Lockable").diagnostics).toEqual([]);
+  });
+
+  it("makes extends naming another class than the Parent a warning only", async () => {
+    const tools = await loadCodeTools();
+    const { diagnostics } = tools.analyze("export default class A extends Door {}\n", "Gate");
+    expect(diagnostics).toEqual([expect.objectContaining({ code: "code.extends_parent", severity: "warning" })]);
+    expect(hasCodeSourceErrors(diagnostics)).toBe(false);
+  });
+
+  it("renames the default class's extends for a renamed Parent, and nothing else", () => {
+    expect(renameCodeExtends("// extends Door\nexport default class A<T extends Door> extends Door {\n  x = Door;\n}\n", "Door", "Gate"))
+      .toBe("// extends Door\nexport default class A<T extends Door> extends Gate {\n  x = Door;\n}\n");
+    expect(renameCodeExtends("export default class A extends Doorway {}\n", "Door", "Gate")).toBe("export default class A extends Doorway {}\n");
   });
 
   it("takes only identifiers as Class Names", () => {

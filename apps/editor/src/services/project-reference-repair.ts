@@ -1,4 +1,4 @@
-import { isClassAssetType } from "@haptic/core";
+import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import {
   documentKindForAssetType,
@@ -24,6 +24,7 @@ import {
 } from "@haptic/assets";
 import { validateClassDeletionReplacements } from "../lib/class-deletion";
 import { classIdFromClassAsset } from "../lib/class-asset-lookup";
+import { renameCodeExtends } from "../lib/code-source";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import type { ProjectService } from "./project-service";
 
@@ -74,6 +75,19 @@ async function planClassReferenceReplacements(
       parentClass: asset.header.parentClass ?? null,
       dependencies: asset.header.dependencies,
     }, replacements);
+    // A Code child's source names its Parent in `extends`; it follows the rename (the old name would
+    // still run, with a warning).
+    const previousParent = asset.header.parentClass ?? null;
+    const nextParent = header.value.parentClass;
+    if (asset.header.type === CODE_ASSET_TYPE && previousParent && nextParent && nextParent !== previousParent) {
+      const payload = walked.value as Record<string, unknown>;
+      const source = typeof payload.source === "string" ? payload.source : "";
+      const renamed = renameCodeExtends(source, previousParent, nextParent);
+      if (renamed !== source) {
+        walked.value = { ...payload, source: renamed } as typeof walked.value;
+        walked.changed = true;
+      }
+    }
     if (!walked.changed && !header.changed) continue;
     if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
       throw new Error(`${asset.path} is read-only and still references a selected Class.`);
@@ -265,7 +279,9 @@ export async function clearDeletedAssetReferences(
         return header && ["DataDefinition", "Structure"].includes(header.type) && Array.isArray(header.payload.fields) ? header.payload.fields : undefined;
       },
     );
-    const isClass = isClassAssetType(asset.header.type);
+    // A Code child keeps its deleted Parent: its source extends it, so it stops with a Parent error
+    // until another Parent is chosen, rather than quietly running as an Object.
+    const isClass = isClassAssetType(asset.header.type) && asset.header.type !== CODE_ASSET_TYPE;
     const nextParent = isClass
       ? fallbackParentClass(asset.header.parentClass, deletedClassNames)
       : undefined;

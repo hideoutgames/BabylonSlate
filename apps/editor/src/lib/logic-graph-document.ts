@@ -16,9 +16,12 @@ import {
   type SerializedScene,
   isAnimGraphDocumentKind,
   isClassAssetType,
+  normalizeCodeAsset,
 } from "@haptic/core";
 import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
+import { codeHeaderMeta } from "./code-compile";
+import { loadedCodeTools } from "./code-tools";
 import {
   animGraphMembersFromVariables,
   parseAnimGraphDocument,
@@ -188,13 +191,33 @@ type GraphDocument = {
   content: unknown;
 };
 
-/** Open Class documents' graphs by class id, in tab order. */
+/**
+ * An open Code document's members as its saved header would list them, so a graph child sees
+ * unsaved edits as it does an open Class parent's. Null until the Code tools load (an open Code tab
+ * loads them) or while the source does not parse, when the saved header stands.
+ */
+function openCodeHeaderGraph(content: unknown): SerializedGraph | null {
+  const tools = loadedCodeTools();
+  if (!tools) return null;
+  const payload = normalizeCodeAsset(content);
+  // Members do not depend on the Parent; the name only checks `extends`.
+  const analysis = tools.analyze(payload.source, "");
+  if (!analysis.className) return null;
+  return classGraphFromHeaderPayload(codeHeaderMeta(analysis, payload) as unknown as Record<string, unknown>);
+}
+
+/** Open Class and Code documents' graphs by class id, in tab order. */
 function openClassGraphs(
   openDocuments: ReadonlyArray<GraphDocument>,
   classIdForPath: (path: string) => string,
 ): Map<string, SerializedGraph> {
   const byClassId = new Map<string, SerializedGraph>();
   for (const doc of openDocuments) {
+    if (doc.ref.kind === "code") {
+      const graph = openCodeHeaderGraph(doc.content);
+      if (graph) byClassId.set(classIdForPath(doc.ref.path), graph);
+      continue;
+    }
     if (doc.ref.kind !== "graph") continue;
     const graph = serializedGraphFromDocument(doc.ref.kind, doc.content);
     if (!graph) continue;

@@ -7,6 +7,15 @@ export interface CodeTools {
 }
 
 let tools: Promise<CodeTools> | null = null;
+let loaded: CodeTools | null = null;
+
+/**
+ * The tools when they have loaded, else null. Synchronous readers (a graph palette reading an open
+ * Code tab's members) use it: an open Code tab has loaded them.
+ */
+export function loadedCodeTools(): CodeTools | null {
+  return loaded;
+}
 
 /**
  * Sucrase (the type strip) and acorn (the parser), imported once and only when a Code asset is
@@ -16,7 +25,7 @@ export function loadCodeTools(): Promise<CodeTools> {
   tools ??= Promise.all([loadSucrase(), import("acorn")]).then(([sucrase, acorn]): CodeTools => {
     // Analyses are pure in the source and Parent; an open editor re-reads the same text often.
     const memo = new Map<string, CodeSourceAnalysis>();
-    return {
+    loaded = {
       analyze(source: string, expectedParent: string) {
         const key = `${expectedParent}\0${source}`;
         const cached = memo.get(key);
@@ -31,6 +40,7 @@ export function loadCodeTools(): Promise<CodeTools> {
         return analysis;
       },
     };
+    return loaded;
   }).catch((error: unknown) => {
     tools = null;
     throw error;

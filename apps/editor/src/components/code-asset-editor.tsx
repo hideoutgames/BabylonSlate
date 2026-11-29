@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CircleXIcon, TriangleAlertIcon } from "lucide-react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   CODE_ASSET_TYPE,
@@ -18,7 +19,7 @@ import { asRecord } from "../lib/as-record";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { codeFieldType } from "../lib/code-compile";
 import { codeCompletionSource } from "../lib/code-completions";
-import { replaceSourceRange, type CodeSourceAnalysis } from "../lib/code-source";
+import { CODE_EXTENDS_PARENT, replaceSourceRange, type CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
@@ -123,17 +124,39 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
         />
         {diagnostics.length > 0 ? (
           <div role="status" className="flex max-h-24 shrink-0 flex-col overflow-y-auto border-t bg-muted/40 py-0.5" data-testid="code-problems">
-            {diagnostics.map((entry, index) => (
-              <button
-                key={`${entry.code}-${entry.bodyLine}-${index}`}
-                type="button"
-                className={cn("flex min-h-[var(--chrome-row,28px)] items-center gap-2 px-2 text-left text-xs text-destructive hover:bg-accent")}
-                onClick={() => setJumpLine(entry.bodyLine)}
-              >
-                <span className="shrink-0 font-mono">{entry.bodyLine}:{entry.bodyColumn}</span>
-                <span className="min-w-0 truncate">{entry.message.replace(/^Line \d+: /, "")}</span>
-              </button>
-            ))}
+            {diagnostics.map((entry, index) => {
+              const warning = entry.severity === "warning";
+              // A Parent renamed outside this source: one click writes its current name.
+              const update = entry.code === CODE_EXTENDS_PARENT && analysis?.extendsRange ? analysis.extendsRange : null;
+              return (
+                <div key={`${entry.code}-${entry.bodyLine}-${index}`} className="flex min-h-[var(--chrome-row,28px)] items-center gap-1 pr-1 hover:bg-accent" data-testid="code-problem" data-severity={entry.severity}>
+                  <button
+                    type="button"
+                    className={cn("flex min-w-0 flex-1 items-center gap-2 self-stretch px-2 text-left text-xs", warning ? "text-(--warning)" : "text-destructive")}
+                    onClick={() => setJumpLine(entry.bodyLine)}
+                  >
+                    {warning ? <TriangleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" /> : <CircleXIcon className="size-3.5 shrink-0" aria-hidden="true" />}
+                    <span className="shrink-0 font-mono">{entry.bodyLine}:{entry.bodyColumn}</span>
+                    <span className="min-w-0 truncate">{entry.message.replace(/^Line \d+: /, "")}</span>
+                  </button>
+                  {update ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      className="shrink-0"
+                      data-testid="code-problem-update"
+                      onClick={() => {
+                        const source = replaceSourceRange(draft, update, parentClass);
+                        setDraft(source);
+                        commit({ ...latest.current, source }, "parent");
+                      }}
+                    >
+                      Update
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         ) : null}
       </KeyboardAwareEditorArea>
