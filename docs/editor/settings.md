@@ -129,14 +129,14 @@ Scalability belongs to the device, not to the project: a fast desktop and a phon
 
 | Group | Page | Covers |
 | --- | --- | --- |
-| Project | General | **Auto-Save** (on by default) and **Auto-Save Interval** (1 to 60 minutes, default 2; see [Auto-save](undo-and-saving.md#auto-save)), **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile On Save, infinite loop detection, Garbage Collection Interval, Editor Utility Objects |
+| Project | General | **Auto-Save** (on by default) and **Auto-Save Interval** (1 to 60 minutes, default 2; see [Auto-save](undo-and-saving.md#auto-save)), **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile On Save, infinite loop detection, **Garbage Collection Interval** (0.1 to 60 seconds of real time, default 1; see [Objects and lifetime](../scripting/object-lifetime.md#collection)), Editor Utility Objects |
 | Project | Source Control | Mode (Off, Integrated or Manual), repository, branch (the Default Branch in Integrated mode), Publish Project, whether Haptic syncs this desktop folder (Git App) and Git LFS file locking (Lock On Edit, Release Locks After Push). Desktop and mobile apps only. |
 | Project | Export | What a game package includes, its App Identity (with the project version and build number) and App Icon, and Export Project |
 | Gameplay | Game | Startup Scene, Game Instance, 2D pixels per unit and sorting layers |
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
-| Gameplay | Physics | Collision layers and presets |
+| Gameplay | Physics | **Simulation**: **Physics Rate** (30 to 240 Hz, default 60) and **Max Physics Steps Per Frame** (1 to 8, default 4; see [Physics steps and frames](../physics/index.md#physics-steps-and-frames)); collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |
-| Graphics & Audio | Rendering | Render mode, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview. Scalability and shadows are in [Engine Settings](#scalability). |
+| Graphics & Audio | Rendering | Render mode, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Display Refresh Rate** by default, or a cap in **Frames Per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and shadows are in [Engine Settings](#scalability). |
 | Graphics & Audio | Textures | Retry failed texture compression |
 | Graphics & Audio | Fonts | Default font and fallbacks |
 | Graphics & Audio | Audio | Audio Mixer, occlusion and reverb |

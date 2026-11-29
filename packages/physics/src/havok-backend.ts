@@ -72,7 +72,8 @@ function needsOverlapProxy(desc: ColliderDesc): boolean {
 /** The longest native step: a longer `dt` (a hitch, or a large time dilation) simulates only this much, as Babylon's physics engine did. */
 const MAX_STEP_SECONDS = 0.1;
 /** The ideal step time a new world starts with. */
-const INITIAL_IDEAL_STEP_SECONDS = 1 / 60;
+/** The fixed step a world starts with when its options name none (the 60 Hz default Physics Rate). */
+const DEFAULT_FIXED_STEP_SECONDS = 1 / 60;
 
 function havokMotionType(havok: HavokPhysicsWithBindings, motion: MotionType): HavokMotionType {
   switch (motion) {
@@ -124,14 +125,15 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   private disposed = false;
   private colliderSeq = 0;
   /** The ideal step time last given to Havok; every step's length becomes the ideal before the step runs. */
-  private idealStepTime = INITIAL_IDEAL_STEP_SECONDS;
+  private idealStepTime: number;
   private readonly queries: HavokQueries;
   private readonly contacts: HavokContacts;
   private readonly characterControllers: HavokCharacters;
 
-  private constructor(havok: HavokPhysicsWithBindings, worldId: HP_WorldId) {
+  private constructor(havok: HavokPhysicsWithBindings, worldId: HP_WorldId, fixedStepSeconds: number) {
     this.havok = havok;
     this.worldId = worldId;
+    this.idealStepTime = fixedStepSeconds;
     this.queries = new HavokQueries({
       havok,
       worldId,
@@ -153,6 +155,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       getBodyTransform: (bodyId) => this.getBodyTransform(bodyId),
       setBodyTargetTransform: (bodyId, transform) => this.setBodyTargetTransform(bodyId, transform),
       teleportBody: (bodyId, transform) => this.teleportBody(bodyId, transform),
+      fixedStepSeconds,
     });
     this.contacts = new HavokContacts({
       havok,
@@ -173,8 +176,10 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const worldId = checkedValue(havok, havok.HP_World_Create(), "world creation");
     try {
       checked(havok, havok.HP_World_SetGravity(worldId, toHavokVec3(options.gravity)), "world gravity");
-      checked(havok, havok.HP_World_SetIdealStepTime(worldId, INITIAL_IDEAL_STEP_SECONDS), "world ideal step time");
-      return new HavokPhysicsBackend(havok, worldId);
+      const fixedStep = options.fixedStepSeconds !== undefined && options.fixedStepSeconds > 0
+        ? Math.min(options.fixedStepSeconds, MAX_STEP_SECONDS) : DEFAULT_FIXED_STEP_SECONDS;
+      checked(havok, havok.HP_World_SetIdealStepTime(worldId, fixedStep), "world ideal step time");
+      return new HavokPhysicsBackend(havok, worldId, fixedStep);
     } catch (error) {
       havok.HP_World_Release(worldId);
       throw error;

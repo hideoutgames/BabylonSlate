@@ -22,7 +22,8 @@ Twists an actor's Rigid Body for one frame.
 
 ## Notes
 
-- The twist is **Torque** multiplied by the frame's delta seconds and acts about the body's centre of mass, so it spins the body without moving it.
+- The twist is **Torque** multiplied by the frame's delta seconds and acts about the body's centre of mass, so it spins the body without moving it. Call it every frame from [**Event Tick**](event-tick.md) for a steady twist.
+- A twist that depends on the body's rotation or spin, such as one that keeps a vehicle upright, belongs in [**Event Physics Tick**](event-physics-tick.md): there it lasts one physics step instead of one frame and acts on every step, so it behaves the same at any frame rate.
 - The body's shape and **Mass** decide how fast it starts spinning.
 - In a 2D project only the Z value turns the body.
 - Nothing happens unless the actor has a Rigid Body whose motion type is Dynamic.

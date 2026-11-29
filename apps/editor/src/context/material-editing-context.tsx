@@ -230,8 +230,9 @@ export function MaterialEditingProvider({
     }, MANUAL_RENDER_COOLDOWN_MS);
   }, []);
 
-  const frameBudgetMs =
-    1000 / Math.max(1, projectDocument?.settings.playFrameCap ?? 60);
+  // A cap that follows the display (0) budgets a 60 Hz frame, the display rate Haptic plans for.
+  const playFrameCap = projectDocument?.settings.playFrameCap ?? 0;
+  const frameBudgetMs = 1000 / (playFrameCap > 0 ? playFrameCap : 60);
 
   // Keyed on `content`, not on the open-document entry: the store can replace
   // a document's content while keeping the entry identity, and memoizing on

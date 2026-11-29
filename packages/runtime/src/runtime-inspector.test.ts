@@ -71,11 +71,15 @@ describe("bounded runtime Inspector", () => {
       const selection = await request({ kind: "selection", target: actor });
       expect(selection.payload).toMatchObject({ kind: "selection", properties: expect.arrayContaining([
         expect.objectContaining({ key: "health", typeId: "float", capability: "live", value: 10 }),
-        // The resolved Actor Defaults Tick Interval, shown but applied only at spawn.
-        expect.objectContaining({ key: "tickInterval", name: "Tick Interval", capability: "readOnly", value: 0.5 }),
+        // The resolved Actor Defaults Tick Interval, in seconds the tick hook reads every frame: a live edit.
+        expect.objectContaining({ key: "tickInterval", name: "Tick Interval", capability: "live", value: 0.5 }),
       ]) });
-      expect((await request({ kind: "setProperty", target: actor, sequence: 7, property: "tickInterval", value: 1 })).success).toBe(false);
-      expect(runtime.getWorld().findActor("hero")!.tickStride).toBe(30);
+      expect(await request({ kind: "setProperty", target: actor, sequence: 7, property: "tickInterval", value: 1 }))
+        .toMatchObject({ success: true, payload: { kind: "mutation", effectiveValue: 1 } });
+      expect(runtime.getWorld().findActor("hero")!.tickInterval).toBe(1);
+      expect((await request({ kind: "setProperty", target: actor, sequence: 8, property: "tickInterval", value: -1 })).success).toBe(false);
+      expect((await request({ kind: "setProperty", target: actor, sequence: 9, property: "tickInterval", value: 4000 })).success).toBe(false);
+      expect(runtime.getWorld().findActor("hero")!.tickInterval).toBe(1);
       const result = await request(mutation(actor, 1, 42));
       expect(result).toMatchObject({ success: true, tickIndex: 0, payload: { kind: "mutation", sequence: 1, effectiveValue: 42 } });
       expect(runtime.getWorld().findActor("hero")!.getVariable("health")).toBe(42);

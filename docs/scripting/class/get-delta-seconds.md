@@ -15,10 +15,10 @@ Returns the length of the current frame in seconds, scaled by time dilation.
 ## Notes
 
 - Works in any event or function, so you can scale movement by the frame without wiring the value from **Event Tick**.
-- The value follows the frame rate: about 0.0167 at 60 frames a second, 0.0083 at 120. It is never more than four physics steps (about 0.067), however long a frame takes.
+- The value follows the frame rate: about 0.0167 at 60 frames a second, 0.0083 at 120. It is never more than **Max Physics Steps Per Frame** physics steps (by default four steps at 60 Hz, about 0.067), however long a frame takes.
 - Haptic measures the display's refresh rate and rounds each frame's time to whole refresh intervals, so on a steady display every frame returns exactly the same value, even where the browser's timers are coarse. What the rounding leaves over is added to later frames, so game time keeps pace with real time.
 - The first frame after the game starts, resumes, or comes back from a hidden tab or the background returns 0.
 - Time dilation applies: at a dilation of 0.5 it returns half the frame's time.
 - In [**Event On Hit**](event-on-hit.md) and the overlap events it returns the frame's value, not the length of the physics step that found the contact.
-- Inside **Event Tick** of an actor with a [**Tick Interval**](event-tick.md#tick-interval), it returns that tick's **Delta Seconds**: the time since the actor's previous tick.
+- Inside **Event Tick** of an actor with a [**Tick Interval**](event-tick.md#tick-interval), it returns that tick's **Delta Seconds**: the game time since the actor's previous tick. Inside [**Event Physics Tick**](event-physics-tick.md), and the functions it calls, it returns the physics step's length. Anywhere else, including a function or Delay that continues after those events, it returns the frame's value.
 - Returns 0 in Editor Utility Objects, which do not run a simulation.

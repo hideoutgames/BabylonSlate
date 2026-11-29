@@ -13,12 +13,27 @@ import {
 
 const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };
 
-/** Begin Play, Tick and Destroyed: every Actor and component (and Scene and Scene Layer scripts). */
+/**
+ * Event Physics Tick: opt-in (never in a template), before each fixed physics step with the step length as its
+ * delta. Only the owners of the bodies a step simulates get it: Actors, components and Scene and Scene Layer scripts.
+ */
+const PHYSICS_TICK_EVENT: EngineScriptEvent = {
+  name: "Physics Tick",
+  eventType: "flow.event.physicsTick",
+  exportName: "onPhysicsTick",
+  params: [DELTA_SECONDS],
+};
+
+/** Begin Play, Tick, Physics Tick and Destroyed: every Actor and component (and Scene and Scene Layer scripts). */
 export const ACTOR_LIFECYCLE_EVENTS: readonly EngineScriptEvent[] = [
   { name: "Begin Play", eventType: "flow.event.beginPlay", exportName: "onBeginPlay" },
   TICK_EVENT,
+  PHYSICS_TICK_EVENT,
   { name: "Destroyed", eventType: "flow.event.destroyed", exportName: "onDestroyed" },
 ];
+
+/** Events whose delta is the call's own (`ctx.deltaSeconds`), not an argument: a tick's frame or a physics step. */
+const CALL_DELTA_EVENT_TYPES: ReadonlySet<string> = new Set([TICK_EVENT.eventType, PHYSICS_TICK_EVENT.eventType, "bt.event.tick"]);
 
 /** A Behaviour Tree task's events: the engine reads its result from Finish Execute (a Code method's return). */
 export const BT_TASK_EVENTS: readonly EngineScriptEvent[] = [
@@ -48,7 +63,7 @@ export const COMMAND_RUN_EVENT: EngineScriptEvent = { name: "On Command Run", ev
 /**
  * The native events of a class whose ancestry (class first) is `chain`, before what a graph adds (Scene and Scene
  * Layer scripts, the Tickable Object interface): editor utility, Behaviour Tree and library bases have only their
- * own; Actors and components Begin Play, Tick and Destroyed; then the events the engine catalog declares for the
+ * own; Actors and components Begin Play, Tick, Physics Tick and Destroyed; then the events the engine catalog declares for the
  * lineage (`engineNativeEventsFor`), On Init for an Object `Create Object` makes, and a Debug Command's run.
  */
 export function engineClassEvents(chain: readonly string[]): readonly EngineScriptEvent[] {
@@ -180,7 +195,7 @@ function eventMember(event: EngineScriptEvent, template: boolean, chain: readonl
     params: (event.params ?? []).map((pin) => ({
       name: pin.name,
       type: codeTypeForPin(pin),
-      source: pin.name === DELTA_SECONDS.name && (event.eventType === TICK_EVENT.eventType || event.eventType === "bt.event.tick")
+      source: pin.name === DELTA_SECONDS.name && CALL_DELTA_EVENT_TYPES.has(event.eventType)
         ? { kind: "deltaSeconds" as const }
         : { kind: "arg" as const, key: pin.name },
     })),

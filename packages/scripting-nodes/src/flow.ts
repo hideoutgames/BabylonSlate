@@ -232,6 +232,19 @@ export const flowNodes: NodeDefinition[] = [
     codegen: () => ({ deltaSeconds: "ctx.deltaSeconds" }),
   },
   {
+    // Opt-in: runs before each fixed physics step, its Delta Seconds the step length.
+    id: "flow.event.physicsTick",
+    title: "Event Physics Tick",
+    category: "flow",
+    pure: true,
+    searchAliases: ["fixed update", "fixed tick", "physics step", "substep"],
+    pins: () => [
+      pin("execOut", "then", "out", EXEC),
+      pin("deltaSeconds", "deltaSeconds", "out", FLOAT),
+    ],
+    codegen: () => ({ deltaSeconds: "ctx.deltaSeconds" }),
+  },
+  {
     id: "flow.event.init",
     title: "Event On Init",
     category: "flow",

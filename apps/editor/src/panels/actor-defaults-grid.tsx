@@ -211,7 +211,7 @@ export function ActorDefaultsGrid({
           max: MAX_ACTOR_TICK_INTERVAL_SECONDS,
           precision: 3,
           disabled: !eventTickEnabled,
-          description: "Time between this actor's Event Ticks (0 is every tick); input events still run every tick.",
+          description: "Game time between this actor's Event Ticks (0 is every frame); input events still run every frame.",
           onChange: (value: number) => {
             const next = { ...defaults };
             const interval = normalizeActorTickInterval(value);

@@ -256,7 +256,7 @@ export type ControlMessage =
       assetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
       /** Game libraries of enabled gameplay Extensions, dependencies first; evaluated before any script. */
       extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
-      /** Initial session render cap, shared with the renderer for console readback. */
+      /** Initial session frame cap, shared with the renderer for console readback; 0 follows the display. */
       frameCap?: number;
       /**
        * What paces the worker's frames. `host`: the page's frame driver sends one `frame` signal per presented frame
@@ -264,8 +264,12 @@ export type ControlMessage =
        * main-thread frame source): the worker's own animation frame, or a timer, drives it.
        */
       frameSource?: "host" | "self";
-      /** Project Garbage Collection Interval, in ticks. */
-      garbageCollectionIntervalTicks?: number;
+      /** Project Garbage Collection Interval, in real seconds. */
+      garbageCollectionIntervalSeconds?: number;
+      /** Project Physics Rate in Hz (fixed physics steps per second); omitted: 60. */
+      physicsRate?: number;
+      /** Project Max Physics Steps Per Frame; omitted: 4. With the rate it sets the longest Delta Seconds. */
+      maxPhysicsStepsPerFrame?: number;
       /** Serialized trace retention budget in bytes for this session. */
       traceByteBudget?: number;
   /** The project's rendering settings with the Scalability the session starts from. */

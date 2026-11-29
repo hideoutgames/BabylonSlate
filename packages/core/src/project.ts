@@ -192,7 +192,11 @@ export interface ProjectSettings {
   /** Project-wide Tag paths and stable numeric identifiers. */
   tags: TagRegistry;
   touchMinTargetPx: number;
-  /** Play/Preview render cap in fps. Editor viewports use Engine Settings. */
+  /**
+   * Play / Preview / exported game frame cap in fps, which also paces game logic: `PLAY_FRAME_CAP_DISPLAY` (0, the
+   * default) runs at the display's refresh rate; a cap above 0 paces at the largest even division of the measured
+   * refresh rate at or below it (`RenderScheduler`). Editor viewports use Engine Settings.
+   */
   playFrameCap: number;
   /** Recompile open graphs whenever the project is saved. */
   compileOnSave: boolean;
@@ -204,10 +208,11 @@ export interface ProjectSettings {
   /** Iterations in one tick that count as infinite when detection is on. */
   loopCount: number;
   /**
-   * Ticks between collection passes while Create Object objects exist or an
-   * actor was destroyed (Play, Preview Build and exported games).
+   * Real seconds between collection passes while Create Object objects exist or an
+   * actor was destroyed (Play, Preview Build and exported games); a pass slices its
+   * marking over frames. Range `GARBAGE_COLLECTION_INTERVAL_SECONDS`.
    */
-  garbageCollectionIntervalTicks: number;
+  garbageCollectionIntervalSeconds: number;
   /**
    * Editor only: Save All runs on its own (dirty documents and never-saved new
    * assets), `autoSaveIntervalMs` after the first unsaved change.
@@ -496,8 +501,8 @@ export type ActorDefaults = {
   generateOverlapEvents?: boolean;
   eventTick?: ActorEventTickMode;
   /**
-   * Tick Interval: seconds between the actor's Event Ticks; 0 runs Event Tick on every simulation
-   * step. Input events ignore it. Read through `normalizeActorTickInterval`.
+   * Tick Interval: seconds of game time between the actor's Event Ticks; 0 runs Event Tick on every
+   * frame. Input events ignore it. Read through `normalizeActorTickInterval`.
    */
   tickInterval?: number;
   /** Keep ticking while a script has paused the game (Set Game Paused). */
@@ -514,16 +519,6 @@ export const MAX_ACTOR_TICK_INTERVAL_SECONDS = 3600;
 export function normalizeActorTickInterval(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   return Math.min(MAX_ACTOR_TICK_INTERVAL_SECONDS, Math.max(0, value));
-}
-
-/**
- * Whole fixed steps between an actor's Event Ticks: the Tick Interval over the undilated fixed step,
- * rounded to the nearest step and never below 1, so an interval shorter than one step ticks every
- * step. The interval counts simulation steps, so time dilation stretches it as it stretches the step.
- */
-export function actorTickStride(tickIntervalSeconds: number, fixedStepSeconds: number): number {
-  if (!(tickIntervalSeconds > 0) || !(fixedStepSeconds > 0)) return 1;
-  return Math.max(1, Math.round(tickIntervalSeconds / fixedStepSeconds));
 }
 
 /**
@@ -572,7 +567,7 @@ export function resolveGameInstanceDefaults(
 /**
  * Resolve Actor Defaults along a Class chain ordered nearest first. The
  * nearest explicit value wins; engine base classes leave every flag enabled
- * except Tick On Pause, which is off, and tick every step (Tick Interval 0).
+ * except Tick On Pause, which is off, and tick every frame (Tick Interval 0).
  */
 export function resolveActorDefaults(
   chain: Iterable<ActorDefaults | undefined>,
@@ -619,11 +614,14 @@ export const DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS: SourceControlProjectSettin
     releaseLocksAfterPush: true,
   };
 
-export const DEFAULT_PLAY_FRAME_CAP = 60;
+/** Play Frame Cap value that follows the display: logic and rendering run once per display refresh. */
+export const PLAY_FRAME_CAP_DISPLAY = 0;
+export const DEFAULT_PLAY_FRAME_CAP = PLAY_FRAME_CAP_DISPLAY;
 export const DEFAULT_INFINITE_LOOP_DETECTION = true;
 export const DEFAULT_LOOP_COUNT = 1_000_000;
-/** About one second at the default 60 Hz simulation step. */
-export const DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS = 60;
+/** Garbage Collection Interval bounds, in real seconds. */
+export const GARBAGE_COLLECTION_INTERVAL_SECONDS = { min: 0.1, max: 60 } as const;
+export const DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS = 1;
 /** Auto-Save Interval bounds and default, in minutes. */
 export const AUTO_SAVE_INTERVAL_MINUTES = { min: 1, max: 60, default: 2 } as const;
 
@@ -669,6 +667,35 @@ export interface PhysicsProjectSettings {
    * ([collision-presets.ts](./collision-presets.ts)).
    */
   collisionPresets: CollisionPreset[];
+  /** Fixed physics steps per real second (Hz), `PHYSICS_RATE_HZ`; the fixed step is its reciprocal. */
+  physicsRate: number;
+  /**
+   * Physics steps one frame may run, `MAX_PHYSICS_STEPS_PER_FRAME`; a longer frame drops the rest of its time. The
+   * longest Delta Seconds is `maxPhysicsStepsPerFrame / physicsRate` (`maxFrameDeltaSeconds`).
+   */
+  maxPhysicsStepsPerFrame: number;
+}
+
+/** Physics Rate bounds and default, in steps per second. */
+export const PHYSICS_RATE_HZ = { min: 30, max: 240, default: 60 } as const;
+/** Max Physics Steps Per Frame bounds and default. */
+export const MAX_PHYSICS_STEPS_PER_FRAME = { min: 1, max: 8, default: 4 } as const;
+
+/** A whole Physics Rate within bounds; anything but a finite number is the default. Shared by loading, export and boot. */
+export function normalizePhysicsRate(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return PHYSICS_RATE_HZ.default;
+  return Math.min(PHYSICS_RATE_HZ.max, Math.max(PHYSICS_RATE_HZ.min, Math.round(value)));
+}
+
+/** A whole Max Physics Steps Per Frame within bounds; anything but a finite number is the default. */
+export function normalizeMaxPhysicsStepsPerFrame(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return MAX_PHYSICS_STEPS_PER_FRAME.default;
+  return Math.min(MAX_PHYSICS_STEPS_PER_FRAME.max, Math.max(MAX_PHYSICS_STEPS_PER_FRAME.min, Math.round(value)));
+}
+
+/** The longest frame delta a game takes: its physics step budget, `maxPhysicsStepsPerFrame` fixed steps. */
+export function maxFrameDeltaSeconds(physicsRate: number, maxPhysicsStepsPerFrame: number): number {
+  return normalizeMaxPhysicsStepsPerFrame(maxPhysicsStepsPerFrame) / normalizePhysicsRate(physicsRate);
 }
 
 export const DEFAULT_TWO_D_PROJECT_SETTINGS: TwoDProjectSettings = {
@@ -726,6 +753,8 @@ function physicsSettings(physics: Partial<PhysicsProjectSettings> | undefined): 
   return {
     collisionLayers: normalizeCollisionLayers(physics?.collisionLayers),
     collisionPresets: normalizeCollisionPresets(physics?.collisionPresets),
+    physicsRate: normalizePhysicsRate(physics?.physicsRate),
+    maxPhysicsStepsPerFrame: normalizeMaxPhysicsStepsPerFrame(physics?.maxPhysicsStepsPerFrame),
   };
 }
 
@@ -755,18 +784,23 @@ function normalizePositiveInt(value: unknown, fallback: number): number {
     : fallback;
 }
 
-/** A whole number of ticks, at least 1; shared by project loading, export and player boot. */
-export function normalizeGarbageCollectionIntervalTicks(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 1
-    ? Math.round(value)
-    : DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS;
+/**
+ * Seconds clamped to `GARBAGE_COLLECTION_INTERVAL_SECONDS`; anything but a positive finite number is the default.
+ * Shared by project loading, export and player boot.
+ */
+export function normalizeGarbageCollectionIntervalSeconds(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS;
+  return Math.min(GARBAGE_COLLECTION_INTERVAL_SECONDS.max, Math.max(GARBAGE_COLLECTION_INTERVAL_SECONDS.min, value));
 }
 
-/** Presentation default shared by project loading, export and player boot. */
+/**
+ * A frame cap in fps, or `PLAY_FRAME_CAP_DISPLAY` (0) to follow the display; anything but a positive finite number
+ * follows the display. Shared by project loading, export, player boot and the session's scalability state.
+ */
 export function normalizePlayFrameCap(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value
-    : DEFAULT_PLAY_FRAME_CAP;
+    : PLAY_FRAME_CAP_DISPLAY;
 }
 
 /** Shared authored/export/boot boundary. Drops unknown and editor-local fields. */
@@ -905,7 +939,7 @@ export function normalizeProjectSettings(
       settings.loopCount >= 1
         ? Math.round(settings.loopCount)
         : DEFAULT_LOOP_COUNT,
-    garbageCollectionIntervalTicks: normalizeGarbageCollectionIntervalTicks(settings?.garbageCollectionIntervalTicks),
+    garbageCollectionIntervalSeconds: normalizeGarbageCollectionIntervalSeconds(settings?.garbageCollectionIntervalSeconds),
     autoSave: settings?.autoSave !== false,
     autoSaveIntervalMs: normalizeAutoSaveIntervalMs(settings?.autoSaveIntervalMs),
     playPreview: normalizePlayPreview(settings?.playPreview),

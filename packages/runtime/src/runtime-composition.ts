@@ -87,7 +87,10 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly sessionGeneration: number;
   readonly sessionMode: GameSessionMode;
   readonly demandAssetCatalog: boolean;
+  /** The fixed physics step: 1 / Physics Rate. */
   readonly dt: number;
+  /** Max Physics Steps Per Frame: with `dt`, the frame clamp. */
+  readonly maxPhysicsStepsPerFrame: number;
   readonly seed: number;
   readonly acquireScene?: AcquireRuntimeScene;
   readonly deferSceneModelsReady: boolean;

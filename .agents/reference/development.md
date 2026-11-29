@@ -57,6 +57,21 @@ Device check (record the device, OS version and each rate read):
 2. ProMotion iPad Pro and iPhone Pro, Low Power Mode off: expect 60 in the editor viewport, Play and the packaged game; Low Power Mode on: expect 30. Toggle Low Power Mode during Play: the frame rate follows and Delta Seconds stays steady (no jump in movement speed).
 3. 60 Hz iPad: 60, and 30 in Low Power Mode.
 
+## Device checks for the frame model
+
+CI runs fixed `tick()` frames on software GL and has no 60 or 120 Hz display, so none of the per-frame logic, frame signal or physics interpolation behaviour ([bridge](architecture/bridge.md#frame-signals), [physics](architecture/physics.md#tick-and-sync)) is measured there. After changing it, play the Feature Test starter's main scene on real hardware (Safari Web Inspector attached for the console and timelines; `possess "Tick Showcase Camera"` in the console frames the Physics zone's tick showcase, with `FT_HUD`'s frame meter over it) and check each row on each device: the baseline 60 Hz A16 iPad, a 120 Hz ProMotion iPad, and each again in Low Power Mode, where WebKit may throttle animation frames (often to 30 Hz). The iOS and iPadOS web view presents at most 60 fps even on ProMotion, so the rows that name 120 Hz need the desktop app on a high-refresh display.
+
+| Check | Pass |
+| --- | --- |
+| Frame rate | With Play Frame Cap at Display Refresh Rate, **Stats** fps matches the rate the host presents: 60 on every iPhone and iPad, ProMotion included ([Display refresh rate on iOS](#display-refresh-rate-on-ios-promotion)), and the panel's own rate (60, 120, 144) in the desktop app on a high-refresh display. It holds steady at whatever rate Low Power Mode allows; `framecap 60` on a 120 Hz desktop display holds an even 60. |
+| Frame signal pairing | No frame-signal stall warning in the Output Log. A Profiler recording's **Completed Game-Frame Interval** median equals the refresh interval and its tick count equals its frame count (one logic frame per presented frame). |
+| Constant Delta Seconds | `FT_PhysSpring`'s line reads `ran 60 Event Physics Ticks over 60 frames` at 60 Hz, about 120 frames at 120 Hz and about 30 at 30 Hz; a temporary Print of Get Delta Seconds shows the same value every frame (0.0167, 0.0083 or 0.0333), not alternating, with and without cross-origin isolation. |
+| Script-set values | The Physics zone's `FT_PhysTickMeter` glow and `FT_HUD`'s `FT_UIFrameMeter` bar sweep without steps or stutter, one sweep every 4 s at every rate. |
+| Physics interpolation | `FT_PhysSpring`'s ball bobs smoothly and the dropped box falls and settles on the stack without judder at 120 Hz; a follow camera on a body (the Mannequin pushed into the Physics zone) does not shake. |
+| Physics rate | The spring's bob period and the stack's fall take the same time at 60 Hz, 120 Hz and in Low Power Mode. |
+| Shared memory in WKWebView | In the iOS app and Safari, the Web Inspector console reports `crossOriginIsolated` true and `typeof SharedArrayBuffer` `"function"`; with either missing, Play still runs (the transferable snapshot path), and the rows above still pass. |
+| Heat and battery | Ten minutes at 120 Hz: no thermal throttling warning, and **Stats** script and physics times stay under the 7.3 ms frame budget. |
+
 ## Native storage checks (device or simulator)
 
 CI compiles the storage plugins but runs no native code; check these by hand after changing them ([binary storage transport](architecture/vfs.md#binary-storage-transport)):

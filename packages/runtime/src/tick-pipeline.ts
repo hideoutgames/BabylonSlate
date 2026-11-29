@@ -16,8 +16,6 @@ import { RuntimeDiagnosticRecorder } from "./runtime-diagnostic-recorder";
 import type { ScriptCostMeter } from "./script-cost-meter";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 
-/** Physics steps one frame may run; a frame's real time past this many fixed steps is dropped (the frame clamp). */
-export const MAX_PHYSICS_STEPS_PER_FRAME = 4;
 /** Accumulator slack: a frame that owes a whole step to within rounding runs it, so equal real time runs equal steps. */
 const PHYSICS_STEP_EPSILON_SECONDS = 1e-9;
 const PHYSICS_PHASE = TICK_TIMING_PHASES.indexOf("physics");
@@ -47,7 +45,10 @@ interface TickPipelineHost {
 }
 
 interface TickPipelineOptions {
+  /** The fixed physics step, 1 / Physics Rate. */
   dt: number;
+  /** Max Physics Steps Per Frame: a frame's real time past this many fixed steps is dropped (the frame clamp). */
+  maxPhysicsStepsPerFrame: number;
   seed: number;
   generation: number;
   mode: GameSessionMode;
@@ -99,9 +100,6 @@ export class TickPipeline {
   private _physicsAlpha = 1;
   /** Physics steps the running frame took; -1 until its physics phase asks. */
   private framePhysicsSteps = -1;
-  /** Real time in fixed steps at the start of the running frame (Tick Interval): `tick()` frames add exactly 1. */
-  private stepClock = 0;
-  private stepClockEnd = 0;
   private elapsedReset = false;
   private _processing = false;
   private phaseMark = 0;
@@ -170,8 +168,8 @@ export class TickPipeline {
    * recorded share.
    */
   get physicsAlpha(): number { return this._physicsAlpha; }
-  /** The longest frame delta: `MAX_PHYSICS_STEPS_PER_FRAME` fixed steps. */
-  get maxFrameDeltaSeconds(): number { return MAX_PHYSICS_STEPS_PER_FRAME * this.options.dt; }
+  /** The longest frame delta: Max Physics Steps Per Frame fixed steps. */
+  get maxFrameDeltaSeconds(): number { return this.options.maxPhysicsStepsPerFrame * this.options.dt; }
 
   /** One frame of exactly the fixed step with exactly one physics step: Step, the console and deterministic tests. */
   tick(): void {
@@ -208,7 +206,7 @@ export class TickPipeline {
    * The physics phase's fixed step count for the running frame, asked once per frame by the physics phase (only
    * frames whose physics may run feed the accumulator: not game-paused, the Scene ticking). A forced count bypasses
    * the accumulator; otherwise the frame's delta joins it and every whole fixed step it holds runs, at most
-   * `MAX_PHYSICS_STEPS_PER_FRAME`, the excess over that cap dropped.
+   * Max Physics Steps Per Frame, the excess over that cap dropped.
    */
   takePhysicsSteps(): number {
     if (this.framePhysicsSteps >= 0) return 0;
@@ -220,25 +218,12 @@ export class TickPipeline {
     const step = this.options.dt;
     this.physicsAccumulator += this._frameDeltaSeconds;
     const owed = Math.floor((this.physicsAccumulator + PHYSICS_STEP_EPSILON_SECONDS) / step);
-    const steps = Math.min(owed, MAX_PHYSICS_STEPS_PER_FRAME);
+    const steps = Math.min(owed, this.options.maxPhysicsStepsPerFrame);
     this.physicsAccumulator = Math.max(0, this.physicsAccumulator - steps * step);
     if (owed > steps) this.physicsAccumulator = 0;
     this.framePhysicsSteps = steps;
     this._physicsAlpha = Math.min(1, this.physicsAccumulator / step);
     return steps;
-  }
-
-  /**
-   * Whether an actor's Tick Interval of `stride` fixed steps comes due in the running frame: the frame's span of
-   * real time, in fixed steps offset by the actor's `spawnOrder`, crosses a multiple of `stride`. A `tick()` frame
-   * spans exactly one step starting at the World tick index, so stepping keeps the `(tickIndex + spawnOrder) %
-   * stride === 0` rule; a short frame can be due on none and a long one is due once.
-   */
-  intervalDue(stride: number, spawnOrder: number): boolean {
-    const epsilon = 1e-9;
-    const from = Math.ceil((this.stepClock + spawnOrder) / stride - epsilon);
-    const to = Math.ceil((this.stepClockEnd + spawnOrder) / stride - epsilon);
-    return to > from;
   }
 
   /** Drop accumulated physics time (pause changes, a settled blocking stream load). */
@@ -254,7 +239,6 @@ export class TickPipeline {
     this.forcedPhysicsSteps = forcedPhysicsSteps;
     this.forcedPhysicsAlpha = forcedPhysicsAlpha;
     this.framePhysicsSteps = -1;
-    this.stepClockEnd = this.stepClock + deltaSeconds / this.options.dt;
     const profiling = this.diagnosticRecorder?.recording === true;
     const profileStarted = profiling ? this.now() : 0;
     const previousTick = profiling ? this.world.clock.tickIndex : 0;
@@ -267,7 +251,6 @@ export class TickPipeline {
       if (!isInfiniteLoopError(error)) throw error;
     } finally {
       this._processing = false;
-      this.stepClock = this.stepClockEnd;
       if (profiling && this.world.clock.tickIndex > previousTick) this.diagnosticRecorder?.record(this.world.clock.tickIndex,
         this.now() - profileStarted, this._lastPhaseMs, this.profilePublishMs);
       this.host.settlePauseChanges();

@@ -67,7 +67,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Value Changed](event-on-value-changed.md) | Runs when the value of a slider, numeric input or progress bar changes. |
 | [Event On Save Migration](event-on-save-migration.md) | Updates a staged copy of an older save while Load Game runs. |
 | [Event On Scalability Changed](event-on-scalability-changed.md) | Runs when the renderer confirms or rejects the latest quality request. |
-| [Event Tick](event-tick.md) | Runs once on every frame, or every **Tick Interval**, giving the time since the previous tick. |
+| [Event Physics Tick](event-physics-tick.md) | Runs once before every physics step, giving the length of the step. |
+| [Event Tick](event-tick.md) | Runs once on every frame, or once every **Tick Interval**, giving the time since the previous tick. |
 
 ## Flow
 
@@ -989,7 +990,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Get Current Frame Count](get-current-frame-count.md) | Returns how many frames the game has finished since Play started. |
+| [Get Current Frame Count](get-current-frame-count.md) | Returns how many logic frames the game has finished since Play started. |
 | [Get Date Now](get-date-now.md) | Returns today's date in UTC. |
 | [Get Delta Seconds](get-delta-seconds.md) | Returns the length of the current frame in seconds, scaled by time dilation. |
 | [Get Game Time In Seconds](get-game-time-in-seconds.md) | Returns the game time since Play started, scaled by time dilation. |
@@ -1008,7 +1009,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Clear And Invalidate Timer By Handle](clear-and-invalidate-timer-by-handle.md) | Stops the timer and empties the Handle variable connected to it, so the handle names no timer. |
 | [Clear Timer By Handle](clear-timer-by-handle.md) | Stops the timer; it will not run its event again. |
 | [Delay](delay.md) | Waits for a number of seconds, then continues. |
-| [Delay One Tick](delay-one-tick.md) | Waits until the next tick, then continues. |
+| [Delay One Tick](delay-one-tick.md) | Waits until the next frame, then continues. |
 | [Does Timer Exist By Handle](does-timer-exist-by-handle.md) | True until the timer is cleared, its owner is destroyed or, when not looping, it has run. |
 | [Get Timer Elapsed Time By Handle](get-timer-elapsed-time-by-handle.md) | Seconds since the timer last ran or started, or -1 when there is no timer. |
 | [Get Timer Remaining Time By Handle](get-timer-remaining-time-by-handle.md) | Seconds until the timer runs its event, or -1 when there is no timer. |
