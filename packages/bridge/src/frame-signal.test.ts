@@ -69,6 +69,32 @@ describe("FrameDeltaSmoother", () => {
     expect(settled[0]).toBeCloseTo(1000 / 144, 9);
   });
 
+  // A ProMotion display ramping between 120 and 60 Hz, and Low Power Mode halving the animation-frame rate mid-session
+  // (WebKit throttles 60 to 30 and 120 to 60), each way and back, through 1 ms timestamps.
+  it.each([
+    [120, 60],
+    [60, 30],
+    [60, 120],
+    [30, 60],
+  ])("follows a display that goes from %s to %s Hz and back with every delta whole intervals of the new rate", (from, to) => {
+    const smoother = new FrameDeltaSmoother();
+    let startMs = 1234.567;
+    let fastest = 0;
+    for (const hz of [from, to, from]) {
+      const { outputs, worstDrift } = smooth(smoother, hz, hz * 3, { quantized: true, startMs });
+      startMs += 3000 + 0.25;
+      fastest = Math.max(fastest, hz);
+      // Within a second of the change every frame passes on exactly one frame of the new rate.
+      const settled = outputs.slice(hz);
+      expect(new Set(settled).size).toBe(1);
+      expect(settled[0]).toBeCloseTo(1000 / hz, 9);
+      expect(worstDrift).toBeLessThan(2 * (1000 / Math.min(from, to)));
+      // A slower rate whose frames are whole multiples of the measured interval keeps the finer measurement (two
+      // intervals a frame), so going back needs no new measurement; a faster rate is measured again.
+      expect(smoother.intervalMs).toBeCloseTo(1000 / fastest, 9);
+    }
+  });
+
   it("forgets the residual on reset but keeps the measured interval", () => {
     const smoother = new FrameDeltaSmoother();
     smooth(smoother, 120, 120 * 5, { quantized: true });
