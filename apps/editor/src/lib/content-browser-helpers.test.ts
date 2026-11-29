@@ -79,6 +79,16 @@ it("detects rename collisions with Unicode stems and compound asset suffixes", (
   expect(isRenameNameTaken(paths, paths[0]!, "Hero/Villain")).toBe(false);
 });
 
+it("counts a .ts file of that name as taken for a new or renamed Code asset", () => {
+  // The registry's Code sources are listed with the asset paths: a stray helper file and an asset's own.
+  const paths = ["assets/Code/Walker.code.hasset", "assets/Code/Walker.ts", "assets/Code/Helper.ts"];
+  expect(isNewAssetNameTaken(paths, "assets/Code", "Code", "Helper")).toBe(true);
+  expect(isNewAssetNameTaken(paths, "assets/Code", "Code", "Mover")).toBe(false);
+  expect(isNewAssetNameTaken(paths, "assets/Code", "Class", "Helper")).toBe(false);
+  expect(isRenameNameTaken(paths, "assets/Code/Walker.code.hasset", "Helper")).toBe(true);
+  expect(isRenameNameTaken(paths, "assets/Code/Walker.code.hasset", "Runner")).toBe(false);
+});
+
 it("admits material sampler textures without admitting environment cubes", () => {
   expect(isMaterialSamplerTextureAsset({ type: "RenderTargetTexture" })).toBe(true);
   expect(isMaterialSamplerTextureAsset({ type: "Texture", payload: { dimension: "cube", container: "env" } })).toBe(false);

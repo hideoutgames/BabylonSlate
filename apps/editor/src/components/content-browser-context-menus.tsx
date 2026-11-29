@@ -12,6 +12,7 @@ import {
   CONVERT_TO_2D_ACTIONS,
   isFolderTreeRoot,
 } from "../lib/content-browser-helpers";
+import { codeExternalEditorHost } from "../lib/code-external-editor";
 import { isNewClassParentAllowed } from "../lib/create-project-asset";
 import { contentBrowserTileMenuItems, type ContentBrowserTileMenuDeps } from "./content-browser-tile-menu";
 import { useExtensionMenuItems } from "./use-extension-menu-items";
@@ -249,6 +250,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
               ? classDocumentShowsPrefab(asset.header.parentClass, classParentOf)
               : isThumbnailableAssetType(type);
           }),
+          canOpenExternally: codeExternalEditorHost() !== null,
           singleAssetType:
             guids.length === 1 && folders.length === 0
               ? assetRegistry?.getByGuid(guids[0]!)?.header.type

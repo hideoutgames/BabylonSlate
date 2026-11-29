@@ -3,7 +3,7 @@ import { AssetRegistry, createVfsBlobStore, projectContentRoot } from "@haptic/a
 import { encodeHasset, readHassetHeader } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { testAsset } from "../testing/diff-assets";
-import { assetBlobFolder, commitPaths, conflictChoices, groupChanges, groupConflicts, registryChangeLookup, withWorkingHeaders, type ChangeLookup } from "./source-control-changes";
+import { assetBlobFolder, assetChangeStatuses, commitPaths, conflictChoices, groupChanges, groupConflicts, registryChangeLookup, withWorkingHeaders, type ChangeLookup } from "./source-control-changes";
 
 const BLOB_A = "a".repeat(64);
 const BLOB_B = "b".repeat(64);
@@ -43,6 +43,38 @@ describe("groupChanges", () => {
       ["Rock Albedo", "Textures", "modified", "Texture", ["assets/Textures/Rock.texture.hasset", blob(BLOB_B)]],
       ["Project Settings", "Project", "modified", "Project", ["project.json"]],
     ]);
+  });
+});
+
+describe("groupChanges: a Code asset's .ts source", () => {
+  const code: ChangeLookup = (path) => path === "assets/Code/Mover.code.hasset" ? { name: "Mover", type: "Code", blobPaths: [] } : lookup(path);
+
+  it("marks the asset modified when only its source changed, and commits and statuses it as the asset", () => {
+    const grouped = groupChanges([
+      { path: "assets/Code/Helper.ts", kind: "added" },
+      { path: "assets/Code/Mover.ts", kind: "modified" },
+    ], code);
+    expect(grouped.rows.map((row) => [row.id, row.name, row.kind, row.type, row.paths])).toEqual([
+      // A .ts of no Code asset is a plain file.
+      ["assets/Code/Helper.ts", "Helper.ts", "added", null, ["assets/Code/Helper.ts"]],
+      ["assets/Code/Mover.code.hasset", "Mover", "modified", "Code", ["assets/Code/Mover.ts"]],
+    ]);
+    expect(assetChangeStatuses(grouped.rows).get("assets/Code/Mover.code.hasset")).toBe("modified");
+    expect(commitPaths(grouped, new Set(["assets/Code/Mover.code.hasset"]), code)).toEqual(["assets/Code/Mover.ts"]);
+  });
+
+  it("joins the source to its changed asset's row, added or deleted with it", () => {
+    const grouped = groupChanges([
+      { path: "assets/Code/Mover.code.hasset", kind: "added" },
+      { path: "assets/Code/Mover.ts", kind: "added" },
+      { path: "assets/Old/Gone.code.hasset", kind: "deleted" },
+      { path: "assets/Old/Gone.ts", kind: "deleted" },
+    ], code);
+    expect(grouped.rows.map((row) => [row.id, row.kind, row.paths])).toEqual([
+      ["assets/Code/Mover.code.hasset", "added", ["assets/Code/Mover.code.hasset", "assets/Code/Mover.ts"]],
+      ["assets/Old/Gone.code.hasset", "deleted", ["assets/Old/Gone.code.hasset", "assets/Old/Gone.ts"]],
+    ]);
+    expect(commitPaths(grouped, new Set(["assets/Old/Gone.code.hasset"]), code)).toEqual(["assets/Old/Gone.code.hasset", "assets/Old/Gone.ts"]);
   });
 });
 

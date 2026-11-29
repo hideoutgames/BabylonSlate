@@ -79,6 +79,8 @@ function installProject() {
     projectGuid: "project",
     projectDocument: { settings: { pluginOverrides: {}, gameInstanceClass: null, editorUtilityObjects: [], startupSceneGuid: "", twoD: { pixelPerfect: false, nearestTextures: false } } },
     assetRegistry: {
+      isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
       getRoot: (id: string) => (id === "project" ? root : undefined),
       list: () => assets,
       folderTree: () => ({ name: "assets", path: "assets", children: [], assets: assets.map((entry) => entry.header.guid) }),

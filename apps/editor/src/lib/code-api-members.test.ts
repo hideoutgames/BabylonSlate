@@ -65,7 +65,7 @@ function pairs(logs: readonly string[]): Array<[string, string]> {
 describe("engine members on this", () => {
   it("are the Engine function with this object as its target, on an Actor, an Actor Component and a Game Instance", async () => {
     const actorSource = `export default class Mover extends Actor {
-  beginPlay() {
+  override beginPlay() {
     this.setActorLocation({ x: 1, y: 2, z: 3 });
 ${pair("this.getActorLocation()", "Engine.Transform.getActorLocation(this.self)")}
     this.addActorWorldOffset({ x: 1, y: 0, z: 0 });
@@ -82,7 +82,7 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
   }
 }`;
     const componentSource = `export default class Part extends ActorComponent {
-  beginPlay() {
+  override beginPlay() {
     this.setComponentRelativeLocation({ x: 0, y: 4, z: 0 });
 ${pair("this.getComponentRelativeLocation()", "Engine.Transform.getComponentRelativeLocation(this.self)")}
 ${pair("this.getComponentWorldLocation()", "Engine.Transform.getComponentWorldLocation(this.self)")}
@@ -91,7 +91,7 @@ ${pair("this.isVisible()", "Engine.Component.isVisible(this.self)")}
   }
 }`;
     const instanceSource = `export default class Match extends GameInstance {
-  init() {
+  override init() {
 ${pair("this.getSceneLoadingProgress()", "Engine.GameInstance.getSceneLoadingProgress()")}
 ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
   }
@@ -127,7 +127,7 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
 
   it("include an engine class's catalog variables, settable and read-only, as graphs Get and Set them", async () => {
     const { bundles, diagnostics } = await compile([{ name: "Switcher", parent: "SceneLayerActorSwitcher", source: `export default class Switcher extends SceneLayerActorSwitcher {
-  beginPlay() {
+  override beginPlay() {
     this.initialIndex = 2;
     this.log(JSON.stringify([this.initialIndex, this.ctx.getVariableFrom(this.self, "initialIndex")]));
     this.log(JSON.stringify([this.currentIndex, this.ctx.getVariableFrom(this.self, "currentIndex")]));
@@ -157,10 +157,10 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
   it("include only the members the project's Code names, on the shared base, so another class's object has them too", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "Target", parent: "Actor", source: `export default class Target extends Actor {
-  beginPlay() { (globalThis.__targets ??= []).push(this); }
+  override beginPlay() { (globalThis.__targets ??= []).push(this); }
 }` },
       { name: "Asker", parent: "Actor", source: `export default class Asker extends Actor {
-  beginPlay() {
+  override beginPlay() {
     const target = globalThis.__targets[0];
     target.setActorLocation({ x: 7, y: 0, z: 0 });
     this.log(target.getActorLocation().x);
@@ -188,7 +188,7 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
 
   it("include every member of the base, with a warning, when the class reads this[…]", async () => {
     const { bundles, diagnostics } = await compile([{ name: "Dynamic", parent: "Actor", source: `export default class Dynamic extends Actor {
-  beginPlay() {
+  override beginPlay() {
     const name = "getActorLocation";
     this.log(this[name]().x, typeof this["teleport"]);
   }
@@ -211,9 +211,9 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     const plain = await compile([{ name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  beginPlay() { this.log(1); }\n}" }]);
     expect(plain.bundles[0]!.source.split("\n")[0]).toBe("export function __define(Actor) {");
     const { bundles, diagnostics } = await compile([{ name: "Own", parent: "Actor", source: `export default class Own extends Actor {
-  getActorName = "mine";
-  getActorLocation() { return "own"; }
-  beginPlay() { this.log(this.getActorLocation(), this.getActorName, this.getActorScale().x); }
+  override getActorName = "mine";
+  override getActorLocation() { return "own"; }
+  override beginPlay() { this.log(this.getActorLocation(), this.getActorName, this.getActorScale().x); }
 }` }]);
     expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.message])).toEqual([
       ["warning", "code.engine_member_hidden", 2, "Line 2: getActorName hides Actor's getActorName."],
@@ -234,7 +234,7 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     super();
     try { this.getActorLocation(); } catch (error) { globalThis.__memberError = String(error); }
   }
-  async beginPlay() {
+  override async beginPlay() {
     Engine.GlobalEvents.bind("${REF}", () => this.log("handler", this.getActorLocation().x));
     await this.tweenActorLocation({ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }, 0.02);
     this.log("after", this.getActorLocation().x);
@@ -260,7 +260,7 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     // its stripped form in a release export and a trust-gated one would be recorded. No such node takes an object today.
     expect(codeApiMembers().all.filter((member) => member.fn?.strippedSource !== undefined || member.fn?.trust)).toEqual([]);
     const { bundles } = await compile([{ name: "Linker", parent: "Actor", source: `export default class Linker extends Actor {
-  beginPlay() { this.setActorHiddenInGame(true); Engine.System.openUrl("https://example.com"); }
+  override beginPlay() { this.setActorHiddenInGame(true); Engine.System.openUrl("https://example.com"); }
 }` }]);
     const source = bundles[0]!.source;
     // One constant for Set Actor Hidden In Game, which the member calls.

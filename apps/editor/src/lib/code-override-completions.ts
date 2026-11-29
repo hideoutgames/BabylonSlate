@@ -1,7 +1,7 @@
 /**
  * Override completion in a Code tab. At member position in the class body (not inside a method), the members of
  * the class's parents it does not define yet: the engine base's events and overridable functions, and its Code
- * ancestors' public methods. Accepting one writes the whole method (its signature and a body calling `super`, which
+ * ancestors' public methods. Accepting one writes the whole method (`override`, its signature and a body calling `super`, which
  * returns the parent's result where there is one), indented like the line, with the caret on the body's first line.
  * After `super.` inside a method, the parents' methods by name.
  */
@@ -10,7 +10,7 @@ import { ensureSyntaxTree, getIndentUnit, syntaxTree } from "@codemirror/languag
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import type { CodeBaseMember } from "@haptic/object-model";
 import type { CodeMethod } from "./code-source";
-import { codeMemberSignature, codeMemberStub } from "./code-members";
+import { codeBaseTicks, codeMemberSignature, codeMemberStub } from "./code-members";
 
 /** A Code ancestor's public method, as its saved header lists it (`CodeHeaderMeta.codeMethods`). */
 export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation">;
@@ -51,10 +51,21 @@ const NOT_MEMBER_POSITION = new Set([
   "TemplateString", "String", "LineComment", "BlockComment", "TypeAnnotation",
 ]);
 
-/** Whether `pos` is where a class member starts: directly in a class body, at the start of its line. */
+/** `override ` already typed before the name, which the stub then does not write again. */
+const TYPED_OVERRIDE = /^\s*override\s+$/;
+
+function typedOverride(state: EditorState, from: number): boolean {
+  const line = state.doc.lineAt(from);
+  return TYPED_OVERRIDE.test(state.doc.sliceString(line.from, from));
+}
+
+/**
+ * Whether `pos` is where a class member starts: directly in a class body, at the start of its line or after an
+ * `override` typed there.
+ */
 export function isClassMemberPosition(state: EditorState, pos: number, wordFrom = pos): boolean {
   const line = state.doc.lineAt(wordFrom);
-  if (state.doc.sliceString(line.from, wordFrom).trim() !== "") return false;
+  if (state.doc.sliceString(line.from, wordFrom).trim() !== "" && !typedOverride(state, wordFrom)) return false;
   const tree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
   for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (NOT_MEMBER_POSITION.has(node.name)) return false;
@@ -71,8 +82,9 @@ export function codeOverrideInsertion(state: EditorState, from: number, to: numb
   const line = state.doc.lineAt(from);
   const indent = /^\s*/.exec(line.text)![0];
   const unit = " ".repeat(getIndentUnit(state));
-  // The first line starts where the name was typed; the line already has its indent.
-  const text = codeMemberStub(member, indent, unit).slice(indent.length);
+  // The first line starts where the name was typed; the line already has its indent, and maybe `override `.
+  const stub = codeMemberStub(member, indent, unit).slice(indent.length);
+  const text = typedOverride(state, from) ? stub.slice("override ".length) : stub;
   const bodyLineEnd = text.indexOf("\n", text.indexOf("\n") + 1);
   return { changes: { from, to, insert: text }, selection: { anchor: from + bodyLineEnd } };
 }
@@ -85,6 +97,25 @@ function overrideOption(member: StubMember): Completion {
     ...(member.description ? { info: member.description } : {}),
     boost: 20,
     apply: (view, _completion, from, to) => view.dispatch(codeOverrideInsertion(view.state, from, to, member)),
+  };
+}
+
+/** The constructor stub at member position: `super()`, then `this.tickEnabled = true` where the base ticks. */
+export function codeConstructorInsertion(state: EditorState, from: number, to: number, ticks: boolean): TransactionSpec {
+  const line = state.doc.lineAt(from);
+  const indent = /^\s*/.exec(line.text)![0];
+  const unit = " ".repeat(getIndentUnit(state));
+  const text = [`constructor() {`, `${indent}${unit}super();`, ...(ticks ? [`${indent}${unit}this.tickEnabled = true;`] : []), `${indent}}`].join("\n");
+  return { changes: { from, to, insert: text }, selection: { anchor: from + text.lastIndexOf("\n") } };
+}
+
+function constructorOption(ticks: boolean): Completion {
+  return {
+    label: "constructor",
+    type: "method",
+    detail: "()",
+    boost: 30,
+    apply: (view, _completion, from, to) => view.dispatch(codeConstructorInsertion(view.state, from, to, ticks)),
   };
 }
 
@@ -110,5 +141,7 @@ export function codeOverrideCompletions(
   const options = parentStubs(parents)
     .filter((member) => !defined.has(member.name))
     .map((member) => overrideOption({ ...member, description: member.description ?? describe?.(member as CodeBaseMember) }));
+  // A class with no constructor is offered the one New Asset writes for its base.
+  if (!/\bconstructor\s*\(/.test(context.state.doc.toString()) && !typedOverride(context.state, from)) options.unshift(constructorOption(codeBaseTicks(parents.members)));
   return options.length > 0 ? { from, options, validFor: /^[\w$]*$/ } : null;
 }

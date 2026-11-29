@@ -1130,15 +1130,9 @@ const CAMERA_SHAKE_WINDOWS: DockWindowDefinition[] = [
   },
 ];
 
-/** A Code asset: its source fills the tab; the settings the source does not hold sit right. */
+/** A Code asset: one window, its source (everything about the class is written there). */
 const CODE_WINDOWS: DockWindowDefinition[] = [
   { id: "code-source", component: "code-source", title: "Code" },
-  {
-    id: "code-inspector",
-    component: "code-inspector",
-    title: "Inspector",
-    defaultPosition: { referencePanelId: "code-source", direction: "right", initialWidth: 320 },
-  },
 ];
 
 /**

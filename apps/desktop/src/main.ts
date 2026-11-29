@@ -52,6 +52,7 @@ import {
 } from "./packaged-security";
 import { editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
 import { automaticUpdatesEnabled, createDesktopUpdates, updatesSupported, type DesktopUpdateStatus } from "./desktop-updates";
+import { DesktopProjectWatcher } from "./desktop-project-watch";
 import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, STORAGE_OPERATIONS } from "./desktop-storage-ipc";
 
 const rootDir = join(app.getAppPath(), "host");
@@ -59,6 +60,8 @@ const rendererRoot = join(app.getAppPath(), "renderer");
 const editorWindows = new Set<number>();
 /** Each editor document owns the project folder it opened. */
 const projectStorage = new Map<number, NodeStorageAdapter>();
+/** Each window's open project folder, watched for changes made outside the editor (an IDE's saves). */
+const projectWatcher = new DesktopProjectWatcher();
 /**
  * Git LFS objects streamed between the network and each document's project
  * folder through Chromium's network stack (`net.request`: the session's
@@ -135,6 +138,7 @@ function serialized(): <T>(task: () => Promise<T>) => Promise<T> {
 /** A gone document's project folder, library binds and save leases end with it. */
 function releaseOwner(owner: number): void {
   fileTransfers.releaseOwner(owner);
+  projectWatcher.release(owner);
   projectStorage.delete(owner);
   libraries?.releaseOwner(owner);
   void saveGames?.releaseOwner(owner);
@@ -352,6 +356,22 @@ async function registerIpc(): Promise<void> {
     return true;
   });
 
+  /** Watch the folder a window just opened; it is told (`project:changed`) when files change outside the editor. */
+  const watchOpened = <T,>(event: IpcMainInvokeEvent, opened: T): T => {
+    const root = projects(event).rootPath();
+    const sender = event.sender;
+    if (root) projectWatcher.start(sender.id, root, () => { if (!sender.isDestroyed()) sender.send("project:changed"); });
+    return opened;
+  };
+  // Open in External Editor: a Code asset's `.ts` source in the computer's default app for it. Only
+  // `.ts` files of the window's project open, so a project file can never start a program.
+  handle("project:openPath", async (event, path) => {
+    const file = String(path);
+    if (!file.endsWith(".ts")) throw new Error("Only a Code source (.ts) opens in an external editor.");
+    const absolute = await projects(event).filePath(file);
+    const error = await shell.openPath(absolute);
+    if (error) throw new Error(error);
+  });
   handle("project:pickFolder", async event => {
     const storage = projects(event);
     const picked = await dialog.showOpenDialog({
@@ -366,23 +386,35 @@ async function registerIpc(): Promise<void> {
       grants.add(selected);
       await replaceFile(grantsPath, JSON.stringify([...grants]));
     });
-    return storage.openAbsoluteFolder(selected);
+    return watchOpened(event, await storage.openAbsoluteFolder(selected));
   });
   handle("project:openDocuments", async (event, name) => {
-    return projects(event).openDocumentsProject(String(name));
+    return watchOpened(event, await projects(event).openDocumentsProject(String(name)));
   });
   handle("project:openKnown", async (event, handle) => {
     const storage = projects(event);
     const folder = handle as ProjectFolderHandle;
     const target = await knownProjectFolder(folder.id, projectsHome, grantedFolders);
-    return storage.openAbsoluteFolder(target, folder.name, folder.tier);
+    return watchOpened(event, await storage.openAbsoluteFolder(target, folder.name, folder.tier));
   });
   handle("project:list", async event => projects(event).listProjects());
   handle("project:delete", async (event, handle) =>
     deleteDesktopProject(projectStorage, event.sender.id, projects(event), handle as ProjectFolderHandle));
-  handle("project:release", async event => projects(event).releaseFolder());
+  handle("project:release", async event => {
+    projectWatcher.release(event.sender.id);
+    return projects(event).releaseFolder();
+  });
   for (const [operation, run] of Object.entries(STORAGE_OPERATIONS)) {
-    handle(`project:${operation}`, (event, ...args) => run(projects(event), ...args));
+    handle(`project:${operation}`, async (event, ...args) => {
+      // The window's own writes are not changes made outside the editor.
+      const own = operation === "writeBinary" || operation === "remove" ? String(args[0]) : null;
+      if (own) projectWatcher.noteOwnWrite(event.sender.id, own);
+      try {
+        return await run(projects(event), ...args);
+      } finally {
+        if (own) projectWatcher.noteOwnWrite(event.sender.id, own);
+      }
+    });
   }
 
   // User libraries are real folders beside `projects`, never inside it, so the

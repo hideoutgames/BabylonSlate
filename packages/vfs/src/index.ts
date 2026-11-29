@@ -18,6 +18,7 @@ export * from "./http-catalog-storage";
 export * from "./read-only-storage";
 export * from "./mobile-storage-adapter";
 export * from "./platform";
+export * from "./project-files-host";
 export * from "./preferences-app-settings";
 export * from "./scoped-storage-adapter";
 export * from "./template-storage";

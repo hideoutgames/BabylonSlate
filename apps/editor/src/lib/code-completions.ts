@@ -1,6 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { CodeBaseMember } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
+import { codeBaseTicks } from "./code-members";
 import type { CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
 import { codeApiCompletions, withEngineMembers } from "./code-api-completions";
@@ -14,6 +15,12 @@ export const CODE_BASE_MEMBERS: readonly Completion[] = [
   { label: "log", type: "method", detail: "(...values) to the Output Log" },
   { label: "print", type: "method", detail: "(value, duration?) on screen" },
   { label: "destroy", type: "method", detail: "() the actor" },
+];
+
+/** What a class of a base that ticks also has: its Tick settings, read every frame. */
+export const CODE_TICK_MEMBERS: readonly Completion[] = [
+  { label: "tickEnabled", type: "property", detail: "whether tick runs" },
+  { label: "tickInterval", type: "property", detail: "seconds of game time between ticks, 0 every frame" },
 ];
 
 let contextMembers: readonly string[] | null = null;
@@ -70,7 +77,8 @@ export function codeCompletionSource(
       ...(analysis?.fields ?? []).map((field): Completion => ({ label: field.name, type: "property", boost: 10 })),
       ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10 })),
     ];
-    const options = [...new Map([...own, ...CODE_BASE_MEMBERS].map((option) => [option.label, option])).values()];
+    const base = parents && codeBaseTicks(parents.members) ? [...CODE_BASE_MEMBERS, ...CODE_TICK_MEMBERS] : CODE_BASE_MEMBERS;
+    const options = [...new Map([...own, ...base].map((option) => [option.label, option])).values()];
     const result = { from: ownMember.from + "this.".length, options, validFor: /^[\w$]*$/ };
     // Then the engine members the class's base gives `this` (`this.getActorLocation()`), after its own and the base API.
     return withEngineMembers(result, parents?.engineBase);

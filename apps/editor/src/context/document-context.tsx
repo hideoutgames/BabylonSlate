@@ -15,7 +15,6 @@ import type {
   SerializedGraph,
 } from "@haptic/core";
 import { CODE_ASSET_TYPE, normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
-import { walkAncestry } from "@haptic/editor-kit";
 import {
   appendJournalLines,
   type AssetLoadScope,
@@ -61,7 +60,7 @@ import {
   graphsNeedCompile as compileSignatureIsStale,
 } from "../services/script-compiler";
 import { tryReparentUserClass } from "../lib/reparent-class";
-import { ENGINE_BASE_CLASSES, classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
+import { classParentLookup } from "../lib/class-asset-lookup";
 import { prefabAncestors, rehomeOrphanedOverrides } from "../lib/prefab-component-views";
 import { ProjectSaveState } from "../lib/project-save-state";
 import { refusingLockedScenes } from "../lib/locked-writes";
@@ -99,6 +98,7 @@ import {
 import { useDocumentDockLayouts } from "./use-document-dock-layouts";
 import { useRefState } from "./use-ref-state";
 import { useAssetThumbnails } from "./use-asset-thumbnails";
+import { useCodeIdeFiles } from "./use-code-ide-files";
 import { useExternalChanges } from "./use-external-changes";
 import { useSourceControlSync } from "./use-source-control-sync";
 import { useProjectList } from "./use-project-list";
@@ -388,11 +388,17 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (registryEpoch !== rereadEpochRef.current) sourceControlSync.noteSaved();
   }, [registryEpoch, sourceControlSync]);
+  // `haptic.d.ts` and a missing `tsconfig.json` follow the project's Code assets, for external code editors.
+  useCodeIdeFiles(projectService, registryEpoch);
   /** Every editor save ends here: the change snapshot is recaptured and Integrated status runs once the burst settles. */
   const afterEditorSave = useCallback(async () => {
     await captureMtimeSnapshot();
     sourceControlSync.noteSaved();
   }, [captureMtimeSnapshot, sourceControlSync]);
+  /** A save kept a Code document whose `.ts` changed on disk unsaved: the rescan offers Reload or Keep Edits. */
+  const onCodeSourceConflict = useCallback(() => {
+    void runForegroundRescanRef.current();
+  }, [runForegroundRescanRef]);
   // Effects after the own-write snapshot update, before the journal flush on hide.
   const { sourceControlState, syncInputFor, actions: sourceControlActions } = useSourceControlSync({
     sourceControlRef,
@@ -521,6 +527,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sourceControlRef,
     bump,
     recoveryPendingRef,
+    onCodeSourceConflict,
   });
   resumeAfterRecoveryRef.current = resumeAfterRecovery;
 
@@ -794,7 +801,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const reparentClassDocument = useCallback(
     async (id: string, newParentId: string): Promise<string | null> => {
       const doc = documentService.getState().openDocuments.get(id);
-      if (!doc || (doc.ref.kind !== "graph" && doc.ref.kind !== "code") || !doc.content) {
+      // A Code class's parent is its source's `extends`, edited in the code.
+      if (!doc || doc.ref.kind !== "graph" || !doc.content) {
         return "Class document is not open.";
       }
       if (editing.isApplyBlocked(doc.ref.path)) {
@@ -802,20 +810,12 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       }
       const classId = classIdForGraphPath(doc.ref.path);
       const assets = projectService.registry?.list() ?? [];
-      if (doc.ref.kind === "code") {
-        // A Code asset extends an engine base or another Code asset, never one of its own children.
-        const parentOf = classParentLookup(assets);
-        const codeParent = assets.some((asset) => asset.header.type === CODE_ASSET_TYPE && classIdFromClassAsset(asset) === newParentId);
-        if (!codeParent && !(ENGINE_BASE_CLASSES as readonly string[]).includes(newParentId)) return `A Code asset cannot extend ${newParentId}.`;
-        if (walkAncestry(newParentId, parentOf).includes(classId)) return `${newParentId} already extends this class.`;
-      } else {
-        const preview = tryReparentUserClass({
-          classId,
-          newParentId,
-          assets,
-        });
-        if (preview.ok === false) return preview.error;
-      }
+      const preview = tryReparentUserClass({
+        classId,
+        newParentId,
+        assets,
+      });
+      if (preview.ok === false) return preview.error;
       try {
         // The parent is a file operation like a rename: it goes to disk now with
         // the saved document, while the tab's unsaved edits stay unsaved.

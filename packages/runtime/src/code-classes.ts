@@ -1,8 +1,8 @@
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { ActorComponent, codeBaseMembersFor, type Actor, type EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseMembersFor, type EngineObject } from "@haptic/object-model";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
-import { advanceTickInterval, type TickIntervalSchedule } from "./tick-interval";
+import { advanceTickInterval, clearTickInterval, tickIntervalPhase, type TickIntervalSchedule } from "./tick-interval";
 import { isThenable } from "./tick-wait";
 import { createCodeApiScope, type CodeApiScope } from "./code-api";
 
@@ -11,6 +11,30 @@ import { createCodeApiScope, type CodeApiScope } from "./code-api";
  * class the asset's source declares, extending `Parent`.
  */
 export const CODE_DEFINE_EXPORT = "__define";
+
+/** The engine event a ticking base's `tick` runs on. */
+const CODE_TICK_EVENT_TYPE = "flow.event.tick";
+
+const tickSettings = new WeakMap<object, { enabled: boolean; interval: number }>();
+
+/** `tickEnabled` and `tickInterval` accessors, kept per instance; a wrong value reads as the default. */
+function defineTickProperties(prototype: object): void {
+  const settings = (instance: object) => {
+    let entry = tickSettings.get(instance);
+    if (!entry) tickSettings.set(instance, entry = { enabled: true, interval: 0 });
+    return entry;
+  };
+  Object.defineProperty(prototype, "tickEnabled", {
+    configurable: true,
+    get(this: object) { return settings(this).enabled; },
+    set(this: object, value: unknown) { settings(this).enabled = value !== false; },
+  });
+  Object.defineProperty(prototype, "tickInterval", {
+    configurable: true,
+    get(this: object) { return settings(this).interval; },
+    set(this: object, value: unknown) { settings(this).interval = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0; },
+  });
+}
 
 /** The Return Value key of a Code method called from a graph. */
 export const CODE_RETURN_VALUE = "Return Value";
@@ -82,6 +106,7 @@ export class CodeClassTable {
     stack: this.stack,
     running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
     engineBase: (classId) => this.engineBase(classId),
+    constructing: () => this.constructing !== null,
     // A handler bound by a call runs on that call's instance, as a call of its own.
     bindGlobalEvent: (call, guid, handler) => {
       const self = call.ctx.self;
@@ -148,24 +173,30 @@ export class CodeClassTable {
   }
 
   /**
-   * Event Tick of a Code instance. `interval` > 0 (Tick Interval on a class that is not an Actor,
-   * whose interval the host already applies) runs `tick` on the first frame at or past each interval
-   * (`advanceTickInterval`) with the game time since the last one.
+   * Event Tick of a Code instance, read live from it each frame: nothing while its `tickEnabled` is off; with a
+   * `tickInterval` (seconds) above 0, the graph Class Tick Interval's schedule (`advanceTickInterval`): `tick` runs on
+   * the first frame at or past each interval with the game time since the last one, an Actor's first tick spread by
+   * its spawn order (`tickIntervalPhase`) as a graph Actor's is. Both are the engine base's properties
+   * (`engineBase`), which the constructor or any method may change; a change applies from the next frame.
    */
-  tick(ctx: ScriptContext, interval: number): unknown {
+  tick(ctx: ScriptContext): unknown {
     const self = ctx.self;
     if (!self) return undefined;
     const state = this.instanceFor(self);
     if (!state) return undefined;
+    const { instance } = state;
+    if (instance.tickEnabled === false) return undefined;
+    const interval = typeof instance.tickInterval === "number" && instance.tickInterval > 0 ? instance.tickInterval : 0;
     let deltaSeconds = ctx.deltaSeconds;
     if (interval > 0) {
-      // Phase 0: the first tick comes once one whole interval has passed.
-      deltaSeconds = advanceTickInterval(state, interval, 0, deltaSeconds);
+      deltaSeconds = advanceTickInterval(state, interval, self instanceof Actor ? tickIntervalPhase(self.spawnOrder) : 0, deltaSeconds);
       if (deltaSeconds < 0) return undefined;
+    } else if (state.tickIntervalScheduled !== 0) {
+      clearTickInterval(state);
     }
-    const fn = state.instance.tick;
+    const fn = instance.tick;
     if (typeof fn !== "function") return undefined;
-    return this.run(ctx, state.instance, () => (fn as (delta: number) => unknown).call(state.instance, deltaSeconds));
+    return this.run(ctx, instance, () => (fn as (delta: number) => unknown).call(instance, deltaSeconds));
   }
 
   private run(ctx: ScriptContext, instance: object, call: () => unknown): unknown {
@@ -339,7 +370,10 @@ export class CodeClassTable {
     if (base) return base;
     const Root = this.root();
     base = { [engineClassId]: class extends Root {} }[engineClassId] as unknown as CodeClass;
-    for (const member of codeBaseMembersFor(engineClassId).members) {
+    const members = codeBaseMembersFor(engineClassId).members;
+    // A base that ticks has `tickEnabled` (on) and `tickInterval` (seconds; 0: every frame), read by `tick` each frame.
+    if (members.some((member) => member.eventType === CODE_TICK_EVENT_TYPE)) defineTickProperties(base.prototype);
+    for (const member of members) {
       const fallback = member.fallback;
       const method = fallback === undefined
         ? function (): void {}

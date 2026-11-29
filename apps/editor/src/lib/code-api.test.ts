@@ -50,7 +50,7 @@ function included(source: string): string[] {
 describe("the node API in a Code class", () => {
   it("calls Engine functions and Math additions in a method, carrying only the functions it names", async () => {
     const { bundles, diagnostics } = await compile("Mover", `export default class Mover extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Engine.Transform.setActorLocation(this.self, { x: 1, y: 2, z: 3 });
     const at = Engine.Transform.getActorLocation();
     this.log(at.x, at.y, at.z, Math.lerp(0, 10, 0.25), Math.PI.toFixed(4), Math.floor(2.7), Math.max(1, 2));
@@ -72,7 +72,7 @@ describe("the node API in a Code class", () => {
 
   it("leaves a source that names no engine function as it compiles without the API", async () => {
     const source = `export default class Plain extends Actor {
-  beginPlay() { this.log(Math.floor(2.5), Math.PI > 3); }
+  override beginPlay() { this.log(Math.floor(2.5), Math.PI > 3); }
 }`;
     const { bundles } = await compile("Plain", source);
     const module = bundles[0]!.source;
@@ -84,7 +84,7 @@ describe("the node API in a Code class", () => {
   it("carries every function when the source uses Engine or Math as a value", async () => {
     const api = codeNodeApi();
     const { bundles, diagnostics } = await compile("Dynamic", `export default class Dynamic extends Actor {
-  beginPlay() {
+  override beginPlay() {
     const ns = "Math";
     this.log(typeof Engine[ns].lerp, typeof Engine.Actor);
   }
@@ -107,7 +107,7 @@ describe("the node API in a Code class", () => {
     const { bundles, diagnostics } = await compile("Own", `const Engine = { Actor: { spin: () => "mine" } };
 function Math() {}
 export default class Own extends Actor {
-  beginPlay() { this.log(Engine.Actor.spin(), typeof Math); }
+  override beginPlay() { this.log(Engine.Actor.spin(), typeof Math); }
 }`);
     expect(diagnostics).toEqual([]);
     expect(bundles[0]!.source).not.toContain("__hapticCodeApi");
@@ -122,7 +122,7 @@ export default class Own extends Actor {
 
   it("reports a name that is no engine function, and a waiting function called without await", async () => {
     const { bundles, diagnostics } = await compile("Wrong", `export default class Wrong extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Engine.Actor.flyAway(this.self);
     Engine.Timers.delay(1);
   }
@@ -137,7 +137,7 @@ export default class Own extends Actor {
 
 describe("waiting node functions", () => {
   const source = `export default class Waiter extends Actor {
-  async beginPlay() {
+  override async beginPlay() {
     this.log("start");
     await Engine.Timers.delay(0.03);
     Engine.Transform.setActorLocation(this.self, { x: 5, y: 0, z: 0 });
@@ -181,7 +181,7 @@ describe("waiting node functions", () => {
 describe("Math in Code", () => {
   it("keeps every JavaScript member and its behaviour for numbers, and adds the engine's", async () => {
     const { bundles, diagnostics } = await compile("Maths", `export default class Maths extends Actor {
-  beginPlay() {
+  override beginPlay() {
     this.log(Math.PI === globalThis.Math.PI, Math.E === globalThis.Math.E, Math.max(1, 2), Math.min(4, 3), Math.floor(-1.5),
       Math.abs(-3), Math.round(-2.5), Math.sqrt(-4), Math.sign(-0.5), Math.exp(0), Math.ceil(1.2), Math.hypot(3, 4));
     this.log(Math.lerp(2, 4, 0.5), Math.clamp(5, 0, 3), Math.sinDegrees(90), Math.normalizeVector3({ x: 0, y: 3, z: 4 }).y,
@@ -208,7 +208,7 @@ describe("Math in Code", () => {
 describe("compiled Code with the node API", () => {
   it("still names the line the user wrote in a runtime error", async () => {
     const { bundles } = await compile("Broken", `export default class Broken extends Actor {
-  beginPlay(): void {
+  override beginPlay(): void {
     Engine.Transform.setActorLocation(this.self, { x: 1, y: 0, z: 0 });
     const value: { b?: { c: number } } = {};
     this.log(value.b!.c);
@@ -230,7 +230,7 @@ describe("compiled Code with the node API", () => {
 
   it("refuses an engine function outside a call, as this.ctx does", async () => {
     const { bundles } = await compile("Leaky", `export default class Leaky extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Promise.resolve().then(() => {
       try { Engine.Transform.getActorLocation(this.self); } catch (error) { globalThis.__codeApiError = String(error); }
     });
@@ -249,14 +249,14 @@ describe("compiled Code with the node API", () => {
 
   it("records the trust kind of a trust-gated node it calls, for Workspace Trust", async () => {
     const { bundles } = await compile("Linker", `export default class Linker extends Actor {
-  beginPlay() { Engine.System.openUrl("https://example.com"); }
+  override beginPlay() { Engine.System.openUrl("https://example.com"); }
 }`);
     expect(trustGateFindings(bundles, () => "Linker")).toEqual([
       { kind: "code", title: "Code", assets: ["Linker"] },
       { kind: "openUrl", title: "Open URL", assets: ["Linker"] },
     ]);
     const plain = await compile("Quiet", `export default class Quiet extends Actor {
-  beginPlay() { Engine.Transform.getActorLocation(this.self); }
+  override beginPlay() { Engine.Transform.getActorLocation(this.self); }
 }`);
     expect(trustGateFindings(plain.bundles, () => "Quiet")).toEqual([{ kind: "code", title: "Code", assets: ["Quiet"] }]);
   });
@@ -273,7 +273,7 @@ describe("compiled Code with the node API", () => {
 describe("containers passed to node functions", () => {
   it("are never changed in place, and results leave shared: a node returns a changed copy", async () => {
     const { bundles, diagnostics } = await compile("Lists", `export default class Lists extends Actor {
-  beginPlay() {
+  override beginPlay() {
     const items = [3, 1, 2];
     const more = Engine.Array.appendArrayItem(items, 4);
     const sorted = Engine.Array.sortArray(items);
@@ -429,7 +429,7 @@ function paritySource(): string {
     const call = `Engine.${fn!.namespace}.${fn!.name}(${args.join(", ")})`;
     return `    const r${index} = ${fn!.async ? "await " : ""}${call}; globalThis.__parity.push(r${index});`;
   });
-  return `export default class ParityCode extends Actor {\n  async beginPlay() {\n${lines.join("\n")}\n  }\n}\n`;
+  return `export default class ParityCode extends Actor {\n  override async beginPlay() {\n${lines.join("\n")}\n  }\n}\n`;
 }
 
 async function runParity(scripts: ScriptBundleEntry[], classId: string): Promise<unknown[]> {
@@ -496,7 +496,7 @@ async function compileWith(name: string, parent: string, source: string, options
 describe("engine functions in classes of every base", () => {
   it("run in a Debug Command, which has no object: a Self default is the normal null-target error", async () => {
     const { bundles, diagnostics } = await compileWith("Cmd", "DebugCommand", `export default class Cmd extends DebugCommand {
-  run() {
+  override run() {
     this.log(Math.lerp(0, 10, 0.5), Engine.String.toUpper("cmd"));
     const at = Engine.Transform.getActorLocation();
     this.log("after", at.x, at.y, at.z);
@@ -522,7 +522,7 @@ describe("engine functions in classes of every base", () => {
 
   it("run in a Behaviour Tree task, finishing it and using its blackboard", async () => {
     const { bundles, diagnostics } = await compileWith("Task", "BTTask", `export default class Task extends BTTask {
-  activate() {
+  override activate() {
     Engine.BehaviourTree.setBlackboard("Target", 3);
     this.log("read", Engine.BehaviourTree.getBlackboard("Target"));
     Engine.BehaviourTree.finishExecute(true);
@@ -546,7 +546,7 @@ describe("engine functions in classes of every base", () => {
 describe("for await in Code", () => {
   it("is an error where the code calls engine functions, whose iterations would resume without the call", async () => {
     const source = (body: string) => `export default class Loop extends Actor {
-  async beginPlay() {
+  override async beginPlay() {
     for await (const value of [1, 2]) this.log(value);
     ${body}
   }
@@ -564,7 +564,7 @@ describe("for await in Code", () => {
 describe("Development Only engine functions", () => {
   it("are stripped in a release export as the graph compile strips their nodes, and run otherwise", async () => {
     const source = `export default class Dev extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Engine.Debug.printString("dev only", "dev", 5);
     this.log("ran");
   }
@@ -589,7 +589,7 @@ describe("Development Only engine functions", () => {
 describe("Tags functions", () => {
   const tagRegistry = { tags: [{ id: 1, path: "Enemy", parentId: 0 }, { id: 2, path: "Enemy.Boss", parentId: 1 }], nextId: 3 };
   const source = `export default class Tagged extends Actor {
-  beginPlay() {
+  override beginPlay() {
     this.log(Engine.Tags.matchesTag(2, 1), Engine.Tags.toStringTag(2), Engine.Tags.isValidTag(7),
       Engine.Tags.hasTag(Engine.Tags.makeTagContainerFromArray([2]), 1));
   }

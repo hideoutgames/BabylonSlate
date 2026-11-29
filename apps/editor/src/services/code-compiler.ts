@@ -5,11 +5,12 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import { documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
+import { codeSourceFileName, documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
-import { ENGINE_BASE_CLASSES, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
+import { ENGINE_BASE_CLASSES, classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
+import { codeApiMembersOf } from "../lib/code-api-members";
 import {
   CODE_SOURCE_NODE_ID,
   codeConsoleCommand,
@@ -43,6 +44,63 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
    * among the compiled documents: a Code tab checks its `super` calls against them.
    */
   headerMethods?: (classId: string) => readonly string[] | undefined;
+  /**
+   * The classes `extends` may name (`codeParentCatalog`); without it a Code parent is named by its class id. The
+   * compiled documents' own class names (from their sources) replace their saved ones.
+   */
+  parentCatalog?: CodeParentCatalog;
+}
+
+/** What an `extends` name can resolve to: the project's Code classes by class name, and its graph Classes. */
+export interface CodeParentCatalog {
+  /** Code classes by the name their source declares (their saved `codeClassName`), each asset's class id and path. */
+  codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string; path: string }>>;
+  /** Class ids of graph Classes, which a Code class cannot extend. */
+  graphClasses: ReadonlySet<string>;
+}
+
+/** The catalog of `assets` (the project's and its enabled plugins'), from their headers alone. */
+export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodeParentCatalog {
+  const codeClasses = new Map<string, Array<{ classId: string; path: string }>>();
+  const graphClasses = new Set<string>();
+  for (const asset of assets) {
+    if (asset.header.type === "Class") graphClasses.add(classIdFromClassAsset(asset));
+    if (asset.header.type !== "Code") continue;
+    const classId = classIdFromClassAsset(asset);
+    const saved = asset.header.payload?.codeClassName;
+    const name = typeof saved === "string" && saved ? saved : classId;
+    const list = codeClasses.get(name) ?? [];
+    list.push({ classId, path: asset.path ?? classId });
+    codeClasses.set(name, list);
+  }
+  return { codeClasses, graphClasses };
+}
+
+/** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
+function isEngineClassName(name: string): boolean {
+  return (ENGINE_BASE_CLASSES as readonly string[]).includes(name) || engineParentOf(name) !== undefined || name === "Object";
+}
+
+/**
+ * The parent class id `extends <name>` resolves to for the Code class `self`: an engine base by its id, or the one
+ * Code class whose source declares `name`. An unknown, ambiguous or graph Class name is an error.
+ */
+export function resolveCodeParent(name: string, catalog: CodeParentCatalog, self: string): { parentClassId: string } | { error: string } {
+  if (isEngineClassName(name)) return { parentClassId: name };
+  const matches = (catalog.codeClasses.get(name) ?? []).filter((entry) => entry.classId !== self);
+  if (matches.length === 1) return { parentClassId: matches[0]!.classId };
+  if (matches.length > 1) {
+    return { error: `${name} is ambiguous: ${matches.map((entry) => entry.path).sort().join(" and ")} both declare it. Rename one of the classes.` };
+  }
+  if (catalog.graphClasses.has(name)) return { error: `A Code class cannot extend the graph Class ${name}.` };
+  return { error: `Unknown parent ${name}.` };
+}
+
+/** The 1-based line and column of `offset` in `source`. */
+function lineColumnOf(source: string, offset: number): { line: number; column: number } {
+  const before = source.slice(0, Math.max(0, offset));
+  const line = before.split("\n").length;
+  return { line, column: offset - (before.lastIndexOf("\n") + 1) + 1 };
 }
 
 /** The Document id a Code asset's diagnostics and anchors name. */
@@ -71,7 +129,7 @@ export function codeParentError(parentClassId: string, options: CodeCompileOptio
     return `A Code class cannot extend ${parentClassId}; choose an engine base a Class can extend, or another Code asset.`;
   }
   // A Parent that is no class of the project was deleted (or never existed): choose another.
-  if (options.parentOf(parentClassId) == null) return `The Parent ${parentClassId} does not exist; choose another Parent in the Inspector.`;
+  if (options.parentOf(parentClassId) == null) return `Unknown parent ${parentClassId}.`;
   return `A Code class extends an engine base or another Code asset, not the Class ${parentClassId}.`;
 }
 
@@ -99,9 +157,67 @@ export function compileCodeDocumentsWith(
   };
   const bundles: ScriptBundleEntry[] = [];
   const diagnostics: Diagnostic[] = [];
+  // Each class's parent is what its `extends` names, resolved against the catalog with the compiled sources' own names.
+  const baseCatalog = options.parentCatalog ?? { codeClasses: new Map([...options.codeClassIds].map((id) => [id, [{ classId: id, path: id }]])), graphClasses: new Set<string>() };
+  const ownNames = new Map<string, string>();
+  for (const doc of documents) {
+    if (normalizeCodeAsset(doc.content).sourceMissing) continue;
+    const name = analysisOf(classIdForGraphPath(doc.path))?.className;
+    if (name) ownNames.set(classIdForGraphPath(doc.path), name);
+  }
+  const codeClasses = new Map<string, Array<{ classId: string; path: string }>>();
+  for (const [name, entries] of baseCatalog.codeClasses) {
+    for (const entry of entries) {
+      if (ownNames.has(entry.classId)) continue;
+      codeClasses.set(name, [...codeClasses.get(name) ?? [], entry]);
+    }
+  }
   for (const doc of documents) {
     const classId = classIdForGraphPath(doc.path);
-    const parentClassId = doc.parentClassId?.trim() || "Object";
+    const name = ownNames.get(classId);
+    if (name) codeClasses.set(name, [...codeClasses.get(name) ?? [], { classId, path: doc.path }]);
+  }
+  const catalog: CodeParentCatalog = { codeClasses, graphClasses: baseCatalog.graphClasses };
+  const resolved = new Map<string, { parentClassId: string } | { error: string }>();
+  for (const doc of documents) {
+    const classId = classIdForGraphPath(doc.path);
+    const analysis = normalizeCodeAsset(doc.content).sourceMissing ? null : analysisOf(classId);
+    if (analysis?.extendsName) resolved.set(classId, resolveCodeParent(analysis.extendsName, catalog, classId));
+  }
+  const savedParentOf = options.parentOf;
+  const parentOf = (id: string) => {
+    const own = resolved.get(id);
+    return own && "parentClassId" in own ? own.parentClassId : savedParentOf(id);
+  };
+  options = { ...options, parentOf, codeClassIds: new Set([...options.codeClassIds, ...ownNames.keys()]) };
+  for (const doc of documents) {
+    const classId = classIdForGraphPath(doc.path);
+    // A Code asset whose `.ts` file is missing is broken: it compiles to nothing and says why.
+    if (normalizeCodeAsset(doc.content).sourceMissing) {
+      diagnostics.push({
+        severity: "error", code: "code.source_missing", message: `The source file ${codeSourceFileName(doc.path)} is missing.`,
+        assetGuid: doc.path, graphId: codeGraphId(doc.path), nodeId: CODE_SOURCE_NODE_ID,
+      });
+      continue;
+    }
+    const analysis = analysisOf(classId)!;
+    const source = normalizeCodeAsset(doc.content).source;
+    // A class named like an engine class would make `extends` ambiguous.
+    if (analysis.className && isEngineClassName(analysis.className) && analysis.classNameRange) {
+      diagnostics.push(diagnosticOf(doc.path, {
+        code: "code.engine_class_name", message: `${analysis.className} is an engine class; give the class another name.`,
+        ...lineColumnOf(source, analysis.classNameRange.start), length: analysis.className.length,
+      }));
+      continue;
+    }
+    const parent = resolved.get(classId);
+    if (parent && "error" in parent) {
+      const at = analysis.extendsRange ? lineColumnOf(source, analysis.extendsRange.start) : { line: 1, column: 1 };
+      diagnostics.push(diagnosticOf(doc.path, { code: "code.parent", message: parent.error, ...at, length: analysis.extendsName.length }));
+      continue;
+    }
+    // Without a usable `extends` the source's own diagnostics say why; the saved parent stands in meanwhile.
+    const parentClassId = parent?.parentClassId ?? (doc.parentClassId?.trim() || "Object");
     const parentError = codeParentError(parentClassId, options);
     if (parentError) {
       diagnostics.push(diagnosticOf(doc.path, { code: "code.parent", message: parentError, line: 1, column: 1 }));
@@ -113,7 +229,7 @@ export function compileCodeDocumentsWith(
       if (!options.codeClassIds.has(id)) break;
       const analysis = analysisOf(id);
       if (analysis) {
-        ancestors.push({ classId: id, analysis, payload: normalizeCodeAsset(byClassId.get(id)!.content) });
+        ancestors.push({ classId: id, analysis });
         ancestorMethods.push(...analysis.methods.map((method) => method.name));
       } else ancestorMethods.push(...options.headerMethods?.(id) ?? []);
     }
@@ -131,6 +247,7 @@ export function compileCodeDocumentsWith(
       isActor: ancestry.includes("Actor"),
       ancestors,
       ancestorMethods,
+      inheritedMembers: new Set(codeApiMembersOf(codeEngineBaseOf(parentClassId, options.parentOf)).map((member) => member.name)),
       graphId: codeGraphId(doc.path),
     }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
     diagnostics.push(...result.diagnostics.map((entry) => diagnosticOf(doc.path, entry)));
@@ -155,21 +272,29 @@ export function codeRootClass(parentClassId: string, parentOf?: (classId: string
 }
 
 /**
- * What a saved Code asset's header holds, reading its source with the tools (loaded on first use): its
- * `codeHeaderMeta`, and for a Debug Command class the console command it registers (`codeConsoleCommand`).
+ * What a saved Code asset's header holds, reading its source with the tools (loaded on first use): its parent
+ * (`extends` resolved against `assets`: the engine base or Code class it names; the name itself when it resolves
+ * to nothing, `previousParent` without one), its `codeHeaderMeta` with the class name its source declares
+ * (`codeClassName`, by which other Code classes extend it), and for a Debug Command the console command it
+ * registers (`codeConsoleCommand`).
  */
 export async function codeHeaderForSave(
   payload: unknown,
-  parentClassId: string | null | undefined,
+  previousParent: string | null | undefined,
   assets: readonly ClassAssetRef[] = [],
   classId = "",
-): Promise<{ meta: CodeHeaderMeta; consoleCommand?: ConsoleCommandMetadata }> {
+): Promise<{ parentClass: string; meta: CodeHeaderMeta & { codeClassName?: string }; consoleCommand?: ConsoleCommandMetadata }> {
   const tools = await loadCodeTools();
-  const parent = parentClassId?.trim() || "Object";
+  const fallback = previousParent?.trim() || "Object";
+  const analysis = tools.analyze(normalizeCodeAsset(payload).source, fallback);
+  const named = analysis.extendsName ? resolveCodeParent(analysis.extendsName, codeParentCatalog(assets), classId) : null;
+  const parent = !named ? fallback : "parentClassId" in named ? named.parentClassId : analysis.extendsName;
   const parentOf = classParentLookup(assets);
-  const analysis = tools.analyze(normalizeCodeAsset(payload).source, parent);
-  const meta = codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf));
+  const meta = {
+    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf)),
+    ...(analysis.className ? { codeClassName: analysis.className } : {}),
+  };
   const isCommand = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).includes("DebugCommand");
-  if (!isCommand || !classId) return { meta };
-  return { meta, consoleCommand: codeConsoleCommand(classId, analysis.methods.find((method) => method.name === "run")) };
+  if (!isCommand || !classId) return { parentClass: parent, meta };
+  return { parentClass: parent, meta, consoleCommand: codeConsoleCommand(classId, analysis.methods.find((method) => method.name === "run")) };
 }

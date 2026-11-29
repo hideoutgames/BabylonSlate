@@ -390,6 +390,8 @@ describe("FeatureTest starter", () => {
         expect(target, `${asset.path} → ${dependency}`).toBeDefined();
         expect(target?.placeholder, `${asset.path} → ${dependency}`).toBeFalsy();
       }
+      // A Code asset is its `.code.hasset` and the `.ts` source beside it.
+      if (asset.header.type === "Code") expect(registry.isCodeSourceMissing(asset.path), asset.path).toBe(false);
       const kind = documentKindForAssetType(asset.header.type);
       if (!kind || kind === "trace") continue;
       await expect(reopened.loadDocument(kind, asset.path), asset.path).resolves.toBeTruthy();

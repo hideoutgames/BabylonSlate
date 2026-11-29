@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasCodeSourceErrors, isCodeClassName, renameCodeExtends, replaceSourceRange } from "./code-source";
+import { isCodeClassName, replaceSourceRange } from "./code-source";
 import { loadCodeTools } from "./code-tools";
 
 async function diagnose(source: string, parent = "Actor") {
@@ -15,7 +15,7 @@ describe("analyzeCodeSource diagnostics", () => {
     ["a named export", "export const speed = 1;\nexport default class A extends Actor {}\n", [["code.named_export", 1, 1]]],
     ["an import", "import x from \"y\";\nexport default class A extends Actor {}\n", [["code.import", 1, 1]]],
     ["a missing extends", "export default class A {\n}\n", [["code.extends_missing", 1, 16]]],
-    ["extends that is not the Parent", "export default class A extends Pawn {}\n", [["code.extends_parent", 1, 32]]],
+    ["a tick setting declared as a field", "export default class A extends Actor {\n  tickInterval = 0.5;\n}\n", [["code.reserved_member", 2, 3]]],
     ["a syntax error", "export default class A extends Actor {\n  tick( {\n}\n", [["code.syntax", 4, 1]]],
     ["a TypeScript syntax error", "export default class A extends Actor {\n  speed: = 1;\n}\n", [["code.syntax", 2, 10]]],
     ["a constructor with a required parameter", "export default class A extends Actor {\n  constructor(speed: number) { super(); }\n}\n", [["code.constructor_params", 2, 15]]],
@@ -26,7 +26,7 @@ describe("analyzeCodeSource diagnostics", () => {
   });
 
   it("reads columns from the authored line where a stripped type stood before them", async () => {
-    expect(await diagnose("export default class A<T extends object = {}> extends Pawn {}\n")).toEqual([["code.extends_parent", 1, 55]]);
+    expect(await diagnose("export default class A<T extends object = {}> extends Pawn {\n  readonly ctx: number = 1;\n}\n")).toEqual([["code.reserved_member", 2, 12]]);
   });
 
   it("accepts a constructor whose parameters have defaults", async () => {
@@ -63,7 +63,78 @@ export default class Door<T = number> extends Actor implements Options {
   });
 });
 
-describe("Code source edits from the Inspector", () => {
+describe("the override keyword", () => {
+  /** The class body's lines with `member` between them, stripped as the editor strips them. */
+  const classWith = (member: string) => `export default class A extends Actor {\n  speed = 1;\n  ${member}\n  end = 2;\n}\n`;
+
+  it.each([
+    ["a method", "override beginPlay() {}"],
+    ["an async method", "override async beginPlay() {}"],
+    ["a method with a return type", "override evaluate(alpha: number): number { return alpha; }"],
+    ["an accessibility modifier first", "public override beginPlay(): void {}"],
+    ["a protected one", "protected override beginPlay() {}"],
+    ["a static method", "static override make(): A { return new A(); }"],
+    ["a getter", "override get label(): string { return \"\"; }"],
+    ["a setter", "override set label(value: string) {}"],
+    ["a generator", "override *steps() {}"],
+    ["a field", "override speedLimit = 3;"],
+    ["a typed field", "override speedLimit: number = 3;"],
+    ["a readonly field", "override readonly speedLimit = 3;"],
+    ["comments around it", "/* a */ override /* b */ beginPlay() {}"],
+    ["the constructor", "override constructor() { super(); }"],
+  ])("is stripped from %s with its line kept, and the result parses", async (_label, member) => {
+    const tools = await loadCodeTools();
+    const source = classWith(member);
+    const analysis = tools.analyze(source, "Actor");
+    expect(analysis.diagnostics.filter((entry) => entry.code === "code.syntax")).toEqual([]);
+    const lines = analysis.stripped.split("\n");
+    expect(lines).toHaveLength(source.split("\n").length);
+    expect(lines[2]).not.toMatch(/\boverride\b/);
+    // The members around it keep their lines.
+    expect(analysis.members.map((entry) => [entry.name, entry.line])).toEqual(expect.arrayContaining([["speed", 2], ["end", 4]]));
+  });
+
+  it("records which members were written with override, modifiers and async included", async () => {
+    const tools = await loadCodeTools();
+    const analysis = tools.analyze(`export default class A extends Actor {
+  override constructor() { super(); }
+  override beginPlay() {}
+  public override async tick(deltaSeconds: number): Promise<void> {}
+  static override make() {}
+  override get label() { return ""; }
+  override speed: number = 2;
+  destroyed() {}
+  override
+  plain() {}
+  /* override */ commented() {}
+  // override
+  lineCommented() {}
+  override() {}
+  private override _hidden() {}
+  label2 = "override";
+}
+`, "Actor");
+    expect(analysis.members.map((member) => [member.name, member.kind, member.static, member.override, member.line, member.column])).toEqual([
+      ["constructor", "constructor", false, true, 2, 12],
+      ["beginPlay", "method", false, true, 3, 12],
+      ["tick", "method", false, true, 4, 25],
+      ["make", "method", true, true, 5, 19],
+      ["label", "get", false, true, 6, 16],
+      ["speed", "field", false, true, 7, 12],
+      ["destroyed", "method", false, false, 8, 3],
+      // TypeScript reads a modifier followed by a line break as a field of that name, and so does the strip.
+      ["override", "field", false, false, 9, 3],
+      ["plain", "method", false, false, 10, 3],
+      ["commented", "method", false, false, 11, 18],
+      ["lineCommented", "method", false, false, 13, 3],
+      ["override", "method", false, false, 14, 3],
+      ["_hidden", "method", false, true, 15, 20],
+      ["label2", "field", false, false, 16, 3],
+    ]);
+  });
+});
+
+describe("Code source ranges", () => {
   it("renames the class and changes its extends at their written ranges, leaving the rest", async () => {
     const tools = await loadCodeTools();
     const source = "// Door\nexport default class Door<T = string> extends Actor { beginPlay() { super.beginPlay(); } }\n";
@@ -75,17 +146,9 @@ describe("Code source edits from the Inspector", () => {
     expect(tools.analyze(reparented, "Lockable").diagnostics).toEqual([]);
   });
 
-  it("makes extends naming another class than the Parent a warning only", async () => {
+  it("takes extends naming any class without a warning: the code names the parent", async () => {
     const tools = await loadCodeTools();
-    const { diagnostics } = tools.analyze("export default class A extends Door {}\n", "Gate");
-    expect(diagnostics).toEqual([expect.objectContaining({ code: "code.extends_parent", severity: "warning" })]);
-    expect(hasCodeSourceErrors(diagnostics)).toBe(false);
-  });
-
-  it("renames the default class's extends for a renamed Parent, and nothing else", () => {
-    expect(renameCodeExtends("// extends Door\nexport default class A<T extends Door> extends Door {\n  x = Door;\n}\n", "Door", "Gate"))
-      .toBe("// extends Door\nexport default class A<T extends Door> extends Gate {\n  x = Door;\n}\n");
-    expect(renameCodeExtends("export default class A extends Doorway {}\n", "Door", "Gate")).toBe("export default class A extends Doorway {}\n");
+    expect(tools.analyze("export default class A extends Door {}\n", "Gate").diagnostics).toEqual([]);
   });
 
   it("takes only identifiers as Class Names", () => {

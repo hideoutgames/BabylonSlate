@@ -100,6 +100,18 @@ contextBridge.exposeInMainWorld("haptic", {
     remove: (path: string) => ipcRenderer.invoke("project:remove", path),
     stat: (path: string) => ipcRenderer.invoke("project:stat", path),
   },
+  // Desktop-only actions on the open project's files: Open in External Editor (a Code asset's
+  // `.ts` only) and the changes made outside the editor that main's folder watch reports.
+  projectFiles: {
+    openPath: (path: string) => ipcRenderer.invoke("project:openPath", path),
+    onChanged: (listener: () => void) => {
+      const forward = () => listener();
+      ipcRenderer.on("project:changed", forward);
+      return () => {
+        ipcRenderer.removeListener("project:changed", forward);
+      };
+    },
+  },
   // App-owned user libraries; main accepts only its allowlisted scopes.
   library: {
     readBinary: (scope: string, path: string) => ipcRenderer.invoke("library:readBinary", scope, path),

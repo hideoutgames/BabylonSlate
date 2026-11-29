@@ -68,6 +68,8 @@ export interface ProjectSaveDeps {
    * for `resumeAfterRecovery`.
    */
   recoveryPendingRef: RefObject<boolean>;
+  /** A save left Code documents unsaved because their `.ts` changed on disk: show the external-change prompt. */
+  onCodeSourceConflict?: (paths: readonly string[]) => void;
 }
 
 /** Why a new asset's file could not be written, as Save Failed lists it. */
@@ -95,6 +97,7 @@ export function useProjectSave({
   sourceControlRef,
   bump,
   recoveryPendingRef,
+  onCodeSourceConflict,
 }: ProjectSaveDeps) {
   const saveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The Auto-Save Interval the pending auto-save was started with. */
@@ -202,6 +205,8 @@ export function useProjectSave({
       const writer = saveAllSceneWriter(admitted, lockedByOther);
       /** Documents this save wrote and marked clean so far. */
       let settled = 0;
+      /** Code documents left unsaved because their `.ts` changed on disk meanwhile. */
+      const codeConflicts: string[] = [];
       try {
         progress.phase("audio-reverb");
         await flushAudioReverbForSave(undefined, writer);
@@ -231,6 +236,11 @@ export function useProjectSave({
             doc.ref.kind !== "trace" &&
             doc.content
           ) {
+            // A Code document whose `.ts` changed on disk stays unsaved: the external-change prompt decides.
+            if (doc.ref.kind === "code" && await projectService.codeSourceChangedOnDisk(doc.ref.path, doc.content)) {
+              codeConflicts.push(doc.ref.path);
+              continue;
+            }
             await writer.saveDocument(
               doc.ref.kind,
               doc.ref.path,
@@ -262,6 +272,7 @@ export function useProjectSave({
         await writer.saveProject(document, layouts);
         progress.phase("mtime");
         await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
+        if (codeConflicts.length > 0) onCodeSourceConflict?.(codeConflicts);
         if (guid) {
           progress.phase("journal");
           const derived = await ensureDerived();
@@ -372,6 +383,7 @@ export function useProjectSave({
     recoveryPendingRef,
     setLastCompiledSignature,
     sourceControlRef,
+    onCodeSourceConflict,
   ]);
   /**
    * Auto-save: the same Save All, new assets included. A refusal or a failed

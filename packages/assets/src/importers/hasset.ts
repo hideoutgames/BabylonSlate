@@ -1,3 +1,6 @@
+import { CODE_ASSET_TYPE, codeSourcePathFor } from "@haptic/core";
+import { decodeCodeSource } from "../code-asset-files";
+import { DOCUMENT_CHUNK_ID } from "../document-chunk";
 import { decodeHasset, type HassetHeader } from "../hasset";
 import {
   formatImportBytes,
@@ -29,7 +32,34 @@ export async function importHasset(
 ): Promise<ImportResult[]> {
   const results: ImportResult[] = [];
   await collect(bytes, results, 0, { assets: 0, bytes: 0 });
+  const [first] = results;
+  if (first?.type === CODE_ASSET_TYPE) results[0] = withCodeSource(first, codeSourceSidecar(options));
   return remapImportResultGuids(results, options.existingGuids);
+}
+
+/**
+ * The `.ts` source a `.code.hasset` import brought beside it: the sidecar named `<Name>.ts` for the
+ * file's `<Name>.code.hasset` (by path, else by file name), or null.
+ */
+export function codeSourceSidecar(options: Pick<ImportOptions, "fileName" | "sidecars">): string | null {
+  if (!options.sidecars || !options.fileName) return null;
+  const wanted = codeSourcePathFor(options.fileName);
+  const wantedName = wanted.slice(wanted.lastIndexOf("/") + 1);
+  const entries = options.sidecars instanceof Map ? [...options.sidecars.entries()] : Object.entries(options.sidecars);
+  const match = entries.find(([key]) => key === wanted) ?? entries.find(([key]) => key.slice(key.lastIndexOf("/") + 1) === wantedName);
+  return match ? decodeCodeSource(match[1]) : null;
+}
+
+/** A Code result with its source in its document, as in-memory documents hold it; unchanged without one. */
+function withCodeSource(result: ImportResult, source: string | null): ImportResult {
+  if (source === null) return result;
+  const textDecoder = new TextDecoder();
+  const chunks = result.chunks.map((chunk) => {
+    if (chunk.id !== DOCUMENT_CHUNK_ID) return chunk;
+    const document = JSON.parse(textDecoder.decode(chunk.data)) as Record<string, unknown>;
+    return { ...chunk, data: new TextEncoder().encode(JSON.stringify({ ...document, source })) };
+  });
+  return { ...result, chunks };
 }
 
 interface NestedBudget {
@@ -106,4 +136,24 @@ async function collect(bytes: Uint8Array, out: ImportResult[], depth: number, bu
   for (const nestedBytes of decoded.nestedAssets.values()) {
     await collect(nestedBytes, out, depth + 1, budget);
   }
+}
+
+/**
+ * A batch's `.code.hasset` files with their `<Name>.ts` source as a sidecar (same folder, else same
+ * name), and the paired `.ts` files taken out of the batch. A `.ts` without its Code asset stays in the
+ * batch, where it fails as a file Haptic does not import on its own.
+ */
+export function pairCodeSourceImports<T extends { name: string; bytes: Uint8Array; sidecars?: Record<string, Uint8Array> }>(files: readonly T[]): T[] {
+  const sources = new Map(files.filter((file) => file.name.endsWith(".ts")).map((file) => [file.name, file]));
+  const paired = new Set<T>();
+  const out = files.map((file) => {
+    if (!file.name.toLowerCase().endsWith(".code.hasset")) return file;
+    const wanted = codeSourcePathFor(file.name);
+    const baseName = wanted.slice(wanted.lastIndexOf("/") + 1);
+    const source = sources.get(wanted) ?? [...sources.values()].find((other) => other.name.slice(other.name.lastIndexOf("/") + 1) === baseName);
+    if (!source) return file;
+    paired.add(source);
+    return { ...file, sidecars: { ...file.sidecars, [source.name]: source.bytes } };
+  });
+  return out.filter((file) => !paired.has(file));
 }

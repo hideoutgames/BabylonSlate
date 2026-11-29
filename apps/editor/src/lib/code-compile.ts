@@ -15,12 +15,11 @@ import {
   classHeaderMeta,
   humanizePropertyLabel,
   normalizeCodeAsset,
-  type CodeAssetPayload,
   type ClassHeaderMeta,
   type ConsoleCommandMetadata,
 } from "@haptic/core";
 import type { CodeBaseMember, CodeBaseMemberParam, CodeBaseMemberResult } from "@haptic/object-model";
-import { engineMembersByName } from "./code-members";
+import { codeBaseTicks, engineMembersByName } from "./code-members";
 import { jsIdent } from "@haptic/scripting";
 import { hasCodeSourceErrors, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 import { codeMemberDiagnostics } from "./code-validation";
@@ -38,7 +37,6 @@ export const CODE_SOURCE_NODE_ID = "source";
 export interface CodeAncestor {
   classId: string;
   analysis: Pick<CodeSourceAnalysis, "methods">;
-  payload: Pick<CodeAssetPayload, "tickEnabled">;
 }
 
 export interface CodeCompileInput {
@@ -55,7 +53,7 @@ export interface CodeCompileInput {
   /** Its root engine base and Parent as messages name them (`Game Instance`, `Door`). */
   baseName: string;
   parentName: string;
-  /** Whether its root engine base is an Actor, whose Tick settings are Actor Defaults. */
+  /** Whether its root engine base is an Actor. */
   isActor: boolean;
   /** Code ancestors, nearest first. */
   ancestors: readonly CodeAncestor[];
@@ -64,6 +62,8 @@ export interface CodeCompileInput {
    * (an editor tab compiles its asset alone).
    */
   ancestorMethods: readonly string[];
+  /** The engine members its base gives `this` (`codeApiMembersOf`), which a method of the same name overrides. */
+  inheritedMembers?: ReadonlySet<string>;
   /** The Document id diagnostics and anchors name (`code:<path>`). */
   graphId: string;
 }
@@ -137,6 +137,20 @@ function asyncReturnDiagnostics(analysis: CodeSourceAnalysis, members: readonly 
   });
 }
 
+/** `this.tickEnabled` or `this.tickInterval` set in a class whose base never ticks: it does nothing. */
+function tickSettingDiagnostics(analysis: Pick<CodeSourceAnalysis, "stripped">, members: readonly CodeBaseMember[]): CodeSourceDiagnostic[] {
+  if (codeBaseTicks(members)) return [];
+  return analysis.stripped.split("\n").flatMap((text, index): CodeSourceDiagnostic[] =>
+    [...text.matchAll(/\bthis\s*\.\s*(tickEnabled|tickInterval)\s*=(?!=)/g)].map((match) => ({
+      code: "code.tick_setting",
+      severity: "warning",
+      message: `${match[1]} does nothing here: this class's base does not tick.`,
+      line: index + 1,
+      column: match.index! + text.slice(match.index!).indexOf(match[1]!) + 1,
+      length: match[1]!.length,
+    })));
+}
+
 /** The JavaScript an engine member's parameter reads its value from. */
 function memberArgument(param: CodeBaseMemberParam): string {
   return param.source.kind === "deltaSeconds" ? "ctx.deltaSeconds" : `ctx.args[${JSON.stringify(param.source.key)}]`;
@@ -179,6 +193,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     ...analysis.diagnostics,
     ...codeMemberDiagnostics(analysis, input),
     ...asyncReturnDiagnostics(analysis, input.members),
+    ...tickSettingDiagnostics(analysis, input.members),
   ];
   // Warnings travel with the entry; only an error stops it.
   if (hasCodeSourceErrors(diagnostics)) return { entry: null, diagnostics };
@@ -202,18 +217,9 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   for (const member of input.members) {
     const defined = own.has(member.name) || inherited.has(member.name);
     if (member.eventType === "flow.event.tick") {
-      if (!payload.tickEnabled && !input.isActor) {
-        // A Code ancestor that ticks would otherwise run for this class; this class's Tick is off.
-        if (inherited.has("tick")) {
-          exportsText.push(`export function onTick(ctx) {}`);
-          entryPoints.push({ name: "onTick", event: "onTick", isAsync: false, title: "Tick" });
-        }
-        continue;
-      }
       if (!defined) continue;
-      // An Actor's Tick Interval is its Actor Defaults' (the host passes the summed delta).
-      const interval = input.isActor ? 0 : payload.tickInterval;
-      exportsText.push(`export function onTick(ctx) { return ctx.codeTick(ctx, ${JSON.stringify(interval)}); }`);
+      // The instance's `tickEnabled` and `tickInterval` decide each step (`CodeClassTable.tick`).
+      exportsText.push(`export function onTick(ctx) { return ctx.codeTick(ctx); }`);
       entryPoints.push({ name: "onTick", event: "onTick", isAsync: asyncMethods.has("tick"), title: "Tick" });
       continue;
     }
@@ -254,15 +260,12 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     nodeId: CODE_SOURCE_NODE_ID,
     bodyLine: index + 1,
   }));
-  const variables = analysis.fields.map((field) => {
-    const authored = Object.hasOwn(payload.defaults, field.name);
-    const value = authored ? payload.defaults[field.name] : field.literal;
-    return {
-      name: field.variable,
-      type: codeFieldType(field),
-      ...(authored || !field.computed ? { defaultValue: structuredClone(value) } : {}),
-    };
-  });
+  // A field's initialiser is its default; a placed object or component overrides it for itself.
+  const variables = analysis.fields.map((field) => ({
+    name: field.variable,
+    type: codeFieldType(field),
+    ...(!field.computed ? { defaultValue: structuredClone(field.literal) } : {}),
+  }));
   const entry: ScriptBundleEntry = {
     assetGuid: input.path,
     classId: input.classId,
@@ -273,7 +276,6 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     parentClassId: input.parentClassId,
     ...(variables.length > 0 ? { variables } : {}),
     code: { fields: analysis.fields.map((field) => ({ field: field.name, variable: field.variable })) },
-    ...(input.isActor ? { actorDefaults: { eventTick: payload.tickEnabled ? "enabled" : "disabled", tickInterval: payload.tickInterval } } : {}),
     ...(payload.source.trim()
       ? { trustGatedNodes: [{ nodeId: CODE_SOURCE_NODE_ID, kind: "code" as const, title: "Code" }] }
       : {}),
@@ -302,14 +304,13 @@ export function codeHeaderMeta(
   payload?: unknown,
   rootClass = "Object",
 ): CodeHeaderMeta {
-  const defaults = normalizeCodeAsset(payload).defaults;
+  void payload;
   // An engine member is an override (an entry point the engine calls) or, on another base, an error: never a function.
   const engineMembers = engineMembersByName();
   const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !method.isGenerator);
   const variableDefaults: Record<string, unknown> = {};
   for (const field of analysis.fields) {
-    if (Object.hasOwn(defaults, field.name)) variableDefaults[field.variable] = defaults[field.name];
-    else if (!field.computed) variableDefaults[field.variable] = field.literal;
+    if (!field.computed) variableDefaults[field.variable] = field.literal;
   }
   return {
     ...classHeaderMeta({

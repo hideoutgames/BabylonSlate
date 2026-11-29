@@ -1,4 +1,4 @@
-import { PROJECT_FILE } from "@haptic/core";
+import { codeAssetPathForSource, PROJECT_FILE } from "@haptic/core";
 import { contentRootBlobFolder, FOLDER_MARKER_NAME, type AssetRegistry } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
 import { lfsObjectId, type ChangeKind, type FileChange, type PullChoice, type PullChoices, type PullConflict } from "@haptic/source-control";
@@ -138,10 +138,29 @@ export function groupChanges(changes: readonly FileChange[], lookup: ChangeLooku
     if (lfsObjectId(change.path)) blobs.set(change.path, change.kind);
     else others.push(change);
   }
+  // A Code asset's `.ts` source is part of its asset's row: with the changed `.code.hasset`, or as
+  // the asset's own row (modified) when only the source changed. A `.ts` of no Code asset is a file.
+  const changedPaths = new Set(others.map((change) => change.path));
+  const companionOf = (path: string): string | null => {
+    const asset = codeAssetPathForSource(path);
+    return asset && (changedPaths.has(asset) || lookup(asset)?.type === "Code") ? asset : null;
+  };
+  const sources = new Map<string, string>();
+  for (const change of others) {
+    const asset = companionOf(change.path);
+    if (asset) sources.set(asset, change.path);
+  }
   const claimed = new Set<string>();
-  const rows = others.map((change): ChangeRow => {
+  const rows = others.flatMap((change): ChangeRow[] => {
+    const owner = companionOf(change.path);
+    if (owner && changedPaths.has(owner)) return [];
+    if (owner) {
+      return [{ ...describe({ path: owner, kind: "modified" }, lookup(owner)), paths: [change.path] }];
+    }
     const asset = change.path.endsWith(".hasset") ? lookup(change.path) : null;
     const paths = [change.path];
+    const source = sources.get(change.path);
+    if (source) paths.push(source);
     if (change.kind !== "deleted") {
       for (const path of asset?.blobPaths ?? []) {
         if (!blobs.has(path) || claimed.has(path)) continue;
@@ -150,7 +169,7 @@ export function groupChanges(changes: readonly FileChange[], lookup: ChangeLooku
         paths.push(path);
       }
     }
-    return { ...describe(change, asset), paths };
+    return [{ ...describe(change, asset), paths }];
   });
   return { rows };
 }

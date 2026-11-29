@@ -1,5 +1,5 @@
 import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
-import { ENGINE_VERSION, SourceRevisionChangedError } from "@haptic/core";
+import { codeSourcePathFor, ENGINE_VERSION, isCodeAssetPath, SourceRevisionChangedError } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
@@ -26,6 +26,7 @@ import { createAssetUnlocked, importFile, type ImportFileExtras } from "./regist
 import { copyFolder, duplicateAssetUnlocked } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked } from "./registry-folders";
 import { moveAssetUnlocked, renameAssetUnlocked } from "./registry-asset-moves";
+import { combinedCodeMtime, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
   alignCreatedTextures,
   isTextureAlignmentStale,
@@ -91,6 +92,11 @@ export class AssetRegistry {
   private readonly knownFolders = new Set<string>();
   /** Scanned files left unindexed because another file has their guid, by path. */
   private readonly guidConflicts = new Map<string, GuidConflict>();
+  /**
+   * Code source files (`.ts`) the scans found and the registry's own operations wrote, by path: a Code
+   * asset whose `.ts` is not here is broken, and a `.ts` here takes its name from a new Code asset.
+   */
+  private readonly sourceFiles = new Set<string>();
   /** guid -> guids of assets whose header `dependencies[]` names it. */
   private readonly inbound = new Map<string, Set<string>>();
   private encodeQueue: EncodeQueue | null = null;
@@ -156,6 +162,7 @@ export class AssetRegistry {
       roots: this.roots,
       knownFolders: this.knownFolders,
       guidConflicts: this.guidConflicts,
+      sourceFiles: this.sourceFiles,
       alignmentRequeues: this.alignmentRequeues,
       textureWriteChain: this.textureWriteChain,
       loader: this.loader,
@@ -196,6 +203,7 @@ export class AssetRegistry {
       storageForAsset: (asset) => this.storageForAsset(asset),
       blobsForAsset: (asset) => this.blobsForAsset(asset),
       statMtime: (storage, path) => this.statMtime(storage, path),
+      noteCompanion: (path, present) => this.noteCompanion(path, present),
     };
   }
 
@@ -455,6 +463,9 @@ export class AssetRegistry {
       if (conflict.rootId === rootId) this.guidConflicts.delete(path);
     }
     if (!root) return;
+    for (const path of [...this.sourceFiles]) {
+      if (isWithinFolder(path, root.pathPrefix)) this.noteCompanion(path, false);
+    }
     // A remount walks storage again; folders removed meanwhile must not linger.
     const remaining = [...this.roots.values()];
     for (const folder of [...this.knownFolders]) {
@@ -627,10 +638,12 @@ export class AssetRegistry {
       [...this.roots.values()].find(
         (root) => path === root.pathPrefix || path.startsWith(`${root.pathPrefix}/`),
       )?.id;
-    if (!rootId) return null;
+    // Companion files (a Code asset's `.ts`) are never indexed.
+    if (!rootId || !path.endsWith(".hasset")) return null;
     const storage = this.storageFor(rootId);
     if (!(await storage.exists(path))) return null;
-    const { header, locator } = await readAssetCatalog(storage, path);
+    const { header: stored, locator } = await readAssetCatalog(storage, path);
+    const header = await headerFollowingCodeSource(storage, path, stored);
     const mtime = await this.statMtime(storage, path);
     return this.indexHeader(rootId, path, header, false, mtime, locator);
   }
@@ -648,8 +661,11 @@ export class AssetRegistry {
     }
     const root = this.roots.get(asset.rootId);
     if (root) this.assertWritable(root);
-    await this.storageForAsset(asset).remove(asset.path);
+    const storage = this.storageForAsset(asset);
+    await storage.remove(asset.path);
     this.removeFromIndex(asset);
+    // After the asset file: an interrupted delete leaves a stray `.ts`, never an asset without its source.
+    await removeCompanion(this.host, storage, asset.path);
   }
 
   async deleteFolder(rootId: string, relativeFolder: string): Promise<void> {
@@ -946,11 +962,45 @@ export class AssetRegistry {
     storage: ProjectStorage,
     path: string,
   ): Promise<number | null> {
+    let mtime: number | null;
     try {
-      return (await storage.stat(path)).mtime;
+      mtime = (await storage.stat(path)).mtime;
     } catch {
-      return null;
+      mtime = null;
     }
+    if (!isCodeAssetPath(path)) return mtime;
+    // A Code asset changes when its `.ts` source does: its mtime is the later of the two files'.
+    const source = codeSourcePathFor(path);
+    let sourceMtime: number | null = null;
+    let present = true;
+    try {
+      sourceMtime = (await storage.stat(source)).mtime;
+    } catch {
+      present = false;
+    }
+    this.noteCompanion(source, present);
+    return combinedCodeMtime(mtime, present ? sourceMtime : undefined);
+  }
+
+  private noteCompanion(path: string, present: boolean): void {
+    if (present === this.sourceFiles.has(path)) return;
+    if (present) this.sourceFiles.add(path);
+    else this.sourceFiles.delete(path);
+    this.changed();
+  }
+
+  /** Whether the Code asset at `path` has no `.ts` source file (a broken asset). */
+  isCodeSourceMissing(path: string): boolean {
+    const asset = this.byPath.get(path);
+    return !!asset && !asset.placeholder && isCodeAssetPath(path) && !this.sourceFiles.has(codeSourcePathFor(path));
+  }
+
+  /**
+   * Every Code source (`.ts`) file the registry knows of, its Code assets' and stray ones alike. A new
+   * Code asset whose `.ts` path is listed here would take another file's name.
+   */
+  sourceFilePaths(): ReadonlySet<string> {
+    return this.sourceFiles;
   }
 
   private getRootOrThrow(rootId: string): ContentRoot {
@@ -974,10 +1024,12 @@ export class AssetRegistry {
     if (!placeholder && !this.roots.has(rootId)) return indexed;
     // The same catalog indexed again (a save's re-index after a read already indexed its bytes) keeps the entry: its
     // identity is what in-flight reads check for a change, so replacing it would fail them for nothing. A locator's
-    // revision digests the header, so an equal locator means an equal header.
+    // revision digests the header, so an equal locator means an equal header, unless a Code asset's dependencies
+    // followed its `.ts` (`headerFollowingCodeSource`), which the locator does not cover.
     const same = this.byGuid.get(header.guid);
     if (!placeholder && same && !same.placeholder && same.rootId === rootId && same.path === path &&
-      this.byPath.get(path) === same && same.locator && locator && sameLocator(same.locator, locator)) {
+      this.byPath.get(path) === same && same.locator && locator && sameLocator(same.locator, locator) &&
+      sameList(same.header.dependencies, header.dependencies) && sameList(same.header.requiredDependencies, header.requiredDependencies)) {
       if (mtime !== null) same.mtime = mtime;
       return same;
     }
@@ -1018,4 +1070,8 @@ export class AssetRegistry {
     // Creator replace deletes then recreates the same guid.
     if (!preserveInbound) this.inbound.delete(asset.header.guid);
   }
+}
+
+function sameList(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  return a === b || (!!a && !!b && a.length === b.length && a.every((entry, index) => entry === b[index]));
 }

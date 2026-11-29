@@ -28,17 +28,22 @@ const SPINNER_SOURCE = `/** A Code asset: an Actor class written in TypeScript. 
 export default class FT_CodeSpinner extends Actor {
   degreesPerSecond: number = 90;
 
-  beginPlay() {
+  constructor() {
+    super();
+    this.tickEnabled = true;
+  }
+
+  override beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpinner began at", this.degreesPerSecond, "degrees per second");
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
     this.ctx.addActorLocalRotation(this.self, { yaw: this.degreesPerSecond * deltaSeconds });
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -50,24 +55,31 @@ export default class FT_CodeSpin extends ActorComponent {
   turnedSeconds = 0;
   physicsSeconds = 0;
 
-  beginPlay() {
+  constructor() {
+    super();
+    this.tickEnabled = true;
+    // Seconds of game time between ticks: 0 turns it every frame.
+    this.tickInterval = 0;
+  }
+
+  override beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpin turns", this.owner?.getVariable("name"), "at", this.speed);
   }
 
-  tick(deltaSeconds: number) {
+  override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
     this.ctx.addActorLocalRotation(this.owner, { pitch: this.speed * deltaSeconds });
     this.turnedSeconds += deltaSeconds;
   }
 
   /** Before every physics step, with the step's length: adds up the simulated time. */
-  physicsTick(deltaSeconds: number) {
+  override physicsTick(deltaSeconds: number) {
     super.physicsTick(deltaSeconds);
     this.physicsSeconds += deltaSeconds;
   }
 
-  destroyed() {
+  override destroyed() {
     super.destroyed();
   }
 }
@@ -77,18 +89,22 @@ const HOP_SOURCE = `/** A Code asset: a Behaviour Tree task, run on the actor wh
 export default class FT_CodeHop extends BTTask {
   elapsed = 0;
 
-  activate(): "success" | "failure" | "running" {
+  constructor() {
+    super();
+  }
+
+  override activate(): "success" | "failure" | "running" {
     this.elapsed = 0;
     return super.activate();
   }
 
-  tick(deltaSeconds: number): "success" | "failure" | "running" {
+  override tick(deltaSeconds: number): "success" | "failure" | "running" {
     this.elapsed += deltaSeconds;
     this.ctx.addActorLocalRotation(this.self, { roll: 180 * deltaSeconds });
     return this.elapsed >= 1 ? "success" : super.tick(deltaSeconds);
   }
 
-  abort() {
+  override abort() {
     super.abort();
   }
 }

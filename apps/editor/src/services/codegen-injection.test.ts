@@ -177,17 +177,14 @@ describe("generated code never runs asset text", () => {
 });
 
 describe("Code assets", () => {
-  it("make code only of their source: the asset's name, path, defaults and Tick settings stay data", async () => {
+  it("make code only of their source: the asset's name and path stay data", async () => {
     const tools = await loadCodeTools();
     const { bundles, diagnostics } = compileCodeDocumentsWith(tools, [{
       path: `assets/${HOSTILE}.code.hasset`,
       className: HOSTILE,
       parentClassId: "Actor",
       content: {
-        source: "export default class Door extends Actor {\n  speed = 1;\n  open(by: number) { return by; }\n  tick(deltaSeconds: number) {}\n}\n",
-        tickEnabled: true,
-        tickInterval: HOSTILE,
-        defaults: { speed: HOSTILE, [HOSTILE]: HOSTILE },
+        source: "export default class Door extends Actor {\n  speed = 1;\n  open(by: number) { return by; }\n  override tick(deltaSeconds: number) {}\n}\n",
       },
     }], { parentOf: () => null, codeClassIds: new Set() });
     expect(diagnostics).toEqual([]);
@@ -198,7 +195,7 @@ describe("Code assets", () => {
   it("add node API functions made only of the node registry's code generation, whatever the asset's data says", async () => {
     const tools = await loadCodeTools();
     // `Engine` used as a value carries every node function, so every one is checked.
-    const source = "export default class Door extends Actor {\n  speed = 1;\n  async beginPlay() {\n    const all = Engine;\n    await all.Timers.delay(Math.lerp(0, 1, 0.5));\n    Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\");\n  }\n}\n";
+    const source = "export default class Door extends Actor {\n  speed = 1;\n  override async beginPlay() {\n    const all = Engine;\n    await all.Timers.delay(Math.lerp(0, 1, 0.5));\n    Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\");\n  }\n}\n";
     const compileAs = (path: string, className: string, data: unknown) => compileCodeDocumentsWith(tools, [{
       path, className, parentClassId: "Actor",
       content: { source, tickEnabled: true, tickInterval: data, defaults: { speed: data, [String(data)]: data } },

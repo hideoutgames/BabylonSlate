@@ -1,10 +1,11 @@
 /**
  * Reading a Code asset's source: its TypeScript types stripped line for line, then the stripped
  * module parsed to find its one `export default class … extends …`, the class's methods and its
- * fields with initialisers. Pure: the caller passes Sucrase's transform and acorn's parser
+ * fields with initialisers, and which members are written with TypeScript's `override` (the strip removes the
+ * keyword, so it is read from the authored source's tokens, `findCodeMemberModifiers`). Pure: the caller passes Sucrase's transform and acorn's parser
  * (`code-tools.ts` loads both lazily), so nothing here type checks or transpiles beyond the strip.
  */
-import { humanizePropertyLabel } from "@haptic/core";
+import { findCodeMemberModifiers, humanizePropertyLabel, type CodeMemberName } from "@haptic/core";
 
 type AcornParse = (input: string, options: Record<string, unknown>) => unknown;
 type SucraseTransform = (code: string, options: Record<string, unknown>) => { code: string };
@@ -21,8 +22,6 @@ export interface CodeSourceDiagnostic {
   length?: number;
 }
 
-/** The `extends` identifier is not the Parent's current class name: harmless (it names the Parent inside the source), so a warning. */
-export const CODE_EXTENDS_PARENT = "code.extends_parent";
 
 /** Whether `diagnostics` hold an error (a warning alone lets the class compile). */
 export function hasCodeSourceErrors(diagnostics: readonly CodeSourceDiagnostic[]): boolean {
@@ -76,6 +75,20 @@ export interface CodeField {
   column: number;
 }
 
+/** A member of the class as written: what kind it is, its modifiers, and where its name is. */
+export interface CodeMember {
+  /** Its name, `#` included for a private name; computed names are not members here. */
+  name: string;
+  kind: "constructor" | "method" | "get" | "set" | "field";
+  static: boolean;
+  /** `#x`, or `_x` by convention. */
+  private: boolean;
+  /** Whether it is written with TypeScript's `override`, which the strip removes and the editor checks. */
+  override: boolean;
+  line: number;
+  column: number;
+}
+
 export interface CodeSourceAnalysis {
   /** The stripped JavaScript, with the authored source's lines; empty when the strip failed. */
   stripped: string;
@@ -96,6 +109,8 @@ export interface CodeSourceAnalysis {
   fields: CodeField[];
   /** Every `super.<name>(…)` call in the class's methods. */
   superCalls: CodeSuperCall[];
+  /** Every member with a written name, constructor and private ones included, in source order. */
+  members: CodeMember[];
   diagnostics: CodeSourceDiagnostic[];
 }
 
@@ -103,14 +118,14 @@ export interface CodeSourceAnalysis {
  * Members a Code class may not declare: its base class's own API (`this.self`, `this.owner`,
  * `this.ctx` and the conveniences), which a field or method of the same name would hide.
  */
-export const CODE_RESERVED_MEMBERS: readonly string[] = ["self", "owner", "ctx", "deltaSeconds", "log", "print", "destroy"];
+export const CODE_RESERVED_MEMBERS: readonly string[] = ["self", "owner", "ctx", "deltaSeconds", "log", "print", "destroy", "tickEnabled", "tickInterval"];
 
 type Node = { type: string; start: number; end: number; loc?: { start: { line: number; column: number } } } & Record<string, unknown>;
 
 function emptyAnalysis(stripped: string, diagnostics: CodeSourceDiagnostic[]): CodeSourceAnalysis {
   return {
     stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null,
-    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], diagnostics,
+    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], members: [], diagnostics,
   };
 }
 
@@ -326,8 +341,9 @@ function memberName(key: Node): { name: string; private: boolean } | null {
 }
 
 /**
- * Reads a Code asset's source. `expectedParent` is the class the asset's Parent names: the
- * `extends` identifier must be it. Every problem is a diagnostic at the authored line and column.
+ * Reads a Code asset's source. Its parent is whatever `extends` names (resolved by the compiler against the
+ * engine bases and the project's Code classes); `expectedParent` only fills the examples in messages. Every
+ * problem is a diagnostic at the authored line and column.
  */
 export function analyzeCodeSource(
   source: string,
@@ -394,20 +410,12 @@ export function analyzeCodeSource(
     extendsName = String(superClass.name);
     const offset = findOnLine(source, sourceStarts, at(superClass).line, extendsName);
     if (offset >= 0) extendsRange = { start: offset, end: offset + extendsName.length };
-    if (extendsName !== options.expectedParent) {
-      // The identifier is the factory's parameter, bound to the Parent whatever it is called; a
-      // renamed Parent leaves the old name working.
-      diagnostics.push({
-        code: CODE_EXTENDS_PARENT,
-        severity: "warning",
-        message: `The class extends ${extendsName}, but its Parent is ${options.expectedParent}. It still runs as a child of ${options.expectedParent}; update the name to match.`,
-        ...authoredAt(superClass),
-      });
-    }
   }
   const methods: CodeMethod[] = [];
   const fields: CodeField[] = [];
   const superCalls: CodeSuperCall[] = [];
+  const members: CodeMember[] = [];
+  const memberNames: CodeMemberName[] = [];
   const variables = new Map<string, string>();
   const body = (declaration.body as Node).body as Node[];
   for (const member of body) {
@@ -416,6 +424,17 @@ export function analyzeCodeSource(
     const key = memberName(member.key as Node);
     if (!key) continue;
     const position = authoredAt(member.key as Node);
+    // The strip only removes text, so the authored name is at or after its stripped column.
+    const keyAt = at(member.key as Node);
+    memberNames.push({ name: key.name, line: keyAt.line, fromColumn: keyAt.column });
+    members.push({
+      name: key.name,
+      kind: member.type === "PropertyDefinition" ? "field" : member.kind as CodeMember["kind"],
+      static: member.static === true,
+      private: key.private,
+      override: false,
+      ...position,
+    });
     if (!key.private && CODE_RESERVED_MEMBERS.includes(key.name) && member.static !== true) {
       report("code.reserved_member", `${key.name} is part of every Code class (this.${key.name}); give this member another name.`, member.key as Node);
       continue;
@@ -469,6 +488,12 @@ export function analyzeCodeSource(
       ...position,
     });
   }
+  // `override` is TypeScript, which the strip removed: it is read from the authored source's tokens.
+  findCodeMemberModifiers(source, memberNames).forEach((found, index) => {
+    if (!found) return;
+    const member = members[index]!;
+    Object.assign(member, { override: found.modifiers.includes("override"), line: found.line, column: found.column });
+  });
   const methodNames = new Map<string, string>();
   for (const method of methods) {
     const label = humanizePropertyLabel(method.name);
@@ -493,6 +518,7 @@ export function analyzeCodeSource(
     methods,
     fields,
     superCalls,
+    members,
     diagnostics,
   };
 }
@@ -506,27 +532,6 @@ function lineOfOffset(starts: readonly number[], offset: number): number {
     else hi = mid - 1;
   }
   return lo + 1;
-}
-
-/**
- * `source` with its default class's `extends from` written `extends to` (a renamed Parent), or
- * unchanged when the class extends something else. Textual, so it runs without the Code tools; a
- * class written over several lines still matches.
- */
-export function renameCodeExtends(source: string, from: string, to: string): string {
-  if (from === to || !isCodeClassName(to)) return source;
-  const escaped = from.replace(/[$]/g, "\\$");
-  const pattern = new RegExp(`(export\\s+default\\s+class(?:\\s+[A-Za-z_$][\\w$]*)?\\s*(?:<[^{]*?>)?\\s+extends\\s+)${escaped}(?![\\w$])`);
-  return source.replace(pattern, (_match, head: string) => `${head}${to}`);
-}
-
-/**
- * The source after its Parent changes to `parent`: the `extends` name rewritten and nothing else, so methods stay as
- * written (the template is only ever written at creation) and validation reports any the new Parent never calls.
- * Unchanged when the class has no `extends` name to rewrite.
- */
-export function codeSourceForParent(source: string, analysis: Pick<CodeSourceAnalysis, "extendsRange">, parent: string): string {
-  return analysis.extendsRange ? replaceSourceRange(source, analysis.extendsRange, parent) : source;
 }
 
 /** `source` with the text in `range` replaced. */

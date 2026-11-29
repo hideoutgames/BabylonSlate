@@ -11,6 +11,7 @@ import { isWithinFolder, joinRelative, joinRootPath, sanitizeFileName } from "./
 import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, nextCopyName, stripAssetFileSuffix } from "./unique-names";
+import { companionPathFor, copyCompanion } from "./registry-companions";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -83,7 +84,9 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
     release = host.reservePath(candidate, `Asset already exists: ${candidate}`);
     let free = false;
     try {
-      free = !(await destStorage.exists(candidate));
+      // A Code copy's `.ts` name must be free too.
+      const companion = companionPathFor(candidate);
+      free = !(await destStorage.exists(candidate)) && !(companion && await destStorage.exists(companion));
     } finally {
       if (!free) release();
     }
@@ -106,7 +109,11 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
     // A copy of an unsaved asset is unsaved too, while it stays on the same storage.
     const sourceRoot = host.roots.get(asset.rootId);
     const destPending = host.pendingOf(root);
-    if (destPending && sourceRoot && host.pendingOf(sourceRoot)?.isPending(asset.path)) destPending.stage(candidate, encoded);
+    const unsaved = !!destPending && !!sourceRoot && host.pendingOf(sourceRoot)?.isPending(asset.path) === true;
+    // The copy's source first, as a create writes it.
+    await copyCompanion(host, { storage: sourceStorage, assetPath: asset.path },
+      { storage: destStorage, pending: unsaved ? destPending : null, assetPath: candidate });
+    if (unsaved) destPending!.stage(candidate, encoded);
     else await destStorage.writeBinary(candidate, encoded);
     return host.indexCreatedHeader(rootId, candidate, readHassetHeader(encoded), await host.statMtime(destStorage, candidate));
   } finally {

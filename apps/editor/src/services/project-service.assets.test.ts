@@ -34,6 +34,8 @@ import {
   AssetRegistry,
 } from "@haptic/assets";
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
+import { collectHeaderReachability } from "@haptic/exporter";
+import { assetsFromIndexed } from "./export-game";
 import { buildFloatDdsCubeFixture, buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import {
   AREA_EMISSION_CHUNK_KIND,
@@ -185,23 +187,59 @@ describe("project documents as .hasset", () => {
     expect(reopened.document.settings.gameInstanceClass).toBe("Champion");
   });
 
-  it("rewrites a Code child's extends when its Class or Code Parent is renamed, and keeps a deleted Parent", async () => {
+  it("follows a Code asset's .ts for its literal references: dependencies, the export closure, and an edit outside the editor", async () => {
     const { service, storage } = await scaffolded();
-    const code = (source: string) => ({ source, tickEnabled: true, tickInterval: 0, defaults: {} });
-    await service.saveDocument("graph", "assets/Hero.class.hasset", { nodes: [], edges: [] }, { parentClass: "Actor" });
-    await service.saveDocument("code", "assets/Door.code.hasset", code("export default class Door extends Actor {}\n"), { parentClass: "Actor" });
-    await service.saveDocument("code", "assets/Sidekick.code.hasset", code("export default class Sidekick extends Hero {\n  // extends Hero stays in comments\n}\n"), { parentClass: "Hero" });
-    await service.saveDocument("code", "assets/Sliding.code.hasset", code("export default class Sliding\n  extends Door {}\n"), { parentClass: "Door" });
-    await service.renameAsset(service.guidForPath("assets/Hero.class.hasset")!, "Champion");
+    const source = (extra = "") => "export default class Door extends Actor {\n" +
+      "  override beginPlay() { Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\"); }\n" +
+      `  open() { Engine.GlobalEvents.call("assets/Opened.globalevent.hasset#opened", {});${extra} }\n}\n`;
+    await service.saveDocument("code", "assets/Door.code.hasset", { source: source() });
+    // The source lives only in the .ts; the asset's header lists what it names.
+    expect(await storage.readText("assets/Door.ts")).toBe(source());
+    const door = () => service.registry!.getByPath("assets/Door.code.hasset")!;
+    expect(door().header.dependencies).toEqual(expect.arrayContaining(["rock", "opened"]));
+    expect(door().header.requiredDependencies).toContain("rock");
+    expect(door().header.requiredDependencies).not.toContain("opened");
+    const closure = () => {
+      const assets = [
+        ...assetsFromIndexed(service.registry!.list().filter((asset) => asset.path === "assets/Door.code.hasset")),
+        { guid: "scene", name: "Scene", type: "Scene", rootId: "project", parentClass: null, dependencies: [door().header.guid] },
+        ...["rock", "sand"].map((guid) => ({ guid, name: guid, type: "Texture", rootId: "project", parentClass: null, dependencies: [] })),
+        { guid: "opened", name: "Opened", type: "GlobalEvent", rootId: "project", parentClass: null, dependencies: [] },
+      ];
+      const result = collectHeaderReachability({ startupSceneGuid: "scene", assets, pluginEnabledGuids: new Set(), parentOf: () => "Actor" });
+      return result.ok ? result.value.guids : [];
+    };
+    expect(closure()).toEqual([door().header.guid, "opened", "rock", "scene"].sort());
+    // An external editor adds a reference and drops the Global Event: the rescan of the asset follows the file.
+    await storage.writeText("assets/Door.ts", source().replace(
+      `Engine.GlobalEvents.call("assets/Opened.globalevent.hasset#opened", {});`,
+      `Engine.Assets.loadAsset<Texture>("assets/Sand.texture.hasset#sand");`,
+    ));
+    await service.registry!.reindexPath("assets/Door.code.hasset");
+    expect(door().header.dependencies).toEqual(expect.arrayContaining(["rock", "sand"]));
+    expect(door().header.dependencies).not.toContain("opened");
+    expect(closure()).toEqual([door().header.guid, "rock", "sand", "scene"].sort());
+    // A full rescan reads it the same way.
+    const fresh = new ProjectService(storage);
+    await fresh.loadCurrentProject();
+    expect(fresh.registry!.getByPath("assets/Door.code.hasset")!.header.dependencies).toEqual(expect.arrayContaining(["rock", "sand"]));
+  });
+
+  it("leaves a Code child's code alone when its Code Parent's asset is renamed, and keeps a deleted Parent", async () => {
+    const { service, storage } = await scaffolded();
+    const code = (source: string) => ({ source });
+    await service.saveDocument("code", "assets/Door.code.hasset", code("export default class Door extends Actor {}\n"));
+    await service.saveDocument("code", "assets/Sliding.code.hasset", code("export default class Sliding\n  extends Door {}\n"));
+    expect(readAssetDocumentHeader(await storage.readBinary("assets/Sliding.code.hasset")).parentClass).toBe("Door");
+    // The child names the parent's class, which the renamed file still declares: only its header's parent id follows.
     await service.renameAsset(service.guidForPath("assets/Door.code.hasset")!, "Gate");
     const fresh = new ProjectService(storage);
     await fresh.loadCurrentProject();
-    expect(readAssetDocumentHeader(await storage.readBinary("assets/Sidekick.code.hasset")).parentClass).toBe("Champion");
-    expect((await fresh.loadDocument("code", "assets/Sidekick.code.hasset") as { source: string }).source)
-      .toBe("export default class Sidekick extends Champion {\n  // extends Hero stays in comments\n}\n");
     expect(readAssetDocumentHeader(await storage.readBinary("assets/Sliding.code.hasset")).parentClass).toBe("Gate");
-    expect((await fresh.loadDocument("code", "assets/Sliding.code.hasset") as { source: string }).source)
-      .toBe("export default class Sliding\n  extends Gate {}\n");
+    expect((await fresh.loadDocument("code", "assets/Sliding.code.hasset") as { source: string }).source).toBe("export default class Sliding\n  extends Door {}\n");
+    // Saving it again stamps the parent its code names, resolved by class name to the renamed file.
+    await fresh.saveDocument("code", "assets/Sliding.code.hasset", code("export default class Sliding\n  extends Door {}\n// saved\n"));
+    expect(readAssetDocumentHeader(await storage.readBinary("assets/Sliding.code.hasset")).parentClass).toBe("Gate");
     // Deleting the Parent leaves the child naming it, so it stops with a Parent error instead of running as an Object.
     const gate = fresh.guidForPath("assets/Gate.code.hasset")!;
     await fresh.registry!.deleteAsset(gate);

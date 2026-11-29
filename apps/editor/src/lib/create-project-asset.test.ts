@@ -4,6 +4,7 @@ import {
   createExtensionSettings,
   normalizeExtensionContributions,
   projectContentRoot,
+  readCodeAsset,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
@@ -273,8 +274,7 @@ describe("createProjectAsset for Code", () => {
     expect(path).toBe("Doors/SlidingDoor.code.hasset");
     expect(result).toMatchObject({ type: "Code", name: "SlidingDoor", parentClass: "Door" });
     expect(result.payload).toEqual({
-      source: "export default class SlidingDoor extends Door {\n  beginPlay() {\n    super.beginPlay();\n  }\n\n  tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  destroyed() {\n    super.destroyed();\n  }\n}\n",
-      tickEnabled: true, tickInterval: 0, defaults: {},
+      source: "export default class SlidingDoor extends Door {\n  constructor() {\n    super();\n    this.tickEnabled = true;\n  }\n\n  override beginPlay() {\n    super.beginPlay();\n  }\n\n  override tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  override destroyed() {\n    super.destroyed();\n  }\n}\n",
     });
   });
 
@@ -282,15 +282,27 @@ describe("createProjectAsset for Code", () => {
     const registry = await registryWith([]);
     const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
     expect(registry.isUnsaved(created.path)).toBe(true);
-    const document = await registry.readAssetDocument(created.header.guid);
+    // The settings from the unsaved `.code.hasset`, the source from its unsaved `.ts`.
+    const read = await readCodeAsset(registry.storageFor("project"), created.path);
+    expect(read.source).toContain("export default class Door extends Actor");
     const { compileCodeDocuments } = await import("../services/code-compiler");
     const { bundles, diagnostics } = await compileCodeDocuments(
-      [{ path: created.path, content: document.payload, parentClassId: "Actor" }],
+      [{ path: created.path, content: { ...read.settings, source: read.source }, parentClassId: "Actor" }],
       { parentOf: () => null, codeClassIds: new Set(["Door"]) },
     );
     expect(diagnostics).toEqual([]);
     expect(bundles.map((bundle) => [bundle.classId, bundle.entryPoints.map((point) => point.name)]))
       .toEqual([["Door", ["__define", "onBeginPlay", "onTick", "onDestroyed"]]]);
+  });
+
+  it("names a Code parent in extends by the class its source declares (Create Child Code)", async () => {
+    const createAsset = vi.fn(async (_rootId: string, _path: string, result: ImportResult) => ({ header: { payload: result.payload } }) as unknown as IndexedAsset);
+    const list = () => [{ path: "assets/Door.code.hasset", header: { type: "Code", name: "Door", parentClass: "Actor", payload: { codeClassName: "DoorClass" } } }] as unknown as IndexedAsset[];
+    await createProjectAsset({ registry: { createAsset, list }, rootId: "project", folderRelative: "", type: "Code", name: "Sliding", parentClass: "Door",
+      classParentOf: (id) => (id === "Door" ? "Actor" : null) });
+    const [, , result] = createAsset.mock.calls[0]!;
+    expect(result.parentClass).toBe("Door");
+    expect(String(result.payload.source)).toMatch(/^export default class Sliding extends DoorClass \{\n {2}constructor\(\) \{/);
   });
 
   it("refuses a Class Name that is not an identifier, or names an engine class", async () => {

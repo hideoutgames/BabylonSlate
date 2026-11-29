@@ -56,7 +56,7 @@ function graphCaller(): ScriptBundleEntry {
 
 const CODE_FAN = `export default class CodeFan extends Actor {
   got: number = 0;
-  beginPlay() {
+  override beginPlay() {
     Engine.GlobalEvents.bind<{ Points: number; Items: string[] }>("${REF}", (fields) => {
       this.got = fields.Points;
       this.log("code fan", fields.Points, fields.Items.join(","), this.ctx.self === this.self, Engine.Transform.getActorLocation().x);
@@ -65,7 +65,7 @@ const CODE_FAN = `export default class CodeFan extends Actor {
 }`;
 
 const CODE_CALLER = `export default class CodeCaller extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Engine.GlobalEvents.call("${REF}", { Points: 5, Items: ["code"] });
   }
 }`;
@@ -123,7 +123,7 @@ describe("Global Events from Code", () => {
 
   it("share the containers a call passes, as the Call node does, and keep the caller's array as it was", async () => {
     const code = await compileCode([{ name: "Sharer", source: `export default class Sharer extends Actor {
-  beginPlay() {
+  override beginPlay() {
     const items = ["a"];
     Engine.GlobalEvents.bind("${REF}", (fields) => { this.log(fields.Items === items, globalThis[Symbol.for("haptic.cow.unique")].has(fields.Items)); });
     globalThis[Symbol.for("haptic.cow.unique")].add(items);
@@ -144,7 +144,7 @@ describe("Global Events from Code", () => {
   it("unbind with the function bind returns, bind a handler once, and unbind when the object is destroyed", async () => {
     const code = await compileCode([{ name: "Binder", source: `export default class Binder extends Actor {
   unbind: any = null;
-  beginPlay() {
+  override beginPlay() {
     const handler = (fields) => this.log("got", fields.Points);
     this.unbind = Engine.GlobalEvents.bind("${REF}", handler);
     const again = Engine.GlobalEvents.bind("${REF}", handler);
@@ -176,7 +176,7 @@ describe("Global Events from Code", () => {
 
   it("start a handler with a call in progress, so this.ctx and Engine work in it, also after an await", async () => {
     const code = await compileCode([{ name: "Waiter", source: `export default class Waiter extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Engine.GlobalEvents.bind("${REF}", async (fields) => {
       await Engine.Timers.delay(0.02);
       Engine.Transform.setActorLocation(this.self, { x: fields.Points, y: 0, z: 0 });
@@ -248,7 +248,7 @@ describe("Global Events from Code", () => {
   it("refuse at runtime a reference that is no Global Event, and a field renamed since the code was written", async () => {
     const renamed: GlobalEventCatalogEntry = { ...SCORED, fields: [{ id: "f-points", name: "Score", typeId: "int" }, SCORED.fields[1]!] };
     const code = await compileCode([{ name: "Old", source: `export default class Old extends Actor {
-  beginPlay() {
+  override beginPlay() {
     const reference = this.pick("x");
     try { Engine.GlobalEvents.bind(reference, () => {}); } catch (error) { this.log(String(error)); }
     Engine.GlobalEvents.call("${REF}" + "", { Points: 1, Items: [] });
@@ -268,7 +268,7 @@ describe("Global Events from Code", () => {
 
   it("check a literal call's field names when the Code compiles, and a reference that is no Global Event", async () => {
     const { bundles, diagnostics } = await compileCode([{ name: "Typo", source: `export default class Typo extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Engine.GlobalEvents.call("${REF}", { Point: 1, Items: [] });
     Engine.GlobalEvents.call("assets/Gone.globalevent.hasset#gone", {});
   }
@@ -287,7 +287,7 @@ describe("Global Events from Code", () => {
     super();
     try { Engine.GlobalEvents.bind("${REF}", () => {}); } catch (error) { globalThis.__bindError = String(error); }
   }
-  beginPlay() {}
+  override beginPlay() {}
 }` }]);
     expect(code.diagnostics).toEqual([]);
     const { runtime } = await session(code.bundles);

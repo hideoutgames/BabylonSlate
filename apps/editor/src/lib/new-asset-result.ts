@@ -94,6 +94,8 @@ export function buildNewAssetResult(options: {
   guid: string;
   parentClass: string | null;
   parentOf?: (id: string) => string | null | undefined;
+  /** The class name a Code parent's source declares, which a new Code child's `extends` names. */
+  codeClassNameOf?: (classId: string) => string | undefined;
   parentGraphs?: Record<string, import("@haptic/core").SerializedGraph>;
   /** New Material domain; pickers pass `particle` / `postProcess` / `landscape`. */
   materialDomain?: MaterialDomain;
@@ -237,7 +239,7 @@ export function buildNewAssetResult(options: {
       throw new Error(`"${classId}" is an engine class name. Choose another Class Name.`);
     }
     const parent = parentClass ?? defaultParentClassForType(type)!;
-    const payload = createDefaultCodeAsset(codeTemplateSource(name, parent, options.parentOf));
+    const payload = createDefaultCodeAsset(codeTemplateSource(name, parent, options.parentOf, options.codeClassNameOf?.(parent) ?? parent));
     return { ...documentAsset(type, name, guid, payload as unknown as Record<string, unknown>), parentClass: parent };
   }
 

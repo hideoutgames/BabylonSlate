@@ -282,9 +282,13 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
     [gridItems],
   );
 
+  // Code sources (`.ts`) count as taken names: a new or renamed Code asset's source would land on one.
   const existingAssetPaths = useMemo(
-    () => allAssets.map((asset) => asset.path),
-    [allAssets],
+    () => {
+      void registryEpoch;
+      return [...allAssets.map((asset) => asset.path), ...(assetRegistry?.sourceFilePaths() ?? [])];
+    },
+    [allAssets, assetRegistry, registryEpoch],
   );
   const existingFolderPaths = useMemo(
     () =>

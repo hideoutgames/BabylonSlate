@@ -1,0 +1,303 @@
+/**
+ * The IDE support files Haptic writes into a project folder, so a Code asset's `<Name>.ts` opens in an
+ * external editor (VS Code, WebStorm…) without errors: `haptic.d.ts`, ambient declarations of what a
+ * Code class reaches without imports, and a `tsconfig.json` (only when the project has none). They
+ * serve the IDE alone: the editor never type-checks Code. Pure: the editor's tables come in as data
+ * (`codeIdeTypesInput`), and the text is built from named sections, so later sections append.
+ */
+import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
+import { engineParentOf } from "@haptic/editor-kit";
+import { codeBaseMembersFor } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
+import { codeBaseTicks } from "./code-members";
+
+export const HAPTIC_DTS_FILE = "haptic.d.ts";
+export const IDE_TSCONFIG_FILE = "tsconfig.json";
+
+/** One engine base a Code class may extend, with its nearest engine parent among the bases (null: a root base). */
+export interface CodeIdeBase {
+  id: string;
+  parent: string | null;
+  /** Whether its classes tick, and so have `tickEnabled` and `tickInterval`. */
+  ticks?: boolean;
+}
+
+/** One overridable member of an engine base, as the shared member table (`codeBaseMembersFor`) lists it. */
+export interface CodeIdeMember {
+  name: string;
+  kind: "event" | "function";
+  /** Parameter names with their TypeScript annotations, as templates write them. */
+  params: ReadonlyArray<{ name: string; type: string }>;
+  /** The TypeScript return annotation; none returns `void`. */
+  returns?: string;
+  description?: string;
+}
+
+/** A Code class `haptic.d.ts` declares as a global, so another class can extend it. */
+export type CodeIdeClass =
+  /** A Code asset in the project folder (its own or a project plugin's): typed from its `.ts`, `assets/Code/Mover.ts`. */
+  | { classId: string; sourcePath: string }
+  /** A Code asset outside the folder (an engine plugin's): declared loosely, its source is not there to read. */
+  | { classId: string; sourcePath?: undefined };
+
+/**
+ * The engine functions' declarations (`code-api-declarations.ts`, from the node API): `Engine` with `Engine.Assets` and
+ * `Engine.GlobalEvents`, the engine's `Math` additions, the asset types, and one `<Base>EngineMembers` interface per
+ * base with the engine members its classes have on `this`. Until the node API is built, `Engine` is `any`.
+ */
+export interface CodeIdeEngineApi {
+  /** `engineApiDeclarations` then `engineMemberDeclarations`, as script declarations. */
+  declarations: string;
+  /** The bases with a `<Base>EngineMembers` interface, which their class declarations merge. */
+  memberBases: readonly string[];
+  /** Type names the declarations declare (the asset types), which the loose engine types leave to them. */
+  typeNames: readonly string[];
+}
+
+/** Every engine base's members (inherited ones included, as `codeBaseMembersFor` gives them), by base id. */
+export type BaseClassMemberTable = Readonly<Record<string, readonly CodeIdeMember[]>>;
+
+export interface CodeIdeTypesInput {
+  engineVersion: string;
+  bases: readonly CodeIdeBase[];
+  /** The script context's members (`this.ctx.…`), as the Code tab completes them. */
+  contextMembers: readonly string[];
+  codeClasses: readonly CodeIdeClass[];
+  engineApi?: CodeIdeEngineApi;
+  baseMembers?: BaseClassMemberTable;
+}
+
+/** A member's declaration line, at `optional` for one merged into the global `Object`. */
+function memberLine(member: CodeIdeMember, optional: boolean): string {
+  const params = member.params.map((param) => `${param.name}: ${param.type}`).join(", ");
+  return `${member.name}${optional ? "?" : ""}(${params}): ${member.returns ?? "void"};`;
+}
+
+/**
+ * Extension point, filled from the shared member table: each base's overridable events and functions as
+ * declaration lines (with their descriptions), by base id. Empty without a table.
+ */
+export function baseClassMembers(table?: BaseClassMemberTable): ReadonlyMap<string, readonly string[]> {
+  return new Map(Object.entries(table ?? {}).map(([base, members]) => [base,
+    members.flatMap((member) => [...(member.description ? [`/** ${member.description.replace(/\*\//g, "*\\/")} */`] : []), memberLine(member, false)])]));
+}
+
+/** What every Code class has from its root base (`CODE_RESERVED_MEMBERS`, the runtime's `engineBase`). */
+const COMMON_BASE_MEMBERS: readonly string[] = [
+  "/** The engine object this class runs on. */",
+  "self: any;",
+  "/** A component's actor (the object itself for an actor). */",
+  "owner: any;",
+  "/** The script API of the call that is running. */",
+  "ctx: ScriptContext;",
+  "/** Seconds the current tick covers. */",
+  "deltaSeconds: number;",
+  "/** Writes the values to the Output Log. */",
+  "log(...values: any[]): void;",
+  "/** Shows the value on screen for `duration` seconds. */",
+  "print(value: any, duration?: number): void;",
+  "/** Destroys the actor. */",
+  "destroy(): void;",
+];
+
+/** Engine value shapes, as their pins store them. */
+const VALUE_SHAPES: readonly string[] = [
+  "interface Vector2 { x: number; y: number }",
+  "interface Vector3 { x: number; y: number; z: number }",
+  "interface Vector4 { x: number; y: number; z: number; w: number }",
+  "type Vector = Vector3;",
+  "interface Rotator { pitch: number; yaw: number; roll: number }",
+  "/** RGBA, 0 to 1. */",
+  "interface Color { x: number; y: number; z: number; w: number }",
+  "interface Transform { location: Vector3; rotation: Rotator; scale: Vector3 }",
+];
+
+/** Global names of the ES library a declaration must merge into rather than redeclare. */
+const LIBRARY_GLOBALS = new Set(["Object", "Function", "Array", "Map", "Set", "Promise", "Error", "Date", "Math", "JSON", "Number", "String", "Boolean", "Symbol"]);
+
+function indent(lines: readonly string[]): string[] {
+  return lines.map((line) => `  ${line}`);
+}
+
+/** Type names member annotations use that every IDE knows or this file declares. */
+const KNOWN_TYPE_NAMES = new Set([
+  "number", "string", "boolean", "void", "unknown", "object", "any", "undefined", "null", "never",
+  "Vector", "Vector2", "Vector3", "Vector4", "Color", "Rotator", "Transform", "ScriptContext", "Promise", "Array",
+]);
+
+/**
+ * The loose type map: engine types a member names that this file does not declare (an asset, a component class)
+ * are `any`, so a template's annotation always resolves.
+ */
+function engineTypeAliases(input: CodeIdeTypesInput): string[] {
+  const declared = new Set([...KNOWN_TYPE_NAMES, ...input.bases.map((base) => base.id), ...input.engineApi?.typeNames ?? []]);
+  const names = new Set<string>();
+  for (const members of Object.values(input.baseMembers ?? {})) {
+    for (const member of members) {
+      for (const type of [...member.params.map((param) => param.type), member.returns ?? ""]) {
+        // Identifiers outside string literals (`"success" | "failure"` names none).
+        for (const match of type.replace(/"[^"]*"/g, "").matchAll(/[A-Za-z_$][\w$]*/g)) {
+          if (!declared.has(match[0])) names.add(match[0]);
+        }
+      }
+    }
+  }
+  return [...names].sort().map((name) => `type ${name} = any;`);
+}
+
+/** The Tick settings a ticking base adds. */
+const TICK_MEMBERS: readonly string[] = [
+  "/** Whether tick runs; set it in the constructor or any method, read every frame; physicsTick ignores it. */",
+  "tickEnabled: boolean;",
+  "/** Seconds of game time between ticks, as a graph Class's Tick Interval; 0 ticks every frame. physicsTick ignores it. */",
+  "tickInterval: number;",
+];
+
+/** A base's declaration: the base API on root bases, and the members it adds to its parent's. */
+function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonly string[]>, table: BaseClassMemberTable, bases: readonly CodeIdeBase[]): string[] {
+  const inherited = new Set((base.parent ? table[base.parent] ?? [] : []).map((member) => member.name));
+  const own = (table[base.id] ?? []).filter((member) => !inherited.has(member.name));
+  const lines = own.flatMap((member) => {
+    const all = members.get(base.id) ?? [];
+    const index = all.findIndex((line) => line.startsWith(`${member.name}(`));
+    return index > 0 && all[index - 1]!.startsWith("/**") ? [all[index - 1]!, all[index]!] : index >= 0 ? [all[index]!] : [];
+  });
+  if (LIBRARY_GLOBALS.has(base.id)) {
+    // `extends Object` names the global Object, so its members merge into it, optional so nothing else must have them.
+    const optional = [...COMMON_BASE_MEMBERS, ...lines].map((line) => line.startsWith("/**") ? line : line.replace(/^(\w+)(\(|:)/, "$1?$2"));
+    return [`interface ${base.id} {`, ...indent(optional), "}"];
+  }
+  const heritage = base.parent && !LIBRARY_GLOBALS.has(base.parent) ? ` extends ${base.parent}` : "";
+  const parentTicks = heritage ? bases.find((entry) => entry.id === base.parent)?.ticks === true : false;
+  const body = [
+    ...(heritage ? [] : ["constructor();", ...COMMON_BASE_MEMBERS]),
+    ...(base.ticks && !parentTicks ? TICK_MEMBERS : []),
+    ...lines,
+  ];
+  return body.length === 0 ? [`declare class ${base.id}${heritage} {}`] : [`declare class ${base.id}${heritage} {`, ...indent(body), "}"];
+}
+
+/** A named part of `haptic.d.ts`; sections render in this order, each under its name. */
+export interface CodeIdeSection {
+  name: string;
+  render(input: CodeIdeTypesInput): string[];
+}
+
+export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
+  { name: "Value types", render: () => [...VALUE_SHAPES] },
+  {
+    name: "Script context",
+    render: (input) => ["/** `this.ctx`: the script API of the running call. */", "interface ScriptContext {",
+      ...indent([...input.contextMembers.map((name) => `${name}: any;`), "/** Members added at run time. */", "[member: string]: any;"]), "}"],
+  },
+  {
+    name: "Engine base classes",
+    render: (input) => {
+      const members = baseClassMembers(input.baseMembers);
+      const merged = new Set(input.engineApi?.memberBases ?? []);
+      return input.bases.flatMap((base) => [
+        ...baseDeclaration(base, members, input.baseMembers ?? {}, input.bases),
+        // The engine members on `this` (`this.getActorLocation()`), declared with the Engine API below.
+        ...(merged.has(base.id) && !LIBRARY_GLOBALS.has(base.id) ? [`interface ${base.id} extends ${base.id}EngineMembers {}`] : []),
+      ]);
+    },
+  },
+  { name: "Engine types", render: (input) => engineTypeAliases(input) },
+  {
+    name: "Engine API",
+    render: (input) => input.engineApi ? input.engineApi.declarations.trimEnd().split("\n") : ["declare const Engine: any;"],
+  },
+  {
+    name: "Project Code classes",
+    // A Code class is its file's default export; as a global it can be a parent (`extends Mover`).
+    render: (input) => [...input.codeClasses]
+      .filter((entry) => !LIBRARY_GLOBALS.has(entry.classId))
+      .sort((a, b) => a.classId.localeCompare(b.classId))
+      .flatMap((entry) => {
+        if (!entry.sourcePath) return [`declare const ${entry.classId}: any;`, `type ${entry.classId} = any;`];
+        const module = `./${entry.sourcePath.replace(/\.ts$/, "")}`;
+        return [
+          `declare const ${entry.classId}: typeof import(${JSON.stringify(module)}).default;`,
+          `type ${entry.classId} = InstanceType<typeof ${entry.classId}>;`,
+        ];
+      }),
+  },
+];
+
+/** The text of `haptic.d.ts` for `input`. */
+export function hapticDts(input: CodeIdeTypesInput, sections: readonly CodeIdeSection[] = CODE_IDE_SECTIONS): string {
+  const parts = sections.map((section) => [`// ${section.name}`, ...section.render(input)].join("\n"));
+  return [
+    `// Generated by Haptic ${input.engineVersion} for external code editors. Haptic rewrites this file; edits are lost.`,
+    "// Types here help an IDE read Code assets; Haptic itself never checks them.",
+    ...parts.map((part) => `\n${part}`),
+    "",
+  ].join("\n");
+}
+
+/** The `tsconfig.json` Haptic writes when a project has none: the IDE reads the Code sources and `haptic.d.ts`, nothing is emitted. */
+export function ideTsconfig(): string {
+  return `${JSON.stringify({
+    compilerOptions: {
+      target: "ES2022",
+      module: "ESNext",
+      moduleResolution: "Bundler",
+      strict: false,
+      noEmit: true,
+      allowJs: true,
+      checkJs: false,
+      skipLibCheck: true,
+      noImplicitOverride: true,
+      lib: ["ES2022"],
+      types: [],
+    },
+    include: [HAPTIC_DTS_FILE, "assets/**/*.ts", "plugins/**/*.ts"],
+  }, null, 2)}\n`;
+}
+
+/** The engine bases a Code class may extend (every `ENGINE_BASE_CLASSES` entry), each under its nearest base ancestor. */
+export function codeIdeBases(): CodeIdeBase[] {
+  const bases: readonly string[] = ENGINE_BASE_CLASSES;
+  return bases.map((id) => {
+    let parent = engineParentOf(id) ?? null;
+    while (parent && !bases.includes(parent)) parent = engineParentOf(parent) ?? null;
+    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members) };
+  });
+}
+
+/** The shared member table for every base: each base's events and functions, inherited ones included. */
+export function codeIdeMemberTable(): BaseClassMemberTable {
+  return Object.fromEntries(ENGINE_BASE_CLASSES.map((id) => [id, codeBaseMembersFor(id).members.map((member) => ({
+    name: member.name, kind: member.kind, params: member.params.map((param) => ({ name: param.name, type: param.type })),
+    ...(member.returns ? { returns: member.returns } : {}), ...(member.description ? { description: member.description } : {}),
+  }))]));
+}
+
+/**
+ * Every Code asset of `assets` the IDE can see: one in the project folder by its `.ts` path, one elsewhere
+ * (`inProjectFolder` false: an engine plugin's) declared loosely.
+ */
+export function codeIdeClasses(
+  assets: ReadonlyArray<ClassAssetRef & { path: string }>,
+  inProjectFolder: (asset: ClassAssetRef & { path: string }) => boolean = () => true,
+): CodeIdeClass[] {
+  return assets
+    .filter((asset) => asset.header.type === "Code")
+    .map((asset) => inProjectFolder(asset)
+      ? { classId: classIdFromClassAsset(asset), sourcePath: codeSourcePathFor(asset.path) }
+      : { classId: classIdFromClassAsset(asset) });
+}
+
+/** `haptic.d.ts` input for a project's assets, with the running engine's tables. */
+export function codeIdeTypesInput(
+  assets: ReadonlyArray<ClassAssetRef & { path: string }>,
+  contextMembers: readonly string[],
+  inProjectFolder?: (asset: ClassAssetRef & { path: string }) => boolean,
+  engineApi?: CodeIdeEngineApi,
+): CodeIdeTypesInput {
+  return {
+    engineVersion: ENGINE_VERSION, bases: codeIdeBases(), contextMembers,
+    codeClasses: codeIdeClasses(assets, inProjectFolder), baseMembers: codeIdeMemberTable(),
+    ...(engineApi ? { engineApi } : {}),
+  };
+}

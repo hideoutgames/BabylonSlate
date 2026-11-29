@@ -21,6 +21,11 @@ export function codeEngineMembersFor(parentClass: string, parentOf?: ParentOf): 
   return codeBaseMembersFor(codeEngineBaseOf(parentClass, parentOf)).members;
 }
 
+/** Whether a base's classes tick: it has the engine's Tick event, and so `tickEnabled` and `tickInterval`. */
+export function codeBaseTicks(members: readonly Pick<CodeBaseMember, "eventType">[]): boolean {
+  return members.some((member) => member.eventType === "flow.event.tick");
+}
+
 /** An engine class's name as the editor shows it: `GameInstance` → `Game Instance`, `BTTask` → `BT Task`. */
 export function engineClassDisplayName(classId: string): string {
   return classId
@@ -36,13 +41,13 @@ export function codeMemberSignature(member: Pick<CodeBaseMember, "params" | "ret
 }
 
 /**
- * The method New Asset and override completion write for a member, at `indent`: its signature, and a body that
- * calls the parent's (returning its result when the engine reads one).
+ * The method New Asset and override completion write for a member, at `indent`: marked `override`, its signature,
+ * and a body that calls the parent's (returning its result when the engine reads one).
  */
 export function codeMemberStub(member: Pick<CodeBaseMember, "name" | "params" | "returns">, indent = "  ", unit = "  "): string {
   const args = member.params.map((param) => param.name).join(", ");
   const call = `super.${member.name}(${args});`;
-  return `${indent}${member.name}${codeMemberSignature(member)} {\n${indent}${unit}${member.returns ? `return ${call}` : call}\n${indent}}`;
+  return `${indent}override ${member.name}${codeMemberSignature(member)} {\n${indent}${unit}${member.returns ? `return ${call}` : call}\n${indent}}`;
 }
 
 let foreignNames: ReadonlyMap<string, readonly CodeBaseMember[]> | null = null;

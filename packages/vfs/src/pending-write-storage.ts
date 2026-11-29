@@ -121,7 +121,10 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
    * its write ran stays pending with the newer bytes.
    */
   async flush(paths?: readonly string[]): Promise<PendingFlushResult> {
-    const targets = paths ? [...new Set(paths.map(normalizePath))].filter((path) => this.entries.has(path)) : this.pendingPaths();
+    const listed = paths ? [...new Set(paths.map(normalizePath))].filter((path) => this.entries.has(path)) : this.pendingPaths();
+    // Asset files last: the plain files beside one (a Code asset's `.ts` source) land first, so an
+    // interrupted flush never leaves an asset on disk without them.
+    const targets = [...listed.filter((path) => !path.endsWith(".hasset")), ...listed.filter((path) => path.endsWith(".hasset"))];
     const result: PendingFlushResult = { written: [], failed: [] };
     for (const path of targets) {
       const entry = this.entries.get(path);

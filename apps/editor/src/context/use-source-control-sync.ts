@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type RefObject } from "react
 import type { ProjectDocument, SourceControlProjectSettings } from "@haptic/core";
 import {
   getHostPlatform,
+  getProjectFilesHost,
   isTestModeEnabled,
   type createAppSettingsStore,
 } from "@haptic/vfs";
@@ -182,9 +183,15 @@ export function useSourceControlSync({
       if (!paused) rescanPending = true;
       apply();
     });
+    // Desktop: the folder watch reports files changed outside the editor (an IDE's save) while it is visible.
+    const detachWatch = getProjectFilesHost()?.subscribeExternalChanges(() => {
+      rescanPending = true;
+      apply();
+    });
     return () => {
       detachQuiet();
       detachLifecycle();
+      detachWatch?.();
     };
   }, [runForegroundRescanRef, sourceControlRef, sourceControlSync]);
 

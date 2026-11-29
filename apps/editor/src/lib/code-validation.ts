@@ -8,6 +8,14 @@
  * - `code.foreign_member` (error, at the method): a method named after a member of another engine base, never of this
  *   class's base, so the engine never calls it.
  * - `code.override_params` (warning, at the method): an override with more required parameters than the engine passes.
+ * - `code.override_missing` (error, at the member): `override` on a member no parent has. A static member never
+ *   overrides one: no parent declares static members.
+ * - `code.override_keyword` (warning, at the member): a member that overrides a parent's without `override`. Plain
+ *   JavaScript without the keyword still compiles and runs; the keyword is TypeScript's and the strip removes it.
+ * - `code.override_constructor` (error): `override` on the constructor, which never overrides.
+ *
+ * What a member overrides: the engine base's events and functions, its Code ancestors' public methods and the engine
+ * members the base gives `this` (a method or field of that name replaces the engine's for this class's code).
  *
  * Private names (`_x`, `#x`) are never members. Ordinary methods and fields are not checked.
  */
@@ -24,23 +32,33 @@ export interface CodeMemberContext {
   parentName: string;
   /** Public methods of its Code ancestors. */
   ancestorMethods: readonly string[];
+  /**
+   * The engine members its base gives `this` (`this.getActorLocation()`, `code-api-members.ts`). A method of that
+   * name replaces the engine's for this class's code, so it is an override as TypeScript reads it.
+   */
+  inheritedMembers?: ReadonlySet<string>;
 }
 
 export const CODE_SUPER_MEMBER = "code.super_member";
 export const CODE_FOREIGN_MEMBER = "code.foreign_member";
 export const CODE_OVERRIDE_PARAMS = "code.override_params";
+export const CODE_OVERRIDE_MISSING = "code.override_missing";
+export const CODE_OVERRIDE_KEYWORD = "code.override_keyword";
+export const CODE_OVERRIDE_CONSTRUCTOR = "code.override_constructor";
 
 /** The problems of `analysis`'s methods and `super` calls against the class's Parent. */
-export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "methods" | "superCalls">, context: CodeMemberContext): CodeSourceDiagnostic[] {
+export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "methods" | "superCalls" | "members">, context: CodeMemberContext): CodeSourceDiagnostic[] {
   const diagnostics: CodeSourceDiagnostic[] = [];
   const own = new Map(context.members.map((member) => [member.name, member]));
   const everyBase = engineMembersByName();
   const inherited = new Set(context.ancestorMethods);
+  const foreignReported = new Set<string>();
   for (const method of analysis.methods) {
     const member = own.get(method.name);
     if (!member) {
       const foreign = everyBase.get(method.name);
       if (!foreign || inherited.has(method.name)) continue;
+      foreignReported.add(method.name);
       diagnostics.push({
         code: CODE_FOREIGN_MEMBER,
         message: `${context.baseName} has no ${foreign[0]!.title}; it will never run.`,
@@ -62,6 +80,30 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
       column: method.column,
       length: method.name.length,
     });
+  }
+  const engineMembers = context.inheritedMembers ?? new Set<string>();
+  const overridable = new Set([...own.keys(), ...inherited, ...engineMembers]);
+  for (const member of analysis.members) {
+    if (member.private) continue;
+    const at = { line: member.line, column: member.column, length: member.name.length };
+    if (member.kind === "constructor") {
+      if (member.override) diagnostics.push({ code: CODE_OVERRIDE_CONSTRUCTOR, message: "A constructor never overrides its parent's; remove override.", ...at });
+      continue;
+    }
+    const overrides = !member.static && overridable.has(member.name);
+    if (member.override && !overrides) {
+      // A method named after another base's member already says it will never run.
+      if (member.kind === "method" && foreignReported.has(member.name)) continue;
+      const title = everyBase.get(member.name)?.[0]?.title ?? humanizePropertyLabel(member.name);
+      diagnostics.push({ code: CODE_OVERRIDE_MISSING, message: `${context.parentName} has no ${member.static ? `static ${title}` : title}.`, ...at });
+    } else if (!member.override && overrides) {
+      diagnostics.push({
+        code: CODE_OVERRIDE_KEYWORD,
+        severity: "warning",
+        message: `${member.name} overrides ${context.parentName}'s ${member.name}; mark it override.`,
+        ...at,
+      });
+    }
   }
   const callable = new Set([...own.keys(), ...inherited, ...CODE_RESERVED_MEMBERS]);
   for (const call of analysis.superCalls) {

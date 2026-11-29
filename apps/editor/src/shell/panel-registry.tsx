@@ -86,7 +86,6 @@ const assetEditorPanelComponents = {
   "global-event-graph": lazyPanel(classPanels, (m) => m.GlobalEventGraphPanel),
   "global-event-details": lazyPanel(classPanels, (m) => m.GlobalEventDetailsPanel),
   "code-source": lazyPanel(codePanels, (m) => m.CodeSourcePanel),
-  "code-inspector": lazyPanel(codePanels, (m) => m.CodeInspectorPanel),
   "sprite-preview": lazyPanel(panels2d, (m) => m.SpritePreviewPanel),
   "sprite-details": lazyPanel(panels2d, (m) => m.SpriteDetailsPanel),
   "audio-preview": lazyPanel(dataPanels, (m) => m.AudioPreviewPanel),

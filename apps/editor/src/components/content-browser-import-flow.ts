@@ -8,6 +8,7 @@ import {
   expandImportZip,
   groupMsdfImportBatch,
   isImportableFileName,
+  pairCodeSourceImports,
   isZipFileName,
   pickerImportAccept,
   zipImportFolderName,
@@ -71,7 +72,7 @@ async function executeScriptInBatch(
     signal.throwIfAborted();
     let found: ExecuteScriptAsset[];
     try {
-      found = await executeScriptInImportFile(file.name, file.bytes, path);
+      found = await executeScriptInImportFile(file.name, file.bytes, path, file.sidecars ? new Map(Object.entries(file.sidecars)) : undefined);
     } catch {
       continue;
     }
@@ -150,7 +151,8 @@ async function expandZipImports(
       errors.push(`${zip.name}: It holds no files Haptic can import.`);
       continue;
     }
-    expandedZips.push({ zip, files: expanded.files });
+    // A Code asset's `.ts` source travels with it as a sidecar.
+    expandedZips.push({ zip, files: pairCodeSourceImports(expanded.files) });
   }
   return expandedZips;
 }
@@ -266,7 +268,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
           type: "Model" | "Animation";
         }> = [];
         const groups: ImportGroup[] = [
-          { folder: "", files: incoming.filter((file) => !isZipFileName(file.name)), imported: 0 },
+          { folder: "", files: pairCodeSourceImports(incoming.filter((file) => !isZipFileName(file.name))), imported: 0 },
         ];
         /** The files (by their bytes) whose Execute Script the user confirmed; every other file imports none. */
         let confirmedFiles = new Set<Uint8Array>();

@@ -1,0 +1,256 @@
+import { act, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { documentId, normalizeCodeAsset, type CodeAssetPayload, type DocumentRef } from "@haptic/core";
+import { decodeAssetDocument } from "@haptic/assets";
+import { OpfsStorageAdapter } from "@haptic/vfs";
+import { createProjectAsset } from "../lib/create-project-asset";
+import { installMemoryOpfs, unmountDocumentProvider } from "../testing/real-document-provider";
+import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
+import { DocumentProvider, useDocumentActions, type DocumentActions } from "./document-context";
+
+// Stand-ins shared by real-provider tests: see ../testing/real-document-provider.
+const provider = vi.hoisted(() => () => import("../testing/real-document-provider"));
+vi.mock("../lib/engine-plugins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-plugins")>()),
+  ensureEnginePluginStorage: (await provider()).emptyEngineStorage,
+}));
+vi.mock("../lib/engine-plugin-library", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-plugin-library")>()),
+  ensureEnginePluginLibrary: (await provider()).emptyEngineLibrary,
+}));
+vi.mock("../lib/engine-extensions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-extensions")>()),
+  ensureEngineExtensionStorage: (await provider()).emptyEngineStorage,
+}));
+vi.mock("../lib/engine-extension-library", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-extension-library")>()),
+  ensureEngineExtensionLibrary: (await provider()).emptyEngineLibrary,
+}));
+vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@haptic/render/scene-load-readiness")>()),
+  waitForSceneLoadingPaint: async () => {},
+}));
+
+const seen: { actions: DocumentActions | null; documents: DocumentStateProbe | null } = { actions: null, documents: null };
+
+function Probe() {
+  seen.actions = useDocumentActions();
+  seen.documents = useDocumentStateProbe();
+  return null;
+}
+
+function documents(): DocumentStateProbe {
+  if (!seen.documents) throw new Error("DocumentProvider has not rendered.");
+  return seen.documents;
+}
+
+const ASSET = "assets/Mover.code.hasset";
+const SOURCE = "assets/Mover.ts";
+const CODE_ID = documentId({ kind: "code", path: ASSET });
+const CODE_REF: DocumentRef = { kind: "code", path: ASSET, label: "Mover" };
+const decoder = new TextDecoder();
+
+/** A project with a saved Code asset `Mover`, its tab open. */
+async function openCodeProject(): Promise<DocumentActions> {
+  render(<DocumentProvider><Probe /></DocumentProvider>);
+  await waitFor(() => expect(documents().homepageReady).toBe(true));
+  const actions = seen.actions!;
+  await act(() => actions.createEmptyProject("Code", { kind: "2d" }));
+  await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Code", name: "Mover", parentClass: "Actor" }));
+  act(() => actions.noteAssetsCreated());
+  // As after New Asset and Save All: the change snapshot holds the new files.
+  await act(() => actions.saveAll());
+  await act(() => actions.openDocument(CODE_REF));
+  return actions;
+}
+
+function openCode(): CodeAssetPayload {
+  const doc = documents().openDocuments.find((entry) => entry.id === CODE_ID);
+  if (!doc?.content) throw new Error("The Code tab is not open.");
+  return normalizeCodeAsset(doc.content);
+}
+
+function codeDirty(): boolean {
+  return documents().openDocuments.find((entry) => entry.id === CODE_ID)!.dirty;
+}
+
+/** The project folder as another app (an IDE) sees it. */
+async function outside(): Promise<OpfsStorageAdapter> {
+  const storage = new OpfsStorageAdapter();
+  await storage.openDocumentsProject("Code");
+  return storage;
+}
+
+/** An external editor saves the `.ts`, a moment after anything the editor wrote. */
+async function editOutside(text: string): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await (await outside()).writeText(SOURCE, text);
+}
+
+/** Coming back to the app: the foreground rescan. */
+async function foreground(): Promise<void> {
+  const registry = documents().assetRegistry;
+  act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: false } })); });
+  act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: true } })); });
+  await waitFor(() => expect(documents().assetRegistry).not.toBe(registry));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+
+/** Asset folder writes (`assets/…`) made while `work` runs. */
+async function assetWrites(work: () => Promise<unknown>): Promise<string[]> {
+  const binary = vi.spyOn(OpfsStorageAdapter.prototype, "writeBinary");
+  const text = vi.spyOn(OpfsStorageAdapter.prototype, "writeText");
+  try {
+    await work();
+    return [...binary.mock.calls, ...text.mock.calls].map(([path]) => path)
+      .filter((path) => path.startsWith("assets/") && !path.startsWith("assets/.blobs/"));
+  } finally {
+    binary.mockRestore();
+    text.mockRestore();
+  }
+}
+
+beforeEach(installMemoryOpfs);
+
+afterEach(async () => {
+  await unmountDocumentProvider(seen.documents, seen.actions);
+  seen.actions = null;
+  seen.documents = null;
+});
+
+describe("Code documents and their .ts file", () => {
+  it("opens from the .ts, and a source edit saves the .ts alone", async () => {
+    const actions = await openCodeProject();
+    const disk = await outside();
+    expect(openCode().source).toBe(await disk.readText(SOURCE));
+    expect((await decodeAssetDocument(await disk.readBinary(ASSET))).payload).toEqual({});
+
+    // The first save stamps the members New Asset left out of the header; a body edit then writes the .ts alone.
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// first\n` }));
+    await act(() => actions.saveAll());
+    const edited = openCode().source.replace("super.tick(deltaSeconds);", "super.tick(deltaSeconds);\n    this.log(deltaSeconds);");
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: edited }));
+    expect(await assetWrites(() => act(() => actions.saveAll()))).toEqual([SOURCE]);
+    expect(await disk.readText(SOURCE)).toBe(edited);
+  });
+
+  it("rewrites the .code.hasset only when its header changes: a new parent writes the .ts, then the header", async () => {
+    const actions = await openCodeProject();
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { source: `${openCode().source}// first\n` }));
+    await act(() => actions.saveAll());
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { source: openCode().source.replace("extends Actor", "extends GameInstance") }));
+    expect(await assetWrites(() => act(() => actions.saveAll()))).toEqual([SOURCE, ASSET]);
+    expect(documents().assetRegistry!.getByPath(ASSET)!.header.parentClass).toBe("GameInstance");
+  });
+
+  it("takes an outside edit into a clean tab without asking, and never takes its own save for one", async () => {
+    const actions = await openCodeProject();
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// saved here\n` }));
+    await act(() => actions.saveAll());
+    await foreground();
+    expect(documents().externalChangePrompt).toBeNull();
+    expect(openCode().source.endsWith("// saved here\n")).toBe(true);
+
+    await editOutside("export default class Mover extends Actor {\n  beginPlay() {}\n}\n");
+    await foreground();
+    await waitFor(() => expect(openCode().source).toBe("export default class Mover extends Actor {\n  beginPlay() {}\n}\n"));
+    expect(codeDirty()).toBe(false);
+    expect(documents().externalChangePrompt).toBeNull();
+  });
+
+  it("keeps unsaved edits when the .ts changed outside: nothing overwrites the file until Keep Edits", async () => {
+    const actions = await openCodeProject();
+    const mine = `${openCode().source}// mine\n`;
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: mine }));
+    await editOutside("export default class Mover extends Actor {} // theirs\n");
+
+    // A save before any rescan noticed (Auto-Save) leaves the file and the edit alone, and asks.
+    await act(() => actions.saveAll());
+    expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {} // theirs\n");
+    expect(codeDirty()).toBe(true);
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
+
+    await act(async () => { actions.dismissExternalChange(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(() => actions.saveAll());
+    expect(await (await outside()).readText(SOURCE)).toBe(mine);
+    expect(codeDirty()).toBe(false);
+  });
+
+  it("Reload From Disk takes the file's text over unsaved edits", async () => {
+    const actions = await openCodeProject();
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));
+    await editOutside("export default class Mover extends Actor {} // theirs\n");
+    await foreground();
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
+
+    await act(() => actions.confirmExternalChangeReloadDocs([ASSET]));
+    expect(openCode().source).toBe("export default class Mover extends Actor {} // theirs\n");
+    expect(codeDirty()).toBe(false);
+    expect(decoder.decode(await (await outside()).readBinary(SOURCE))).toBe("export default class Mover extends Actor {} // theirs\n");
+  });
+
+  it("Auto-Save leaves the file alone too when the .ts changed outside a dirty tab", async () => {
+    const actions = await openCodeProject();
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));
+    await editOutside("export default class Mover extends Actor {} // theirs\n");
+    // The edit's interval restarts under fake timers.
+    act(() => actions.setAutoSavePaused(true));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => actions.setAutoSavePaused(false));
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state !== "saved"; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+    expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {} // theirs\n");
+    expect(codeDirty()).toBe(true);
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
+  });
+
+  it("Create From Template writes a missing .ts at once, with no Undo step or unsaved mark", async () => {
+    const actions = await openCodeProject();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await (await outside()).remove(SOURCE);
+    await foreground();
+    await waitFor(() => expect(openCode().sourceMissing).toBe(true));
+
+    await act(() => actions.restoreCodeSource(CODE_ID, "export default class Mover extends Actor {}\n"));
+    expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {}\n");
+    expect(openCode()).toEqual({ source: "export default class Mover extends Actor {}\n" });
+    expect(codeDirty()).toBe(false);
+    await act(() => actions.setActiveDocument(CODE_ID));
+    expect(documents().canUndoActiveDocument).toBe(false);
+    expect(documents().assetRegistry!.isCodeSourceMissing(ASSET)).toBe(false);
+  });
+
+  it("stamps the parent its source extends, by a Code class's declared name, in the header on save", async () => {
+    const actions = await openCodeProject();
+    await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Code", name: "Walker", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const walkerRef: DocumentRef = { kind: "code", path: "assets/Walker.code.hasset", label: "Walker" };
+    const walkerId = documentId(walkerRef);
+    await act(() => actions.openDocument(walkerRef));
+    const walker = () => normalizeCodeAsset(documents().openDocuments.find((entry) => entry.id === walkerId)!.content);
+    const header = (path: string) => documents().assetRegistry!.getByPath(path)!.header;
+
+    // Mover's source declares GlideClass; Walker extends it by that name.
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { source: openCode().source.replace("class Mover extends", "class GlideClass extends") }));
+    await act(() => actions.saveAll());
+    expect(header(ASSET).payload.codeClassName).toBe("GlideClass");
+    await act(() => actions.applyAssetDocumentChange(walkerId, { source: walker().source.replace("extends Actor", "extends GlideClass") }));
+    await act(() => actions.saveAll());
+    expect(header("assets/Walker.code.hasset").parentClass).toBe("Mover");
+    // Editing extends back reparents it again.
+    await act(() => actions.applyAssetDocumentChange(walkerId, { source: walker().source.replace("extends GlideClass", "extends GameInstance") }));
+    await act(() => actions.saveAll());
+    expect(header("assets/Walker.code.hasset").parentClass).toBe("GameInstance");
+  });
+});
+

@@ -4,7 +4,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { EditorState } from "@codemirror/state";
 import { codeBaseMembersFor } from "@haptic/object-model";
 import { codeCompletionSource } from "./code-completions";
-import { codeOverrideInsertion, type CodeParentMembers } from "./code-override-completions";
+import { codeConstructorInsertion, codeOverrideInsertion, type CodeParentMembers } from "./code-override-completions";
 import { loadCodeTools } from "./code-tools";
 
 const CARET = "|";
@@ -29,13 +29,14 @@ describe("override completion", () => {
   ti|
 }`, ACTOR);
     expect(result?.options.map((option) => [option.label, option.detail])).toEqual([
+      ["constructor", "()"],
       ["tick", "(deltaSeconds: number)"],
       ["physicsTick", "(deltaSeconds: number)"],
       ["destroyed", "()"],
     ]);
   });
 
-  it("inserts the whole method, indented as the line, with the caret on its body's first line", async () => {
+  it("inserts the whole method marked override, indented as the line, with the caret on its body's first line", async () => {
     const text = `export default class Made extends CustomEasingCurve {
     ev|
 }`;
@@ -47,7 +48,7 @@ describe("override completion", () => {
     const next = state.update(codeOverrideInsertion(state, result!.from, text.indexOf(CARET), EASING.members[0]!)).state;
     const caret = next.selection.main.head;
     expect(next.doc.toString().slice(0, caret) + CARET + next.doc.toString().slice(caret)).toBe(`export default class Made extends CustomEasingCurve {
-    evaluate(alpha: number): number {
+    override evaluate(alpha: number): number {
       return super.evaluate(alpha);|
     }
 }`);
@@ -65,7 +66,7 @@ describe("override completion", () => {
   |
 }`, parents, true);
     expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([
-      ["physicsTick", "(deltaSeconds: number)"], ["open", "(by: number): string"],
+      ["constructor", "()"], ["physicsTick", "(deltaSeconds: number)"], ["open", "(by: number): string"],
     ]);
     const afterSuper = await complete(`export default class Made extends Door {
   beginPlay() {
@@ -74,6 +75,29 @@ describe("override completion", () => {
 }`, parents);
     expect(afterSuper.result?.from).toBe(afterSuper.state.doc.toString().indexOf("super.") + "super.".length);
     expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
+  });
+
+  it("completes after a typed override without writing it twice, and marks a Code ancestor's method override", async () => {
+    const parents: CodeParentMembers = {
+      members: codeBaseMembersFor("Actor").members,
+      ancestorMethods: [{ name: "open", params: [{ name: "by", annotation: "number", optional: false }], returnAnnotation: "string" }],
+    };
+    const text = `export default class Made extends Door {
+  override op|
+}`;
+    const { state, result } = await complete(text, parents);
+    // The constructor never takes override, so it is not offered after one.
+    expect(result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
+    const open = result!.options.find((option) => option.label === "open")!;
+    const next = state.update(codeOverrideInsertion(state, result!.from, text.indexOf(CARET), { name: "open", params: [{ name: "by", type: "number", source: { kind: "arg", key: "by" } }], returns: "string" })).state;
+    expect(open.detail).toBe("(by: number): string");
+    expect(next.doc.toString()).toBe(`export default class Made extends Door {
+  override open(by: number): string {
+    return super.open(by);
+  }
+}`);
+    const fresh = EditorState.create({ doc: "class A {\n  \n}", extensions: [javascript({ typescript: true })] });
+    expect(fresh.update(codeOverrideInsertion(fresh, 12, 12, parents.members[0]!)).state.doc.toString()).toBe("class A {\n  override beginPlay() {\n    super.beginPlay();\n  }\n}");
   });
 
   it("is not offered inside a method body or outside the class", async () => {
@@ -103,5 +127,38 @@ export default class Made extends Actor {
   }
 }`, ACTOR);
     expect(ctx.result?.options.map((option) => option.label)).toContain("delay");
+  });
+
+  it("offers the constructor only to a class without one, writing tickEnabled only where the base ticks", async () => {
+    const text = `export default class Made extends Actor {
+  con|
+}`;
+    const { state, result } = await complete(text, ACTOR);
+    expect(result?.options[0]?.label).toBe("constructor");
+    const next = state.update(codeConstructorInsertion(state, result!.from, text.indexOf(CARET), true)).state;
+    expect(next.doc.toString()).toBe(`export default class Made extends Actor {
+  constructor() {
+    super();
+    this.tickEnabled = true;
+  }
+}`);
+    const easing = EditorState.create({ doc: "class A {\n  \n}" });
+    expect(easing.update(codeConstructorInsertion(easing, 12, 12, false)).state.doc.toString()).toBe("class A {\n  constructor() {\n    super();\n  }\n}");
+    const present = await complete(`export default class Made extends Actor {
+  constructor() { super(); }
+  |
+}`, ACTOR, true);
+    expect(present.result?.options.map((option) => option.label)).not.toContain("constructor");
+  });
+
+  it("offers tickEnabled and tickInterval after this. only on a base that ticks", async () => {
+    const text = (parent: string) => `export default class Made extends ${parent} {
+  constructor() {
+    super();
+    this.ti|
+  }
+}`;
+    expect((await complete(text("Actor"), ACTOR)).result?.options.map((option) => option.label)).toEqual(expect.arrayContaining(["tickEnabled", "tickInterval"]));
+    expect((await complete(text("CustomEasingCurve"), EASING)).result?.options.map((option) => option.label)).not.toContain("tickEnabled");
   });
 });

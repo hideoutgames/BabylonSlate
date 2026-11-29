@@ -154,8 +154,11 @@ export interface ScriptContext {
    * (`ctx` is the call's own context) with `args`, and hands its result to the engine as `call.result` says.
    */
   codeInvoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, call: CodeCall): unknown;
-  /** A compiled Code asset's Event Tick: `tick(deltaSeconds)`, every `interval` seconds when above 0. */
-  codeTick(ctx: ScriptContext, interval: number): unknown;
+  /**
+   * A compiled Code asset's Event Tick: `tick(deltaSeconds)` while the instance's `tickEnabled` is on, every
+   * `tickInterval` seconds when above 0 (both read each step, so changes apply from the next one).
+   */
+  codeTick(ctx: ScriptContext): unknown;
   variableReference(target: EngineObject | null | undefined, name: string, implicitSelf?: boolean): TweenReference | null;
   tweenValue(reference: TweenReference | null, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown): PromiseLike<boolean>;
   tweenProperty(target: unknown, property: string, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown, space?: unknown): PromiseLike<boolean>;

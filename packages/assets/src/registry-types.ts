@@ -150,6 +150,8 @@ export interface RegistryHost extends Pick<
   readonly roots: ReadonlyMap<string, ContentRoot>;
   readonly knownFolders: ReadonlySet<string>;
   readonly guidConflicts: Map<string, GuidConflict>;
+  /** Code source files (`.ts`) known to exist (`noteCompanion`). */
+  readonly sourceFiles: ReadonlySet<string>;
   readonly alignmentRequeues: Set<string>;
   readonly textureWriteChain: ReadonlyMap<string, Promise<void>>;
   readonly loader: AccountedPayloadLoader;
@@ -187,5 +189,11 @@ export interface RegistryHost extends Pick<
   blobsOf(root: ContentRoot): BlobStore;
   storageForAsset(asset: IndexedAsset): ProjectStorage;
   blobsForAsset(asset: IndexedAsset): BlobStore;
+  /**
+   * An asset file's mtime; for a Code asset the later of its `.code.hasset` and its `.ts` source,
+   * whose presence it records (`noteCompanion`), so an edit to either counts as a change.
+   */
   statMtime(storage: ProjectStorage, path: string): Promise<number | null>;
+  /** Record that a companion file (a Code asset's `.ts`) exists at `path` now, or no longer does. */
+  noteCompanion(path: string, present: boolean): void;
 }

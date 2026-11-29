@@ -28,6 +28,16 @@ export async function deleteFolderUnlocked(host: RegistryHost, rootId: string, r
       host.removeKnownFolder(known);
     }
   }
+  relocateSourceFiles(host, folderPath, null);
+}
+
+/** Code sources under `from` moved with their folder to `to`, or were removed with it (`to` null). */
+function relocateSourceFiles(host: RegistryHost, from: string, to: string | null): void {
+  for (const path of [...host.sourceFiles]) {
+    if (!isWithinFolder(path, from)) continue;
+    host.noteCompanion(path, false);
+    if (to !== null) host.noteCompanion(`${to}${path.slice(from.length)}`, true);
+  }
 }
 
 export async function createFolderUnlocked(host: RegistryHost, rootId: string, relativeFolder: string): Promise<void> {
@@ -97,6 +107,7 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
     throw error;
   }
   held.restore(relocate);
+  relocateSourceFiles(host, fromPath, toPath);
   for (const asset of assets) {
     const path = relocate(asset.path);
     host.byPath.delete(asset.path);
@@ -171,6 +182,7 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
   // If removal fails, the complete copy remains for recovery.
   await sourceStorage.remove(fromPath);
   held.restore(relocate, targetPending ?? undefined);
+  relocateSourceFiles(host, fromPath, toPath);
   for (const asset of assets) {
     const path = relocate(asset.path);
     host.indexHeader(target.id, path, headers.get(asset.path)!, false, await host.statMtime(targetStorage, path));

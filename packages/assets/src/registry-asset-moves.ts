@@ -5,6 +5,7 @@ import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type Has
 import { joinRootPath, parentPath, renamedAssetPath } from "./registry-paths";
 import type { IndexedAsset, RegistryHost } from "./registry-types";
 import { moveStorageFile } from "./storage-move";
+import { assertCompanionFree, moveCompanion } from "./registry-companions";
 
 export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId: string, newRelativePath: string): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
@@ -18,6 +19,11 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
   return host.withReservedPath(newPath, `Target path already exists: ${newPath}`, async () => {
     const bytes = await storage.readBinary(asset.path);
     const pending = host.pendingOf(root);
+    if (newPath.toLowerCase() !== asset.path.toLowerCase()) {
+      await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
+    }
+    // The companion (a Code asset's `.ts`) moves first, so the moved asset finds its source.
+    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath });
     if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, bytes);
     else await moveStorageFile(storage, asset.path, newPath, bytes);
     // Keep inbound refs: guid identity is unchanged, only the storage path moves.
@@ -60,10 +66,13 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     if (header.guid !== asset.header.guid) {
       throw new SourceRevisionChangedError(`Asset changed on disk before it could be moved: ${asset.path}`);
     }
+    await assertCompanionFree(targetStorage, newPath, (path) => `Target path already exists: ${path}`);
     const dir = parentPath(newPath);
     if (dir) await targetStorage.mkdir(dir, true);
     const sourcePending = host.pendingOf(source);
     const targetPending = host.pendingOf(target);
+    await moveCompanion(host, { storage: sourceStorage, pending: sourcePending, assetPath: asset.path },
+      { storage: targetStorage, pending: targetPending, assetPath: newPath });
     if (sourcePending?.isPending(asset.path) && targetPending) {
       // An unsaved asset stays unsaved; a target on other storage gets it written.
       targetPending.stage(newPath, bytes);
@@ -116,6 +125,11 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
   if (newPath !== asset.path) {
     const root = host.roots.get(asset.rootId);
     const pending = root ? host.pendingOf(root) : null;
+    // A rename moves a Code asset's `.ts` with it; the source text (its class name) is left as written.
+    if (newPath.toLowerCase() !== asset.path.toLowerCase()) {
+      await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
+    }
+    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath });
     if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);
     else await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
     host.repathGuidConflicts((path) => path === asset.path ? newPath : path);

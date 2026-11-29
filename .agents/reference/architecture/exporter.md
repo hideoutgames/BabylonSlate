@@ -11,6 +11,7 @@ Export Game and Preview Build: the headless `@haptic/exporter` closure and packe
 - Export Game and Preview Build share one closure and compile path (`collectAndExportGame`). A reached asset that fails to load, has a non-current format version, or whose Class / Animation Graph codegen throws fails the export by name; nothing ships silently without it.
 - Preview Build packs PNG/pixels, never KTX2 (`use-preview-build.ts` passes `transcoderAvailable: false`), so a cold iframe matches overlay Play; Export Game packs KTX2 only when the full self-hosted transcoder ships.
 - No game HUD keys in `GameManifest`; the player never hydrates a HUD and never packs EditorUtilityInterface assets.
+- Exports pack registry assets only: plain project files never ship, so a Code asset's `.ts` reaches a game only as the compiled sidecar its document compiles to (read through `ProjectService.loadDocument`, which joins the `.ts`), and the IDE files (`haptic.d.ts`, `tsconfig.json`, [scripting](scripting.md#code-assets)) are never exported. A missing `.ts` is the compile error `code.source_missing`, which fails the export.
 
 ## Ownership
 
