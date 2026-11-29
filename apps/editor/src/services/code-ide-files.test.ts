@@ -7,7 +7,7 @@ import { codeIdeFilesKey, syncCodeIdeFiles } from "./code-ide-files";
 const encoder = new TextEncoder();
 
 function code(guid: string, name: string, parentClass = "Actor"): ImportResult {
-  const document = { source: `export default class ${name} extends ${parentClass} {}\n`, tickEnabled: true, tickInterval: 0, defaults: {} };
+  const document = { source: `export default class ${name} extends ${parentClass} {}\n` };
   return {
     guid, type: "Code", name, version: 1, dependencies: [], parentClass, payload: {},
     chunks: [{ id: "document", kind: "document", mime: "application/json", data: encoder.encode(JSON.stringify(document)) }],

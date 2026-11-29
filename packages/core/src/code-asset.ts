@@ -58,8 +58,9 @@ export function isClassAssetType(type: string | null | undefined): type is Class
 }
 
 /**
- * A Code asset's payload. The class's identity is the asset (its class id is the file stem);
- * the default-exported class name in `source` is cosmetic.
+ * A Code asset's payload. The class's identity is the asset (its class id is the file stem); everything
+ * about the class (its name, its parent through `extends`, its fields' starting values and its Tick
+ * settings, set in its constructor) is written in its source.
  */
 export interface CodeAssetPayload {
   /**
@@ -67,49 +68,32 @@ export interface CodeAssetPayload {
    * the asset's `.ts` file (`codeSourcePathFor`), never in the `.code.hasset`; documents carry it in memory.
    */
   source: string;
-  /** Whether the class's `tick` runs. */
-  tickEnabled: boolean;
-  /** Seconds between ticks; 0 ticks every simulation step. */
-  tickInterval: number;
-  /** Class field values that replace the initialisers in `source`, by field name. */
-  defaults: Record<string, unknown>;
   /** In memory only: the `.ts` file was missing when the document was read, so `source` is empty. */
   sourceMissing?: true;
 }
 
-/** What a `.code.hasset` stores in its document chunk: everything but the source. */
-export type CodeAssetSettings = Omit<CodeAssetPayload, "source" | "sourceMissing">;
+/** What a `.code.hasset` stores in its document chunk: nothing (its header carries what readers need). */
+export type CodeAssetSettings = Record<string, never>;
 
-/** The stored part of a Code payload, normalized. */
+/** The stored part of a Code payload: empty. */
 export function codeAssetSettings(value: unknown): CodeAssetSettings {
-  const { source: _source, sourceMissing: _missing, ...settings } = normalizeCodeAsset(value);
-  void _source;
-  void _missing;
-  return settings;
+  void value;
+  return {};
 }
 
-/** The longest Tick Interval a Code class takes, as for Actor Defaults. */
-export const MAX_CODE_TICK_INTERVAL_SECONDS = 3600;
-
 export function createDefaultCodeAsset(source = ""): CodeAssetPayload {
-  return { source, tickEnabled: true, tickInterval: 0, defaults: {} };
+  return { source };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Every Code payload reader goes through here: missing or wrong fields read as their defaults. */
+/** Every Code payload reader goes through here: anything but the source (and its missing mark) is dropped. */
 export function normalizeCodeAsset(value: unknown): CodeAssetPayload {
   const record = isRecord(value) ? value : {};
-  const interval = typeof record.tickInterval === "number" && Number.isFinite(record.tickInterval)
-    ? Math.min(MAX_CODE_TICK_INTERVAL_SECONDS, Math.max(0, record.tickInterval))
-    : 0;
   return {
     source: typeof record.source === "string" ? record.source : "",
-    tickEnabled: record.tickEnabled !== false,
-    tickInterval: interval,
-    defaults: isRecord(record.defaults) ? { ...record.defaults } : {},
     ...(record.sourceMissing === true ? { sourceMissing: true as const } : {}),
   };
 }

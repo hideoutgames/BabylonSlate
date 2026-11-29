@@ -177,7 +177,7 @@ describe("generated code never runs asset text", () => {
 });
 
 describe("Code assets", () => {
-  it("make code only of their source: the asset's name, path, defaults and Tick settings stay data", async () => {
+  it("make code only of their source: the asset's name and path stay data", async () => {
     const tools = await loadCodeTools();
     const { bundles, diagnostics } = compileCodeDocumentsWith(tools, [{
       path: `assets/${HOSTILE}.code.hasset`,
@@ -185,9 +185,6 @@ describe("Code assets", () => {
       parentClassId: "Actor",
       content: {
         source: "export default class Door extends Actor {\n  speed = 1;\n  open(by: number) { return by; }\n  tick(deltaSeconds: number) {}\n}\n",
-        tickEnabled: true,
-        tickInterval: HOSTILE,
-        defaults: { speed: HOSTILE, [HOSTILE]: HOSTILE },
       },
     }], { parentOf: () => null, codeClassIds: new Set() });
     expect(diagnostics).toEqual([]);

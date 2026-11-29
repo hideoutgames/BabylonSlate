@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasCodeSourceErrors, isCodeClassName, renameCodeExtends, replaceSourceRange } from "./code-source";
+import { isCodeClassName, replaceSourceRange } from "./code-source";
 import { loadCodeTools } from "./code-tools";
 
 async function diagnose(source: string, parent = "Actor") {
@@ -15,7 +15,7 @@ describe("analyzeCodeSource diagnostics", () => {
     ["a named export", "export const speed = 1;\nexport default class A extends Actor {}\n", [["code.named_export", 1, 1]]],
     ["an import", "import x from \"y\";\nexport default class A extends Actor {}\n", [["code.import", 1, 1]]],
     ["a missing extends", "export default class A {\n}\n", [["code.extends_missing", 1, 16]]],
-    ["extends that is not the Parent", "export default class A extends Pawn {}\n", [["code.extends_parent", 1, 32]]],
+    ["a tick setting declared as a field", "export default class A extends Actor {\n  tickInterval = 0.5;\n}\n", [["code.reserved_member", 2, 3]]],
     ["a syntax error", "export default class A extends Actor {\n  tick( {\n}\n", [["code.syntax", 4, 1]]],
     ["a TypeScript syntax error", "export default class A extends Actor {\n  speed: = 1;\n}\n", [["code.syntax", 2, 10]]],
     ["a constructor with a required parameter", "export default class A extends Actor {\n  constructor(speed: number) { super(); }\n}\n", [["code.constructor_params", 2, 15]]],
@@ -26,7 +26,7 @@ describe("analyzeCodeSource diagnostics", () => {
   });
 
   it("reads columns from the authored line where a stripped type stood before them", async () => {
-    expect(await diagnose("export default class A<T extends object = {}> extends Pawn {}\n")).toEqual([["code.extends_parent", 1, 55]]);
+    expect(await diagnose("export default class A<T extends object = {}> extends Pawn {\n  readonly ctx: number = 1;\n}\n")).toEqual([["code.reserved_member", 2, 12]]);
   });
 
   it("accepts a constructor whose parameters have defaults", async () => {
@@ -63,7 +63,7 @@ export default class Door<T = number> extends Actor implements Options {
   });
 });
 
-describe("Code source edits from the Inspector", () => {
+describe("Code source ranges", () => {
   it("renames the class and changes its extends at their written ranges, leaving the rest", async () => {
     const tools = await loadCodeTools();
     const source = "// Door\nexport default class Door<T = string> extends Actor { beginPlay() { super.beginPlay(); } }\n";
@@ -75,17 +75,9 @@ describe("Code source edits from the Inspector", () => {
     expect(tools.analyze(reparented, "Lockable").diagnostics).toEqual([]);
   });
 
-  it("makes extends naming another class than the Parent a warning only", async () => {
+  it("takes extends naming any class without a warning: the code names the parent", async () => {
     const tools = await loadCodeTools();
-    const { diagnostics } = tools.analyze("export default class A extends Door {}\n", "Gate");
-    expect(diagnostics).toEqual([expect.objectContaining({ code: "code.extends_parent", severity: "warning" })]);
-    expect(hasCodeSourceErrors(diagnostics)).toBe(false);
-  });
-
-  it("renames the default class's extends for a renamed Parent, and nothing else", () => {
-    expect(renameCodeExtends("// extends Door\nexport default class A<T extends Door> extends Door {\n  x = Door;\n}\n", "Door", "Gate"))
-      .toBe("// extends Door\nexport default class A<T extends Door> extends Gate {\n  x = Door;\n}\n");
-    expect(renameCodeExtends("export default class A extends Doorway {}\n", "Door", "Gate")).toBe("export default class A extends Doorway {}\n");
+    expect(tools.analyze("export default class A extends Door {}\n", "Gate").diagnostics).toEqual([]);
   });
 
   it("takes only identifiers as Class Names", () => {

@@ -15,7 +15,7 @@ async function compile(docs: ReadonlyArray<{ name: string; parent: string; sourc
   const parents = new Map(docs.map((doc) => [doc.name, doc.parent]));
   const result = compileCodeDocumentsWith(tools, docs.map((doc) => ({
     path: `assets/${doc.name}.code.hasset`, parentClassId: doc.parent,
-    content: { source: doc.source, tickEnabled: true, tickInterval: 0, defaults: {} },
+    content: { source: doc.source },
   })), { parentOf: (id) => parents.get(id) ?? null, codeClassIds: new Set(parents.keys()) });
   expect(result.diagnostics).toEqual([]);
   return result.bundles;

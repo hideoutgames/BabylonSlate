@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
-import { codeSourceForParent } from "./code-source";
 import { codeTemplateSource } from "./code-template";
 import { loadCodeTools } from "./code-tools";
 
@@ -74,18 +73,16 @@ describe("Code members against the Parent", () => {
 });
 
 describe("reparenting a Code asset", () => {
-  it("rewrites only extends, then reports what the new Parent never calls, and clears when changed back", async () => {
-    const tools = await loadCodeTools();
+  it("is an edit of extends: reports what the new Parent never calls, and clears when changed back", async () => {
     const actorSource = codeTemplateSource("Made", "Actor");
-    const moved = codeSourceForParent(actorSource, tools.analyze(actorSource, "Actor"), "GameInstance");
-    expect(moved).toBe(actorSource.replace("extends Actor {", "extends GameInstance {"));
+    const moved = actorSource.replace("extends Actor {", "extends GameInstance {");
     expect(await problems(moved, "GameInstance")).toEqual({ compiled: false, diagnostics: [
-      ["error", "code.foreign_member", 2, 3, 9, "Line 2: Game Instance has no Begin Play; it will never run."],
-      ["error", "code.super_member", 3, 11, 9, "Line 3: Game Instance has no Begin Play."],
-      ["error", "code.foreign_member", 10, 3, 9, "Line 10: Game Instance has no Destroyed; it will never run."],
-      ["error", "code.super_member", 11, 11, 9, "Line 11: Game Instance has no Destroyed."],
+      ["error", "code.foreign_member", 7, 3, 9, "Line 7: Game Instance has no Begin Play; it will never run."],
+      ["error", "code.super_member", 8, 11, 9, "Line 8: Game Instance has no Begin Play."],
+      ["error", "code.foreign_member", 15, 3, 9, "Line 15: Game Instance has no Destroyed; it will never run."],
+      ["error", "code.super_member", 16, 11, 9, "Line 16: Game Instance has no Destroyed."],
     ] });
-    const back = codeSourceForParent(moved, tools.analyze(moved, "GameInstance"), "Actor");
+    const back = moved.replace("extends GameInstance {", "extends Actor {");
     expect(back).toBe(actorSource);
     expect(await problems(back, "Actor")).toEqual({ compiled: true, diagnostics: [] });
   });

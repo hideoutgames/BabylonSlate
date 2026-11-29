@@ -10,7 +10,7 @@ import { ensureSyntaxTree, getIndentUnit, syntaxTree } from "@codemirror/languag
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import type { CodeBaseMember } from "@haptic/object-model";
 import type { CodeMethod } from "./code-source";
-import { codeMemberSignature, codeMemberStub } from "./code-members";
+import { codeBaseTicks, codeMemberSignature, codeMemberStub } from "./code-members";
 
 /** A Code ancestor's public method, as its saved header lists it (`CodeHeaderMeta.codeMethods`). */
 export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation">;
@@ -88,6 +88,25 @@ function overrideOption(member: StubMember): Completion {
   };
 }
 
+/** The constructor stub at member position: `super()`, then `this.tickEnabled = true` where the base ticks. */
+export function codeConstructorInsertion(state: EditorState, from: number, to: number, ticks: boolean): TransactionSpec {
+  const line = state.doc.lineAt(from);
+  const indent = /^\s*/.exec(line.text)![0];
+  const unit = " ".repeat(getIndentUnit(state));
+  const text = [`constructor() {`, `${indent}${unit}super();`, ...(ticks ? [`${indent}${unit}this.tickEnabled = true;`] : []), `${indent}}`].join("\n");
+  return { changes: { from, to, insert: text }, selection: { anchor: from + text.lastIndexOf("\n") } };
+}
+
+function constructorOption(ticks: boolean): Completion {
+  return {
+    label: "constructor",
+    type: "method",
+    detail: "()",
+    boost: 30,
+    apply: (view, _completion, from, to) => view.dispatch(codeConstructorInsertion(view.state, from, to, ticks)),
+  };
+}
+
 /**
  * Override and `super.` completions, or null where neither applies (the caller's other completions then run).
  * `defined` are the class's own method names; `describe` gives an event member's description from its node.
@@ -110,5 +129,7 @@ export function codeOverrideCompletions(
   const options = parentStubs(parents)
     .filter((member) => !defined.has(member.name))
     .map((member) => overrideOption({ ...member, description: member.description ?? describe?.(member as CodeBaseMember) }));
+  // A class with no constructor is offered the one New Asset writes for its base.
+  if (!/\bconstructor\s*\(/.test(context.state.doc.toString())) options.unshift(constructorOption(codeBaseTicks(parents.members)));
   return options.length > 0 ? { from, options, validFor: /^[\w$]*$/ } : null;
 }

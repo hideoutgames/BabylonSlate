@@ -339,7 +339,6 @@ describe("collectAndExportGame", () => {
   describe("a Code asset", () => {
     const doorPayload = {
       source: "export default class Door extends Actor {\n  opened = false;\n  beginPlay() {\n    this.opened = true;\n    this.log(\"door open\");\n  }\n}\n",
-      tickEnabled: true, tickInterval: 0, defaults: {},
     };
     const scene = { ...createDefaultScene(), actors: [createActor("door", "Door", { classId: "Door" })] };
     const exportDoor = (assertTrustGatedNodesAllowed?: (findings: readonly TrustGateFinding[]) => void, payload: unknown = doorPayload) => collectAndExportGame({

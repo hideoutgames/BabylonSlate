@@ -4,7 +4,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { EditorState } from "@codemirror/state";
 import { codeBaseMembersFor } from "@haptic/object-model";
 import { codeCompletionSource } from "./code-completions";
-import { codeOverrideInsertion, type CodeParentMembers } from "./code-override-completions";
+import { codeConstructorInsertion, codeOverrideInsertion, type CodeParentMembers } from "./code-override-completions";
 import { loadCodeTools } from "./code-tools";
 
 const CARET = "|";
@@ -29,6 +29,7 @@ describe("override completion", () => {
   ti|
 }`, ACTOR);
     expect(result?.options.map((option) => [option.label, option.detail])).toEqual([
+      ["constructor", "()"],
       ["tick", "(deltaSeconds: number)"],
       ["destroyed", "()"],
     ]);
@@ -63,7 +64,7 @@ describe("override completion", () => {
   destroyed() {}
   |
 }`, parents, true);
-    expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([["open", "(by: number): string"]]);
+    expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([["constructor", "()"], ["open", "(by: number): string"]]);
     const afterSuper = await complete(`export default class Made extends Door {
   beginPlay() {
     super.|
@@ -100,5 +101,38 @@ export default class Made extends Actor {
   }
 }`, ACTOR);
     expect(ctx.result?.options.map((option) => option.label)).toContain("delay");
+  });
+
+  it("offers the constructor only to a class without one, writing tickEnabled only where the base ticks", async () => {
+    const text = `export default class Made extends Actor {
+  con|
+}`;
+    const { state, result } = await complete(text, ACTOR);
+    expect(result?.options[0]?.label).toBe("constructor");
+    const next = state.update(codeConstructorInsertion(state, result!.from, text.indexOf(CARET), true)).state;
+    expect(next.doc.toString()).toBe(`export default class Made extends Actor {
+  constructor() {
+    super();
+    this.tickEnabled = true;
+  }
+}`);
+    const easing = EditorState.create({ doc: "class A {\n  \n}" });
+    expect(easing.update(codeConstructorInsertion(easing, 12, 12, false)).state.doc.toString()).toBe("class A {\n  constructor() {\n    super();\n  }\n}");
+    const present = await complete(`export default class Made extends Actor {
+  constructor() { super(); }
+  |
+}`, ACTOR, true);
+    expect(present.result?.options.map((option) => option.label)).not.toContain("constructor");
+  });
+
+  it("offers tickEnabled and tickInterval after this. only on a base that ticks", async () => {
+    const text = (parent: string) => `export default class Made extends ${parent} {
+  constructor() {
+    super();
+    this.ti|
+  }
+}`;
+    expect((await complete(text("Actor"), ACTOR)).result?.options.map((option) => option.label)).toEqual(expect.arrayContaining(["tickEnabled", "tickInterval"]));
+    expect((await complete(text("CustomEasingCurve"), EASING)).result?.options.map((option) => option.label)).not.toContain("tickEnabled");
   });
 });

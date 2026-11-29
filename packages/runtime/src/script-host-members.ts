@@ -305,7 +305,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     get breakpoints() { return breakpoints(); },
     formatValue: (value) => formatValue(value),
     codeInvoke: (ctx, method, args, call) => host.code.invoke(ctx, method, args, call),
-    codeTick: (ctx, interval) => host.code.tick(ctx, interval),
+    codeTick: (ctx) => host.code.tick(ctx),
     checkInfiniteLoop: (location) => {
       try {
         services.checkInfiniteLoop?.();

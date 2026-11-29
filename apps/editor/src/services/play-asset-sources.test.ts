@@ -1640,7 +1640,7 @@ describe("a Code asset no tab has open", () => {
     }, chunks: [] }));
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
-    const document = { source: "export default class Door extends Actor {}\n", tickEnabled: true, tickInterval: 0, defaults: {} };
+    const document = { source: "export default class Door extends Actor {}\n" };
     await registry.createAsset("project", "Door.code.hasset", {
       guid: "door", type: "Code", name: "Door", version: currentFormat("Code"), dependencies: [], parentClass: "Actor", payload: {},
       chunks: [{ id: "document", kind: "document", mime: "application/json", data: new TextEncoder().encode(JSON.stringify(document)) }],
@@ -1659,7 +1659,7 @@ describe("a Code asset no tab has open", () => {
   it("compiles from its .ts file, and again when only the .ts changed on disk", async () => {
     const { storage, compile, acquire, storedDoor, loading } = await codeFixture();
     await acquire();
-    expect(storedDoor(0)).toEqual({ source: "export default class Door extends Actor {}\n", tickEnabled: true, tickInterval: 0, defaults: {} });
+    expect(storedDoor(0)).toEqual({ source: "export default class Door extends Actor {}\n" });
 
     // An external editor's save: the `.code.hasset` and its revision are unchanged.
     await storage.writeText("assets/Door.ts", "export default class Door extends Actor {\n  beginPlay() {}\n}\n");

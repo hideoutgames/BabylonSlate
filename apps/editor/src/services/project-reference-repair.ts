@@ -24,7 +24,6 @@ import {
 } from "@haptic/assets";
 import { validateClassDeletionReplacements } from "../lib/class-deletion";
 import { classIdFromClassAsset } from "../lib/class-asset-lookup";
-import { renameCodeExtends } from "../lib/code-source";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import type { ProjectService } from "./project-service";
 
@@ -75,19 +74,8 @@ async function planClassReferenceReplacements(
       parentClass: asset.header.parentClass ?? null,
       dependencies: asset.header.dependencies,
     }, replacements);
-    // A Code child's source names its Parent in `extends`; it follows the rename (the old name would
-    // still run, with a warning).
-    const previousParent = asset.header.parentClass ?? null;
-    const nextParent = header.value.parentClass;
-    if (asset.header.type === CODE_ASSET_TYPE && previousParent && nextParent && nextParent !== previousParent) {
-      const payload = walked.value as Record<string, unknown>;
-      const source = typeof payload.source === "string" ? payload.source : "";
-      const renamed = renameCodeExtends(source, previousParent, nextParent);
-      if (renamed !== source) {
-        walked.value = { ...payload, source: renamed } as typeof walked.value;
-        walked.changed = true;
-      }
-    }
+    // A Code child names its parent's class in its source, which a renamed asset file does not change: only its
+    // header's parent id follows here, and its next save stamps it from the source again.
     if (!walked.changed && !header.changed) continue;
     if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
       throw new Error(`${asset.path} is read-only and still references a selected Class.`);

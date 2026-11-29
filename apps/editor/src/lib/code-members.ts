@@ -21,6 +21,11 @@ export function codeEngineMembersFor(parentClass: string, parentOf?: ParentOf): 
   return codeBaseMembersFor(codeEngineBaseOf(parentClass, parentOf)).members;
 }
 
+/** Whether a base's classes tick: it has the engine's Tick event, and so `tickEnabled` and `tickInterval`. */
+export function codeBaseTicks(members: readonly Pick<CodeBaseMember, "eventType">[]): boolean {
+  return members.some((member) => member.eventType === "flow.event.tick");
+}
+
 /** An engine class's name as the editor shows it: `GameInstance` → `Game Instance`, `BTTask` → `BT Task`. */
 export function engineClassDisplayName(classId: string): string {
   return classId

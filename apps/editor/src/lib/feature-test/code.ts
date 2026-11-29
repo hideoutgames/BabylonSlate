@@ -28,6 +28,11 @@ const SPINNER_SOURCE = `/** A Code asset: an Actor class written in TypeScript. 
 export default class FT_CodeSpinner extends Actor {
   degreesPerSecond: number = 90;
 
+  constructor() {
+    super();
+    this.tickEnabled = true;
+  }
+
   beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpinner began at", this.degreesPerSecond, "degrees per second");
@@ -49,6 +54,13 @@ export default class FT_CodeSpin extends ActorComponent {
   speed: number = 45;
   turnedSeconds = 0;
 
+  constructor() {
+    super();
+    this.tickEnabled = true;
+    // Seconds between ticks: 0 turns it every step.
+    this.tickInterval = 0;
+  }
+
   beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpin turns", this.owner?.getVariable("name"), "at", this.speed);
@@ -69,6 +81,10 @@ export default class FT_CodeSpin extends ActorComponent {
 const HOP_SOURCE = `/** A Code asset: a Behaviour Tree task, run on the actor whose tree reaches it. */
 export default class FT_CodeHop extends BTTask {
   elapsed = 0;
+
+  constructor() {
+    super();
+  }
 
   activate(): "success" | "failure" | "running" {
     this.elapsed = 0;

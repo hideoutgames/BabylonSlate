@@ -187,7 +187,7 @@ describe("project documents as .hasset", () => {
 
   it("rewrites a Code child's extends when its Class or Code Parent is renamed, and keeps a deleted Parent", async () => {
     const { service, storage } = await scaffolded();
-    const code = (source: string) => ({ source, tickEnabled: true, tickInterval: 0, defaults: {} });
+    const code = (source: string) => ({ source });
     await service.saveDocument("graph", "assets/Hero.class.hasset", { nodes: [], edges: [] }, { parentClass: "Actor" });
     await service.saveDocument("code", "assets/Door.code.hasset", code("export default class Door extends Actor {}\n"), { parentClass: "Actor" });
     await service.saveDocument("code", "assets/Sidekick.code.hasset", code("export default class Sidekick extends Hero {\n  // extends Hero stays in comments\n}\n"), { parentClass: "Hero" });

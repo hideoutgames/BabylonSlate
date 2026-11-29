@@ -108,7 +108,7 @@ import {
   validateSerializedGraph,
 } from "./graph-validation";
 import type { ProjectService } from "./project-service";
-import { compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
+import { codeParentCatalog, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import {
   classIdForGraphPath,
   compileAnimGraphScripts,
@@ -478,17 +478,21 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   };
 
   /** Code classes compile against every Code asset's class id, so a graph Class parent is refused, and the project's Tags. */
-  const codeCompileOptions = (parentOf: (id: string) => string | null): CodeCompileOptions => ({
-    parentOf,
-    tagRegistry: options.projectDocument()?.settings.tags,
-    assetOf: (guid) => {
-      const asset = projectService.registry?.getByGuid(guid);
-      return asset ? { type: asset.header.type } : undefined;
-    },
-    globalEvents: collectGlobalEventCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
-    codeClassIds: new Set((projectService.registry?.list() ?? [])
-      .filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
-  });
+  const codeCompileOptions = (parentOf: (id: string) => string | null): CodeCompileOptions => {
+    const assets = projectService.registry?.list() ?? [];
+    return {
+      parentOf,
+      tagRegistry: options.projectDocument()?.settings.tags,
+      assetOf: (guid) => {
+        const asset = projectService.registry?.getByGuid(guid);
+        return asset ? { type: asset.header.type } : undefined;
+      },
+      globalEvents: collectGlobalEventCatalog(assets, [...documentService.getState().openDocuments.values()]),
+      codeClassIds: new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
+      // `extends` names a class: the Code classes by the names their sources declare, and the graph Classes.
+      parentCatalog: codeParentCatalog(assets),
+    };
+  };
 
   const loadProjectAnimGraphDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
     stored?: ReadonlyMap<string, StoredPlayDocument>) => {

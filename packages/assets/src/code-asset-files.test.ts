@@ -23,7 +23,7 @@ async function createDisk(): Promise<MemoryStorageAdapter> {
 
 /** A Code asset as New Asset makes it: the in-memory document, source included. */
 function codeResult(guid: string, name: string, source = SOURCE): ImportResult {
-  const document = { source, tickEnabled: true, tickInterval: 0, defaults: { speed: 2 } };
+  const document = { source };
   return {
     guid, type: "Code", name, version: 1, dependencies: [], parentClass: "Actor", payload: {},
     chunks: [{ id: "document", kind: "document", mime: "application/json", data: encoder.encode(JSON.stringify(document)) }],
@@ -48,12 +48,12 @@ describe("readCodeAsset / writeCodeAsset", () => {
 
     expect(await text(disk, "assets/Code/Mover.ts")).toBe(SOURCE);
     const stored = await decodeAssetDocument(await disk.readBinary("assets/Code/Mover.code.hasset"));
-    expect(stored.payload).toEqual({ tickEnabled: true, tickInterval: 0, defaults: { speed: 2 } });
+    expect(stored.payload).toEqual({});
 
     const read = await readCodeAsset(disk, "assets/Code/Mover.code.hasset");
     expect(read.header.guid).toBe("mover");
     expect(read.header.parentClass).toBe("Actor");
-    expect(read.settings).toEqual({ tickEnabled: true, tickInterval: 0, defaults: { speed: 2 } });
+    expect(read.settings).toEqual({});
     expect(read.source).toBe(SOURCE);
     expect(read.sourceRevision).toEqual((await disk.readBinaryRange("assets/Code/Mover.ts", 0, 0)).revision);
   });

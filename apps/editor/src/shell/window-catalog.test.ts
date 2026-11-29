@@ -117,13 +117,11 @@ describe("listDockWindows", () => {
     expect(primaryDockPanel("camera-shake")).toBe("camera-shake-preview");
   });
 
-  it("opens a Code asset on its Code window with the Inspector beside it", () => {
+  it("opens a Code asset on its one Code window, with no Inspector", () => {
     const windows = listDockWindows("code");
     expect(windows.map((entry) => [entry.id, entry.component, entry.title])).toEqual([
       ["code-source", "code-source", "Code"],
-      ["code-inspector", "code-inspector", "Inspector"],
     ]);
-    expect(windows[1]).toMatchObject({ defaultPosition: { referencePanelId: "code-source", direction: "right", initialWidth: 320 } });
     expect(primaryDockPanel("code")).toBe("code-source");
     expect(isDockviewDocumentKind("code")).toBe(true);
   });

@@ -1930,7 +1930,7 @@ export class ProjectService {
     if (type === "DataDefinition") content = { ...normalizeDataDefinitionAsset(content) };
     if (type === "DataTree") content = { ...normalizeDataTreeAsset(content) };
     const version = this.migrations.currentVersion(type);
-    const parentClass =
+    let parentClass =
       options?.parentClass !== undefined
         ? options.parentClass
         : existing?.parentClass ?? (type === "Class" ? "Actor" : type === CODE_ASSET_TYPE ? "Object" : null);
@@ -1967,6 +1967,8 @@ export class ProjectService {
     const codeSave = type === CODE_ASSET_TYPE
       ? await (await import("./code-compiler")).codeHeaderForSave(content, parentClass, this.assetRegistry?.list(), classIdForAssetPath(path))
       : null;
+    // A Code class's parent is what its source's `extends` names, stamped on every save.
+    if (codeSave) parentClass = codeSave.parentClass;
     const bytes = await encodeAssetDocument(
       {
         type,

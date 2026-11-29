@@ -111,6 +111,12 @@ export async function createProjectAsset(options: {
     guid: newAssetGuid(),
     parentClass,
     parentOf: options.classParentOf,
+    // Create Child Code: the child's `extends` names the parent's class as its source declares it.
+    codeClassNameOf: (classId) => {
+      const parent = options.registry.list?.().find((asset) => asset.header.type === "Code" && classIdFromClassAsset(asset) === classId);
+      const name = parent?.header.payload?.codeClassName;
+      return typeof name === "string" && name ? name : undefined;
+    },
     parentGraphs: type === "Class" ? options.parentGraphs : undefined,
     materialDomain: options.materialDomain,
     waterMaterial: options.waterMaterial,

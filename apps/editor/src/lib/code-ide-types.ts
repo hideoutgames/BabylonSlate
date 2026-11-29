@@ -9,6 +9,7 @@ import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
 import { codeBaseMembersFor } from "@haptic/object-model";
 import { ENGINE_BASE_CLASSES, classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
+import { codeBaseTicks } from "./code-members";
 
 export const HAPTIC_DTS_FILE = "haptic.d.ts";
 export const IDE_TSCONFIG_FILE = "tsconfig.json";
@@ -17,6 +18,8 @@ export const IDE_TSCONFIG_FILE = "tsconfig.json";
 export interface CodeIdeBase {
   id: string;
   parent: string | null;
+  /** Whether its classes tick, and so have `tickEnabled` and `tickInterval`. */
+  ticks?: boolean;
 }
 
 /** One overridable member of an engine base, as the shared member table (`codeBaseMembersFor`) lists it. */
@@ -153,8 +156,16 @@ function engineTypeAliases(input: CodeIdeTypesInput): string[] {
   return [...names].sort().map((name) => `type ${name} = any;`);
 }
 
+/** The Tick settings a ticking base adds. */
+const TICK_MEMBERS: readonly string[] = [
+  "/** Whether tick runs; set it in the constructor or any method, read every step. */",
+  "tickEnabled: boolean;",
+  "/** Seconds between ticks; 0 ticks every step. */",
+  "tickInterval: number;",
+];
+
 /** A base's declaration: the base API on root bases, and the members it adds to its parent's. */
-function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonly string[]>, table: BaseClassMemberTable): string[] {
+function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonly string[]>, table: BaseClassMemberTable, bases: readonly CodeIdeBase[]): string[] {
   const inherited = new Set((base.parent ? table[base.parent] ?? [] : []).map((member) => member.name));
   const own = (table[base.id] ?? []).filter((member) => !inherited.has(member.name));
   const lines = own.flatMap((member) => {
@@ -168,7 +179,12 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
     return [`interface ${base.id} {`, ...indent(optional), "}"];
   }
   const heritage = base.parent && !LIBRARY_GLOBALS.has(base.parent) ? ` extends ${base.parent}` : "";
-  const body = [...(heritage ? [] : COMMON_BASE_MEMBERS), ...lines];
+  const parentTicks = heritage ? bases.find((entry) => entry.id === base.parent)?.ticks === true : false;
+  const body = [
+    ...(heritage ? [] : ["constructor();", ...COMMON_BASE_MEMBERS]),
+    ...(base.ticks && !parentTicks ? TICK_MEMBERS : []),
+    ...lines,
+  ];
   return body.length === 0 ? [`declare class ${base.id}${heritage} {}`] : [`declare class ${base.id}${heritage} {`, ...indent(body), "}"];
 }
 
@@ -189,7 +205,7 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
     name: "Engine base classes",
     render: (input) => {
       const members = baseClassMembers(input.baseMembers);
-      return input.bases.flatMap((base) => baseDeclaration(base, members, input.baseMembers ?? {}));
+      return input.bases.flatMap((base) => baseDeclaration(base, members, input.baseMembers ?? {}, input.bases));
     },
   },
   { name: "Engine types", render: (input) => engineTypeAliases(input) },
@@ -253,7 +269,7 @@ export function codeIdeBases(): CodeIdeBase[] {
   return bases.map((id) => {
     let parent = engineParentOf(id) ?? null;
     while (parent && !bases.includes(parent)) parent = engineParentOf(parent) ?? null;
-    return { id, parent };
+    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members) };
   });
 }
 

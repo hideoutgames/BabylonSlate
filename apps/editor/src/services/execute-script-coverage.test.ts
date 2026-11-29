@@ -92,7 +92,7 @@ describe("Execute Script coverage of script graph assets", () => {
   });
 
   it("Code: the import scan discloses the source the compiler ships, and the trust gate records it", async () => {
-    const payload = { source: "export default class Door extends Actor {\n  beginPlay() { this.log(1); }\n}\n", tickEnabled: true, tickInterval: 0, defaults: {} };
+    const payload = { source: "export default class Door extends Actor {\n  beginPlay() { this.log(1); }\n}\n" };
     const result = {
       guid: "door", name: "Door", type: "Code", version: 1, dependencies: [], payload: {},
       chunks: [{ id: DOCUMENT_CHUNK_ID, kind: "document" as const, mime: "application/json", data: new TextEncoder().encode(JSON.stringify(payload)) }],

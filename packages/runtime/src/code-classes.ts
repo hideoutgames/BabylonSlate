@@ -11,6 +11,30 @@ import { createCodeApiScope, type CodeApiScope } from "./code-api";
  */
 export const CODE_DEFINE_EXPORT = "__define";
 
+/** The engine event a ticking base's `tick` runs on. */
+const CODE_TICK_EVENT_TYPE = "flow.event.tick";
+
+const tickSettings = new WeakMap<object, { enabled: boolean; interval: number }>();
+
+/** `tickEnabled` and `tickInterval` accessors, kept per instance; a wrong value reads as the default. */
+function defineTickProperties(prototype: object): void {
+  const settings = (instance: object) => {
+    let entry = tickSettings.get(instance);
+    if (!entry) tickSettings.set(instance, entry = { enabled: true, interval: 0 });
+    return entry;
+  };
+  Object.defineProperty(prototype, "tickEnabled", {
+    configurable: true,
+    get(this: object) { return settings(this).enabled; },
+    set(this: object, value: unknown) { settings(this).enabled = value !== false; },
+  });
+  Object.defineProperty(prototype, "tickInterval", {
+    configurable: true,
+    get(this: object) { return settings(this).interval; },
+    set(this: object, value: unknown) { settings(this).interval = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0; },
+  });
+}
+
 /** The Return Value key of a Code method called from a graph. */
 export const CODE_RETURN_VALUE = "Return Value";
 export type { CodeCall } from "./code-results";
@@ -142,14 +166,21 @@ export class CodeClassTable {
   }
 
   /**
-   * Event Tick of a Code instance. `interval` > 0 (Tick Interval on a class that is not an Actor,
-   * whose interval the host already applies) sums the steps and runs `tick` once that much time passed.
+   * Event Tick of a Code instance, read live from it: nothing while its `tickEnabled` is off, and with a
+   * `tickInterval` above 0 the steps are summed and `tick` runs once that much time passed. Both are the engine
+   * base's properties (`engineBase`), which the class's constructor or any method may change.
    */
-  tick(ctx: ScriptContext, interval: number): unknown {
+  tick(ctx: ScriptContext): unknown {
     const self = ctx.self;
     if (!self) return undefined;
     const state = this.instanceFor(self);
     if (!state) return undefined;
+    const { instance } = state;
+    if (instance.tickEnabled === false) {
+      state.tickElapsed = 0;
+      return undefined;
+    }
+    const interval = typeof instance.tickInterval === "number" ? instance.tickInterval : 0;
     let deltaSeconds = ctx.deltaSeconds;
     if (interval > 0) {
       state.tickElapsed += deltaSeconds;
@@ -157,9 +188,9 @@ export class CodeClassTable {
       deltaSeconds = state.tickElapsed;
       state.tickElapsed = 0;
     }
-    const fn = state.instance.tick;
+    const fn = instance.tick;
     if (typeof fn !== "function") return undefined;
-    return this.run(ctx, state.instance, () => (fn as (delta: number) => unknown).call(state.instance, deltaSeconds));
+    return this.run(ctx, instance, () => (fn as (delta: number) => unknown).call(instance, deltaSeconds));
   }
 
   private run(ctx: ScriptContext, instance: object, call: () => unknown): unknown {
@@ -333,7 +364,10 @@ export class CodeClassTable {
     if (base) return base;
     const Root = this.root();
     base = { [engineClassId]: class extends Root {} }[engineClassId] as unknown as CodeClass;
-    for (const member of codeBaseMembersFor(engineClassId).members) {
+    const members = codeBaseMembersFor(engineClassId).members;
+    // A base that ticks has `tickEnabled` (on) and `tickInterval` (0: every step), read by `tick` each step.
+    if (members.some((member) => member.eventType === CODE_TICK_EVENT_TYPE)) defineTickProperties(base.prototype);
+    for (const member of members) {
       const fallback = member.fallback;
       const method = fallback === undefined
         ? function (): void {}

@@ -21,8 +21,6 @@ export interface CodeSourceDiagnostic {
   length?: number;
 }
 
-/** The `extends` identifier is not the Parent's current class name: harmless (it names the Parent inside the source), so a warning. */
-export const CODE_EXTENDS_PARENT = "code.extends_parent";
 
 /** Whether `diagnostics` hold an error (a warning alone lets the class compile). */
 export function hasCodeSourceErrors(diagnostics: readonly CodeSourceDiagnostic[]): boolean {
@@ -103,7 +101,7 @@ export interface CodeSourceAnalysis {
  * Members a Code class may not declare: its base class's own API (`this.self`, `this.owner`,
  * `this.ctx` and the conveniences), which a field or method of the same name would hide.
  */
-export const CODE_RESERVED_MEMBERS: readonly string[] = ["self", "owner", "ctx", "deltaSeconds", "log", "print", "destroy"];
+export const CODE_RESERVED_MEMBERS: readonly string[] = ["self", "owner", "ctx", "deltaSeconds", "log", "print", "destroy", "tickEnabled", "tickInterval"];
 
 type Node = { type: string; start: number; end: number; loc?: { start: { line: number; column: number } } } & Record<string, unknown>;
 
@@ -326,8 +324,9 @@ function memberName(key: Node): { name: string; private: boolean } | null {
 }
 
 /**
- * Reads a Code asset's source. `expectedParent` is the class the asset's Parent names: the
- * `extends` identifier must be it. Every problem is a diagnostic at the authored line and column.
+ * Reads a Code asset's source. Its parent is whatever `extends` names (resolved by the compiler against the
+ * engine bases and the project's Code classes); `expectedParent` only fills the examples in messages. Every
+ * problem is a diagnostic at the authored line and column.
  */
 export function analyzeCodeSource(
   source: string,
@@ -394,16 +393,6 @@ export function analyzeCodeSource(
     extendsName = String(superClass.name);
     const offset = findOnLine(source, sourceStarts, at(superClass).line, extendsName);
     if (offset >= 0) extendsRange = { start: offset, end: offset + extendsName.length };
-    if (extendsName !== options.expectedParent) {
-      // The identifier is the factory's parameter, bound to the Parent whatever it is called; a
-      // renamed Parent leaves the old name working.
-      diagnostics.push({
-        code: CODE_EXTENDS_PARENT,
-        severity: "warning",
-        message: `The class extends ${extendsName}, but its Parent is ${options.expectedParent}. It still runs as a child of ${options.expectedParent}; update the name to match.`,
-        ...authoredAt(superClass),
-      });
-    }
   }
   const methods: CodeMethod[] = [];
   const fields: CodeField[] = [];
@@ -506,27 +495,6 @@ function lineOfOffset(starts: readonly number[], offset: number): number {
     else hi = mid - 1;
   }
   return lo + 1;
-}
-
-/**
- * `source` with its default class's `extends from` written `extends to` (a renamed Parent), or
- * unchanged when the class extends something else. Textual, so it runs without the Code tools; a
- * class written over several lines still matches.
- */
-export function renameCodeExtends(source: string, from: string, to: string): string {
-  if (from === to || !isCodeClassName(to)) return source;
-  const escaped = from.replace(/[$]/g, "\\$");
-  const pattern = new RegExp(`(export\\s+default\\s+class(?:\\s+[A-Za-z_$][\\w$]*)?\\s*(?:<[^{]*?>)?\\s+extends\\s+)${escaped}(?![\\w$])`);
-  return source.replace(pattern, (_match, head: string) => `${head}${to}`);
-}
-
-/**
- * The source after its Parent changes to `parent`: the `extends` name rewritten and nothing else, so methods stay as
- * written (the template is only ever written at creation) and validation reports any the new Parent never calls.
- * Unchanged when the class has no `extends` name to rewrite.
- */
-export function codeSourceForParent(source: string, analysis: Pick<CodeSourceAnalysis, "extendsRange">, parent: string): string {
-  return analysis.extendsRange ? replaceSourceRange(source, analysis.extendsRange, parent) : source;
 }
 
 /** `source` with the text in `range` replaced. */

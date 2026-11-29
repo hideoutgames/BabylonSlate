@@ -123,7 +123,7 @@ describe("Code documents and their .ts file", () => {
     const actions = await openCodeProject();
     const disk = await outside();
     expect(openCode().source).toBe(await disk.readText(SOURCE));
-    expect((await decodeAssetDocument(await disk.readBinary(ASSET))).payload).toEqual({ tickEnabled: true, tickInterval: 0, defaults: {} });
+    expect((await decodeAssetDocument(await disk.readBinary(ASSET))).payload).toEqual({});
 
     // The first save stamps the members New Asset left out of the header; a body edit then writes the .ts alone.
     await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// first\n` }));
@@ -134,11 +134,13 @@ describe("Code documents and their .ts file", () => {
     expect(await disk.readText(SOURCE)).toBe(edited);
   });
 
-  it("saves a settings edit to the .code.hasset alone", async () => {
+  it("rewrites the .code.hasset only when its header changes: a new parent writes the .ts, then the header", async () => {
     const actions = await openCodeProject();
-    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), tickInterval: 0.5 }));
-    expect(await assetWrites(() => act(() => actions.saveAll()))).toEqual([ASSET]);
-    expect((await decodeAssetDocument(await (await outside()).readBinary(ASSET))).payload).toMatchObject({ tickInterval: 0.5 });
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { source: `${openCode().source}// first\n` }));
+    await act(() => actions.saveAll());
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { source: openCode().source.replace("extends Actor", "extends GameInstance") }));
+    expect(await assetWrites(() => act(() => actions.saveAll()))).toEqual([SOURCE, ASSET]);
+    expect(documents().assetRegistry!.getByPath(ASSET)!.header.parentClass).toBe("GameInstance");
   });
 
   it("takes an outside edit into a clean tab without asking, and never takes its own save for one", async () => {
@@ -221,11 +223,34 @@ describe("Code documents and their .ts file", () => {
 
     await act(() => actions.restoreCodeSource(CODE_ID, "export default class Mover extends Actor {}\n"));
     expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {}\n");
-    expect(openCode()).toEqual({ source: "export default class Mover extends Actor {}\n", tickEnabled: true, tickInterval: 0, defaults: {} });
+    expect(openCode()).toEqual({ source: "export default class Mover extends Actor {}\n" });
     expect(codeDirty()).toBe(false);
     await act(() => actions.setActiveDocument(CODE_ID));
     expect(documents().canUndoActiveDocument).toBe(false);
     expect(documents().assetRegistry!.isCodeSourceMissing(ASSET)).toBe(false);
+  });
+
+  it("stamps the parent its source extends, by a Code class's declared name, in the header on save", async () => {
+    const actions = await openCodeProject();
+    await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Code", name: "Walker", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const walkerRef: DocumentRef = { kind: "code", path: "assets/Walker.code.hasset", label: "Walker" };
+    const walkerId = documentId(walkerRef);
+    await act(() => actions.openDocument(walkerRef));
+    const walker = () => normalizeCodeAsset(documents().openDocuments.find((entry) => entry.id === walkerId)!.content);
+    const header = (path: string) => documents().assetRegistry!.getByPath(path)!.header;
+
+    // Mover's source declares GlideClass; Walker extends it by that name.
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { source: openCode().source.replace("class Mover extends", "class GlideClass extends") }));
+    await act(() => actions.saveAll());
+    expect(header(ASSET).payload.codeClassName).toBe("GlideClass");
+    await act(() => actions.applyAssetDocumentChange(walkerId, { source: walker().source.replace("extends Actor", "extends GlideClass") }));
+    await act(() => actions.saveAll());
+    expect(header("assets/Walker.code.hasset").parentClass).toBe("Mover");
+    // Editing extends back reparents it again.
+    await act(() => actions.applyAssetDocumentChange(walkerId, { source: walker().source.replace("extends GlideClass", "extends GameInstance") }));
+    await act(() => actions.saveAll());
+    expect(header("assets/Walker.code.hasset").parentClass).toBe("GameInstance");
   });
 });
 
