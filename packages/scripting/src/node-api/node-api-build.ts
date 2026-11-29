@@ -13,7 +13,7 @@ import type { TrustGateKind } from "@haptic/core";
 import { COW_HELPERS, mayBeCowContainer } from "../cow-helpers";
 import { compileGraph } from "../compile";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "../ir";
-import { isPureNode, NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } from "../node-registry";
+import { NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } from "../node-registry";
 import type { PinType } from "../types";
 import { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";
 import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./node-api-variants";

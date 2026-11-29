@@ -72,8 +72,8 @@ function topLevelNames(program: AstNode): Set<string> {
   return names;
 }
 
-/** Whether `node`, an Identifier under `parent`, names a binding rather than a property or key. */
-function isReference(node: AstNode, parent: AstNode | null, key: string): boolean {
+/** Whether an Identifier at `key` of `parent` names a binding rather than a property or key. */
+function isReference(parent: AstNode | null, key: string): boolean {
   if (!parent) return true;
   if (parent.type === "MemberExpression" && key === "property" && !parent.computed) return false;
   if ((parent.type === "Property" || parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && key === "key" && !parent.computed) {
@@ -118,7 +118,7 @@ function findReferences(program: AstNode): CodeApiReferences {
     }
     if (node.type === "Identifier" && !consumed.has(node)) {
       const name = String(node.name);
-      if ((name === "Engine" || name === "Math") && !refs.declared.has(name) && isReference(node, parent, key)) refs.dynamic.add(name);
+      if ((name === "Engine" || name === "Math") && !refs.declared.has(name) && isReference(parent, key)) refs.dynamic.add(name);
     }
     for (const [childKey, child] of Object.entries(node)) {
       if (childKey === "loc") continue;
