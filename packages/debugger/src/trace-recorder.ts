@@ -125,6 +125,11 @@ export type TracePayload = {
   seed: number;
   frames: TraceFrame[];
   retention: TraceRetention;
+  /**
+   * The interval the host paced the game's frames at while it recorded, in milliseconds, which its frames are judged
+   * by (`gameFrameBudgetMs`). The worker does not know it: the host that keeps the trace adds it; absent until then.
+   */
+  frameIntervalMs?: number;
 };
 
 export type TraceRecorderOptions = {

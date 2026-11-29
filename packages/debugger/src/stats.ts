@@ -1,13 +1,29 @@
 import { TICK_TIMING_PHASES, type TickTimingPhase } from "./performance-recorder";
 
-/** Combined script + physics tick budget from engineplan §1.2 (milliseconds). */
-export const TICK_BUDGET_MS = 8;
+/** What a game frame leaves of its frame interval for the browser, compositor and host (engine plan). */
+export const FRAME_BUDGET_HEADROOM_MS = 1;
+/** The least budget a frame gets, however short its interval. */
+export const MIN_FRAME_BUDGET_MS = 2;
+/** The interval a budget assumes before the game's frame rate is known: the 60 Hz baseline display. */
+export const UNMEASURED_FRAME_INTERVAL_MS = 1000 / 60;
 
 /** Play/export HUD stats channel rate so measuring does not perturb the tick. */
 export const STATS_COMMAND_INTERVAL_MS = 200;
 
-export function isTickOverBudget(scriptMs: number, physicsMs: number): boolean {
-  return scriptMs + physicsMs > TICK_BUDGET_MS;
+/**
+ * What a game frame's logic and physics steps may spend, in milliseconds: the interval the game is paced at less
+ * `FRAME_BUDGET_HEADROOM_MS` (15.67 at 60 Hz, 7.33 at 120 Hz), at least `MIN_FRAME_BUDGET_MS`. An interval that is
+ * not known yet (0, null, not finite) counts as `UNMEASURED_FRAME_INTERVAL_MS`.
+ */
+export function gameFrameBudgetMs(frameIntervalMs: number | null | undefined): number {
+  const interval = frameIntervalMs != null && frameIntervalMs > 0 && Number.isFinite(frameIntervalMs)
+    ? frameIntervalMs : UNMEASURED_FRAME_INTERVAL_MS;
+  return Math.max(MIN_FRAME_BUDGET_MS, interval - FRAME_BUDGET_HEADROOM_MS);
+}
+
+/** A frame's script plus physics time is past its budget (`gameFrameBudgetMs`). */
+export function isFrameOverBudget(scriptMs: number, physicsMs: number, budgetMs: number): boolean {
+  return scriptMs + physicsMs > budgetMs;
 }
 
 /** First sample always; then at most one stats command per interval. */
@@ -69,8 +85,21 @@ export type StatsHudRendering = {
 /** What a host knows; an absent value leaves its metric out. */
 export type StatsHudInput = {
   fps: number;
+  /** Mean script time per game frame. */
   scriptMs: number;
+  /** Mean physics time per game frame, over every step the frame ran. */
   physicsMs: number;
+  /**
+   * The interval the game's frames are paced at, in milliseconds (the frame cap on whole refresh intervals, else the
+   * display's refresh interval); 0 or absent while it is not measured. Sets the budget (`gameFrameBudgetMs`).
+   */
+  frameIntervalMs?: number;
+  /** Game frames (logic) run per second. */
+  framesPerSecond?: number;
+  /** Physics steps run per second: the Physics Rate while frames keep up. */
+  physicsStepsPerSecond?: number;
+  /** Mean physics time per step. */
+  physicsStepMs?: number;
   /** Snapshot publish ms, apart from the script/physics tick budget. */
   publishMs?: number;
   /** The last tick's ms per timed phase, in `TICK_TIMING_PHASES` order; `stat unit` lists them. */
@@ -120,6 +149,8 @@ export type StatsHudRow = {
 };
 
 export type StatsHudModel = {
+  /** What a frame's script and physics may spend (`gameFrameBudgetMs` of `frameIntervalMs`). */
+  budgetMs: number;
   overBudget: boolean;
   /** Always shown after FPS: frame time and tick timings. */
   frame: readonly StatsHudMetric[];
@@ -137,15 +168,15 @@ const ms = (value: number) => `${value.toFixed(2)} ms`;
 
 /** `stat unit` labels per timed tick phase. */
 const PHASE_LABELS: Readonly<Record<TickTimingPhase, string>> = {
-  gameInstance: "game",
-  sceneSubsystems: "subsystems",
-  actors: "actors",
-  components: "components",
-  objects: "objects",
-  physics: "physics",
-  postPhysics: "post-physics",
-  sceneSystems: "systems",
-  garbageCollection: "gc",
+  gameInstance: "Game",
+  sceneSubsystems: "Subsystems",
+  actors: "Actors",
+  components: "Components",
+  objects: "Objects",
+  physics: "Physics",
+  postPhysics: "Post-Physics",
+  sceneSystems: "Systems",
+  garbageCollection: "GC",
 };
 
 function present(metrics: readonly (StatsHudMetric | null)[]): StatsHudMetric[] {
@@ -162,18 +193,24 @@ function drawPassesMetric(passes: StatsHudRendering["drawPasses"]): StatsHudMetr
   return drawn.length ? { id: "draw-passes", label: "passes", text: drawn.map(([pass, draws]) => `${pass} ${draws}`).join(" · ") } : null;
 }
 
-function groupMetrics(group: StatGroup, input: StatsHudInput, overBudget: boolean): StatsHudMetric[] {
+function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, overBudget: boolean): StatsHudMetric[] {
   switch (group) {
     case "unit":
       return present([
-        { id: "tick", label: "tick", text: `${(input.scriptMs + input.physicsMs).toFixed(2)} / ${TICK_BUDGET_MS} ms`, warn: overBudget },
+        { id: "frame-budget", label: "Frame", text: `${(input.scriptMs + input.physicsMs).toFixed(2)} / ${budgetMs.toFixed(2)} ms`,
+          raw: budgetMs, warn: overBudget },
+        input.framesPerSecond == null ? null
+          : { id: "frames-per-second", label: "Frames", text: `${Math.round(input.framesPerSecond)}/s`, raw: input.framesPerSecond },
+        input.physicsStepsPerSecond == null ? null
+          : { id: "steps-per-second", label: "Steps", text: `${Math.round(input.physicsStepsPerSecond)}/s`, raw: input.physicsStepsPerSecond },
+        input.physicsStepMs == null ? null : { id: "step-ms", label: "Step", text: ms(input.physicsStepMs), raw: input.physicsStepMs },
         ...(input.phaseMs?.length === TICK_TIMING_PHASES.length
           ? TICK_TIMING_PHASES.map((phase, index) => {
             const value = input.phaseMs![index]!;
             return { id: `phase-${phase}`, label: PHASE_LABELS[phase], text: ms(value), raw: value };
           })
           : []),
-        input.publishMs == null ? null : { id: "publish-ms", label: "publish", text: ms(input.publishMs), raw: input.publishMs },
+        input.publishMs == null ? null : { id: "publish-ms", label: "Publish", text: ms(input.publishMs), raw: input.publishMs },
       ]);
     case "memory":
       return present([
@@ -254,17 +291,19 @@ function groupMetrics(group: StatGroup, input: StatsHudInput, overBudget: boolea
 
 /** Stats as every host shows it: FPS, the frame row, then one row per enabled `stat` group. */
 export function statsHudModel(input: StatsHudInput, groups: readonly StatGroup[]): StatsHudModel {
-  const overBudget = isTickOverBudget(input.scriptMs, input.physicsMs);
+  const budgetMs = gameFrameBudgetMs(input.frameIntervalMs);
+  const overBudget = isFrameOverBudget(input.scriptMs, input.physicsMs, budgetMs);
   return {
+    budgetMs,
     overBudget,
     frame: present([
       { id: "frame-ms", text: input.fps > 0 ? `${(1000 / input.fps).toFixed(1)} ms` : "— ms" },
-      { id: "script-ms", label: "script", text: ms(input.scriptMs), raw: input.scriptMs, warn: overBudget },
-      { id: "physics-ms", label: "physics", text: ms(input.physicsMs), raw: input.physicsMs, warn: overBudget },
-      overBudget ? { id: "over-budget", text: `over ${TICK_BUDGET_MS} ms budget`, warn: true } : null,
+      { id: "script-ms", label: "Script", text: ms(input.scriptMs), raw: input.scriptMs, warn: overBudget },
+      { id: "physics-ms", label: "Physics", text: ms(input.physicsMs), raw: input.physicsMs, warn: overBudget },
+      overBudget ? { id: "over-budget", text: `Over ${budgetMs.toFixed(2)} ms Budget`, raw: budgetMs, warn: true } : null,
     ]),
     rows: STAT_GROUPS.filter((group) => groups.includes(group))
-      .map((group) => ({ group, metrics: groupMetrics(group, input, overBudget) })),
+      .map((group) => ({ group, metrics: groupMetrics(group, input, budgetMs, overBudget) })),
   };
 }
 

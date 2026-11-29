@@ -26,6 +26,21 @@ describe("Player console HUD commands", () => {
     expect(hud.applyCommand({ type: "setWireframe", enabled: true })).toBe(false);
   });
 
+  it("judges script and physics against the paced frame interval, as Play's Stats does", () => {
+    const element = document.createElement("div");
+    const hud = mountPlayerHud(element, { bundleDebugger: true });
+    hud.applyCommand({ type: "setStat", name: "unit", enabled: true });
+    const overBudget = () => element.querySelector('[data-metric="over-budget"]')?.textContent ?? null;
+    // 8 ms fits a 60 Hz frame (15.67 ms) but not a 120 Hz one (7.33 ms).
+    hud.setStats({ ticks: 1, fps: 60, scriptMs: 5, physicsMs: 3, draws: 1, frameIntervalMs: 1000 / 60 });
+    expect(element.dataset.budgetMs).toBe("15.67");
+    expect(overBudget()).toBeNull();
+    expect(element.querySelector('[data-metric="frame-budget"]')?.textContent).toBe("Frame 8.00 / 15.67 ms");
+    hud.setStats({ ticks: 2, fps: 120, scriptMs: 5, physicsMs: 3, draws: 1, frameIntervalMs: 1000 / 120 });
+    expect(element.dataset.budgetMs).toBe("7.33");
+    expect(overBudget()).toBe("Over 7.33 ms Budget");
+  });
+
   it("starts hidden when the host owns the Stats toggle", () => {
     const element = document.createElement("div");
     mountPlayerHud(element, { bundleDebugger: true, visible: false });

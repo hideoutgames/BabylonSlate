@@ -383,6 +383,29 @@ describe("render scheduler: Play frame cap paced on the display", () => {
     expect(new Set(gameFrameGaps(60, 144, { notesDisplay: false }))).toEqual(new Set([2, 3]));
   });
 
+  it.each([
+    { cap: 0, hz: 60, interval: 1000 / 60 },
+    { cap: 0, hz: 90, interval: 1000 / 90 },
+    { cap: 0, hz: 120, interval: 1000 / 120 },
+    { cap: 0, hz: 144, interval: 1000 / 144 },
+    // A cap paces on whole refreshes: 60 on 144 Hz runs every third (48 Hz), on 90 Hz every second (45 Hz).
+    { cap: 60, hz: 144, interval: 3000 / 144 },
+    { cap: 60, hz: 90, interval: 2000 / 90 },
+    { cap: 240, hz: 144, interval: 1000 / 144 },
+  ])("reports the game-frame interval a cap of $cap runs at on a $hz Hz display", ({ cap, hz, interval }) => {
+    const scheduler = new RenderScheduler();
+    scheduler.setFrameCap(cap);
+    for (let index = 0; index < 30; index++) scheduler.noteDisplayFrame((index * 1000) / hz);
+    expect(scheduler.gameFrameIntervalMs()).toBeCloseTo(interval, 9);
+  });
+
+  it("reports the cap's own interval before the display is measured, and nothing without a cap", () => {
+    const scheduler = new RenderScheduler();
+    expect(scheduler.gameFrameIntervalMs()).toBe(0);
+    scheduler.setFrameCap(30);
+    expect(scheduler.gameFrameIntervalMs()).toBeCloseTo(1000 / 30, 12);
+  });
+
   it("measures the display again after the page was hidden", () => {
     const scheduler = new RenderScheduler();
     for (let index = 0; index < 30; index++) scheduler.noteDisplayFrame((index * 1000) / 144);

@@ -116,6 +116,8 @@ export class TickPipeline {
    */
   private readonly statsPhaseSums = new Float64Array(TICK_TIMING_PHASES.length);
   private statsTicks = 0;
+  /** Physics steps run by the ticks since the last `stats` command, for its steps per second and time per step. */
+  private statsSteps = 0;
   /** Publish time spent in the current tick while a profile records. */
   private profilePublishMs = 0;
   private lastStatsEmitMs: number | null = null;
@@ -281,6 +283,7 @@ export class TickPipeline {
     this._lastPhysicsMs = this.phaseMs[PHYSICS_PHASE]!;
     for (let index = 0; index < this.phaseMs.length; index++) this.statsPhaseSums[index]! += this.phaseMs[index]!;
     this.statsTicks += 1;
+    this.statsSteps += Math.max(0, this.framePhysicsSteps);
   }
 
   /** Snapshot publish time counted toward the tick's profile sample. */
@@ -299,7 +302,11 @@ export class TickPipeline {
   finishTick(completedFrameId: number, pending: readonly RawInputEvent[], timeDilation: number): void {
     const statsNow = this.now();
     if (shouldEmitStatsCommand(statsNow, this.lastStatsEmitMs)) {
+      const windowMs = this.lastStatsEmitMs === null ? 0 : statsNow - this.lastStatsEmitMs;
       this.lastStatsEmitMs = statsNow;
+      const ticks = this.statsTicks;
+      const steps = this.statsSteps;
+      this.statsSteps = 0;
       const phaseMs = this.takeStatsPhaseMeans();
       this.host.emit({
         type: "stats",
@@ -307,6 +314,9 @@ export class TickPipeline {
         tickIndex: this.world.clock.tickIndex,
         scriptMs: scriptPhasesMs(phaseMs),
         physicsMs: phaseMs[PHYSICS_PHASE]!,
+        // Logic runs once per frame and physics at its fixed rate: their rates and costs are reported apart.
+        ...(windowMs > 0 ? { framesPerSecond: ticks * 1000 / windowMs, physicsStepsPerSecond: steps * 1000 / windowMs } : {}),
+        ...(steps > 0 ? { physicsStepMs: phaseMs[PHYSICS_PHASE]! * ticks / steps } : {}),
         phaseMs,
         publishMs: this.snapshots.takeMeanPublishMs(),
         ...(this.snapshots.verification ? { snapshotMismatches: this.snapshots.verification.mismatches } : {}),

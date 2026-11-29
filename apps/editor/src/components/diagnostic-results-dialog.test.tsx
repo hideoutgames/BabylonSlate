@@ -15,7 +15,7 @@ function recording(frames = 3, slow: readonly number[] = [], memory = false) {
   let now = 0;
   const recorder = new PerformanceRecorder({ now: () => now });
   recorder.start({ sessionId: "session", mode: "play", sourceSha: "source", buildId: null, sceneId: "scene",
-    runtimeHost: "worker", quality: "low", frameCap: 60, enabledDiagnostics: [], gpuTiming: "unavailable" });
+    runtimeHost: "worker", quality: "low", frameCap: 60, frameIntervalMs: 1000 / 60, enabledDiagnostics: [], gpuTiming: "unavailable" });
   for (let index = 0; index < frames; index++) {
     now += slow.includes(index) ? 40 : frames === 3 ? 20 : 10;
     recorder.recordFrame({ frameId: index, tickId: index, sceneGeneration: 1, completedAtMs: now, preparationMs: 1, submissionMs: 2, copyMs: 0.5,
@@ -174,4 +174,24 @@ it("opens an exported frame report again without replacing the recording", async
   await waitFor(() => expect(screen.getByText(/Frame 12 · Tick 40/)).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: "Summary" }));
   expect(screen.getByText(/3 completed frame samples/)).toBeTruthy();
+});
+it("judges a recording by the frame interval it was recorded at, wherever it is opened", () => {
+  // Ticks of 9 ms script and physics: within a 60 Hz frame's 15.67 ms, past a 120 Hz frame's 7.33 ms.
+  const recorded = (frameIntervalMs: number) => {
+    let now = 0;
+    const recorder = new PerformanceRecorder({ now: () => now });
+    recorder.start({ sessionId: "session", mode: "play", sourceSha: null, buildId: null, sceneId: "scene",
+      runtimeHost: "worker", quality: "low", frameCap: null, frameIntervalMs, enabledDiagnostics: [], gpuTiming: "unavailable" });
+    for (let index = 0; index < 4; index++) {
+      now += frameIntervalMs;
+      recorder.recordTick({ tickId: index, elapsedMs: now, scriptMs: 5, physicsMs: 4, publishMs: 0, otherMs: 0,
+        gameInstanceMs: 0, sceneSubsystemsMs: 0, actorsMs: 5, componentsMs: 0, objectsMs: 0, postPhysicsMs: 0, sceneSystemsMs: 0, garbageCollectionMs: 0 });
+    }
+    return recorder.stop()!;
+  };
+  const fast = render(<PerformanceSummary profile={recorded(1000 / 120)} />);
+  expect(fast.getByText(/slower than 7\.33 ms/).parentElement!.textContent).toContain("4 of 4 ticks");
+  fast.unmount();
+  const slow = render(<PerformanceSummary profile={recorded(1000 / 60)} />);
+  expect(slow.getByText(/slower than 15\.67 ms/).parentElement!.textContent).toContain("0 of 4 ticks");
 });

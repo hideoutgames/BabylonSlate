@@ -40,6 +40,9 @@ describe("trace view helpers", () => {
   it("accepts a TracePayload-shaped document", () => {
     expect(asTracePayload(payload)?.seed).toBe(1);
     expect(asTracePayload({ name: "nope" })).toBeNull();
+    // The host's paced frame interval, when it added one, is a positive number.
+    expect(asTracePayload({ ...payload, frameIntervalMs: 1000 / 120 })?.frameIntervalMs).toBe(1000 / 120);
+    for (const frameIntervalMs of [0, -1, "8"]) expect(asTracePayload({ ...payload, frameIntervalMs })).toBeNull();
   });
 
   it("requires valid retention metadata and each frame's delta, physics steps and time dilation", () => {

@@ -135,7 +135,7 @@ async function fixture(withWater = false, saveGame?: SaveGameConfiguration, with
     whenEditorModelsReady: async () => {}, whenMaterialTexturesReady: async () => {},
     prewarmSceneMaterials: async () => {}, presentFirstFrame: vi.fn(async () => {}),
     unlockAudio: async () => {},
-    scheduler: { invalidate: vi.fn(), acquireObstruction: vi.fn(() => () => {}), stats: () => ({ renderedFps: 0 }) },
+    scheduler: { invalidate: vi.fn(), acquireObstruction: vi.fn(() => () => {}), stats: () => ({ renderedFps: 0 }), gameFrameIntervalMs: () => 1000 / 60 },
   };
   vi.spyOn(rendering, "createGameEngine").mockReturnValue(handle as unknown as rendering.EngineHandle);
   let input: inputs.InputCaptureHandle | undefined;
@@ -586,6 +586,19 @@ describe("player startup and Stop ownership", () => {
     sessions.push(startPlayer({ game, canvas, onStats }));
     TestWorker.instances[0]!.command({ channel: "command", payload: { type: "stats", frameId: 40, tickIndex: 40, scriptMs: 1, physicsMs: 1 } });
     expect(onStats).toHaveBeenLastCalledWith(expect.objectContaining({ ticks: 40 }));
+  });
+
+  it("judges the HUD's frame budget by the interval its view paces game frames at, or a self-clocked worker's own", async () => {
+    const { game, canvas, handle } = await fixture();
+    Object.assign(handle, { drawCalls: () => 0, accountedGeometryBytes: () => 0 });
+    Object.assign(handle.scheduler, { gameFrameIntervalMs: () => 1000 / 120 });
+    const onStats = vi.fn();
+    sessions.push(startPlayer({ game, canvas, onStats }));
+    const stats = { type: "stats" as const, frameId: 1, tickIndex: 1, scriptMs: 1, physicsMs: 1, framesPerSecond: 120, physicsStepsPerSecond: 60 };
+    TestWorker.instances[0]!.command({ channel: "command", payload: stats });
+    expect(onStats).toHaveBeenLastCalledWith(expect.objectContaining({ frameIntervalMs: 1000 / 120, framesPerSecond: 120, physicsStepsPerSecond: 60 }));
+    TestWorker.instances[0]!.command({ channel: "command", payload: { ...stats, frameIntervalMs: 1000 / 90 } });
+    expect(onStats).toHaveBeenLastCalledWith(expect.objectContaining({ frameIntervalMs: 1000 / 90 }));
   });
 
   it("retries startup-required render sources for a later Scene after their startup upload failed", async () => {

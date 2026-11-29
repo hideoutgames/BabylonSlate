@@ -238,13 +238,17 @@ export function printEntryFromCommand(command: CommandMessage): PlayPrintEntry |
   };
 }
 
-/** Worker `stats` commands are the source of truth for script/physics/publish ms. */
+/** Worker `stats` commands are the source of truth for script/physics/publish ms; `frameIntervalMs` is the host's. */
 export function applyWorkerPlayStats(
   previous: PlayHudStats | undefined,
   command: {
     fps?: number;
     scriptMs: number;
     physicsMs: number;
+    frameIntervalMs: number;
+    framesPerSecond?: number;
+    physicsStepsPerSecond?: number;
+    physicsStepMs?: number;
     publishMs?: number;
     phaseMs?: readonly number[];
     frameId: number;
@@ -259,6 +263,9 @@ export function applyWorkerPlayStats(
     fps: previous?.fps ?? 0,
     scriptMs: command.scriptMs,
     physicsMs: command.physicsMs,
+    frameIntervalMs: command.frameIntervalMs,
+    ...frameRates(command.framesPerSecond ?? previous?.framesPerSecond, command.physicsStepsPerSecond ?? previous?.physicsStepsPerSecond,
+      command.physicsStepMs ?? previous?.physicsStepMs),
     publishMs: command.publishMs ?? 0,
     ...(command.phaseMs ? { phaseMs: command.phaseMs } : {}),
     frameId: command.frameId,
@@ -270,6 +277,14 @@ export function applyWorkerPlayStats(
   };
 }
 
+function frameRates(framesPerSecond: number | undefined, physicsStepsPerSecond: number | undefined, physicsStepMs: number | undefined) {
+  return {
+    ...(framesPerSecond === undefined ? {} : { framesPerSecond }),
+    ...(physicsStepsPerSecond === undefined ? {} : { physicsStepsPerSecond }),
+    ...(physicsStepMs === undefined ? {} : { physicsStepMs }),
+  };
+}
+
 function objectLifetimeStats(collectableObjects: number | undefined, garbageCollectionMs: number | undefined) {
   return {
     ...(collectableObjects === undefined ? {} : { collectableObjects }),
@@ -277,15 +292,18 @@ function objectLifetimeStats(collectableObjects: number | undefined, garbageColl
   };
 }
 
-/** Main-thread FPS sample must not zero worker timings. */
+/** Main-thread FPS sample (with the host's paced frame interval) must not zero worker timings. */
 export function applyPlayFpsSample(
   previous: PlayHudStats | undefined,
   fps: number,
+  frameIntervalMs: number,
 ): PlayHudStats {
   return {
     fps,
     scriptMs: previous?.scriptMs ?? 0,
     physicsMs: previous?.physicsMs ?? 0,
+    frameIntervalMs,
+    ...frameRates(previous?.framesPerSecond, previous?.physicsStepsPerSecond, previous?.physicsStepMs),
     publishMs: previous?.publishMs ?? 0,
     ...(previous?.phaseMs ? { phaseMs: previous.phaseMs } : {}),
     frameId: previous?.frameId ?? 0,

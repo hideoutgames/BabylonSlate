@@ -218,6 +218,8 @@ function onCommand(command: CommandMessage): void {
     installSnapshotLayout(command);
     return;
   }
+  // A self-clocked worker is its own frame source: its stats carry the interval it measures, for the budget.
+  if (command.type === "stats" && !hostFrames && selfFrameDeltas.intervalMs > 0) command.frameIntervalMs = selfFrameDeltas.intervalMs;
   queueCommand(command);
 }
 

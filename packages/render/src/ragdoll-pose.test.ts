@@ -11,6 +11,12 @@ import { createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { RagdollPoseController, type RagdollCaptureResult } from "./ragdoll-pose";
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
 import { bindGameplayAnimationGroup } from "./glb-anim";
+import type { RagdollBonePose } from "@haptic/core";
+
+/** The `setRagdollPose` payload for `bones`: seven numbers per bone, in their order. */
+function posesOf(bones: readonly RagdollBonePose[]): Float64Array {
+  return Float64Array.from(bones.flatMap(({ position: p, rotation: r }) => [p.x, p.y, p.z, r.x, r.y, r.z, r.w]));
+}
 
 const handles: ReturnType<typeof createTestEngine>[] = [];
 afterEach(() => { for (const { scene, engine } of handles.splice(0)) { scene.dispose(); engine.dispose(); } });
@@ -61,9 +67,9 @@ describe("skeletal ragdoll pose handoff", () => {
     const inverseBind = tip.getAbsoluteInverseBindMatrix().clone();
     const captured = capture("first", skeleton.bones.slice(0, count).map((bone) => bone.name));
     expect(captured.error).toBeUndefined();
-    const bones = captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, z: 5 } })).reverse();
+    const bones = captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, z: 5 } }));
     const apply = () => {
-      controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones });
+      controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses: posesOf(bones) });
       root.position.x += 0.1;
       controller.update();
     };
@@ -113,7 +119,7 @@ describe("skeletal ragdoll pose handoff", () => {
     const captured = capture();
     expect(captured.error).toBeUndefined();
     expect(captured.bones!.map((bone) => bone.position)).toEqual([{ x: 10, y: 2, z: 0 }, { x: 11, y: 2, z: 0 }]);
-    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones: captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 1 } })) });
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses: posesOf(captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 1 } }))) });
     root.position.x = 20;
     root.computeWorldMatrix(true);
     controller.update();
@@ -134,7 +140,7 @@ describe("skeletal ragdoll pose handoff", () => {
     const inverseBind = hand.getAbsoluteInverseBindMatrix().clone();
     const captured = capture();
     expect(captured.bones![1]!.position).toEqual({ x: 4, y: 2, z: 0 });
-    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones: captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, z: 5 } })) });
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses: posesOf(captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, z: 5 } }))) });
     controller.update();
     expect(hand.getAbsoluteMatrix().getTranslation().asArray()).toEqual([1, 2, 5]);
     expect(hand.getAbsoluteInverseBindMatrix().equals(inverseBind)).toBe(true);
@@ -149,7 +155,7 @@ describe("skeletal ragdoll pose handoff", () => {
     const captured = capture();
     expect(captured.error).toBeUndefined();
     expect(captured.bones![0]!.position.z).toBe(-2);
-    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones: [{ ...captured.bones![0]!, position: { x: 1, y: 2, z: -3 } }] });
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses: posesOf([{ ...captured.bones![0]!, position: { x: 1, y: 2, z: -3 } }]) });
     controller.update();
     expect(bone.getAbsolutePosition().asArray()).toEqual([1, 2, -3]);
     controller.clear({ type: "clearRagdollPose", slotId: 1, requestId: "first" });
@@ -172,7 +178,7 @@ describe("skeletal ragdoll pose handoff", () => {
     bone.parent = root;
     const old = capture();
     capture("second");
-    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones: [{ ...old.bones![0]!, position: { x: 99, y: 0, z: 0 } }] });
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses: posesOf([{ ...old.bones![0]!, position: { x: 99, y: 0, z: 0 } }]) });
     controller.clear({ type: "clearRagdollPose", slotId: 1, requestId: "first" });
     controller.update();
     expect(bone.getAbsolutePosition().x).toBe(0);
@@ -181,7 +187,7 @@ describe("skeletal ragdoll pose handoff", () => {
     expect(controller.isDriven(1)).toBe(false);
   });
 
-  it.each(["duplicate", "nonfinite", "missing"])("rejects a %s pose without applying a partial cached update", (invalid) => {
+  it.each(["degenerate", "nonfinite", "missing"])("rejects a %s pose without applying a partial cached update", (invalid) => {
     const { scene, root, controller, capture, replies } = fixture();
     const hip = new TransformNode("Hip", scene);
     hip.parent = root;
@@ -190,16 +196,29 @@ describe("skeletal ragdoll pose handoff", () => {
     hand.position.x = 1;
     const captured = capture();
     const bones = captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 20 } }));
-    if (invalid === "duplicate") bones[1]!.name = bones[0]!.name;
+    if (invalid === "degenerate") bones[1]!.rotation = { x: 0, y: 0, z: 0, w: 0 };
     if (invalid === "nonfinite") bones[1]!.position.y = Number.NaN;
     if (invalid === "missing") bones.pop();
-    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones });
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses: posesOf(bones) });
     controller.update();
     expect(replies.at(-1)?.error).toMatch(/invalid ragdoll bone pose/);
     expect(hip.getAbsolutePosition().asArray()).toEqual([0, 0, 0]);
     expect(hand.getAbsolutePosition().asArray()).toEqual([1, 0, 0]);
     controller.clear({ type: "clearRagdollPose", slotId: 1, requestId: "first" });
     expect(controller.isDriven(1)).toBe(false);
+  });
+
+  it("copies the pose buffer on receipt, so the worker may reuse it for the next frame", () => {
+    const { scene, root, controller, capture } = fixture();
+    const hip = new TransformNode("Hip", scene);
+    hip.parent = root;
+    const captured = capture();
+    const poses = posesOf(captured.bones!.map((bone) => ({ ...bone, position: { x: 1, y: 2, z: 3 } })));
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses });
+    // The sender writes its next frame into the same buffer before this frame draws.
+    poses[0] = 50;
+    controller.update();
+    expect(hip.getAbsolutePosition().asArray()).toEqual([1, 2, 3]);
   });
 
   it("holds physics poses while animation commands arrive and resumes posing after disable", () => {
@@ -336,7 +355,7 @@ describe("skeletal ragdoll pose handoff", () => {
     arm.position.x = 1;
     const captured = capture();
     const bones = captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 1 } }));
-    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", bones });
+    controller.setPose({ type: "setRagdollPose", slotId: 1, requestId: "first", poses: posesOf(bones) });
     controller.update();
     expect(hip.getAbsolutePosition().asArray()).toEqual([0, 1, 0]);
 
@@ -362,7 +381,7 @@ describe("skeletal ragdoll pose handoff", () => {
       type: "setRagdollPose",
       slotId: 1,
       requestId: "first",
-      bones: captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 3 } })),
+      poses: posesOf(captured.bones!.map((bone) => ({ ...bone, position: { ...bone.position, y: 3 } }))),
     });
     controller.update();
     expect(hipCompute).toHaveBeenCalled();

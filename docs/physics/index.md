@@ -26,7 +26,7 @@ Set both in **Project Settings > Physics > Simulation**. They apply to every sce
 
 **Step** and **Next Frame** ([Debugging](../debugging/index.md)) advance one frame of exactly one physics step, whatever the rate.
 
-- Moving bodies, Movement characters and ragdolls are shown between their last two physics steps, blended by how far the frame is into the next step, so they move smoothly at any refresh rate. What you see is up to one physics step behind the simulation.
+- Moving bodies, Movement characters and ragdolls, every bone together with the actor, are shown between their last two physics steps, blended by how far the frame is into the next step, so they move smoothly at any refresh rate. What you see is up to one physics step behind the simulation.
 - Scripts read the pose that is shown: [Get Actor Location](../scripting/class/get-actor-location.md) on a falling body, or a camera that follows it, moves as smoothly as the body is drawn. Traces and overlaps see the last step instead (see [Traces and queries](collision.md#traces-and-queries)).
 - Moving a body from a script, with **Set Actor Location**, **Teleport** or **Move Character**, places it there at once; it is blended again from that place once physics moves it.
 - **Save Game** stores where the last physics step left a body, not the blended pose.

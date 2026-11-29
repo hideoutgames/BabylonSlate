@@ -1,19 +1,23 @@
 import { parseRagdollProperties, type RagdollProperties, type Transform } from "@haptic/core";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
-import type { Actor, ActorComponent, World } from "@haptic/object-model";
+import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import { RagdollPhysics, type Vec3 } from "@haptic/physics";
-import { composeActorWorldTransforms } from "./actor-world-transform";
+import { actorParentGuid, composeActorWorldTransforms } from "./actor-world-transform";
+import { blendPhysicsPose } from "./physics-interpolation";
 import { actorLocalPhysicsTransform, type PhysicsPoseTracker, type PhysicsWorldSync } from "./physics-sync";
 import { sameDescriptor } from "./physics-preparation";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { componentOwners } from "./world-component-index";
 
 type CapturedPose = Extract<ControlMessage, { type: "ragdollPoseCaptured" }>;
+type BonePoseCommand = Extract<CommandMessage, { type: "setRagdollPose" }>;
+/** Doubles per bone in a pose buffer: world position (3) and rotation (4). */
+const BONE = 7;
 
 interface RagdollHost {
   world: World;
   physics: () => PhysicsWorldSync;
-  /** Display interpolation: told before each step writes a ragdoll's root pose to its actor. */
+  /** Display interpolation: told before a step writes a ragdoll's root pose to its actor. */
   interpolation?: PhysicsPoseTracker;
   slot: (actor: Actor) => number | undefined;
   eligible: (actor: Actor) => boolean;
@@ -34,13 +38,51 @@ interface RagdollState {
   pendingImpulse: Vec3;
   offset: Vec3;
   rotation: Transform["rotation"];
+  /** While active: the bone poses of the previous and the latest step, and the shown blend. */
+  bones: BoneHistory | null;
 }
 
-/** Renderer captures animation; only the worker creates and steps ragdoll bodies. */
+/** `BONE` doubles per bone, in `RagdollPhysics.readPoseInto` order (the captured pose's). */
+interface BoneHistory {
+  rootIndex: number;
+  prev: Float64Array;
+  curr: Float64Array;
+  /** What the renderer was last sent: the payload of `command`, which every frame reuses. */
+  shown: Float64Array;
+  command: BonePoseCommand;
+  /** `prev` and `curr` differ. */
+  moving: boolean;
+  /** The history changed since `shown` was computed. */
+  changed: boolean;
+  /** The `alpha` `shown` was computed at. */
+  shownAlpha: number;
+  /** The next step starts the history, and its root's, at its own pose: activation, a script write, a reparent. */
+  snap: boolean;
+}
+
+/**
+ * Renderer captures animation; only the worker creates and steps ragdoll bodies.
+ *
+ * Bones are shown like physics bodies ([`PhysicsInterpolation`](./physics-interpolation.ts)): each step's
+ * `afterStep` shifts an active ragdoll's two-step bone history and writes its root to the actor through that
+ * interpolation, and `present(alpha)` (right after the bodies' present, same `alpha`) sends the blended bones as one
+ * `setRagdollPose` per frame, only when the history or `alpha` changed, so a resting ragdoll sends nothing. Physics,
+ * constraints, contacts and queries keep the bodies' true poses. A script write, reparent or Scene Layer change of
+ * the actor and `settle()` snap the bones; the next step snaps the root with them.
+ */
 export class RagdollWorldSync implements RuntimeSubsystem {
   private readonly states = new Map<Actor, RagdollState>();
+  /** States with simulated bones, for the per-step and per-frame passes (no Map iterator per frame). */
+  private readonly active: RagdollState[] = [];
   private sequence = 0;
   private readonly host: RagdollHost;
+  private unsubscribe: (() => void) | null = null;
+  private readonly rootPosition = { x: 0, y: 0, z: 0 };
+  private readonly observer: WorldChangeObserver = {
+    onActorTransformChanged: (actor, source) => { if (source === "script" && this.active.length > 0) this.snapActor(actor); },
+    onActorParentChanged: (actor) => { if (this.active.length > 0) this.snapActor(actor); },
+    onActorLayerChanged: (actor) => { if (this.active.length > 0) this.snapActor(actor); },
+  };
 
   constructor(host: RagdollHost) {
     this.host = host;
@@ -90,7 +132,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
         requestId: `ragdoll:${++this.sequence}:${actor.guid}:${component.guid}`,
         properties: null, phase: "pending", physics: null,
         pendingImpulse: { x: 0, y: 0, z: 0 },
-        offset: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+        offset: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, bones: null,
       };
       this.states.set(actor, state);
       component.setVariable("status", "pending");
@@ -144,34 +186,127 @@ export class RagdollWorldSync implements RuntimeSubsystem {
       state.offset = { x: transform.position.x - root.position.x, y: transform.position.y - root.position.y, z: transform.position.z - root.position.z };
       state.rotation = { ...transform.rotation };
       this.host.physics().suppressActorBody(state.actor, true);
+      const shown = new Float64Array(physics.boneCount * BONE);
+      physics.readPoseInto(shown, true);
+      state.bones = {
+        rootIndex: physics.rootIndex, prev: shown.slice(), curr: shown.slice(), shown,
+        command: { type: "setRagdollPose", slotId: state.slotId, requestId: state.requestId, poses: shown },
+        moving: false, changed: false, shownAlpha: 1, snap: true,
+      };
       state.physics = physics;
       state.phase = "active";
+      this.active.push(state);
+      this.unsubscribe ??= this.host.world.addChangeObserver(this.observer);
       state.component.setVariable("status", "active");
-      this.host.emit({ type: "setRagdollPose", slotId: state.slotId, requestId: state.requestId, bones });
+      this.host.emit(state.bones.command);
     } catch (error) {
       physics?.dispose();
       this.fail(state, error);
     }
   }
 
+  /**
+   * After each physics step: every active ragdoll shifts its bone history to the step's poses, and its actor follows
+   * the root bone. Bones the backend reports unmoved are not read, and an unchanged root is not written, so a resting
+   * ragdoll leaves the display interpolation as a resting body does.
+   */
   afterStep(): void {
-    if (this.states.size === 0) return;
-    const active = [...this.states.values()].filter((state) => state.physics && this.host.eligible(state.actor));
-    if (!active.length) return;
-    const transforms = composeActorWorldTransforms(this.findActor, active.map((state) => state.actor));
-    for (const state of active) {
-      if (!state.physics) continue;
-      const bones = state.physics.readPose();
-      const root = bones.find((bone) => bone.name === state.physics!.rootBoneName);
-      if (!root) continue;
-      const position = { x: root.position.x + state.offset.x, y: root.position.y + state.offset.y, z: root.position.z + state.offset.z };
-      const local = actorLocalPhysicsTransform({ position, rotation: state.rotation }, state.actor, transforms);
-      // The simulated root's pose is physics' write, blended for display like a body's.
-      this.host.interpolation?.track(state.actor);
-      state.actor.writeTransformPoseFromPhysics(local.position, local.rotation);
-      transforms.set(state.actor.guid, { position, rotation: state.rotation, scale: transforms.get(state.actor.guid)!.scale });
-      this.host.emit({ type: "setRagdollPose", slotId: state.slotId, requestId: state.requestId, bones });
+    const active = this.active;
+    for (let index = 0; index < active.length; index++) {
+      const state = active[index]!;
+      const physics = state.physics;
+      const bones = state.bones;
+      if (!physics || !bones || !this.host.eligible(state.actor)) continue;
+      const wasMoving = bones.moving;
+      if (wasMoving) bones.prev.set(bones.curr);
+      const moved = physics.readPoseInto(bones.curr);
+      const snap = bones.snap;
+      bones.snap = false;
+      if (snap && moved) bones.prev.set(bones.curr);
+      bones.moving = moved && !snap;
+      if (wasMoving || moved || snap) bones.changed = true;
+      this.writeRoot(state, bones, snap);
     }
+  }
+
+  /**
+   * End of the physics phase, right after the bodies' `present` with the same `alpha`: each active ragdoll whose
+   * history or `alpha` changed shows its bones at `lerp(prev, curr, alpha)` and sends them, once per frame. A resting
+   * ragdoll (both step poses equal and already sent) does nothing.
+   */
+  present(alpha: number): void {
+    const active = this.active;
+    if (active.length === 0) return;
+    const t = alpha > 0 ? (alpha < 1 ? alpha : 1) : 0;
+    for (let index = 0; index < active.length; index++) {
+      const bones = active[index]!.bones;
+      if (!bones || !bones.changed && (!bones.moving || t === bones.shownAlpha)) continue;
+      bones.changed = false;
+      bones.shownAlpha = t;
+      const { prev, curr, shown } = bones;
+      let differs = false;
+      if (!bones.moving || t === 1 || t === 0) {
+        const source = !bones.moving || t === 1 ? curr : prev;
+        for (let at = 0; at < shown.length; at++) if (!Object.is(shown[at], source[at])) { differs = true; break; }
+        if (differs) shown.set(source);
+      } else {
+        for (let at = 0; at < shown.length; at += BONE) blendPhysicsPose(prev, at, curr, at, t, shown, at);
+        differs = true;
+      }
+      if (differs) this.host.emit(bones.command);
+    }
+  }
+
+  /**
+   * Physics time was dropped (a pause change, a settled blocking load): each active ragdoll's bones collapse to their
+   * latest step, which the next `present` shows, as `PhysicsInterpolation.settle` does for the root.
+   */
+  settle(): void {
+    const active = this.active;
+    for (let index = 0; index < active.length; index++) {
+      const bones = active[index]!.bones;
+      if (bones) this.collapse(bones);
+    }
+  }
+
+  /** A discontinuity on the actor: its bones show their latest step from now on, and the next step snaps the root. */
+  private snapActor(actor: Actor): void {
+    const bones = this.states.get(actor)?.bones;
+    if (!bones) return;
+    this.collapse(bones);
+    bones.snap = true;
+  }
+
+  private collapse(bones: BoneHistory): void {
+    if (!bones.moving) return;
+    bones.prev.set(bones.curr);
+    bones.moving = false;
+    bones.changed = true;
+  }
+
+  /** The actor follows the root bone; written (and tracked for display) only when that changes its pose. */
+  private writeRoot(state: RagdollState, bones: BoneHistory, snap: boolean): void {
+    const actor = state.actor;
+    const at = bones.rootIndex * BONE;
+    const curr = bones.curr;
+    const world = this.rootPosition;
+    world.x = curr[at]! + state.offset.x;
+    world.y = curr[at + 1]! + state.offset.y;
+    world.z = curr[at + 2]! + state.offset.z;
+    let position: Vec3 = world;
+    let rotation: Transform["rotation"] = state.rotation;
+    // Only a parented ragdoll composes (and allocates for) its parent chain.
+    if (actorParentGuid(actor)) {
+      ({ position, rotation } = actorLocalPhysicsTransform({ position: world, rotation }, actor,
+        composeActorWorldTransforms(this.findActor, [actor])));
+    }
+    const shown = actor.transform;
+    if (!snap && shown.position.x === position.x && shown.position.y === position.y && shown.position.z === position.z &&
+      shown.rotation.x === rotation.x && shown.rotation.y === rotation.y && shown.rotation.z === rotation.z &&
+      shown.rotation.w === rotation.w) return;
+    // Physics' write, blended for display like a body's and snapped with the bones.
+    this.host.interpolation?.track(actor, snap);
+    actor.writeTransformPoseFromPhysics(position, rotation);
   }
 
   addImpulse(actor: Actor, impulse: Vec3, strength?: number): boolean {
@@ -202,6 +337,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     const state = this.states.get(actor);
     if (!state) return;
     state.physics?.dispose();
+    this.deactivate(state);
     this.host.physics().suppressActorBody(actor, false);
     this.states.delete(actor);
     state.component.setVariable("status", "disabled");
@@ -214,11 +350,21 @@ export class RagdollWorldSync implements RuntimeSubsystem {
 
   dispose(): void {
     for (const actor of this.states.keys()) this.retireActor(actor);
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+  }
+
+  /** The state no longer simulates bones: it leaves the per-step and per-frame passes. */
+  private deactivate(state: RagdollState): void {
+    state.bones = null;
+    const index = this.active.indexOf(state);
+    if (index >= 0) this.active.splice(index, 1);
   }
 
   private fail(state: RagdollState, error: unknown): void {
     state.physics?.dispose();
     state.physics = null;
+    this.deactivate(state);
     state.pendingImpulse = { x: 0, y: 0, z: 0 };
     state.phase = "failed";
     state.component.setVariable("status", "failed");
