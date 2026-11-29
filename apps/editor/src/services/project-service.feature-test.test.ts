@@ -319,20 +319,20 @@ describe("FeatureTest starter", () => {
       isProjectDirty: () => false,
       onRecoveryResolved: () => {},
     });
-    // A scene the open-time sync rewrites is dirty before the user touches it, and a later scene's
-    // open asks to Save or Discard it. Every Class here is closed, so sync reads its header rows; this
+    // A Scene or Scene Layer the open-time sync rewrites is dirty before the user touches it, and a
+    // later Scene's open asks to Save or Discard a dirty Scene. Every Class here is closed, so sync reads its header rows; this
     // test cannot exercise the key-order-insensitive comparison, because bodies and headers are written
     // with sorted keys. document-editing-service.test.ts covers key order and a Class that is open
     // while its Scene opens.
     const dirtyOnOpen: string[] = [];
-    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Scene")) {
+    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Scene" || entry.header.type === "SceneLayer")) {
       const id = await documents.openDocument(
         reopened,
-        { kind: "scene", path: asset.path, label: asset.header.name },
+        { kind: asset.header.type === "Scene" ? "scene" : "scene-layer", path: asset.path, label: asset.header.name },
         null,
         true,
       );
-      await editing.syncPrefabInstances({ quiet: true });
+      await editing.syncPrefabInstances({ quiet: true, documentIds: [id] });
       if (documents.getDocument(id)!.dirty) dirtyOnOpen.push(asset.path);
     }
     expect(dirtyOnOpen).toEqual([]);

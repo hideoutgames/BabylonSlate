@@ -828,6 +828,7 @@ function text2dAssignPayload(
       appearInterval: component.getVariable("appearInterval"),
       appearDuration: component.getVariable("appearDuration"),
       appearStart: component.getVariable("appearStart"),
+      appearSizeToRevealed: component.getVariable("appearSizeToRevealed"),
     },
     { rich: component.classId === "2DRichTextComponent" },
   );
@@ -854,6 +855,7 @@ function text2dAssignPayload(
     appearInterval: parsed.appearInterval,
     appearDuration: parsed.appearDuration,
     appearStart: parsed.appearStart,
+    appearSizeToRevealed: parsed.appearSizeToRevealed,
     appearProgress: richText?.progress ?? 1,
     ...(letterPoses?.length ? { letterPoses } : {}),
   };

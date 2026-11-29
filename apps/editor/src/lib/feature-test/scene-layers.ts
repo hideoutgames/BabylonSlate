@@ -456,10 +456,13 @@ const TILT_KEY = "tilt";
 const HINT_TAG = "hint";
 const HINT_SIZE_KEY = "size";
 
-/** The custom `[fx]` word sits in a `[hint]` tag, whose Decorator turns it into a colour and size around that word. */
+/**
+ * The custom `[fx]` word sits in a `[hint]` tag, whose Decorator turns it into a colour and size around that word. The
+ * reveal holds for a moment after the title.
+ */
 function richTextMarkup(imageGuid: string, effectClassId: string): string {
   return [
-    "[b]Rich[/b] [i]Text[/i] [color=orange]color[/color] [size=21.6]size[/size]",
+    "[b]Rich[/b] [i]Text[/i][pause=0.4] [color=orange]color[/color] [size=21.6]size[/size]",
     "[outline=1.8][outline-color=1a0a3a]outline[/outline-color][/outline] [u]under[/u]",
     `[img=${imageGuid} size=16.8] [wave=3 intensity=1.2]wave[/wave] [shake=1]shake[/shake]`,
     "[hover=1]hover[/hover] [rotate=10]tilt[/rotate]",
@@ -597,6 +600,8 @@ async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Pr
       appearInterval: 0.03,
       appearDuration: 0.25,
       appearStart: "play",
+      // Centred: each line grows from the middle as its letters appear.
+      appearSizeToRevealed: true,
       appearSound: true,
       appearSoundAssetGuid: refs.sound,
       appearSoundPlay: "everyFourthLetter",
@@ -620,6 +625,10 @@ async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Pr
       gNode("letters-shown", "math.greaterEqual", 560, 500, { "default:b": 1 }),
       gNode("assert-letters-shown", "debug.assert", 800, 300, { "default:message": "FT_UIRichText finished its reveal before On Letter Shown ran" }),
       printString("print-appear-finished", 1040, 300, "FT_UIRichText heard On Appear Finished (Markup)"),
+      // Hidden and revealed again at once: neither call runs a finish event, so the text rests fully revealed.
+      gNode("markup", "component.getNamed", 1040, 500, { componentClassId: "2DRichTextComponent", implicitSelf: true }),
+      richTextCall("set-appear-hidden", 1300, 300, "Set Appear Hidden"),
+      richTextCall("set-appear-revealed", 1560, 300, "Set Appear Revealed"),
     ],
     edges: [
       gWire("letter-shown", "execOut", "set-last-letter", "execIn"),
@@ -628,6 +637,10 @@ async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Pr
       gWire("get-last-letter", "value", "letters-shown", "a"),
       gWire("letters-shown", "out", "assert-letters-shown", "condition"),
       ...gChain("set-revealed", "assert-letters-shown", "print-appear-finished"),
+      gWire("print-appear-finished", "execOut", "set-appear-hidden", "exec"),
+      gWire("set-appear-hidden", "then", "set-appear-revealed", "exec"),
+      gWire("markup", "out", "set-appear-hidden", "target"),
+      gWire("markup", "out", "set-appear-revealed", "target"),
     ],
     actorDefaults: { eventTick: "disabled" },
   }));
@@ -1474,6 +1487,18 @@ function setTextNodes(x: number, y: number): GraphNode[] {
 
 function setTextEdges(textSource: string) {
   return [gWire("label", "out", "set-text", "target"), gWire(textSource, "out", "set-text", "text")];
+}
+
+/** A call of 2D Rich Text function `name` on a wired component; `exec` in, `then` out. */
+function richTextCall(id: string, x: number, y: number, name: string): GraphNode {
+  const fn = engineFunction("2DRichTextComponent", name);
+  return gNode(id, "functions.call", x, y, {
+    functionName: fn.name,
+    classId: "2DRichTextComponent",
+    implicitSelf: false,
+    pins: fn.pins.map((pin) => ({ ...pin })),
+    runtime: fn.runtime,
+  });
 }
 
 function engineFunction(classId: string, name: string): EngineScriptFunction {

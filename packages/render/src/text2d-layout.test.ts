@@ -3,6 +3,8 @@ import {
   combineText2DEffects,
   layoutText2D,
   layoutText2DFromProperties,
+  text2DRevealedBlockShift,
+  text2DRevealedLineShift,
   type GlyphMetrics,
   type GlyphMetricsProvider,
   type Text2DLayoutItem,
@@ -59,6 +61,31 @@ describe("layoutText2D", () => {
     expect(layout.items[0]?.x).toBeCloseTo(0.08);
     expect(layout.items[1]?.x).toBeCloseTo(0.24);
     expect(layout.items[0]?.y).toBeCloseTo(0);
+  });
+
+  it("records each item's line and pen end, each line's size and the reveal pauses, and places a revealed prefix", () => {
+    const input = {
+      text: "AB\nC[pause=0.5]DE", rich: true, size: 32, color: [1, 1, 1] as [number, number, number], wrapWidth: 0,
+      bold: false, italic: false, underline: false, outline: 0, outlineColor: [0, 0, 0] as [number, number, number],
+      pixelsPerUnit: 100, metrics: provider(),
+    };
+    const layout = layoutText2D({ ...input, alignment: "center" });
+    expect(glyphs(layout.items).map((item) => [item.ch, item.line, Number(item.advanceEnd.toFixed(6))])).toEqual([
+      ["A", 0, 0.16], ["B", 0, 0.32], ["C", 1, 0.16], ["D", 1, 0.32], ["E", 1, 0.48],
+    ]);
+    expect(layout.lines.map((line) => [Number(line.width.toFixed(6)), Number(line.height.toFixed(6))])).toEqual([[0.32, 0.32], [0.48, 0.32]]);
+    expect(layout.revealCount).toBe(5);
+    expect(layout.pauses).toEqual(new Float64Array([0, 0, 0, 0.5, 0, 0]));
+    // "C" alone, centred, sits 0.16 right of where the whole line puts it; right-aligned, 0.32; left-aligned, where it is.
+    expect(text2DRevealedLineShift(layout, 1, 0.16)).toBeCloseTo(0.16);
+    expect(text2DRevealedLineShift(layout, 1, layout.lines[1]!.width)).toBe(0);
+    expect(text2DRevealedLineShift(layoutText2D({ ...input, alignment: "right" }), 1, 0.16)).toBeCloseTo(0.32);
+    expect(text2DRevealedLineShift(layoutText2D({ ...input, alignment: "left" }), 1, 0.16)).toBe(0);
+    // With only the first line, a centred block moves down to centre it and a bottom one to the bottom; a top one stays.
+    expect(text2DRevealedBlockShift(layout, 1)).toBeCloseTo(-0.16);
+    expect(text2DRevealedBlockShift(layout, 2)).toBe(0);
+    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "bottom" }), 1)).toBeCloseTo(-0.32);
+    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "top", wrapHeight: 200 }), 1)).toBe(0);
   });
 
   it("shifts each line for center and right alignment", () => {
