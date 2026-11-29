@@ -23,7 +23,7 @@ import {
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
-import { classDisplayNameForGraphPath, classIdForGraphPath } from "./script-compiler";
+import { classDisplayNameForGraphPath, classIdForGraphPath, type CodeGraphCompileClass } from "./script-compiler";
 
 export interface CodeCompileDocument {
   path: string;
@@ -276,8 +276,8 @@ export function codeRootClass(parentClassId: string, parentOf?: (classId: string
  * What a saved Code asset's header holds, reading its source with the tools (loaded on first use): its parent
  * (`extends` resolved against `assets`: the engine base or Code class it names; the name itself when it resolves
  * to nothing, `previousParent` without one), its `codeHeaderMeta` with the class name its source declares
- * (`codeClassName`, by which other Code classes extend it), and for a Debug Command the console command it
- * registers (`codeConsoleCommand`).
+ * (`codeClassName`, by which other Code classes extend it), and for a Debug Command that defines `run` the console
+ * command it registers (`codeConsoleCommand`: its `static debugCommand` and `run`'s parameters).
  */
 export async function codeHeaderForSave(
   payload: unknown,
@@ -296,6 +296,37 @@ export async function codeHeaderForSave(
     ...(analysis.className ? { codeClassName: analysis.className } : {}),
   };
   const isCommand = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).includes("DebugCommand");
-  if (!isCommand || !classId) return { parentClass: parent, meta };
-  return { parentClass: parent, meta, consoleCommand: codeConsoleCommand(classId, analysis.methods.find((method) => method.name === "run")) };
+  const consoleCommand = isCommand && classId ? codeConsoleCommand(classId, analysis) : undefined;
+  return consoleCommand ? { parentClass: parent, meta, consoleCommand } : { parentClass: parent, meta };
+}
+
+/**
+ * The Code classes graphs compile against (`GraphCompileCacheOptions.codeClasses`): each one's parent and the Title
+ * Case names of its `async` methods, which a graph's Call waits for. Compiled `entries` win; a Code asset among
+ * `headers` that is not compiled here gives its saved header's (`CodeHeaderMeta` functions marked `async`).
+ */
+export function codeGraphCompileClasses(
+  entries: readonly ScriptBundleEntry[],
+  headers: ReadonlyArray<ClassAssetRef> = [],
+): CodeGraphCompileClass[] {
+  const byClass = new Map<string, CodeGraphCompileClass>();
+  for (const asset of headers) {
+    if (asset.header.type !== "Code") continue;
+    const functions = Array.isArray(asset.header.payload?.functions) ? asset.header.payload.functions as Array<{ name?: unknown; async?: unknown }> : [];
+    const classId = classIdFromClassAsset(asset);
+    byClass.set(classId, {
+      classId,
+      parentClassId: asset.header.parentClass ?? "Object",
+      asyncFunctions: functions.flatMap((fn) => fn.async === true && typeof fn.name === "string" ? [fn.name] : []),
+    });
+  }
+  for (const entry of entries) {
+    if (!entry.code) continue;
+    byClass.set(entry.classId, {
+      classId: entry.classId,
+      parentClassId: entry.parentClassId ?? "Object",
+      asyncFunctions: entry.entryPoints.flatMap((point) => !point.event && point.isAsync && point.title ? [point.title] : []),
+    });
+  }
+  return [...byClass.values()];
 }

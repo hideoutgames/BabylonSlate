@@ -11,6 +11,11 @@ import { isThenable } from "./tick-wait";
 export interface CodeCall {
   classId: string;
   result?: CodeBaseMemberResult;
+  /**
+   * A graph's Call of an `async` method, which waits for it: the caller goes on once the Promise settles, with its
+   * value; a failure is reported as the method's error and ends the caller there (`CodeClassTable.invoke`).
+   */
+  latent?: true;
 }
 
 /** Hands one settled result to the engine; returns what the entry point returns. */

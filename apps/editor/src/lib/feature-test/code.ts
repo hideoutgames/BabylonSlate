@@ -1,7 +1,7 @@
 import { defaultPropertiesForClassId, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
 import { createDefaultCodeAsset, type SerializedGraph } from "@haptic/core";
 import { comp, meshComp, type FeatureTestContext } from "./context";
-import { classGraph, gExec, gNode } from "./graph";
+import { classGraph, gExec, gNode, gWire } from "./graph";
 import { zonePoint } from "./layout";
 
 const CODE_FOLDER = "Code";
@@ -20,8 +20,10 @@ export const FEATURE_TEST_CODE_CLASSES = {
   hopTree: "FT_CodeHopTree",
   /** Class with a box and a Behaviour Tree Component running `FT_CodeHopTree`. */
   hopper: "FT_CodeHopper",
-  /** `ft_code`: spawns the Spinner, the Host and the Hopper in the Scripting zone. */
+  /** `ft_code`: spawns the Spinner, the Host and the Hopper in the Scripting zone, waiting for the Spinner's async Boost. */
   command: "FT_CodeCommand",
+  /** Code asset, Debug Command `ft_code_echo`: its name, description and category from `static debugCommand`. */
+  echo: "FT_CodeEcho",
 } as const;
 
 const SPINNER_SOURCE = `/** A Code asset: an Actor class written in TypeScript. */
@@ -45,6 +47,27 @@ export default class FT_CodeSpinner extends Actor {
 
   override destroyed() {
     super.destroyed();
+  }
+
+  /** Spins Factor times faster: a graph's Call waits for it, half a second of game time, and reads the new speed. */
+  async boost(factor: number): Promise<number> {
+    this.degreesPerSecond *= factor;
+    await Engine.Timers.delay(0.5);
+    return this.degreesPerSecond;
+  }
+}
+`;
+
+const ECHO_SOURCE = `/** A Code asset: a Debug Command whose console command is declared in its source. */
+export default class FT_CodeEcho extends DebugCommand {
+  static override debugCommand: DebugCommandInfo = {
+    name: "ft_code_echo",
+    description: "Echo a word from Code, in capitals with shout",
+    category: "FeatureTest",
+  };
+
+  override run(word: string, mode: "plain" | "shout" = "plain"): string {
+    return mode === "shout" ? word.toUpperCase() : word;
   }
 }
 `;
@@ -115,6 +138,7 @@ export const FEATURE_TEST_CODE_SOURCES = {
   [FEATURE_TEST_CODE_CLASSES.spinner]: SPINNER_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.spin]: SPIN_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.hop]: HOP_SOURCE,
+  [FEATURE_TEST_CODE_CLASSES.echo]: ECHO_SOURCE,
 } as const;
 
 /** The Hopper's tree: the Code task, then a Wait, in a sequence the tree repeats. */
@@ -136,9 +160,41 @@ export function featureTestCodeHopTree(): BehaviourTreeDocument {
 }
 
 /**
+ * `ft_code`'s graph: spawns the Spinner, the Host and the Hopper in the Scripting zone, then Calls the Spinner's async
+ * Boost, which it waits for, before it reports.
+ */
+export function featureTestCodeCommandGraph(): SerializedGraph {
+  const spinnerAt = zonePoint("scripting", [-6, 1, -4]);
+  const hostAt = zonePoint("scripting", [-4, 1, -4]);
+  const hopperAt = zonePoint("scripting", [-2, 1, -4]);
+  const transform = (position: readonly number[]) => ({
+    position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
+  });
+  return classGraph({
+    nodes: [
+      gNode("run", "flow.event.commandRun", 0, 0, { commandName: "ft_code", description: "Spawn the Code showcase in the Scripting zone", category: "FeatureTest", parameters: [] }),
+      gNode("spinner", "actor.spawn", 240, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.spinner, "default:transform": transform(spinnerAt) }),
+      gNode("host", "actor.spawn", 480, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.host, "default:transform": transform(hostAt) }),
+      gNode("hopper", "actor.spawn", 720, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.hopper, "default:transform": transform(hopperAt) }),
+      // An async Code method: the Call goes on once it settles (half a second later), its Return Value the new speed.
+      gNode("boost", "functions.call", 960, 0, {
+        functionName: "Boost", classId: FEATURE_TEST_CODE_CLASSES.spinner, implicitSelf: false,
+        pins: [{ name: "Factor", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
+        "default:Factor": 2,
+      }),
+      gNode("report", "debug.reportCommand", 1200, 0, { "default:success": true, "default:output": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner" }),
+    ],
+    edges: [
+      gExec("run", "spinner"), gExec("spinner", "host"), gExec("host", "hopper"), gExec("hopper", "boost"), gExec("boost", "report"),
+      gWire("spinner", "out", "boost", "target"),
+    ],
+  });
+}
+
+/**
  * The Code showcase: an Actor Code asset, an Actor Component Code asset run by a Code Component on a
- * Class, a Behaviour Tree task Code asset in the tree of a third Class, and the `ft_code` command that spawns
- * the three in the Scripting zone. Code runs only in a
+ * Class, a Behaviour Tree task Code asset in the tree of a third Class, the `ft_code` command that spawns
+ * the three in the Scripting zone and waits for the Spinner's async Boost, and the Code Debug Command `ft_code_echo`. Code runs only in a
  * trusted project (the starter is), and the headless scene gate makes no Workspace Trust decision,
  * so nothing a gated scene loads holds Code: the command Class loads only when the command runs
  * (feature-test.md Known gaps).
@@ -171,21 +227,8 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
       ],
     },
   });
-  const spinnerAt = zonePoint("scripting", [-6, 1, -4]);
-  const hostAt = zonePoint("scripting", [-4, 1, -4]);
-  const hopperAt = zonePoint("scripting", [-2, 1, -4]);
-  const transform = (position: readonly number[]) => ({
-    position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
-  });
-  const commandGraph = classGraph({
-    nodes: [
-      gNode("run", "flow.event.commandRun", 0, 0, { commandName: "ft_code", description: "Spawn the Code showcase in the Scripting zone", category: "FeatureTest", parameters: [] }),
-      gNode("spinner", "actor.spawn", 240, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.spinner, "default:transform": transform(spinnerAt) }),
-      gNode("host", "actor.spawn", 480, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.host, "default:transform": transform(hostAt) }),
-      gNode("hopper", "actor.spawn", 720, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.hopper, "default:transform": transform(hopperAt) }),
-      gNode("report", "debug.reportCommand", 960, 0, { "default:success": true, "default:output": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper" }),
-    ],
-    edges: [gExec("run", "spinner"), gExec("spinner", "host"), gExec("host", "hopper"), gExec("hopper", "report")],
-  });
+  const commandGraph = featureTestCodeCommandGraph();
   await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.command, parentClass: "DebugCommand", graph: commandGraph });
+  await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.echo}.code.hasset`,
+    { ...createDefaultCodeAsset(ECHO_SOURCE) }, { parentClass: "DebugCommand" });
 }
