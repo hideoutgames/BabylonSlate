@@ -61,26 +61,50 @@ The frame is saved with the Class and only changes the editor view; it does not 
 
 ## Elements inside elements
 
-An actor whose parent draws a rectangle is placed by that parent: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
+An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
 
-The same goes for components inside one actor, as in a Scene Layer Actor Class's **Prefab**: a component attached beneath a component of those kinds, such as a 2D Text beneath a 2D Button, is placed by it and keeps its own size however the actor is scaled. A component at the top of the actor is placed by the actor as before.
+The same goes for components inside one actor, as in a Scene Layer Actor Class's **Prefab**: a component attached beneath a component of those kinds, such as a 2D Text beneath a 2D Panel, is placed by it however the actor is scaled. A component at the top of the actor is placed by the actor as before.
 
-Such a child keeps its own size: resizing or stretching the parent never stretches it, so text keeps its letters' size and shape. It turns with its parent and fades with it as before. Its place comes from the **Slot** rows of its **Inspector**, which replace its Position:
+Every element has a size it asks for: a text the size of its letters (or of its **Wrap Width** and **Wrap Height** when set), a form control or painter its **Width** and **Height**, a joystick twice its **Radius**, a panel, button, texture or material its own size, and a box what its children ask for. The parent then gives each child a cell, and the child's **Slot** settings place it there. A placed child has no position, rotation or scale of its own: it never stretches with its parent, so text keeps its letters' size, and it turns and fades with its parent. Use its [Render Transform](#render-transform) to move, turn or scale what it draws.
+
+### Slot
+
+The **Slot** rows of the **Inspector** depend on the parent:
 
 | Setting | Description |
 | --- | --- |
-| Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**. Where the child sits across its parent. Until you pick one it follows its parent, shown as a faint button: inside a layout box the box's own alignment, elsewhere **Center**. Picking the parent's alignment, or **Reset**, follows the parent again. |
+| Size | In a Vertical, Horizontal or Scroll Box only. **Auto** takes the size the child asks for along the stack; **Fill** shares the space the Auto children leave. Default Auto. |
+| Fill Weight | In a Vertical, Horizontal or Scroll Box only: a Fill child's share of that space, against the other Fill children's. Default 1. |
+| Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**: where the child sits across its cell. **Fill** makes it as wide as the cell less its margins. |
 | Vertical Alignment | **Top**, **Center**, **Bottom** or **Fill**. |
-| Margin | Space kept between the child and the parent's edges, in layer units: Left, Top, Right, Bottom. Default 0. |
+| Margin | Space kept between the child and its cell's edges, in layer units: Left, Top, Right, Bottom. Default 0. |
 
-- **Fill** makes the child as wide (or tall) as its parent less the margins by changing its size, not by stretching it: a 2D Text or 2D Rich Text gets that text box, a form control or painter its Width or Height, and a panel, texture or material its Scale.
-- A parent that is not a layout box has a **Padding** row in its **Inspector**: space kept between its edges and all its children, in layer units. Layout boxes use their own padding settings.
-- Inside a Vertical or Horizontal Box, the box still stacks its children; a child's alignment places it across the box, and its margins add space around it. A child set to **Fill** along the stack takes a share of the leftover space.
-- In the viewport such a child shows only an outline when selected: it has no handles and cannot be dragged, since its parent places and sizes it. Tapping it still selects, and dragging over it pans or, after a hold, selects with a box. With free actors selected too, the box and its handles act on the free ones and the placed ones keep just their outline. **Drop** leaves placed children where they are. While you resize the parent, its children keep their size.
-- Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again. **Set Actor Scale** still sizes it.
-- A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has a Padding row; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.
-- A **2D Joystick** has no width or height, so **Fill** sets its Scale.
-- Slot alignment, margins and padding cannot be read or changed from scripts yet.
+| Parent | Cell | Default alignment |
+| --- | --- | --- |
+| Vertical Box, Horizontal Box, Scroll Box | One per child along the stack, from the start | Fill, Fill, Size Auto |
+| Overlay Box, Mask Panel, Safe Area, panels, buttons, textures, materials, form controls | The parent's rectangle less its padding | Center, Center |
+| Virtualized List, Virtualized Grid | One item cell per generated item | Items are centred at their own size |
+
+- **Fill** sets the child's size, never stretches it: a 2D Text or 2D Rich Text gets that text box (and its height follows the lines the new width makes), a form control or painter its Width or Height, a joystick the radius of the smaller side, and a panel, texture or material its size.
+- Alignment along the stack only matters for a Fill child, whose cell can be larger than the child.
+- A content-sized box gives its Fill children the size they ask for; given more room, they share the extra.
+- **Reset** on a Slot row goes back to the parent's default.
+
+### Size, size limits and Size To Content
+
+- A placed panel, button, texture or material shows its **Width** and **Height** in a **Size** group instead of Scale. A Fill alignment or Size To Content sets that size, and the row says so while it cannot be edited.
+- **Size Limits** sets **Min Width**, **Max Width**, **Min Height** and **Max Height**, in layer units; leave one empty for no limit. They limit the size the element asks for and the size its parent gives it: Max wins over Fill, and Min wins over Max.
+- An element that places children shows a **Container** group. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height, so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size. Off by default.
+- A [2D Rich Text](../components/2d-rich-text.md) with **Size To Revealed** asks for the size of its revealed part while it reveals, so a Size To Content button around it grows as the letters type out.
+
+### Editing placed elements
+
+- A placed element's **Inspector** shows Slot, Size, Size Limits and Z-Order, and no Position, Rotation or Scale.
+- In the viewport such a child shows only an outline when selected: it has no handles and cannot be dragged, since its parent places and sizes it. Tapping it still selects, and dragging over it pans or, after a hold, selects with a box. With free actors selected too, the box and its handles act on the free ones and the placed ones keep just their outline. **Drop** leaves placed children where they are. While you resize the parent, its children are laid out again at each step.
+- Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again.
+- A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has its Container rows; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.
+- Scripts read and change all of this on a Scene Layer actor or a 2D component with [Get Layout Slot](../scripting/class/get-layout-slot.md), [Set Slot Alignment](../scripting/class/set-slot-alignment.md), [Set Slot Margin](../scripting/class/set-slot-margin.md), [Set Slot Size](../scripting/class/set-slot-size.md), [Get Layout Container](../scripting/class/get-layout-container.md), [Set Container Padding](../scripting/class/set-container-padding.md), [Set Size To Content](../scripting/class/set-size-to-content.md), [Get Size Limits](../scripting/class/get-size-limits.md) and [Set Size Limits](../scripting/class/set-size-limits.md). The layer is laid out again after each change.
+- In Play, text is measured from the same fonts the game draws with, so a layer lays out as it does in the editor.
 
 ## Render Transform
 

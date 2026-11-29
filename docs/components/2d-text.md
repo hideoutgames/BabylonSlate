@@ -33,7 +33,7 @@ Type the words in the **Text** field below the other settings. For more room, op
 - Scene Layers only.
 - Size, Wrap Width and Wrap Height are in pixels. Haptic divides them by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100) to get layer units.
 - Dragging the handles of the box in the viewport changes Wrap Width and Wrap Height. It does not scale the letters.
-- Inside a parent that draws a rectangle, a **Fill** alignment sets the text box to the parent's width or height, and the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Inside a parent that draws a rectangle, the text asks for the size of its letters (Wrap Width and Wrap Height set to 0), or of its text box. A **Fill** alignment sets the text box to its cell's width or height, the lines wrap to it and the height follows, and the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - A pixel font draws pixel perfect: no smoothing, letters on whole pixels, at whole multiples of its size. See [Pixel fonts](../assets/font.md#pixel-fonts).
 - Pointer events need a [2D Button](2d-button.md) on the same actor.
 - Change the text from a graph with **Set Text**. [Event On Text Changed](../scripting/class/event-on-text-changed.md) runs when it changes.
