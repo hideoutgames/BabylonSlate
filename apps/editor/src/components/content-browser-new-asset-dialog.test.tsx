@@ -139,6 +139,8 @@ describe("ContentBrowserNewAssetDialog", () => {
     expect(screen.queryByRole("radiogroup", { name: "Asset Type" })).toBeNull();
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Hero");
     expect(screen.getByRole("tree", { name: "Parent Class" })).toBeTruthy();
+    // Touch rows are tall enough to tap.
+    expect(screen.getByTestId("tree-row-Object").style.height).toBe("44px");
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(onCreate).toHaveBeenCalledOnce();
   });
@@ -337,7 +339,7 @@ describe("ContentBrowserNewAssetMenu", () => {
     expect(onCreate).toHaveBeenCalledOnce();
   });
 
-  it("lists Folder first under Structure, grey like folder tiles, and makes a folder instead of opening the New Asset dialog", () => {
+  it("lists Folder first under Structure, then Class alone, grey like folder tiles, and makes a folder instead of opening the New Asset dialog", () => {
     const onSelect = vi.fn();
     const onNewFolder = vi.fn();
     render(
@@ -349,8 +351,12 @@ describe("ContentBrowserNewAssetMenu", () => {
     const items = [...menu.querySelectorAll("[data-testid^='search-item-']")];
     expect(items[0]?.textContent).toBe("Folder");
     const labels = [...menu.querySelectorAll("[data-slot='dropdown-menu-label']")].map((node) => node.textContent);
-    // The menu title, then Structure above every asset type category.
-    expect(labels.slice(0, 3)).toEqual(["New Asset", "Structure", "World"]);
+    // The menu title, then Structure and Class above every other asset type category.
+    expect(labels.slice(0, 4)).toEqual(["New Asset", "Structure", "Class", "World"]);
+    const classLabel = [...menu.querySelectorAll("[data-slot='dropdown-menu-label']")].find((node) => node.textContent === "Class");
+    const classSection = classLabel?.closest("[data-slot='dropdown-menu-group']");
+    expect([...(classSection?.querySelectorAll("[data-testid^='search-item-']") ?? [])].map((node) => node.getAttribute("data-testid")))
+      .toEqual(["search-item-Class"]);
     expect(
       screen.getByTestId("search-item-folder").querySelector("[data-type-icon='Folder']")?.getAttribute("stroke"),
     ).toBe(CONTENT_BROWSER_FOLDER_COLOR);

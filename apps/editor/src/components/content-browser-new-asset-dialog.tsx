@@ -8,6 +8,8 @@ import {
   AssetPicker,
   AssetPickerControl,
   LabelHint,
+  TOUCH_ROW_HEIGHT,
+  TREE_ROW_HEIGHT,
   TreeView,
   TypeVisualIcon,
   resolveTypeVisual,
@@ -301,6 +303,10 @@ export function ContentBrowserNewAssetDialog({
   // The same rule as Rename, so a created name can always be renamed back.
   const nameError = name.trim() ? contentEntryNameError(name) : null;
   const nameInvalid = Boolean(takenNameError) || Boolean(nameError);
+  const typeDescription = extensionType
+    ? extensionType.description ?? `Added by ${extensionType.extensionName}.`
+    : creatableAssetTypeDescription(builtInType);
+  const parentRowHeight = touchSizing ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT;
 
   useEffect(() => {
     if (open) setParentSearch("");
@@ -333,7 +339,8 @@ export function ContentBrowserNewAssetDialog({
         )}
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
-        <DialogHeader className="min-h-14 shrink-0 border-b px-4 py-3 pr-12">
+        {/* The default header height; on a coarse pointer it holds the 44px close button. */}
+        <DialogHeader className="shrink-0 border-b py-2 pl-3 pointer-coarse:min-h-13 pointer-coarse:pt-3 pointer-coarse:pb-1">
           <DialogTitle>New Asset</DialogTitle>
         </DialogHeader>
         <aside
@@ -344,7 +351,7 @@ export function ContentBrowserNewAssetDialog({
         >
           <div
             className={cn(
-              "flex shrink-0 flex-col gap-4 p-4",
+              "flex shrink-0 flex-col gap-3 p-3",
               type === "Class" && "border-b",
             )}
           >
@@ -356,11 +363,13 @@ export function ContentBrowserNewAssetDialog({
                 <p className="truncate font-medium">
                   {extensionType ? extensionType.title : creatableAssetTypeLabel(builtInType)}
                 </p>
+                {/* One line on phones so the form leaves room for the Parent Class tree. */}
                 <p
-                  className="text-sm text-muted-foreground"
+                  className={cn("text-sm text-muted-foreground", phone && "truncate")}
+                  title={phone ? typeDescription : undefined}
                   data-testid="new-asset-type-description"
                 >
-                  {extensionType ? extensionType.description ?? `Added by ${extensionType.extensionName}.` : creatableAssetTypeDescription(builtInType)}
+                  {typeDescription}
                 </p>
               </div>
             </div>
@@ -457,14 +466,11 @@ export function ContentBrowserNewAssetDialog({
             ) : null}
           </div>
           {type === "Class" ? (
-            <div
-              className={cn(
-                "flex flex-col",
-                phone ? "shrink-0" : "min-h-0 flex-1",
-              )}
-            >
-              <div className="flex shrink-0 flex-col gap-2 border-b px-4 py-3">
-                <FieldLabel>Parent Class</FieldLabel>
+            // Takes the height the form leaves, never under five rows; below
+            // that the details scroll as a whole.
+            <div className="flex flex-1 flex-col">
+              <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
+                <FieldLabel className="shrink-0 whitespace-nowrap">Parent Class</FieldLabel>
                 <SearchInput
                   value={parentSearch}
                   onChange={setParentSearch}
@@ -477,8 +483,12 @@ export function ContentBrowserNewAssetDialog({
                   data-testid="new-asset-parent-search"
                 />
               </div>
-              <div className={cn("min-h-40 flex-1", phone && "h-72 shrink-0")}>
+              {/* The tree sits out of flow so its rows never stretch the
+                  details: the box keeps at least five rows' height. */}
+              <div className={cn("relative min-h-40 flex-1", touchSizing && "min-h-57")}>
+                <div className="absolute inset-0">
                 <TreeView
+                  rowHeight={parentRowHeight}
                   data-testid="new-asset-parent"
                   aria-label="Parent Class"
                   selectedId={parentClass}
@@ -499,6 +509,7 @@ export function ContentBrowserNewAssetDialog({
                     return next;
                   })}
                 />
+                </div>
               </div>
             </div>
           ) : null}
