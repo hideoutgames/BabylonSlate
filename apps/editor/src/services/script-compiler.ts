@@ -580,6 +580,11 @@ function typeSchemasFingerprint(
   );
 }
 
+/** A project without Global Events adds nothing to a cache key; otherwise their catalog as a fingerprint, never embedded. */
+function globalEventsFingerprint(globalEvents: GraphCompileCacheOptions["globalEvents"]): string | undefined {
+  return globalEvents && globalEvents.length > 0 ? fnv1a(JSON.stringify(globalEvents)) : undefined;
+}
+
 function graphDocumentCompileCacheKey(
   doc: {
     path: string;
@@ -625,7 +630,7 @@ function graphDocumentCompileCacheKey(
       typeSchemasFingerprint(options.enums, options.structs, options.dataDefinitions),
     latent: latentCallFingerprint(doc.content, options.latentFunctions, options.parentOf),
     inputAssets: options.inputAssets ?? [],
-    globalEvents: options.globalEvents ?? [],
+    globalEvents: globalEventsFingerprint(options.globalEvents),
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
     stripsTypeScript: options.transformScriptBody !== undefined,
@@ -981,7 +986,7 @@ function animGraphCompileCacheKey(
     types: options.typesFingerprint,
     dataAssets: options.dataFingerprint,
     inputAssets: options.inputAssets,
-    globalEvents: options.globalEvents ?? [],
+    globalEvents: globalEventsFingerprint(options.globalEvents),
     stripsTypeScript: options.transformScriptBody !== undefined,
     document,
   });

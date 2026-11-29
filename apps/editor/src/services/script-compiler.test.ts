@@ -1906,6 +1906,26 @@ describe("GraphScriptCompileCache", () => {
     expect(cache.compiles).toBe(2);
   });
 
+  it("fingerprints the Global Event catalog in a cache key, and recompiles when it changes", () => {
+    const cache = new GraphScriptCompileCache();
+    const globalEvents = (lastField: string) => [{
+      guid: "11111111-1111-4111-8111-111111111111",
+      name: "Scored",
+      fields: Array.from({ length: 80 }, (_, index) => ({ id: `f${index}`, name: index === 79 ? lastField : `Field${index}`, type: "int" })),
+    }] as unknown as NonNullable<Parameters<typeof compileGraphDocuments>[1]>["globalEvents"];
+    const documents = [{ path: "assets/main.class.hasset", content: tickToLog }];
+    compileGraphDocuments(documents, { cache, globalEvents: globalEvents("Field79") });
+    const key = [...cache.graphs.keys()][0] ?? "";
+    expect(key).not.toContain("Field79");
+    compileGraphDocuments(documents, { cache, globalEvents: globalEvents("Field79") });
+    expect(cache.compiles).toBe(1);
+    compileGraphDocuments(documents, { cache, globalEvents: globalEvents("Renamed") });
+    expect(cache.compiles).toBe(2);
+    // The key's size does not grow with the catalog.
+    expect(new Set([...cache.graphs.keys()].map((entry) => entry.length))).toEqual(new Set([key.length]));
+    expect(key.length).toBeLessThan(900);
+  });
+
   it("retries a graph that threw during codegen instead of caching the failure", () => {
     const cache = new GraphScriptCompileCache();
     const broken = {
