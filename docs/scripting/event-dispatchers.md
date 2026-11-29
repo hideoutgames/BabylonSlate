@@ -78,7 +78,7 @@ All three let one graph run logic in another. They differ in who decides which o
 | Defined in | Its own asset | A Class | Its own asset |
 | Call needs | Nothing: no Target | The object that owns the dispatcher | The object to call |
 | Who runs | Every object in play whose class has the event node | The events bound to that dispatcher | That one object, if its class implements the method |
-| Listeners join by | Having the event node | Binding at run time | Implementing the method |
+| Listeners join by | Having the event node, from when they load (possibly before their Begin Play) | Binding at run time | Implementing the method |
 | Returns values | No | No | Yes |
 | Works in | Any graph: Classes of every kind, Scene and Scene Layer scripts, Animation Objects | Classes; Scene and Scene Layer scripts bind only | Classes |
 

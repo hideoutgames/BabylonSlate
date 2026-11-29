@@ -61,7 +61,7 @@ test.describe("Global Events", () => {
     await fieldName.press("Enter");
     const preview = page.getByTestId("global-event-graph-panel");
     await expect(preview.locator(".react-flow__node")).toContainText("Global Score");
-    await expect(preview.locator('[data-handleid="Points"]')).toHaveCount(1);
+    await expect(preview.locator(".react-flow__node")).toContainText("Points");
     const guid = await page.evaluate((path) => (globalThis as unknown as TestHost).__hapticTest.guidForPath(path), EVENT_PATH);
     expect(guid).toBeTruthy();
 
@@ -80,22 +80,18 @@ test.describe("Global Events", () => {
     await expect(received).toHaveCount(1);
     const print = classGraph.locator('.react-flow__node[data-id="print"]');
     await connect(received, "execOut", print, "execIn");
-    await connect(received, "Points", print, "value");
+    // A field's pin id is its stable id: the event node's one data output.
+    await received.locator('[data-handlepos="right"]:not([data-handleid="execOut"])').click({ force: true });
+    await print.locator('[data-handleid="value"][data-handlepos="left"]').click({ force: true });
     await expect(classGraph.locator(".react-flow__edge")).toHaveCount(2);
 
-    // The main Scene's script: Begin Play, a Delay, then Call Global Score with Points 42.
+    // The main Scene's script: Begin Play calls Global Score with Points 42. The Scene begins before its actors, but
+    // they registered as the Scene loaded, so the Mannequin hears it.
     await openMainScene(page);
     const scene = await page.evaluate(() => (globalThis as unknown as TestHost).__hapticTest.activeSceneContent());
     expect(await page.evaluate((next) => (globalThis as unknown as TestHost).__hapticTest.setActiveSceneContent(next), {
       ...scene!,
-      // The Scene begins before its actors: a short Delay lets the Mannequin begin, and so receive, first.
-      script: {
-        nodes: [
-          { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
-          { id: "wait", type: "timers.delay", position: { x: 260, y: 0 }, data: { "default:duration": 0.2 } },
-        ],
-        edges: [{ id: "begin-wait", source: "begin", sourceHandle: "execOut", target: "wait", targetHandle: "execIn" }],
-      },
+      script: { nodes: [{ id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} }], edges: [] },
     } as SerializedScene)).toBe(true);
     await selectSceneMode(page, "Script");
     const sceneWorkspace = page.getByTestId("document-workspace-scene");
@@ -104,8 +100,8 @@ test.describe("Global Events", () => {
     await addPaletteRow(page, sceneWorkspace, "Call Global Score", `globalEvent.call:${guid}`);
     const call = sceneGraph.locator(".react-flow__node").filter({ hasText: "Call Global Score" });
     await expect(call).toHaveCount(1);
-    await connect(sceneGraph.locator('.react-flow__node[data-id="wait"]'), "execOut", call, "execIn");
-    await expect(sceneGraph.locator(".react-flow__edge")).toHaveCount(2);
+    await connect(sceneGraph.locator('.react-flow__node[data-id="begin"]'), "execOut", call, "execIn");
+    await expect(sceneGraph.locator(".react-flow__edge")).toHaveCount(1);
     const points = call.getByRole("textbox", { name: "Points" });
     await points.fill("42");
     await points.press("Enter");
