@@ -575,9 +575,12 @@ const CLASS_MEMBER_CATEGORIES = new Set(["variables", "functions", "eventDispatc
 /**
  * The `Class …` category key Add Node shows for a row that belongs to the
  * dragged pin's type, or undefined. A member row (Variables, Functions, Event
- * Dispatchers) belongs to it when the dragged output supplies the row's Target,
- * so its owner is the dragged class or an ancestor; a Structure's Make / Break
- * rows belong to a dragged pin of that Structure and read `Class Variables`.
+ * Dispatchers) belongs to it when the host names its declaring class
+ * (`memberOfClassId`), its Target is typed as that class and the dragged output
+ * supplies that Target, so the dragged class is the owner or inherits from it.
+ * A row whose object input merely takes any object (Create Event) never does.
+ * A Structure's Make / Break rows belong to a dragged pin of that Structure
+ * and read `Class Variables`.
  */
 export function paletteClassMemberCategory(
   node: PaletteNode,
@@ -588,8 +591,10 @@ export function paletteClassMemberCategory(
   if (guid && dragged.type.kind === "structRef" && isPreferredStructNode(node, guid)) {
     return "Class Variables";
   }
-  if (!CLASS_MEMBER_CATEGORIES.has(node.category)) return undefined;
-  if (dragged.direction !== "out" || !draggedReachesTarget(node, dragged, rule)) return undefined;
+  const owner = node.memberOfClassId;
+  if (!owner || !CLASS_MEMBER_CATEGORIES.has(node.category) || dragged.direction !== "out") return undefined;
+  const target = draggedReachesTarget(node, dragged, rule);
+  if (!target || classIdOf(target.type) !== owner) return undefined;
   return `Class ${humanizePropertyLabel(node.category)}`;
 }
 

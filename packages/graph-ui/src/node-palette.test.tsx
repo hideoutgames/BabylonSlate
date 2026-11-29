@@ -702,7 +702,16 @@ describe("NodePalette Class member categories", () => {
     category,
     pins: [objectPin("in", owner), dataPin("value", "out", { kind: "float" })],
     targetPinId: "target",
+    memberOfClassId: owner,
   });
+  // Create Event's Object input takes any object: never a member of the dragged class.
+  const createEvent: PaletteNode = {
+    id: "flow.delegate.create:for:Lamp:On Lit",
+    title: "Create Event for On Lit",
+    category: "eventDispatchers",
+    pins: [objectPin("in", "Object", "object"), dataPin("event", "out", { kind: "delegate" })],
+    targetPinId: "object",
+  };
   const heroHealth = member("variables.get:Hero:Health", "Get Health", "variables", "Hero");
   const heroJump = member("functions.call:Hero:Jump", "Call Jump", "functions", "Hero");
   const actorHide = member("functions.call:Actor:Hide", "Call Hide", "functions", "Actor");
@@ -725,7 +734,7 @@ describe("NodePalette Class member categories", () => {
     pins: [objectPin("in", "Object", "object"), objectPin("out", "Hero", "result")],
     defaultData: { "default:class": "Hero" },
   };
-  const nodes = [heroHealth, heroJump, actorHide, heroDied, cableLength, ownScore, location, castHero];
+  const nodes = [heroHealth, heroJump, actorHide, heroDied, cableLength, ownScore, location, castHero, createEvent];
   const heroOut = objectPin("out", "Hero", "value");
 
   const rowCategory = (id: string) =>
@@ -747,6 +756,7 @@ describe("NodePalette Class member categories", () => {
     expect(rowCategory("dispatchers.bind:Hero:Died")).toBe("Class Event Dispatchers");
     expect(rowCategory("actor.getLocation")).toBe("Transform");
     expect(rowCategory("casting.cast:Hero")).toBe("Casting");
+    expect(rowCategory("flow.delegate.create:for:Lamp:On Lit")).toBe("Event Dispatchers");
     expect(document.querySelector('[data-testid="node-palette-item-variables.get:Cable:Length"]')).toBeNull();
   });
 
@@ -779,6 +789,7 @@ describe("NodePalette Class member categories", () => {
       "Class Functions",
       "Class Variables",
       "casting",
+      "eventDispatchers",
       "transform",
       "variables",
     ]);
