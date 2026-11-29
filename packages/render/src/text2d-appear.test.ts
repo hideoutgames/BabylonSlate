@@ -189,6 +189,25 @@ it("lays out the letters that have started as if typed with Size To Revealed, an
   expect(xs(plain, 0.15)).toEqual([-0.24, -0.08, 0.08, 0.24]);
 });
 
+it("centres a Size To Revealed line on its visible letters, not on a revealed space after them", () => {
+  const { scene } = host();
+  // Letters 0.1 s apart, each for 0.1 s: "Hello there" lasts 1.1 s, and the space (index 5) starts at 0.5 s.
+  const root = createText2DMesh(scene, "spaced", {
+    text: "Hello there", size: 32, alignment: "center", appearModes: ["fade"], appearTransition: "linear",
+    appearInterval: 0.1, appearDuration: 0.1, appearStart: "hidden", appearSizeToRevealed: true,
+  }, undefined, { rich: true, metrics });
+  // Spaces draw no plane: H e l l o t h e r e.
+  const xs = (seconds: number) => {
+    updateText2DAppear(root, seconds / 1.1);
+    return root.getChildMeshes().map((child) => Number(child.position.x.toFixed(6)) + 0);
+  };
+  // "Hello " has started, "t" has not: the five 0.16-wide letters are centred.
+  const hello = xs(0.55).slice(0, 5);
+  expect(hello).toEqual([-0.32, -0.16, 0, 0.16, 0.32]);
+  // Once the last letter has started the line takes its whole width: the offset is already the full layout's.
+  expect(xs(1.05)).toEqual(xs(1.1));
+});
+
 it("grows a Size To Revealed block line by line and moves underlines with their line", () => {
   const { scene } = host();
   const root = createText2DMesh(scene, "lines", {

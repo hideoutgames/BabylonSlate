@@ -410,16 +410,23 @@ function hasBuiltInEffects(item: Text2DLayoutItem): boolean {
 /**
  * Size To Revealed: where each line of a revealing text moves so the text lies as if only the letters that have started
  * appearing were typed (`text2DRevealedLineShift`, `text2DRevealedBlockShift`). A letter counts from the moment it
- * starts, so a fading letter never makes the text jitter. Every offset is 0 at full reveal. `pixelsPerUnit` rounds the
- * offsets to whole pixels for a pixel font; 0 leaves them as they are.
+ * starts, so a fading letter never makes the text jitter. Whitespace draws nothing, so only visible letters and images
+ * count: a line's revealed width ends at its last started visible one, and a line is present once one has started (the
+ * block moves as that letter appears, never before it). The full layout aligns a line by all its advances, trailing
+ * spaces included, so a line whose last visible letter has started takes its whole width: every offset is 0 by then,
+ * and at full reveal. `pixelsPerUnit` rounds the offsets to whole pixels for a pixel font; 0 leaves them as they are.
  */
 function typedLines(layout: Text2DLayout, pixelsPerUnit: number) {
   const unitLine = new Int32Array(layout.revealCount);
-  const unitEnd = new Float64Array(layout.revealCount);
+  const unitEnd = new Float64Array(layout.revealCount).fill(Number.NaN);
+  /** The reveal index of each line's last visible letter or image; -1 when it has none. */
+  const lastVisible = new Int32Array(layout.lines.length).fill(-1);
   for (const item of layout.items) {
     if (item.kind === "underline" || item.index >= layout.revealCount) continue;
     unitLine[item.index] = item.line;
+    if (item.kind === "glyph" && !item.ch?.trim()) continue;
     unitEnd[item.index] = item.advanceEnd;
+    lastVisible[item.line] = Math.max(lastVisible[item.line]!, item.index);
   }
   const revealed = new Float64Array(layout.lines.length);
   const snap = (value: number) => pixelsPerUnit > 0 ? Math.round(value * pixelsPerUnit) / pixelsPerUnit : value;
@@ -435,8 +442,10 @@ function typedLines(layout: Text2DLayout, pixelsPerUnit: number) {
       let present = 0;
       // Starts never decrease along the text, so the started letters are the first ones.
       for (let index = 0; index < layout.revealCount && text2DCharacterStarted(progress, index, timeline); index++) {
-        revealed[unitLine[index]!] = unitEnd[index]!;
-        present = unitLine[index]! + 1;
+        const line = unitLine[index]!;
+        if (Number.isNaN(unitEnd[index]!)) continue;
+        revealed[line] = index === lastVisible[line] ? layout.lines[line]!.width : unitEnd[index]!;
+        present = line + 1;
       }
       for (let line = 0; line < layout.lines.length; line++) {
         typed.shiftX[line] = snap(text2DRevealedLineShift(layout, line, revealed[line]!));

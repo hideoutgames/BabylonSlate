@@ -29,7 +29,7 @@ The transition, timing and sound settings are greyed out when they do not apply,
 
 ## Size To Revealed
 
-- A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place.
+- A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place. Spaces count only once a letter after them appears, so the visible words stay centred.
 - Left-aligned, top-aligned text looks the same as without it.
 - The editor shows the whole text, and so does the text once it is fully revealed.
 - **Play Reverse** shrinks the text again as letters hide.
