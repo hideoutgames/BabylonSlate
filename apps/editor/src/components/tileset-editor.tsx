@@ -611,3 +611,25 @@ function collisionEnum(value: Collision2D | undefined): "none" | "full" | null {
 function collisionPreset(value: string): Collision2D {
   return value === "full" ? [fullCollision2DBox()] : [];
 }
+
+/** Picker rows for every indexed asset, rebuilt when the registry changes rather than per render. */
+function useAssetOptions() {
+  const { assetRegistry, registryEpoch } = useRegistryState();
+  return useMemo(() => {
+    void registryEpoch;
+    return (assetRegistry?.list() ?? []).map((asset) => ({
+      guid: asset.header.guid,
+      name: asset.header.name,
+      type: asset.header.type,
+      path: asset.path,
+    }));
+  }, [assetRegistry, registryEpoch]);
+}
+
+function tileGridLabel(tileset: TilesetPayload, tileId: number): string {
+  const rect = tilesetTileRect(tileset, tileId);
+  if (!rect) return "Outside the atlas";
+  const column = Math.round((rect.x - tileset.margin) / (tileset.tileWidth + tileset.spacing)) + 1;
+  const row = Math.round((rect.y - tileset.margin) / (tileset.tileHeight + tileset.spacing)) + 1;
+  return `Column ${column}, Row ${row}`;
+}
