@@ -6,7 +6,7 @@ import {
   projectContentRoot,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
-import { MemoryStorageAdapter } from "@haptic/vfs";
+import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import type { IndexedAsset, ImportResult } from "@haptic/assets";
 import type { SerializedScene } from "@haptic/core";
 import { createExtensionAsset, createPickerAsset, createProjectAsset } from "./create-project-asset";
@@ -43,7 +43,9 @@ async function registryWith(
   const storage = new MemoryStorageAdapter("documents");
   await storage.openDocumentsProject("test.hproject");
   for (const file of files) await write(storage, file);
-  const registry = new AssetRegistry(storage);
+  // The editor's project storage: picker creations stay unsaved in its pending writes.
+  const pending = new PendingWriteStorage(storage);
+  const registry = new AssetRegistry(pending, { pendingWrites: pending });
   await registry.mountRoot(projectContentRoot());
   for (const pathPrefix of pluginRoots) {
     await storage.mkdir(pathPrefix, true);
@@ -65,10 +67,11 @@ async function registryWith(
 }
 
 describe("createPickerAsset", () => {
-  it("creates a persisted Save Game definition through the standard asset registry", async () => {
+  it("creates a Save Game definition through the standard asset registry, unsaved until Save All", async () => {
     const registry = await registryWith([]);
     const asset = await createPickerAsset({ registry, ownerPath: null, openDocuments: [], type: "SaveGame", name: "Player Progress" });
     expect(asset.path).toBe("assets/Player_Progress.savegame.hasset");
+    expect(registry.isUnsaved(asset.path)).toBe(true);
     expect(asset.header.type).toBe("SaveGame");
     expect(asset.header.payload).toEqual({ id: asset.header.guid, schemaVersion: 1, fields: [] });
     expect(registry.getByGuid(asset.header.guid)).toBeDefined();

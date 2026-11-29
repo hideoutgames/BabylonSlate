@@ -6,7 +6,7 @@ import {
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
 import { useAssetCreate, type AssetCreateApi } from "@haptic/editor-kit";
-import { MemoryStorageAdapter } from "@haptic/vfs";
+import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import { AssetCreateDocumentsProvider } from "./asset-create-provider";
 import { dataGraphAssetCreateOptions } from "../lib/data-graph";
 
@@ -40,7 +40,8 @@ async function projectRegistry(): Promise<AssetRegistry> {
     chunks: [],
   });
   await storage.writeBinary("assets/Levels/Main.scene.hasset", bytes);
-  const registry = new AssetRegistry(storage);
+  const pending = new PendingWriteStorage(storage);
+  const registry = new AssetRegistry(pending, { pendingWrites: pending });
   await registry.mountRoot(projectContentRoot());
   return registry;
 }
