@@ -18,7 +18,6 @@ import {
   normalizeRenderProjectSettings,
   type ProjectSettings,
 } from "./project";
-import { QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality } from "./render-quality";
 
 describe("project schema", () => {
   it("normalizes untrusted render defaults without retaining editor or session state", () => {
@@ -35,10 +34,11 @@ describe("project schema", () => {
     expect(normalized).toMatchObject({
       mode: "cel",
       cel: { shadowBands: 5 },
-      quality: { resolution: { scale: 0.8 } },
       width: 1920, height: 1080, customResolution: true,
       effects: { bloom: { enabled: true, weight: 0.4 } },
     });
+    // Scalability is the device's: a project's saved quality is dropped.
+    expect(normalized).not.toHaveProperty("quality");
     expect(normalized).not.toHaveProperty("localQualityOverrides");
     expect(normalized).not.toHaveProperty("qualityOverrides");
     input.cel.shadowBands = 2;
@@ -157,12 +157,14 @@ describe("project schema", () => {
     const pixelArt = createEmptyProject("Pixels", { render: { width: 640, height: 360, blackBars: false }, pixelArt: true }).settings;
     expect(pixelArt.twoD).toMatchObject({ pixelPerfect: true, nearestTextures: true });
     expect(pixelArt.render).toMatchObject({ customResolution: true, width: 640, height: 360, blackBars: false, upscaling: "pixelated" });
-    expect(pixelArt.render.quality?.resolution).toEqual({ profile: "high", scale: 1, preset: "custom" });
-    expect(pixelArt.render.quality?.postprocessing).toMatchObject({ antiAliasing: "off", preset: "custom" });
     const plain = createEmptyProject("Plain").settings;
     expect(plain.twoD).toMatchObject({ pixelPerfect: false, nearestTextures: false });
     expect(plain.render.upscaling).toBe("smooth");
-    expect(plain.render.quality?.postprocessing.antiAliasing).not.toBe("off");
+    // Scalability belongs to the device: no project, Pixel Art Optimized or not, carries quality or Shadows.
+    for (const render of [pixelArt.render, plain.render]) {
+      expect(render).not.toHaveProperty("quality");
+      expect(render).not.toHaveProperty("shadows");
+    }
   });
 
   it("frames a Pixel Art Optimized project's new scenes at one design pixel per texel, and no other project's", () => {
@@ -189,8 +191,6 @@ describe("project schema", () => {
     expect(look(createEmptyProject("Two", { kind: "2d" }).settings)).toEqual(["displaySpace", "neutral"]);
     expect(look(createEmptyProject("Pixels", { pixelArt: true }).settings)).toEqual(["displaySpace", "neutral"]);
     expect(createEmptyProject("Three").settings.render.effects?.volumetricLighting.density).toBe(0.003);
-    expect(createEmptyProject("Three").settings.render.quality?.geometry).toMatchObject({ occlusionCulling: true, preset: "high" });
-    expect(createEmptyProject("Two", { kind: "2d" }).settings.render.quality?.geometry).toMatchObject({ occlusionCulling: false, preset: "custom" });
   });
 
   it("filters textures nearest only when Nearest Texture Filtering and Pixel-Perfect Mode are both on", () => {
@@ -635,16 +635,15 @@ describe("project schema", () => {
     expect(normalizeRenderProjectSettings(JSON.parse(JSON.stringify(on))).largeWorldRendering).toBe(true);
   });
 
-  it("starts new projects at High in every Scalability group, and keeps it on reload", () => {
-    const labels = (settings: ProjectSettings) => {
-      const effective = resolveRenderingQuality(settings.render);
-      return QUALITY_GROUPS.map((group) => qualityGroupLabel(effective, group));
-    };
+  it("keeps no Scalability in a project: a saved project's quality and Shadows are dropped on load", () => {
     const created = createEmptyProject("Demo").settings;
-    expect(labels(created)).toEqual(QUALITY_GROUPS.map(() => "high"));
+    expect(created.render).not.toHaveProperty("quality");
+    expect(created.render).not.toHaveProperty("shadows");
     expect(normalizeProjectSettings(JSON.parse(JSON.stringify(created)))).toEqual(created);
-    // Existing projects without saved quality keep the Medium-based fallback.
-    expect(labels(normalizeProjectSettings(undefined))).not.toContain("high");
+    const saved = normalizeRenderProjectSettings({ mode: "cel", quality: { resolution: { scale: 0.5 } }, shadows: { enabled: false } });
+    expect(saved.mode).toBe("cel");
+    expect(Object.keys(saved)).not.toContain("quality");
+    expect(Object.keys(saved)).not.toContain("shadows");
   });
 
   it("keeps a custom 1920×1080 black-bars override on new projects", () => {

@@ -27,7 +27,7 @@ import type {
   MaterialParameterCatalog,
   ParticleParameterCatalog,
   OverlaySafeAreaInsets,
-  RenderProjectSettings,
+  RenderSettings,
   RenderTargetPayload,
   RenderTargetTexturePayload,
   RuntimeAssetLoadState,
@@ -79,7 +79,8 @@ export interface RuntimeDriverOptions {
   timelineClipAssets?: import("@haptic/core").TimelineClipAssetCatalogEntry[];
   /** Packaged authored assets the Asset Registry nodes query; omitted means an empty catalog. */
   assetCatalog?: readonly import("@haptic/core").RuntimeAssetCatalogEntry[];
-  renderSettings?: Partial<RenderProjectSettings>;
+  /** The project's rendering settings with the Scalability the session starts from (`RenderSettings`). */
+  renderSettings?: RenderSettings;
   /** Initial render cap for console readback; does not change the simulation step. */
   frameCap?: number;
   /** Serialized trace retention budget in bytes for this session. */

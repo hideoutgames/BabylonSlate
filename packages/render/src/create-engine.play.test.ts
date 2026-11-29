@@ -47,7 +47,7 @@ import {
   createDefaultWaterDefinition,
   createMeshComponent,
   DEFAULT_RENDER_EFFECTS,
-  normalizeRenderProjectSettings,
+  normalizeRenderSettings,
   normalizeWaterBody,
   engineCommandBus,
   requestEditorDrop,
@@ -248,7 +248,7 @@ function pointerAt(
 function scalabilityCommand(overrides: RenderSettingsPatch): CommandMessage {
   return {
     type: "setScalability",
-    transaction: { revision: 1, settings: { render: normalizeRenderProjectSettings({}), frameCap: 60 }, overrides },
+    transaction: { revision: 1, settings: { render: normalizeRenderSettings({}), frameCap: 60 }, overrides },
   };
 }
 
@@ -1638,7 +1638,7 @@ describe("Play createEngine view", () => {
       return true;
     });
     handle.setSize(480, 270);
-    handle.setRenderSettings(normalizeRenderProjectSettings({
+    handle.setRenderSettings(normalizeRenderSettings({
       quality: { resolution: { scale: 0.8 } },
     }));
     await handle.prewarmSceneMaterials();
@@ -1727,7 +1727,7 @@ describe("Play createEngine view", () => {
       }
     });
     const { handle: editor } = editorHandle(engine);
-    editor.setRenderSettings(normalizeRenderProjectSettings({
+    editor.setRenderSettings(normalizeRenderSettings({
       quality: { resolution: { scale: 0.8 } },
     }));
     await editor.prewarmSceneMaterials();
@@ -1735,7 +1735,7 @@ describe("Play createEngine view", () => {
     const editorView = engine.views[0]!;
     for (let cycle = 0; cycle < 2; cycle += 1) {
       const { handle: play } = playHandle(engine);
-      play.setRenderSettings(normalizeRenderProjectSettings({
+      play.setRenderSettings(normalizeRenderSettings({
         quality: { resolution: { scale: 0.5 } },
       }));
       await play.prewarmSceneMaterials();
@@ -4597,12 +4597,12 @@ describe("Play createEngine view", () => {
     // the first pass only records the baseline key, matching a rendered frame
     // before Project Settings commits.
     handle.scene.onBeforeRenderObservable.notifyObservers(handle.scene);
-    handle.setRenderSettings({
+    handle.setRenderSettings(normalizeRenderSettings({
       effects: {
         ...DEFAULT_RENDER_EFFECTS,
         bloom: { enabled: true, threshold: 0.9, weight: 0.5, kernel: 32, scale: 0.5 },
       },
-    });
+    }));
     handle.scene.onBeforeRenderObservable.notifyObservers(handle.scene);
     await handle.prewarmSceneMaterials();
     // Display Space bloom alone: its blurs, then its merge as a pass of its own.
@@ -5074,7 +5074,7 @@ describe("Play createEngine view", () => {
     const sizes: Array<{ outputWidth: number; outputHeight: number }> = [];
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
       sharedEngine: sharedEngine(), playMode: true, pixelsPerUnit: 100,
-      renderSettings: { customResolution: true, width: 640, height: 360, blackBars: false, upscaling: "pixelated" },
+      renderSettings: normalizeRenderSettings({ customResolution: true, width: 640, height: 360, blackBars: false, upscaling: "pixelated" }),
       onSceneLayerResize: (size) => sizes.push(size),
     });
     handles.push(handle);
@@ -5101,20 +5101,20 @@ describe("Play createEngine view", () => {
     const pixelated = { customResolution: true, width: 640, height: 360, blackBars: true, upscaling: "pixelated" as const, effects };
     const upscale = (scene: Scene) => sceneRenderingSettings(scene).effectsPlan?.upscale != null;
     const fixed = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
-      sharedEngine: sharedEngine(), playMode: true, renderSettings: pixelated,
+      sharedEngine: sharedEngine(), playMode: true, renderSettings: normalizeRenderSettings(pixelated),
     });
     handles.push(fixed);
     expect(upscale(fixed.scene)).toBe(false);
     const engine = sharedEngine();
     const loop = vi.spyOn(engine, "runRenderLoop");
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
-      sharedEngine: engine, playMode: true, renderSettings: { ...pixelated, upscaling: "smooth" },
+      sharedEngine: engine, playMode: true, renderSettings: normalizeRenderSettings({ ...pixelated, upscaling: "smooth" }),
     });
     handles.push(handle);
     expect(upscale(handle.scene)).toBe(true);
     const output = (upscaling: "smooth" | "pixelated", revision: number): CommandMessage => ({
       type: "setScalability",
-      transaction: { revision, settings: { render: normalizeRenderProjectSettings({ ...pixelated, upscaling }), frameCap: 60 }, overrides: {} },
+      transaction: { revision, settings: { render: normalizeRenderSettings({ ...pixelated, upscaling }), frameCap: 60 }, overrides: {} },
     });
     // Transactions apply at the next frame boundary.
     handle.applyCommand(output("pixelated", 1));
@@ -5126,7 +5126,7 @@ describe("Play createEngine view", () => {
     const engine = sharedEngine();
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
       sharedEngine: engine, playMode: true, pixelsPerUnit: 100, pixelPerfect: true, nearestTextures: true,
-      renderSettings: { customResolution: true, width: 640, height: 360, blackBars: false, upscaling: "pixelated" },
+      renderSettings: normalizeRenderSettings({ customResolution: true, width: 640, height: 360, blackBars: false, upscaling: "pixelated" }),
     });
     handles.push(handle);
     // A 21:9 window: the framebuffer extends the design size to 854 x 360 design pixels.
@@ -6409,7 +6409,7 @@ describe("Play createEngine view", () => {
     const view = (fullQuality: boolean) => {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, fullQuality });
       handles.push(handle);
-      handle.setRenderSettings(project);
+      handle.setRenderSettings(normalizeRenderSettings(project));
       updateSceneRenderingSettings(handle.scene, undefined, undefined, { screenShadows: "high" });
       return handle.scene;
     };

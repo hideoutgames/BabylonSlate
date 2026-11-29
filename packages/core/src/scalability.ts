@@ -1,4 +1,5 @@
-import { normalizePlayFrameCap, normalizeRenderProjectSettings, type RenderProjectSettings } from "./project";
+import { normalizePlayFrameCap } from "./project";
+import { normalizeRenderSettings, type RenderSettings } from "./scalability-settings";
 import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALITY_GROUPS, isQualityLevel, WATER_REFLECTION_MODES, WATER_SHADING_DETAILS, type QualityGroup, type QualityOverrides } from "./render-quality";
 import { SHADOW_FIRST_CASCADE_SCALES, type ShadowOverrides } from "./shadows";
 import { MIRROR_REFLECTS } from "./mirror";
@@ -6,7 +7,7 @@ import { normalizeCelShadingOverrides, normalizeCelShadingSettings, type CelShad
 import { normalizeEnvironmentLightingOverrides, type EnvironmentLightingOverrides } from "./environment-lighting";
 import { normalizeRenderEffectsOverrides, type RenderEffectsOverrides } from "./render-effects";
 
-export type RenderSettingsPatch<T = RenderProjectSettings> = {
+export type RenderSettingsPatch<T = RenderSettings> = {
   [K in keyof T]?: NonNullable<T[K]> extends readonly unknown[] ? T[K]
     : NonNullable<T[K]> extends object ? RenderSettingsPatch<NonNullable<T[K]>> : T[K];
 };
@@ -18,7 +19,7 @@ export interface ScalabilitySceneDefaults {
   environmentLighting?: EnvironmentLightingOverrides;
   effectsOverrides?: RenderEffectsOverrides;
 }
-export interface RuntimeRenderingSettings { render: RenderProjectSettings; frameCap: number }
+export interface RuntimeRenderingSettings { render: RenderSettings; frameCap: number }
 export interface ScalabilityResult { revision: number; status: ScalabilityStatus; message: string }
 export interface ScalabilityTransaction {
   revision: number;
@@ -130,14 +131,15 @@ export class ScalabilitySession {
   private appliedRevision = -1;
   private effective: RuntimeRenderingSettings | null = null;
   private result: ScalabilityResult = { revision: 0, status: "rebuildPending", message: "Waiting for the renderer's first ready frame." };
+  /** `render` is the session's start: the project's rendering settings with the running device's (or the packaged game's) Scalability. */
   constructor(
-    project: Partial<RenderProjectSettings> | undefined,
+    render: RenderSettings | undefined,
     frameCap: number | undefined,
     scene: ScalabilitySceneDefaults = {},
     submit: (transaction: ScalabilityTransaction) => void = () => {},
   ) {
     this.submit = submit;
-    this.project = { render: normalizeRenderProjectSettings(project), frameCap: normalizePlayFrameCap(frameCap) };
+    this.project = { render: normalizeRenderSettings(render), frameCap: normalizePlayFrameCap(frameCap) };
     this.scene = structuredClone(scene);
     this.quality = new RenderingQualitySession(this.project.render, scene.shadowOverrides);
   }
@@ -195,7 +197,7 @@ export class ScalabilitySession {
       if (request.frameCap !== undefined && (!Number.isFinite(request.frameCap) || request.frameCap <= 0))
         return this.rejected("failed", "Frame cap must be a finite number greater than zero.");
       const patch = request.render ?? {};
-      const normalized = normalizeRenderProjectSettings(mergeRenderSettings(before.render, patch));
+      const normalized = normalizeRenderSettings(mergeRenderSettings(before.render, patch));
       const selected = selectedFields(patch as Record<string, unknown>, normalized as unknown as Record<string, unknown>) as RenderSettingsPatch;
       const { quality, shadows, ...visual } = selected;
       this.visualOverrides = mergeRenderSettings(this.visualOverrides, visual);

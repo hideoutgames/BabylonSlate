@@ -1,5 +1,5 @@
 import type {
-  RenderProjectSettings,
+  RenderSettings,
   SerializedGraph,
   SerializedScene,
   ConsoleCommandMetadata,
@@ -146,7 +146,8 @@ export type GameManifest = {
   reverbDecayScale?: number;
   reverbDampingScale?: number;
   bundleDebugger: boolean;
-  render: RenderProjectSettings;
+  /** The project's rendering settings with the packaging device's Scalability: the game's starting values. */
+  render: RenderSettings;
   playFrameCap: number;
   /** Project Garbage Collection Interval in ticks. */
   garbageCollectionIntervalTicks: number;
@@ -191,8 +192,11 @@ export type ExportGameOptions = {
   reverbWetScale?: number;
   reverbDecayScale?: number;
   reverbDampingScale?: number;
-  /** Complete authored rendering defaults, serialized as game.json `render`. */
-  renderSettings: RenderProjectSettings;
+  /**
+   * The project's rendering settings with the Scalability the game starts with (the packaging device's, from the
+   * caller), serialized as game.json `render`. The exporter never reads Engine Settings itself.
+   */
+  renderSettings: RenderSettings;
   playFrameCap?: number;
   garbageCollectionIntervalTicks?: number;
   touchMinTargetPx?: number;

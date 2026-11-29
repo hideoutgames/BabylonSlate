@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultWaterDefinition, createDefaultScene, createDefaultRenderTargetCaptureProperties, DEFAULT_RENDER_PROJECT_SETTINGS,
-  SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage } from "@haptic/core";
+  SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage,
+  normalizeRenderSettings,
+} from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
 import { exportGame } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
@@ -89,7 +91,7 @@ const FADE_CURVE = {
 async function fixture(withWater = false, saveGame?: SaveGameConfiguration, withAudio: boolean | "attenuated" = false) {
   const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
   const scene = { ...createDefaultScene(), actors: [] };
-  const packed = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "world", scripts: [], renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+  const packed = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "world", scripts: [], renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
     ...(saveGame ? { saveGame, physicsWorld: "2d" as const } : {}),
     assets: [{ guid: "world", type: "Scene", sceneGuid: "world", name: "World", assetPath: "assets/Levels/World.scene.hasset", requiredDependencies: withWater ? ["water"] : [], bytes: new TextEncoder().encode(JSON.stringify(scene)) }, ...(withWater ? [{ guid: "water", type: "Water", sceneGuid: "world", bytes: new TextEncoder().encode(JSON.stringify(createDefaultWaterDefinition())) }] : []),
       ...(withAudio === true ? [{ guid: "jump", type: "Audio", sceneGuid: "world", bytes: encodePackedAudioAsset({ volume: 1 }, new Uint8Array([1, 2, 3, 4])) }] : []),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Actor, ActorComponent } from "@haptic/object-model";
-import { createActor, createDefaultSceneSettings, createDefaultWaterDefinition, type SerializedActor } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, createDefaultWaterDefinition, normalizeRenderSettings, type SerializedActor } from "@haptic/core";
 import { compileGraph, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
@@ -121,7 +121,7 @@ describe("Project Water Blend Distance in Play", () => {
     async ({ blendDistance, blends }) => {
       const runtime = createInProcessRuntime({
         seed: 1, dt: 1 / 60, physicsWorld: "3d",
-        renderSettings: blendDistance === undefined ? {} : { water: { blendDistance } },
+        renderSettings: normalizeRenderSettings(blendDistance === undefined ? {} : { water: { blendDistance } }),
         waters: { water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } },
         playScene: { name: "Water", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: actors() },
       });

@@ -7,7 +7,6 @@ import {
   type ShadowOverrides,
   type ShadowSettings,
 } from "./shadows";
-import type { RenderProjectSettings } from "./project";
 import { MIRROR_REFLECTS, type MirrorReflects } from "./mirror";
 
 export const QUALITY_LEVELS = ["low", "medium", "high", "ultra"] as const;
@@ -544,16 +543,6 @@ export function qualitySettingPatch<G extends QualityGroup>(
   patch: Partial<EffectiveRenderingQuality[G]>,
 ): QualityOverrides {
   return { [group]: { ...patch, preset: "custom" } };
-}
-
-/** Shared project UI application; artistic and structural properties pass through. */
-export function applyProjectQualityPatch(
-  settings: RenderProjectSettings,
-  patch: QualityOverrides,
-): RenderProjectSettings {
-  const effective = resolveRenderingQuality(settings, {}, patch);
-  const { shadows, ...quality } = effective;
-  return { ...settings, shadows, quality };
 }
 
 /** Session overrides survive scene changes; creating a new Play session resets them. */

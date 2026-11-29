@@ -1,4 +1,4 @@
-import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderProjectSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
+import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 /** Reliable ordered channel message types (never through the snapshot buffer). */
 
 import type { ActorDefaults, CollisionTriangleMesh, GameInstanceDefaults, SerializedComponent, SerializedScene, SerializedSceneLayer, TrustGatedNode } from "@haptic/core";
@@ -262,7 +262,8 @@ export type ControlMessage =
       garbageCollectionIntervalTicks?: number;
       /** Serialized trace retention budget in bytes for this session. */
       traceByteBudget?: number;
-  renderSettings?: Partial<RenderProjectSettings>;
+  /** The project's rendering settings with the Scalability the session starts from. */
+  renderSettings?: RenderSettings;
       project?: { name: string; version: string; buildNumber: number };
       /** URL of the game's `legal/THIRD-PARTY-NOTICES.txt` (same origin), for Get Third-Party Notices. */
       thirdPartyNoticesUrl?: string;

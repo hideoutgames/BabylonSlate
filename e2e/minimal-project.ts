@@ -1,3 +1,4 @@
+import { normalizeRenderingQuality, normalizeShadowSettings } from "../packages/core/src/index";
 import { defaultEngineSettings } from "../packages/vfs/src/app-settings";
 import { expect, type Page } from "@playwright/test";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -15,6 +16,12 @@ export async function openMinimalTestProject(
   const response = await page.goto("/__test_identity");
   expect(response?.ok()).toBe(true);
   const settings = defaultEngineSettings();
+  // Tests keep a light render workload instead of the device's High default, at full resolution: the Medium tier's
+  // Resolution Scale would resize every view the tests measure.
+  settings.scalability = {
+    quality: normalizeRenderingQuality({ ...normalizeRenderingQuality(undefined), resolution: { scale: 1 } }),
+    shadows: normalizeShadowSettings(undefined),
+  };
   settings.recents = [
     {
       id: "opfs:TestProject",

@@ -7,7 +7,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
-  DEFAULT_RENDER_EFFECTS, normalizeCelShadingSettings, normalizeRenderingQuality, qualityPresetPatch, qualitySettingPatch, RENDER_QUALITY_PROFILES, ScalabilitySession, type QualityLevel,
+  DEFAULT_RENDER_EFFECTS, normalizeCelShadingSettings, normalizeRenderingQuality, qualityPresetPatch, qualitySettingPatch, RENDER_QUALITY_PROFILES, normalizeRenderSettings, ScalabilitySession, type QualityLevel,
 } from "@haptic/core";
 import {
   applyMaterialTextureAnisotropy, followSceneRenderSettings, sceneEffectsQualityLimits, sceneRenderingSettings, sceneWaterQuality, setSceneEffectsEnabled,
@@ -42,7 +42,7 @@ it("draws a Scene given no project quality at full resolution, and one given a t
 
 it("renders the same CEL fade range as session readback after a runtime override lowers an inherited start", () => {
   const scene = fixture();
-  const session = new ScalabilitySession({ mode: "cel" }, 60, { celShading: { outlineFadeStart: 200 } });
+  const session = new ScalabilitySession(normalizeRenderSettings({ mode: "cel" }), 60, { celShading: { outlineFadeStart: 200 } });
   updateSceneRenderingSettings(scene, { mode: "cel" }, { outlineFadeStart: 200 });
   expect(sceneRenderingSettings(scene).cel.outlineFadeEnd).toBe(200.01);
   session.request({ kind: "patch", render: { cel: { outlineFadeStart: 25 } } });

@@ -42,7 +42,7 @@ import { discardsSamples, setDiscardSamples } from "./sample-discard";
 import { RuntimeScalability } from "./runtime-scalability";
 import { RagdollPoseController } from "./ragdoll-pose";
 import { updateBoneAttachments } from "./bone-attachment";
-import { normalizeRenderProjectSettings, normalizePlayFrameCap, pixelatedExtend, pixelatedLensExtent, pixelatedUpscaling, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
+import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizePlayFrameCap, pixelatedExtend, pixelatedLensExtent, pixelatedUpscaling, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
@@ -2521,7 +2521,7 @@ function initializeEngine(
     return sampled;
   }
   if (options.playMode) {
-    let appliedOutput = normalizeRenderProjectSettings(options.renderSettings);
+    let appliedOutput = normalizeRenderSettings(options.renderSettings);
     runtimeScalability = new RuntimeScalability({ revision: 0, overrides: {}, settings: {
       render: appliedOutput, frameCap: normalizePlayFrameCap(options.frameCap),
     } }, {
