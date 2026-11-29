@@ -1078,8 +1078,20 @@ export type CommandMessage =
       type: "stats";
       frameId: number;
       tickIndex: number;
+      /** Mean script milliseconds per game frame since the last command. */
       scriptMs: number;
+      /** Mean physics milliseconds per game frame (all of its steps) since the last command. */
       physicsMs: number;
+      /** Game frames (logic) and physics steps run per second since the last command; absent on the first. */
+      framesPerSecond?: number;
+      physicsStepsPerSecond?: number;
+      /** Mean physics milliseconds per step since the last command; absent when no step ran. */
+      physicsStepMs?: number;
+      /**
+       * The interval a `self`-clocked worker's frames run at (its smoothed refresh interval), set by the worker only
+       * then; a host-paced game's host knows its own and leaves this unset.
+       */
+      frameIntervalMs?: number;
       /** The last tick's milliseconds per timed phase, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
       phaseMs?: number[];
       /** Most recent snapshot publish: overlay layout and removal pass, world composition and buffer write. */

@@ -3,7 +3,6 @@ import {
   nextStatGroups,
   STAT_GROUP_LABELS,
   statsHudModel,
-  TICK_BUDGET_MS,
   type StatGroup,
   type StatsHudMetric,
   type StatsHudRendering,
@@ -24,8 +23,15 @@ export type PlayerHudStats = {
   occlusionOverlay?: { buffer: { width: number; height: number; depth: Float32Array } | null; text: string } | null;
   ticks: number;
   fps: number;
+  /** Mean script time per game frame. */
   scriptMs: number;
+  /** Mean physics time per game frame, all of its steps. */
   physicsMs: number;
+  /** The interval the game's frames are paced at (0 until measured), which sets the frame budget. */
+  frameIntervalMs?: number;
+  framesPerSecond?: number;
+  physicsStepsPerSecond?: number;
+  physicsStepMs?: number;
   /** Snapshot publish ms from the worker, apart from the script/physics tick. */
   publishMs?: number;
   /** The last tick's ms per timed phase, for `stat unit`. */
@@ -53,6 +59,14 @@ export type PlayerHudStats = {
   systemAvailableBytes?: number;
 };
 
+function frameRates(framesPerSecond: number | undefined, physicsStepsPerSecond: number | undefined, physicsStepMs: number | undefined) {
+  return {
+    ...(framesPerSecond === undefined ? {} : { framesPerSecond }),
+    ...(physicsStepsPerSecond === undefined ? {} : { physicsStepsPerSecond }),
+    ...(physicsStepMs === undefined ? {} : { physicsStepMs }),
+  };
+}
+
 function lifetimeStats(collectableObjects: number | undefined, garbageCollectionMs: number | undefined) {
   return {
     ...(collectableObjects === undefined ? {} : { collectableObjects }),
@@ -60,7 +74,7 @@ function lifetimeStats(collectableObjects: number | undefined, garbageCollection
   };
 }
 
-/** Worker `stats` commands are the source of truth for script/physics/publish ms. */
+/** Worker `stats` commands are the source of truth for script/physics/publish ms; `frameIntervalMs` is the host's. */
 export function applyWorkerPlayerStats(
   previous: PlayerHudStats | undefined,
   command: {
@@ -68,6 +82,10 @@ export function applyWorkerPlayerStats(
     fps?: number;
     scriptMs: number;
     physicsMs: number;
+    frameIntervalMs: number;
+    framesPerSecond?: number;
+    physicsStepsPerSecond?: number;
+    physicsStepMs?: number;
     publishMs?: number;
     phaseMs?: readonly number[];
     liveActors?: number;
@@ -81,6 +99,9 @@ export function applyWorkerPlayerStats(
     fps: previous?.fps ?? 0,
     scriptMs: command.scriptMs,
     physicsMs: command.physicsMs,
+    frameIntervalMs: command.frameIntervalMs,
+    ...frameRates(command.framesPerSecond ?? previous?.framesPerSecond, command.physicsStepsPerSecond ?? previous?.physicsStepsPerSecond,
+      command.physicsStepMs ?? previous?.physicsStepMs),
     publishMs: command.publishMs ?? 0,
     ...(command.phaseMs ? { phaseMs: command.phaseMs } : {}),
     draws: previous?.draws ?? 0,
@@ -96,16 +117,19 @@ export function applyWorkerPlayerStats(
   };
 }
 
-/** Main-thread FPS sample must not zero worker timings. */
+/** Main-thread FPS sample (with the host's paced frame interval) must not zero worker timings. */
 export function applyPlayerFpsSample(
   previous: PlayerHudStats | undefined,
   fps: number,
+  frameIntervalMs: number,
 ): PlayerHudStats {
   return {
     ticks: previous?.ticks ?? 0,
     fps,
     scriptMs: previous?.scriptMs ?? 0,
     physicsMs: previous?.physicsMs ?? 0,
+    frameIntervalMs,
+    ...frameRates(previous?.framesPerSecond, previous?.physicsStepsPerSecond, previous?.physicsStepMs),
     publishMs: previous?.publishMs ?? 0,
     ...(previous?.phaseMs ? { phaseMs: previous.phaseMs } : {}),
     draws: previous?.draws ?? 0,
@@ -194,6 +218,7 @@ export function mountPlayerHud(
     element.dataset.fps = String(Math.round(stats.fps));
     element.dataset.ticks = String(stats.ticks);
     element.dataset.groups = groups.join(" ");
+    element.dataset.budgetMs = model.budgetMs.toFixed(2);
     const fps = doc.createElement("span");
     fps.style.whiteSpace = "nowrap";
     const fpsValue = doc.createElement("span");
@@ -208,7 +233,7 @@ export function mountPlayerHud(
         graph.style.cssText = "display:flex;align-items:flex-end;gap:1px;height:20px;padding-left:68px;";
         for (const total of history) {
           const bar = doc.createElement("span");
-          bar.style.cssText = `width:2px;height:${Math.max(8, Math.min(100, (total / TICK_BUDGET_MS) * 100))}%;background:${total > TICK_BUDGET_MS ? "#f87171" : "rgba(238,238,238,0.55)"};`;
+          bar.style.cssText = `width:2px;height:${Math.max(8, Math.min(100, (total / model.budgetMs) * 100))}%;background:${total > model.budgetMs ? "#f87171" : "rgba(238,238,238,0.55)"};`;
           graph.append(bar);
         }
         lines.push(graph);

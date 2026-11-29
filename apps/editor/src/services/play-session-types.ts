@@ -160,8 +160,16 @@ export interface PlayPrintEntry {
 
 export interface PlayHudStats {
   fps: number;
+  /** Mean script time per game frame. */
   scriptMs: number;
+  /** Mean physics time per game frame, all of its steps. */
   physicsMs: number;
+  /** The interval the game's frames are paced at (0 until measured), which sets the frame budget. */
+  frameIntervalMs?: number;
+  /** Game frames and physics steps per second, and physics time per step, when the worker reports them. */
+  framesPerSecond?: number;
+  physicsStepsPerSecond?: number;
+  physicsStepMs?: number;
   /** Snapshot publish time, reported apart from the tick's script/physics budget. */
   publishMs: number;
   /** The last tick's milliseconds per timed phase (`TICK_TIMING_PHASES`), when the worker reports them. */

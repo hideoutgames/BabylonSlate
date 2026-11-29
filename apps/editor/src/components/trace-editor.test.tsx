@@ -65,6 +65,8 @@ const actor = (guid: string, health: number) => ({
 const payload: TracePayload = {
   seed: 7,
   retention: { byteBudget: 64 * 1024, droppedFrames: 0, complete: true, stopReason: "requested" },
+  // Recorded at 120 Hz: a frame's budget is 7.33 ms.
+  frameIntervalMs: 1000 / 120,
   frames: [
     {
       tickIndex: 501,
@@ -359,8 +361,11 @@ describe("Trace timeline chart", () => {
       dispatchPointerEvent(chart, "pointerup", { clientX: 75, clientY: 20 });
     });
     expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Tick 501");
+    expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Within Budget · 7.33 ms");
     fireEvent.keyDown(chart, { key: "ArrowRight" });
     expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Tick 502");
+    // 14 ms fits a 60 Hz frame but not the 120 Hz frame it was recorded at.
+    expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Over Budget · 7.33 ms");
     act(() => dispatchPointerEvent(chart, "pointermove", { pointerType: "mouse", clientX: 225, clientY: 20 }));
     expect(screen.getByRole("tooltip").textContent).toBe(
       "Ticks · Frame 1 · Tick 502Script 12 msPhysics 2 msTotal 14 msOver Budget",

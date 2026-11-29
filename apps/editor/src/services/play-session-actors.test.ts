@@ -110,7 +110,7 @@ describe.each(["worker", "in-process"] as const)(
         captureFrame: options.captureFrame,
         cancelFrameCapture() {},
         setGameTimePaused: options.onGameTimePaused ?? (() => {}),
-        scheduler: { invalidate() {}, acquireObstruction: () => () => {}, gateState: () => ({ frameCap: 60 }), stats: () => ({ renderedFps: 0 }) },
+        scheduler: { invalidate() {}, acquireObstruction: () => () => {}, gateState: () => ({ frameCap: 60 }), stats: () => ({ renderedFps: 0 }), gameFrameIntervalMs: () => 1000 / 60 },
         liveObjectCounts: () => ({ meshes: 0, textures: 0 }),
         sceneLayerScenes: () => [],
         ownedScenes: () => [],

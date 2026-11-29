@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
-import { STAT_GROUP_LABELS, statsHudModel, TICK_BUDGET_MS, type StatGroup, type StatsHudMetric } from "@haptic/debugger";
+import { STAT_GROUP_LABELS, statsHudModel, type StatGroup, type StatsHudMetric } from "@haptic/debugger";
 import type { HostMemoryStats } from "@haptic/vfs";
 import { drawCallCeilingWarning, geometryByteCeilingWarning, type RenderDiagnostics } from "@haptic/render";
 import { SelectableText } from "@haptic/editor-kit";
@@ -7,8 +7,15 @@ import { cn } from "@haptic/ui/lib/utils";
 
 export type StatsHudProps = {
   fps: number;
+  /** Mean script time per game frame. */
   scriptMs: number;
+  /** Mean physics time per game frame, all of its steps. */
   physicsMs: number;
+  /** The interval game frames are paced at (0 or absent until measured): the budget is this less 1 ms. */
+  frameIntervalMs?: number;
+  framesPerSecond?: number;
+  physicsStepsPerSecond?: number;
+  physicsStepMs?: number;
   /** Snapshot publish ms; shown apart from the script/physics tick budget. */
   publishMs?: number;
   /** The last tick's ms per timed phase, for `stat unit`. */
@@ -91,6 +98,10 @@ export const StatsHud = memo(function StatsHud({
   fps,
   scriptMs,
   physicsMs,
+  frameIntervalMs,
+  framesPerSecond,
+  physicsStepsPerSecond,
+  physicsStepMs,
   publishMs,
   phaseMs,
   memoryBytes,
@@ -129,6 +140,10 @@ export const StatsHud = memo(function StatsHud({
     fps,
     scriptMs,
     physicsMs,
+    frameIntervalMs,
+    framesPerSecond,
+    physicsStepsPerSecond,
+    physicsStepMs,
     publishMs,
     phaseMs,
     memoryBytes,
@@ -158,6 +173,7 @@ export const StatsHud = memo(function StatsHud({
       className="play-debug-readout pointer-events-none inline-flex max-w-full flex-col gap-0.5"
       data-testid="stats-hud"
       data-groups={groups.join(" ")}
+      data-budget-ms={model.budgetMs.toFixed(2)}
     >
       <div className="flex flex-wrap items-baseline gap-x-3">
         <span data-testid="play-fps" data-fps={String(fps)} className="whitespace-nowrap">
@@ -176,8 +192,8 @@ export const StatsHud = memo(function StatsHud({
               return (
                 <span
                   key={index}
-                  className={cn("w-0.5", total > TICK_BUDGET_MS ? "bg-destructive" : "bg-muted-foreground")}
-                  style={{ height: `${Math.max(8, Math.min(100, (total / TICK_BUDGET_MS) * 100))}%` }}
+                  className={cn("w-0.5", total > model.budgetMs ? "bg-destructive" : "bg-muted-foreground")}
+                  style={{ height: `${Math.max(8, Math.min(100, (total / model.budgetMs) * 100))}%` }}
                 />
               );
             })}

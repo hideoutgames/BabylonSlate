@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  TICK_BUDGET_MS,
   TICK_TIMING_PHASE_LABELS,
   TICK_TIMING_PHASES,
   type PerformanceProfile,
@@ -28,7 +27,7 @@ import { cn } from "@haptic/ui/lib/utils";
 import { ChevronsLeftIcon, ChevronsRightIcon, XIcon } from "lucide-react";
 import { Facts } from "./diagnostic-facts";
 import { TraceEmptyState } from "./trace-inspection-controls";
-import { accountedMemoryMiB, formatRecorded, frameBudget, linkedRow, profileMarkers, streamColumn, summarizeRange, tickTimes } from "../lib/performance-timeline-model";
+import { accountedMemoryMiB, formatRecorded, frameBudget, linkedRow, profileMarkers, streamColumn, summarizeRange, tickBudget, tickTimes } from "../lib/performance-timeline-model";
 
 type Population = "frames" | "ticks" | "gpu" | "memory";
 /** A plotted part of a stream, with the recorded columns it sums. */
@@ -127,6 +126,7 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
   const [metric, setMetric] = useState<Metric>("frameTime");
   const [range, setRange] = useState<TimelineDomain | null>(null);
   const budget = frameBudget(profile);
+  const tickLimit = tickBudget(profile);
 
   const times = useMemo(() => ({
     frames: streamColumn(profile.frames, "completedAtMs"),
@@ -143,7 +143,7 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
     }, {
       id: "ticks", label: "Ticks", times: times.ticks, unit: "ms",
       segments: tickSegments(profile.ticks, metric),
-      ...(metric === "script" || metric === "physics" ? {} : { threshold: TICK_BUDGET_MS }),
+      ...(metric === "script" || metric === "physics" ? {} : { threshold: tickLimit }),
     }];
     if (profile.gpu.count) {
       list.push({ id: "gpu", label: "GPU", times: times.gpu, unit: "ms",
@@ -154,7 +154,7 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
         segments: [{ label: "Accounted", columns: ["textureBytes", "geometryBytes"], color: "--trace-script", values: accountedMemoryMiB(profile.memory) }] });
     }
     return list;
-  }, [budget, frameMetric, metric, profile, times]);
+  }, [budget, frameMetric, metric, profile, tickLimit, times]);
   const markers = useMemo(() => profileMarkers(profile), [profile]);
   const domain = useMemo((): TimelineDomain => {
     let end = profile.durationMs;
@@ -235,7 +235,7 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
         formatTime={formatTime}
         aria-label={`Performance timeline: ${profile.frames.count} frames, ${profile.ticks.count} ticks${profile.gpu.count ? `, ${profile.gpu.count} GPU queries` : ""}${profile.memory.count ? `, ${profile.memory.count} memory samples` : ""}`}
       />
-      <TimelineLegend tracks={tracks} budget={budget} metric={metric}
+      <TimelineLegend tracks={tracks} budget={budget} tickLimit={tickLimit} metric={metric}
         longTasksUnreported={!profile.identity.enabledDiagnostics.includes("long-tasks")} />
       {range ? <RangeSummary profile={profile} tracks={tracks} times={times} range={range} onClear={() => setRange(null)} /> : null}
     </> : null}
@@ -278,9 +278,10 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
   </div>;
 }
 
-function TimelineLegend({ tracks, budget, metric, longTasksUnreported }: {
+function TimelineLegend({ tracks, budget, tickLimit, metric, longTasksUnreported }: {
   tracks: readonly ProfilerTrack[];
   budget: number;
+  tickLimit: number;
   metric: Metric;
   longTasksUnreported: boolean;
 }) {
@@ -291,7 +292,7 @@ function TimelineLegend({ tracks, budget, metric, longTasksUnreported }: {
       <span className={cn("size-2", COLOR_CLASS[segment.color])} />{segment.label}
     </span>) : null}
     <span className="flex items-center gap-1"><span className="size-2 bg-trace-selected" />Selected</span>
-    <span className="flex items-center gap-1"><span className="w-3 border-t border-dashed border-destructive" />Budget {budget.toFixed(2)} ms per frame · {TICK_BUDGET_MS} ms per tick</span>
+    <span className="flex items-center gap-1"><span className="w-3 border-t border-dashed border-destructive" />Budget {budget.toFixed(2)} ms per frame · {tickLimit.toFixed(2)} ms script and physics per tick</span>
     <span className="ml-auto">
       Ticks are placed on the frames&apos; clock through the frames that present them.
       {longTasksUnreported ? " This browser does not report long tasks." : ""} Drag across the chart to summarize a range.

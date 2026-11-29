@@ -1,19 +1,36 @@
 import { describe, expect, it } from "vitest";
 import {
   STATS_COMMAND_INTERVAL_MS,
-  TICK_BUDGET_MS,
   createMessageRateMeter,
-  isTickOverBudget,
+  gameFrameBudgetMs,
+  isFrameOverBudget,
   shouldEmitStatsCommand,
   statsHudModel,
   type StatsHudModel,
 } from "./stats";
 
-describe("isTickOverBudget", () => {
-  it("flags the combined script plus physics tick against the 8ms budget", () => {
-    expect(TICK_BUDGET_MS).toBe(8);
-    expect(isTickOverBudget(3, 2)).toBe(false);
-    expect(isTickOverBudget(5, 4)).toBe(true);
+describe("gameFrameBudgetMs", () => {
+  it.each([
+    ["60 Hz", 1000 / 60, 15.667],
+    ["90 Hz", 1000 / 90, 10.111],
+    ["120 Hz", 1000 / 120, 7.333],
+    ["144 Hz", 1000 / 144, 5.944],
+    // A cap of 60 on a 144 Hz display paces every third refresh (48 Hz).
+    ["a cap of 60 paced at 48 Hz", 3000 / 144, 19.833],
+  ])("is the frame interval less 1 ms at %s", (_rate, interval, budget) => {
+    expect(gameFrameBudgetMs(interval)).toBeCloseTo(budget, 3);
+  });
+
+  it("assumes 60 Hz until the interval is measured, and never goes below 2 ms", () => {
+    for (const unmeasured of [0, null, undefined, Number.NaN, Number.POSITIVE_INFINITY, -5]) {
+      expect(gameFrameBudgetMs(unmeasured)).toBeCloseTo(15.667, 3);
+    }
+    expect(gameFrameBudgetMs(1000 / 500)).toBe(2);
+  });
+
+  it("flags script plus physics past the budget, not at it", () => {
+    expect(isFrameOverBudget(5, 2.33, 7.33)).toBe(false);
+    expect(isFrameOverBudget(5, 2.34, 7.33)).toBe(true);
   });
 });
 
@@ -43,7 +60,7 @@ describe("statsHudModel", () => {
   it("lists enabled groups in display order and leaves a group empty when the host has nothing for it", () => {
     const model = statsHudModel({ fps: 0, scriptMs: 0, physicsMs: 0 }, ["threads", "memory", "unit", "draws"]);
     expect(model.rows.map((row) => row.group)).toEqual(["unit", "memory", "draws", "threads"]);
-    expect(rowText(model)).toEqual({ unit: ["tick 0.00 / 8 ms"], memory: [], draws: [], threads: [] });
+    expect(rowText(model)).toEqual({ unit: ["Frame 0.00 / 15.67 ms"], memory: [], draws: [], threads: [] });
     expect(model.frame.map((metric) => metric.text)).toEqual(["— ms", "0.00 ms", "0.00 ms"]);
   });
 
@@ -51,29 +68,46 @@ describe("statsHudModel", () => {
     const phaseMs = [0.1, 0.2, 1.5, 0.5, 0.25, 2, 0.3, 0.4, 0.05];
     const row = (input: Parameters<typeof statsHudModel>[0]) =>
       statsHudModel(input, ["unit"]).rows[0]!.metrics.map(({ label, text }) => `${label} ${text}`);
-    expect(row({ fps: 60, scriptMs: 3, physicsMs: 2, publishMs: 0.5, phaseMs })).toEqual([
-      "tick 5.00 / 8 ms",
-      "game 0.10 ms", "subsystems 0.20 ms", "actors 1.50 ms", "components 0.50 ms", "objects 0.25 ms",
-      "physics 2.00 ms", "post-physics 0.30 ms", "systems 0.40 ms", "gc 0.05 ms",
-      "publish 0.50 ms",
+    expect(row({ fps: 60, scriptMs: 3, physicsMs: 2, frameIntervalMs: 1000 / 60, publishMs: 0.5, phaseMs })).toEqual([
+      "Frame 5.00 / 15.67 ms",
+      "Game 0.10 ms", "Subsystems 0.20 ms", "Actors 1.50 ms", "Components 0.50 ms", "Objects 0.25 ms",
+      "Physics 2.00 ms", "Post-Physics 0.30 ms", "Systems 0.40 ms", "GC 0.05 ms",
+      "Publish 0.50 ms",
     ]);
     // A host without the split (or an incomplete one) keeps the total.
-    expect(row({ fps: 60, scriptMs: 3, physicsMs: 2, publishMs: 0.5, phaseMs: [1, 2] })).toEqual(["tick 5.00 / 8 ms", "publish 0.50 ms"]);
+    expect(row({ fps: 60, scriptMs: 3, physicsMs: 2, frameIntervalMs: 1000 / 60, publishMs: 0.5, phaseMs: [1, 2] }))
+      .toEqual(["Frame 5.00 / 15.67 ms", "Publish 0.50 ms"]);
+    // Logic frames and physics steps are counted apart: 120 frames and 60 steps a second, 0.5 ms a step.
+    expect(row({ fps: 120, scriptMs: 3, physicsMs: 0.25, frameIntervalMs: 1000 / 120, framesPerSecond: 119.6, physicsStepsPerSecond: 60.2, physicsStepMs: 0.5 }))
+      .toEqual(["Frame 3.25 / 7.33 ms", "Frames 120/s", "Steps 60/s", "Step 0.50 ms"]);
   });
 
-  it("marks the tick timings and the Unit row over budget", () => {
-    const model = statsHudModel({ fps: 50, scriptMs: 6, physicsMs: 3, publishMs: 0.5 }, ["unit"]);
+  it("marks the frame timings and the Unit row over the paced interval's budget", () => {
+    const model = statsHudModel({ fps: 120, scriptMs: 6, physicsMs: 3, frameIntervalMs: 1000 / 120, publishMs: 0.5 }, ["unit"]);
+    expect(model.budgetMs).toBeCloseTo(7.333, 3);
     expect(model.overBudget).toBe(true);
-    expect(model.frame.map(({ id, text, warn }) => ({ id, text, warn: warn === true }))).toEqual([
-      { id: "frame-ms", text: "20.0 ms", warn: false },
-      { id: "script-ms", text: "6.00 ms", warn: true },
-      { id: "physics-ms", text: "3.00 ms", warn: true },
-      { id: "over-budget", text: `over ${TICK_BUDGET_MS} ms budget`, warn: true },
+    expect(model.frame.map(({ id, label, text, warn }) => ({ id, label, text, warn: warn === true }))).toEqual([
+      { id: "frame-ms", label: undefined, text: "8.3 ms", warn: false },
+      { id: "script-ms", label: "Script", text: "6.00 ms", warn: true },
+      { id: "physics-ms", label: "Physics", text: "3.00 ms", warn: true },
+      { id: "over-budget", label: undefined, text: "Over 7.33 ms Budget", warn: true },
     ]);
     expect(model.rows[0]!.metrics.map(({ text, warn }) => ({ text, warn: warn === true }))).toEqual([
-      { text: "9.00 / 8 ms", warn: true },
+      { text: "9.00 / 7.33 ms", warn: true },
       { text: "0.50 ms", warn: false },
     ]);
+  });
+
+  it.each([
+    ["60 Hz", 1000 / 60, false],
+    ["90 Hz", 1000 / 90, false],
+    ["120 Hz", 1000 / 120, true],
+    ["144 Hz", 1000 / 144, true],
+    ["a cap of 60 paced at 48 Hz", 3000 / 144, false],
+  ])("judges a 9 ms frame at %s by that interval less 1 ms", (_rate, frameIntervalMs, over) => {
+    const model = statsHudModel({ fps: 1000 / frameIntervalMs, scriptMs: 6, physicsMs: 3, frameIntervalMs }, []);
+    expect(model.overBudget).toBe(over);
+    expect(model.frame.some((metric) => metric.id === "over-budget")).toBe(over);
   });
 
   it("shows created objects and the last collection pass under memory", () => {

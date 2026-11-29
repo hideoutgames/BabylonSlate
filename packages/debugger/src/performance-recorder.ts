@@ -59,6 +59,12 @@ export type PerformanceIdentity = {
   runtimeHost: "worker" | "in-process";
   quality: string;
   frameCap: number | null;
+  /**
+   * The interval the game's frames were paced at when the recording started (the frame cap on whole refresh
+   * intervals, else the display's refresh interval), in milliseconds; null when it was not measured yet. A recording
+   * is judged by it wherever it is opened: frames against it, ticks against `gameFrameBudgetMs` of it.
+   */
+  frameIntervalMs: number | null;
   enabledDiagnostics: string[];
   /** A valid-query population, never fabricated per-frame alignment. */
   gpuTiming: "unavailable" | "disabled" | "unpaired";
@@ -383,6 +389,7 @@ function validIdentity(value: unknown): value is PerformanceIdentity {
     (identity.gpuAttribution !== undefined && identity.gpuAttribution !== "engine-aggregate") ||
     (identity.gpuTiming === "unpaired" && identity.gpuAttribution !== "engine-aggregate") ||
     !(identity.frameCap === null || finite(identity.frameCap)) ||
+    !(identity.frameIntervalMs === null || (finite(identity.frameIntervalMs) && identity.frameIntervalMs > 0)) ||
     !Array.isArray(identity.enabledDiagnostics) || identity.enabledDiagnostics.length > 32 ||
     !identity.enabledDiagnostics.every((item) => typeof item === "string" && item.length <= 256)) return false;
   for (const key of ["sessionId", "sceneId", "quality", "sourceSha", "buildId"] as const) {
@@ -398,8 +405,8 @@ function metadataBytes(identity: PerformanceIdentity): number {
 }
 function copyIdentity(identity: PerformanceIdentity): PerformanceIdentity {
   const { sessionId, mode, sourceSha, buildId, sceneId, runtimeHost,
-    quality, frameCap, enabledDiagnostics, gpuTiming, gpuReason, gpuAttribution } = identity;
+    quality, frameCap, frameIntervalMs, enabledDiagnostics, gpuTiming, gpuReason, gpuAttribution } = identity;
   return { sessionId, mode, sourceSha, buildId, sceneId, runtimeHost,
-    quality, frameCap, enabledDiagnostics: [...enabledDiagnostics], gpuTiming,
+    quality, frameCap, frameIntervalMs, enabledDiagnostics: [...enabledDiagnostics], gpuTiming,
     ...(gpuReason !== undefined ? { gpuReason } : {}), ...(gpuAttribution !== undefined ? { gpuAttribution } : {}) };
 }

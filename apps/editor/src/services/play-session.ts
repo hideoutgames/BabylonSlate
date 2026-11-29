@@ -476,6 +476,11 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   > = [];
   const inspectWaiters: Array<(snapshot: DebugInspectSnapshot) => void> = [];
   let recordedTrace: TracePayload | null = null;
+  /** A trace keeps the interval this view paced the game at, which its frames are judged by when it opens. */
+  const withFrameInterval = <T extends TracePayload | null>(trace: T): T => {
+    const frameIntervalMs = handle.scheduler.gameFrameIntervalMs();
+    return trace && frameIntervalMs > 0 ? { ...trace, frameIntervalMs } : trace;
+  };
   const bridgeRate = createMessageRateMeter(() => performance.now());
   let hudStats: PlayHudStats | undefined;
   /** The runtime's count of published frames that differed from a whole-World pass; null while verification is off. */
@@ -675,6 +680,11 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
           fps: command.fps,
           scriptMs: command.scriptMs ?? 0,
           physicsMs: command.physicsMs ?? 0,
+          // The budget follows the interval the view paces game frames at; a self-clocked worker reports its own.
+          frameIntervalMs: command.frameIntervalMs ?? handle.scheduler.gameFrameIntervalMs(),
+          framesPerSecond: command.framesPerSecond,
+          physicsStepsPerSecond: command.physicsStepsPerSecond,
+          physicsStepMs: command.physicsStepMs,
           publishMs: command.publishMs,
           phaseMs: command.phaseMs,
           frameId: command.frameId ?? 0,
@@ -702,7 +712,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     }
     deliverInspectSnapshot(inspectWaiters, command);
     if (command.type === "trace") {
-      recordedTrace = command.payload as unknown as TracePayload;
+      recordedTrace = withFrameInterval(command.payload as unknown as TracePayload);
     }
     if (command.type === "sessionPaused") {
       // Console Pause/Resume already changed the runtime reason. Ask for its
@@ -809,7 +819,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     const now = performance.now();
     if (now - fpsWindowStart < 1000) return;
     const { renderedFps } = handle.scheduler.stats();
-    emitHudStats(applyPlayFpsSample(hudStats, renderedFps));
+    emitHudStats(applyPlayFpsSample(hudStats, renderedFps, handle.scheduler.gameFrameIntervalMs()));
     fpsWindowStart = now;
     if (now - trailStatusAt >= PLAY_TRAIL_STATUS_MS) {
       trailStatusAt = now;
@@ -869,6 +879,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         buildId: build ? `${build.packageVersion}:${build.runNumber}.${build.runAttempt}` : null,
         sceneId: sceneLoads.currentSceneGuid() ?? options.sceneAssetGuid ?? "play-scene",
         runtimeHost: runtimeMode, quality: JSON.stringify(render ?? {}), frameCap: Number.isFinite(frameCap) ? frameCap : null,
+        frameIntervalMs: handle.scheduler.gameFrameIntervalMs() || null,
         enabledDiagnostics: ["performance"], gpuTiming: "unavailable" };
     },
     observeFrames: (listener) => handle.observePerformance(listener),
@@ -995,7 +1006,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     stepPaused: () => captureRequested
       ? Promise.reject(new Error("The Simulation is stopping."))
       : synchronizePauseBoundary({ kind: "step" }),
-    lastTrace: () => recordedTrace ?? runtime?.stopTrace() ?? null,
+    lastTrace: () => recordedTrace ?? withFrameInterval(runtime?.stopTrace() ?? null),
     accountedBytes: () => handle.resourceCache.accountedBytes(),
     liveObjectCounts: () => handle.liveObjectCounts(),
     whenModelsReady: async () => { await sourceTracker.sessionSourcesReady; await handle.whenEditorModelsReady(); },
@@ -1100,7 +1111,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         released,
         runtimeMode,
         liveObjectCounts: liveAfter,
-        lastTrace: recordedTrace ?? runtime?.stopTrace() ?? null,
+        lastTrace: recordedTrace ?? withFrameInterval(runtime?.stopTrace() ?? null),
       };
       return stopResult;
     },

@@ -1,9 +1,24 @@
-import { summarizePerformanceColumns, type PerformanceProfile, type PerformanceStream } from "@haptic/debugger";
+import {
+  gameFrameBudgetMs,
+  summarizePerformanceColumns,
+  UNMEASURED_FRAME_INTERVAL_MS,
+  type PerformanceProfile,
+  type PerformanceStream,
+} from "@haptic/debugger";
 import type { TimelineDomain, TimelineMarker } from "@haptic/editor-kit";
 
-/** The frame budget: one frame at the session's frame cap, else at 60 frames per second. */
-export const frameBudget = (profile: PerformanceProfile) =>
-  profile.identity.frameCap && profile.identity.frameCap > 0 ? 1000 / profile.identity.frameCap : 1000 / 60;
+/**
+ * The interval a recording's game frames were paced at: the one it recorded, else one frame at its frame cap, else
+ * 60 frames per second. A recording is judged by its own interval wherever it is opened.
+ */
+export const recordedFrameIntervalMs = (profile: PerformanceProfile) => profile.identity.frameIntervalMs
+  ?? (profile.identity.frameCap && profile.identity.frameCap > 0 ? 1000 / profile.identity.frameCap : UNMEASURED_FRAME_INTERVAL_MS);
+
+/** The frame threshold: a completed game frame slower than the recording's paced interval was late. */
+export const frameBudget = (profile: PerformanceProfile) => recordedFrameIntervalMs(profile);
+
+/** The tick threshold: what one game frame's script and physics could spend, its interval less about 1 ms. */
+export const tickBudget = (profile: PerformanceProfile) => gameFrameBudgetMs(recordedFrameIntervalMs(profile));
 
 /** Milliseconds or another recorded number to three decimals, or "Unavailable". */
 export const formatRecorded = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? "Unavailable" : value.toFixed(3);

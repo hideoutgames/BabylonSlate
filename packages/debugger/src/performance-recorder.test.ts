@@ -13,7 +13,7 @@ import {
 const identity: PerformanceIdentity = {
   sessionId: "session-1", mode: "play", sourceSha: "source", buildId: "test",
   sceneId: "world",
-  runtimeHost: "worker", quality: "Low", frameCap: 60,
+  runtimeHost: "worker", quality: "Low", frameCap: 60, frameIntervalMs: 1000 / 60,
   enabledDiagnostics: ["performance"], gpuTiming: "unavailable",
 };
 /** A tick whose unnamed timings are 0. */
@@ -120,6 +120,14 @@ describe("PerformanceRecorder", () => {
     expect(reopened?.frames.count).toBe(1);
     expect(summarizePerformanceColumn(reopened!.frames, "intervalMs", 16.67).count).toBe(0);
     expect(parsePerformanceProfile({ ...JSON.parse(json), version: 99 })).toBeNull();
+    // The interval it was paced at travels with it: positive, or null when it was not measured.
+    expect(parsePerformanceProfile({ ...JSON.parse(json), identity: { ...identity, frameIntervalMs: null } })?.identity.frameIntervalMs).toBeNull();
+    for (const frameIntervalMs of [0, -1, "16"]) {
+      expect(parsePerformanceProfile({ ...JSON.parse(json), identity: { ...identity, frameIntervalMs } })).toBeNull();
+    }
+    const withoutInterval: Record<string, unknown> = { ...identity };
+    delete withoutInterval.frameIntervalMs;
+    expect(parsePerformanceProfile({ ...JSON.parse(json), identity: withoutInterval })).toBeNull();
     expect(parsePerformanceProfile({ ...JSON.parse(json), frames: { ...JSON.parse(json).frames, count: 100 } })).toBeNull();
   });
 
