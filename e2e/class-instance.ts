@@ -2,8 +2,8 @@ import type { SerializedComponent } from "../packages/core/src/index.ts";
 
 /**
  * A placed Class instance's rows, as Place Actors stamps them: each names the Class row it comes from (`sourceId`).
- * Unsourced rows count as components added to the instance, so Play's instance sync would add the Class's rows beside
- * them and draw every component twice.
+ * Sync would adopt unmarked copies with the Class rows' ids too, but only as it opens or plays the document; sourced rows
+ * model what the editor writes, so the saved fixture is already in sync.
  */
 export const placedInstanceRows = (components: readonly SerializedComponent[]): SerializedComponent[] =>
   components.map((component) => ({ ...structuredClone(component), sourceId: component.id }));

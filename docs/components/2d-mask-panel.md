@@ -12,12 +12,9 @@ The panel arranges its actor's child actors and any components attached beneath 
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the largest child. Fill takes a share of the space left in the parent. Default Fixed. |
+| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the largest child. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
 | Width, Height | Size of the panel in layer units. Shown when the mode is Fixed. Default 4. |
-| Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
-| Gap | No effect on a Mask Panel, because its children share one area. |
-| Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. The alignment of children whose own is not set; Stretch makes them Fill. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the panel edge and its children, in layer units. The clipped area is inside this padding. |
+| Padding | Space between the panel edge and its children, in layer units. The clipped area is inside this padding. |
 
 ## Notes
 

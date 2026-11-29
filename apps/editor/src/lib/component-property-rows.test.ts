@@ -71,8 +71,8 @@ function rowsFor(
 it("authors a Post Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
-  // A Post Processing Panel draws a rectangle, so its children get its Padding rows.
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding Left", "Padding Right", "Padding Top", "Padding Bottom"]);
+  // A Post Processing Panel draws a rectangle, so its children get its Container rows; it is scale-sized, so it may size to them.
+  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding", "Size To Content"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -476,6 +476,21 @@ describe("componentPropertyRows", () => {
       .toMatchObject({ value: "always" });
   });
 
+  it("offers a 3D MeshComponent's Affects Navigation, Auto by default, and no such row in 2D", () => {
+    const { rows, update } = rowsFor({ id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" } }, { physicsWorld: "3d" });
+    const navigation = rows.find((row) => row.id.endsWith("-affectsNavigation"));
+    if (navigation?.kind !== "enum") throw new Error("Missing Affects Navigation row");
+    expect([navigation.label, navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["Affects Navigation", "auto", "Auto", "Always", "Never"]);
+    navigation.onChange("never");
+    expect(update).toHaveBeenCalledWith("affectsNavigation", "never");
+    // Stored, it is the row's value and never a second, generic row.
+    const stored = rowsFor({ id: "mesh", classId: "MeshComponent", properties: { affectsNavigation: "always" } }, { physicsWorld: "3d" }).rows
+      .filter((row) => row.id.endsWith("-affectsNavigation"));
+    expect(stored.map((row) => row.kind === "enum" && row.value)).toEqual(["always"]);
+    expect(rowsFor({ id: "mesh", classId: "MeshComponent", properties: { affectsNavigation: "always" } }, { physicsWorld: "2d" }).rows
+      .some((row) => row.id.endsWith("-affectsNavigation"))).toBe(false);
+  });
+
   it("exposes MeshComponent.assetGuid as a Model asset pick", () => {
     const { rows, onPickAsset } = rowsFor({
       id: "mesh",
@@ -575,10 +590,17 @@ describe("componentPropertyRows", () => {
       value: 2,
     });
     expect(text3d.rows.find((row) => row.id.endsWith("-alignment"))).toMatchObject({
-      kind: "enum",
+      kind: "alignment",
       label: "Alignment",
+      axis: "horizontal",
+      variant: "text",
       value: "center",
       defaultValue: "left",
+      options: [
+        { value: "left", label: "Left", glyph: "start" },
+        { value: "center", label: "Center", glyph: "center" },
+        { value: "right", label: "Right", glyph: "end" },
+      ],
     });
     expect(text3d.rows.find((row) => row.id.endsWith("-color"))).toMatchObject({
       kind: "color",
@@ -937,9 +959,15 @@ describe("componentPropertyRows", () => {
     expect([navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["auto", "Auto", "Always", "Never"]);
     navigation.onChange("never");
     expect(box.update).toHaveBeenLastCalledWith("affectsNavigation", "never");
-    // 3D Colliders have neither 2D row.
+    // A 3D Collider has no Blocks, and its Affects Navigation reads Auto until set and says what Auto bakes in 3D.
     const box3d = rowsFor({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box" } } }, { physicsWorld: "3d" });
-    expect(box3d.rows.some((row) => row.id.endsWith("-affectsNavigation") || row.id.endsWith("-blocks"))).toBe(false);
+    expect(box3d.rows.some((row) => row.id.endsWith("-blocks"))).toBe(false);
+    const navigation3d = box3d.rows.find((row) => row.id.endsWith("-affectsNavigation"));
+    if (navigation3d?.kind !== "enum") throw new Error("Missing 3D Affects Navigation row");
+    expect([navigation3d.value, ...navigation3d.options.map((option) => option.value)]).toEqual(["auto", "auto", "always", "never"]);
+    expect(navigation3d.description).toMatch(/in 3D, only Mesh geometry carves/);
+    navigation3d.onChange("always");
+    expect(box3d.update).toHaveBeenLastCalledWith("affectsNavigation", "always");
 
     // Sprite Collision's shapes carry their own Blocks, and it needs a Sprite with an asset.
     const spriteShape = rowsOf({ kind: "sprite" }, [sprite("sprite-1")]);
@@ -1410,6 +1438,21 @@ describe("applyPrefabPropertyDefaults", () => {
     });
   });
 
+  it("edits 2D Panel nine-slice borders as one clamped Margin row whose Reset targets the prefab's four sides", () => {
+    const { rows, update } = rowsFor({ id: "panel", classId: "2DPanelComponent", properties: { marginLeft: 0.1, marginRight: 0.3 } });
+    const margin = rows.find((row) => row.id === "actor-1-panel-margin");
+    expect(rows.filter((row) => row.label.startsWith("Margin")).map((row) => row.label)).toEqual(["Margin"]);
+    expect(margin).toMatchObject({ kind: "margin", value: [0.1, 0, 0.3, 0], min: 0, max: 1, defaultValue: [0, 0, 0, 0] });
+    if (margin?.kind !== "margin") throw new Error("Missing Margin row");
+    margin.onChange([0.1, 0.2, 0.3, 0]);
+    expect(update).toHaveBeenLastCalledWith("marginTop", 0.2, undefined);
+    const prefab = { id: "prefab-panel", classId: "2DPanelComponent", properties: { marginTop: 0.25 }, parentId: null };
+    expect(applyPrefabPropertyDefaults(rows, prefab).find((row) => row.id === margin.id)).toMatchObject({ defaultValue: [0, 0.25, 0, 0] });
+    // A slotted panel's slot Margin is its layoutSlot property, never the nine-slice borders.
+    const slotted = { ...margin, id: "actor-1-panel-slot-margin" };
+    expect(applyPrefabPropertyDefaults([slotted], prefab)[0]).toBe(slotted);
+  });
+
   it("exposes 2D Text Font, Renderer, and Hit Test without a grid text row", () => {
     const text = rowsFor(
       {
@@ -1459,13 +1502,15 @@ describe("applyPrefabPropertyDefaults", () => {
       value: 0,
     });
     expect(text.rows.find((row) => row.id.endsWith("-alignment"))).toMatchObject({
-      kind: "enum",
+      kind: "alignment",
+      axis: "horizontal",
+      variant: "text",
       value: "left",
     });
-    expect(text.rows.find((row) => row.id.endsWith("-verticalAlignment"))).toMatchObject({
-      kind: "enum",
-      value: "center",
-    });
+    const vertical = text.rows.find((row) => row.id.endsWith("-verticalAlignment"));
+    expect(vertical).toMatchObject({ kind: "alignment", axis: "vertical", value: "center", defaultValue: "center" });
+    if (vertical?.kind !== "alignment") throw new Error("expected an alignment row");
+    expect(vertical.options.map((option) => option.glyph)).toEqual(["start", "center", "end"]);
     const blocked = rowsFor({
       id: "plain",
       classId: "2DRichTextComponent",

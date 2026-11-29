@@ -189,6 +189,8 @@ export interface PlayOverlayProps {
   fontCssStackByGuid?: ReadonlyMap<string, string>;
   fontPixelSize?: number;
   fontPixelSizeByGuid?: ReadonlyMap<string, number>;
+  /** The 2D Text layout fonts the startup sources measured; the game worker lays Scene Layer text out from them. */
+  text2dLayoutFonts?: import("@haptic/core").Text2DLayoutFonts;
   modelBytes?: ReadonlyMap<string, Uint8Array>;
   modelPayloads?: ReadonlyMap<string, ModelPayload>;
   /** Complex Collision meshes already cooked by source preparation. */
@@ -456,6 +458,7 @@ function PlayOverlayView({
   fontCssStackByGuid,
   fontPixelSize,
   fontPixelSizeByGuid,
+  text2dLayoutFonts,
   modelBytes,
   modelPayloads,
   complexMeshes,
@@ -804,6 +807,8 @@ function PlayOverlayView({
   fontPixelSizeRef.current = fontPixelSize;
   const fontPixelSizeByGuidRef = useRef(fontPixelSizeByGuid);
   fontPixelSizeByGuidRef.current = fontPixelSizeByGuid;
+  const text2dLayoutFontsRef = useRef(text2dLayoutFonts);
+  text2dLayoutFontsRef.current = text2dLayoutFonts;
   const modelBytesRef = useRef(modelBytes);
   modelBytesRef.current = modelBytes;
   const modelPayloadsRef = useRef(modelPayloads);
@@ -1056,6 +1061,7 @@ function PlayOverlayView({
           fontCssStackByGuid: fontCssStackByGuidRef.current,
           fontPixelSize: fontPixelSizeRef.current,
           fontPixelSizeByGuid: fontPixelSizeByGuidRef.current,
+          text2dLayoutFonts: text2dLayoutFontsRef.current,
           modelBytes: modelBytesRef.current,
           modelPayloads: modelPayloadsRef.current,
           complexMeshes: complexMeshesRef.current,

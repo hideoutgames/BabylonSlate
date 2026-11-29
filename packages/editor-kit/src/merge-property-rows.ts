@@ -1,5 +1,6 @@
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
 import type { PropertyRow, Vector3Value } from "./property-grid";
+import type { MarginValue } from "./margin-values";
 
 export interface MergePropertyRowsOptions {
   /** What rows match by across items; the row id by default. Items whose ids carry their own id (`actor-1-mesh-scale`) pass the shared part. */
@@ -26,6 +27,8 @@ function compatible(rows: readonly PropertyRow[]): boolean {
   switch (kind) {
     case "enum":
       return same(rows.map((row) => (row as Row<"enum">).options.map((option) => option.value)));
+    case "alignment":
+      return same(rows.map((row) => [(row as Row<"alignment">).axis, (row as Row<"alignment">).options.map((option) => option.value)]));
     case "asset":
       return same(rows.map((row) => (row as Row<"asset">).assetTypes ?? null));
     case "vector3":
@@ -131,6 +134,31 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
         itemValues: typed.map((row) => row.value),
         onItemValuesChange: (next: Vector3Value[]) => each((_, index) => typed[index]!.onChange(next[index]!)),
         onItemValuesCommit: (next: Vector3Value[]) => each((_, index) => typed[index]!.onCommit?.(next[index]!)),
+      };
+    }
+    case "alignment": {
+      const typed = rows as Row<"alignment">[];
+      // Unset rows that inherit different values show different alignments.
+      const inherited = !same(typed.map((row) => row.value === null ? row.inheritedValue ?? null : null));
+      return {
+        ...(base as Row<"alignment">),
+        mixed: mixed || inherited,
+        onChange: (value: string | null) => each((_, index) => typed[index]!.onChange(value)),
+      };
+    }
+    case "margin": {
+      const typed = rows as Row<"margin">[];
+      const mixedSides = [0, 1, 2, 3].map((side) =>
+        !same(typed.map((row) => row.value[side])) || typed.some((row) => row.mixedSides?.[side] ?? row.mixed === true));
+      return {
+        ...(base as Row<"margin">),
+        mixed: mixedSides.some(Boolean),
+        mixedSides,
+        onChange: (value: MarginValue) => each((_, index) => typed[index]!.onChange(value)),
+        onCommit: (value: MarginValue) => each((_, index) => typed[index]!.onCommit?.(value)),
+        itemValues: typed.map((row) => row.value),
+        onItemValuesChange: (next: MarginValue[]) => each((_, index) => typed[index]!.onChange(next[index]!)),
+        onItemValuesCommit: (next: MarginValue[]) => each((_, index) => typed[index]!.onCommit?.(next[index]!)),
       };
     }
     case "flags": {

@@ -1,4 +1,4 @@
-import type { CollisionTriangleMesh, SerializedScene, SerializedSceneLayer } from "@haptic/core";
+import type { CollisionTriangleMesh, SerializedScene, SerializedSceneLayer, Text2DLayoutFonts } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import type { AreaEmissionPixels, AudioPayload, ModelPayload } from "@haptic/assets";
 import type { GameManifest } from "./types";
@@ -34,6 +34,11 @@ export type GameSourceContent = {
   audioReverbBytes: Map<string, Uint8Array>;
   /** Binary Landscape (`HPLD`) and Foliage (`HPFG`) component chunks keyed by `<ownerGuid>:<chunkId>`. */
   componentChunks?: Map<string, Uint8Array>;
+  /**
+   * 2D Text layout fonts the host measured from these sources' Fonts once they loaded (`measureText2DLayoutFonts`), one
+   * per measurement: the game worker lays Scene Layer text out from their union (`loadText2DLayoutFonts`).
+   */
+  text2dLayoutFonts?: Map<string, Text2DLayoutFonts>;
 };
 
 /** Required edges only; deferred references stay in the catalog for later use. */

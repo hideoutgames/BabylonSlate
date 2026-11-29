@@ -5,6 +5,7 @@ import {
   createActor,
   createRichText2DComponent,
   createText2DComponent,
+  text2DBitmapGlyphCell,
 } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { unlitBinding } from "./unlit-material-blocks";
@@ -132,7 +133,7 @@ describe("createText2DMesh", () => {
     }
   });
 
-  it("sizes letter quads to the 5x7 cell when canvas paint is a solid glyph box", () => {
+  it("keeps a letter that falls back to the 5x7 face at the cell layout measured for it", () => {
     const previous = (globalThis as { document?: unknown }).document;
     (globalThis as { document: unknown }).document = {
       createElement: () => ({
@@ -152,6 +153,8 @@ describe("createText2DMesh", () => {
               width: 40,
               actualBoundingBoxAscent: 32,
               actualBoundingBoxDescent: 8,
+              fontBoundingBoxAscent: 32,
+              fontBoundingBoxDescent: 8,
             }),
             clearRect() {},
             fillText() {},
@@ -186,7 +189,11 @@ describe("createText2DMesh", () => {
       const child = mesh.getChildMeshes()[0]!;
       child.refreshBoundingInfo(false, false);
       const size = child.getBoundingInfo().boundingBox.extendSize;
-      expect((size.x * 2) / (size.y * 2)).toBeCloseTo((5 * 5 + 2) / (7 * 5 + 2), 2);
+      // The canvas paints a solid box, so the glyph draws the bundled face; its quad stays the measured cell (40 wide,
+      // 32 + 8 high at the 100 px reference, so 16.8 × 16.8 px plus the 2 px padding at 32 px), so layout, which cannot
+      // know which glyphs fall back, still holds the text exactly.
+      const cell = text2DBitmapGlyphCell({ width: 40, ascent: 32, descent: 8 }, { size: 32, outline: 0 });
+      expect((size.x * 2) / (size.y * 2)).toBeCloseTo(cell.width / cell.height, 2);
     } finally {
       if (previous === undefined) {
         Reflect.deleteProperty(globalThis, "document");
@@ -613,7 +620,7 @@ describe("text2DRedraw", () => {
         height: 1,
         getContext: () => ({
           font: "", textBaseline: "top", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
-          measureText: () => ({ width: 20, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4 }),
+          measureText: () => ({ width: 20, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4, fontBoundingBoxAscent: 16, fontBoundingBoxDescent: 4 }),
           clearRect() {},
           fillText() {},
           strokeText() {},
@@ -753,7 +760,7 @@ describe("2D Texts in one Scene", () => {
         height: 1,
         getContext: () => ({
           font: "", textBaseline: "top", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
-          measureText: () => ({ width: 16, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4 }),
+          measureText: () => ({ width: 16, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4, fontBoundingBoxAscent: 16, fontBoundingBoxDescent: 4 }),
           clearRect() {},
           fillText() {},
           strokeText() {},

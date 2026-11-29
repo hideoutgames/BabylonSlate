@@ -57,25 +57,25 @@ describe("syncActorComponentsFromPrefab", () => {
     expect(replayJournalLines([line], new Map([["scene", before]])).documents.get("scene")).toStrictEqual(stamped);
   });
 
-  it("propagates a component's slot data and padding from the Class and keeps an instance's own slot as an override", () => {
+  it("propagates a component's slot data and container settings from the Class and keeps an instance's own slot as an override", () => {
     const text = (slot?: Record<string, unknown>) => ({ id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
       properties: { text: "Go", ...(slot ? { layoutSlot: slot } : {}) } });
     const hit = (padding?: Record<string, unknown>) => ({ id: "hit", classId: "2DButtonComponent", parentId: null, transform: identitySerializedTransform(),
-      properties: padding ? { layoutPadding: padding } : {} });
-    const right = { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.1, marginTop: 0, marginBottom: 0 };
+      properties: padding ? { layoutContainer: padding } : {} });
+    const right = { horizontalAlignment: "right", marginRight: 0.1 };
     const before = { ...createDefaultScene(), actors: [createActor("button", "Button", { classId: "Hero", components: instantiatePrefabComponents([hit(), text()], "button") })] };
-    const updated = [hit({ left: 0.2, right: 0, top: 0, bottom: 0 }), text(right)];
+    const updated = [hit({ paddingLeft: 0.2, sizeToContent: true }), text(right)];
     const synced = syncSceneActorsFromPrefabs(before, { Hero: updated });
     const [button, label] = synced.actors[0]!.components;
-    expect(button!.properties.layoutPadding).toEqual({ left: 0.2, right: 0, top: 0, bottom: 0 });
+    expect(button!.properties.layoutContainer).toEqual({ paddingLeft: 0.2, sizeToContent: true });
     expect(label!.properties.layoutSlot).toEqual(right);
     const edited = structuredClone(synced);
-    edited.actors[0]!.components[1]!.properties.layoutSlot = { verticalAlignment: "top", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 };
+    edited.actors[0]!.components[1]!.properties.layoutSlot = { verticalAlignment: "top" };
     const stamped = stampUserComponentOverrides(synced, edited, { Hero: updated });
     expect(stamped.actors[0]!.components[1]!.overrideKeys).toEqual(["layoutSlot"]);
     const resynced = syncSceneActorsFromPrefabs(stamped, { Hero: [hit(), text({ ...right, marginRight: 0.5 })] });
     expect(resynced.actors[0]!.components[1]!.properties.layoutSlot).toEqual(edited.actors[0]!.components[1]!.properties.layoutSlot);
-    expect(resynced.actors[0]!.components[0]!.properties.layoutPadding).toBeUndefined();
+    expect(resynced.actors[0]!.components[0]!.properties.layoutContainer).toBeUndefined();
   });
 
   it("keeps private material state through prefab changes, undo and reset", () => {
@@ -269,6 +269,97 @@ describe("syncActorComponentsFromPrefab", () => {
       ["hero-extra", undefined, "box"],
     ]);
     expect(synced[1]).toStrictEqual(extra);
+  });
+
+  describe("adopting unmarked rows that copy the template", () => {
+    const template = () => [
+      { ...createMeshComponent("body", "box"), name: "Body" },
+      { ...createMeshComponent("hat", "cone"), parentId: "body" },
+    ];
+
+    it("links rows with the template's ids and classes instead of adding the template's rows beside them", () => {
+      const scene = { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero", components: structuredClone(template()) })] };
+      const synced = syncSceneActorsFromPrefabs(scene, { Hero: template() });
+      expect(synced.actors[0]!.components.map((row) => [row.id, row.sourceId, row.parentId, row.overrideKeys])).toEqual([
+        ["body", "body", null, undefined],
+        ["hat", "hat", "body", undefined],
+      ]);
+      // Adoption is a change (the open document turns dirty); a second sync is not.
+      expect(synced).not.toBe(scene);
+      expect(syncSceneActorsFromPrefabs(synced, { Hero: template() })).toBe(synced);
+      const edited = template();
+      edited[0]!.properties.meshKind = "sphere";
+      edited[1]!.name = "Hat";
+      const followed = syncSceneActorsFromPrefabs(synced, { Hero: edited }).actors[0]!.components;
+      expect(followed.map((row) => [row.id, row.properties.meshKind, row.name])).toEqual([
+        ["body", "sphere", "Body"],
+        ["hat", "cone", "Hat"],
+      ]);
+    });
+
+    it("keeps what the row sets differently as overrides and lets identical fields follow the template", () => {
+      const rows = structuredClone(template());
+      rows[0]!.properties.meshKind = "cylinder";
+      rows[0]!.transform = { ...identity, position: [0, 2, 0] };
+      rows[1]!.name = "Cap";
+      rows[1]!.parentId = null;
+      const adopted = syncActorComponentsFromPrefab(createActor("hero", "Hero", { classId: "Hero", components: rows }), template());
+      expect(adopted.map((row) => [row.id, row.sourceId, row.overrideKeys])).toEqual([
+        ["body", "body", ["meshKind", PREFAB_TRANSFORM_OVERRIDE]],
+        ["hat", "hat", [PREFAB_PARENT_OVERRIDE, "name"]],
+      ]);
+      const edited = template();
+      edited[0]!.properties.meshKind = "sphere";
+      edited[0]!.properties.castShadows = false;
+      edited[0]!.transform = { ...identity, position: [5, 0, 0] };
+      edited[1]!.properties.meshKind = "torus";
+      const [body, hat] = syncActorComponentsFromPrefab(createActor("hero", "Hero", { classId: "Hero", components: adopted }), edited);
+      expect([body!.properties.meshKind, body!.properties.castShadows, body!.transform?.position]).toEqual(["cylinder", false, [0, 2, 0]]);
+      expect([hat!.properties.meshKind, hat!.name, hat!.parentId]).toEqual(["torus", "Cap", null]);
+    });
+
+    it("leaves a row with the same id but another class, or one copying an already linked row, as an instance addition", () => {
+      const light = { ...createMeshComponent("body", "box"), classId: "LightComponent" };
+      const linked = { ...createMeshComponent("hero-hat", "cone"), sourceId: "hat" };
+      const copy = { ...createMeshComponent("hat", "cone"), parentId: null };
+      const synced = syncActorComponentsFromPrefab(
+        createActor("hero", "Hero", { classId: "Hero", components: [light, linked, copy] }),
+        template(),
+      );
+      expect(synced.map((row) => [row.id, row.classId, row.sourceId])).toEqual([
+        ["hero-MeshComponent-1", "MeshComponent", "body"],
+        ["hero-hat", "MeshComponent", "hat"],
+        ["body", "LightComponent", undefined],
+        ["hat", "MeshComponent", undefined],
+      ]);
+    });
+
+    it("does not adopt a row whose template id the instance suppressed", () => {
+      const rows = structuredClone(template());
+      const synced = syncActorComponentsFromPrefab(
+        createActor("hero", "Hero", { classId: "Hero", components: rows, suppressedComponentSourceIds: ["body"] }),
+        template(),
+      );
+      expect(synced.map((row) => [row.id, row.sourceId, row.parentId])).toEqual([
+        // The Class's hat now hangs from nothing: its parent row is suppressed.
+        ["hat", "hat", null],
+        ["body", undefined, null],
+      ]);
+    });
+
+    it("adopts nested rows of a Class merged with its parent, keeping the child's link to the adopted parent row", () => {
+      const graphs = {
+        Base: { components: [createMeshComponent("root", "box")] },
+        Hero: { components: [{ ...createMeshComponent("arm", "capsule"), parentId: "root" }] },
+      };
+      const merged = mergedPrefabComponentsForClass({ classId: "Hero", parentOf: (id) => (id === "Hero" ? "Base" : null), graphs })!;
+      const rows = [{ ...createMeshComponent("arm", "capsule"), parentId: "root" }, createMeshComponent("root", "box")];
+      const synced = syncActorComponentsFromPrefab(createActor("hero", "Hero", { classId: "Hero", components: rows }), merged);
+      expect(synced.map((row) => [row.id, row.sourceId, row.parentId, row.overrideKeys])).toEqual([
+        ["root", "root", null, undefined],
+        ["arm", "arm", "root", undefined],
+      ]);
+    });
   });
 });
 

@@ -196,7 +196,9 @@ describe("loadExportDocuments", () => {
     const documents = new Map<string, unknown>([
       ["assets/Hud.scenelayer.hasset", { ...createDefaultSceneLayer(), actors: [{ id: "bar", name: "Bar", classId: "Health_Bar", components: [
         { id: "bar-2DPanelComponent-1", classId: "2DPanelComponent", sourceId: "panel", properties: { marginLeft: 0.3 }, overrideKeys: ["marginLeft"], parentId: null },
-      ] }] }],
+      ] },
+      // Generated outside the editor: unmarked copies of the Class rows, adopted rather than doubled.
+      { id: "copy", name: "Copied Bar", classId: "Health_Bar", components: [{ ...panel, properties: { marginLeft: 0.4 } }, structuredClone(label)] }] }],
       ["assets/Main.scene.hasset", { ...createDefaultScene(), actors: [{ id: "rock", name: "Rock", classId: "Actor", prefabGuid: "rock", components: [],
         transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] }],
       ["assets/Health Bar.class.hasset", { nodes: [], edges: [], components: [panel, label] }],
@@ -212,9 +214,11 @@ describe("loadExportDocuments", () => {
       readAssetChunk: async () => null,
     });
     const packed = (guid: string) => JSON.parse(new TextDecoder().decode(loaded.bytesByGuid(guid)!)) as
-      { actors: Array<{ components: Array<{ sourceId?: string; properties: Record<string, unknown> }> }> };
+      { actors: Array<{ components: Array<{ id: string; sourceId?: string; overrideKeys?: string[]; properties: Record<string, unknown> }> }> };
     expect(packed("hud").actors[0]!.components.map((component) => [component.sourceId, component.properties]))
       .toEqual([["panel", { marginLeft: 0.3 }], ["label", { text: "HP" }]]);
+    expect(packed("hud").actors[1]!.components.map((component) => [component.id, component.sourceId, component.properties, component.overrideKeys]))
+      .toEqual([["panel", "panel", { marginLeft: 0.4 }, ["marginLeft"]], ["label", "label", { text: "HP" }, undefined]]);
     expect(packed("main").actors[0]!.components.map((component) => component.sourceId)).toEqual(["box"]);
     expect(loaded.sceneByGuid("main")?.actors[0]!.components).toHaveLength(1);
     expect([...loaded.instancesSyncedGuids].sort()).toEqual(["hud", "main"]);

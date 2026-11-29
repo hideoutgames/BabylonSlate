@@ -12,19 +12,16 @@ The box arranges its actor's child actors and any components attached beneath it
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Fill takes a share of the space left in the parent. Default Fixed. |
+| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 4. |
-| Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | Space between children, in layer units. |
-| Horizontal Alignment | Start, Center or End places the whole row inside the box. |
-| Vertical Alignment | Start, Center, End or Stretch. The alignment of children whose own is not set: it places them up and down in the box, and Stretch makes them Fill. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the box edge and its children, in layer units. |
+| Padding | Space between the box edge and its children, in layer units. |
 
 ## Notes
 
 - Scene Layers only.
-- The box sets its children's positions; reorder them in the Outliner. Each child actor keeps its own size and has its own alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
-- A child set to Fill width (a box's mode, or a Fill alignment along the stack) shares the leftover width with other Fill children, divided by Fill Weight.
+- The box sets its children's positions; reorder them in the Outliner. Each child has a **Size** (Auto or Fill), a **Fill Weight**, alignments and margins in its Slot rows ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). By default children fill the box's height and take the width they ask for.
+- A child whose Size is **Fill** shares the width the other children leave, divided by Fill Weight. In a box sized to its content, Fill children take the size they ask for.
 - Hidden children take no space.
 - Boxes can be nested. Animate the size with [Tween Layout Size](../scripting/class/tween-layout-size.md) when the mode is Fixed.
 

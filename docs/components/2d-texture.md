@@ -17,7 +17,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Tex
 
 - Scene Layers only.
 - There is no size setting. The image is as large as the Texture's pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100), multiplied by the actor's scale. Resize it with the box around the actor in the viewport. With no Texture it is one unit square.
-- Inside a box, such as a [2D Vertical Box](2d-vertical-box.md), the box sizes and places the image. A box with Stretch alignment stretches it to fit.
+- Inside a box, such as a [2D Vertical Box](2d-vertical-box.md), the box places the image, and a **Fill** alignment in its Slot rows stretches it to its cell ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - The image is unlit, so lights have no effect on it.
 - The component has **Opacity** and **Tint** variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Add a [2D Button](2d-button.md) to the same actor to make the image clickable. Without one, the image receives no click or hover events.

@@ -160,6 +160,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       flushTextAppear: () => flushTextAppear(rt),
       refreshComponent: (component, propertyName) => rt.propertyWrites.refreshComponent(component, propertyName),
     }),
+    noteRenderTransform: (object) => rt.overlay.noteRenderTransform(object),
     timelineClip: (owner, clipId) => rt.timelines.clip(owner, clipId),
     timelineClipControl: (clip, action, args) => timelineClipControl(rt.timelines, clip, action, args),
     timeline: (asset) => rt.timelines.timeline(asset),

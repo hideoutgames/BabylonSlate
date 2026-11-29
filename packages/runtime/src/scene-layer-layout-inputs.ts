@@ -1,44 +1,80 @@
-import { normalizeOverlayLayoutPadding, normalizeOverlayLayoutSlot, type OverlayLayoutPadding, type OverlayLayoutSlot, type VirtualizedItem } from "@haptic/core";
+import {
+  normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY,
+  type OverlayLayoutBlocks, type VirtualizedItem,
+} from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
 /**
  * What a Scene Layer's layout reads from its owners' variables. `SceneLayerLayout` builds its inputs with these and
- * `SceneLayerLayoutGate` compares one written owner against them, so both read exactly the same values.
+ * `SceneLayerLayoutGate` compares one written owner against them, so both read exactly the same values. Text reads
+ * every property its glyph layout depends on (face, size, style, wrap), so a write that changes a text's measured size
+ * lays the layer out again and any other does not.
  */
-const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "fillWeight", "gap", "horizontalAlignment", "verticalAlignment", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom", "scrollX", "scrollY", "scrollAxis", "visible", "enabled", "size", "text", "wrapWidth", "wrapHeight", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea", "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom"] as const;
+const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
+  "scrollX", "scrollY", "scrollAxis", "visible", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
+  "wrapWidth", "wrapHeight", "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
+  "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom"] as const;
 
 /** A component value the layout reads; any other value counts as unset. */
 const isLayoutValue = (value: unknown): boolean =>
   typeof value === "string" || typeof value === "boolean" || typeof value === "number" && Number.isFinite(value);
 
-/** A component's slot data and padding (`layoutSlot`, `layoutPadding`) as the layout reads them, undefined at defaults. */
-const componentLayoutBlocks = (component: ActorComponent) => ({
+/**
+ * What a text draws beyond its variables, which the layout measures: a Rich Text's drawn text (its Decorators expanded)
+ * and, while a Size To Revealed reveal plays, its started characters. `revision` advances whenever either changes for
+ * any component, and whenever the layout fonts change, so the gate compares one number.
+ */
+export interface SceneLayerTextInputs {
+  readonly revision: number;
+  drawnText(component: ActorComponent): unknown;
+  revealedUnits(component: ActorComponent): number | undefined;
+}
+
+/** A component's layout blocks as the layout reads them, each undefined at its defaults. */
+const componentLayoutBlocks = (component: ActorComponent): OverlayLayoutBlocks => ({
   layoutSlot: normalizeOverlayLayoutSlot(component.getVariable("layoutSlot")),
-  layoutPadding: normalizeOverlayLayoutPadding(component.getVariable("layoutPadding")),
+  layoutContainer: normalizeOverlayLayoutContainer(component.getVariable("layoutContainer")),
+  layoutSize: normalizeOverlayLayoutSize(component.getVariable("layoutSize")),
 });
 
-/** The variables of a component that its layout reads, by name. */
-export function layoutProperties(component: ActorComponent): Record<string, unknown> {
+/** The variables of a component that its layout reads, by name, with what it draws beyond them (`SceneLayerTextInputs`). */
+export function layoutProperties(component: ActorComponent, text?: SceneLayerTextInputs): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   for (const key of LAYOUT_PROPERTY_KEYS) {
     const value = component.getVariable(key);
     if (isLayoutValue(value)) properties[key] = value;
   }
-  const { layoutSlot, layoutPadding } = componentLayoutBlocks(component);
-  if (layoutSlot) properties.layoutSlot = layoutSlot;
-  if (layoutPadding) properties.layoutPadding = layoutPadding;
+  const blocks = componentLayoutBlocks(component);
+  if (blocks.layoutSlot) properties.layoutSlot = blocks.layoutSlot;
+  if (blocks.layoutContainer) properties.layoutContainer = blocks.layoutContainer;
+  if (blocks.layoutSize) properties.layoutSize = blocks.layoutSize;
+  if (text && component.classId === "2DRichTextComponent") {
+    const drawn = text.drawnText(component);
+    if (typeof drawn === "string") properties.text = drawn;
+    const revealed = text.revealedUnits(component);
+    if (revealed !== undefined) properties[OVERLAY_LAYOUT_REVEALED_KEY] = revealed;
+  }
   return properties;
 }
 
-/** Whether `layoutProperties(component)` would equal `recorded`, without building it. */
-export function sameLayoutProperties(component: ActorComponent, recorded: Readonly<Record<string, unknown>>): boolean {
+/** Whether `layoutProperties(component, text)` would equal `recorded`, without building it. */
+export function sameLayoutProperties(component: ActorComponent, recorded: Readonly<Record<string, unknown>>, text?: SceneLayerTextInputs): boolean {
+  const rich = !!text && component.classId === "2DRichTextComponent";
   for (const key of LAYOUT_PROPERTY_KEYS) {
+    if (rich && key === "text") continue;
     const value = component.getVariable(key);
     // A recorded value is never undefined, so an unset key compares as undefined on both sides.
     if ((isLayoutValue(value) ? value : undefined) !== recorded[key]) return false;
   }
-  const { layoutSlot, layoutPadding } = componentLayoutBlocks(component);
-  return sameLayoutBlock(layoutSlot, recorded.layoutSlot as object | undefined) && sameLayoutBlock(layoutPadding, recorded.layoutPadding as object | undefined);
+  if (rich) {
+    const drawn = text!.drawnText(component);
+    if ((typeof drawn === "string" ? drawn : isLayoutValue(component.getVariable("text")) ? component.getVariable("text") : undefined) !== recorded.text) return false;
+    if (text!.revealedUnits(component) !== recorded[OVERLAY_LAYOUT_REVEALED_KEY]) return false;
+  }
+  const blocks = componentLayoutBlocks(component);
+  return sameLayoutBlock(blocks.layoutSlot, recorded.layoutSlot as object | undefined) &&
+    sameLayoutBlock(blocks.layoutContainer, recorded.layoutContainer as object | undefined) &&
+    sameLayoutBlock(blocks.layoutSize, recorded.layoutSize as object | undefined);
 }
 
 export const actorLayoutName = (actor: Actor): string => String(actor.getVariable("name") ?? "");
@@ -48,13 +84,22 @@ export function actorLayoutParentId(actor: Actor): string | null {
   return typeof parentId === "string" ? parentId : null;
 }
 
-/** An actor's slot data as the layout reads it (`normalizeOverlayLayoutSlot`), undefined at defaults. */
-export const actorLayoutSlot = (actor: Actor): OverlayLayoutSlot | undefined => normalizeOverlayLayoutSlot(actor.getVariable("layoutSlot"));
+/** An actor's layout blocks (`layoutSlot`, `layoutContainer`, `layoutSize`) as the layout reads them, defaulted blocks left out. */
+export function actorLayoutBlocks(actor: Actor): OverlayLayoutBlocks {
+  const layoutSlot = normalizeOverlayLayoutSlot(actor.getVariable("layoutSlot"));
+  const layoutContainer = normalizeOverlayLayoutContainer(actor.getVariable("layoutContainer"));
+  const layoutSize = normalizeOverlayLayoutSize(actor.getVariable("layoutSize"));
+  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutContainer ? { layoutContainer } : {}), ...(layoutSize ? { layoutSize } : {}) };
+}
 
-/** An actor's padding for its slotted children as the layout reads it, undefined at 0. */
-export const actorLayoutPadding = (actor: Actor): OverlayLayoutPadding | undefined => normalizeOverlayLayoutPadding(actor.getVariable("layoutPadding"));
+/** Whether an actor's layout blocks equal recorded ones. */
+export function sameActorLayoutBlocks(actor: Actor, recorded: OverlayLayoutBlocks | undefined): boolean {
+  const blocks = actorLayoutBlocks(actor);
+  return sameLayoutBlock(blocks.layoutSlot, recorded?.layoutSlot) && sameLayoutBlock(blocks.layoutContainer, recorded?.layoutContainer) &&
+    sameLayoutBlock(blocks.layoutSize, recorded?.layoutSize);
+}
 
-/** Whether two read slot or padding blocks hold the same values. */
+/** Whether two read layout blocks hold the same values. */
 export function sameLayoutBlock(a: object | undefined, b: object | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;

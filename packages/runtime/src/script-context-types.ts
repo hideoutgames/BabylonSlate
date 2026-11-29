@@ -315,6 +315,12 @@ export interface ScriptContext {
   componentTransform(component: unknown, space: "relative" | "world"): Transform | null;
   /** Set a component's location (vec3), rotation (rotator), scale (vec3) or whole transform, relative or in the world. */
   setComponentTransform(component: unknown, channel: "position" | "rotation" | "scale" | "transform", value: unknown, space: "relative" | "world"): void;
+  /** Get Render Transform: a Scene Layer actor's or component's render transform (defaults for any other target). */
+  getRenderTransform(target: unknown): import("./render-transform-writes").ScriptRenderTransform;
+  /** Set Render Transform: every value of a Scene Layer actor's or component's render transform. */
+  setRenderTransform(target: unknown, translation: unknown, rotation: unknown, scale: unknown, shear: unknown, pivot: unknown): void;
+  /** Set Render Translation / Rotation / Scale / Shear / Pivot. */
+  setRenderTransformValue(target: unknown, channel: import("./render-transform-writes").RenderTransformChannel, value: unknown): void;
   /** Get Distance To: between the two actors' world locations; 0 when either is missing. */
   actorDistance(a: unknown, b: unknown): number;
   addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
@@ -749,6 +755,10 @@ export interface ScriptContext {
   registerScenePostProcess(materialGuid: string): PostProcessMaterialObject | null;
   unregisterScenePostProcess(materialGuid: string): void;
   getOwningSceneLayer(target: unknown): SceneLayer | null;
+  /** A Scene Layer actor's or 2D component's layout block (`slot`, `container`, `size`) as scripts read it (`scriptLayoutBlock`). */
+  getLayoutBlock(target: unknown, block: string): Record<string, unknown>;
+  /** Write fields of a Scene Layer actor's or 2D component's layout block; the layout runs again from it. */
+  setLayoutBlock(target: unknown, block: string, fields: Record<string, unknown>): void;
   getScalability(): ScalabilitySnapshot | null;
   requestScalability(request: ScalabilityRequest): ScalabilityResult;
   setMaterialFloatParameter(
@@ -907,7 +917,7 @@ export type HostContextKey =
   | "slerpQuats" | "slerpQuatsScalar" | "quatRotateVector" | "quatRotateVecScalar" | "normalizeQuat" | "normalizeQuatScalar"
   | "randomInRange" | "randomDraw" | "seededRandomDraw" | "getGlobalRandomSeed" | "setGlobalRandomSeed"
   | "randomSeedStep" | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible" | "componentTransform"
-  | "setComponentTransform" | "actorDistance"
+  | "setComponentTransform" | "actorDistance" | "getRenderTransform" | "setRenderTransform" | "setRenderTransformValue"
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ" | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
   | "teleportActor" | "getActorTags" | "setActorTags" | "getObjectClass" | "classIsChildOf" | "getDisplayName"
@@ -933,7 +943,7 @@ export type HostContextKey =
   | "setGlobalVolume" | "changeScene" | "createSceneLayer" | "removeSceneLayer" | "clearSceneLayers"
   | "registerSceneLayerPostProcess" | "unregisterSceneLayerPostProcess"
   | "registerScenePostProcess" | "unregisterScenePostProcess"
-  | "getOwningSceneLayer"
+  | "getOwningSceneLayer" | "getLayoutBlock" | "setLayoutBlock"
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"

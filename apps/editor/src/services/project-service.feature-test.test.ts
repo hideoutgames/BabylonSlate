@@ -2,8 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
+  componentRenderTransformOf,
+  isIdentityRenderTransform,
   isOverlaySlotBoxClass,
-  overlayLayoutSlotOf,
+  resolvedOverlayActorSlot,
   overlaySlotParent,
   type ProjectDocument,
   type SerializedComponent,
@@ -300,22 +302,45 @@ describe("FeatureTest starter", () => {
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
   });
 
-  it("places slotted children in a padded slot parent by every alignment kind, a Fill among them", async () => {
+  it("lays slotted children out by every slot kind: alignments, Fill, weighted stack Fill, Size To Content and size limits", async () => {
     const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
-    const shown = { padded: false, fill: false, aligned: false, nested: false };
+    const shown = { padded: false, fill: false, aligned: false, nested: false, weighted: false, sizedToContent: false, revealed: false, limited: false };
     for (const layer of layers) {
       const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
       for (const actor of layer.actors) {
+        if (actor.layoutContainer?.sizeToContent && !overlaySlotParent(actor, (id) => byId.get(id))) shown.sizedToContent = true;
+        if (actor.components.some((component) => component.properties.appearSizeToRevealed === true)) shown.revealed = true;
         const parent = overlaySlotParent(actor, (id) => byId.get(id));
         if (!parent) continue;
-        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom } = overlayLayoutSlotOf(actor);
-        if (parent.layoutPadding && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
+        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
+        const container = parent.layoutContainer;
+        if (container && (container.paddingLeft || container.paddingTop) && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
         if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
         if (horizontalAlignment === "right" && verticalAlignment === "bottom" && marginRight > 0 && marginBottom > 0) shown.aligned = true;
         if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
+        if (size === "fill" && fillWeight !== 1) shown.weighted = true;
+        if (actor.layoutSize) shown.limited = true;
       }
     }
-    expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true });
+    expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true, weighted: true, sizedToContent: true, revealed: true, limited: true });
+  });
+
+  it("draws an actor's Render Transform over its child, a component's own, and tweens one from a Class", async () => {
+    const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
+    const shown = { carried: false, component: false, tweened: false };
+    for (const layer of layers) {
+      for (const actor of layer.actors) {
+        if (actor.renderTransform && !isIdentityRenderTransform(actor.renderTransform) &&
+          layer.actors.some((child) => child.parentId === actor.id)) shown.carried = true;
+        if (actor.components.some((component) => !isIdentityRenderTransform(componentRenderTransformOf(component)))) shown.component = true;
+      }
+    }
+    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Class")) {
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      if (graph.nodes.some((node) => node.type.startsWith("tween.renderTransform")) &&
+        graph.nodes.some((node) => node.type === "scene-layer.getRenderTransform")) shown.tweened = true;
+    }
+    expect(shown).toEqual({ carried: true, component: true, tweened: true });
   });
 
   it("opens every scene without rewriting its Class and Prefab instances", async () => {

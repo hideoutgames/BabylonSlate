@@ -12,10 +12,10 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Pan
 | --- | --- |
 | Source | Texture (default) or Material. Decides which picker shows below. |
 | Texture or Material | The [Texture](../assets/texture.md) to slice, or the [Material](../assets/material.md) or Material Instance to draw: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
-| Margin Left, Margin Right, Margin Top, Margin Bottom | How much of each edge of the source stays unstretched, from 0 to 1. 0.5 is half of that edge. Default 0. |
+| Margin | How much of each edge of the source stays unstretched, Left, Top, Right, Bottom, each from 0 to 1. 0.5 is half of that edge. Default 0. |
 | Hit Test | Whether taps hit the panel. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
-The Inspector also shows a preview of the source with the margins marked as dashed lines. Drag the sliders and watch the lines move.
+The Inspector also shows a preview of the source with the margins marked as dashed lines. Open the arrow beside **Margin** and drag a side to watch its line move.
 
 ## Notes
 
@@ -26,7 +26,8 @@ The Inspector also shows a preview of the source with the margins marked as dash
 - Resize the panel with the box around the actor in the viewport. The panel is unlit.
 - The component has **Opacity** and **Tint** variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Add a [2D Button](2d-button.md) to the same actor to make the panel clickable.
-- Child actors keep their own size when the panel is resized; their alignment, margins and the panel's padding place them ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Child actors keep their own size when the panel is resized; their alignment, margins and the panel's Padding place them. Turn on **Size To Content** in its Container rows and the panel takes the size of its children instead ([Elements inside elements](../scenes/scene-layers.md#size-size-limits-and-size-to-content)).
+- Every 2D Panel slices its nine parts for the size it draws, also a second panel on the same actor.
 
 ## Related
 

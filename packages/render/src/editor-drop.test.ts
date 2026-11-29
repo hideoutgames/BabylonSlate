@@ -548,6 +548,13 @@ describe("editor Drop", () => {
     expect(dropOn(support("dynamic"))).toEqual([]);
     expect(dropOn(support("dynamic", "always"))[0]?.position).toEqual([0, 2.75, 0]);
     expect(dropOn(support("static", "never"))).toEqual([]);
+    // A bodiless Collider stays in place and stands under Drop, unless a Nav Agent steers its actor.
+    const bodiless = (extra: SerializedActor["components"]) => {
+      const actor = support("static");
+      return { ...actor, components: [...actor.components.filter((component) => component.classId !== "RigidBodyComponent"), ...extra] };
+    };
+    expect(dropOn(bodiless([]))[0]?.position).toEqual([0, 2.75, 0]);
+    expect(dropOn(bodiless([{ id: "agent", classId: "NavAgentComponent", properties: {} }]))).toEqual([]);
   });
 
   it("does not drop through a filled 2D polygon enclosing the bottom", () => {

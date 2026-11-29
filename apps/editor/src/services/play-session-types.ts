@@ -256,6 +256,8 @@ export type PlaySessionOptions = {
   fontCssStackByGuid?: ReadonlyMap<string, string>;
   fontPixelSize?: number;
   fontPixelSizeByGuid?: ReadonlyMap<string, number>;
+  /** The 2D Text layout fonts measured at preparation: they reach the game worker in its `load`, before any layout. */
+  text2dLayoutFonts?: import("@haptic/core").Text2DLayoutFonts;
   modelBytes?: ReadonlyMap<string, Uint8Array>;
   modelPayloads?: ReadonlyMap<string, ModelPayload>;
   /** Complex Collision meshes cooked during source preparation; Play never re-cooks them. */

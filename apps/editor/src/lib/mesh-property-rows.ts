@@ -1,4 +1,5 @@
 import { parseMeshCollisionMode } from "@haptic/assets";
+import { COLLIDER_AFFECTS_NAVIGATION, parseColliderAffectsNavigation, type ColliderAffectsNavigation } from "@haptic/physics";
 import type { SerializedComponent } from "@haptic/core";
 import { assetRowIdentity, type PropertyRow } from "@haptic/editor-kit";
 import { cablePropertyRows } from "./cable-property-rows";
@@ -15,6 +16,7 @@ import { MODEL_MATERIALS_PICKER_VALUE } from "./mesh-material-properties";
 import { materialSlotRowState } from "./material-asset-filters";
 
 const MESH_KINDS = ["box", "sphere", "cylinder", "plane", "ground"];
+const AFFECTS_NAVIGATION_LABELS: Readonly<Record<ColliderAffectsNavigation, string>> = { auto: "Auto", always: "Always", never: "Never" };
 
 function meshCollisionRows(
   actorId: string,
@@ -134,6 +136,16 @@ export function meshPropertyRows(
       description: "With Occlusion Culling on, whether this mesh hides what is behind it. Auto: when solid and large enough on screen.",
       onChange: (next) => update("occluder", next),
     },
+    ...(context.physicsWorld === "3d" ? [{
+      kind: "enum" as const,
+      id: rowId(actorId, component.id, "affectsNavigation"),
+      label: "Affects Navigation",
+      value: parseColliderAffectsNavigation(component.properties.affectsNavigation),
+      defaultValue: "auto",
+      options: COLLIDER_AFFECTS_NAVIGATION.map((value) => ({ value, label: AFFECTS_NAVIGATION_LABELS[value] })),
+      description: "Auto: only meshes on actors that stay in place (no dynamic or kinematic body, no Movement, no Nav Agent) carve the navmesh.",
+      onChange: (next: string) => update("affectsNavigation", parseColliderAffectsNavigation(next)),
+    }] : []),
     ...genericRows(
       actorId,
       component,
@@ -143,6 +155,7 @@ export function meshPropertyRows(
         "castShadows",
         "receiveShadows",
         "occluder",
+        "affectsNavigation",
         "assetGuid",
         "materialGuid",
         "materialSource",

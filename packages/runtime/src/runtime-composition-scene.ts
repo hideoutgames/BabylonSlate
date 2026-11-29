@@ -225,6 +225,9 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
     render: rt.renderEmitter,
     audioParticles: rt.audioParticles,
     texturePixelSizes: options.texturePixelSizes ?? {},
+    text2dLayoutFonts: options.text2dLayoutFonts,
+    text2dLayoutFontsPending: options.text2dLayoutFontsPending,
+    textReveals: () => rt.textAppear,
     designResolution: sceneLayerDesignResolution(options.renderSettings),
     materialParameters: () => rt.materialParameters,
   }, {
@@ -257,6 +260,7 @@ export function createLayers(rt: RuntimeComposition, options: RuntimeDriverOptio
     stopped: () => rt.stopped,
     frameId: () => rt.frameId,
     bootLoading: () => rt.bootLoading,
+    textFontsPending: () => rt.overlay.textFontsPending,
     cooperativeLoading: () => rt.cooperativeSceneLoading,
     deferModelsReady: () => rt.deferSceneModelsReady,
     deferLoadingPaint: () => rt.deferSceneLoadingPaint,

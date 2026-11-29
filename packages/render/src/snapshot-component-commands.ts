@@ -23,6 +23,7 @@ import {
 import { updateComponentIllumination } from "./snapshot-illumination";
 import { forgetMaterialPreparation } from "./snapshot-materials";
 import { batchedSpriteOf } from "./sprite-batch-handle";
+import { setRenderBasePivotMatrix } from "./render-transform";
 
 /** Scratch math objects — never allocate per component pose. */
 const scratchPos = new Vector3();
@@ -138,7 +139,8 @@ function updateVisualComponentPoses(root: Mesh, poses: Iterable<ComponentPose>):
       }
       // Native pretransforms preserve shear under nonuniform actor scaling,
       // and leave snapshot TRS intact for bone attachment and spatial audio.
-      mesh.setPreTransformMatrix(scratchComponentMatrix);
+      // A render transform on this mesh composes over the pose (`setRenderBasePivotMatrix`).
+      setRenderBasePivotMatrix(mesh, scratchComponentMatrix);
       mesh.unfreezeWorldMatrix();
       if (shouldFreezeStaticWorldMatrix(mesh)) mesh.freezeWorldMatrix();
       batchedSpriteOf(mesh)?.markTransformDirty();

@@ -407,7 +407,9 @@ export function createPlayMesh(
     return mesh;
   }
   if (meshKind === "2dpanel") {
-    const props =
+    // A part slices for its own size; the slot's single panel, for the slot's.
+    const own = illuminationPart?.overlayPanel;
+    const props = (own ? { ...parseOverlayPanelProperties(own), destWidth: own.destWidth, destHeight: own.destHeight } : undefined) ??
       binding?.overlayPanelProps.get(slotId) ??
       parseOverlayPanelProperties({
         source: "texture",

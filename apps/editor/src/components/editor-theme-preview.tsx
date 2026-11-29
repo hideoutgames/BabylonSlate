@@ -525,10 +525,6 @@ function InspectorPanel(_props: IDockviewPanelProps) {
           },
         ]}
       />
-      <p className="p-4 text-sm text-muted-foreground">
-        Prefab Origin is the actor transform in the Scene. Drag the viewport gizmo on Prefab Root to move that origin
-        relative to the components.
-      </p>
     </PanelFrame>
   );
 }

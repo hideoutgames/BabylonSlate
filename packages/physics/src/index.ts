@@ -78,6 +78,7 @@ export { prepareColliderShape } from "./collider-validation";
 export {
   COLLIDER_AFFECTS_NAVIGATION,
   colliderAffectsNavigation,
+  meshAffectsNavigation,
   navActorStaysPut,
   navBodyMotion,
   parseColliderAffectsNavigation,

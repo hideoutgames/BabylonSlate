@@ -55,6 +55,9 @@ import { CurveValueField } from "./curve-value-field";
 import type { CurveEditorKind, CurveEditorValue } from "./curve-editor-model";
 import type { RangeFieldKind, RangeFieldValue } from "./range-values";
 import { GradientField, type GradientStop } from "./gradient-field";
+import { AlignmentControl, type AlignmentAxis, type AlignmentOption } from "./alignment-control";
+import { MarginField } from "./margin-field";
+import type { MarginValue } from "./margin-values";
 import { editVectorAxis } from "./linked-axes";
 import { ContextMenuOverlay } from "./context-menu-overlay";
 import { claimContextMenuEvent, useContextMenu, type ContextMenuItem } from "./use-context-menu";
@@ -198,6 +201,38 @@ export type PropertyRow =
       /** Show option labels exactly as given (names such as bones), not humanized. */
       verbatim?: boolean;
       onChange: (value: string) => void;
+    })
+  | (PropertyRowBase & {
+      /** Icon toggles for an alignment along one axis (`AlignmentControl`). */
+      kind: "alignment";
+      axis: AlignmentAxis;
+      /** `text` aligns lines of text; `layout` (default) places an element. */
+      variant?: "layout" | "text";
+      options: readonly AlignmentOption[];
+      /** `null` is unset: it follows `inheritedValue`, shown dimmed. */
+      value: string | null;
+      inheritedValue?: string;
+      defaultValue?: string | null;
+      /** A picked option; Reset and Paste may send `null` to unset it. */
+      onChange: (value: string | null) => void;
+    })
+  | (PropertyRowBase & {
+      /** Four sides in one field (`MarginField`), Left, Top, Right, Bottom. */
+      kind: "margin";
+      value: MarginValue;
+      defaultValue?: MarginValue;
+      /** Per side: a multi-selection's values differ there. */
+      mixedSides?: boolean[];
+      min?: number;
+      max?: number;
+      sensitivity?: number;
+      precision?: number;
+      onChange: (value: MarginValue) => void;
+      onCommit?: (value: MarginValue) => void;
+      /** A multi-selection's own values, `value`'s first: a side edit sets that side on each and keeps its others. */
+      itemValues?: MarginValue[];
+      onItemValuesChange?: (values: MarginValue[]) => void;
+      onItemValuesCommit?: (values: MarginValue[]) => void;
     })
   | (PropertyRowBase & {
       kind: "color";
@@ -408,6 +443,13 @@ function resetRow(row: PropertyRow): void {
     case "enum":
       row.onChange(row.defaultValue!);
       break;
+    case "alignment":
+      row.onChange(row.defaultValue ?? null);
+      break;
+    case "margin":
+      row.onChange(row.defaultValue!);
+      row.onCommit?.(row.defaultValue!);
+      break;
     case "color":
       row.onChange(row.defaultValue!);
       break;
@@ -449,6 +491,7 @@ function rowHasLabelTarget(row: PropertyRow): boolean {
   switch (row.kind) {
     case "info":
     case "vector3":
+    case "alignment":
     case "flags":
     case "collision-responses":
     case "range":
@@ -768,6 +811,43 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
             ))}
           </SelectContent>
         </Select>
+      );
+    case "alignment":
+      return (
+        <AlignmentControl
+          id={`property-${row.id}`}
+          axis={row.axis}
+          variant={row.variant}
+          options={row.options}
+          value={row.value}
+          inheritedValue={row.inheritedValue}
+          mixed={row.mixed}
+          disabled={row.disabled}
+          onChange={row.onChange}
+          aria-label={name}
+          data-testid={`property-${row.id}`}
+        />
+      );
+    case "margin":
+      return (
+        <MarginField
+          id={`property-${row.id}`}
+          aria-label={name}
+          value={row.value}
+          mixedSides={row.mixedSides ?? (row.mixed ? [true, true, true, true] : undefined)}
+          itemValues={row.itemValues}
+          onItemValuesChange={row.onItemValuesChange}
+          onItemValuesCommit={row.onItemValuesCommit}
+          min={row.min}
+          max={row.max}
+          sensitivity={row.sensitivity}
+          precision={row.precision}
+          disabled={row.disabled}
+          onChange={row.onChange}
+          onCommit={row.onCommit}
+          expansionKey={row.id}
+          data-testid={`property-${row.id}`}
+        />
       );
     case "color":
       return (

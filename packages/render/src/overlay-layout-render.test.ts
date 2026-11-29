@@ -280,7 +280,7 @@ describe("SceneLayer layout rendering", () => {
     parent.transform.rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
     const anchor = createActor("anchor", "Anchor", { parentId: "panel", components: [{ id: "pin", classId: "2DAnchorComponent", properties: {} }] });
     const nested = createActor("nested", "Nested Anchor", { parentId: "anchor", components: [{ id: "pin", classId: "2DAnchorComponent", properties: {} }] });
-    const content = createActor("content", "Content", { parentId: "nested", components: [{ id: "visual", classId: "2DMaterialComponent", properties: {} }] });
+    const content = createActor("content", "Content", { parentId: "nested", layoutSlot: { horizontalAlignment: "left" }, components: [{ id: "visual", classId: "2DMaterialComponent", properties: {} }] });
     document.actors = [parent, anchor, nested, content];
     const authored = structuredClone(document.actors);
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);

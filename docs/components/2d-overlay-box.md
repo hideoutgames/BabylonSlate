@@ -12,18 +12,15 @@ The box arranges its actor's child actors and any components attached beneath it
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the largest child. Fill takes a share of the space left in the parent. Default Fixed. |
+| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the largest child. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 4. |
-| Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
-| Gap | No effect on an Overlay Box, because its children share one area. |
-| Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. The alignment of children whose own is not set; Stretch makes them Fill. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the box edge and its children, in layer units. |
+| Padding | Space between the box edge and its children, in layer units. |
 
 ## Notes
 
 - Scene Layers only.
 - Use it for backgrounds with content on top, badges on corners, or any stack of elements that share one area.
-- Each child actor keeps its own size and can set its own alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Each child is centred by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - Boxes can be nested. Animate the size with [Tween Layout Size](../scripting/class/tween-layout-size.md) when the mode is Fixed.
 
 ## Related

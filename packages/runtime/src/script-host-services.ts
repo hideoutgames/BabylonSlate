@@ -432,6 +432,8 @@ export interface ScriptHostServices {
    * the current ones, and a destroyed camera ignores it.
    */
   setLayerCamera?(camera: LayerCamera, changes: { x?: unknown; y?: unknown; rotation?: unknown; zoom?: unknown }): void;
+  /** A Scene Layer actor's or component's render transform was written: the next publish sends it. */
+  noteRenderTransform?(object: Actor | ActorComponent): void;
   /** The session's Scene Camera Manager. */
   getSceneCameraManager?(): SceneCameraManager | null;
   /** The main Scene's Layer Camera; null between Scenes. */

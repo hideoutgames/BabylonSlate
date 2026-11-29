@@ -16,11 +16,13 @@ import type { HostContextMembers } from "./script-context-types";
 import { asActor, asActorComponent, finiteRotator, finiteVector, transformTarget } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { propertyTweenReference } from "./tween-targets";
+import { RENDER_TRANSFORM_CHANNEL_TYPES, scriptRenderTransform, writeRenderTransform } from "./render-transform-writes";
 import { componentWorldTransform } from "./tween-transforms";
 
 type ObjectMemberKey =
   | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible"
   | "componentTransform" | "setComponentTransform" | "actorDistance"
+  | "getRenderTransform" | "setRenderTransform" | "setRenderTransformValue"
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ"
   | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
@@ -156,6 +158,14 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       const type = TRANSFORM_VALUE_TYPES[channel];
       if (!component || !type) return;
       propertyTweenReference(component, `component.${channel}`, type, space === "world" ? "world" : "local", services)?.set(value);
+    },
+    getRenderTransform: (target) => scriptRenderTransform(target),
+    setRenderTransform: (target, translation, rotation, scale, shear, pivot) => {
+      writeRenderTransform(target, { translation, rotation, scale, shear, pivot }, services);
+    },
+    setRenderTransformValue: (target, channel, value) => {
+      const type = RENDER_TRANSFORM_CHANNEL_TYPES[channel];
+      if (type) propertyTweenReference(target, `renderTransform.${channel}`, type, undefined, services)?.set(value);
     },
     actorDistance: (a, b) => {
       const from = asActor(a);

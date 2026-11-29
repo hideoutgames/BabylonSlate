@@ -1,0 +1,91 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { AlignmentControl, type AlignmentControlProps, type AlignmentOption } from "./alignment-control";
+
+afterEach(cleanup);
+
+const OPTIONS: AlignmentOption[] = [
+  { value: "left", label: "Left", glyph: "start" },
+  { value: "center", label: "Center", glyph: "center" },
+  { value: "right", label: "Right", glyph: "end" },
+  { value: "fill", label: "Fill", glyph: "fill" },
+];
+
+function renderControl(props: Partial<AlignmentControlProps> = {}) {
+  const onChange = vi.fn();
+  render(<AlignmentControl axis="horizontal" options={OPTIONS} value="left" onChange={onChange} aria-label="Horizontal Alignment" data-testid="align" {...props} />);
+  const button = (name: string) => screen.getByRole("button", { name });
+  return { onChange, button };
+}
+
+const pressed = (element: HTMLElement) => element.getAttribute("aria-pressed");
+
+describe("AlignmentControl", () => {
+  it("names each option by its label, presses exactly the chosen one and reports a new pick", () => {
+    const { onChange, button } = renderControl();
+    expect(screen.getByRole("group", { name: "Horizontal Alignment" })).toBeTruthy();
+    expect(OPTIONS.map((option) => pressed(button(option.label)))).toEqual(["true", "false", "false", "false"]);
+    fireEvent.click(button("Fill"));
+    expect(onChange).toHaveBeenCalledWith("fill");
+    // Pressing the chosen option again keeps it.
+    onChange.mockClear();
+    fireEvent.click(button("Left"));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("shows an unset value's inherited option dimmed, unpressed, and picks it like any other", () => {
+    const { onChange, button } = renderControl({ value: null, inheritedValue: "right" });
+    const right = button("Right");
+    expect(pressed(right)).toBe("false");
+    expect(right.getAttribute("data-inherited")).not.toBeNull();
+    expect(document.getElementById(right.getAttribute("aria-describedby")!)?.textContent).toBe("Inherited");
+    expect(button("Center").getAttribute("data-inherited")).toBeNull();
+    fireEvent.click(right);
+    expect(onChange).toHaveBeenCalledWith("right");
+  });
+
+  it("presses nothing and marks nothing inherited for a mixed selection, and a pick sets them all", () => {
+    const { onChange, button } = renderControl({ value: "left", inheritedValue: "center", mixed: true });
+    expect(OPTIONS.map((option) => pressed(button(option.label)))).toEqual(["false", "false", "false", "false"]);
+    expect(screen.getByTestId("align").getAttribute("data-mixed")).not.toBeNull();
+    fireEvent.click(button("Left"));
+    expect(onChange).toHaveBeenCalledWith("left");
+  });
+
+  it("moves between options with the arrow keys", async () => {
+    const { button } = renderControl({ value: "center" });
+    button("Center").focus();
+    // Focus highlights the option on the next render, as it does before a real key press.
+    await act(async () => {});
+    fireEvent.keyDown(button("Center"), { key: "ArrowRight" });
+    await waitFor(() => expect(document.activeElement).toBe(button("Right")));
+    fireEvent.keyDown(button("Right"), { key: "ArrowLeft" });
+    await waitFor(() => expect(document.activeElement).toBe(button("Center")));
+    fireEvent.keyDown(button("Center"), { key: "ArrowLeft" });
+    await waitFor(() => expect(document.activeElement).toBe(button("Left")));
+  });
+
+  it("takes no pick while disabled", () => {
+    const { onChange, button } = renderControl({ disabled: true });
+    fireEvent.click(button("Right"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(button("Right").hasAttribute("disabled") || button("Right").getAttribute("aria-disabled") === "true").toBe(true);
+  });
+
+  it("serves option sets of other sizes, and text alignment glyphs", () => {
+    const three = OPTIONS.slice(0, 3);
+    const glyph = (name: string) => screen.getByRole("button", { name }).querySelector("svg")?.getAttribute("class") ?? "";
+    renderControl();
+    expect(glyph("Left")).toContain("lucide-align-start-vertical");
+    cleanup();
+    renderControl({ axis: "vertical", options: [{ value: "top", label: "Top", glyph: "start" }, { value: "fill", label: "Fill", glyph: "fill" }], value: "top" });
+    expect([glyph("Top"), glyph("Fill")]).toEqual([expect.stringContaining("lucide-align-start-horizontal"), expect.stringContaining("lucide-stretch-vertical")]);
+    cleanup();
+    renderControl({ options: three, variant: "text" });
+    expect(screen.getAllByRole("button").map((element) => element.getAttribute("aria-label"))).toEqual(["Left", "Center", "Right"]);
+    expect(glyph("Left")).toContain("lucide-text-align-start");
+    cleanup();
+    renderControl({ options: [...three, { value: "justify", label: "Justify", glyph: "justify" }], variant: "text" });
+    expect(screen.getByRole("button", { name: "Justify" })).toBeTruthy();
+  });
+});

@@ -1,0 +1,344 @@
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Node } from "@babylonjs/core/node";
+import type { Observer } from "@babylonjs/core/Misc/observable";
+import type { Scene } from "@babylonjs/core/scene";
+import {
+  composeRenderTransform,
+  isIdentityRenderTransform,
+  type Affine2D,
+  type RenderTransform2D,
+  type RenderTransformRect,
+} from "@haptic/core";
+
+/**
+ * Scene Layer Render Transforms on Babylon nodes, shared by the editor viewport and Play.
+ *
+ * A render transform is a node's pivot matrix (`setPivotMatrix(m, false)`: Babylon's local matrix is `pivot · TRS`),
+ * so every consumer of the world matrix sees the drawn pose: the draw, batching (an affine, unmirrored pivot still
+ * batches), the retained draw list (a pivot write makes the node unsynchronized, so its per-frame compute notes
+ * `Transform`), frustum culling (world bounds hold the transformed geometry) and Babylon children, which carry their
+ * parent's render transform as Unreal's do. The TRS fields stay the laid-out pose: what picks, the transform box,
+ * Desired measurement and Post Processing Panel rectangles use is `renderLayoutWorldMatrix`, the world matrix without
+ * any render transform.
+ *
+ * A node's pivot is `component · base · actor`, each in Babylon's row-vector order:
+ * - `component`: the render transform of the visual the node draws, in its own frame (after `base`'s scale), about
+ *   its own drawn rectangle;
+ * - `base`: a pivot the node already had (Play's component pose on an actor's single-visual mesh);
+ * - `actor`: the actor's render transform in the node's TRS frame about the actor's drawn rectangle, times what it
+ *   `inherit`s: a flat Play root follows its parent actor root's actor transform (Play's actor roots are not Babylon
+ *   children of their parents; the editor's are, so they inherit through Babylon).
+ * The frame of each is the node's unit space scaled by its laid-out world scale (X negated in a mirrored frame), so
+ * translation is in layer units, rotation stays rigid on a non-uniformly scaled visual and turns counter-clockwise on
+ * screen under any mirror, and the pivot's top-left is the drawn element's. The pivot is recomputed on every Scene frame before render
+ * (`onBeforeRenderObservable`), as scale and drawn rectangles may move; it is written only when it changes.
+ */
+export interface NodeRenderTransformSpec {
+  component?: RenderTransform2D | null;
+  actor?: RenderTransform2D | null;
+  /** Flat Play roots: the parent actor root whose actor render transform this node also draws with. */
+  inherit?: TransformNode | null;
+  /** The meshes the actor render transform's pivot rectangle bounds (default: the node's own drawn rectangle). */
+  actorRectSources?: () => readonly AbstractMesh[];
+}
+
+interface NodeState {
+  spec: NodeRenderTransformSpec;
+  base: Matrix;
+  /** The pivot last written. */
+  applied: Matrix;
+  /** The actor part (`actor · inherit`) of the last sync, which flat children inherit. */
+  actorPart: Matrix;
+  stamp: number;
+}
+
+interface SceneState {
+  nodes: Set<TransformNode>;
+  observer: Observer<Scene> | null;
+  stamp: number;
+}
+
+const states = new WeakMap<TransformNode, NodeState>();
+const scenes = new WeakMap<Scene, SceneState>();
+
+const scratchTrs = new Matrix();
+const scratchInverse = new Matrix();
+const scratchFrame = new Matrix();
+const scratchPart = new Matrix();
+const scratchPivot = new Matrix();
+const scratchQuaternion = new Quaternion();
+const scratchCorner = new Vector3();
+const scratchPoint = new Vector3();
+const UNIT_RECT: RenderTransformRect = { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+
+function isTransformNode(node: Node | null): node is TransformNode {
+  return !!node && typeof (node as TransformNode).getPivotMatrix === "function";
+}
+
+/** The node's TRS as Babylon composes it (scaling, rotation quaternion or Euler rotation, position). */
+function trsToRef(node: TransformNode, out: Matrix): Matrix {
+  const rotation = node.rotationQuaternion ?? Quaternion.FromEulerAnglesToRef(node.rotation.x, node.rotation.y, node.rotation.z, scratchQuaternion);
+  return Matrix.ComposeToRef(node.scaling, rotation, node.position, out);
+}
+
+/** The node's local matrix without its render transform: `base · TRS`. */
+function layoutLocalToRef(node: TransformNode, out: Matrix): Matrix {
+  const state = states.get(node);
+  trsToRef(node, out);
+  const base = state ? state.base : node.getPivotMatrix();
+  if (!base.isIdentity()) base.multiplyToRef(out, out);
+  return out;
+}
+
+/** Whether the node or a Babylon ancestor draws with a render transform, or follows one (`inherit`). */
+export function hasRenderTransform(node: Node | null): boolean {
+  for (let current = node; current; current = current.parent) {
+    if (isTransformNode(current) && states.has(current)) return true;
+  }
+  return false;
+}
+
+/**
+ * The node's world matrix without any render transform: the laid-out pose that picks, the transform box, Desired
+ * measurement and Post Processing Panel rectangles use. A node with none in its chain returns its world matrix.
+ */
+export function renderLayoutWorldMatrix(node: TransformNode, out: Matrix = new Matrix()): Matrix {
+  if (!hasRenderTransform(node)) {
+    out.copyFrom(node.computeWorldMatrix());
+    return out;
+  }
+  layoutLocalToRef(node, out);
+  const parent = node.parent;
+  if (isTransformNode(parent)) {
+    const parentWorld = renderLayoutWorldMatrix(parent, scratchFrame.clone());
+    out.multiplyToRef(parentWorld, out);
+  } else if (parent) {
+    out.multiplyToRef(parent.getWorldMatrix(), out);
+  }
+  return out;
+}
+
+/** World-axis bounds of the mesh's local box at its laid-out pose (its world bounds when nothing transforms it). */
+export function renderLayoutWorldBounds(mesh: AbstractMesh): { minX: number; minY: number; maxX: number; maxY: number; minZ: number; maxZ: number } {
+  const box = mesh.getBoundingInfo().boundingBox;
+  if (!hasRenderTransform(mesh)) {
+    const { minimumWorld: min, maximumWorld: max } = box;
+    return { minX: min.x, minY: min.y, minZ: min.z, maxX: max.x, maxY: max.y, maxZ: max.z };
+  }
+  const world = renderLayoutWorldMatrix(mesh);
+  const bounds = { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
+  for (const corner of box.vectors) {
+    Vector3.TransformCoordinatesToRef(corner, world, scratchCorner);
+    bounds.minX = Math.min(bounds.minX, scratchCorner.x); bounds.maxX = Math.max(bounds.maxX, scratchCorner.x);
+    bounds.minY = Math.min(bounds.minY, scratchCorner.y); bounds.maxY = Math.max(bounds.maxY, scratchCorner.y);
+    bounds.minZ = Math.min(bounds.minZ, scratchCorner.z); bounds.maxZ = Math.max(bounds.maxZ, scratchCorner.z);
+  }
+  return bounds;
+}
+
+/** The eight corners of the mesh's local box at its laid-out pose, in world space. */
+export function renderLayoutWorldCorners(mesh: AbstractMesh): readonly Vector3[] {
+  const box = mesh.getBoundingInfo().boundingBox;
+  if (!hasRenderTransform(mesh)) return box.vectorsWorld;
+  const world = renderLayoutWorldMatrix(mesh);
+  return box.vectors.map((corner) => Vector3.TransformCoordinates(corner, world));
+}
+
+/** The base pivot of a node (Play's component pose on a single-visual mesh): composed under its render transforms. */
+export function setRenderBasePivotMatrix(node: TransformNode, matrix: Matrix): void {
+  const state = states.get(node);
+  if (!state) {
+    node.setPreTransformMatrix(matrix);
+    return;
+  }
+  state.base.copyFrom(matrix);
+  syncNodeRenderTransform(node, ++sceneStateOf(node.getScene()).stamp);
+}
+
+function sceneStateOf(scene: Scene): SceneState {
+  let state = scenes.get(scene);
+  if (!state) scenes.set(scene, state = { nodes: new Set(), observer: null, stamp: 0 });
+  return state;
+}
+
+function hasSpec(spec: NodeRenderTransformSpec): boolean {
+  return !!(spec.component && !isIdentityRenderTransform(spec.component)) ||
+    !!(spec.actor && !isIdentityRenderTransform(spec.actor)) || !!spec.inherit;
+}
+
+/**
+ * Set (or with null / an identity spec, clear) a node's render transforms. The pivot is written at once and kept in
+ * step with the node's pose and drawn rectangle on each frame of its Scene.
+ */
+export function setNodeRenderTransform(node: TransformNode, spec: NodeRenderTransformSpec | null): void {
+  const scene = node.getScene();
+  const sceneState = sceneStateOf(scene);
+  let state = states.get(node);
+  if (!spec || !hasSpec(spec)) {
+    if (!state) return;
+    states.delete(node);
+    sceneState.nodes.delete(node);
+    writePivot(node, state.base);
+    if (sceneState.nodes.size === 0 && sceneState.observer) {
+      scene.onBeforeRenderObservable.remove(sceneState.observer);
+      sceneState.observer = null;
+    }
+    return;
+  }
+  if (!state) {
+    state = { spec, base: node.getPivotMatrix().clone(), applied: node.getPivotMatrix().clone(), actorPart: Matrix.Identity(), stamp: -1 };
+    states.set(node, state);
+    sceneState.nodes.add(node);
+    node.onDisposeObservable.addOnce(() => {
+      states.delete(node);
+      sceneState.nodes.delete(node);
+    });
+  }
+  state.spec = spec;
+  sceneState.observer ??= scene.onBeforeRenderObservable.add(() => syncSceneRenderTransforms(scene));
+  syncNodeRenderTransform(node, ++sceneState.stamp);
+}
+
+/** The spec a node draws with, if any. */
+export function nodeRenderTransformSpec(node: TransformNode): NodeRenderTransformSpec | null {
+  return states.get(node)?.spec ?? null;
+}
+
+/** Recompute every render-transformed node of the Scene (its frames' before-render step; tests call it directly). */
+export function syncSceneRenderTransforms(scene: Scene): void {
+  const state = scenes.get(scene);
+  if (!state || state.nodes.size === 0) return;
+  const stamp = ++state.stamp;
+  for (const node of state.nodes) syncNodeRenderTransform(node, stamp);
+}
+
+/** World-axis scale lengths of a frame's X and Y axes. */
+function frameScale(frame: Matrix): [number, number] {
+  const m = frame.m;
+  return [Math.hypot(m[0]!, m[1]!, m[2]!), Math.hypot(m[4]!, m[5]!, m[6]!)];
+}
+
+/** Whether a mesh draws a rectangle of its own (vertices, such as a text's pick plane or a panel's quad). */
+const drawsOwnRect = (node: Node): node is AbstractMesh => node instanceof AbstractMesh && node.getTotalVertices() > 0;
+
+/**
+ * Bounds, in `frame`'s unit space, of the sources' local boxes at their laid-out pose. A source without vertices
+ * stands for the meshes under it that draw (each where its own drawing starts: a text's glyphs stay under its plane).
+ */
+function rectIn(frameWorld: Matrix, sources: readonly Node[]): RenderTransformRect {
+  frameWorld.invertToRef(scratchInverse);
+  const inverse = scratchInverse.clone();
+  const rect = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  const visit = (node: Node) => {
+    if (!drawsOwnRect(node)) {
+      for (const child of node.getChildren()) visit(child);
+      return;
+    }
+    const world = renderLayoutWorldMatrix(node, new Matrix());
+    for (const corner of node.getBoundingInfo().boundingBox.vectors) {
+      Vector3.TransformCoordinatesToRef(corner, world, scratchPoint);
+      Vector3.TransformCoordinatesToRef(scratchPoint, inverse, scratchCorner);
+      rect.minX = Math.min(rect.minX, scratchCorner.x); rect.maxX = Math.max(rect.maxX, scratchCorner.x);
+      rect.minY = Math.min(rect.minY, scratchCorner.y); rect.maxY = Math.max(rect.maxY, scratchCorner.y);
+    }
+  };
+  for (const source of sources) visit(source);
+  return Number.isFinite(rect.minX) && Number.isFinite(rect.minY) ? rect : UNIT_RECT;
+}
+
+/**
+ * The render transform as a pivot in a frame's unit space: `S⁻¹ · A · S` with `S` the frame's world scale and `A`
+ * the transform about its pivot on the rectangle scaled into layer units, in Babylon's row-vector layout.
+ */
+function unitPivotToRef(transform: RenderTransform2D, frameWorld: Matrix, unitRect: RenderTransformRect, out: Matrix): Matrix {
+  const [lengthX, lengthY] = frameScale(frameWorld);
+  if (!(lengthX > 1e-12) || !(lengthY > 1e-12)) return out.copyFrom(Matrix.IdentityReadOnly);
+  // A mirrored frame (negative determinant) takes its mirror on X, so S⁻¹ leaves a proper rotation: the transform then
+  // turns counter-clockwise on screen, and its pivot and translation follow the element as drawn, whatever mirrors it.
+  const m = frameWorld.m;
+  const sx = m[0]! * m[5]! - m[1]! * m[4]! < 0 ? -lengthX : lengthX, sy = lengthY;
+  const scaled: RenderTransformRect = {
+    minX: Math.min(unitRect.minX * sx, unitRect.maxX * sx), maxX: Math.max(unitRect.minX * sx, unitRect.maxX * sx),
+    minY: unitRect.minY * sy, maxY: unitRect.maxY * sy,
+  };
+  const a: Affine2D = composeRenderTransform(transform, scaled);
+  // Column form S⁻¹ A S with A's linear part [[a, c], [b, d]]: b scales by sx / sy, c by sy / sx, translation by 1 / S.
+  return writeAffine(out, a[0], a[1] * sx / sy, a[2] * sy / sx, a[3], a[4] / sx, a[5] / sy);
+}
+
+function writeAffine(out: Matrix, a: number, b: number, c: number, d: number, tx: number, ty: number): Matrix {
+  Matrix.FromValuesToRef(
+    a, b, 0, 0,
+    c, d, 0, 0,
+    0, 0, 1, 0,
+    tx, ty, 0, 1,
+    out,
+  );
+  return out;
+}
+
+function writePivot(node: TransformNode, pivot: Matrix): void {
+  const frozen = node.isWorldMatrixFrozen;
+  if (frozen) node.unfreezeWorldMatrix();
+  node.setPivotMatrix(pivot, false);
+  if (!frozen) return;
+  node.freezeWorldMatrix();
+  // Frozen descendants hold matrices made from the old pose: make them again, parents first.
+  for (const child of node.getDescendants(false)) {
+    if (!isTransformNode(child) || !child.isWorldMatrixFrozen) continue;
+    child.unfreezeWorldMatrix();
+    child.freezeWorldMatrix();
+  }
+}
+
+function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
+  const state = states.get(node)!;
+  if (state.stamp === stamp) return state.actorPart;
+  state.stamp = stamp;
+  const { spec } = state;
+  // The TRS frame's laid-out world (`TRS · parent`), the frame the actor transform and child actors live in.
+  const parent = node.parent;
+  trsToRef(node, scratchTrs);
+  const trsWorld = scratchTrs.clone();
+  if (isTransformNode(parent)) trsWorld.multiplyToRef(renderLayoutWorldMatrix(parent), trsWorld);
+  else if (parent) trsWorld.multiplyToRef(parent.getWorldMatrix(), trsWorld);
+  // Actor part: own actor transform, then what a flat root inherits.
+  const actorPart = state.actorPart;
+  actorPart.copyFrom(Matrix.IdentityReadOnly);
+  if (spec.actor && !isIdentityRenderTransform(spec.actor)) {
+    const sources = spec.actorRectSources?.() ?? [node];
+    unitPivotToRef(spec.actor, trsWorld, rectIn(trsWorld, sources.length ? sources : [node]), actorPart);
+  }
+  const inherit = spec.inherit && !spec.inherit.isDisposed() && states.has(spec.inherit) ? spec.inherit : null;
+  if (inherit) {
+    // inherited = F(n) · F(p)⁻¹ · actor(p) · F(p) · F(n)⁻¹, with F the TRS frames' laid-out worlds.
+    const parentPart = syncNodeRenderTransform(inherit, stamp);
+    if (!parentPart.isIdentity()) {
+      trsToRef(inherit, scratchFrame);
+      const parentFrame = scratchFrame.clone();
+      if (isTransformNode(inherit.parent)) parentFrame.multiplyToRef(renderLayoutWorldMatrix(inherit.parent), parentFrame);
+      parentFrame.invertToRef(scratchInverse);
+      trsWorld.multiplyToRef(scratchInverse, scratchPart);
+      scratchPart.multiplyToRef(parentPart, scratchPart);
+      scratchPart.multiplyToRef(parentFrame, scratchPart);
+      trsWorld.invertToRef(scratchInverse);
+      scratchPart.multiplyToRef(scratchInverse, scratchPart);
+      actorPart.multiplyToRef(scratchPart, actorPart);
+    }
+  }
+  // Component part, in the drawn visual's frame (`base · TRS · parent`), about its own rectangle.
+  scratchPivot.copyFrom(Matrix.IdentityReadOnly);
+  if (spec.component && !isIdentityRenderTransform(spec.component)) {
+    const visualWorld = state.base.multiply(trsWorld);
+    unitPivotToRef(spec.component, visualWorld, rectIn(visualWorld, [node]), scratchPivot);
+  }
+  scratchPivot.multiplyToRef(state.base, scratchPivot);
+  scratchPivot.multiplyToRef(actorPart, scratchPivot);
+  if (!scratchPivot.equalsWithEpsilon(state.applied, 1e-9)) {
+    state.applied.copyFrom(scratchPivot);
+    writePivot(node, scratchPivot);
+  }
+  return actorPart;
+}
