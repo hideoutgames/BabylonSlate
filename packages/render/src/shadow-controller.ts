@@ -955,7 +955,8 @@ export class SceneShadowController {
       entry.settings = settings;
       if (entry.generator) {
         applyShadowSettings(entry.generator, settings);
-        // Only CSM emits the fade define; only the sun uses automatic bias.
+        // Fade and automatic bias reach Haptic's Materials as HapticLights uniform values, read at every draw, so no
+        // define changes. The light-dirty mark only serves a Babylon light block, which no engine Material has.
         if (!materialsDirty && ((entry.generator instanceof CascadedShadowGenerator &&
             previousSettings?.fadeFraction !== settings.fadeFraction) ||
             (directionalLight && previousSettings?.autoBias !== settings.autoBias))) {
