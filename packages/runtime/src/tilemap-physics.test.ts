@@ -116,7 +116,7 @@ describe("tilemap chain colliders", () => {
     runtime.stop();
   });
 
-  it("makes colliders only of shapes that block physics, and sends light casters only of shapes that block light", () => {
+  it("makes colliders only of shapes that block physics, and casts light only from shapes that block light", () => {
     const shape = (blocks: string) => [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks }];
     // Tile 1 blocks physics only, tile 2 light only; a gap keeps them from merging.
     const tileset = normalizeTilesetPayload({ atlasWidth: 32, tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: shape("physics") }, { id: 2, collision: shape("light") }] });
@@ -128,11 +128,9 @@ describe("tilemap chain colliders", () => {
     };
     tilemap = setTile(tilemap, "layer-1", 0, 0, 1);
     tilemap = setTile(tilemap, "layer-1", 2, 0, 2);
-    const commands: Array<{ type: string; shapes?: Array<{ points: number[] }> }> = [];
     const runtime = createInProcessRuntime({
       seed: 4, maxActors: 8, preferSoftwarePhysics: true, physicsWorld: "2d",
       pixelsPerUnit: 16, tilemaps: { "map-1": tilemap }, tilesets: { "tileset-1": tileset },
-      onCommand: (command) => commands.push(command as (typeof commands)[number]),
     });
     const world = runtime.getWorld();
     const ground = world.createActor({ guid: "ground", classId: "Actor" });
@@ -144,9 +142,9 @@ describe("tilemap chain colliders", () => {
     expect(backend.listDebugColliders().filter((collider) => collider.id.startsWith("tilemap:"))).toHaveLength(1);
     expect(backend.sphereOverlap({ x: 0.5, y: 0.5, z: 0 }, 0.1).actorIds).toContain("ground");
     expect(backend.sphereOverlap({ x: 2.5, y: 0.5, z: 0 }, 0.1).actorIds).toEqual([]);
-    const sent = commands.filter((command) => command.type === "setOccluders2D").at(-1);
     // Only the Light Only cell (x 2..3, y 0..1) casts.
-    expect(sent?.shapes?.map((outline) => [Math.min(...outline.points.filter((_, i) => i % 2 === 0)), Math.max(...outline.points.filter((_, i) => i % 2 === 0))]))
+    const outlines = runtime.getPhysicsSync()!.lightOutlines(ground);
+    expect(outlines.map((outline) => [Math.min(...outline.points.filter((_, i) => i % 2 === 0)), Math.max(...outline.points.filter((_, i) => i % 2 === 0))]))
       .toEqual([[2, 3]]);
     runtime.stop();
   });
