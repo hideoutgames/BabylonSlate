@@ -780,6 +780,8 @@ export type CommandMessage =
         transform: import("@haptic/core").Transform;
         /** Nonvisual ancestors, nearest first, as in assignMesh. */
         parentTransforms?: import("@haptic/core").Transform[];
+        /** Their component ids, in the same order. */
+        parentIds?: string[];
       }>;
     }
   | {
@@ -843,6 +845,8 @@ export type CommandMessage =
         dynamicMesh?: { meshId: number; update: import("@haptic/core").DynamicMeshUpdate };
         /** Nonvisual ancestors between this component and its nearest visual parent, nearest first. */
         parentTransforms?: import("@haptic/core").Transform[];
+        /** Their component ids, in the same order: a layout box's render transform draws on its node. */
+        parentIds?: string[];
         cable?: import("@haptic/core").CableProperties & { simulationId?: number };
         /** Mirror surface on `mirror` parts. */
         mirror?: import("@haptic/core").MirrorProperties;
@@ -1194,14 +1198,26 @@ export type CommandMessage =
   | {
       /**
        * A Scene Layer actor slot's whole render transform state, drawn only (never laid out or picked): its actor
-       * transform, the slot whose actor transform it follows (its nearest ancestor with one; Play's actor roots are
-       * flat) and its components' transforms. Every field absent clears the slot.
+       * transform, the slot whose actor-level transforms it follows (its nearest ancestor with an actor transform or
+       * followed boxes; Play's actor roots are flat), its components' transforms (a layout box's with its laid-out
+       * `size` in its local units, since it has no visual of its own) and the layout boxes of its parent actor it is
+       * placed in (`boxes`, innermost first). Every field absent clears the slot.
        */
       type: "setRenderTransforms";
       slotId: number;
       actor?: import("@haptic/core").RenderTransform2D;
       inheritSlotId?: number;
-      components?: Array<{ componentId: string; transform: import("@haptic/core").RenderTransform2D }>;
+      components?: Array<{ componentId: string; transform: import("@haptic/core").RenderTransform2D; size?: [number, number] }>;
+      boxes?: Array<{
+        componentId: string;
+        transform: import("@haptic/core").RenderTransform2D;
+        /** The parent actor's slot, whose root's laid-out frame the poses are in. */
+        slotId: number;
+        /** The box's local pose, then each ancestor component's, nearest first, up to the parent actor. */
+        poses: import("@haptic/core").Transform[];
+        /** The box's laid-out size in its local units. */
+        size: [number, number];
+      }>;
     }
   | {
       type: "tilemapAnimationTime";

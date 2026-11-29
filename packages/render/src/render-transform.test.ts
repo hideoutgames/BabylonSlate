@@ -1,13 +1,17 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, renderTransformOf, type SerializedActor } from "@haptic/core";
+import { createActor, createDefaultScene, renderTransformOf, resolveOverlayLayout, type SerializedActor } from "@haptic/core";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { applyRenderTransformsCommand, forgetPlayRenderTransforms, syncPlayRenderTransforms } from "./play-render-transforms";
 import { renderLayoutWorldBounds, renderLayoutWorldMatrix, setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
+import { notePlayVisualAttachment, rememberPlayVisualAncestors, rememberPlayVisualComponents } from "./snapshot-component-commands";
+import { editorComponentMeshName } from "./scene-loader";
 
 const at = (matrix: Matrix, x: number, y: number) => {
   const point = Vector3.TransformCoordinates(new Vector3(x, y, 0), matrix);
@@ -177,5 +181,101 @@ describe("editor render transforms", () => {
     // Cleared: back to the laid-out pose.
     sync.apply({ ...createDefaultScene("2d"), actors: [{ ...button, renderTransform: undefined }, label] });
     expect(at(sync.visualMeshesForActor("button")[0]!.computeWorldMatrix(true), 0, 0)).toEqual([2, 0]);
+  });
+
+  const close = (actual: number[], expected: number[]) => expected.forEach((value, index) => expect(actual[index]).toBeCloseTo(value, 5));
+  const mesh = (actorId: string, componentId: string) => scene.getMeshByName(editorComponentMeshName(actorId, componentId))!;
+  /** A quarter turn counter-clockwise about `centre`. */
+  const quarter = ([x, y]: number[], [cx, cy]: number[]) => [cx - (y! - cy!), cy! + (x! - cx!)];
+
+  it("turns everything a layout box component holds about the box's laid-out rectangle, under and over its contents' own", () => {
+    const card = (transforms: boolean) => actor("card", {
+      transform: { position: [1, 0, 0], rotation: rollZ(0), scale: [4, 3, 1] },
+      components: [
+        { id: "panel", classId: "2DPanelComponent", properties: {} },
+        { id: "box", classId: "2DVerticalBoxComponent", parentId: "panel", properties: { width: 2, height: 2, ...(transforms ? { renderTransform: renderTransformOf({ rotation: 90 }) } : {}) } },
+        { id: "a", classId: "2DMaterialComponent", parentId: "box", properties: {} },
+        { id: "b", classId: "2DMaterialComponent", parentId: "box", properties: transforms ? { renderTransform: renderTransformOf({ scale: [2, 2] }) } : {} },
+        { id: "inner", classId: "2DOverlayBoxComponent", parentId: "box", properties: { width: 1, height: 0.5, ...(transforms ? { renderTransform: renderTransformOf({ translation: [0.5, 0] }) } : {}) } },
+        { id: "c", classId: "2DMaterialComponent", parentId: "inner", properties: {} },
+      ],
+    });
+    const plain = card(false), turned = card(true);
+    sync.apply({ ...createDefaultScene("2d"), actors: [plain] });
+    const laidOut = Object.fromEntries(["a", "b", "c", "box"].map((id) => [id, mesh("card", id).computeWorldMatrix(true).clone()]));
+    sync.apply({ ...createDefaultScene("2d"), actors: [turned] });
+    syncSceneRenderTransforms(scene);
+    // Layout, and so every hit rectangle, ignores render transforms.
+    expect([...resolveOverlayLayout([turned]).entries.values()].map((entry) => entry.rect)).toEqual([...resolveOverlayLayout([plain]).entries.values()].map((entry) => entry.rect));
+    const centre = at(laidOut.box!, 0, 0);
+    for (const [x, y] of [[0.5, 0.5], [-0.5, 0.25]] as const) {
+      // What the box holds turns a quarter about the box's centre, keeping its laid-out pose for picks.
+      close(at(mesh("card", "a").computeWorldMatrix(true), x, y), quarter(at(laidOut.a!, x, y), centre));
+      expect(at(renderLayoutWorldMatrix(mesh("card", "a")), x, y)).toEqual(at(laidOut.a!, x, y));
+      // A content's own transform applies first, about its own centre.
+      const own = at(laidOut.b!, 0, 0), point = at(laidOut.b!, x, y);
+      close(at(mesh("card", "b").computeWorldMatrix(true), x, y), quarter([own[0]! + 2 * (point[0]! - own[0]!), own[1]! + 2 * (point[1]! - own[1]!)], centre));
+      // A box in the box: its move, then the outer box's turn.
+      const inner = at(laidOut.c!, x, y);
+      close(at(mesh("card", "c").computeWorldMatrix(true), x, y), quarter([inner[0]! + 0.5, inner[1]!], centre));
+    }
+  });
+
+  it("draws a layout box's contents and the child actors it places the same in Play as in the editor", () => {
+    const boxTransform = renderTransformOf({ rotation: 25, scale: [1.5, 0.75], shear: [15, 0], pivot: [0, 1], translation: [0.3, -0.2] });
+    const rowTransform = renderTransformOf({ rotation: -40 });
+    const list = actor("list", {
+      transform: { position: [1, 2, 0], rotation: rollZ(30), scale: [1, 1, 1] },
+      components: [
+        { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 3, height: 2, renderTransform: boxTransform } },
+        { id: "quad", classId: "2DMaterialComponent", parentId: "box", properties: {} },
+      ],
+    });
+    const row = actor("row", { parentId: "list", renderTransform: rowTransform, components: [{ id: "fill", classId: "2DMaterialComponent", properties: {} }] });
+    sync.apply({ ...createDefaultScene("2d"), actors: [list, row] });
+    syncSceneRenderTransforms(scene);
+    // Play: flat roots at the laid-out world poses, the box an attachment node above its visual.
+    const decomposed = (matrix: Matrix) => {
+      const scale = new Vector3(), rotation = new Quaternion(), position = new Vector3();
+      matrix.decompose(scale, rotation, position);
+      return { scale, rotation, position };
+    };
+    const pose = (node: TransformNode, matrix: Matrix) => {
+      const { scale, rotation, position } = decomposed(matrix);
+      node.position.copyFrom(position); node.rotationQuaternion = rotation; node.scaling.copyFrom(scale);
+    };
+    const editorRoot = sync.meshForActor("list")!, editorBox = mesh("list", "box"), editorQuad = mesh("list", "quad");
+    const playRoot = new Mesh("play-list", scene);
+    pose(playRoot, renderLayoutWorldMatrix(editorRoot));
+    const attachment = new TransformNode("play-quad-attachment", scene);
+    attachment.parent = playRoot;
+    // The box's transform lives on the box's node in the editor: its pose under the root is the laid-out one.
+    pose(attachment, renderLayoutWorldMatrix(editorBox).multiply(Matrix.Invert(renderLayoutWorldMatrix(editorRoot))));
+    const playQuad = MeshBuilder.CreatePlane("play-quad", { size: 1 }, scene);
+    playQuad.parent = attachment;
+    pose(playQuad, renderLayoutWorldMatrix(editorQuad).multiply(Matrix.Invert(renderLayoutWorldMatrix(editorBox))));
+    rememberPlayVisualComponents(playRoot, new Map([["quad", playQuad]]));
+    rememberPlayVisualAncestors(playRoot, new Map([["quad", [attachment]]]));
+    notePlayVisualAttachment(playRoot, attachment, "box");
+    const playRow = new Mesh("play-row", scene);
+    pose(playRow, renderLayoutWorldMatrix(sync.meshForActor("row")!));
+    const playFill = MeshBuilder.CreatePlane("play-fill", { size: 1 }, scene);
+    playFill.parent = playRow;
+    const binding = { meshes: new Map<number, Mesh>([[1, playRoot], [2, playRow]]) } as unknown as SnapshotSceneBinding;
+    rememberPlayVisualComponents(playRow, new Map([["fill", playFill]]));
+    const boxPose = decomposed(renderLayoutWorldMatrix(editorBox).multiply(Matrix.Invert(renderLayoutWorldMatrix(editorRoot))));
+    applyRenderTransformsCommand(binding, { type: "setRenderTransforms", slotId: 1, components: [{ componentId: "box", transform: boxTransform, size: [3, 2] }] });
+    applyRenderTransformsCommand(binding, { type: "setRenderTransforms", slotId: 2, actor: rowTransform, boxes: [{
+      componentId: "box", transform: boxTransform, slotId: 1, size: [3, 2],
+      poses: [{ position: { x: boxPose.position.x, y: boxPose.position.y, z: boxPose.position.z }, rotation: { x: boxPose.rotation.x, y: boxPose.rotation.y, z: boxPose.rotation.z, w: boxPose.rotation.w }, scale: { x: boxPose.scale.x, y: boxPose.scale.y, z: boxPose.scale.z } }],
+    }] });
+    syncSceneRenderTransforms(scene);
+    const editorFill = sync.visualMeshesForActor("row")[0]!;
+    for (const [x, y] of [[0.5, 0.5], [-0.5, 0.25], [0, -0.5]] as const) {
+      close(at(playQuad.computeWorldMatrix(true), x, y), at(editorQuad.computeWorldMatrix(true), x, y));
+      close(at(playFill.computeWorldMatrix(true), x, y), at(editorFill.computeWorldMatrix(true), x, y));
+    }
+    // Both draw transformed: the child actor turns with the box it is in.
+    expect(at(editorFill.computeWorldMatrix(true), 0, 0)).not.toEqual(at(renderLayoutWorldMatrix(editorFill), 0, 0));
   });
 });
