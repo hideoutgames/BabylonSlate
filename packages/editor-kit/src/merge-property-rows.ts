@@ -29,6 +29,8 @@ function compatible(rows: readonly PropertyRow[]): boolean {
       return same(rows.map((row) => (row as Row<"enum">).options.map((option) => option.value)));
     case "alignment":
       return same(rows.map((row) => [(row as Row<"alignment">).axis, (row as Row<"alignment">).options.map((option) => option.value)]));
+    case "anchor-grid":
+      return same(rows.map((row) => (row as Row<"anchor-grid">).options.map((option) => option.value)));
     case "asset":
       return same(rows.map((row) => (row as Row<"asset">).assetTypes ?? null));
     case "vector3":

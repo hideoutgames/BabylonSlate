@@ -227,6 +227,9 @@ export {
 export { RangeField, type RangeFieldProps } from "./range-field";
 export {
   AlignmentControl,
+  AnchorGridControl,
+  type AnchorGridControlProps,
+  type AnchorGridOption,
   type AlignmentAxis,
   type AlignmentControlProps,
   type AlignmentGlyph,

@@ -28,7 +28,7 @@ Clear the selection to show **Scene Settings** in the **Inspector**.
 | Enable Physics | Off by default. When on, each copy of the layer simulates its Rigid Bodies and Colliders in its own 2D world. |
 | Gravity | Gravity for that 2D world. |
 | Canvas Size | **Fullscreen** (the default: the project's Custom Resolution, or 1920 × 1080 without one), **Desired** (the bounds of the content) or **Custom** (**Custom Size** in pixels). |
-| Root Pivot | The point of the canvas on the layer's origin and on the matching point of the screen. Default **Center**. |
+| Root Pivot | The point of the canvas on the layer's origin and on the matching point of the screen, picked on a grid of nine points. Default **Center**. |
 | Canvas Scaling | **Fit To Screen** (the default) scales the canvas to the screen without stretching; **True Pixel Size** shows it at its pixel size. |
 | Camera Location | Where the layer's camera starts, as an offset from the view the canvas gives it. Default 0, 0. |
 | Scene Layer Post-Processing | The project's passes shared by every layer, the same list as **Project Settings > Rendering > Scene Layer Post-Processing**. **Add Pass** picks a Material. See [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing). |

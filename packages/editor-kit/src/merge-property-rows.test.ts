@@ -97,6 +97,18 @@ describe("mergePropertyRows", () => {
     expect(mergePropertyRows([[alignment("left", "left")], [{ ...alignment("left", "left"), axis: "vertical" } as PropertyRow]], { batch: (apply) => apply() })).toEqual([]);
   });
 
+  it("keeps anchor grids of the same points, mixed when they differ, and sets every item's point", () => {
+    const options = [{ value: "topLeft", label: "Top Left" }, { value: "center", label: "Center" }];
+    const grid = (value: string, onChange = vi.fn()): PropertyRow => ({ kind: "anchor-grid", id: "anchor", label: "Anchor", options, value, onChange });
+    const onChange = [vi.fn(), vi.fn()];
+    const [merged] = mergePropertyRows([[grid("center", onChange[0])], [grid("topLeft", onChange[1])]], { batch: (apply) => apply() });
+    expect(merged).toMatchObject({ kind: "anchor-grid", mixed: true });
+    if (merged?.kind !== "anchor-grid") throw new Error("expected an anchor grid");
+    merged.onChange("topLeft");
+    expect([onChange[0]!.mock.lastCall, onChange[1]!.mock.lastCall]).toEqual([["topLeft"], ["topLeft"]]);
+    expect(mergePropertyRows([[grid("center")], [{ ...grid("center"), options: options.slice(1) } as PropertyRow]], { batch: (apply) => apply() })).toEqual([]);
+  });
+
   it("reads a mixed fact as Mixed Values and returns one item's rows unchanged", () => {
     const [fact] = mergePropertyRows([
       [{ kind: "info", id: "keys", label: "Keys", value: "2" }],

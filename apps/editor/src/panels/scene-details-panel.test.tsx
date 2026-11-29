@@ -1558,7 +1558,13 @@ describe("SceneDetailsPanel authoring", () => {
     harness.scene = sceneLayerToEditorScene(createDefaultSceneLayer());
     const { rerender } = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("property-scene-layer-canvas-size").textContent).toContain("Fullscreen");
-    expect(screen.getByTestId("property-scene-layer-canvas-root").textContent).toContain("Center");
+    // Root Pivot is the nine-point grid: the centre cell is pressed, and a cell picks its point.
+    expect(screen.getByRole("group", { name: "Root Pivot" })).toBeTruthy();
+    expect(screen.getByTestId("property-scene-layer-canvas-root-center").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Bottom Right" }));
+    expect(persistableDocumentContent("scene-layer", harness.applySceneChange.mock.calls.at(-1)![1])).toMatchObject({
+      settings: { canvas: { rootAnchor: "bottomRight" } },
+    });
     expect(screen.getByTestId("property-scene-layer-canvas-scaling").textContent).toContain("Fit To Screen");
     expect(screen.queryByTestId("property-row-scene-layer-canvas-custom-size")).toBeNull();
 

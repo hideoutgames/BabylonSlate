@@ -10,7 +10,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Anc
 
 | Setting | Description |
 | --- | --- |
-| Anchor | The layer point the actor is anchored to: Top Left, Top Center, Top Right, Center Left, Center, Center Right, Bottom Left, Bottom Center or Bottom Right. Default Center. |
+| Anchor | The layer point the actor is anchored to, picked on a grid of nine points laid out as they sit on the layer: Top Left, Top Center, Top Right, Center Left, Center, Center Right, Bottom Left, Bottom Center or Bottom Right. Hover a point, or move to it with the arrow keys, to see its name. Default Center. |
 | Offset X | Shifts the actor sideways from its placed position, in layer units. Default 0. |
 | Offset Y | Shifts the actor up (positive) or down from its placed position, in layer units. Default 0. |
 

@@ -21,7 +21,7 @@ With nothing selected, the **Inspector** shows the layer's settings:
 | Gravity | Gravity for that 2D world. |
 | Canvas Size | How big the design canvas is: **Fullscreen** (the default), **Desired** or **Custom**. See [Canvas size and scaling](#canvas-size-and-scaling). |
 | Custom Size | Shown for **Custom**: the canvas's width (**W**) and height (**H**) in pixels. Default 400 × 300. |
-| Root Pivot | The point of the canvas that sits on the layer's origin (0, 0), and the point of the screen it lines up with in the game. Default **Center**. |
+| Root Pivot | The point of the canvas that sits on the layer's origin (0, 0), and the point of the screen it lines up with in the game. Pick it on the grid of nine points: the corners, the edge centres and the centre. Default **Center**. |
 | Canvas Scaling | **Fit To Screen** (the default) or **True Pixel Size**. See [Canvas size and scaling](#canvas-size-and-scaling). |
 | Camera Location | Where the layer's camera starts, as an offset from the view the canvas gives it. Default 0, 0. |
 | Scene Layer Post-Processing | The project's Scene Layer post-processing, shared by every layer. It is the same list as **Project Settings > Rendering > Scene Layer Post-Processing**: an edit here changes it there too. See [Scene Layer post-processing](#scene-layer-post-processing). |
@@ -55,7 +55,7 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 | Fullscreen | The default. The frame is a Fullscreen Scene Layer canvas, so the actor shows at the size it has on a layer. |
 | Desired | The frame wraps everything the actor draws, including its child components. |
 | Custom | The frame is the size you type in the **W** and **H** fields that appear beside the menu, in pixels. |
-| Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root: one of the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
+| Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root, picked on a grid of nine points: the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
 
 The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
 
