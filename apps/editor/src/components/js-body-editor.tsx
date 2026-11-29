@@ -228,14 +228,19 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         // Selection intentionally enabled for code editing.
         style={{ userSelect: "text", WebkitUserSelect: "text" }}
       />
-      {compact ? null : <div className="hidden flex-wrap gap-1 border-t p-1 pointer-coarse:flex" data-testid="js-accessory-bar">
-        <Button type="button" variant="outline" size="touch" disabled={readOnly} onPointerDown={(event) => event.preventDefault()} onClick={() => { if (viewRef.current) { viewRef.current.focus(); startCompletion(viewRef.current); } }}>Complete</Button>
+      {compact ? null : <div
+        // One row that scrolls sideways, so it never takes a second row above the on-screen keyboard.
+        className="no-scrollbar hidden shrink-0 touch-pan-x flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-t p-1 pointer-coarse:flex"
+        data-testid="js-accessory-bar"
+      >
+        <Button type="button" variant="outline" size="touch" className="shrink-0" disabled={readOnly} onPointerDown={(event) => event.preventDefault()} onClick={() => { if (viewRef.current) { viewRef.current.focus(); startCompletion(viewRef.current); } }}>Complete</Button>
         {ACCESSORY.map((token) => (
           <Button
             key={token}
             type="button"
             variant="outline"
             size="touch"
+            className="shrink-0"
             disabled={readOnly}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => insert(token)}
