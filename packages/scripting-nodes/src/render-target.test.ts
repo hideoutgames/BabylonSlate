@@ -22,14 +22,14 @@ it("compiles actor filtering with live actor arrays and captures after updating 
   const registry = createDefaultNodeRegistry();
   const graph: LogicGraph = { id: "capture", kind: "event", nodes: [
     node(registry, "entry", "flow.entry"),
-    node(registry, "source", "debug.executeJavaScript", {
+    node(registry, "source", "debug.executeTypeScript", {
       outputs: [{ name: "capture", type: objectRef("RenderTargetCapture") }, { name: "actors", type: arrayOf(objectRef("Actor")) }],
       body: "capture = ctx.capture; actors = ctx.actors;",
     }),
     node(registry, "set", "render-target.setActors"),
     node(registry, "filter", "render-target.setOnlyActors", { "default:value": true }),
     node(registry, "get", "render-target.getActors"),
-    node(registry, "sink", "debug.executeJavaScript", {
+    node(registry, "sink", "debug.executeTypeScript", {
       inputs: [{ name: "actors", type: arrayOf(objectRef("Actor")) }], body: "ctx.received = actors;",
     }),
     node(registry, "capture", "render-target.capture"),
@@ -72,7 +72,7 @@ it("reads the asset's engine enum and permits its texture output in material sam
   run({ id: "mode", kind: "event", nodes: [
     node(registry, "entry", "flow.entry"),
     node(registry, "mode", "render-target.getMode", { "default:target": "depth-target" }),
-    node(registry, "sink", "debug.executeJavaScript", {
+    node(registry, "sink", "debug.executeTypeScript", {
       inputs: [{ name: "mode", type: enumRef(ENGINE_RENDER_TARGET_MODE_ENUM_ID) }], body: "ctx.received = mode;",
     }),
   ], edges: [edge("start", "entry", "execOut", "sink", "execIn"), edge("mode", "mode", "mode", "sink", "in_mode")] }, registry, ctx);

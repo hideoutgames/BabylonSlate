@@ -1,7 +1,7 @@
 import { classIdForAssetPath, ENGINE_VERSION } from "@haptic/core";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
-import { executeJavaScriptInImportResults, UnconfirmedExecuteJavaScriptError } from "./execute-javascript-scan";
+import { executeTypeScriptInImportResults, UnconfirmedExecuteTypeScriptError } from "./execute-typescript-scan";
 import { stableStringify } from "./bytes";
 import type { ContentRoot } from "./content-root";
 import { mergeFontAttachPayload } from "./font-payload";
@@ -93,10 +93,10 @@ export type ImportFileExtras = AssetImportControl & {
   /** The project's Nearest Texture Filtering (`ImportOptions.nearestTextures`). */
   nearestTextures?: boolean;
   /**
-   * The user confirmed this file's Execute JavaScript (the Content Browser's disclosure). Without it, a
-   * file whose assets hold an Execute JavaScript body imports nothing (`UnconfirmedExecuteJavaScriptError`).
+   * The user confirmed this file's Execute TypeScript (the Content Browser's disclosure). Without it, a
+   * file whose assets hold an Execute TypeScript body imports nothing (`UnconfirmedExecuteTypeScriptError`).
    */
-  allowExecuteJavaScript?: boolean;
+  allowExecuteTypeScript?: boolean;
 };
 
 export async function importFile(
@@ -133,9 +133,9 @@ export async function importFile(
         : result,
   );
   // Foreign code is disclosed before it is written: an unconfirmed file writes nothing.
-  if (!extras?.allowExecuteJavaScript) {
-    const executeJavaScript = executeJavaScriptInImportResults(results, joinRelative(folderRelative, fileName));
-    if (executeJavaScript.length > 0) throw new UnconfirmedExecuteJavaScriptError(executeJavaScript);
+  if (!extras?.allowExecuteTypeScript) {
+    const executeTypeScript = executeTypeScriptInImportResults(results, joinRelative(folderRelative, fileName));
+    if (executeTypeScript.length > 0) throw new UnconfirmedExecuteTypeScriptError(executeTypeScript);
   }
 
   const created: Array<{ asset: IndexedAsset; result: ImportResult }> = [];

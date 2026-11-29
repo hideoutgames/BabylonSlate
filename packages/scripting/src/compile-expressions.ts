@@ -36,7 +36,7 @@ function pooledDefault(s: CodegenState, type: GraphPin["type"]): string {
     type,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteJavaScript,
+    !s.hasExecuteTypeScript,
   );
 }
 
@@ -80,7 +80,7 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
     undefined,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteJavaScript,
+    !s.hasExecuteTypeScript,
   );
   s.exprCache.set(key, lit);
   return lit;
@@ -367,6 +367,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       s.isAsync = true;
     },
     isLatentFunction: s.options.isLatentFunction,
+    transformScriptBody: s.options.transformScriptBody,
   };
 }
 

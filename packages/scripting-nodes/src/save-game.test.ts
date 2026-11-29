@@ -44,8 +44,8 @@ describe("Save Game graph execution", () => {
   it.each(["newGame", "saveGame", "loadGame", "listSaves", "deleteSave"])("%s waits and takes exactly the matching completion branch", async (method) => {
     const run = compile([
       node("entry", "flow.entry"), node("save", `saveGame.${method}`),
-      node("success", "debug.executeJavaScript", { body: "ctx.events.push('completed');" }),
-      node("failure", "debug.executeJavaScript", { inputs: [{ name: "code", type: { kind: "string" } }], body: "ctx.events.push(code);" }),
+      node("success", "debug.executeTypeScript", { body: "ctx.events.push('completed');" }),
+      node("failure", "debug.executeTypeScript", { inputs: [{ name: "code", type: { kind: "string" } }], body: "ctx.events.push(code);" }),
     ], [edge("entry", "execOut", "save", "execIn"), edge("save", "completed", "success", "execIn"),
       edge("save", "failed", "failure", "execIn"), edge("save", "errorCode", "failure", "in_code")]);
     for (const result of [{ ok: true, value: [] }, { ok: false, error: { code: "corrupt", message: "Invalid checksum" } }]) {

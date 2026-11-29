@@ -205,7 +205,7 @@ export function isAssignable(
   return false;
 }
 
-/** Default JS literal for a pin type (ExecuteJavaScript output init). */
+/** Default JS literal for a pin type (ExecuteTypeScript output init). */
 export function defaultValueLiteral(type: PinType): string {
   switch (type.kind) {
     case "bool":

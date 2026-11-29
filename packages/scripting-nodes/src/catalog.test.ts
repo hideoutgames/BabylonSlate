@@ -22,7 +22,7 @@ describe("node catalog", () => {
     expect(registry.list().length).toBeGreaterThan(40);
     expect(registry.get("math.add")).toBeDefined();
     expect(registry.get("debug.log")).toBeDefined();
-    expect(registry.get("debug.executeJavaScript")).toBeDefined();
+    expect(registry.get("debug.executeTypeScript")).toBeDefined();
     expect(registry.get("debug.print")).toBeDefined();
     expect(registry.get("debug.printString")?.title).toBe("Print String");
     expect(registry.get("debug.drawLine")?.title).toBe("Draw Debug Line");
@@ -86,9 +86,9 @@ describe("compiler goldens", () => {
     expect(again.source).toBe(result.source);
   });
 
-  it("ExecuteJavaScript round-trips values through the graph", async () => {
+  it("ExecuteTypeScript round-trips values through the graph", async () => {
     const registry = createDefaultNodeRegistry();
-    const jsPins = registry.get("debug.executeJavaScript")!.pins({
+    const jsPins = registry.get("debug.executeTypeScript")!.pins({
       inputs: [{ name: "damage", type: FLOAT }],
       outputs: [{ name: "newHealth", type: FLOAT }],
     });
@@ -105,7 +105,7 @@ describe("compiler goldens", () => {
         },
         {
           id: "js",
-          typeId: "debug.executeJavaScript",
+          typeId: "debug.executeTypeScript",
           position: { x: 120, y: 0 },
           pins: jsPins,
           properties: {
@@ -149,7 +149,7 @@ describe("compiler goldens", () => {
     };
 
     const compiled = compileGraph(graph, { assetGuid: "js-asset", registry });
-    expect(compiled.source).toContain("function execJs_js");
+    expect(compiled.source).toContain("function execTs_js");
     const mod = await loadModule(compiled.source);
     const logs: unknown[] = [];
     (mod.run as (ctx: unknown) => void)?.({

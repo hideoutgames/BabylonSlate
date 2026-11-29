@@ -14,6 +14,9 @@ import { codeMirrorKey } from "../lib/code-editor-keys";
 import type { EditorCommandId, ResolvedKeybinds } from "../lib/editor-keybinds";
 import { REVEAL_CARET_EVENT } from "../shell/use-on-screen-keyboard-inset";
 
+/** `typescript` also reads plain JavaScript; Execute TypeScript bodies and Text Editor code tabs use it. */
+export type CodeBodyLanguage = "javascript" | "typescript" | "glsl";
+
 export type JsBodyEditorProps = {
   value: string;
   onChange: (value: string) => void;
@@ -95,7 +98,7 @@ const ACCESSORY = [
  * Touch-friendly code body editor (CodeMirror 6). Screens render it through
  * `LazyCodeBodyEditor`, so CodeMirror loads only when a code body is shown.
  */
-export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false }: JsBodyEditorProps & { language: "javascript" | "glsl" }) {
+export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const readOnlyRef = useRef(readOnly);
@@ -124,13 +127,13 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         tooltips({ parent: document.body }),
         lineNumbers(),
         history(),
-        language === "glsl" ? glslLanguage : javascript(),
+        language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }),
         syntaxHighlighting(codeHighlight),
         bracketMatching(),
         // Its built-in keys would also take Ctrl-Space, Enter and Escape; the Keybinds ones replace them.
         autocompletion({ defaultKeymap: false }),
-        (language === "glsl" ? glslLanguage : javascript().language).data.of({ autocomplete: (context: import("@codemirror/autocomplete").CompletionContext) => codeCompletions(context, language, namesRef.current) }),
-        EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : "JavaScript Function Body") }),
+        (language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }).language).data.of({ autocomplete: (context: import("@codemirror/autocomplete").CompletionContext) => codeCompletions(context, language, namesRef.current) }),
+        EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : language === "typescript" ? "TypeScript Function Body" : "JavaScript Function Body") }),
         completionKeysCompartment.current.of(completionKeys(keybindsApplied.current)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((update) => {

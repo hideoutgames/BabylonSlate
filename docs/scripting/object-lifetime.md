@@ -36,7 +36,7 @@ An object stays alive while it can be reached from an owned object through:
 These never keep an object alive:
 
 - Event Dispatcher bindings and Delegate values. A binding to an object that is collected is removed.
-- References kept inside [Execute JavaScript](class/execute-javascript.md) code rather than in variables.
+- References kept inside [Execute TypeScript](class/execute-typescript.md) code rather than in variables.
 
 ## Collection
 

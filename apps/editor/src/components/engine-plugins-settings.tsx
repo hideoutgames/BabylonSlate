@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { ExecuteJavaScriptAsset } from "@haptic/core";
+import type { ExecuteTypeScriptAsset } from "@haptic/core";
 import { resolvePluginEnabled } from "@haptic/assets";
 import {
   useDocumentActions,
@@ -13,13 +13,13 @@ import {
 import { savePluginArchive } from "../lib/plugin-download";
 import { inboundRefsFromOtherRoots, pluginRootId } from "../lib/plugin-ui";
 import { EngineLibrarySettings, type EngineLibraryProject } from "./engine-library-settings";
-import { ExecuteJavaScriptImportDialog, useExecuteJavaScriptReview } from "./execute-javascript-import-dialog";
+import { ExecuteTypeScriptImportDialog, useExecuteTypeScriptReview } from "./execute-typescript-import-dialog";
 
 const pluginGuidOf = (entry: EnginePluginEntry) => entry.pluginGuid;
 
 /** The open project's side of an Engine Plugin: its copy (a project copy or the bundled fallback) and enable override. */
 function usePluginProject(
-  confirmExecuteJavaScript: (assets: ExecuteJavaScriptAsset[]) => Promise<boolean>,
+  confirmExecuteTypeScript: (assets: ExecuteTypeScriptAsset[]) => Promise<boolean>,
 ): EngineLibraryProject<EnginePluginEntry> | undefined {
   const { projectDocument, projectName } = useProjectState();
   const { updateProjectSettings, applyPluginOverrides, importPlugin } = useDocumentActions();
@@ -49,13 +49,13 @@ function usePluginProject(
         if (!find(guid)) {
           if (!enabled) return;
           // Only content bundled with Haptic copies in unasked. Whether an entry is bundled comes from where the library
-          // reads it (the app's own catalog), never from the archive; any other entry discloses its Execute JavaScript.
+          // reads it (the app's own catalog), never from the archive; any other entry discloses its Execute TypeScript.
           const bundled = (await (await ensureEnginePluginLibrary()).list()).some((entry) => entry.pluginGuid === guid && entry.bundled);
           const bytes = await archive();
-          let result = await importPlugin(bytes, undefined, { allowExecuteJavaScript: bundled });
-          if (result.status === "executeJavaScript") {
-            if (!await confirmExecuteJavaScript(result.assets)) return false;
-            result = await importPlugin(bytes, undefined, { allowExecuteJavaScript: true });
+          let result = await importPlugin(bytes, undefined, { allowExecuteTypeScript: bundled });
+          if (result.status === "executeTypeScript") {
+            if (!await confirmExecuteTypeScript(result.assets)) return false;
+            result = await importPlugin(bytes, undefined, { allowExecuteTypeScript: true });
           }
           if (result.status !== "imported") {
             const existing = result.status === "conflict" ? result.incoming.settings.displayName : guid;
@@ -69,11 +69,11 @@ function usePluginProject(
         updateProjectSettings({ pluginOverrides: next });
       },
     };
-  }, [applyPluginOverrides, assetRegistry, confirmExecuteJavaScript, importPlugin, pluginDescriptors, projectDocument, projectName, updateProjectSettings]);
+  }, [applyPluginOverrides, assetRegistry, confirmExecuteTypeScript, importPlugin, pluginDescriptors, projectDocument, projectName, updateProjectSettings]);
 }
 
 export function EnginePluginsSettings() {
-  const { assets, review, answer } = useExecuteJavaScriptReview();
+  const { assets, review, answer } = useExecuteTypeScriptReview();
   const project = usePluginProject(review);
   return (
     <>
@@ -84,7 +84,7 @@ export function EnginePluginsSettings() {
         save={savePluginArchive}
         project={project}
       />
-      <ExecuteJavaScriptImportDialog assets={assets} onConfirm={() => answer(true)} onCancel={() => answer(false)} />
+      <ExecuteTypeScriptImportDialog assets={assets} onConfirm={() => answer(true)} onCancel={() => answer(false)} />
     </>
   );
 }

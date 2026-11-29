@@ -24,8 +24,8 @@ function registryWithLatentCatalog(): NodeRegistry {
     codegen: () => {},
   });
   registry.register({
-    id: "debug.executeJavaScript",
-    title: "Execute JavaScript",
+    id: "debug.executeTypeScript",
+    title: "Execute TypeScript",
     category: "debug",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -89,7 +89,7 @@ describe("collectLatentFunctions", () => {
     expect(isLatentFunctionKey("Hero", "Jump", latent)).toBe(false);
   });
 
-  it("marks a Function that contains async ExecuteJavaScript", () => {
+  it("marks a Function that contains async ExecuteTypeScript", () => {
     const registry = registryWithLatentCatalog();
     const latent = collectLatentFunctions(
       [
@@ -98,7 +98,7 @@ describe("collectLatentFunctions", () => {
           functionName: "Fetch",
           nodes: [
             {
-              typeId: "debug.executeJavaScript",
+              typeId: "debug.executeTypeScript",
               properties: { async: true },
             },
           ],
@@ -109,7 +109,7 @@ describe("collectLatentFunctions", () => {
     expect(isLatentFunctionKey("Hero", "Fetch", latent)).toBe(true);
   });
 
-  it("does not mark ExecuteJavaScript without async", () => {
+  it("does not mark ExecuteTypeScript without async", () => {
     const registry = registryWithLatentCatalog();
     const latent = collectLatentFunctions(
       [
@@ -118,7 +118,7 @@ describe("collectLatentFunctions", () => {
           functionName: "Compute",
           nodes: [
             {
-              typeId: "debug.executeJavaScript",
+              typeId: "debug.executeTypeScript",
               properties: { async: false, body: "x = 1;" },
             },
           ],

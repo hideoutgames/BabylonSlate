@@ -299,7 +299,7 @@ describe("vector nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeJavaScript", { body: "ctx.ran = true;" }),
+        node(registry, "js", "debug.executeTypeScript", { body: "ctx.ran = true;" }),
         node(registry, "add", "math.add", { aType: "vec3", bType: "vec3" }),
         node(registry, "log", "debug.log"),
       ],

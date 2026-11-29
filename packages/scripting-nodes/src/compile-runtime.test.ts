@@ -63,17 +63,17 @@ describe("compiler emits runnable JavaScript", () => {
     const names = ["record", "items", "lookup"];
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
       node(registry, "entry", "flow.entry"),
-      node(registry, "source", "debug.executeJavaScript", {
+      node(registry, "source", "debug.executeTypeScript", {
         outputs: names.map((name, i) => ({ name, type: types[i] })),
         body: "record = ctx.record; items = ctx.items; lookup = ctx.lookup;",
       }),
-      node(registry, "pass", "debug.executeJavaScript", {
+      node(registry, "pass", "debug.executeTypeScript", {
         async,
         inputs: names.map((name, i) => ({ name, type: types[i] })),
         outputs: names.map((name, i) => ({ name: `${name}Out`, type: types[i] })),
         body: `${async ? "await Promise.resolve();" : ""} record.count += items[0] + lookup.get('bonus'); recordOut = record; itemsOut = items; lookupOut = lookup;`,
       }),
-      node(registry, "sink", "debug.executeJavaScript", {
+      node(registry, "sink", "debug.executeTypeScript", {
         inputs: names.map((name, i) => ({ name, type: types[i] })),
         body: "ctx.received = [record, items, lookup];",
       }),
@@ -91,11 +91,11 @@ describe("compiler emits runnable JavaScript", () => {
     expect(ctx.received[1]).toBe(ctx.items);
     expect(ctx.received[2]).toBe(ctx.lookup);
   });
-  it.each([false, true])("keeps the outputs an Execute JavaScript body assigned before an early return (async=%s)", async (async) => {
+  it.each([false, true])("keeps the outputs an Execute TypeScript body assigned before an early return (async=%s)", async (async) => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
       node(registry, "entry", "flow.entry"),
-      node(registry, "js", "debug.executeJavaScript", jsProps(
+      node(registry, "js", "debug.executeTypeScript", jsProps(
         `${async ? "await Promise.resolve();" : ""} first = value + 1;\nif (value > 0) return;\nfirst = 99;`, "first", { async, "default:in_value": 1 })),
       node(registry, "log", "debug.log"),
     ], edges: [
@@ -138,7 +138,7 @@ describe("compiler emits runnable JavaScript", () => {
     expect({ draws, logged }).toEqual({ draws: 2, logged: [2, 4] });
   });
 
-  it("supports two ExecuteJavaScript nodes in one exec chain", () => {
+  it("supports two ExecuteTypeScript nodes in one exec chain", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
@@ -148,13 +148,13 @@ describe("compiler emits runnable JavaScript", () => {
         node(
           registry,
           "js1",
-          "debug.executeJavaScript",
+          "debug.executeTypeScript",
           jsProps("first = value + 1;", "first", { "default:in_value": 1 }),
         ),
         node(
           registry,
           "js2",
-          "debug.executeJavaScript",
+          "debug.executeTypeScript",
           jsProps("second = value + 10;", "second"),
         ),
         node(registry, "log", "debug.log"),
@@ -188,7 +188,7 @@ describe("compiler emits runnable JavaScript", () => {
         node(
           registry,
           "js",
-          "debug.executeJavaScript",
+          "debug.executeTypeScript",
           jsProps("out = await Promise.resolve(value + 5);", "out", {
             async: true,
             "default:in_value": 2,
@@ -418,7 +418,7 @@ describe("compiler emits runnable JavaScript", () => {
     expect(calls).toEqual([["guard", "On_Alert", { amount: 3 }]]);
   });
 
-  it("anchors ExecuteJavaScript user-body lines with bodyLine", () => {
+  it("anchors ExecuteTypeScript user-body lines with bodyLine", () => {
     const registry = createDefaultNodeRegistry();
     const body = "const a = 1;\nthrow new Error('from body');";
     const graph: LogicGraph = {
@@ -429,7 +429,7 @@ describe("compiler emits runnable JavaScript", () => {
         node(
           registry,
           "js",
-          "debug.executeJavaScript",
+          "debug.executeTypeScript",
           jsProps(body, "out"),
         ),
       ],
@@ -447,7 +447,7 @@ describe("compiler emits runnable JavaScript", () => {
     expect(lines[throwAnchor!.line - 1]).toContain("throw new Error");
   });
 
-  it("instruments ExecuteJavaScript while loops only when asked", () => {
+  it("instruments ExecuteTypeScript while loops only when asked", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
@@ -457,7 +457,7 @@ describe("compiler emits runnable JavaScript", () => {
         node(
           registry,
           "js",
-          "debug.executeJavaScript",
+          "debug.executeTypeScript",
           jsProps("while (true) {\n  out += 1;\n}", "out"),
         ),
       ],
@@ -477,7 +477,7 @@ describe("compiler emits runnable JavaScript", () => {
     expect(
       instrumented.source.indexOf("ctx.checkInfiniteLoop(", whileAt),
     ).toBeGreaterThan(whileAt);
-    expect(instrumented.source).toContain("function execJs_js(ctx");
-    expect(instrumented.source).toMatch(/execJs_js\(ctx/);
+    expect(instrumented.source).toContain("function execTs_js(ctx");
+    expect(instrumented.source).toMatch(/execTs_js\(ctx/);
   });
 });

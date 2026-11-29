@@ -132,4 +132,4 @@ Results you may meet while wiring:
 - [Game Instance and Subsystems](game-instance.md)
 - [Scene Scripts](scene-scripts.md)
 - [Editor Scripting](editor-scripting.md)
-- [Execute JavaScript](javascript.md)
+- [Execute TypeScript](typescript.md)

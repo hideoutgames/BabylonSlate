@@ -87,7 +87,7 @@ afterEach(() => {
   harness.state.trustSource = null;
 });
 
-it("gives Execute JavaScript's gate the trust Engine Settings hold at the moment it asks", () => {
+it("gives Execute TypeScript's gate the trust Engine Settings hold at the moment it asks", () => {
   const { unmount } = render(<EditorExtensionsRuntime />);
   const source = harness.state.trustSource!;
   expect(source()).toBe(false);

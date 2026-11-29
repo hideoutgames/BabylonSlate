@@ -30,8 +30,8 @@ it.each(cases)("compiles $event with live payload values and the correct compone
     inputs: dataPins.map((pin) => ({ name: pin.id, type: pin.type })),
     body: `ctx.received = [${dataPins.map((pin) => pin.id).join(", ")}];`,
   };
-  const sink: GraphNode = { id: "sink", typeId: "debug.executeJavaScript", position: { x: 300, y: 0 },
-    pins: registry.get("debug.executeJavaScript")!.pins(sinkProperties), properties: sinkProperties };
+  const sink: GraphNode = { id: "sink", typeId: "debug.executeTypeScript", position: { x: 300, y: 0 },
+    pins: registry.get("debug.executeTypeScript")!.pins(sinkProperties), properties: sinkProperties };
   const compiled = compileGraph({ id: "control-event", kind: "event", nodes: [entry, sink], edges: [
     { id: "exec", sourceNodeId: "event", sourcePinId: "execOut", targetNodeId: "sink", targetPinId: "execIn" },
     ...dataPins.map((pin) => ({ id: pin.id, sourceNodeId: "event", sourcePinId: pin.id, targetNodeId: "sink", targetPinId: `in_${pin.id}` })),

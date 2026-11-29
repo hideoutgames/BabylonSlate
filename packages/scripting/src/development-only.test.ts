@@ -80,8 +80,8 @@ function registryWithDebugNodes(): NodeRegistry {
     },
   });
   registry.register({
-    id: "debug.executeJavaScript",
-    title: "Execute JavaScript",
+    id: "debug.executeTypeScript",
+    title: "Execute TypeScript",
     category: "debug",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -90,8 +90,8 @@ function registryWithDebugNodes(): NodeRegistry {
       pin("out_result", "result", "out", FLOAT),
     ],
     codegen: (ctx) => {
-      ctx.hoist("function execJs_js(value) {\n  let result = 0;\n  result = value;\n  return { result };\n}");
-      ctx.emit(`({ result: ${ctx.output("result")} } = execJs_js(${ctx.input("value")}));`);
+      ctx.hoist("function execTs_js(value) {\n  let result = 0;\n  result = value;\n  return { result };\n}");
+      ctx.emit(`({ result: ${ctx.output("result")} } = execTs_js(${ctx.input("value")}));`);
     },
   });
   return registry;
@@ -211,9 +211,9 @@ describe("compileGraph stripDevelopmentOnly", () => {
     expect(exported.source).toContain("ctx.print");
   });
 
-  it("skips a flagged Log and does not hoist a flagged ExecuteJavaScript body", () => {
+  it("skips a flagged Log and does not hoist a flagged ExecuteTypeScript body", () => {
     const registry = registryWithDebugNodes();
-    const jsDef = registry.get("debug.executeJavaScript")!;
+    const jsDef = registry.get("debug.executeTypeScript")!;
     const entryDef = registry.get("flow.entry")!;
     const logDef = registry.get("debug.log")!;
     const graph: LogicGraph = {
@@ -222,7 +222,7 @@ describe("compileGraph stripDevelopmentOnly", () => {
       nodes: [
         node("flow.entry", "entry", {}, entryDef.pins({})),
         node(
-          "debug.executeJavaScript",
+          "debug.executeTypeScript",
           "js",
           { developmentOnly: true, "default:in_value": 1 },
           jsDef.pins({}),
@@ -256,7 +256,7 @@ describe("compileGraph stripDevelopmentOnly", () => {
       registry,
       stripDevelopmentOnly: true,
     });
-    expect(exported.source).not.toContain("execJs_js");
+    expect(exported.source).not.toContain("execTs_js");
     expect(exported.source).not.toContain("ctx.log");
   });
 
@@ -430,9 +430,9 @@ describe("compileGraph stripDevelopmentOnly", () => {
     expect(exported.source).toContain("ctx.log");
   });
 
-  it("compiles data pins from a stripped ExecuteJavaScript as type defaults", () => {
+  it("compiles data pins from a stripped ExecuteTypeScript as type defaults", () => {
     const registry = registryWithDebugNodes();
-    const jsDef = registry.get("debug.executeJavaScript")!;
+    const jsDef = registry.get("debug.executeTypeScript")!;
     const useDef = registry.get("debug.use")!;
     const entryDef = registry.get("flow.entry")!;
     const graph: LogicGraph = {
@@ -441,7 +441,7 @@ describe("compileGraph stripDevelopmentOnly", () => {
       nodes: [
         node("flow.entry", "entry", {}, entryDef.pins({})),
         node(
-          "debug.executeJavaScript",
+          "debug.executeTypeScript",
           "js",
           { developmentOnly: true, "default:in_value": 7 },
           jsDef.pins({}),
@@ -477,7 +477,7 @@ describe("compileGraph stripDevelopmentOnly", () => {
       registry,
       stripDevelopmentOnly: true,
     });
-    expect(exported.source).not.toContain("execJs_js");
+    expect(exported.source).not.toContain("execTs_js");
     expect(exported.source).toContain("ctx.use(0)");
   });
 

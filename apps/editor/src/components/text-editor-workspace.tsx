@@ -103,7 +103,7 @@ function TextEditorPage({ session, active }: { session: TextEditorSession; activ
     return () => cancelAnimationFrame(frame);
   }, [active, commit]);
 
-  const code = session.mode === "javascript" || session.mode === "glsl";
+  const code = session.mode === "typescript" || session.mode === "glsl";
   const testId = "text-editor-workspace-editor";
   const state = missing ? SOURCE_MISSING : sceneClosed ? SCENE_CLOSED : null;
   return (
@@ -121,7 +121,7 @@ function TextEditorPage({ session, active }: { session: TextEditorSession; activ
       ) : null}
       {code ? (
         <LazyCodeBodyEditor
-          language={session.mode === "glsl" ? "glsl" : "javascript"}
+          language={session.mode === "glsl" ? "glsl" : "typescript"}
           value={draft}
           onChange={setDraft}
           names={names}

@@ -6,10 +6,10 @@ import { projectContentRoot } from "./content-root";
 import { encodeHasset } from "./hasset";
 import { decodeProjectZip, encodeProjectZip } from "./hproject";
 import {
-  executeJavaScriptInImportFile,
-  executeJavaScriptInPlugin,
-  UnconfirmedExecuteJavaScriptError,
-} from "./execute-javascript-scan";
+  executeTypeScriptInImportFile,
+  executeTypeScriptInPlugin,
+  UnconfirmedExecuteTypeScriptError,
+} from "./execute-typescript-scan";
 import { exportPluginZip, inspectHplugin } from "./plugin-package";
 import { writeProjectPlugin } from "./plugin-host";
 import { createDefaultPluginSettings } from "./plugin-settings";
@@ -22,7 +22,7 @@ function classBytes(guid: string, name: string, body: string, options: { padding
     payload: {
       nodes: [
         { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
-        { id: "js", type: "debug.executeJavaScript", position: { x: 200, y: 0 }, data: { body, inputs: [], outputs: [] } },
+        { id: "js", type: "debug.executeTypeScript", position: { x: 200, y: 0 }, data: { body, inputs: [], outputs: [] } },
       ],
       edges: [{ id: "e", source: "begin", target: "js", sourceHandle: "execOut", targetHandle: "execIn" }],
       ...(options.padding ? { note: "x".repeat(options.padding) } : {}),
@@ -56,7 +56,7 @@ async function project() {
   return { storage, registry };
 }
 
-describe("executeJavaScriptInImportFile", () => {
+describe("executeTypeScriptInImportFile", () => {
   it("reads a bundled .hasset's nested assets, and nothing but .hasset files", async () => {
     const hero = await classBytes("hero", "Hero", "ctx.log('hi')");
     const quiet = await classBytes("quiet", "Quiet", "  ");
@@ -65,37 +65,37 @@ describe("executeJavaScriptInImportFile", () => {
       chunks: [],
       nestedAssets: [{ guid: "hero", bytes: hero }, { guid: "quiet", bytes: quiet }],
     });
-    const found = await executeJavaScriptInImportFile("Pack.HASSET", bundle, "Props/Pack.HASSET");
+    const found = await executeTypeScriptInImportFile("Pack.HASSET", bundle, "Props/Pack.HASSET");
     expect(found).toEqual([{ guid: "hero", name: "Hero", type: "Class", path: "Props/Pack.HASSET", nodes: [{ nodeId: "js", body: "ctx.log('hi')" }] }]);
-    expect(await executeJavaScriptInImportFile("Texture.hasset", await textureBytes("t"))).toEqual([]);
+    expect(await executeTypeScriptInImportFile("Texture.hasset", await textureBytes("t"))).toEqual([]);
     // Any other extension goes to an importer that makes no graphs, whatever the bytes are.
-    expect(await executeJavaScriptInImportFile("Hero.png", hero)).toEqual([]);
+    expect(await executeTypeScriptInImportFile("Hero.png", hero)).toEqual([]);
   });
 });
 
 describe("AssetRegistry.importFile", () => {
-  it("writes nothing for unconfirmed Execute JavaScript and imports it once confirmed", async () => {
+  it("writes nothing for unconfirmed Execute TypeScript and imports it once confirmed", async () => {
     const { storage, registry } = await project();
     const bytes = await classBytes("hero", "Hero", "fetch('https://example.invalid')");
     const before = await tree(storage);
     const refused = registry.importFile("project", "", "Hero.hasset", bytes);
-    await expect(refused).rejects.toBeInstanceOf(UnconfirmedExecuteJavaScriptError);
-    await expect(refused).rejects.toThrow("It contains Execute JavaScript (Hero)");
+    await expect(refused).rejects.toBeInstanceOf(UnconfirmedExecuteTypeScriptError);
+    await expect(refused).rejects.toThrow("It contains Execute TypeScript (Hero)");
     expect(await tree(storage)).toEqual(before);
     expect(registry.list()).toEqual([]);
 
-    const created = await registry.importFile("project", "", "Hero.hasset", bytes, { allowExecuteJavaScript: true });
+    const created = await registry.importFile("project", "", "Hero.hasset", bytes, { allowExecuteTypeScript: true });
     expect(created.map((asset) => asset.header.name)).toEqual(["Hero"]);
   });
 
-  it("needs no confirmation for a file without Execute JavaScript", async () => {
+  it("needs no confirmation for a file without Execute TypeScript", async () => {
     const { registry } = await project();
     const created = await registry.importFile("project", "", "Quiet.hasset", await classBytes("quiet", "Quiet", "\n"));
     expect(created.map((asset) => asset.header.name)).toEqual(["Quiet"]);
   });
 });
 
-describe("executeJavaScriptInPlugin", () => {
+describe("executeTypeScriptInPlugin", () => {
   async function pluginZip(): Promise<Uint8Array> {
     const { storage } = await project();
     const descriptor = await writeProjectPlugin(storage, "pack", createDefaultPluginSettings({ pluginGuid: "pack-guid", displayName: "Pack" }));
@@ -107,7 +107,7 @@ describe("executeJavaScriptInPlugin", () => {
   }
 
   it("reads each asset's document through the plugin's blobs", async () => {
-    const found = await executeJavaScriptInPlugin(await inspectHplugin(await pluginZip()));
+    const found = await executeTypeScriptInPlugin(await inspectHplugin(await pluginZip()));
     expect(found.map(({ name, path, nodes }) => ({ name, path, count: nodes.length })))
       .toEqual([{ name: "Hero", path: "assets/Hero.class.hasset", count: 1 }]);
   });
@@ -115,6 +115,6 @@ describe("executeJavaScriptInPlugin", () => {
   it("refuses a plugin whose document it cannot read rather than install it unchecked", async () => {
     const files = decodeProjectZip(await pluginZip()).filter((file) => !file.path.includes(".blobs/"));
     const zip = encodeProjectZip(files);
-    await expect(executeJavaScriptInPlugin(await inspectHplugin(zip))).rejects.toThrow("assets/Hero.class.hasset could not be read");
+    await expect(executeTypeScriptInPlugin(await inspectHplugin(zip))).rejects.toThrow("assets/Hero.class.hasset could not be read");
   });
 });

@@ -63,7 +63,7 @@ function run(
     nodes: [
       node(registry, "entry", "flow.entry"),
       ...nodes,
-      node(registry, "sink", "debug.executeJavaScript", {
+      node(registry, "sink", "debug.executeTypeScript", {
         inputs: [{ name: "value", type: from.type }],
         body: "ctx.received.push(value);",
       }),

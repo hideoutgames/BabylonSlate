@@ -40,17 +40,17 @@ async function storage(name: string) {
   return result;
 }
 
-async function archive(guid: string, displayName: string, content = "original", executeJavaScript = false) {
+async function archive(guid: string, displayName: string, content = "original", executeTypeScript = false) {
   const source = await storage("source");
   const settings = createDefaultPluginSettings({ pluginGuid: guid, displayName });
   settings.iconKey = "Box";
   settings.beta = true;
   const plugin = await writeProjectPlugin(source, "pack", settings);
   await source.writeText("plugins/pack/assets/data.txt", content);
-  if (executeJavaScript) {
+  if (executeTypeScript) {
     await source.writeBinary("plugins/pack/assets/Hero.class.hasset", await encodeAssetDocument({
       type: "Class", name: "Hero", guid: `${guid}-hero`, version: 1,
-      payload: { nodes: [{ id: "js", type: "debug.executeJavaScript", position: { x: 0, y: 0 }, data: { body: "ctx.log(1)" } }], edges: [] },
+      payload: { nodes: [{ id: "js", type: "debug.executeTypeScript", position: { x: 0, y: 0 }, data: { body: "ctx.log(1)" } }], edges: [] },
     }, { parentClass: "Actor" }));
   }
   return exportPluginZip(source, plugin);
@@ -177,7 +177,7 @@ describe("EnginePluginLibrary", () => {
     expect(savedRead.mock.calls.some(([path]) => path.endsWith("/assets/data.txt"))).toBe(true);
   });
 
-  describe("a new project's copy of plugins holding Execute JavaScript", () => {
+  describe("a new project's copy of plugins holding Execute TypeScript", () => {
     async function scriptedLibrary(scripted = true) {
       const bundled = await storage("bundled");
       const saved = await storage("library");
@@ -193,7 +193,7 @@ describe("EnginePluginLibrary", () => {
     it("asks once about each non-bundled plugin holding it, never a bundled one, and includes them on Include", async () => {
       const store = await scriptedLibrary();
       const review = vi.fn(async () => true);
-      expect(await guids(await store.createStorageSnapshot({ forNewProject: true, reviewExecuteJavaScript: review })))
+      expect(await guids(await store.createStorageSnapshot({ forNewProject: true, reviewExecuteTypeScript: review })))
         .toEqual(["bundled-guid", "plain-guid", "scripted-guid"]);
       expect(review).toHaveBeenCalledTimes(1);
       expect(review).toHaveBeenCalledWith([{
@@ -207,7 +207,7 @@ describe("EnginePluginLibrary", () => {
     it("leaves them out on Create Without, keeping every other plugin", async () => {
       const store = await scriptedLibrary();
       const review = vi.fn(async () => false);
-      expect(await guids(await store.createStorageSnapshot({ forNewProject: true, reviewExecuteJavaScript: review })))
+      expect(await guids(await store.createStorageSnapshot({ forNewProject: true, reviewExecuteTypeScript: review })))
         .toEqual(["bundled-guid", "plain-guid"]);
       expect(review).toHaveBeenCalledTimes(1);
       // An open project's library view still lists it, to be enabled through the disclosure.
@@ -224,7 +224,7 @@ describe("EnginePluginLibrary", () => {
       let answer!: (include: boolean) => void;
       let captured: Awaited<ReturnType<EnginePluginLibrary["createStorageSnapshot"]>> | undefined;
       const asked = new Promise<void>((resolve) => {
-        void store.createStorageSnapshot({ forNewProject: true, reviewExecuteJavaScript: () => {
+        void store.createStorageSnapshot({ forNewProject: true, reviewExecuteTypeScript: () => {
           resolve();
           return new Promise<boolean>((settle) => { answer = settle; });
         } }).then((snapshot) => { captured = snapshot; });
@@ -245,7 +245,7 @@ describe("EnginePluginLibrary", () => {
     it("asks nothing when no such plugin is in the library", async () => {
       const store = await scriptedLibrary(false);
       const review = vi.fn(async () => false);
-      expect(await guids(await store.createStorageSnapshot({ forNewProject: true, reviewExecuteJavaScript: review })))
+      expect(await guids(await store.createStorageSnapshot({ forNewProject: true, reviewExecuteTypeScript: review })))
         .toEqual(["bundled-guid", "plain-guid", "scripted-guid"]);
       expect(review).not.toHaveBeenCalled();
     });

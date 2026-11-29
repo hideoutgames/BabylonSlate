@@ -39,7 +39,7 @@ Navigation reuses existing APIs (`openDocument` / `setActiveDocument`, `selectAc
 - Rebuild is async and chunked in time-budgeted slices (no frame-per-asset waits, no WKWebView freeze). It reads up to four documents ahead but adds entries one asset at a time in registry order; a failed read leaves that asset header-only.
 - Each rebuild publishes an isolated snapshot only while current. Closing the dialog or a newer open cancels it and keeps the last snapshot; Close Project clears the index and invalidates pending work.
 - Reads use the asset's root storage (`registry.storageFor(rootId)`), so enabled plugin content is searchable and disabled plugins are absent. Reads never touch the navmesh or reverb chunks and never charge the registry payload account.
-- In memory only. Not indexed: ExecuteJavaScript bodies, binary payloads, any on-disk cache.
+- In memory only. Not indexed: ExecuteTypeScript bodies, binary payloads, any on-disk cache.
 
 ## Query
 

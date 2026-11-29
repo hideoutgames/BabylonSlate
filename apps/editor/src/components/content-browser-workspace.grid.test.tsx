@@ -1101,7 +1101,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.queryByText("Import Failed")).toBeNull();
   });
 
-  describe("Execute JavaScript disclosure", () => {
+  describe("Execute TypeScript disclosure", () => {
     /** A `.hasset` Class whose Begin Play runs `body`. */
     async function classFile(name: string, body: string): Promise<{ file: File; bytes: Uint8Array }> {
       const bytes = await encodeAssetDocument({
@@ -1109,7 +1109,7 @@ describe("ContentBrowserWorkspace grid window", () => {
         payload: {
           nodes: [
             { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
-            { id: "js", type: "debug.executeJavaScript", position: { x: 200, y: 0 }, data: { body } },
+            { id: "js", type: "debug.executeTypeScript", position: { x: 200, y: 0 }, data: { body } },
           ],
           edges: [{ id: "e", source: "begin", target: "js", sourceHandle: "execOut", targetHandle: "execIn" }],
         },
@@ -1128,7 +1128,7 @@ describe("ContentBrowserWorkspace grid window", () => {
       const assets: IndexedAsset[] = [];
       installRegistry(assets);
       const createFolder = vi.fn(async () => {});
-      const importFile = vi.fn<(root: string, folder: string, name: string, bytes: Uint8Array, options?: { allowExecuteJavaScript?: boolean }) => Promise<IndexedAsset[]>>(async () => {
+      const importFile = vi.fn<(root: string, folder: string, name: string, bytes: Uint8Array, options?: { allowExecuteTypeScript?: boolean }) => Promise<IndexedAsset[]>>(async () => {
         const asset = texture(assets.length);
         assets.push(asset);
         return [asset];
@@ -1145,14 +1145,14 @@ describe("ContentBrowserWorkspace grid window", () => {
       fireEvent.change(screen.getByTestId("content-browser-import-input"), {
         target: { files: [hero.file, png(), zipFile("Pack.zip", { "Enemies/Boss.hasset": boss.bytes })] },
       });
-      const dialog = await screen.findByTestId("execute-javascript-import-dialog");
-      expect(within(dialog).getByText("Import Execute JavaScript?")).toBeTruthy();
+      const dialog = await screen.findByTestId("execute-typescript-import-dialog");
+      expect(within(dialog).getByText("Import Execute TypeScript?")).toBeTruthy();
       expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
         "Hero (Class)1 node",
         "Boss (Class)1 node",
       ]);
-      fireEvent.click(within(dialog).getByTestId("execute-javascript-import-cancel"));
-      await waitFor(() => expect(screen.queryByTestId("execute-javascript-import-dialog")).toBeNull());
+      fireEvent.click(within(dialog).getByTestId("execute-typescript-import-cancel"));
+      await waitFor(() => expect(screen.queryByTestId("execute-typescript-import-dialog")).toBeNull());
       await waitFor(() => expect(screen.getByTestId("content-browser-import").hasAttribute("disabled")).toBe(false));
       expect(importFile).not.toHaveBeenCalled();
       expect(createFolder).not.toHaveBeenCalled();
@@ -1164,9 +1164,9 @@ describe("ContentBrowserWorkspace grid window", () => {
       render(<ContentBrowserWorkspace />);
       const hero = await classFile("Hero", "ctx.log('hero');");
       fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: [hero.file, png()] } });
-      fireEvent.click(within(await screen.findByTestId("execute-javascript-import-dialog")).getByTestId("execute-javascript-import-confirm"));
+      fireEvent.click(within(await screen.findByTestId("execute-typescript-import-dialog")).getByTestId("execute-typescript-import-confirm"));
       await waitFor(() => expect(importFile).toHaveBeenCalledTimes(2));
-      expect(importFile.mock.calls.map(([, , name, , options]) => [name, options?.allowExecuteJavaScript])).toEqual([
+      expect(importFile.mock.calls.map(([, , name, , options]) => [name, options?.allowExecuteTypeScript])).toEqual([
         ["Hero.hasset", true],
         ["lamp.png", false],
       ]);
@@ -1182,7 +1182,7 @@ describe("ContentBrowserWorkspace grid window", () => {
       fireEvent.change(screen.getByTestId("content-browser-import-input"), {
         target: { files: [hero.file, zipFile("Pack.zip", { "lamp.png": new Uint8Array([1]) })] },
       });
-      await screen.findByTestId("execute-javascript-import-dialog");
+      await screen.findByTestId("execute-typescript-import-dialog");
       unmount();
       // The import ran to its end as a cancel: its cleanup refreshed the registry.
       await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -1195,23 +1195,23 @@ describe("ContentBrowserWorkspace grid window", () => {
       render(<ContentBrowserWorkspace />);
       const hero = await classFile("Hero", "ctx.log('hero');");
       fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: [hero.file] } });
-      const dialog = await screen.findByTestId("execute-javascript-import-dialog");
+      const dialog = await screen.findByTestId("execute-typescript-import-dialog");
       fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: [png()] } });
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-      expect(screen.getAllByTestId("execute-javascript-import-dialog")).toHaveLength(1);
-      fireEvent.click(within(dialog).getByTestId("execute-javascript-import-cancel"));
+      expect(screen.getAllByTestId("execute-typescript-import-dialog")).toHaveLength(1);
+      fireEvent.click(within(dialog).getByTestId("execute-typescript-import-cancel"));
       await waitFor(() => expect(screen.getByTestId("content-browser-import").hasAttribute("disabled")).toBe(false));
       expect(importFile).not.toHaveBeenCalled();
     });
 
-    it("asks nothing for files without Execute JavaScript", async () => {
+    it("asks nothing for files without Execute TypeScript", async () => {
       const { importFile } = installImport();
       render(<ContentBrowserWorkspace />);
       const quiet = await classFile("Quiet", "   ");
       fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: [quiet.file, png()] } });
       await waitFor(() => expect(importFile).toHaveBeenCalledTimes(2));
-      expect(screen.queryByTestId("execute-javascript-import-dialog")).toBeNull();
-      expect(importFile.mock.calls.every(([, , , , options]) => options?.allowExecuteJavaScript === false)).toBe(true);
+      expect(screen.queryByTestId("execute-typescript-import-dialog")).toBeNull();
+      expect(importFile.mock.calls.every(([, , , , options]) => options?.allowExecuteTypeScript === false)).toBe(true);
     });
   });
 

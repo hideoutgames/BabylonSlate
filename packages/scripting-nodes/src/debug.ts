@@ -1,4 +1,4 @@
-import { EXECUTE_JAVASCRIPT_NODE_TYPE, executeJavaScriptBodyText, hasExecuteJavaScriptBody } from "@haptic/core";
+import { EXECUTE_TYPESCRIPT_NODE_TYPE, executeTypeScriptBodyText, hasExecuteTypeScriptBody } from "@haptic/core";
 import { hoistCowHelpers } from "./cow-helpers";
 import {
   pin,
@@ -73,7 +73,7 @@ const RESERVED = new Set([
 ]);
 
 /**
- * True when `name` can be an Execute JavaScript parameter or output `let`
+ * True when `name` can be an Execute TypeScript parameter or output `let`
  * in the generated strict-mode function.
  */
 function isValidJsIdentifier(name: string): boolean {
@@ -84,13 +84,13 @@ function isValidJsIdentifier(name: string): boolean {
  * The first input or output name the generated function cannot declare:
  * an invalid identifier, or a name used twice across inputs and outputs.
  */
-export function executeJavaScriptNameError(
+export function executeTypeScriptNameError(
   names: readonly string[],
 ): string | undefined {
   const seen = new Set<string>();
   for (const name of names) {
-    if (!isValidJsIdentifier(name)) return `Invalid JS identifier: ${name}`;
-    if (seen.has(name)) return `Duplicate JS identifier: ${name}`;
+    if (!isValidJsIdentifier(name)) return `Invalid pin name: ${name}`;
+    if (seen.has(name)) return `Duplicate pin name: ${name}`;
     seen.add(name);
   }
   return undefined;
@@ -224,13 +224,13 @@ export const debugNodes: NodeDefinition[] = [
     },
   },
   {
-    id: EXECUTE_JAVASCRIPT_NODE_TYPE,
-    title: "Execute JavaScript",
+    id: EXECUTE_TYPESCRIPT_NODE_TYPE,
+    title: "Execute TypeScript",
     category: "debug",
     latent: false,
     // Only a body ships code: an empty node compiles to nothing that needs trust.
-    trustGate: "executeJavaScript",
-    trustGateWhen: (properties) => hasExecuteJavaScriptBody(properties.body),
+    trustGate: "executeTypeScript",
+    trustGateWhen: (properties) => hasExecuteTypeScriptBody(properties.body),
     pins: (properties) => {
       const inputs = readPinRows(properties, "inputs");
       const outputs = readPinRows(properties, "outputs");
@@ -249,17 +249,25 @@ export const debugNodes: NodeDefinition[] = [
     codegen: (ctx) => {
       const inputs = readPinRows(ctx.node.properties, "inputs");
       const outputs = readPinRows(ctx.node.properties, "outputs");
-      const nameError = executeJavaScriptNameError(
+      const nameError = executeTypeScriptNameError(
         [...inputs, ...outputs].map((row) => row.name),
       );
       if (nameError) {
         ctx.emit(`throw new Error(${JSON.stringify(nameError)});`);
         return;
       }
-      const fnName = `execJs_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
+      // The text every Workspace Trust scan judges (`executeTypeScriptBodyText`), so they cannot disagree.
+      // The host strips its types; every line stays where the author wrote it, so the anchors hold.
+      const authored = executeTypeScriptBodyText(ctx.node.properties.body);
+      const stripped = ctx.transformScriptBody ? ctx.transformScriptBody(authored) : { code: authored };
+      if ("error" in stripped) {
+        const { message, line } = stripped.error;
+        ctx.emit(`throw new Error(${JSON.stringify(`Execute TypeScript parse error on line ${line}: ${message}`)});`);
+        return;
+      }
+      const body = stripped.code;
+      const fnName = `execTs_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
       const isAsync = Boolean(ctx.node.properties.async);
-      // The text every Workspace Trust scan judges (`executeJavaScriptBodyText`), so they cannot disagree.
-      const body = executeJavaScriptBodyText(ctx.node.properties.body);
       const outDecls = outputs
         .map((o) => `  let ${o.name} = ${defaultValueLiteral(o.type)};`)
         .join("\n");

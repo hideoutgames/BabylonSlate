@@ -1101,7 +1101,7 @@ export function pinTypeFromParameterType(type: ParameterValueType): PinType {
   }
 }
 
-export function javaScriptPinRows(
+export function typeScriptPinRows(
   rows: ReadonlyArray<{ id?: string; name: string; type?: unknown }>,
   prefix: string,
 ): PinListRow[] {
@@ -1113,7 +1113,7 @@ export function javaScriptPinRows(
   });
 }
 
-export function javaScriptPinsFromRows(rows: readonly PinListRow[]) {
+export function typeScriptPinsFromRows(rows: readonly PinListRow[]) {
   return rows.map((row) => ({
     id: row.id,
     name: row.name,

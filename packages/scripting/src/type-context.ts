@@ -125,4 +125,10 @@ export function listValidationRules(): readonly ValidationRule[] {
 export type ValidateOptions = {
   /** Optional registry so structured-flow rules can read node metadata. */
   registry?: import("./node-registry").NodeRegistry;
+  /**
+   * Strips the types from each Execute TypeScript body before its syntax is checked, as
+   * `CompileOptions.transformScriptBody` does before it compiles. Without it a body is read as plain
+   * JavaScript.
+   */
+  transformScriptBody?: import("@haptic/core").ScriptBodyTransform;
 };

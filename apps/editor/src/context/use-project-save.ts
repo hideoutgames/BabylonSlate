@@ -227,7 +227,7 @@ export function useProjectSave({
         }
         progress.phase("compile");
         if (document.settings.compileOnSave) {
-          setLastCompiledSignature(playContent.compileOpenGraphs(document.settings.tags));
+          setLastCompiledSignature(await playContent.compileOpenGraphs(document.settings.tags));
         }
         const layouts = documentService.buildLayouts();
         progress.phase("project");

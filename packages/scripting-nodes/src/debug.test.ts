@@ -182,7 +182,7 @@ describe("Print and Print String", () => {
   });
 });
 
-describe("Execute JavaScript", () => {
+describe("Execute TypeScript", () => {
   it("binds inputs and outputs named like the exec pins to their own pins", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
@@ -190,7 +190,7 @@ describe("Execute JavaScript", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeJavaScript", {
+        node(registry, "js", "debug.executeTypeScript", {
           inputs: [{ name: "exec", type: { kind: "float" } }],
           outputs: [{ name: "then", type: { kind: "float" } }],
           "default:in_exec": 4,
@@ -230,15 +230,54 @@ describe("Execute JavaScript", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeJavaScript", { inputs, outputs, body: "" }),
+        node(registry, "js", "debug.executeTypeScript", { inputs, outputs, body: "" }),
       ],
       edges: [edge("e1", "begin", "execOut", "js", "execIn")],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
     const body = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
     const onBeginPlay = new Function(`"use strict";\n${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => void;
-    expect(() => onBeginPlay({})).toThrow(/(Invalid|Duplicate) JS identifier/);
+    expect(() => onBeginPlay({})).toThrow(/(Invalid|Duplicate) pin name/);
   });
+  describe("compiles the body its compile's transformScriptBody returns", () => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "ts", "debug.executeTypeScript", { inputs: [], outputs: [], body: "const n: number = 2;\nctx.log(n);" }),
+      ],
+      edges: [edge("e1", "begin", "execOut", "ts", "execIn")],
+    };
+    const run = (source: string, ctx: unknown) => {
+      const body = source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+      (new Function(`"use strict";\n${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => void)(ctx);
+    };
+
+    it("inlines the transformed code, every line where the author wrote it", () => {
+      const compiled = compileGraph(graph, {
+        assetGuid: "a",
+        registry,
+        transformScriptBody: (source) => ({ code: source.replace(": number", "") }),
+      });
+      const logged: unknown[] = [];
+      run(compiled.source, { log: (value: unknown) => logged.push(value) });
+      expect(logged).toEqual([2]);
+      const lines = compiled.source.split("\n");
+      expect(compiled.anchors.find((anchor) => anchor.line === lines.indexOf("ctx.log(n);") + 1)).toMatchObject({ nodeId: "ts", bodyLine: 2 });
+    });
+
+    it("keeps the module loadable and fails at run time when the transform cannot read the body", () => {
+      const compiled = compileGraph(graph, {
+        assetGuid: "a",
+        registry,
+        transformScriptBody: () => ({ error: { message: "Unexpected token", line: 2, column: 4 } }),
+      });
+      expect(() => run(compiled.source, {})).toThrow("Execute TypeScript parse error on line 2: Unexpected token");
+    });
+  });
+
   describe("reports the nodes whose code the module carries, for Workspace Trust", () => {
     const registry = createDefaultNodeRegistry();
     const graphWith = (body: unknown, wired: boolean): LogicGraph => ({
@@ -246,7 +285,7 @@ describe("Execute JavaScript", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeJavaScript", { inputs: [], outputs: [], body }),
+        node(registry, "js", "debug.executeTypeScript", { inputs: [], outputs: [], body }),
       ],
       edges: wired ? [edge("e1", "begin", "execOut", "js", "execIn")] : [],
     });
@@ -260,7 +299,7 @@ describe("Execute JavaScript", () => {
       ["an unrooted node, which compiles to nothing", "ctx.log('hi');", false, []],
     ])("%s", (_label, body, wired, expected) => {
       const compiled = compileGraph(graphWith(body, wired), { assetGuid: "a", registry });
-      expect(compiled.trustGatedNodes).toEqual(expected.map((nodeId) => ({ nodeId, kind: "executeJavaScript", title: "Execute JavaScript" })));
+      expect(compiled.trustGatedNodes).toEqual(expected.map((nodeId) => ({ nodeId, kind: "executeTypeScript", title: "Execute TypeScript" })));
       expect(compiled.source.includes("--- user body ---")).toBe(wired);
     });
 

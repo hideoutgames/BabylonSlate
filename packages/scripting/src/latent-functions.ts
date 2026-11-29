@@ -18,7 +18,7 @@ export type LatentFunctionSource = {
   }>;
 };
 
-const EXECUTE_JS = "debug.executeJavaScript";
+const EXECUTE_TS = "debug.executeTypeScript";
 const CALL_FUNCTION = "functions.call";
 
 function nodeIsLatentSource(
@@ -27,7 +27,7 @@ function nodeIsLatentSource(
   isLatentCall: (classId: string, functionName: string) => boolean,
 ): boolean {
   if (registry.get(node.typeId)?.latent) return true;
-  if (node.typeId === EXECUTE_JS && node.properties.async === true) return true;
+  if (node.typeId === EXECUTE_TS && node.properties.async === true) return true;
   if (node.typeId !== CALL_FUNCTION) return false;
   const classId =
     typeof node.properties.classId === "string" &&

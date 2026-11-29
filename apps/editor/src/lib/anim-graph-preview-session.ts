@@ -135,7 +135,7 @@ export class AnimGraphPreviewSession {
   /**
    * Loads the graph's compiled rule and pose-data scripts into a fresh host; the previous one keeps running until then.
    * The preview runs on its own whenever its window shows, so it never loads a script carrying a trust-gated node
-   * (Execute JavaScript, or a pure Extension node a rule may hold): that code runs only in Play, under Workspace Trust.
+   * (Execute TypeScript, or a pure Extension node a rule may hold): that code runs only in Play, under Workspace Trust.
    */
   async loadScripts(bundles: readonly ScriptBundleEntry[]): Promise<void> {
     const generation = ++this.hostGeneration;

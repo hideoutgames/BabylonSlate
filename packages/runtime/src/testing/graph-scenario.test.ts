@@ -53,7 +53,7 @@ describe("startGraphScenario", () => {
         kind: "event",
         nodes: [
           graphNode(registry, "tick", "flow.event.tick"),
-          graphNode(registry, "js", "debug.executeJavaScript", { body: "throw new Error(\"boom\");" }),
+          graphNode(registry, "js", "debug.executeTypeScript", { body: "throw new Error(\"boom\");" }),
         ],
         edges: [wire("tick", "execOut", "js", "execIn")],
       },

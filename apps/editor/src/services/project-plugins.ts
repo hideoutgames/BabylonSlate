@@ -5,7 +5,7 @@ import {
   createDefaultPluginSettings,
   discoverEnginePlugins,
   discoverProjectPlugins,
-  executeJavaScriptInPlugin,
+  executeTypeScriptInPlugin,
   exportPluginZip,
   indexUnresolvedPlaceholders,
   inspectHplugin,
@@ -25,7 +25,7 @@ import {
   type PluginDiagnostic,
   type PluginImportPlan,
 } from "@haptic/assets";
-import type { ExecuteJavaScriptAsset } from "@haptic/core";
+import type { ExecuteTypeScriptAsset } from "@haptic/core";
 import { pluginRootId } from "../lib/plugin-ui";
 
 export type PluginImportResult =
@@ -36,12 +36,12 @@ export type PluginImportResult =
       incoming: InspectedHplugin;
       plan: Extract<PluginImportPlan, { kind: "conflict" }>;
     }
-  /** The plugin holds Execute JavaScript the caller has not confirmed; nothing was written. */
-  | { status: "executeJavaScript"; incoming: InspectedHplugin; assets: ExecuteJavaScriptAsset[] };
+  /** The plugin holds Execute TypeScript the caller has not confirmed; nothing was written. */
+  | { status: "executeTypeScript"; incoming: InspectedHplugin; assets: ExecuteTypeScriptAsset[] };
 
 export interface PluginImportOptions {
-  /** The user confirmed the plugin's Execute JavaScript, or it comes from this computer's Engine Plugins library. */
-  allowExecuteJavaScript?: boolean;
+  /** The user confirmed the plugin's Execute TypeScript, or it comes from this computer's Engine Plugins library. */
+  allowExecuteTypeScript?: boolean;
 }
 
 /** What plugin discovery and mounting read from the project session that owns it. */
@@ -274,9 +274,9 @@ export class ProjectPlugins {
       }
     }
     // Foreign code is disclosed before anything is written; the caller confirms and imports again.
-    if (!options.allowExecuteJavaScript) {
-      const assets = await executeJavaScriptInPlugin(incoming);
-      if (assets.length > 0) return { status: "executeJavaScript", incoming, assets };
+    if (!options.allowExecuteTypeScript) {
+      const assets = await executeTypeScriptInPlugin(incoming);
+      if (assets.length > 0) return { status: "executeTypeScript", incoming, assets };
     }
     if (plan.kind === "conflict") {
       await applyPluginImport(this.host.storage, incoming, {

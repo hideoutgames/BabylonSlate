@@ -21,7 +21,7 @@ describe("movement event graphs", () => {
       id: "movement-events", kind: "event",
       nodes: [
         node(registry, "event", `flow.event.${eventType}`, { componentId: "movement" }),
-        node(registry, "consume", "debug.executeJavaScript", {
+        node(registry, "consume", "debug.executeTypeScript", {
           inputs: [{ name: "velocity", type: "vec3" }, { name: "speed", type: "float" }],
           body: "ctx.received = { velocity, speed };",
         }),

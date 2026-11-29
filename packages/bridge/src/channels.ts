@@ -158,7 +158,7 @@ export type ScriptBundleEntry = {
   /** Present when the graph is a DebugCommand OnCommandRun handler. */
   command?: ScriptConsoleCommand;
   /**
-   * Trust-gated nodes (Execute JavaScript, Open URL, Extension nodes) whose code `source` carries, as
+   * Trust-gated nodes (Execute TypeScript, Open URL, Extension nodes) whose code `source` carries, as
    * the compiler reported them (omitted for none). The editor refuses to run or package such a script
    * in a project this computer does not trust; the runtime ignores it, and exports leave it out.
    */

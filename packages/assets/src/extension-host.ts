@@ -128,7 +128,7 @@ export async function writeProjectExtension(
 }
 
 /** Starting game entry for a package whose Editor Only is turned off. */
-export const DEFAULT_EXTENSION_GAME_SOURCE = "// Exports from this file are the extension's game library.\n// Execute JavaScript nodes call them through extensions.<Library Name>.\nexport function describe(value) {\n  return `Value: ${value}`;\n}\n";
+export const DEFAULT_EXTENSION_GAME_SOURCE = "// Exports from this file are the extension's game library.\n// Execute TypeScript nodes call them through extensions.<Library Name>.\nexport function describe(value) {\n  return `Value: ${value}`;\n}\n";
 
 export interface ExtensionCodeFile {
   /** Package-relative path. */

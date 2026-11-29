@@ -16,14 +16,14 @@ function node(id: string, typeId: string, properties: Record<string, unknown> = 
   return { id, typeId, position: { x: 0, y: 0 }, pins: def.pins(properties), properties };
 }
 
-/** Event Tick -> Execute JavaScript doubling the tick's Delta Seconds, compiled with the Simulation's trace probes. */
+/** Event Tick -> Execute TypeScript doubling the tick's Delta Seconds, compiled with the Simulation's trace probes. */
 function tickScript(classId: string, parentClassId = "Actor"): CompiledScript {
   const graph: LogicGraph = {
     id: "event-graph",
     kind: "event",
     nodes: [
       node("tick", "flow.event.tick"),
-      node("js", "debug.executeJavaScript", {
+      node("js", "debug.executeTypeScript", {
         inputs: [{ name: "dt", type: FLOAT }],
         outputs: [{ name: "doubled", type: FLOAT }],
         body: "doubled = dt * 2;",
@@ -257,7 +257,7 @@ describe("runtime graph debugging", () => {
     runtime.tick();
     runtime.tick();
     const [first, second] = traces(mark);
-    // The event's Delta Seconds is reported when Execute JavaScript reads it, so it belongs to that visit.
+    // The event's Delta Seconds is reported when Execute TypeScript reads it, so it belongs to that visit.
     const visits = [
       [0, "tick", null, []],
       [0, "js", "exec", [["tick", "deltaSeconds", "out", "0.0167"], ["js", "in_dt", "in", "0.0167"], ["js", "out_doubled", "out", "0.0333"]]],

@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState } from "react";
-import { useExecuteJavaScriptReview } from "./execute-javascript-import-dialog";
-import type { ExecuteJavaScriptAsset } from "@haptic/core";
+import { useExecuteTypeScriptReview } from "./execute-typescript-import-dialog";
+import type { ExecuteTypeScriptAsset } from "@haptic/core";
 import {
   describeSkippedZipEntries,
   embedGltfImportBatch,
-  executeJavaScriptInImportFile,
+  executeTypeScriptInImportFile,
   expandImportZip,
   groupMsdfImportBatch,
   isImportableFileName,
@@ -57,21 +57,21 @@ type ImportGroup = {
 type ExpandedZipGroup = { zip: ImportFileBytes; files: ImportFileBytes[] };
 
 /**
- * The batch's assets that hold Execute JavaScript, read before any file is written, with the bytes of
+ * The batch's assets that hold Execute TypeScript, read before any file is written, with the bytes of
  * the files they come from (batch preparation keeps a `.hasset`'s bytes, though it may copy its entry).
  * A file that cannot be read here fails again when it imports, and is reported then.
  */
-async function executeJavaScriptInBatch(
+async function executeTypeScriptInBatch(
   batch: ReadonlyArray<{ file: ImportFileBytes; path: string }>,
   signal: AbortSignal,
-): Promise<{ assets: ExecuteJavaScriptAsset[]; files: Set<Uint8Array> }> {
-  const assets: ExecuteJavaScriptAsset[] = [];
+): Promise<{ assets: ExecuteTypeScriptAsset[]; files: Set<Uint8Array> }> {
+  const assets: ExecuteTypeScriptAsset[] = [];
   const files = new Set<Uint8Array>();
   for (const { file, path } of batch) {
     signal.throwIfAborted();
-    let found: ExecuteJavaScriptAsset[];
+    let found: ExecuteTypeScriptAsset[];
     try {
-      found = await executeJavaScriptInImportFile(file.name, file.bytes, path);
+      found = await executeTypeScriptInImportFile(file.name, file.bytes, path);
     } catch {
       continue;
     }
@@ -221,12 +221,12 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
     setImportedFileCount(0);
   }, []);
   const importInputRef = useRef<HTMLInputElement>(null);
-  /** The Execute JavaScript a batch would bring in, shown while the user decides; unmounting answers Cancel. */
+  /** The Execute TypeScript a batch would bring in, shown while the user decides; unmounting answers Cancel. */
   const {
-    assets: executeJavaScriptReview,
-    review: reviewExecuteJavaScript,
-    answer: answerExecuteJavaScriptReview,
-  } = useExecuteJavaScriptReview();
+    assets: executeTypeScriptReview,
+    review: reviewExecuteTypeScript,
+    answer: answerExecuteTypeScriptReview,
+  } = useExecuteTypeScriptReview();
   /** One import at a time: one started while another runs (its dialog open included) is refused, writing nothing. */
   const importRunningRef = useRef(false);
 
@@ -241,7 +241,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
    * find their sidecars by path.
    *
    * Before anything is written (ZIP folders included), the batch's `.hasset`
-   * files are read for Execute JavaScript; when any holds some, one dialog
+   * files are read for Execute TypeScript; when any holds some, one dialog
    * lists them, and Cancel ends the import as a cancel does.
    */
   const importPickedFiles = useCallback(
@@ -268,7 +268,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
         const groups: ImportGroup[] = [
           { folder: "", files: incoming.filter((file) => !isZipFileName(file.name)), imported: 0 },
         ];
-        /** The files (by their bytes) whose Execute JavaScript the user confirmed; every other file imports none. */
+        /** The files (by their bytes) whose Execute TypeScript the user confirmed; every other file imports none. */
         let confirmedFiles = new Set<Uint8Array>();
         await runWithContentBrowserImportBusy(
           setBusy,
@@ -281,13 +281,13 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                 onPhase: (patch) => updateImportProgress(signal, patch),
               });
               updateImportProgress(signal, { phase: "Checking Files", completed: 0, total: 1, fraction: null });
-              const disclosed = await executeJavaScriptInBatch([
+              const disclosed = await executeTypeScriptInBatch([
                 ...groups[0]!.files.map((file) => ({ file, path: file.name })),
                 ...zips.flatMap(({ zip, files }) => files.map((file) => ({ file, path: `${zip.name}/${file.name}` }))),
               ], signal);
               if (disclosed.assets.length > 0) {
                 setImportProgress(null);
-                if (!await reviewExecuteJavaScript(disclosed.assets)) controller.abort();
+                if (!await reviewExecuteTypeScript(disclosed.assets)) controller.abort();
                 signal.throwIfAborted();
               }
               confirmedFiles = disclosed.files;
@@ -329,7 +329,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                       hdrFaceSize: hdrImportFaceSize,
                       nearestTextures,
                       sidecars: file.sidecars,
-                      allowExecuteJavaScript: confirmedFiles.has(file.bytes),
+                      allowExecuteTypeScript: confirmedFiles.has(file.bytes),
                       signal,
                       onProgress: (fraction) => updateImportProgress(signal, { fraction }),
                     },
@@ -387,7 +387,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
         importRunningRef.current = false;
       }
     },
-    [assetRegistry, existingFolderPaths, nearestTextures, play, refreshAssetRegistry, reviewExecuteJavaScript, selectedRoot, setBusy, setImportErrors, updateImportProgress],
+    [assetRegistry, existingFolderPaths, nearestTextures, play, refreshAssetRegistry, reviewExecuteTypeScript, selectedRoot, setBusy, setImportErrors, updateImportProgress],
   );
 
   const handleImport = useCallback(async () => {
@@ -448,8 +448,8 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
   };
 
   return {
-    executeJavaScriptReview,
-    answerExecuteJavaScriptReview,
+    executeTypeScriptReview,
+    answerExecuteTypeScriptReview,
     importAbortRef,
     updateImportProgress,
     setImportProgress,

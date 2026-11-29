@@ -45,7 +45,7 @@ function edge(
 }
 
 /**
- * Event Tick → ExecuteJavaScript (advance x by dt) → Set Actor Location → Log.
+ * Event Tick → ExecuteTypeScript (advance x by dt) → Set Actor Location → Log.
  * Mirrors the smallest actor a user can script in the editor.
  */
 function movingActorGraph(registry: NodeRegistry): LogicGraph {
@@ -59,7 +59,7 @@ function movingActorGraph(registry: NodeRegistry): LogicGraph {
     kind: "event",
     nodes: [
       node(registry, "tick", "flow.event.tick"),
-      node(registry, "js", "debug.executeJavaScript", jsProps),
+      node(registry, "js", "debug.executeTypeScript", jsProps),
       node(registry, "move", "transform.setLocation"),
       node(registry, "self", "actor.getSelf"),
       node(registry, "log", "debug.log", { category: "Script" }),
@@ -506,14 +506,14 @@ describe("script host runs compiled graphs", () => {
     runtime.stop();
   });
 
-  it("maps a throw inside ExecuteJavaScript to bodyLine", async () => {
+  it("maps a throw inside ExecuteTypeScript to bodyLine", async () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "event-graph",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeJavaScript", {
+        node(registry, "js", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: "const a = 1;\nthrow new Error('from body');",
@@ -536,7 +536,7 @@ describe("script host runs compiled graphs", () => {
       toScript(graph, registry, "Thrower", "js-asset"),
     ]);
     const err = new Error("from body");
-    err.stack = `Error: from body\n    at execJs_js (haptic:///js-asset.js:${throwAnchor!.line}:1)`;
+    err.stack = `Error: from body\n    at execTs_js (haptic:///js-asset.js:${throwAnchor!.line}:1)`;
     const diagnostic = runtime.reportError(err);
     expect(diagnostic?.nodeId).toBe("js");
     expect(diagnostic?.bodyLine).toBe(2);
@@ -1081,7 +1081,7 @@ describe("script host runs compiled graphs", () => {
           valueType: "2d",
           "default:binding": { Input: { Name: "Move", Asset: "move" } },
         }),
-        node(registry, "js", "debug.executeJavaScript", jsProps),
+        node(registry, "js", "debug.executeTypeScript", jsProps),
         node(registry, "move", "transform.setLocation"),
         node(registry, "self", "actor.getSelf"),
       ],
@@ -1140,7 +1140,7 @@ describe("script host runs compiled graphs", () => {
         node(registry, "held", "input.actionEvent", {
           "default:binding": { Input: { Name: "Jump", Asset: "jump" } },
         }),
-        node(registry, "js", "debug.executeJavaScript", {
+        node(registry, "js", "debug.executeTypeScript", {
           ...jsProps,
           inputs: [{ name: "held", type: { kind: "bool" } }],
         }),

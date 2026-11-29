@@ -177,7 +177,7 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
         </Field>
         {!settings.editorOnly ? <>
           <Field data-invalid={libraryError ? true : undefined}>
-            <LabelHint hint="Execute JavaScript nodes call the game entry's exports as extensions.<Library Name>."><FieldLabel htmlFor="extension-edit-libraryName">Library Name</FieldLabel></LabelHint>
+            <LabelHint hint="Execute TypeScript nodes call the game entry's exports as extensions.<Library Name>."><FieldLabel htmlFor="extension-edit-libraryName">Library Name</FieldLabel></LabelHint>
             <Input id="extension-edit-libraryName" value={settings.libraryName} disabled={busy} aria-invalid={libraryError ? true : undefined} onChange={(event) => patch({ libraryName: event.target.value })} />
             {libraryError ? <FieldError>{libraryError}</FieldError> : null}
           </Field>

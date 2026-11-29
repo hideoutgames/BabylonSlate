@@ -110,7 +110,7 @@ const SELF_ACTOR_NODE_IDS: ReadonlySet<string> = new Set([
 export function shouldRegeneratePins(typeId: string): boolean {
   if (isDataGraphNode(typeId)) return true;
   if (typeId.startsWith("tween.")) return true;
-  if (typeId === "debug.executeJavaScript") return true;
+  if (typeId === "debug.executeTypeScript") return true;
   if (isInputEvent(typeId)) return true;
   if (SELF_ACTOR_NODE_IDS.has(typeId)) return true;
   // Signature pins of Event Dispatcher nodes and Create Event follow their `pins` rows.

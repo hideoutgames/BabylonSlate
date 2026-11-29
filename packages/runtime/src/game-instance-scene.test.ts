@@ -85,7 +85,7 @@ function sceneNamed(
 
 function giLoggerGraph(registry: NodeRegistry): LogicGraph {
   const js = (id: string, body: string) =>
-    node(registry, id, "debug.executeJavaScript", {
+    node(registry, id, "debug.executeTypeScript", {
       inputs: [{ name: "tag", type: STRING }],
       outputs: [],
       body,
@@ -277,12 +277,12 @@ describe("Game Instance native events and scene APIs", () => {
       nodes: [
         node(registry, "startLoad", "flow.event.sceneStartLoading"),
         node(registry, "finish", "flow.event.sceneFinishLoading"),
-        node(registry, "logStart", "debug.executeJavaScript", {
+        node(registry, "logStart", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: 'ctx.log("log", "Script", "p-start:" + ctx.getSceneLoadingProgress());',
         }),
-        node(registry, "logFinish", "debug.executeJavaScript", {
+        node(registry, "logFinish", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: 'ctx.log("log", "Script", "p-finish:" + ctx.getSceneLoadingProgress());',
@@ -324,17 +324,17 @@ describe("Game Instance native events and scene APIs", () => {
         node(registry, "finish", "flow.event.sceneFinishLoading"),
         node(registry, "exit", "flow.event.sceneExit"),
         node(registry, "end", "flow.event.end"),
-        node(registry, "logFinish", "debug.executeJavaScript", {
+        node(registry, "logFinish", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: 'const scene = ctx.getSceneReference(); ctx.log("log", "Script", "ref-finish:" + (scene && scene.getVariable("sceneName")));',
         }),
-        node(registry, "logExit", "debug.executeJavaScript", {
+        node(registry, "logExit", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: 'ctx.log("log", "Script", "ref-exit:" + (ctx.getSceneReference() == null));',
         }),
-        node(registry, "logEnd", "debug.executeJavaScript", {
+        node(registry, "logEnd", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: 'ctx.log("log", "Script", "ref-end:" + (ctx.getSceneReference() == null));',
@@ -389,7 +389,7 @@ describe("Game Instance native events and scene APIs", () => {
       kind: "event",
       nodes: [
         node(registry, "finish", "flow.event.sceneFinishLoading"),
-        node(registry, "logCast", "debug.executeJavaScript", {
+        node(registry, "logCast", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: [
@@ -600,7 +600,7 @@ describe("Game Instance native events and scene APIs", () => {
       kind: "event",
       nodes: [
         node(registry, "finish", "flow.event.sceneFinishLoading"),
-        node(registry, "log", "debug.executeJavaScript", {
+        node(registry, "log", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: [
@@ -722,7 +722,7 @@ describe("Game Instance native events and scene APIs", () => {
       kind: "event",
       nodes: [
         node(registry, "finish", "flow.event.sceneFinishLoading"),
-        node(registry, "log", "debug.executeJavaScript", {
+        node(registry, "log", "debug.executeTypeScript", {
           inputs: [],
           outputs: [],
           body: [

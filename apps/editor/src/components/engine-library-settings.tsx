@@ -61,7 +61,7 @@ export interface EngineLibraryProject<Entry> {
   notes(entry: Entry, enabled: boolean): string[];
   /**
    * Enables or disables it in the project; `archive` gives the package to copy in when the project has none.
-   * Resolves false when the person declined the copy (its Execute JavaScript), so nothing else changes.
+   * Resolves false when the person declined the copy (its Execute TypeScript), so nothing else changes.
    */
   setEnabled(guid: string, enabled: boolean, archive: () => Promise<Uint8Array>): Promise<boolean | void>;
 }

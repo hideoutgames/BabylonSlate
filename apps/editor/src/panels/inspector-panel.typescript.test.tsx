@@ -6,7 +6,7 @@ import { InspectorPanel } from "./inspector-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
 
-const state = vi.hoisted(() => ({ graph: { nodes: [{ id: "js", type: "debug.executeJavaScript", position: { x: 0, y: 0 }, data: {} }], edges: [], members: [] } as SerializedGraph }));
+const state = vi.hoisted(() => ({ graph: { nodes: [{ id: "js", type: "debug.executeTypeScript", position: { x: 0, y: 0 }, data: {} }], edges: [], members: [] } as SerializedGraph }));
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: "graph:assets/Test.class.hasset" }) }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: [{ id: "graph:assets/Test.class.hasset", ref: { kind: "graph", path: "assets/Test.class.hasset", label: "Test" }, content: state.graph, layout: null, dirty: false }],
@@ -20,7 +20,7 @@ vi.mock("../context/play-context", () => ({ usePlay: () => ({ focusedNodeId: nul
   usePlaySimulationDocumentId: () => null }));
 afterEach(cleanup);
 
-describe("Execute JavaScript Inspector", () => {
+describe("Execute TypeScript Inspector", () => {
   it("adds inputs and outputs and persists object, array and map types", async () => {
     const host = () => <PrefabEditingProvider initialSelectedId={null}><GraphEditingProvider initialSelectedNodeIds={["js"]}><InspectorPanel {...({} as IDockviewPanelProps)} /></GraphEditingProvider></PrefabEditingProvider>;
     const view = render(host());
@@ -48,15 +48,15 @@ describe("Execute JavaScript Inspector", () => {
   it("reports a name repeated across inputs and outputs", () => {
     const pin = { name: "value", type: { kind: "float" } };
     state.graph = {
-      nodes: [{ id: "js", type: "debug.executeJavaScript", position: { x: 0, y: 0 }, data: { inputs: [{ id: "a", ...pin }], outputs: [{ id: "b", ...pin }] } }],
+      nodes: [{ id: "js", type: "debug.executeTypeScript", position: { x: 0, y: 0 }, data: { inputs: [{ id: "a", ...pin }], outputs: [{ id: "b", ...pin }] } }],
       edges: [], members: [],
     } as SerializedGraph;
     render(<PrefabEditingProvider initialSelectedId={null}><GraphEditingProvider initialSelectedNodeIds={["js"]}><InspectorPanel {...({} as IDockviewPanelProps)} /></GraphEditingProvider></PrefabEditingProvider>);
-    expect(screen.getByTestId("js-name-error").textContent).toBe("Duplicate JS identifier: value");
+    expect(screen.getByTestId("ts-name-error").textContent).toBe("Duplicate pin name: value");
   });
 
   it("edits the function graph node, not an Event Graph node with the same id", async () => {
-    const eventNode = { id: "js", type: "debug.executeJavaScript", position: { x: 0, y: 0 }, data: {} };
+    const eventNode = { id: "js", type: "debug.executeTypeScript", position: { x: 0, y: 0 }, data: {} };
     state.graph = {
       nodes: [eventNode], edges: [], members: [{ id: "fn", kind: "function", name: "Run" }],
       functionGraphs: { fn: { nodes: [{ ...eventNode, data: {} }], edges: [] } },

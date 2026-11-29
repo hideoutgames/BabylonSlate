@@ -23,7 +23,7 @@ import {
 import type { LogicGraphCommit } from "../lib/logic-graph-document";
 
 const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data });
-const jsNode = (body: string) => node("js", "debug.executeJavaScript", { body, inputs: [{ name: "speed" }], outputs: [{ name: "result" }] });
+const jsNode = (body: string) => node("js", "debug.executeTypeScript", { body, inputs: [{ name: "speed" }], outputs: [{ name: "result" }] });
 const mathNode = (formula: string) => node("mx", "math.expression", { formula });
 const text3d = (id: string, text: string): SerializedComponent => {
   const component = createText3DComponent(id);
@@ -79,7 +79,7 @@ type Row = {
 
 const ROWS: Row[] = [
   {
-    name: "an Execute JavaScript body in a Class",
+    name: "an Execute TypeScript body in a Class",
     binding: { source: { kind: "graph", path: CHILD_PATH }, field: { kind: "graph-node", property: "body", location: { graph: "logic" }, functionId: null, nodeId: "js" } },
     content: { nodes: [jsNode("return speed;")], edges: [] },
     without: { nodes: [], edges: [] },
@@ -87,7 +87,7 @@ const ROWS: Row[] = [
     change: "graph",
   },
   {
-    name: "an Execute JavaScript body in a Class function",
+    name: "an Execute TypeScript body in a Class function",
     binding: { source: { kind: "graph", path: CHILD_PATH }, field: { kind: "graph-node", property: "body", location: { graph: "logic" }, functionId: "fn", nodeId: "js" } },
     content: { nodes: [], edges: [], functionGraphs: { fn: { nodes: [jsNode("return 1;")], edges: [] } } },
     without: { nodes: [jsNode("return 1;")], edges: [], functionGraphs: { fn: { nodes: [], edges: [] } } },

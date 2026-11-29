@@ -56,6 +56,14 @@ describe("editor boot imports", () => {
     expect(closure.filter((file) => CODE_EDITOR_IMPORT.test(readFileSync(join(SRC, file), "utf8")))).toEqual([]);
   });
 
+  it("keep Sucrase out of the Homepage and the Editor route, which load it with the first compile or graph holding Execute TypeScript", () => {
+    const closure = [...new Set(["main.tsx", "routes/editor-route.tsx"].flatMap((entry) => staticClosure(entry)))];
+    // The modules that strip types and validate graphs are reached, so an empty result is a finding.
+    for (const module of ["lib/typescript-strip.ts", "panels/graph-panel.tsx", "services/play-content-service.ts"]) expect(closure).toContain(module);
+    const SUCRASE_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^'"]*?\sfrom\s+)?["']sucrase["']/m;
+    expect(closure.filter((file) => SUCRASE_IMPORT.test(readFileSync(join(SRC, file), "utf8")))).toEqual([]);
+  });
+
   it("keep the Text Editor tab's page out of the Editor route, which loads it with the first Text Editor tab", () => {
     const closure = staticClosure("routes/editor-route.tsx");
     // The workspace that mounts it is reached, so an empty result is a finding.
