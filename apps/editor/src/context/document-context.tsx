@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -330,6 +331,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   }), [documentService]);
   /** Set once `closeDocumentsForPaths` exists; reload closes tabs whose file is gone. */
   const closeDocumentsForPathsRef = useRef<(paths: Iterable<string>) => void>(() => {});
+  /** Set once the edit pipeline exists; reload resyncs Class and Prefab instances. */
+  const documentsReloadedRef = useRef<(ids: readonly string[]) => void>(() => {});
   /** The registry epoch a remount that only re-read the files reached; it needs no Integrated status of its own. */
   const rereadEpochRef = useRef<number | null>(null);
   const noteRegistryReread = useCallback(() => {
@@ -367,6 +370,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     noteRegistryReread,
     sourceControlRef,
     journalBuffer,
+    documentsReloadedRef,
   });
   // Asset writes that are not saves (a new asset, an import, a move or delete,
   // a Texture encode) advance the registry: Integrated status follows them too.
@@ -533,6 +537,12 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       }),
     [bump, documentService, ensureDerived, journalBuffer, noteUndoHistoryCleared, projectService, scheduleDebouncedSave, setRecoveryPending],
   );
+  useLayoutEffect(() => {
+    documentsReloadedRef.current = (ids) => {
+      void editing.syncAfterReload(ids)
+        .catch((error) => { console.error("[editor] instance sync after a reload failed", error); });
+    };
+  }, [editing]);
 
   // Its layout effect follows the external-change hook's.
   const {
@@ -796,6 +806,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       // would otherwise keep the previous parent.
       setLastCompiledSignature(null);
       bump();
+      // Inherited prefab rows changed with the parent: instances of the Class and its subclasses follow.
+      await editing.syncPrefabsForSources([doc.ref]);
       return null;
     },
     [bump, documentService, editing, projectService],

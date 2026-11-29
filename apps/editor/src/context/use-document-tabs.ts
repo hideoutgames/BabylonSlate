@@ -122,14 +122,24 @@ export function useDocumentTabs({
   );
 
   const closeDocument = useCallback((id: string): void => {
+    const close = () => {
+      const doc = documentService.getDocument(id);
+      // Unsaved Class or Prefab edits leave with the tab: their instances return to the saved template.
+      const discarded = doc?.dirty ? doc.ref : null;
+      performCloseDocument(id);
+      if (discarded) {
+        void editing.syncPrefabsForSources([discarded])
+          .catch(error => { console.error("[editor] instance sync after a discarded close failed", error); });
+      }
+    };
     const allowed = documentTransitions.check({ kind: "close-document", documentId: id });
     if (typeof allowed === "boolean") {
-      if (allowed) performCloseDocument(id);
+      if (allowed) close();
     } else {
-      void allowed.then(result => { if (result) performCloseDocument(id); })
+      void allowed.then(result => { if (result) close(); })
         .catch(error => { console.error("[editor] document close was refused", error); });
     }
-  }, [documentTransitions, performCloseDocument]);
+  }, [documentService, documentTransitions, editing, performCloseDocument]);
 
   const closeDocumentsForPaths = useCallback(
     (paths: Iterable<string>) => {
@@ -243,8 +253,8 @@ export function useDocumentTabs({
       }
       sourceControlRef.current.onOpenDocument(ref.path);
       bump();
-      if (ref.kind === "scene") {
-        await editing.syncPrefabInstances({ quiet: true });
+      if (isSceneWorkspaceKind(ref.kind)) {
+        await editing.syncPrefabInstances({ quiet: true, documentIds: [documentId(ref)] });
       }
     },
     [bump, captureLayoutForId, checkSceneReplacement, editing, performCloseDocument, documentService, projectService, cancelSceneDocumentLoad, setPendingExclusiveScene, sceneDocumentLoadRef, setSceneDocumentLoad, sourceControlRef],
