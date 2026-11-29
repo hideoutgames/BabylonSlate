@@ -115,13 +115,13 @@ describe("object lifetime controls", () => {
 
   // A pass records the World's tick count after its frame: frame k (from 0) reports k + 1.
   it.each([
-    // Frames at 144, 60 and 30 Hz over 3.5 s: a pass in the frame that starts at each whole second (frame 0 holds
-    // second 0, which the Scene's first frame also collects for).
-    { hz: 144, frames: 504, expected: [1, 145, 289, 433] },
-    { hz: 60, frames: 210, expected: [1, 61, 121, 181] },
-    { hz: 30, frames: 105, expected: [1, 31, 61, 91] },
-    // 0.06 s frames: 0.96–1.02 s, 1.98–2.04 s and 3.00–3.06 s hold the multiples, frames 16, 33 and 50.
-    { hz: 1 / 0.06, frames: 58, expected: [1, 17, 34, 51] },
+    // Frames at 144, 60 and 30 Hz over 3.5 s: a pass in the frame that ends on each whole second, so none in the
+    // session's first frame.
+    { hz: 144, frames: 504, expected: [144, 288, 432] },
+    { hz: 60, frames: 210, expected: [60, 120, 180] },
+    { hz: 30, frames: 105, expected: [30, 60, 90] },
+    // 0.06 s frames: 0.96–1.02 s, 1.98–2.04 s and 2.94–3.00 s reach the multiples, frames 16, 33 and 49.
+    { hz: 1 / 0.06, frames: 58, expected: [17, 34, 50] },
   ])("runs a pass every Garbage Collection Interval of real time at $hz Hz", async ({ hz, frames, expected }) => {
     const first = await passTicks(1, 1 / hz, frames);
     expect(first).toEqual(expected);
@@ -144,8 +144,8 @@ describe("object lifetime controls", () => {
         const tick = lifetime.lastPass?.tickIndex;
         if (tick !== undefined && seen.at(-1) !== tick) seen.push(tick);
       }
-      // A pass every 30 frames of 1/60 s (frames 0 and 30): slow motion does not stretch housekeeping.
-      expect(seen).toEqual([1, 31]);
+      // A pass every 30 frames of 1/60 s (frames 29 and 59): slow motion does not stretch housekeeping.
+      expect(seen).toEqual([30, 60]);
     } finally {
       run.stop();
     }
@@ -222,8 +222,13 @@ function largeWorld(count: number, intervalSeconds = 1, now: () => number = () =
   return { world, roots, lifetime };
 }
 
-/** Runs 1/60 s frames from `first` until the cycle started there has finished; returns each frame's work units. */
+/**
+ * Runs 1/60 s frames from tick 1, where none is due before `first`, then from `first` until the cycle started there
+ * has finished; returns the work units of each frame from `first`.
+ */
 function runCycle(lifetime: RuntimeObjectLifetime, first: number): number[] {
+  for (let tick = 1; tick < first; tick++) lifetime.afterTick(tick, 1 / 60);
+  expect(lifetime.collector.collecting).toBe(false);
   const work: number[] = [];
   for (let tick = first; tick === first || lifetime.collector.collecting; tick++) {
     const before = lifetime.collector.workDone;

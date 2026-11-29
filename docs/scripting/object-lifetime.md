@@ -42,7 +42,7 @@ These never keep an object alive:
 
 Haptic checks which created objects are still reachable at the end of a frame, when no graph is running:
 
-- every **Garbage Collection Interval** while created objects exist or an actor was destroyed (Project Settings > General; 0.1 to 60 seconds, default 1). The interval is real time, so it is the same at any frame rate, and time dilation and Set Game Paused do not change it,
+- every **Garbage Collection Interval** while created objects exist or an actor was destroyed (Project Settings > General; 0.1 to 60 seconds, default 1), the first one interval after Play starts. The interval is real time, so it is the same at any frame rate, and time dilation and Set Game Paused do not change it,
 - when the main Scene changes,
 - and at the end of the frame in which [Collect Garbage](class/collect-garbage.md) or the `gc` [console command](../debugging/console.md) runs.
 

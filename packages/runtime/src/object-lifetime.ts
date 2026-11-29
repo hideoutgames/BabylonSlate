@@ -9,7 +9,7 @@ import type { RuntimeSubsystem } from "./runtime-subsystems";
 
 export { DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS } from "@haptic/core";
 
-/** Slack for a due time that lands on a frame boundary to within rounding: the frame that starts there is due. */
+/** Slack for a due time that lands on a frame boundary to within rounding: the frame that ends there is due. */
 const DUE_EPSILON = 1e-9;
 
 /**
@@ -50,9 +50,10 @@ interface ObjectLifetimeDeps {
 /**
  * When the collector runs, always at the end of a frame when no script is
  * mid-call. The collector keeps its own clock of the frames' real (undilated,
- * clamped) deltas; a cycle starts in the frame whose span of that clock holds a
- * multiple of `intervalSeconds` (the frame that starts on one counts, so the
- * session's first frame with time does), when none is in progress and
+ * clamped) deltas; a cycle starts in the frame whose span of that clock reaches
+ * a multiple of `intervalSeconds` (the frame that ends on one counts, the one
+ * that starts on it does not, so the first falls one interval into the
+ * session), when none is in progress and
  * collectable objects exist or an actor or layer was destroyed since the last
  * cycle began. The cadence is real time, so it does not change with the frame
  * rate, time dilation or a game pause. It marks at most
@@ -134,8 +135,8 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
     const interval = this.deps.intervalSeconds();
     const work = collector.size > 0 || world.destroyCount !== this.seenDestroyCount;
     if (!work || !(interval > 0)) return;
-    // A multiple of the interval in [from, to): the frame that starts on one is due, the one ending on it is not.
-    if (Math.ceil(to / interval - DUE_EPSILON) <= Math.ceil(from / interval - DUE_EPSILON)) return;
+    // A multiple of the interval in (from, to]: the frame that ends on one is due, the one starting on it is not.
+    if (Math.floor(to / interval + DUE_EPSILON) <= Math.floor(from / interval + DUE_EPSILON)) return;
     const start = this.deps.now();
     this.startCycle(tickIndex, world);
     collector.begin(this.deps.roots());
