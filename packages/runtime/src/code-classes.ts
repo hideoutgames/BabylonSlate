@@ -1,5 +1,6 @@
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { ActorComponent, type Actor, type EngineObject } from "@haptic/object-model";
+import { ActorComponent, codeBaseMembersFor, type Actor, type EngineObject } from "@haptic/object-model";
+import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
 import { isThenable } from "./tick-wait";
 
@@ -11,6 +12,7 @@ export const CODE_DEFINE_EXPORT = "__define";
 
 /** The Return Value key of a Code method called from a graph. */
 export const CODE_RETURN_VALUE = "Return Value";
+export type { CodeCall } from "./code-results";
 
 type CodeDefine = (parent: abstract new () => object) => unknown;
 type CodeClass = new () => Record<string, unknown>;
@@ -21,6 +23,8 @@ type CodeEntry = {
   className: string;
   define: CodeDefine;
   fields: ReadonlyArray<{ field: string; variable: string }>;
+  /** Each field's class default (the asset's, else a literal initialiser), for instances with no variable store. */
+  defaults: ReadonlyMap<string, unknown>;
 };
 
 /** What the table reads from its `ScriptHost`. */
@@ -31,6 +35,9 @@ export interface CodeClassHost {
 
 /** The per-object state of a Code instance: the instance and its tick interval accumulator. */
 type CodeInstance = { instance: Record<string, unknown>; tickElapsed: number; className: string };
+
+/** What the base constructor binds while the table makes an instance: its engine object, or none. */
+type Constructing = { self: EngineObject | null; className: string };
 
 /**
  * The Code classes of one `ScriptHost`: each Code asset's `__define` by class id, the classes built
@@ -47,12 +54,19 @@ export class CodeClassTable {
   private entries = new Map<string, CodeEntry>();
   private classes = new Map<string, CodeClass>();
   private instances = new WeakMap<EngineObject, CodeInstance>();
+  /**
+   * Instances of a class for an object of another class (a Behaviour Tree node's, on the actor running its tree), and
+   * a class's own instance for calls with no object (Debug Commands, Function Libraries, Editor Utility Objects).
+   */
+  private detached = new WeakMap<EngineObject, Map<string, CodeInstance>>();
+  private statics = new Map<string, CodeInstance>();
   private readonly bases = new Map<string, CodeClass>();
-  private readonly stack: ScriptContext[] = [];
-  /** Contexts of `async` methods still running, per object, newest last. */
-  private asyncContexts = new WeakMap<EngineObject, ScriptContext[]>();
+  /** The calls in progress, innermost last, with the instance each runs on. */
+  private readonly stack: Array<{ ctx: ScriptContext; instance: object }> = [];
+  /** Contexts of `async` methods still running, per instance, newest last. */
+  private asyncContexts = new WeakMap<object, ScriptContext[]>();
   /** The object an instance is being constructed for, which the base constructor binds. */
-  private constructing: EngineObject | null = null;
+  private constructing: Constructing | null = null;
   private readonly host: CodeClassHost;
 
   constructor(host: CodeClassHost) {
@@ -75,11 +89,17 @@ export class CodeClassTable {
         className: script.className?.trim() || script.classId,
         define: define as CodeDefine,
         fields: script.code.fields,
+        defaults: new Map(script.code.fields.flatMap(({ field, variable }) => {
+          const declared = script.variables?.find((entry) => entry.name === variable);
+          return declared && Object.hasOwn(declared, "defaultValue") ? [[field, declared.defaultValue] as const] : [];
+        })),
       });
     }
     this.entries = entries;
     this.classes = new Map();
     this.instances = new WeakMap();
+    this.detached = new WeakMap();
+    this.statics = new Map();
     this.asyncContexts = new WeakMap();
   }
 
@@ -94,22 +114,16 @@ export class CodeClassTable {
   }
 
   /**
-   * Runs `method` of `ctx.self`'s Code instance with `args`, as the call `ctx` belongs to. With
-   * `returnKey` (a method a graph calls) the result is `{ [returnKey]: value }`, or a thenable of it.
+   * Runs `method` of the Code instance `call.classId` has for `ctx.self` with `args`, as the call `ctx` belongs to,
+   * and hands the result to the engine as `call.result` says (`deliverCodeResult`).
    */
-  invoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, returnKey?: string): unknown {
-    const self = ctx.self;
-    if (!self) return returnKey ? {} : undefined;
-    const state = this.instanceFor(self);
-    if (!state) return returnKey ? {} : undefined;
+  invoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, call: CodeCall): unknown {
+    const state = this.instanceForCall(ctx.self, call.classId);
+    if (!state) return missingCodeResult(call.result);
     const fn = state.instance[method];
-    if (typeof fn !== "function") return returnKey ? {} : undefined;
-    const result = this.run(ctx, self, () => (fn as (...values: unknown[]) => unknown).apply(state.instance, args ? [...args] : []));
-    if (!returnKey) return result;
-    return isThenable(result)
-      ? { then: (resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) =>
-          result.then((value) => resolve({ [returnKey]: value }), reject) }
-      : { [returnKey]: result };
+    if (typeof fn !== "function") return missingCodeResult(call.result);
+    const result = this.run(ctx, state.instance, () => (fn as (...values: unknown[]) => unknown).apply(state.instance, args ? [...args] : []));
+    return deliverCodeResult(ctx, call.result, result);
   }
 
   /**
@@ -130,11 +144,11 @@ export class CodeClassTable {
     }
     const fn = state.instance.tick;
     if (typeof fn !== "function") return undefined;
-    return this.run(ctx, self, () => (fn as (delta: number) => unknown).call(state.instance, deltaSeconds));
+    return this.run(ctx, state.instance, () => (fn as (delta: number) => unknown).call(state.instance, deltaSeconds));
   }
 
-  private run(ctx: ScriptContext, self: EngineObject, call: () => unknown): unknown {
-    this.stack.push(ctx);
+  private run(ctx: ScriptContext, instance: object, call: () => unknown): unknown {
+    this.stack.push({ ctx, instance });
     let result: unknown;
     try {
       result = call();
@@ -144,9 +158,9 @@ export class CodeClassTable {
     // The host keeps a context whose call returned a thenable for that call alone, so an `async`
     // method reads it through `this.ctx` until it settles.
     if (isThenable(result)) {
-      const running = this.asyncContexts.get(self) ?? [];
+      const running = this.asyncContexts.get(instance) ?? [];
       running.push(ctx);
-      this.asyncContexts.set(self, running);
+      this.asyncContexts.set(instance, running);
       const done = () => {
         const index = running.lastIndexOf(ctx);
         if (index >= 0) running.splice(index, 1);
@@ -156,15 +170,65 @@ export class CodeClassTable {
     return result;
   }
 
-  /** The context `this.ctx` reads for `self`: the innermost call on it, else its newest `async` method's. */
-  private contextFor(self: EngineObject, className: string): ScriptContext {
+  /** The context `this.ctx` reads for `instance`: the innermost call on it, else its newest `async` method's. */
+  private contextFor(instance: object, className: string): ScriptContext {
     for (let index = this.stack.length - 1; index >= 0; index--) {
-      const ctx = this.stack[index]!;
-      if (ctx.self === self) return ctx;
+      const entry = this.stack[index]!;
+      if (entry.instance === instance) return entry.ctx;
     }
-    const running = this.asyncContexts.get(self);
+    const running = this.asyncContexts.get(instance);
     if (running && running.length > 0) return running[running.length - 1]!;
     throw new Error(`${className}: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …).`);
+  }
+
+  /**
+   * The instance a call of class `classId`'s entry point runs on: `self`'s own (its nearest Code class, so a child's
+   * override runs) when `self` is of that class; else `classId`'s instance for `self` (a Behaviour Tree node on its
+   * actor), or its one instance for calls with no object.
+   */
+  private instanceForCall(self: EngineObject | null, classId: string): CodeInstance | null {
+    if (self) {
+      const own = this.codeClassOf(self);
+      if (own && (own === classId || this.host.ancestry(own).includes(classId))) return this.instanceFor(self);
+    }
+    if (!this.entries.has(classId)) return null;
+    if (!self) {
+      let state = this.statics.get(classId);
+      if (!state) this.statics.set(classId, state = this.construct(null, classId));
+      return state;
+    }
+    let byClass = this.detached.get(self);
+    if (!byClass) this.detached.set(self, byClass = new Map());
+    let state = byClass.get(classId);
+    if (!state) byClass.set(classId, state = this.construct(self, classId));
+    return state;
+  }
+
+  /**
+   * A new instance of `classId` bound to `self` that keeps its fields itself (no variable store of its own class):
+   * each declared field starts at its class default.
+   */
+  private construct(self: EngineObject | null, classId: string): CodeInstance {
+    const Class = this.build(classId, new Set());
+    const className = this.entries.get(classId)!.className;
+    const previous = this.constructing;
+    this.constructing = { self, className };
+    let instance: Record<string, unknown>;
+    try {
+      instance = new Class();
+    } finally {
+      this.constructing = previous;
+    }
+    for (let current: string | undefined = classId; current !== undefined;) {
+      const entry = this.entries.get(current);
+      if (!entry) break;
+      for (const [field, value] of entry.defaults) {
+        if (!Object.hasOwn(instance, field)) continue;
+        instance[field] = structuredClone(value);
+      }
+      current = entry.parentClassId;
+    }
+    return { instance, tickElapsed: 0, className };
   }
 
   /** The Code class `self` runs: a Code Component's bound class, else the nearest Code class in its lineage. */
@@ -186,7 +250,7 @@ export class CodeClassTable {
     if (!classId) return null;
     const Class = this.build(classId, new Set());
     const previous = this.constructing;
-    this.constructing = self;
+    this.constructing = { self, className: this.entries.get(classId)!.className };
     let instance: Record<string, unknown>;
     try {
       instance = new Class();
@@ -244,15 +308,26 @@ export class CodeClassTable {
   }
 
   /**
-   * The base class a Code class of an engine parent extends: no-op lifecycle methods, so
-   * `super.beginPlay()` is always valid, `this.self`, `this.owner`, `this.ctx` and a few
-   * conveniences, each one call on the context. One per engine class id, made on first use.
+   * The base class a Code class of an engine parent extends: one method per member the engine base gives its
+   * classes (`codeBaseMembersFor`), each doing what the engine does with no override (`fallback`: nothing, a
+   * value, or an input passed through), so `super.<member>()` is always valid; and the root's `this.self`,
+   * `this.owner`, `this.ctx` and conveniences. One per engine class id, made on first use.
    */
   engineBase(engineClassId: string): CodeClass {
     let base = this.bases.get(engineClassId);
     if (base) return base;
     const Root = this.root();
     base = { [engineClassId]: class extends Root {} }[engineClassId] as unknown as CodeClass;
+    for (const member of codeBaseMembersFor(engineClassId).members) {
+      const fallback = member.fallback;
+      const method = fallback === undefined
+        ? function (): void {}
+        : "input" in fallback
+          ? function (...args: unknown[]): unknown { return args[fallback.input]; }
+          : function (): unknown { return structuredClone(fallback.value); };
+      Object.defineProperty(method, "name", { value: member.name });
+      Object.defineProperty(base.prototype, member.name, { value: method, writable: true, configurable: true });
+    }
     this.bases.set(engineClassId, base);
     return base;
   }
@@ -264,18 +339,17 @@ export class CodeClassTable {
     // What the base class reads from this table; arrows keep the table's own `this`.
     const table = {
       constructing: () => this.constructing,
-      className: (self: EngineObject) => this.codeClassNameFor(self),
-      contextFor: (self: EngineObject, className: string) => this.contextFor(self, className),
+      contextFor: (instance: object, className: string) => this.contextFor(instance, className),
     };
-    const instances = new WeakMap<object, { self: EngineObject; className: string }>();
+    const instances = new WeakMap<object, Constructing>();
     class HapticCodeObject {
       constructor() {
-        const self = table.constructing();
-        if (!self) throw new Error("A Code class is created by Haptic for its object; it cannot be constructed with new.");
-        instances.set(this, { self, className: table.className(self) });
+        const binding = table.constructing();
+        if (!binding) throw new Error("A Code class is created by Haptic for its object; it cannot be constructed with new.");
+        instances.set(this, binding);
       }
-      /** The engine object this instance runs on: the actor, component, Game Instance or object. */
-      get self(): EngineObject {
+      /** The engine object this instance runs on: the actor, component, Game Instance or object; null for a class called with none. */
+      get self(): EngineObject | null {
         return instances.get(this)!.self;
       }
       /** A component's actor; null for any other object. */
@@ -285,8 +359,7 @@ export class CodeClassTable {
       }
       /** The script API of the call in progress. */
       get ctx(): ScriptContext {
-        const state = instances.get(this)!;
-        return table.contextFor(state.self, state.className);
+        return table.contextFor(this, instances.get(this)!.className);
       }
       /** Seconds the current tick covers. */
       get deltaSeconds(): number {
@@ -307,20 +380,8 @@ export class CodeClassTable {
         const self = instances.get(this)!.self;
         this.ctx.destroyActor(self instanceof ActorComponent ? self.owner : self);
       }
-      beginPlay(): void {}
-      tick(deltaSeconds: number): void {
-        void deltaSeconds;
-      }
-      destroyed(): void {}
-      init(): void {}
-      end(): void {}
     }
     this.rootClass = HapticCodeObject as unknown as CodeClass;
     return this.rootClass;
-  }
-
-  private codeClassNameFor(self: EngineObject): string {
-    const classId = this.codeClassOf(self);
-    return (classId ? this.entries.get(classId)?.className : undefined) ?? self.classId;
   }
 }

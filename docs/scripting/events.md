@@ -72,11 +72,11 @@ For actor classes, **Actor Defaults** in the **Inspector** controls which events
 | Generate Hit Events | Turn off to stop **Event On Hit** for this actor. Physics still simulates. |
 | Generate Overlap Events | Turn off to stop the overlap events for this actor. |
 | Event Tick | **Inherit**, **Enabled** or **Disabled**. Disabled stops the actor's **Event Tick**; its components keep ticking. |
-| Tick Interval | Seconds between the actor's **Event Ticks**; 0 ticks every step. Input events still run every step. See [Tick Interval](class/event-tick.md#tick-interval). |
+| Tick Interval | Seconds between the actor's **Event Ticks**; 0 ticks every frame. Input events still run every frame. See [Tick Interval](class/event-tick.md#tick-interval). |
 | Tick On Pause | Off by default. Keeps the actor's **Event Tick**, input events, Delays and tweens running while the game is paused by [Set Game Paused](class/set-game-paused.md). |
 
 ## Notes
 
-- **Event Tick** passes **Delta Seconds**, the simulation time since the previous tick.
+- **Event Tick** runs once per frame and passes **Delta Seconds**, the time since the previous tick, which varies with the frame rate.
 - If an event is still waiting on a latent node such as [Delay](class/delay.md), new runs of that event on the same object are skipped until it finishes. This keeps **Event Tick** from piling up.
 - Collision events need a [Collider](../components/collider.md); see [Collision](../physics/collision.md).

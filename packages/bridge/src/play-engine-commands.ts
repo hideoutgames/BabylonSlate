@@ -83,6 +83,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "openUrl",
   "requestDeviceMotion",
   "animState",
+  "watchInsideFrustum",
   "animClocks",
   "tilemapAnimationTime",
   "waterTime",

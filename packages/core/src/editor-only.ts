@@ -79,7 +79,8 @@ export function isEditorOnlyAsset(
   parentOf: (id: string) => string | null | undefined,
 ): boolean {
   if (isEditorOnlyAssetType(header.type)) return true;
-  if (header.type !== "Class") return false;
+  // A graph Class or a Code class (`CLASS_ASSET_TYPES`) whose ancestry is an editor utility base.
+  if (header.type !== "Class" && header.type !== "Code") return false;
   return isEditorGraphClass(header.parentClass, parentOf);
 }
 

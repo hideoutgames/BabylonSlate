@@ -35,6 +35,7 @@ import type { RagdollWorldSync } from "./ragdoll-sync";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { RenderSlots } from "./render-slots";
 import type { RuntimeCamera } from "./runtime-camera";
+import type { InsideFrustumWatches } from "./inside-frustum";
 import type { RuntimeConsole } from "./runtime-console";
 import type { RuntimeInspectorService } from "./runtime-inspector-service";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
@@ -108,14 +109,19 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly gamePaused: boolean;
   readonly gamePauseVoices: GamePauseVoices;
   liveVoiceOwners(): Iterable<[voiceId: string, ownerGuid: string | null]>;
-  /** Get Game Time In Seconds: the dilated steps since the session started, advanced by the tick phases. */
+  /** Get Game Time In Seconds: the dilated frame deltas since the session started, advanced by the tick phases. */
   gameTimeSeconds: number;
-  /** Get Real Time In Seconds: the same steps without time dilation. */
+  /** Get Real Time In Seconds: the same frame deltas without time dilation. */
   realTimeSeconds: number;
+  /** The running frame's physics step length: the fixed step × the time dilation the frame captured. */
+  physicsStepSeconds: number;
   /** Reset by the Scene realizer's `startWorld`, advanced by the tick phases; the driver's `registerTileContent` re-sends it. */
   tilemapAnimationTimeMs: number;
   readonly hasAnimatedTiles: boolean;
+  /** Frame water time: advanced by each frame's game delta; script queries and Play water rendering read it. */
   readonly waterClock: WaterClock;
+  /** Physics water time: advanced by each fixed physics step; the steps evaluate water and buoyancy at it. */
+  readonly physicsWaterClock: WaterClock;
   /**
    * Decodes each Landscape and Foliage component's instance data onto the actor once, at realization: the binary HPLD or HPFG chunk of the Scene
    * document it was created from (`sceneGuid`), or inline data copied from a Class. Missing or damaged terrain warns.
@@ -181,6 +187,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly objectLifetime: RuntimeObjectLifetime;
   readonly actors: ActorRealization;
   readonly camera: RuntimeCamera;
+  readonly insideFrustum: InsideFrustumWatches;
   readonly waits: SimulationWaits;
   readonly simulation: SimulationSession;
   readonly scriptRuntime: ScriptRuntime;
@@ -241,7 +248,7 @@ export function setWorldGravity(rt: RuntimeComposition, gravity: { x: number; y:
  * the actor owns, then ragdolls, cables, spring arm probes, dynamic meshes and
  * animation graphs; a released slot then drops its ragdoll/cable/probe/mesh and BT state,
  * its owner's text reveal, its sent component-command state and, last,
- * a `RuntimeCamera` possession that targeted it. Scene Layers register next to
+ * a `RuntimeCamera` possession that targeted it, then its Inside Frustum watches. Scene Layers register next to
  * last: phase 1 cancels independent layer creation and removes its layers,
  * then the Scene realizer cancels the main Scene's realization and cleans
  * up what it acquired.
@@ -275,6 +282,7 @@ export function registerRuntimeSubsystems(rt: RuntimeComposition): void {
   });
   rt.subsystems.register(rt.renderEmitter);
   rt.subsystems.register(rt.camera);
+  rt.subsystems.register(rt.insideFrustum);
   rt.subsystems.register(rt.layers);
   rt.subsystems.register(rt.sceneRealizer);
   rt.subsystems.register(rt.objectLifetime);

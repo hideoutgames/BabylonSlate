@@ -4,7 +4,7 @@
  * fields with initialisers. Pure: the caller passes Sucrase's transform and acorn's parser
  * (`code-tools.ts` loads both lazily), so nothing here type checks or transpiles beyond the strip.
  */
-import { codeLifecycleMethod, humanizePropertyLabel } from "@haptic/core";
+import { humanizePropertyLabel } from "@haptic/core";
 
 type AcornParse = (input: string, options: Record<string, unknown>) => unknown;
 type SucraseTransform = (code: string, options: Record<string, unknown>) => { code: string };
@@ -17,6 +17,8 @@ export interface CodeSourceDiagnostic {
   column: number;
   /** A warning never stops the class compiling; absent means an error. */
   severity?: "warning";
+  /** How many characters from `column` the problem covers, when it names one token (the editor underlines them). */
+  length?: number;
 }
 
 /** The `extends` identifier is not the Parent's current class name: harmless (it names the Parent inside the source), so a warning. */
@@ -53,6 +55,13 @@ export interface CodeMethod {
   column: number;
 }
 
+/** A `super.<name>(…)` call in a method, at the authored line and column of `name`. */
+export interface CodeSuperCall {
+  name: string;
+  line: number;
+  column: number;
+}
+
 export interface CodeField {
   name: string;
   /** The variable the field is stored as on the object (Title Case, as graphs and the Inspector show it). */
@@ -85,6 +94,8 @@ export interface CodeSourceAnalysis {
   methods: CodeMethod[];
   /** Instance fields with an initialiser and a public name. */
   fields: CodeField[];
+  /** Every `super.<name>(…)` call in the class's methods. */
+  superCalls: CodeSuperCall[];
   diagnostics: CodeSourceDiagnostic[];
 }
 
@@ -99,7 +110,7 @@ type Node = { type: string; start: number; end: number; loc?: { start: { line: n
 function emptyAnalysis(stripped: string, diagnostics: CodeSourceDiagnostic[]): CodeSourceAnalysis {
   return {
     stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null,
-    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], diagnostics,
+    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], diagnostics,
   };
 }
 
@@ -285,6 +296,29 @@ function returnsValue(body: Node | null | undefined): boolean {
   return found;
 }
 
+/** The `super.<name>(…)` calls in `body`, nested arrow functions included. */
+function superCallNodes(body: Node | null | undefined): Node[] {
+  const found: Node[] = [];
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const item of node) visit(item); return; }
+    const current = node as Node;
+    if (typeof current.type !== "string") return;
+    if (current.type === "CallExpression") {
+      const callee = current.callee as Node;
+      if (callee.type === "MemberExpression" && (callee.object as Node).type === "Super" && !callee.computed && (callee.property as Node).type === "Identifier") {
+        found.push(callee.property as Node);
+      }
+    }
+    for (const [key, value] of Object.entries(current)) {
+      if (key === "loc" || key === "start" || key === "end" || key === "type") continue;
+      visit(value);
+    }
+  };
+  visit(body);
+  return found;
+}
+
 function memberName(key: Node): { name: string; private: boolean } | null {
   if (key.type === "PrivateIdentifier") return { name: `#${String(key.name)}`, private: true };
   if (key.type === "Identifier") return { name: String(key.name), private: String(key.name).startsWith("_") };
@@ -373,6 +407,7 @@ export function analyzeCodeSource(
   }
   const methods: CodeMethod[] = [];
   const fields: CodeField[] = [];
+  const superCalls: CodeSuperCall[] = [];
   const variables = new Map<string, string>();
   const body = (declaration.body as Node).body as Node[];
   for (const member of body) {
@@ -387,6 +422,7 @@ export function analyzeCodeSource(
     }
     if (member.type === "MethodDefinition") {
       const value = member.value as Node;
+      for (const property of superCallNodes(value.body as Node)) superCalls.push({ name: String(property.name), ...authoredAt(property) });
       if (member.kind === "constructor") {
         const params = value.params as Node[];
         const required = params.find((param) => param.type === "Identifier" || param.type === "ObjectPattern" || param.type === "ArrayPattern");
@@ -435,7 +471,6 @@ export function analyzeCodeSource(
   }
   const methodNames = new Map<string, string>();
   for (const method of methods) {
-    if (codeLifecycleMethod(method.name)) continue;
     const label = humanizePropertyLabel(method.name);
     const clash = methodNames.get(label);
     if (clash !== undefined) {
@@ -457,6 +492,7 @@ export function analyzeCodeSource(
     exportOffset,
     methods,
     fields,
+    superCalls,
     diagnostics,
   };
 }
@@ -482,6 +518,15 @@ export function renameCodeExtends(source: string, from: string, to: string): str
   const escaped = from.replace(/[$]/g, "\\$");
   const pattern = new RegExp(`(export\\s+default\\s+class(?:\\s+[A-Za-z_$][\\w$]*)?\\s*(?:<[^{]*?>)?\\s+extends\\s+)${escaped}(?![\\w$])`);
   return source.replace(pattern, (_match, head: string) => `${head}${to}`);
+}
+
+/**
+ * The source after its Parent changes to `parent`: the `extends` name rewritten and nothing else, so methods stay as
+ * written (the template is only ever written at creation) and validation reports any the new Parent never calls.
+ * Unchanged when the class has no `extends` name to rewrite.
+ */
+export function codeSourceForParent(source: string, analysis: Pick<CodeSourceAnalysis, "extendsRange">, parent: string): string {
+  return analysis.extendsRange ? replaceSourceRange(source, analysis.extendsRange, parent) : source;
 }
 
 /** `source` with the text in `range` replaced. */

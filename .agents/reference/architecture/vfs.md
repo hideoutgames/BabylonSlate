@@ -51,6 +51,7 @@ Unsaved new assets live in a `PendingWriteStorage` ([`pending-write-storage.ts`]
 - **Writes:** `stage(path, bytes)` holds a file; `writeBinary`/`writeText` to a pending path replace its bytes in memory; other writes and every `mkdir` go through. `remove` of a pending file drops it; of a folder removes the disk folder and drops pending files under it. `discard(paths?)` drops (a folder path drops its descendants). Binding or releasing a project folder drops everything.
 - **Flush:** `flush(paths?)` writes each pending file (creating parents) through the guarded inner storage and stops holding it; a failed write stays pending and is returned in `failed`; a file rewritten during its write stays pending with the newer bytes. `subscribe` fires when the pending set changes (not on byte updates).
 - **Workers** never hold project storage: the game worker, decoders, diff and thumbnail work receive bytes the main thread read through the overlay, and the OPFS storage worker sits below it.
+- Every Save All flushes, Auto-Save's included (see [asset-registry](asset-registry.md)), so by default a pending file lives at most one Auto-Save Interval.
 - Crash or reload loses pending files by design (no journal for them).
 
 ## App-owned libraries and derived data
@@ -91,7 +92,7 @@ Without the binary transport, the Documents tier crosses the Capacitor bridge on
 - A refused save keeps settings in memory for the session; an unreadable file keeps `automaticUpdatesEnabled` off (it may hold an opt-out). A failed native Preferences read never overwrites stored settings.
 - `compactMode` stays unset until chosen, so it follows the platform default (`resolveCompactMode`: on except on iOS and Android); Account → Application and Engine Settings → Interface edit it.
 - `appearance.theme` stays in the schema for stored files, but nothing reads it and Engine Settings does not show it (the editor is dark only).
-- Accessibility settings (`touchTargetScale`, `textSizePercent`, `reduceMotion`, `holdTimeMs`, `doubleTapTimeMs`, `numberSnapStrength`, `graphTapToConnect`, `graphPinScale`, `graphPinTypeLetters`) are stepped values: the schema rounds each number to its step and clamps it to its range on load. `graphCutToolMode` (`toggle` | `oneShot`, unknown values read as `toggle`) chooses whether a graph's Cut Links tool stays on; `AppSettingsProvider` passes it as `GraphInteractionSettings.cutToolOneShot`.
+- Accessibility settings (`touchTargetScale`, `textSizePercent`, `reduceMotion`, `holdTimeMs`, `doubleTapTimeMs`, `numberSnapStrength`, `graphTapToConnect`, `graphPinScale`, `graphPinTypeLetters`) are stepped values: the schema rounds each number to its step and clamps it to its range on load. `textAutoCorrect` (Auto-Correct, default on) is a boolean. `graphCutToolMode` (`toggle` | `oneShot`, unknown values read as `toggle`) chooses whether a graph's Cut Links tool stays on; `AppSettingsProvider` passes it as `GraphInteractionSettings.cutToolOneShot`.
 - Number settings clamp on load (for example `undoHistoryLength` 1–1000, `traceByteBudget` 1–256 MiB, default 128 MiB).
 
 ## Secrets and native HTTP

@@ -5,7 +5,7 @@ import { encodePackedAudioAsset } from "@haptic/assets";
 import { exportGame } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
-import type { BridgeHostMessage, BridgeWorkerMessage } from "@haptic/bridge";
+import type { BridgeHostMessage, BridgeWorkerMessage, GameFrameSource } from "@haptic/bridge";
 import type { AbstractEngine } from "@babylonjs/core";
 import { loadGameFromFiles } from "./artifact";
 import { startPlayer, type PlayerBootHandle } from "./boot";
@@ -106,13 +106,25 @@ async function fixture(withWater = false, saveGame?: SaveGameConfiguration, with
   root.append(canvas);
   document.body.append(root);
   const endFrame = new Set<() => void>();
+  let gameFrame = 0;
   const handle = {
     engine: { onEndFrameObservable: { add: (callback: () => void) => (endFrame.add(callback), callback), remove: (callback: () => void) => { endFrame.delete(callback); } } },
     loadScene: vi.fn(),
     acquireSceneSources: vi.fn(async () => () => {}), releaseInitialSources: vi.fn(), setCommandSourceLoader: vi.fn<(loader: rendering.CommandSourceLoader | null) => void>(),
     applySceneEnvironment: vi.fn(),
     resize: vi.fn(), setSize: vi.fn(), dispose: vi.fn(), whenReleased: vi.fn(async () => {}),
-    applyCommand: vi.fn(), pushSnapshot: vi.fn(), setPaused: vi.fn(),
+    applyCommand: vi.fn(), pushSnapshot: vi.fn(), setPaused: vi.fn(), releaseSnapshotFrame: vi.fn(),
+    // The view's game-frame cadence: each animation frame runs one tick around the frame's sample.
+    attachGameFrames: (source: GameFrameSource | null) => {
+      cancelAnimationFrame(gameFrame);
+      if (!source) return;
+      const frame = (now: number) => {
+        source.beforeSample(now);
+        source.afterSample(now);
+        gameFrame = requestAnimationFrame(frame);
+      };
+      gameFrame = requestAnimationFrame(frame);
+    },
     setGameTimePaused: vi.fn(), setGameInputEnabled: vi.fn(), ownsGamePointer: () => false, publishSceneLayerSize: vi.fn(),
     captureFrame: vi.fn(async () => ({ version: 1 })), cancelFrameCapture: vi.fn(),
     prepareSceneStream: vi.fn(async (_slots: readonly number[], _signal: AbortSignal, progress?: (value: number) => void) => { progress?.(1); }),
@@ -213,12 +225,12 @@ describe("player startup and Stop ownership", () => {
     await restore;
     input().ring.drain();
     input().pollGamepads();
-    expect(input().ring.drain()).toContainEqual({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [0], buttons: [0] });
+    expect(input().ring.drain()).toContainEqual({ kind: "gamepad", tick: 1, gamepadIndex: 0, axes: [0], buttons: [0] });
     pad.axes[0] = 0; pad.buttons[0]!.value = 0;
     input().pollGamepads(); input().ring.drain();
     pad.axes[0] = 0.8; pad.buttons[0]!.value = 1;
     input().pollGamepads();
-    expect(input().ring.drain()).toContainEqual({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [0.8], buttons: [1] });
+    expect(input().ring.drain()).toContainEqual({ kind: "gamepad", tick: 1, gamepadIndex: 0, axes: [0.8], buttons: [1] });
   });
 
   it("releases the view freeze and input hold of a failed Preview boundary", async () => {
@@ -325,7 +337,7 @@ describe("player startup and Stop ownership", () => {
     expect(input().ring.drain()).toEqual([]);
     worker.command({ channel: "command", payload: { type: "sessionPaused", paused: false } });
     input().pollGamepads();
-    expect(input().ring.drain()).toEqual([{ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [1], buttons: [0] }]);
+    expect(input().ring.drain()).toEqual([{ kind: "gamepad", tick: 1, gamepadIndex: 0, axes: [1], buttons: [0] }]);
   });
 
   it("reopens a packed player's checkpoint through the real in-process fallback", async () => {
@@ -612,9 +624,9 @@ describe("player startup and Stop ownership", () => {
     const create = vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((...args) => {
       const runtime = createRuntime(...args);
       vi.spyOn(runtime, "loadPhysics").mockResolvedValue(undefined);
-      const advance = runtime.advance.bind(runtime);
-      vi.spyOn(runtime, "advance").mockImplementation((elapsed) => {
-        if (!throwTick) return advance(elapsed);
+      const frame = runtime.frame.bind(runtime);
+      vi.spyOn(runtime, "frame").mockImplementation((elapsed, options) => {
+        if (!throwTick) return frame(elapsed, options);
         throwTick = false;
         throw new Error("Tick failed");
       });
@@ -639,7 +651,7 @@ describe("player startup and Stop ownership", () => {
       if (!ready.mock.calls.length) throw new Error("Scene readiness is still open");
     });
     expect(failCopy).toBe(false);
-    expect(vi.mocked(runtime.advance).mock.calls.length).toBeGreaterThan(1);
+    expect(vi.mocked(runtime.frame).mock.calls.length).toBeGreaterThan(1);
   });
 
   it("delivers capture configuration and explicit requests from the worker to the renderer", async () => {

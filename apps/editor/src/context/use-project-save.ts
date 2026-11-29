@@ -97,6 +97,8 @@ export function useProjectSave({
   recoveryPendingRef,
 }: ProjectSaveDeps) {
   const saveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The Auto-Save Interval the pending auto-save was started with. */
+  const armedIntervalRef = useRef(0);
   /** Drops the pending auto-save; the next edit or resume starts a new interval. */
   const cancelDebouncedSave = useCallback(() => {
     if (!saveDebounceRef.current) return;
@@ -108,6 +110,16 @@ export function useProjectSave({
   const autoSaveDeferredRef = useRef(false);
   /** An auto-save came due while the recovery choice was open. */
   const recoveryDeferredRef = useRef(false);
+  /** Save All runs admitted and not yet settled (auto-save's included). */
+  const savesInFlightRef = useRef(0);
+  /** `scheduleDebouncedSave`, for the save path declared before it. */
+  const scheduleDebouncedSaveRef = useRef<() => void>(() => {});
+  /** Dirty documents, never-saved new assets or unsaved Project Settings. */
+  const hasUnsavedWork = useCallback(() =>
+    documentService.getDirtyDocuments().length > 0 ||
+    projectService.unsavedAssetPaths.length > 0 ||
+    projectSaveState.current.isDirty(projectDocumentRef.current),
+  [documentService, projectService, projectSaveState, projectDocumentRef]);
   const projectWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const enqueueProjectWrite = useCallback(<T,>(operation: () => Promise<T>): Promise<T> => {
     const pending = projectWriteQueue.current.then(operation);
@@ -123,16 +135,14 @@ export function useProjectSave({
    * (`locked`); a Save All the user asked for (`reportLocked`) lists them in
    * the Save Failed prompt, while Auto-Save skips them quietly.
    *
-   * `saveNewAssets` (every Save All but Auto-Save's) also writes the unsaved
-   * new assets: their open documents are saved first (into memory, since
-   * their files are still pending), then every pending file is written, so
-   * a file never gets its creation bytes over newer document content. A file
-   * that cannot be written stays unsaved (`assets-failed`, listed in Save
-   * Failed). Without it, documents of unsaved assets are skipped and stay dirty.
+   * Every run also writes the unsaved new assets: their open documents are
+   * saved first (into memory, since their files are still pending), then every
+   * pending file is written, so a file never gets its creation bytes over
+   * newer document content. A file that cannot be written stays unsaved
+   * (`assets-failed`, listed in Save Failed only for `reportLocked`).
    */
   const runSaveAll = useCallback((options: {
     reportLocked?: SaveFailedPurpose;
-    saveNewAssets?: boolean;
   } = {}): Promise<SaveAllOutcome> => {
     const unsavedCount = () => projectService.unsavedAssetPaths.length;
     // Keep the immutable authored document as the only save source. A session
@@ -157,6 +167,7 @@ export function useProjectSave({
     // meanwhile, so the viewports hold their frames until this save settles.
     // A commit holding the project's writes is waited for first, with the
     // viewports drawing: the save then runs as soon as the commit ends.
+    savesInFlightRef.current += 1;
     return enqueueProjectWrite(async () => { await projectService.whenWritesAdmitted(); return withEditorViewportFramesHeld(async (): Promise<SaveAllOutcome> => {
     if (refusePendingRecovery()) return "recovery-pending";
     if (refuseLocked()) return "authoring-locked";
@@ -197,11 +208,7 @@ export function useProjectSave({
         progress.phase("navigation");
         await flushNavBakeForSave(writer);
         captureAllLayouts();
-        // Auto-Save leaves never-saved assets, their documents included, to an explicit Save All.
-        const pendingPaths = options.saveNewAssets ? null : new Set(projectService.unsavedAssetPaths);
-        const dirtyDocs = documentService.getDirtyDocuments()
-          .filter((doc) => !pendingPaths?.has(doc.ref.path))
-          .map((doc) => ({ ...doc }));
+        const dirtyDocs = documentService.getDirtyDocuments().map((doc) => ({ ...doc }));
         const blocked = dirtyDocs.flatMap((doc) => {
           const lock = lockedByOther(doc.ref.path);
           return lock ? [{ doc, lock }] : [];
@@ -244,11 +251,8 @@ export function useProjectSave({
             journalBuffer.append(guid, journalDiscardLine(doc.id, new Date().toISOString()));
           }
         }
-        let failedAssets: { path: string; error: unknown }[] = [];
-        if (options.saveNewAssets) {
-          progress.phase("new-assets");
-          failedAssets = (await writer.saveUnsavedAssets()).failed;
-        }
+        progress.phase("new-assets");
+        const failedAssets = (await writer.saveUnsavedAssets()).failed;
         progress.phase("compile");
         if (document.settings.compileOnSave) {
           setLastCompiledSignature(await playContent.compileOpenGraphs(document.settings.tags));
@@ -346,7 +350,12 @@ export function useProjectSave({
         progress.finish();
       }
     });
-    }); });
+    }); }).finally(() => {
+      savesInFlightRef.current -= 1;
+      // New assets whose files could not be written (or that a flush notice
+      // ignored while this save ran) wait for the next auto-save.
+      if (savesInFlightRef.current === 0 && projectService.unsavedAssetPaths.length > 0) scheduleDebouncedSaveRef.current();
+    });
   }, [
     cancelDebouncedSave,
     enqueueProjectWrite,
@@ -365,9 +374,9 @@ export function useProjectSave({
     sourceControlRef,
   ]);
   /**
-   * Auto-save: a refusal pauses it with a status message, never a prompt, and
-   * documents someone else has locked are skipped quietly. Never-saved new
-   * assets are not written (only an explicit Save All writes them).
+   * Auto-save: the same Save All, new assets included. A refusal or a failed
+   * write shows a status message, never a prompt, and documents someone else
+   * has locked are skipped quietly.
    */
   const saveProject = useCallback(() => runSaveAll(), [runSaveAll]);
   /** Save All the user asked for: documents someone else has locked are listed in Save Failed. */
@@ -376,7 +385,7 @@ export function useProjectSave({
     // commits first: the edits apply synchronously, before the queued save reads any content.
     // Auto-save does not, so it never commits text mid-typing.
     flushTextDrafts();
-    return runSaveAll({ reportLocked: purpose, saveNewAssets: true });
+    return runSaveAll({ reportLocked: purpose });
   }, [runSaveAll]);
 
   const scheduleDebouncedSave = useCallback(() => {
@@ -388,9 +397,16 @@ export function useProjectSave({
       cancelDebouncedSave();
       return;
     }
-    if (saveDebounceRef.current || autoSavePausedRef.current) return;
+    if (autoSavePausedRef.current) return;
     const interval =
       projectDocumentRef.current?.settings.autoSaveIntervalMs ?? 120_000;
+    // Later edits keep the running interval; a changed Auto-Save Interval
+    // (itself a settings change that lands here) starts a new one.
+    if (saveDebounceRef.current) {
+      if (armedIntervalRef.current === interval) return;
+      cancelDebouncedSave();
+    }
+    armedIntervalRef.current = interval;
     saveDebounceRef.current = setTimeout(() => {
       saveDebounceRef.current = null;
       // Turned off another way meanwhile (a reloaded project.json).
@@ -405,15 +421,23 @@ export function useProjectSave({
         recoveryDeferredRef.current = true;
         return;
       }
+      // A save is still writing: this one waits a fresh interval instead of queueing behind it.
+      if (savesInFlightRef.current > 0) {
+        scheduleDebouncedSaveRef.current();
+        return;
+      }
       const guid = projectService.guid;
       setAutoSaveStatus({ state: "saving" });
       void saveProject().then(
         (outcome) => {
           if (projectService.guid !== guid) return;
           // Documents someone else has locked stay unsaved without a word: Save All names them.
+          // New assets that could not be written stay unsaved; the next auto-save tries them again.
           setAutoSaveStatus(outcome === "saved" || outcome === "locked"
             ? { state: "saved" }
-            : { state: "error", message: "Auto-Save Paused. Use Save All to review the pending changes." });
+            : outcome === "assets-failed"
+              ? { state: "error", message: "Auto-Save could not write every new asset. Use Save All to see which." }
+              : { state: "error", message: "Auto-Save Paused. Use Save All to review the pending changes." });
         },
         (error: unknown) => {
           if (projectService.guid !== guid) return;
@@ -425,42 +449,40 @@ export function useProjectSave({
       );
     }, interval);
   }, [cancelDebouncedSave, projectService, saveProject, projectDocumentRef, recoveryPendingRef]);
+  scheduleDebouncedSaveRef.current = scheduleDebouncedSave;
+
+  // A new asset held unsaved starts the interval as an edit does. Notices
+  // during a save (its own flush) are left to the save's end.
+  useEffect(() => projectService.onUnsavedAssetsChange(() => {
+    if (savesInFlightRef.current === 0 && projectService.unsavedAssetPaths.length > 0) scheduleDebouncedSave();
+  }), [projectService, scheduleDebouncedSave]);
 
   /** After Recover or Discard: an auto-save the choice held, or unsaved work, starts a fresh interval. */
   const resumeAfterRecovery = useCallback(() => {
     const deferred = recoveryDeferredRef.current;
     recoveryDeferredRef.current = false;
-    if (
-      projectService.guid &&
-      (deferred || documentService.getDirtyDocuments().length > 0 || projectSaveState.current.isDirty(projectDocumentRef.current))
-    ) {
+    if (projectService.guid && (deferred || hasUnsavedWork())) {
       scheduleDebouncedSave();
     }
-  }, [documentService, projectService, scheduleDebouncedSave, projectDocumentRef, projectSaveState]);
+  }, [hasUnsavedWork, projectService, scheduleDebouncedSave]);
 
   const setAutoSavePaused = useCallback((paused: boolean) => {
     if (autoSavePausedRef.current === paused) return;
     autoSavePausedRef.current = paused;
     if (paused) {
       cancelDebouncedSave();
-    } else if (
-      projectService.guid &&
-      (documentService.getDirtyDocuments().length > 0 || projectSaveState.current.isDirty(projectDocumentRef.current))
-    ) {
+    } else if (projectService.guid && hasUnsavedWork()) {
       scheduleDebouncedSave();
     }
-  }, [cancelDebouncedSave, documentService, projectService, scheduleDebouncedSave, projectDocumentRef, projectSaveState]);
+  }, [cancelDebouncedSave, hasUnsavedWork, projectService, scheduleDebouncedSave]);
 
   useEffect(() => subscribeEditorQuiet(() => {
     if (editorQuiet() || !autoSaveDeferredRef.current) return;
     autoSaveDeferredRef.current = false;
-    if (
-      projectService.guid &&
-      (documentService.getDirtyDocuments().length > 0 || projectSaveState.current.isDirty(projectDocumentRef.current))
-    ) {
+    if (projectService.guid && hasUnsavedWork()) {
       scheduleDebouncedSave();
     }
-  }), [documentService, projectService, scheduleDebouncedSave, projectDocumentRef, projectSaveState]);
+  }), [hasUnsavedWork, projectService, scheduleDebouncedSave]);
 
   /**
    * Writes `project.json` now, in the project write queue: a Save All already

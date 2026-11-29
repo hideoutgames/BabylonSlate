@@ -18,7 +18,7 @@ A new script starts with [Event Begin Play](class/event-begin-play.md) and [Even
 | Scene Layer Script | Once per copy of the layer. Two copies of the same layer each run their own script with their own variables. |
 
 - **Begin Play** runs when the Scene or layer has finished loading, so its actors exist. It runs before those actors' own Begin Play.
-- **Tick** runs every simulation step while the Scene or layer is running. It pauses with the game.
+- **Tick** runs every frame while the Scene or layer is running. It pauses with the game.
 - **Destroyed** runs when the Scene unloads (Change Scene, or a streamed Scene unloading) or when the layer is removed. A layer that belongs to a Scene is removed with it.
 - Self is the Scene, or the Scene Layer copy. A Scene Layer Script can pass itself to the Scene Layer camera nodes, and its physics queries see only its layer.
 
@@ -32,6 +32,8 @@ Add Node lists, under **Scene Actors**, one Get node for each actor the Scene or
 | [Get Scene Actor Component](class/get-scene-actor-component.md) | A component of that actor, titled with both names: **Get Point Light (Lamp)**. |
 
 They always return this copy's own actor, never one with the same name in another Scene or layer copy. Renaming an actor or component renames the nodes. If you delete the actor or component, the node shows an error until you remove it.
+
+The **Script** panel also lists the actors under **Variables**, in a **Scene Actors** folder that starts collapsed. Each row is a read-only reference to one actor, typed as its class, in Outliner order; it follows the Scene or layer as you add, rename, remove or reorder actors, even before you save. Drag a row onto the graph, or choose **Get** from its menu, to add its **Get Scene Actor** node. The rows are not variables: you cannot rename, delete, retype or set them, and a variable of your own can share an actor's name. The folder is hidden while the Scene or layer places no actors.
 
 Under **Scene Timeline Clips**, [Get Scene Timeline Clip](class/get-scene-timeline-clip.md) returns one of the document's [Timeline Clips](../scenes/timeline.md), titled with its name: **Get Intro Timeline Clip**. Connect it to **Play Timeline Clip**, **Stop Timeline Clip** and the other [Timeline Clip nodes](../scenes/timeline.md#control-a-clip-from-a-script), or bind its [events](../scenes/timeline.md#bind-to-a-clips-events).
 

@@ -514,14 +514,19 @@ export class ScriptHost {
   }
 
   /**
-   * Event Tick for an actor with a Tick Interval (`tickStride` > 1). Every step the hook runs adds that
-   * step's delta; Event Tick runs on the steps where `(tickIndex + spawnOrder) % tickStride === 0`, so
-   * actors of one Class spread over the steps and keep their phase when others are destroyed, and it
-   * receives the summed delta. Get Delta Seconds reads the same delta while the event runs.
+   * Event Tick for an actor with a Tick Interval (`tickStride` > 1). Every frame the hook runs adds that
+   * frame's delta; Event Tick runs on the frames where the session's real time, counted in fixed steps and
+   * offset by `spawnOrder`, passes a multiple of `tickStride` (`tickIntervalDue`; without it, the steps where
+   * `(tickIndex + spawnOrder) % tickStride === 0`), so actors of one Class spread over time and keep their
+   * phase when others are destroyed, and it receives the summed delta. Get Delta Seconds reads the same delta
+   * while the event runs.
    */
   private dispatchIntervalTick(loaded: LoadedScript[], self: Actor, ctx: TickContext): void {
     self.eventTickElapsed += ctx.dt;
-    if ((ctx.tickIndex + self.spawnOrder) % self.tickStride !== 0) return;
+    const due = this.services.tickIntervalDue
+      ? this.services.tickIntervalDue(self.tickStride, self.spawnOrder)
+      : (ctx.tickIndex + self.spawnOrder) % self.tickStride === 0;
+    if (!due) return;
     const deltaSeconds = self.eventTickElapsed;
     self.eventTickElapsed = 0;
     const previous = this.intervalTickDeltaSeconds;

@@ -13,6 +13,14 @@ Each scene simulates one physics world. Select nothing in the scene to show **Sc
 
 A 2D world simulates on the X/Y plane. Bodies in a Scene Layer never collide with bodies in the scene.
 
+## Physics steps and frames
+
+Scripts run once per displayed frame, but physics simulates in fixed steps of 1/60 second, so it behaves the same at any frame rate. Each frame runs the steps the time since the last frame owes: at 30 frames a second most frames run two steps, at 120 about every other frame runs one, and a frame can run none. A long frame runs at most four steps.
+
+- Bodies show where the last step left them, so on a display faster than 60 Hz a falling or rolling body can move in small stairs.
+- [Event On Hit](../scripting/class/event-on-hit.md) and the overlap events run after each step, so a frame can deliver several or none.
+- Movement keeps the input your scripts give in a frame for every step of that frame. See [Movement](movement.md).
+
 ## Make an actor simulate
 
 An actor needs a **Rigid Body** and at least one **Collider** on the same actor. A Collider on an actor with no Rigid Body (and none of the [sources below](#collision-without-a-rigid-body)) is not simulated: it blocks nothing, raises no events and is not found by traces. For a trigger volume or a fixed collider, add a Rigid Body and set its **Motion Type** to **Static**.

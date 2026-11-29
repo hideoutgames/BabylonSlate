@@ -56,6 +56,12 @@ export type EngineScriptEvent = {
   name: string;
   eventType: string;
   exportName: string;
+  /**
+   * The values the engine passes with the event, by the key it reads them from (`ctx.args.<name>`; Tick's
+   * `deltaSeconds` is the call's own). The event node's data outputs are these pins; a Code class's method takes
+   * them as parameters in this order.
+   */
+  params?: readonly EngineScriptPin[];
 };
 
 /**
@@ -67,6 +73,11 @@ export type EngineOverridableFunction = {
   name: string;
   description?: string;
   pins: readonly GraphClassMemberPin[];
+  /**
+   * What the engine uses when no Class overrides it: an input passed through (`input`, a pin name) or a value.
+   * A Code class's `super` call returns it.
+   */
+  fallback?: { input: string } | { value: unknown };
 };
 
 export type EngineClassScriptApi = {
@@ -150,10 +161,12 @@ const TEXT2D_VARIABLES: readonly EngineScriptVariable[] = [
 /** Runs on a Rich Text 2D Appear Mode for each letter whenever the reveal moves. */
 export const RICH_TEXT_LETTER_APPEAR_EVENT: EngineScriptEvent = {
   name: "On Letter Appear", eventType: "flow.event.richTextLetterAppear", exportName: "onLetterAppear",
+  params: [{ name: "letter", typeId: "object", direction: "out", typeClassId: "RichText2DLetter" }, { name: "alpha", typeId: "float", direction: "out" }],
 };
 /** Runs on a Rich Text 2D Letter Effect every tick with the letters inside its tag. */
 export const RICH_TEXT_UPDATE_LETTERS_EVENT: EngineScriptEvent = {
   name: "On Update Letters", eventType: "flow.event.richTextUpdateLetters", exportName: "onUpdateLetters",
+  params: [{ name: "letters", typeId: "object", direction: "out", typeClassId: "RichText2DLetter", container: "array" }, { name: "deltaSeconds", typeId: "float", direction: "out" }, { name: "strength", typeId: "float", direction: "out" }],
 };
 
 /** Runs on the owner of a 2D Rich Text as each letter starts appearing on a forward reveal. */
@@ -178,6 +191,7 @@ export const RICH_TEXT_GET_KEYS_FUNCTION: EngineOverridableFunction = {
     { name: "then", typeId: "exec", direction: "out" },
     { name: "Keys", typeId: "string", direction: "out", container: "array" },
   ],
+  fallback: { value: [] },
 };
 
 /** The Get Tag a Rich Text 2D Decorator overrides: the name of the tag it handles, called when scripts load. */
@@ -189,6 +203,7 @@ export const RICH_TEXT_GET_TAG_FUNCTION: EngineOverridableFunction = {
     { name: "then", typeId: "exec", direction: "out" },
     { name: "Tag", typeId: "string", direction: "out" },
   ],
+  fallback: { value: "" },
 };
 
 /**
@@ -206,6 +221,8 @@ export const RICH_TEXT_DECORATE_FUNCTION: EngineOverridableFunction = {
     { name: "Component", typeId: "object", typeClassId: "2DRichTextComponent", direction: "in" },
     { name: "Markup", typeId: "string", direction: "out" },
   ],
+  // No Markup leaves the tag as written.
+  fallback: { value: null },
 };
 
 /**
@@ -221,6 +238,8 @@ export const CUSTOM_EASING_CURVE_EVALUATE_FUNCTION: EngineOverridableFunction = 
     { name: "Alpha", typeId: "float", direction: "in" },
     { name: "Value", typeId: "float", direction: "out" },
   ],
+  // Linear, as a curve with no Evaluate bakes.
+  fallback: { input: "Alpha" },
 };
 
 const TEXT_CHANGED: EngineScriptEvent = {
@@ -307,17 +326,26 @@ const MOVEMENT_EVENTS: readonly EngineScriptEvent[] = [
   { name: "On Movement Landed", eventType: "flow.event.movementLanded", exportName: "onMovementLanded" },
 ];
 
-const INIT_EVENT: EngineScriptEvent = {
+const SCENE_NAME_ARG: EngineScriptPin = { name: "sceneName", typeId: "string", direction: "out" };
+const STREAMED_SCENE_ARGS: readonly EngineScriptPin[] = [
+  { name: "streamingActor", typeId: "object", typeClassId: "SceneStreamingActor", direction: "out" },
+  { name: "scene", typeId: "object", typeClassId: "Scene", direction: "out" },
+];
+const SCENE_LAYER_ARGS: readonly EngineScriptPin[] = [{ name: "sceneLayer", typeId: "object", typeClassId: "SceneLayer", direction: "out" }];
+const SCENE_ACTOR_ARGS: readonly EngineScriptPin[] = [{ name: "actor", typeId: "object", typeClassId: "Actor", direction: "out" }];
+
+export const INIT_EVENT: EngineScriptEvent = {
   name: "On Init",
   eventType: "flow.event.init",
   exportName: "onInit",
 };
-const TICK_EVENT: EngineScriptEvent = {
+export const TICK_EVENT: EngineScriptEvent = {
   name: "Tick",
   eventType: "flow.event.tick",
   exportName: "onTick",
+  params: [{ name: "deltaSeconds", typeId: "float", direction: "out" }],
 };
-const END_EVENT: EngineScriptEvent = {
+export const END_EVENT: EngineScriptEvent = {
   name: "On End",
   eventType: "flow.event.end",
   exportName: "onEnd",
@@ -338,21 +366,25 @@ const GAME_INSTANCE_EVENTS: readonly EngineScriptEvent[] = [
     name: "On First Scene Loaded",
     eventType: "flow.event.firstSceneLoaded",
     exportName: "onFirstSceneLoaded",
+    params: [SCENE_NAME_ARG],
   },
   {
     name: "On Scene Start Loading",
     eventType: "flow.event.sceneStartLoading",
     exportName: "onSceneStartLoading",
+    params: [SCENE_NAME_ARG],
   },
   {
     name: "On Scene Finish Loading",
     eventType: "flow.event.sceneFinishLoading",
     exportName: "onSceneFinishLoading",
+    params: [SCENE_NAME_ARG],
   },
   {
     name: "On Scene Exit",
     eventType: "flow.event.sceneExit",
     exportName: "onSceneExit",
+    params: [SCENE_NAME_ARG],
   },
 ];
 
@@ -364,36 +396,43 @@ const SCENE_SUBSYSTEM_EVENTS: readonly EngineScriptEvent[] = [
     name: "On Scene Loaded",
     eventType: "flow.event.sceneLoaded",
     exportName: "onSceneLoaded",
+    params: [SCENE_NAME_ARG],
   },
   {
     name: "On Streamed Scene Loaded",
     eventType: "flow.event.streamedSceneLoaded",
     exportName: "onStreamedSceneLoaded",
+    params: STREAMED_SCENE_ARGS,
   },
   {
     name: "On Streamed Scene Unloaded",
     eventType: "flow.event.streamedSceneUnloaded",
     exportName: "onStreamedSceneUnloaded",
+    params: STREAMED_SCENE_ARGS,
   },
   {
     name: "On Scene Layer Added",
     eventType: "flow.event.sceneLayerAdded",
     exportName: "onSceneLayerAdded",
+    params: SCENE_LAYER_ARGS,
   },
   {
     name: "On Scene Layer Removed",
     eventType: "flow.event.sceneLayerRemoved",
     exportName: "onSceneLayerRemoved",
+    params: SCENE_LAYER_ARGS,
   },
   {
     name: "On Scene Actor Spawned",
     eventType: "flow.event.sceneActorSpawned",
     exportName: "onSceneActorSpawned",
+    params: SCENE_ACTOR_ARGS,
   },
   {
     name: "On Scene Actor Destroyed",
     eventType: "flow.event.sceneActorDestroyed",
     exportName: "onSceneActorDestroyed",
+    params: SCENE_ACTOR_ARGS,
   },
 ];
 
@@ -738,6 +777,8 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Layer", typeId: "int", propertyKey: "layer" },
       { name: "Mask", typeId: "int", propertyKey: "mask" },
       { name: "Overlap Mask", typeId: "int", propertyKey: "overlapMask" },
+      // Measured by the renderer on demand (`InsideFrustumWatches` in the runtime), never stored on the component.
+      { name: "Inside Frustum", typeId: "bool", propertyKey: "insideFrustum", getOnly: true },
     ],
     functions: [GET_MATERIAL],
   },
@@ -1212,6 +1253,7 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Dead Zone", typeId: "float", propertyKey: "deadZone" },
       { name: "Horizontal Axis", typeId: "string", propertyKey: "horizontalControl" },
       { name: "Vertical Axis", typeId: "string", propertyKey: "verticalControl" },
+      { name: "Movement Vector 2D", typeId: "vec2", propertyKey: "movementVector2D", getOnly: true },
     ],
   },
   {

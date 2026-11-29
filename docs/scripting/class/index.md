@@ -67,7 +67,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Value Changed](event-on-value-changed.md) | Runs when the value of a slider, numeric input or progress bar changes. |
 | [Event On Save Migration](event-on-save-migration.md) | Updates a staged copy of an older save while Load Game runs. |
 | [Event On Scalability Changed](event-on-scalability-changed.md) | Runs when the renderer confirms or rejects the latest quality request. |
-| [Event Tick](event-tick.md) | Runs on every simulation step, giving the time since the previous one. |
+| [Event Tick](event-tick.md) | Runs once on every frame, or every **Tick Interval**, giving the time since the previous tick. |
 
 ## Flow
 
@@ -984,7 +984,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Get Current Frame Count](get-current-frame-count.md) | Returns how many frames the game has finished since Play started. |
 | [Get Date Now](get-date-now.md) | Returns today's date in UTC. |
-| [Get Delta Seconds](get-delta-seconds.md) | Returns the length of the current simulation step in seconds, scaled by time dilation. |
+| [Get Delta Seconds](get-delta-seconds.md) | Returns the length of the current frame in seconds, scaled by time dilation. |
 | [Get Game Time In Seconds](get-game-time-in-seconds.md) | Returns the game time since Play started, scaled by time dilation. |
 | [Get Local Date Now](get-local-date-now.md) | Returns today's date in the device's time zone. |
 | [Get Local Time Now](get-local-time-now.md) | Returns the current time of day in the device's time zone. |

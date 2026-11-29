@@ -11,6 +11,8 @@ export type Diagnostic = {
   relatedNodeId?: string;
   bodyLine?: number;
   bodyColumn?: number;
+  /** Characters from `bodyColumn` the problem covers, when it names one token; the code editor underlines them. */
+  bodyLength?: number;
   actorId?: string;
   componentId?: string;
 };
@@ -29,6 +31,7 @@ export function diagnostic(
     relatedNodeId: partial.relatedNodeId,
     bodyLine: partial.bodyLine,
     bodyColumn: partial.bodyColumn,
+    ...(partial.bodyLength !== undefined ? { bodyLength: partial.bodyLength } : {}),
     actorId: partial.actorId,
     componentId: partial.componentId,
   };

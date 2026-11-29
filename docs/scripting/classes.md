@@ -39,7 +39,7 @@ For components without any logic, a [Prefab](../assets/prefab.md) is lighter tha
 | Window | Contents |
 | --- | --- |
 | **Event Graph** | The class's events. Each function opens in its own tab beside it, marked with the function icon. |
-| **Class** | The class's **Functions**, **Variables**, **Events**, **Event Dispatchers** and **Interfaces**. Use **+** on a section to add one. Each entry shows its kind: a type colour for variables (a square for a Delegate), and for functions, events, [Event Dispatchers](event-dispatchers.md) and interfaces the icon their nodes show left of the title, such as **E** for events, a gamepad for input events, a plain **ƒ** for Pure functions, a clock for functions that wait and a plug for interface implementations. |
+| **Class** | The class's **Functions**, **Variables**, **Events**, **Event Dispatchers** and **Interfaces**. Use **+** on a section to add one. Each entry shows its kind: a type colour for variables (a square for a Delegate), and for functions, events, [Event Dispatchers](event-dispatchers.md) and interfaces the icon their nodes show left of the title, such as **E** for events, a gamepad for input events, a plain **ƒ** for Pure functions, a clock for functions that wait and a plug for interface implementations. In a [Scene Script or Scene Layer Script](scene-scripts.md#reach-your-actors), **Variables** ends with a collapsed **Scene Actors** folder of read-only references to the placed actors. |
 | **Inspector** | Settings of the selected node or class member. |
 | **Compiler Results** | Errors and warnings for this class. |
 | **Prefab** | Actor classes only: a preview of the components with gizmos. |
@@ -101,3 +101,5 @@ A **DebugCommand** class adds a command to the Play console.
 3. Finish the logic with [Report Command](class/report-command.md) to send a success flag and a message back to the console.
 
 Your commands are included in every exported game, so [Execute Console Command](class/execute-console-command.md) can run them anywhere. Names used by built-in commands are reserved. See [Console](../debugging/console.md).
+
+A Debug Command can also be written as a [Code](code.md#what-each-parent-gives-you) asset: its `run` method runs the command, with the command's arguments as its parameters.

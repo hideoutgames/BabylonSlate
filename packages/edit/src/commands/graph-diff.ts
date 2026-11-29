@@ -8,6 +8,7 @@ import {
   RemoveNodeCommand,
   SetGraphMembersCommand,
   SetGraphActorDefaultsCommand,
+  SetGraphGameInstanceDefaultsCommand,
   SetGraphOverlayDesignCommand,
   SetGraphComponentsCommand,
   SetGraphFunctionGraphsCommand,
@@ -184,6 +185,7 @@ export function diffGraphCommands(
   | SetGraphComponentsCommand
   | SetGraphFunctionGraphsCommand
   | SetGraphActorDefaultsCommand
+  | SetGraphGameInstanceDefaultsCommand
   | SetGraphOverlayDesignCommand
 > {
   const commands: Array<
@@ -197,6 +199,7 @@ export function diffGraphCommands(
     | SetGraphComponentsCommand
     | SetGraphFunctionGraphsCommand
     | SetGraphActorDefaultsCommand
+    | SetGraphGameInstanceDefaultsCommand
     | SetGraphOverlayDesignCommand
   > = [];
 
@@ -261,6 +264,12 @@ export function diffGraphCommands(
   if (!actorDefaultsEqual(before.actorDefaults, after.actorDefaults)) {
     commands.push(
       new SetGraphActorDefaultsCommand(before.actorDefaults, after.actorDefaults),
+    );
+  }
+
+  if (JSON.stringify(before.gameInstanceDefaults ?? {}) !== JSON.stringify(after.gameInstanceDefaults ?? {})) {
+    commands.push(
+      new SetGraphGameInstanceDefaultsCommand(before.gameInstanceDefaults, after.gameInstanceDefaults),
     );
   }
 

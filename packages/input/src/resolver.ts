@@ -309,6 +309,11 @@ export class InputResolver {
     this.gestures.setViewSize(width, height);
   }
 
+  /** An on-screen control's raw value (a 2D Joystick axis) as of the last resolved tick; 0 when released. */
+  touchAxis(controlId: string): number {
+    return this.state.touchAxes.get(controlId) ?? 0;
+  }
+
   /**
    * Apply one tick's events and return the resolved action / axis snapshot.
    * `deltaSeconds` is game time (Held Seconds); `inputSeconds`, real time for

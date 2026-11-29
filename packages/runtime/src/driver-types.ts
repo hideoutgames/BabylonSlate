@@ -50,6 +50,7 @@ import type { RegisteredPostProcess } from "./scene-post-process";
 import type { PhysicsWorldKind } from "@haptic/physics";
 import type { RuntimeDiagnostic, SessionDiagnosticAggregator } from "./diagnostics";
 import type { LogSeverity } from "./log-ring";
+import type { FrameOptions } from "./tick-pipeline";
 import type { PhysicsWorldSync } from "./physics-sync";
 import type { CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { AcquireRuntimeScene } from "./scene-source";
@@ -225,8 +226,13 @@ export interface RuntimeDriver {
   captureSimulationState(request: SimulationCaptureRequest): Promise<SimulationSceneCaptureResult>;
   applyRuntimeMaterialEditResult(message: Extract<ControlMessage, { type: "runtimeMaterialEditPrepared" | "runtimeMaterialEditApplied" }>): void;
   tick(): void;
-  /** Fixed-step catch-up from wall/accumulated time; capped. */
-  advance(elapsedSeconds: number): void;
+  /**
+   * One frame of game logic for `realDeltaSeconds` of host time (clamped to four fixed steps), running the fixed
+   * physics steps the accumulated real time owes. `frameTimeMs` is the host clock the frame stands for, in epoch
+   * milliseconds (`performance.timeOrigin` plus the frame clock), carried as `SnapshotHeader.poseTimeMs`;
+   * `physicsSteps` forces the step count (trace replay). `tick()` is one fixed-step frame with one physics step.
+   */
+  frame(realDeltaSeconds: number, options?: FrameOptions): void;
   pushInput(events: readonly RawInputEvent[]): void;
   pushInputBuffer(buffer: ArrayBuffer): void;
   /** Most recent resolved input tick (empty before the first tick). */
@@ -236,6 +242,8 @@ export interface RuntimeDriver {
   sharedSnapshotBuffers(): import("@haptic/bridge").SharedSnapshotBuffers | null;
   /** Update the main-thread visibility bitset for `whenVisible` Animation Graph actors. */
   setAnimVisibility(visible: Uint32Array, maxSlotId: number): void;
+  /** The renderer's Inside Frustum report (`insideFrustum` control); the runtime owns `inside` from now on. */
+  applyInsideFrustum(inside: Uint32Array, serial: number): void;
   readonly snapshotCapacity: number;
   readonly snapshotGeneration: number;
   /**
@@ -243,6 +251,8 @@ export interface RuntimeDriver {
    * between them, so a transport posts a pose only when it moved.
    */
   readonly snapshotSerial: number;
+  /** Frames run so far: the `frameId` the next snapshot write carries, and what a `frameDone` answer reports. */
+  readonly frameId: number;
   getWorld(): World;
   getDiagnostics(): SessionDiagnosticAggregator;
   /** Add a host/native console message to both live output and dumplog. */

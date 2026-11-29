@@ -17,7 +17,7 @@ import { nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
-  classRowIdentity, pinPickerColorVar, useAssetOpen, useTouchUi, type PropertyRow,
+  classRowIdentity, pinPickerColorVar, primeSoftKeyboard, useAssetOpen, useTouchUi, type PropertyRow,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
@@ -271,6 +271,8 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
   const addField = (picker: FieldPickerType) => {
     const changes = typeChanges(picker, undefined);
     if (!stored || !changes) return;
+    // The rename opens after the commit settles: hold the on-screen keyboard from the tap.
+    primeSoftKeyboard();
     const field: SaveGameField = { id: crypto.randomUUID(), name: nextCopyName(NEW_FIELD_NAME, stored.fields.map((entry) => entry.name)), ...changes };
     void commit({ ...stored, fields: [...stored.fields, field] }).then((applied) => {
       if (!applied) return;

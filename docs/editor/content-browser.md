@@ -17,7 +17,7 @@ The toolbar above the grid has:
 | Control | Use |
 | --- | --- |
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
-| New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is unsaved until you choose **Save All**. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
+| New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is unsaved until you choose **Save All** or auto-save runs. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
 | Search assets… | Filter the grid by name. In the top **assets** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **assets**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**. |
@@ -52,7 +52,7 @@ Double-tap empty space in the grid to open the **New Asset** menu there. Hold or
 
 ### Create from assets
 
-The **Create** items build a new asset from the selected assets. Each one appears only when every selected asset is of a type it takes, and no folder is selected. The new asset goes in the same folder as its source (the first selected asset, in name order) and opens. When one choice makes several assets, none of them opens. Like **New Asset**, they are unsaved until you choose **Save All**.
+The **Create** items build a new asset from the selected assets. Each one appears only when every selected asset is of a type it takes, and no folder is selected. The new asset goes in the same folder as its source (the first selected asset, in name order) and opens. When one choice makes several assets, none of them opens. Like **New Asset**, they are unsaved until you choose **Save All** or auto-save runs.
 
 New assets are named after their source. If that name is taken by an asset of the same type in the folder, `_1`, `_2`, … is added.
 
@@ -92,7 +92,7 @@ A `-`, `.` or space works in place of `_`, and case does not matter, so `Rock_al
 
 ## New folders
 
-**New Folder** creates a folder named `NewFolder` (`NewFolder_1`, `_2`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
+**New Folder** creates a folder named `NewFolder` (`NewFolder_1`, `_2`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
 
 Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the folder tree, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
 

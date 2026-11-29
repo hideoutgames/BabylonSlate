@@ -35,6 +35,16 @@ Select an actor, then choose **Add Component > Rendering > Mesh**. You can also 
 - Add a [Deformer](deformer.md) or [Outline](outline.md) to the same actor to bend or outline the mesh.
 - Its **Get Material** function returns the Material Object to change its parameters from a script, such as with [Set Material Vector3 Parameter](../scripting/class/set-material-vector3-parameter.md). It is empty while the Mesh has no Material of its own.
 
+## Inside Frustum
+
+**Inside Frustum** is a read-only Boolean variable: true while the mesh's bounds meet the view of the camera the game draws the world through. Read it with **Get Inside Frustum** on a Mesh component.
+
+- It tests bounds, not pixels. It can be true when the mesh is near an edge of the view without showing there, or when something in front hides it. It never says whether the mesh is hidden behind other objects.
+- The bounds are the ones the renderer culls the mesh with, so a skeletal pose, a Material's World Position Offset and a Deformer count as far as the renderer allows for them.
+- It reads false while the actor or the component is hidden, for a Mesh in a Scene Layer, for a Mesh with nothing to draw (such as a Model that is still loading), and when nothing renders the game.
+- The renderer measures it after each frame and the game reads it on a later tick, so it lags what you see by a frame or two. The first read starts the measurement and reads false; after that it follows the view. Meshes that no script reads are never measured.
+- It works with perspective and orthographic cameras, in Play and in built games.
+
 ## Related
 
 - [Models](../graphics/models.md)

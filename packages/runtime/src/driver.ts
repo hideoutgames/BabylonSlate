@@ -107,7 +107,7 @@ import { refreshStaleTilemaps, type ModelPayload, type SpriteAnimationPayload, t
 import { initNavigation, type NavObstacleKind, type NavPoint } from "@haptic/navigation";
 import { RuntimeSubsystems } from "./runtime-subsystems";
 import type { RenderSlots } from "./render-slots";
-import type { TickPipeline } from "./tick-pipeline";
+import type { FrameOptions, TickPipeline } from "./tick-pipeline";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
@@ -134,6 +134,7 @@ import type { CameraShakes } from "./camera-shakes";
 import { createCameraShakes } from "./runtime-camera-shakes";
 import type { EventDelegate } from "./script-dispatchers";
 import type { RuntimeCamera } from "./runtime-camera";
+import { InsideFrustumWatches } from "./inside-frustum";
 import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import { SimulationBlocks } from "./simulation-blocks";
 import type { SimulationWaits } from "./simulation-waits";
@@ -238,10 +239,13 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly gamePauseVoices = new GamePauseVoices();
   gameTimeSeconds = 0;
   realTimeSeconds = 0;
+  physicsStepSeconds = 0;
   tilemapAnimationTimeMs = 0;
   hasAnimatedTiles = false;
-  /** Simulated water time: physics, buoyancy, script queries and Play water rendering share it. */
+  /** Frame water time: script queries and Play water rendering read it. */
   readonly waterClock = new WaterClock();
+  /** Physics water time: the fixed steps evaluate water and buoyancy at it. */
+  readonly physicsWaterClock = new WaterClock();
 
   // Scene documents and render target sources.
   playScene: SerializedScene | undefined;
@@ -367,6 +371,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly behaviourTrees: BehaviourTreeRuntime;
   readonly actors: ActorRealization;
   readonly camera: RuntimeCamera;
+  readonly insideFrustum: InsideFrustumWatches;
   readonly waits: SimulationWaits;
   readonly simulation: SimulationSession;
   readonly scriptRuntime: ScriptRuntime;
@@ -460,6 +465,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.actors = createActorRealization(this);
     this.particleEffects = createParticleEffects(this, options);
     this.camera = createCamera(this, options);
+    this.insideFrustum = new InsideFrustumWatches({ slot: (actor) => this.actorSlot(actor), emit: (command) => this.emit(command) });
     this.waits = createWaits(this);
 
     // 2. Session identity, scripts and the inspector.
@@ -1081,7 +1087,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       tilesets,
     );
     this.hasAnimatedTiles = hasAnimatedTiles(tilemaps, tilesets);
-    if (this.hasAnimatedTiles) this.emit({ type: "tilemapAnimationTime", elapsedMs: this.tilemapAnimationTimeMs });
+    if (this.hasAnimatedTiles) this.emit({ type: "tilemapAnimationTime", elapsedMs: this.tilemapAnimationTimeMs, frameId: 0 });
     this.physics.registerTileContent(tilemaps, tilesets, options.pixelsPerUnit);
   }
 
@@ -1360,8 +1366,13 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     }
   }
 
-  advance(elapsedSeconds: number): void {
-    this.ticks.advance(elapsedSeconds);
+  /**
+   * One frame of game logic for `realDeltaSeconds` of host time, with the physics steps it owes
+   * (`TickPipeline.frame`). `options.frameTimeMs`, the host clock this frame stands for in epoch milliseconds
+   * (`performance.timeOrigin` plus the frame clock), is the pose time its snapshot carries (`SnapshotHeader.poseTimeMs`).
+   */
+  frame(realDeltaSeconds: number, options?: FrameOptions): void {
+    this.ticks.frame(realDeltaSeconds, options);
   }
 
   copySnapshot(out: Float32Array): boolean {
@@ -1376,6 +1387,11 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   setAnimVisibility(visible: Uint32Array, maxSlotId: number): void {
     this.animGraphs.setVisibility(visible, maxSlotId);
+  }
+
+  /** The renderer's Inside Frustum report (`insideFrustum`); the runtime owns `inside` from now on. */
+  applyInsideFrustum(inside: Uint32Array, serial: number): void {
+    this.insideFrustum.apply(inside, serial);
   }
 
   getWorld(): World {

@@ -86,3 +86,5 @@ A Function Library holds functions that every Class graph in the project can cal
 3. In any other graph, open **Add Node** and choose **Call** followed by the function's name.
 
 An **EditorFunctionLibrary** works the same way, but its functions can be called only from editor tools. See [Editor Scripting](editor-scripting.md).
+
+A Function Library can also be written as a [Code](code.md#what-each-parent-gives-you) asset: each of its public methods is a function graphs call.

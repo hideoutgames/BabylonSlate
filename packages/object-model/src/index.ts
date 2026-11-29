@@ -46,6 +46,24 @@ export {
   type EngineScriptVariable,
 } from "./engine-script-api";
 export {
+  ACTOR_LIFECYCLE_EVENTS,
+  BT_DECORATOR_EVENTS,
+  BT_SERVICE_EVENTS,
+  BT_TASK_EVENTS,
+  COMMAND_RUN_EVENT,
+  EDITOR_UTILITY_EVENTS,
+  codeBaseMembersFor,
+  codeTypeForPin,
+  engineClassAncestry,
+  engineClassEvents,
+  engineClassOverridableFunctions,
+  type CodeBaseMember,
+  type CodeBaseMemberArg,
+  type CodeBaseMemberParam,
+  type CodeBaseMemberResult,
+  type CodeBaseMembers,
+} from "./engine-class-members";
+export {
   ClassRegistry,
   MAX_CLASS_INHERITANCE_DEPTH,
   hydrateClassVariableValue,

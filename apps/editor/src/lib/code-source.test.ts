@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { compileCodeAsset } from "./code-compile";
-import { codeLifecycleFor } from "./code-template";
 import { hasCodeSourceErrors, isCodeClassName, renameCodeExtends, replaceSourceRange } from "./code-source";
 import { loadCodeTools } from "./code-tools";
 
@@ -33,20 +31,6 @@ describe("analyzeCodeSource diagnostics", () => {
 
   it("accepts a constructor whose parameters have defaults", async () => {
     expect(await diagnose("export default class A extends Actor {\n  constructor(speed = 2) { super(); }\n}\n")).toEqual([]);
-  });
-
-  it("reports lifecycle methods that the Parent's lifecycle never runs", async () => {
-    const tools = await loadCodeTools();
-    const analysis = tools.analyze("export default class Match extends GameInstance {\n  beginPlay() {}\n  init() {}\n}\n", "GameInstance");
-    const result = compileCodeAsset({
-      analysis, path: "assets/Match.code.hasset", classId: "Match", className: "Match", parentClassId: "GameInstance",
-      payload: { source: "x" }, lifecycle: codeLifecycleFor("GameInstance"), isActor: false, ancestors: [], graphId: "code:assets/Match.code.hasset",
-    });
-    expect(result.entry).toBeNull();
-    expect(result.diagnostics).toEqual([{
-      code: "code.lifecycle_parent", line: 2, column: 3,
-      message: "beginPlay never runs for this Parent: its lifecycle is init, tick, end.",
-    }]);
   });
 });
 

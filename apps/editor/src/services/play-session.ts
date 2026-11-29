@@ -24,9 +24,10 @@ import { encodeInputEvents } from "@haptic/input";
 import {
   applySnapshotTick,
   createSessionBoundaryClient,
-  playInputStampTick,
+  HostFrameDriver,
   snapshotFloatCount,
   type CommandMessage,
+  type HostFrameTarget,
 } from "@haptic/bridge";
 import { attachInputCapture, type InputCaptureHandle } from "./input-capture";
 import { RuntimeInspectorClient } from "./runtime-inspector-client";
@@ -114,6 +115,8 @@ export type {
 const WORKER_STOP_TIMEOUT_MS = 3000;
 /** How often a running session renews its status in the session trail. */
 const PLAY_TRAIL_STATUS_MS = 5000;
+/** The most often an unanswered frame signal is logged. */
+const FRAME_STALL_LOG_INTERVAL_MS = 10_000;
 
 /**
  * Start a fullscreen Play session. Prefers a dedicated game Worker; falls back
@@ -214,7 +217,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         // A `rendering` hold keeps the view drawing and the input flowing; the Engine pauses its own game time for it.
         acknowledgedPaused = result.pauseReasons.some((reason) => reason !== "rendering");
         handle.setGameTimePaused(acknowledgedPaused);
-        if (!result.paused) last = performance.now();
+        if (!result.paused) frames?.resetClock();
         suppressGameInput();
       }
       return result;
@@ -404,6 +407,10 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       if (worker) worker.postControl({ type: "animVisibility", visible, maxSlotId });
       else runtime?.setAnimVisibility(visible, maxSlotId);
     },
+    onInsideFrustum: (inside, maxWatchId, serial) => {
+      if (worker) worker.postControl({ type: "insideFrustum", inside, maxWatchId, serial });
+      else runtime?.applyInsideFrustum(inside, serial);
+    },
     onSharedSnapshotTick: (tickIndex) => {
       lastWorkerTickIndex = tickIndex;
     },
@@ -475,6 +482,17 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let snapshotMismatches: number | null = null;
   let lastWorkerTickIndex = 0;
   let input: InputCaptureHandle | null = null;
+  /** The session's game frames, driven by the Play view's game-frame cadence once input capture exists. */
+  let frames: HostFrameDriver | null = null;
+  /** When an unanswered frame was last logged: a worker stuck for seconds logs once, not every 250 ms. */
+  let frameStallLoggedAt = Number.NEGATIVE_INFINITY;
+  const reportFrameStall = (serial: number, waitedMs: number) => {
+    recordSessionTrailEvent(SessionTrailEventKind.worker, `frame ${serial} unanswered after ${Math.round(waitedMs)} ms`);
+    const now = performance.now();
+    if (now - frameStallLoggedAt < FRAME_STALL_LOG_INTERVAL_MS) return;
+    frameStallLoggedAt = now;
+    options.onLog?.(`The game did not answer frame ${serial} within ${Math.round(waitedMs)} ms; Play went on with the next frame.`, "warning");
+  };
 
   const emitHudStats = (next: PlayHudStats) => {
     hudStats = next;
@@ -735,9 +753,14 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, buffer);
       handle.pushSnapshot(buffer);
     });
-    worker.onSnapshotNotify?.(() => {
+    worker.onSnapshotNotify?.((frameId) => {
       if (stopped) return;
-      handle.notifySharedSnapshot?.();
+      handle.notifySharedSnapshot?.(frameId);
+    });
+    worker.onFrameDone((serial, frameId) => {
+      if (stopped) return;
+      handle.releaseSnapshotFrame(frameId);
+      frames?.frameDone(serial);
     });
   } else {
     const err = workerUnavailable;
@@ -775,56 +798,63 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   canvas.addEventListener("touchstart", unlock);
 
   let snapBuf = new Float32Array(snapshotFloatCount(256));
-  let last = performance.now();
-  let raf = 0;
-  let fpsWindowStart = last;
-  let trailStatusAt = last;
+  let fpsWindowStart = performance.now();
+  let trailStatusAt = fpsWindowStart;
   let sessionDiagnostics: SessionReportEntry[] = [];
   let droppedDiagnostics = 0;
   let lastObservedMoveX: number | null = null;
 
-  const pump = () => {
-    if (stopped) return;
+  /** Once a second: the HUD's rendered rate, and the session trail's status (a session that freezes ends near when it did). */
+  const sampleFrameStats = () => {
     const now = performance.now();
-    const elapsed = (now - last) / 1000;
-    last = now;
-    const tick = playInputStampTick(
-      runtime?.getWorld().clock.tickIndex,
-      lastWorkerTickIndex,
-    );
-    input.setTick(tick);
-    input.pollGamepads();
-    const drained = input.ring.drain();
-    if (drained.length > 0) {
-      lastObservedMoveX = observedMoveXFromEvents(drained, lastObservedMoveX);
-      if (worker) worker.pushInput(drained);
-      else if (runtime) runtime.pushInputBuffer(encodeInputEvents(drained));
+    if (now - fpsWindowStart < 1000) return;
+    const { renderedFps } = handle.scheduler.stats();
+    emitHudStats(applyPlayFpsSample(hudStats, renderedFps));
+    fpsWindowStart = now;
+    if (now - trailStatusAt >= PLAY_TRAIL_STATUS_MS) {
+      trailStatusAt = now;
+      markSessionTrailStatus("play", `${options.mode ?? "play"}: running at tick ${lastWorkerTickIndex}, ${Math.round(renderedFps)} fps`);
     }
-    if (runtime) {
-      runtime.advance(elapsed);
-      if (runtime.copySnapshot(snapBuf)) {
-        lastWorkerTickIndex = applySnapshotTick(
-          lastWorkerTickIndex,
-          snapBuf,
-        );
+  };
+  // The view's game-frame cadence sends one frame per presented frame, with the input captured since the last.
+  frames = new HostFrameDriver({
+    takeInput: (serial) => {
+      input.pollGamepads();
+      const drained = input.ring.drain();
+      // Events captured from now on travel with the next frame: the input stamp is the frame serial.
+      input.setTick(serial + 1);
+      if (drained.length === 0) return null;
+      lastObservedMoveX = observedMoveXFromEvents(drained, lastObservedMoveX);
+      return encodeInputEvents(drained);
+    },
+    onStall: (serial, waited) => reportFrameStall(serial, waited),
+  });
+  input.setTick(frames.serial + 1);
+  const frameTarget: HostFrameTarget = worker ? {
+    synchronous: false,
+    send: (signal) => {
+      worker!.postFrame(signal);
+      sampleFrameStats();
+    },
+  } : {
+    synchronous: true,
+    // In-process, the frame runs before the view samples: the frame shows the logic it just ran.
+    send: (signal) => {
+      const rt = runtime;
+      if (!rt || stopped) return;
+      if (signal.input) rt.pushInputBuffer(signal.input);
+      try { rt.frame(signal.deltaSeconds, { frameTimeMs: signal.frameTimeMs }); }
+      catch (error) { if (!stopped) rt.reportError(error); }
+      if (!stopped && rt.copySnapshot(snapBuf)) {
+        lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, snapBuf);
         handle.pushSnapshot(snapBuf);
         deliverRealized();
       }
-    }
-    // Worker pumps itself; host only feeds input + applies snapshots via onSnapshot.
-    if (now - fpsWindowStart >= 1000) {
-      const { renderedFps } = handle.scheduler.stats();
-      emitHudStats(applyPlayFpsSample(hudStats, renderedFps));
-      fpsWindowStart = now;
-      // The trail of a session that freezes ends near when it did, and says what it was doing.
-      if (now - trailStatusAt >= PLAY_TRAIL_STATUS_MS) {
-        trailStatusAt = now;
-        markSessionTrailStatus("play", `${options.mode ?? "play"}: running at tick ${lastWorkerTickIndex}, ${Math.round(renderedFps)} fps`);
-      }
-    }
-    raf = requestAnimationFrame(pump);
+      sampleFrameStats();
+    },
   };
-  raf = requestAnimationFrame(pump);
+  frames.attach(frameTarget);
+  handle.attachGameFrames(frames);
 
   schedulePreviewFixtureThrow({ options, runtime: () => runtime, worker: () => worker, workerDiagnostics });
 
@@ -917,11 +947,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       return lastObservedMoveX;
     },
     lastActorPositions: () => handle.lastActorPositions(),
-    lastTickIndex: () =>
-      playInputStampTick(
-        runtime?.getWorld().clock.tickIndex,
-        lastWorkerTickIndex,
-      ),
+    lastTickIndex: () => runtime?.getWorld().clock.tickIndex ?? lastWorkerTickIndex,
     snapshotMismatches: () => snapshotMismatches,
     setFrameCap: (fps: number) => {
       handle.scheduler.setFrameCap(fps);
@@ -996,7 +1022,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         resolve({ success: false, output: "Play session stopped" });
       for (const resolve of inspectWaiters.splice(0))
         resolve({ tickIndex: 0, nodes: [] });
-      cancelAnimationFrame(raf);
+      handle.attachGameFrames(null);
+      frames?.attach(null);
       canvas.removeEventListener("pointerdown", unlock);
       canvas.removeEventListener("touchstart", unlock);
       input.dispose();

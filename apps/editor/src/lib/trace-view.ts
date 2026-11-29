@@ -18,7 +18,6 @@ export function asTracePayload(content: unknown): TracePayload | null {
   const record = content as Record<string, unknown>;
   if (
     !Number.isFinite(record.seed) ||
-    !Number.isFinite(record.dt) ||
     !validTraceRetention(record.retention) ||
     !Array.isArray(record.frames) ||
     !record.frames.every((frame: unknown) => {
@@ -26,6 +25,8 @@ export function asTracePayload(content: unknown): TracePayload | null {
       const row = frame as Record<string, unknown>;
       return (
         Number.isInteger(row.tickIndex) &&
+        Number.isFinite(row.deltaSeconds) &&
+        Number.isInteger(row.physicsSteps) &&
         Number.isFinite(row.timeDilation) &&
         Number.isFinite(row.scriptMs) &&
         Number.isFinite(row.physicsMs) &&

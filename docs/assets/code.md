@@ -4,10 +4,10 @@ A class written in TypeScript (or plain JavaScript) instead of a graph. A Code a
 
 ## Create
 
-1. In the **Content Browser**, choose **New Asset > Class > Code**. Like every new asset, it is unsaved until you choose **Save All**.
+1. In the **Content Browser**, choose **New Asset > Class > Code**. Like every new asset, it is unsaved until you choose **Save All** or auto-save runs.
 2. Enter a **Class Name**. It is the asset's name and the class's name in the code, so it must start with a letter or `_` and hold only letters, digits and `_`.
-3. Choose a **Parent**: an Actor, an Actor Component, an Object, the Game Instance, a subsystem, or another Code asset.
-4. Select **Create**. The new asset opens with an empty class whose lifecycle methods call their parent's.
+3. Choose a **Parent**: any engine base a [Class](class.md) can extend (an Actor, an Actor Component, an Object, the Game Instance, a subsystem, a Function Library, a Debug Command, an Editor Utility, a Behaviour Tree task, decorator, service or composite, a Rich Text 2D class or a Custom Easing Curve), or another Code asset.
+4. Select **Create**. The new asset opens with the methods that Parent gives a class, each calling its parent's ([what each parent gives you](../scripting/code.md#what-each-parent-gives-you)).
 
 To extend a Code asset, right-click or long-press it and choose **Create Child Code**, or **Create Child Class** for a graph Class.
 
@@ -23,7 +23,7 @@ Double-tap the asset to open it.
 | Setting | Description |
 | --- | --- |
 | Class Name | The default class's name in the source. Changing it renames the class in the code; the asset keeps its own name. |
-| Parent | What the class extends. Changing it also changes the `extends` in the code. Lifecycle methods stay as they are; ones the new Parent never runs show as problems. |
+| Parent | What the class extends. Changing it also changes the `extends` in the code and nothing else: methods stay as they are, and ones the new Parent never calls show as problems ([after changing the Parent](../scripting/code.md#after-changing-the-parent)). |
 | Tick Enabled | Whether `tick` runs. Default on. |
 | Tick Interval | Seconds between ticks. 0 ticks every step. |
 | Defaults | One row per class field with a starting value. A value set here replaces the one in the code; **Reset** returns to the code's value. |

@@ -16,7 +16,7 @@ test.describe("Code assets", () => {
     test.setTimeout(240_000);
     await openTestProject(page);
 
-    // New Asset: Code with a Class Name and Parent Actor. It opens, unsaved until Save All.
+    // New Asset: Code with a Class Name and Parent Actor. It opens, unsaved until Save All (or Auto-Save, minutes later).
     await createContentBrowserAsset(page, "Code", "Greeter", "Actor", { save: false });
     await expect(page.locator(`[data-asset-path="${CODE_PATH}"]`).getByTestId("content-item-unsaved")).toBeVisible();
     await page.locator('[data-testid="document-tab"][data-document-kind="code"]').getByTestId("document-tab-select").click();
