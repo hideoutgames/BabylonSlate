@@ -95,7 +95,7 @@ import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-ass
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
 import { keepSlottedPosition, overlayPaddingPropertyRows, overlaySlotPropertyRows, slottedTransformRows } from "../lib/overlay-slot-property-rows";
-import { actorRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
+import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   fontAssetHasFacetype,
@@ -688,7 +688,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         ? particleParameterOverrideRows(owner.id, component,
           particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], updateComponent)
         : [];
-      return { template, rows, colliderRows, parameterRows };
+      // Render Transform: the card's own grid (drawn only, never laid out or hit).
+      const renderTransformRows = componentRenderTransformPropertyRows(owner.id, component, updateComponent);
+      return { template, rows, colliderRows, parameterRows, renderTransformRows };
     };
     const mergeTargetRows = (targets: readonly ComponentTarget[], sets: readonly PropertyRow[][]) => {
       const card = `${targets[0]!.owner.id}-${targets[0]!.component.id}-`;
@@ -743,6 +745,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           rows: filterRows(mergeTargetRows(targets, sets.map((set) => set.rows)), title),
           colliderRows: filterRows(mergeTargetRows(targets, sets.map((set) => set.colliderRows)), `${title} Transform`),
           parameterRows: filterRows(mergeTargetRows(targets, sets.map((set) => set.parameterRows)), `${title} Parameters`),
+          renderTransformRows: filterRows(mergeTargetRows(targets, sets.map((set) => set.renderTransformRows)), `${title} Render Transform`),
           // Class extras edit one component's own data, so a multi-selection leaves them out.
           showExtras: !isMulti &&
             (matches(title) || Boolean(extraLabels && matches(extraLabels))),
@@ -755,6 +758,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           entry.rows.length ||
           entry.colliderRows.length ||
           entry.parameterRows.length ||
+          entry.renderTransformRows.length ||
           entry.showExtras,
       );
   }, [

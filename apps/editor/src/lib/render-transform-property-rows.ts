@@ -111,7 +111,7 @@ const OVERLAY_CLASSES: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COMPO
 export const hasComponentRenderTransform = (classId: string): boolean =>
   OVERLAY_CLASSES.has(classId) && !NON_DRAWING_CLASSES.has(classId) && !isOverlayLayoutClass(classId);
 
-/** A 2D component's Render Transform rows, edited as its `renderTransform` property and labelled Render …. */
+/** A 2D component's Render Transform rows, edited as its `renderTransform` property: its card's **Render Transform** grid. */
 export function componentRenderTransformPropertyRows(
   actorId: string,
   component: SerializedComponent,
@@ -120,6 +120,6 @@ export function componentRenderTransformPropertyRows(
 ): PropertyRow[] {
   if (!hasComponentRenderTransform(component.classId)) return [];
   const current = renderTransformOf(component.properties.renderTransform);
-  return rows(`${actorId}-${component.id}`, "Render ", [current], (patch) =>
+  return rows(`${actorId}-${component.id}`, "", [current], (patch) =>
     update("renderTransform", normalizeRenderTransform({ ...current, ...patch(current, 0) })), options.scaleLink);
 }

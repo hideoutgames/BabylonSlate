@@ -1,5 +1,4 @@
 import { componentPaddingPropertyRows, componentSlotPropertyRows } from "./overlay-slot-property-rows";
-import { componentRenderTransformPropertyRows } from "./render-transform-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
@@ -194,8 +193,6 @@ export function componentPropertyRows(
     ...componentSlotPropertyRows(actorId, component, siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component], update),
     ...builderFor(component.classId)(actorId, component, update, context),
     ...componentPaddingPropertyRows(actorId, component, update),
-    // Render Transform (drawn only), last.
-    ...componentRenderTransformPropertyRows(actorId, component, update),
   ];
 }
 

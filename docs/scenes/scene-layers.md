@@ -84,7 +84,7 @@ Such a child keeps its own size: resizing or stretching the parent never stretch
 
 ## Render Transform
 
-Every Scene Layer actor has a **Render Transform** group in its **Inspector**, below its transform and Slot rows, and every 2D component card ends with the same rows labelled **Render Translation**, **Render Rotation**, **Render Scale**, **Render Shear** and **Render Pivot**. A render transform changes only what is drawn, as a material or shader would: the element and everything attached to it draw moved, turned, scaled or slanted, while its place and size stay as they were.
+Every Scene Layer actor has a **Render Transform** group in its **Inspector**, below its transform and Slot rows, and every 2D component card has its own **Render Transform** group with the same rows. A render transform changes only what is drawn, as a material or shader would: the element and everything attached to it draw moved, turned, scaled or slanted, while its place and size stay as they were.
 
 | Setting | Description |
 | --- | --- |

@@ -71,6 +71,8 @@ export interface SceneComponentDetail {
   colliderRows: PropertyRow[];
   /** A Particle component's **Parameters** override rows; empty for other classes. */
   parameterRows: PropertyRow[];
+  /** A 2D component's **Render Transform** rows; empty for other classes. */
+  renderTransformRows: PropertyRow[];
   showExtras: boolean;
   expanded: boolean;
 }
@@ -119,6 +121,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     rows,
     colliderRows,
     parameterRows,
+    renderTransformRows,
     showExtras,
     expanded,
     actorId,
@@ -323,6 +326,9 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
               rows={parameterRows}
               data-testid={`particle-parameters-grid-${component.id}`}
             />
+          ) : null}
+          {renderTransformRows.length ? (
+            <PropertyGrid title="Render Transform" rows={renderTransformRows} data-testid={`render-transform-grid-${component.id}`} />
           ) : null}
           {colliderRows.length ? (
             <PropertyGrid
