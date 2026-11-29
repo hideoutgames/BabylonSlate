@@ -1120,6 +1120,7 @@ export function dispatcherPaletteNodes(
       title: `Add Custom Event for ${row.name}`,
       nodeTitle: eventNode.title,
       outOfContext: true,
+      dragConnectPinIds: [OUTPUT_DELEGATE_PIN_ID],
     });
     const createData = { ...createEventNodeData(row.pins), implicitSelf: true };
     nodes.push({
@@ -1131,6 +1132,7 @@ export function dispatcherPaletteNodes(
       pure: true,
       defaultData: createData,
       outOfContext: true,
+      dragConnectPinIds: ["event"],
     });
   }
   return nodes;

@@ -601,8 +601,10 @@ export function paletteClassMemberCategory(
 /**
  * Whether a pin-filtered Add Node lists `node` for `dragged`. A row whose
  * Target must be wired (it does not read Self) is listed only when the dragged
- * pin connects to that Target; any other row needs one compatible pin. A Cast
- * To row also needs its class related to the dragged pin's (`classesRelated`).
+ * pin connects to that Target; any other row needs one compatible pin. A row
+ * naming `dragConnectPinIds` needs the dragged pin to connect to one of those.
+ * A Cast To row also needs its class related to the dragged pin's
+ * (`classesRelated`).
  */
 function paletteRowAcceptsPin(
   node: PaletteNode,
@@ -611,6 +613,7 @@ function paletteRowAcceptsPin(
   classesRelated?: ClassRelationRule,
 ): boolean {
   if (!castRowRelated(node, dragged, classesRelated)) return false;
+  if (node.dragConnectPinIds) return firstCompatiblePin(dragConnectPins(node), dragged, rule) !== undefined;
   const target = paletteTargetPin(node);
   if (target && target.selfWhenUnwired !== true) {
     return draggedReachesTarget(node, dragged, rule) !== undefined;
@@ -618,12 +621,23 @@ function paletteRowAcceptsPin(
   return firstCompatiblePin(node.pins, dragged, rule) !== undefined;
 }
 
-/** The pin on a new Add Node row that `dragged` wires to: its Target when the drag reaches it. */
+/** The row's pins a dragged pin may connect to: only `dragConnectPinIds` when the row names them. */
+function dragConnectPins(node: PaletteNode): SerializedPin[] | undefined {
+  const ids = node.dragConnectPinIds;
+  return ids ? node.pins?.filter((pin) => ids.includes(pin.id)) : node.pins;
+}
+
+/**
+ * The pin on a new Add Node row that `dragged` wires to: one of its
+ * `dragConnectPinIds` when it names them, else its Target when the drag
+ * reaches it, else the first compatible pin.
+ */
 export function paletteConnectPin(
   node: PaletteNode,
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
 ): SerializedPin | undefined {
+  if (node.dragConnectPinIds) return firstCompatiblePin(dragConnectPins(node), dragged, rule);
   return draggedReachesTarget(node, dragged, rule) ?? firstCompatiblePin(node.pins, dragged, rule);
 }
 

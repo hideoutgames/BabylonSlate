@@ -48,7 +48,7 @@ Every custom event has a square **Output Delegate** pin at the right end of its 
 - A custom event whose outputs do not match the dispatcher cannot be connected. The wire shows why, for example **Delegate (Float, String) does not connect to Delegate (Float)**.
 - While it is connected, the event's **Outputs** in the **Inspector** cannot be edited, and the **Inspector** shows **Signature From: On Damaged (Enemy)**. Disconnect it to edit them again.
 
-To bind a function, or an event of another object, use [Create Event](class/create-event.md) instead. Dragging from a Bind node's **Event** input offers **Add Custom Event for On Damaged**, which adds **Event On Damaged** named like the **Event** choice, and **Create Event for On Damaged**, both connected on release.
+To bind a function, or an event of another object, use [Create Event](class/create-event.md) instead. Dragging from a Bind node's **Event** input offers **Add Custom Event for On Damaged**, which adds **Event On Damaged** named like the **Event** choice, and **Create Event for On Damaged**, both connected on release. With **Context Sensitive** on, these two appear only when you drag from a matching **Event** pin, not from an object.
 
 ## Delegate values
 
