@@ -805,7 +805,9 @@ describe("BehaviourTreeEditor", () => {
     fireEvent.contextMenu(screen.getByTestId("bt-node-task"));
     const rows = [...screen.getByTestId("context-menu-panel").querySelectorAll('[data-testid], .context-menu-separator')];
     expect(rows.at(-2)?.classList.contains("context-menu-separator")).toBe(true);
-    expect(rows.at(-1)?.textContent).toBe("Refresh Node");
+    // Its label, then its key, as the breakpoint items show theirs.
+    expect(rows.at(-1)?.textContent).toMatch(/^Refresh Node/);
+    expect(rows.at(-1)?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+R");
     fireEvent.click(screen.getByRole("menuitem", { name: "Refresh Node" }));
     expect(screen.queryByTestId("context-menu-panel")).toBeNull();
     expect(container.querySelector('.react-flow__node[data-id="task"]')).not.toBeNull();

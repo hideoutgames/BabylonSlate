@@ -3412,6 +3412,49 @@ function GraphEditorCanvas({
     };
   }, [deleteKeyCode, keybinds]);
 
+  // Refresh Node: the host re-derives the nodes from their definitions (`onRefreshNodes`), then, once that
+  // has rendered, the canvas rebuilds its own copies of them from the host's graph, as a host refresh
+  // does (`refreshCanvasNodes`), so a node that stopped following its data renders again from it.
+  const [refreshRequest, setRefreshRequest] = useState<{ ids: readonly string[] } | null>(null);
+  const [measureRequest, setMeasureRequest] = useState<{ ids: readonly string[] } | null>(null);
+  const updateNodeInternals = useUpdateNodeInternals();
+  const refreshNodes = useCallback((nodeIds: string[]) => {
+    if (nodeIds.length === 0) return;
+    onRefreshNodes?.(nodeIds);
+    setRefreshRequest({ ids: nodeIds });
+  }, [onRefreshNodes]);
+  useEffect(() => {
+    if (!refreshRequest) return;
+    setNodes((current) => refreshCanvasNodes(current, refreshRequest.ids, initialGraph.nodes, knownTypes, nodeDragHandle));
+    setMeasureRequest({ ids: refreshRequest.ids });
+    // Only a new request refreshes; the host graph it reads is the one rendered with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshRequest]);
+  // After the rebuilt nodes render: their handles are measured again and a stale pin highlight goes.
+  useEffect(() => {
+    if (!measureRequest) return;
+    updateNodeInternals([...measureRequest.ids]);
+    const ids = new Set(measureRequest.ids);
+    for (const cell of wrapperRef.current?.querySelectorAll(`[${PIN_MENU_OPEN_ATTRIBUTE}]`) ?? []) {
+      const nodeId = cell.closest(".react-flow__node")?.getAttribute("data-id");
+      if (nodeId && ids.has(nodeId)) cell.removeAttribute(PIN_MENU_OPEN_ATTRIBUTE);
+    }
+  }, [measureRequest, updateNodeInternals]);
+  const refreshMenuItem = useCallback(
+    (nodeIds: string[]): NestedMenuItem => ({
+      id: "refresh-node",
+      label: "Refresh Node",
+      shortcut: commandBindings.refreshNodes[0],
+      onSelect: () => { refreshNodes(nodeIds); },
+    }),
+    [commandBindings, refreshNodes],
+  );
+  // A Behaviour Tree node's own menu (`tree-node.tsx`): the selection when it opened on a selected node.
+  const refreshNodeMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
+    const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
+    return [refreshMenuItem(selected.includes(nodeId) ? selected : [nodeId])];
+  }, [refreshMenuItem]);
+
   // A toolbar action a host hides has no key either; Duplicate needs both
   // halves. Returns whether the graph handled the command.
   const runGraphCommand = useCallback(
@@ -3436,6 +3479,12 @@ function GraphEditorCanvas({
         }
         case "breakLinks":
           return !hiddenToolbar.has("breakLinks") && breakSelectionLinks();
+        case "refreshNodes": {
+          const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
+          if (selected.length === 0) return false;
+          refreshNodes(selected);
+          return true;
+        }
         case "toggleCutLinks":
           if (hiddenToolbar.has("cutLinks")) return false;
           toggleCutTool();
@@ -3453,7 +3502,7 @@ function GraphEditorCanvas({
         }
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, hiddenToolbar, pasteClipboard, removeGraphElements, selectedBreakableIds, toggleCutTool],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, toggleCutTool],
   );
   const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
   useLayoutEffect(() => {
@@ -3626,48 +3675,6 @@ function GraphEditorCanvas({
     });
     if (changed) commitGraph(nextNodes, currentEdges);
   }, [commitGraph, formatLayout, nodesDraggable]);
-
-  // Refresh Node: the host re-derives the nodes from their definitions (`onRefreshNodes`), then, once that
-  // has rendered, the canvas rebuilds its own copies of them from the host's graph, as a host refresh
-  // does (`refreshCanvasNodes`), so a node that stopped following its data renders again from it.
-  const [refreshRequest, setRefreshRequest] = useState<{ ids: readonly string[] } | null>(null);
-  const [measureRequest, setMeasureRequest] = useState<{ ids: readonly string[] } | null>(null);
-  const updateNodeInternals = useUpdateNodeInternals();
-  const refreshNodes = useCallback((nodeIds: string[]) => {
-    if (nodeIds.length === 0) return;
-    onRefreshNodes?.(nodeIds);
-    setRefreshRequest({ ids: nodeIds });
-  }, [onRefreshNodes]);
-  useEffect(() => {
-    if (!refreshRequest) return;
-    setNodes((current) => refreshCanvasNodes(current, refreshRequest.ids, initialGraph.nodes, knownTypes, nodeDragHandle));
-    setMeasureRequest({ ids: refreshRequest.ids });
-    // Only a new request refreshes; the host graph it reads is the one rendered with it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshRequest]);
-  // After the rebuilt nodes render: their handles are measured again and a stale pin highlight goes.
-  useEffect(() => {
-    if (!measureRequest) return;
-    updateNodeInternals([...measureRequest.ids]);
-    const ids = new Set(measureRequest.ids);
-    for (const cell of wrapperRef.current?.querySelectorAll(`[${PIN_MENU_OPEN_ATTRIBUTE}]`) ?? []) {
-      const nodeId = cell.closest(".react-flow__node")?.getAttribute("data-id");
-      if (nodeId && ids.has(nodeId)) cell.removeAttribute(PIN_MENU_OPEN_ATTRIBUTE);
-    }
-  }, [measureRequest, updateNodeInternals]);
-  const refreshMenuItem = useCallback(
-    (nodeIds: string[]): NestedMenuItem => ({
-      id: "refresh-node",
-      label: "Refresh Node",
-      onSelect: () => { refreshNodes(nodeIds); },
-    }),
-    [refreshNodes],
-  );
-  // A Behaviour Tree node's own menu (`tree-node.tsx`): the selection when it opened on a selected node.
-  const refreshNodeMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
-    const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
-    return [refreshMenuItem(selected.includes(nodeId) ? selected : [nodeId])];
-  }, [refreshMenuItem]);
 
   // Copy, Paste, Duplicate, Delete, Break Links and Refresh Node for the selection, with their keys.
   const graphItems = useCallback(

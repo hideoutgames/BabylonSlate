@@ -427,6 +427,50 @@ describe("Refresh Node", () => {
     fireEvent.click(item("refresh-node")!);
     expect(handles()).toEqual(["execIn", "execOut", "extra"]);
   });
+
+  const refreshKey = { key: "R", code: "KeyR", altKey: true, shiftKey: true };
+
+  it("refreshes the selected nodes from its key, and shows the key on the menu item", () => {
+    const onRefreshNodes = vi.fn();
+    const graph = wiredGraph();
+    const { container } = render(<GraphEditor initialGraph={graph} onRefreshNodes={onRefreshNodes} />);
+    const handles = () => nodeEl(container, "log-d").querySelectorAll(".react-flow__handle").length;
+    graph.nodes[3]!.data.__pins = [
+      ...(graph.nodes[3]!.data.__pins as SerializedPin[]),
+      { id: "extra", name: "extra", kind: "exec", direction: "out", type: { kind: "exec" } },
+    ];
+    engage();
+    // Nothing selected: the key is the browser's.
+    expect(browserKeepsKey(refreshKey)).toBe(true);
+    expect(onRefreshNodes).not.toHaveBeenCalled();
+    selectNodes(container, "log-b", "log-d");
+    expect(browserKeepsKey(refreshKey)).toBe(false);
+    expect(onRefreshNodes.mock.calls[0]![0].sort()).toEqual(["log-b", "log-d"]);
+    expect(handles()).toBe(3);
+    fireEvent.contextMenu(nodeBody(container, "log-d"));
+    expect(item("refresh-node")!.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+R");
+  });
+
+  it("takes no key on a read-only canvas, and follows a rebound chord", () => {
+    const onRefreshNodes = vi.fn();
+    const keybinds = { ...DEFAULT_GRAPH_KEYBINDS, refreshNodes: ["Alt+Shift+F"] };
+    const view = (readOnly: boolean) => (
+      <GraphKeybindsContext.Provider value={keybinds}>
+        <GraphEditor initialGraph={wiredGraph()} onRefreshNodes={onRefreshNodes} readOnly={readOnly} />
+      </GraphKeybindsContext.Provider>
+    );
+    const { container, rerender } = render(view(true));
+    engage();
+    fireEvent.click(nodeEl(container, "log-a"));
+    expect(browserKeepsKey({ key: "F", code: "KeyF", altKey: true, shiftKey: true })).toBe(true);
+    expect(onRefreshNodes).not.toHaveBeenCalled();
+    rerender(view(false));
+    engage();
+    fireEvent.click(nodeEl(container, "log-a"));
+    expect(browserKeepsKey(refreshKey)).toBe(true);
+    expect(browserKeepsKey({ key: "F", code: "KeyF", altKey: true, shiftKey: true })).toBe(false);
+    expect(onRefreshNodes.mock.calls).toEqual([[["log-a"]]]);
+  });
 });
 
 describe("host paste hook", () => {
