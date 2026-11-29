@@ -376,17 +376,20 @@ test("a Mirror shows the sun's shadow on what only it shows with Reflection Shad
     }, { timeout: 60_000 }).toBe(true);
     return brightness;
   };
+  // This device's Reflection Shadows (Engine Settings > Scalability > Shadows): saved at once, and the open viewport
+  // redraws with it as it does for a Project Settings edit.
   const reflectionShadows = async (on: boolean) => {
     await page.getByTestId("settings-menu").click();
-    await page.getByTestId("project-settings").click();
-    await page.getByTestId("settings-modal-category-rendering").click();
-    const section = page.getByTestId("settings-modal").getByRole("button", { name: "Shadows", exact: true });
+    await page.getByTestId("engine-settings").click();
+    await page.getByTestId("engine-settings-modal-category-scalability").click();
+    const modal = page.getByTestId("engine-settings-modal");
+    const section = modal.getByRole("button", { name: "Shadows", exact: true });
     if ((await section.getAttribute("aria-expanded")) !== "true") await section.click();
-    const toggle = page.getByTestId("settings-modal").getByRole("switch", { name: "Reflection Shadows", exact: true });
+    const toggle = modal.getByRole("switch", { name: "Reflection Shadows", exact: true });
     if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", String(on));
-    await page.getByTestId("settings-modal").getByRole("button", { name: "Done", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Project Settings" })).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
     await waitForSceneViewportReady(page);
     await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2.6, -3], [0, 2, 0], 0.8));
   };
