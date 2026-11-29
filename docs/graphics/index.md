@@ -72,10 +72,24 @@ With **Occlusion Culling** on (the **Geometry** group of Scalability), Play and 
 | **Render Size** | The design width and height. Default 1920 × 1080. |
 | **Black Bars** | Adds bars to keep the design size. Off fills the window without stretching. |
 | **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game. |
-| **Play Frame Cap** | Frames per second for Play and Preview. Default 60. |
+| **Play Frame Cap** | How often Play, Preview Build and exported games run and draw a frame. **Display Refresh Rate**, the default, runs once per refresh of the display: 60 frames a second on a 60 Hz screen, 120 on a 120 Hz one. **Frames Per Second** sets a cap instead; see [Frame cap](#frame-cap). |
 | **Follow System**, **Aspect Ratio** | Play Preview aspect. Turn off Follow System to use a fixed ratio. |
 
 On iPhone and iPad, the editor and packaged games draw at up to 60 frames per second, also on 120 Hz ProMotion displays, and at up to 30 in Low Power Mode: the system's web view sets that limit, whatever the frame cap.
+
+### Frame cap
+
+The game runs its logic once for every frame it draws, so the frame cap also sets how often [**Event Tick**](../scripting/class/event-tick.md) runs. Physics keeps its own rate, **Physics Rate** in **Project Settings > Physics**, whatever the frame rate ([Physics](../physics/index.md)).
+
+A cap is paced in whole refreshes of the display, so every frame is the same length and **Delta Seconds** stays the same from frame to frame. The game runs at the fastest rate at or below the cap that divides the display's refresh rate evenly:
+
+| Cap | 60 Hz display | 90 Hz | 120 Hz | 144 Hz |
+| --- | --- | --- | --- | --- |
+| 30 | 30 | 30 | 30 | 28.8 |
+| 60 | 60 | 45 | 60 | 48 |
+| 72 | 60 | 45 | 60 | 72 |
+
+Haptic measures the display while the game runs, so the first frames after Play starts run at the cap itself until the measurement settles. A cap at or above the display's refresh rate runs once per refresh, like Display Refresh Rate. [Set Frame Cap](../scripting/class/set-frame-cap.md) changes the cap for the session.
 
 The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Turn on **Override Scalability** there to lower resolution or skip post-processing in editor previews only; packaged games are unchanged.
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings, createMeshComponent, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
+import { runtimeOptionsFromLoadControl } from "./play-load";
 import type { CompiledScript } from "./script-host";
 
 /** Frame deltas in seconds: `count` frames at `hz`. */
@@ -188,6 +189,70 @@ describe("fixed physics steps inside variable frames", () => {
       expect(runtime.stopTrace()!.frames.map((frame) => [frame.physicsSteps, frame.deltaSeconds])).toEqual([[1, 1 / 60], [1, 1 / 60]]);
       // Step left the accumulator alone: the 12 ms it held and 5 ms more owe one step.
       expect(runFrames(runtime, [0.005]).map((frame) => frame.physicsSteps)).toEqual([1]);
+    } finally { runtime.stop(); }
+  });
+});
+
+describe("Physics Rate and Max Physics Steps Per Frame from the load message", () => {
+  const ball = () => createActor("ball", "Ball", {
+    transform: { position: [0, 50, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    components: [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 1 } },
+      { id: "collider", classId: "ColliderComponent", properties: { shape: box } },
+    ],
+  });
+  /** A session built as a worker builds it from `load`, with the project's physics settings. */
+  const session = (physicsRate?: number, maxPhysicsStepsPerFrame?: number) => {
+    // Only the physics timing: the rest of a worker's options wait on host acknowledgements this test has no host for.
+    const { dt, maxPhysicsStepsPerFrame: maxSteps } =
+      runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "frames", physicsRate, maxPhysicsStepsPerFrame });
+    const runtime = createInProcessRuntime({ seed: 1, dt, maxPhysicsStepsPerFrame: maxSteps, preferSoftwarePhysics: true, playScene: scene([ball()]) });
+    runtime.realizePlayWorld();
+    runtime.start();
+    const height = () => {
+      const actor = runtime.getWorld().findActor("ball")!;
+      return (runtime.physicsPose(actor) ?? actor.transform).position.y;
+    };
+    return { runtime, height };
+  };
+
+  // Every frame within the 4/120 s clamp: a longer one (the irregular run's 50 ms) drops time by design.
+  it.each([["30 Hz", at(30, 30)] as [string, number[]], ["60 Hz", at(60, 60)] as [string, number[]], ["144 Hz", at(144, 144)] as [string, number[]]])(
+    "runs 120 physics steps in one second of %s frames at a Physics Rate of 120",
+    (_rate, deltas) => {
+      const reference = session(120);
+      const { runtime, height } = session(120);
+      try {
+        // 120 Steps of the 1/120 s fixed step: where the body must be after one second.
+        for (let step = 0; step < 120; step++) reference.runtime.tick();
+        const frames = runFrames(runtime, deltas);
+        expect(frames.reduce((sum, frame) => sum + frame.physicsSteps, 0)).toBe(120);
+        expect(height()).toBe(reference.height());
+        expect(height()).toBeLessThan(50 - 4);
+      } finally { runtime.stop(); reference.runtime.stop(); }
+    },
+  );
+
+  it("clamps a long frame to Max Physics Steps Per Frame steps and that much game time", () => {
+    const { runtime } = session(120, 2);
+    try {
+      const [long] = runFrames(runtime, [0.5]);
+      // Two steps of 1/120 s: 2/120 s of game time, the rest of the half second dropped.
+      expect(long).toMatchObject({ physicsSteps: 2, deltaSeconds: 2 / 120 });
+      expect(runtime.getWorld().clock.dt).toBe(2 / 120);
+      expect(runFrames(runtime, [0.005]).map((frame) => frame.physicsSteps)).toEqual([0]);
+      // A Step is one frame of the 1/120 s fixed step.
+      expect(runtime.executeConsoleCommand("snapshot start").success).toBe(true);
+      runtime.tick();
+      runtime.executeConsoleCommand("snapshot stop");
+      expect(runtime.stopTrace()!.frames.map((frame) => [frame.physicsSteps, frame.deltaSeconds])).toEqual([[1, 1 / 120]]);
+    } finally { runtime.stop(); }
+  });
+
+  it("uses 60 Hz and four steps when the host sends neither", () => {
+    const { runtime } = session();
+    try {
+      expect(runFrames(runtime, [0.5])[0]).toMatchObject({ physicsSteps: 4, deltaSeconds: 4 / 60 });
     } finally { runtime.stop(); }
   });
 });

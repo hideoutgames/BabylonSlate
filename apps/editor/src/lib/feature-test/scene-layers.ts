@@ -30,6 +30,7 @@ import {
 } from "./context";
 import { classGraph, fnGraph, gChain, getVar, gExec, gNode, gWire, printString, setVar, varMember, type GraphNode } from "./graph";
 import { FEATURE_TEST_MATERIAL_NAMES, featureTestMaterialAssetGuid } from "./materials";
+import { FEATURE_TEST_FRAME_METER_FORMULA, FEATURE_TEST_FRAME_METER_RATE } from "./physics";
 import { ownedActorProbeScript } from "./scene-scripts";
 import { FEATURE_TEST_EASING_CURVE_CLASS, featureTestCameraShakes } from "./scripting";
 import { withFeatureTestHudPulse } from "./timeline";
@@ -59,6 +60,8 @@ const FEATURE_TEST_SCENE_LAYER_NAMES = {
   clickButton: "FT_UIClickButton",
   pitCounter: "FT_UIPitCounter",
   cameraRig: "FT_UICameraRig",
+  /** A Progress Bar Event Tick sweeps from Delta Seconds, as `FT_PhysTickMeter` sweeps its glow. */
+  frameMeter: "FT_UIFrameMeter",
   /** Rich Text 2D Appear Mode: each letter's Opacity and Tint follow its reveal Alpha. */
   richTextMode: "FT_RichTextRiseMode",
   /** Rich Text 2D Letter Effect: tilts the letters inside its `[fx]` tag by the tag's own `tilt` keyword. */
@@ -132,7 +135,7 @@ interface LayerRefs {
   /** Class ids of the custom Appear Mode and Letter Effect the rich text uses, and the rich text's own Class. */
   richText: { mode: string; effect: string; label: PlacedClass };
   icons: Record<"camera" | "audio" | "particles" | "point_light" | "spot_light" | "navmesh" | "default", string>;
-  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "pitCounter" | "cameraRig", PlacedClass>;
+  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "pitCounter" | "cameraRig" | "frameMeter", PlacedClass>;
   /** FT_Timeline and its FT_HudPulse clip asset, which FT_HUD's script plays. */
   timeline: { timeline: string; hudPulse: string };
 }
@@ -196,6 +199,7 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
       clickButton: await saveClickButton(ctx, base),
       pitCounter: await savePitCounter(ctx, base),
       cameraRig: await saveCameraRig(ctx),
+      frameMeter: await saveFrameMeter(ctx, base),
     },
     timeline: { timeline: requireRef(ctx.assets.timeline, "FT_Timeline"), hudPulse: requireRef(ctx.assets.hudPulse, "FT_HudPulse") },
     richText: await saveRichTextClasses(ctx, base),
@@ -958,7 +962,8 @@ function addClassRow(refs: LayerRefs, addActor: AddActor): void {
 
 /**
  * Under the form controls: User Interface Materials on 2D Material components. A rounded, bordered panel behind a
- * health bar (Linear Progress at its Progress parameter) and a radial cooldown that sweeps with Time.
+ * health bar (Linear Progress at its Progress parameter) and a radial cooldown that sweeps with Time, and under them
+ * the `FT_UIFrameMeter` Progress Bar that Event Tick sweeps from Delta Seconds.
  */
 function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-ui-materials";
@@ -971,6 +976,7 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
     ui("ft-ui-materials-health-bar", "2DMaterialComponent", { materialGuid: uiMaterials.healthBar }, at(0, 0.6, 0, 2.34, 0.24)),
     ui("ft-ui-materials-cooldown", "2DMaterialComponent", { materialGuid: uiMaterials.cooldown }, at(0, -0.42, 0, 1.2, 1.2)),
   ], { position: [-8.07, -1.74], folderId }));
+  add(classInstance(refs.classes.frameMeter, "ft-ui-frame-meter", "Frame Meter", { position: [-8.07, -2.92], folderId }));
 }
 
 /** Joystick (own bottom-left Anchor) and a persistent Painter (anchored by a child anchor-only helper). */
@@ -1240,6 +1246,59 @@ async function savePitCounter(ctx: FeatureTestContext, refs: ClassBase): Promise
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: NAMES.pitCounter, parentClass: "SceneLayerActor", graph });
+  return { ref, components };
+}
+
+/**
+ * A Progress Bar that Event Tick sweeps 0 → 1 → 0 every 4 s: Phase advances by Delta Seconds × Rate and Set Value
+ * writes the sweep each frame (`FEATURE_TEST_FRAME_METER_FORMULA`, shared with `FT_PhysTickMeter`). The bar moves by
+ * the same amount per second at any frame rate, and as smoothly as frames are presented. Nothing prints.
+ */
+async function saveFrameMeter(ctx: FeatureTestContext, refs: ClassBase): Promise<PlacedClass> {
+  const phase = varMember("ft-ui-var-frame-meter-phase", "Phase", "float", 0, { category: "Frame Meter" });
+  const rate = varMember("ft-ui-var-frame-meter-rate", "Rate", "float", FEATURE_TEST_FRAME_METER_RATE, { category: "Frame Meter" });
+  const setValue = engineFunction("2DProgressBarComponent", "Set Value");
+  const components = [
+    ui("prefab-bar", "2DProgressBarComponent", {
+      width: 2.34,
+      height: 0.18,
+      min: 0,
+      max: 1,
+      value: 0,
+      fillMaterialGuid: refs.overlayMaterial,
+      trackMaterialGuid: refs.uiMaterials.roundedPanelInstance,
+    }, at(0, 0, FRONT_Z)),
+  ];
+  const graph = classGraph({
+    members: [phase, rate],
+    components,
+    nodes: [
+      gNode("tick", "flow.event.tick", 0, 0),
+      getVar("get-phase", phase, 0, 160),
+      getVar("get-rate", rate, 0, 260),
+      gNode("sweep", "math.expression", 240, 160, { formula: FEATURE_TEST_FRAME_METER_FORMULA }),
+      setVar("set-phase", phase, 480, 0),
+      gNode("bar", "component.getNamed", 480, 300, { componentClassId: "2DProgressBarComponent", implicitSelf: true }),
+      gNode("set-value", "functions.call", 720, 0, {
+        functionName: setValue.name,
+        classId: "2DProgressBarComponent",
+        implicitSelf: false,
+        pins: setValue.pins.map((pin) => ({ ...pin })),
+        runtime: setValue.runtime,
+      }),
+    ],
+    edges: [
+      gExec("tick", "set-phase"),
+      gWire("set-phase", "execOut", "set-value", "exec"),
+      gWire("get-phase", "value", "sweep", "in_P"),
+      gWire("tick", "deltaSeconds", "sweep", "in_D"),
+      gWire("get-rate", "value", "sweep", "in_Rate"),
+      gWire("sweep", "out_Next", "set-phase", "value"),
+      gWire("bar", "out", "set-value", "target"),
+      gWire("sweep", "out_Fill", "set-value", "value"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: NAMES.frameMeter, parentClass: "SceneLayerActor", graph });
   return { ref, components };
 }
 

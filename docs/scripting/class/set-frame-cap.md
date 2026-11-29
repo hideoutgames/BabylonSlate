@@ -4,14 +4,14 @@ node: scalability.setFrameCap
 
 # Set Frame Cap
 
-Limits how many frames per second the game presents.
+Limits how many frames per second the game runs and presents.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Frames Per Second | Float | Highest number of frames to present each second. |
+| Frames Per Second | Float | Highest number of frames each second. 0 follows the display's refresh rate. |
 
 ## Outputs
 
@@ -22,5 +22,7 @@ Limits how many frames per second the game presents.
 
 ## Notes
 
-- Must be greater than 0, otherwise **Result** reports a failure.
-- The game runs one frame of logic for each frame it presents, so the cap also limits how often [**Event Tick**](event-tick.md) runs. The physics step does not change.
+- 0 returns to the display's refresh rate, the **Display Refresh Rate** default of **Play Frame Cap**. A negative value makes **Result** report a failure.
+- The game runs one frame of logic for each frame it presents, so the cap also limits how often [**Event Tick**](event-tick.md) runs. The physics rate does not change.
+- The cap is paced in whole refreshes of the display, so frames stay evenly spaced: the game runs at the fastest rate at or below the cap that divides the display's refresh rate, such as 48 frames a second for a cap of 60 on a 144 Hz display. See [Frame cap](../../graphics/index.md#frame-cap).
+- The change lasts for the session; the next Play starts from **Play Frame Cap** in Project Settings.

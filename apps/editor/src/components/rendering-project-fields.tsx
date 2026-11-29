@@ -1,5 +1,6 @@
 import {
   normalizeRenderEffectsSettings,
+  PLAY_FRAME_CAP_DISPLAY,
 } from "@haptic/core";
 import {
   AssetPickerControl,
@@ -28,6 +29,53 @@ const CUSTOM_RESOLUTION_HINT = "Sets the design size for Play and exported games
 const BLACK_BARS_HINT = "Adds bars to preserve the design size. Off fills the window without stretching.";
 const LARGE_WORLD_HINT = "Keeps worlds that reach kilometres from the origin steady, at a small cost every frame; changing it restarts rendering.";
 const UPSCALING_HINT = "Pixelated enlarges the design size by the largest whole multiple that fits, with sharp square pixels, at full resolution. Without Black Bars the view extends to fill the window.";
+
+const PLAY_FRAME_CAP_HINT = "Runs the game once per display refresh, or at most this often: a cap paces at the fastest even division of the display's refresh rate at or below it.";
+/** The cap a switch from Display Refresh Rate to a cap starts at. */
+const DEFAULT_CUSTOM_FRAME_CAP = 60;
+
+/** Play Frame Cap: Display Refresh Rate (0), or a cap in frames per second on a dependent row. */
+export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pick<RenderingProjectContext, "projectDocument" | "updateProjectSettings">) {
+  const cap = projectDocument.settings.playFrameCap;
+  const capped = cap > 0;
+  return (
+    <>
+      <Field className="settings-field">
+        <LabelHint hint={PLAY_FRAME_CAP_HINT}>
+          <FieldLabel htmlFor="setting-play-frame-cap">Play Frame Cap</FieldLabel>
+        </LabelHint>
+        <Select value={capped ? "cap" : "display"}
+          onValueChange={(mode) => {
+            if (mode === "display") updateProjectSettings({ playFrameCap: PLAY_FRAME_CAP_DISPLAY });
+            else if (mode === "cap" && !capped) updateProjectSettings({ playFrameCap: DEFAULT_CUSTOM_FRAME_CAP });
+          }}>
+          <SelectTrigger id="setting-play-frame-cap" data-testid="setting-play-frame-cap" aria-describedby="setting-play-frame-cap-description">
+            <SelectValue>{capped ? "Frames Per Second" : "Display Refresh Rate"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent><SelectGroup>
+            <SelectItem value="display">Display Refresh Rate</SelectItem>
+            <SelectItem value="cap">Frames Per Second</SelectItem>
+          </SelectGroup></SelectContent>
+        </Select>
+        <FieldDescription id="setting-play-frame-cap-description" className="sr-only">{PLAY_FRAME_CAP_HINT}</FieldDescription>
+      </Field>
+      {capped ? (
+        <Field className="settings-field settings-field-dependent">
+          <FieldLabel htmlFor="setting-play-frame-cap-fps">Frames Per Second</FieldLabel>
+          <NumberField
+            id="setting-play-frame-cap-fps"
+            min={1}
+            rejectOutOfRange
+            className="min-h-[var(--chrome-row,28px)]"
+            data-testid="setting-play-frame-cap-fps"
+            value={cap}
+            onChange={(playFrameCap) => updateProjectSettings({ playFrameCap })}
+          />
+        </Field>
+      ) : null}
+    </>
+  );
+}
 
 export function RenderModeField({ render, setRender }: RenderingProjectContext) {
   return (

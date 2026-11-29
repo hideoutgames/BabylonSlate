@@ -31,6 +31,7 @@ describe("override completion", () => {
     expect(result?.options.map((option) => [option.label, option.detail])).toEqual([
       ["constructor", "()"],
       ["tick", "(deltaSeconds: number)"],
+      ["physicsTick", "(deltaSeconds: number)"],
       ["destroyed", "()"],
     ]);
   });
@@ -64,14 +65,16 @@ describe("override completion", () => {
   destroyed() {}
   |
 }`, parents, true);
-    expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([["constructor", "()"], ["open", "(by: number): string"]]);
+    expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([
+      ["constructor", "()"], ["physicsTick", "(deltaSeconds: number)"], ["open", "(by: number): string"],
+    ]);
     const afterSuper = await complete(`export default class Made extends Door {
   beginPlay() {
     super.|
   }
 }`, parents);
     expect(afterSuper.result?.from).toBe(afterSuper.state.doc.toString().indexOf("super.") + "super.".length);
-    expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "destroyed", "open"]);
+    expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
   });
 
   it("completes after a typed override without writing it twice, and marks a Code ancestor's method override", async () => {
@@ -84,7 +87,7 @@ describe("override completion", () => {
 }`;
     const { state, result } = await complete(text, parents);
     // The constructor never takes override, so it is not offered after one.
-    expect(result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "destroyed", "open"]);
+    expect(result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
     const open = result!.options.find((option) => option.label === "open")!;
     const next = state.update(codeOverrideInsertion(state, result!.from, text.indexOf(CARET), { name: "open", params: [{ name: "by", type: "number", source: { kind: "arg", key: "by" } }], returns: "string" })).state;
     expect(open.detail).toBe("(by: number): string");

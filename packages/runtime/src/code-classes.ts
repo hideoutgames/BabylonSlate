@@ -1,7 +1,8 @@
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { ActorComponent, codeBaseMembersFor, type Actor, type EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseMembersFor, type EngineObject } from "@haptic/object-model";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
+import { advanceTickInterval, clearTickInterval, tickIntervalPhase, type TickIntervalSchedule } from "./tick-interval";
 import { isThenable } from "./tick-wait";
 import { createCodeApiScope, type CodeApiScope } from "./code-api";
 
@@ -60,8 +61,13 @@ export interface CodeClassHost {
   bindGlobalEvent?(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void;
 }
 
-/** The per-object state of a Code instance: the instance and its tick interval accumulator. */
-type CodeInstance = { instance: Record<string, unknown>; tickElapsed: number; className: string };
+/** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
+type CodeInstance = TickIntervalSchedule & { instance: Record<string, unknown>; className: string };
+
+/** A new instance's state, its Tick Interval schedule not started. */
+function codeInstance(instance: Record<string, unknown>, className: string): CodeInstance {
+  return { instance, tickIntervalElapsed: 0, tickIntervalRemaining: 0, tickIntervalScheduled: 0, className };
+}
 
 /** What the base constructor binds while the table makes an instance: its engine object, or none. */
 type Constructing = { self: EngineObject | null; className: string };
@@ -167,9 +173,11 @@ export class CodeClassTable {
   }
 
   /**
-   * Event Tick of a Code instance, read live from it: nothing while its `tickEnabled` is off, and with a
-   * `tickInterval` above 0 the steps are summed and `tick` runs once that much time passed. Both are the engine
-   * base's properties (`engineBase`), which the class's constructor or any method may change.
+   * Event Tick of a Code instance, read live from it each frame: nothing while its `tickEnabled` is off; with a
+   * `tickInterval` (seconds) above 0, the graph Class Tick Interval's schedule (`advanceTickInterval`): `tick` runs on
+   * the first frame at or past each interval with the game time since the last one, an Actor's first tick spread by
+   * its spawn order (`tickIntervalPhase`) as a graph Actor's is. Both are the engine base's properties
+   * (`engineBase`), which the constructor or any method may change; a change applies from the next frame.
    */
   tick(ctx: ScriptContext): unknown {
     const self = ctx.self;
@@ -177,17 +185,14 @@ export class CodeClassTable {
     const state = this.instanceFor(self);
     if (!state) return undefined;
     const { instance } = state;
-    if (instance.tickEnabled === false) {
-      state.tickElapsed = 0;
-      return undefined;
-    }
-    const interval = typeof instance.tickInterval === "number" ? instance.tickInterval : 0;
+    if (instance.tickEnabled === false) return undefined;
+    const interval = typeof instance.tickInterval === "number" && instance.tickInterval > 0 ? instance.tickInterval : 0;
     let deltaSeconds = ctx.deltaSeconds;
     if (interval > 0) {
-      state.tickElapsed += deltaSeconds;
-      if (state.tickElapsed + 1e-9 < interval) return undefined;
-      deltaSeconds = state.tickElapsed;
-      state.tickElapsed = 0;
+      deltaSeconds = advanceTickInterval(state, interval, self instanceof Actor ? tickIntervalPhase(self.spawnOrder) : 0, deltaSeconds);
+      if (deltaSeconds < 0) return undefined;
+    } else if (state.tickIntervalScheduled !== 0) {
+      clearTickInterval(state);
     }
     const fn = instance.tick;
     if (typeof fn !== "function") return undefined;
@@ -275,7 +280,7 @@ export class CodeClassTable {
       }
       current = entry.parentClassId;
     }
-    return { instance, tickElapsed: 0, className };
+    return codeInstance(instance, className);
   }
 
   /** The Code class `self` runs: a Code Component's bound class, else the nearest Code class in its lineage. */
@@ -305,7 +310,7 @@ export class CodeClassTable {
       this.constructing = previous;
     }
     this.backFields(instance, self, classId);
-    const state: CodeInstance = { instance, tickElapsed: 0, className: this.entries.get(classId)!.className };
+    const state = codeInstance(instance, this.entries.get(classId)!.className);
     this.instances.set(self, state);
     return state;
   }

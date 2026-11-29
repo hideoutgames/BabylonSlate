@@ -10,7 +10,7 @@ const CODE_FOLDER = "Code";
 export const FEATURE_TEST_CODE_CLASSES = {
   /** Code asset, Actor: rotates its actor each tick at its Degrees Per Second, and logs on Begin Play. */
   spinner: "FT_CodeSpinner",
-  /** Code asset, Actor Component: turns its owner and counts the seconds it turned. */
+  /** Code asset, Actor Component: turns its owner, counts the seconds it turned and, in Physics Tick, the seconds physics simulated. */
   spin: "FT_CodeSpin",
   /** Class with a box and a Code Component bound to `FT_CodeSpin`, overriding its Speed. */
   host: "FT_CodeHost",
@@ -53,11 +53,12 @@ const SPIN_SOURCE = `/** A Code asset run by a Code Component: turns the actor i
 export default class FT_CodeSpin extends ActorComponent {
   speed: number = 45;
   turnedSeconds = 0;
+  physicsSeconds = 0;
 
   constructor() {
     super();
     this.tickEnabled = true;
-    // Seconds between ticks: 0 turns it every step.
+    // Seconds of game time between ticks: 0 turns it every frame.
     this.tickInterval = 0;
   }
 
@@ -70,6 +71,12 @@ export default class FT_CodeSpin extends ActorComponent {
     super.tick(deltaSeconds);
     this.ctx.addActorLocalRotation(this.owner, { pitch: this.speed * deltaSeconds });
     this.turnedSeconds += deltaSeconds;
+  }
+
+  /** Before every physics step, with the step's length: adds up the simulated time. */
+  override physicsTick(deltaSeconds: number) {
+    super.physicsTick(deltaSeconds);
+    this.physicsSeconds += deltaSeconds;
   }
 
   override destroyed() {

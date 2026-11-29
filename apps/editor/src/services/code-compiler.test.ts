@@ -381,7 +381,7 @@ export default class Leaky extends Actor {
 });
 
 describe("the Feature Test's Code showcase", () => {
-  it("logs, turns its actor and runs its component with the Code Component's Speed", async () => {
+  it("logs, turns its actor and runs its component, Physics Tick included, with the Code Component's Speed", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
       { name: "FT_CodeSpin", parent: "ActorComponent", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpin },
@@ -398,6 +398,8 @@ describe("the Feature Test's Code showcase", () => {
       expect(spinner.transform.rotation.y).not.toBe(0);
       const host = runtime.getWorld().getActors().find((entry) => entry.getVariable("name") === "Host")!;
       expect(host.components[0]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
+      // Each tick runs one physics step, and Physics Tick receives the step's length.
+      expect(host.components[0]!.getVariable("Physics Seconds")).toBeCloseTo(1, 5);
     } finally {
       runtime.stop();
     }

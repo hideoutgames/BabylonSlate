@@ -7,6 +7,7 @@ import {
   isOverlaySlotBoxClass,
   resolvedOverlayActorSlot,
   overlaySlotParent,
+  PLAY_FRAME_CAP_DISPLAY,
   type ProjectDocument,
   type SerializedComponent,
   type SerializedGraph,
@@ -63,6 +64,8 @@ import {
 } from "../lib/content-browser-helpers";
 import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
+import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
+import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
@@ -413,6 +416,40 @@ describe("FeatureTest starter", () => {
       });
     }
     expect(loadErrors).toEqual([]);
+    // Event Physics Tick stays opt-in: only the spring and the Code component (its physicsTick) implement it, and the
+    // Delta Seconds meters tick per frame.
+    const events = (name: string) => {
+      const asset = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === name);
+      expect(asset, name).toBeDefined();
+      const bundle = bundles.find((entry) => entry.classId === classIdFromClassAsset(asset!));
+      expect(bundle, name).toBeDefined();
+      return bundle!.entryPoints.map((point) => point.event).filter((event) => event !== undefined).sort();
+    };
+    expect(events("FT_PhysSpring")).toEqual(["onBeginPlay", "onPhysicsTick", "onTick"]);
+    expect(events("FT_PhysTickMeter")).toEqual(["onTick"]);
+    expect(events("FT_UIFrameMeter")).toEqual(["onTick"]);
+    const spring = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === "FT_PhysSpring")!;
+    expect(bundles.filter((bundle) => bundle.entryPoints.some((point) => point.event === "onPhysicsTick")).map((bundle) => bundle.classId))
+      .toEqual([classIdFromClassAsset(spring), FEATURE_TEST_CODE_CLASSES.spin]);
+  });
+
+  it("places the frame and physics tick showcase beside a plain stack, and the frame meter in FT_HUD", async () => {
+    const documents = await sceneDocuments();
+    const classIdOf = (name: string) =>
+      classIdFromClassAsset(reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === name)!);
+    const placed = (classId: string) => documents.flatMap((scene) => scene.actors.filter((actor) => actor.classId === classId)
+      .map(() => scene.name));
+    expect(placed(classIdOf("FT_PhysSpring"))).toEqual(["Main"]);
+    expect(placed(classIdOf("FT_PhysTickMeter"))).toEqual(["Main"]);
+    expect(placed(classIdOf("FT_UIFrameMeter"))).toEqual(["FT_HUD"]);
+    const main = documents.find((scene) => scene.name === "Main")!;
+    // The plain bodies beside the spring are dynamic and run no script.
+    const stack = main.actors.filter((actor) => actor.id.startsWith("ft-phys-tick-box-"));
+    expect(stack).toHaveLength(3);
+    for (const box of stack) {
+      expect(box.classId).toBe("Actor");
+      expect(box.components.find((component) => component.classId === "RigidBodyComponent")?.properties.motionType).toBe("dynamic");
+    }
   });
 
   it("loads every graph compiled with a Simulation's execution probes", async () => {
@@ -544,6 +581,15 @@ describe("FeatureTest starter", () => {
     expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator"]));
   });
 
+  it("authors the Physics Rate, step budget, frame cap and collection interval Play runs it with", () => {
+    expect(document.settings.physics).toMatchObject({
+      physicsRate: FEATURE_TEST_PHYSICS_RATE, maxPhysicsStepsPerFrame: FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME,
+    });
+    // Play follows the display; the Feature Test Check sets its own cap for measurements.
+    expect(document.settings.playFrameCap).toBe(PLAY_FRAME_CAP_DISPLAY);
+    expect(document.settings.garbageCollectionIntervalSeconds).toBe(0.5);
+  });
+
   it("authors physics without pairing problems", async () => {
     const modelSimpleColliderCount = modelSimpleColliderCounter(reopened.registry);
     for (const scene of await sceneDocuments()) {
@@ -628,6 +674,8 @@ describe("FeatureTest starter", () => {
       "Feature Test scene script heard On Intro Line (Intro) through FT_Timeline", "FT_HUD script plays its own FT_HudPulse",
       // The HUD's rich text reveals on start; its Class hears each letter shown, then the reveal finish.
       "FT_UIRichText heard On Appear Finished (Markup)",
+      // Each headless Step is one frame with exactly one physics step, so Event Physics Tick ran once per frame.
+      "FT_PhysSpring ran 60 Event Physics Ticks over 60 frames",
       // A Global Event reaches its caller and the Game Instance, with its fields.
       "Global Scored 5 from Interface Probe (Interface Probe)",
       "Global Scored 5 from Interface Probe (Game Instance)",

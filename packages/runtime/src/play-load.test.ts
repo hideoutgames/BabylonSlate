@@ -37,6 +37,9 @@ describe("runtimeOptionsFromLoadControl", () => {
       cooperativeSceneLoading: true,
       deferSceneLoadingPaint: true,
       deferSceneModelsReady: true,
+      // No Physics Rate or step budget sent: 60 Hz and four steps.
+      dt: 1 / 60,
+      maxPhysicsStepsPerFrame: 4,
       physicsWorld: "2d",
       gravity: [0, -20, 0],
       havokWasmUrl: "/havok/HavokPhysics.wasm",
@@ -211,6 +214,9 @@ describe("runtimeOptionsFromLoadControl", () => {
       cooperativeSceneLoading: true,
       deferSceneLoadingPaint: true,
       deferSceneModelsReady: true,
+      // No Physics Rate or step budget sent: 60 Hz and four steps.
+      dt: 1 / 60,
+      maxPhysicsStepsPerFrame: 4,
       physicsWorld: "3d",
       gravity: [0, -9.81, 0],
       havokWasmUrl: undefined,
@@ -229,8 +235,21 @@ describe("runtimeOptionsFromLoadControl", () => {
 
 describe("runtimeOptionsFromLoadControl", () => {
   it("passes the Garbage Collection Interval to the session only when the host sends one", () => {
-    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty", garbageCollectionIntervalTicks: 15 }).garbageCollectionIntervalTicks).toBe(15);
-    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty" })).not.toHaveProperty("garbageCollectionIntervalTicks");
+    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty", garbageCollectionIntervalSeconds: 15 }).garbageCollectionIntervalSeconds).toBe(15);
+    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty" })).not.toHaveProperty("garbageCollectionIntervalSeconds");
+  });
+
+  it("turns the Physics Rate into the fixed step and keeps both physics settings within their ranges", () => {
+    const options = (physicsRate?: number, maxPhysicsStepsPerFrame?: number) => {
+      const { dt, maxPhysicsStepsPerFrame: maxSteps } =
+        runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty", physicsRate, maxPhysicsStepsPerFrame });
+      return [dt, maxSteps];
+    };
+    expect(options()).toEqual([1 / 60, 4]);
+    expect(options(120, 2)).toEqual([1 / 120, 2]);
+    expect(options(1000, 0)).toEqual([1 / 240, 1]);
+    expect(options(10, 20)).toEqual([1 / 30, 8]);
+    expect(options(Number.NaN, Number.NaN)).toEqual([1 / 60, 4]);
   });
 });
 

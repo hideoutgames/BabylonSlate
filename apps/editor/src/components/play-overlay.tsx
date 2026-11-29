@@ -151,7 +151,10 @@ export interface PlayOverlayProps {
   /** Project `playFrameCap` applied once when the session starts. */
   frameCap?: number;
   /** Project Garbage Collection Interval, applied when the session starts. */
-  garbageCollectionIntervalTicks?: number;
+  garbageCollectionIntervalSeconds?: number;
+  /** Project Physics Rate and Max Physics Steps Per Frame, applied when the session starts. */
+  physicsRate?: number;
+  maxPhysicsStepsPerFrame?: number;
   infiniteLoopDetection?: boolean;
   loopCount?: number;
   inputAssets?: import("@haptic/core").InputAssetDefinition[];
@@ -426,7 +429,9 @@ function PlayOverlayView({
   releaseInitialSources,
   sceneLayers,
   frameCap = DEFAULT_PLAY_FRAME_CAP,
-  garbageCollectionIntervalTicks,
+  garbageCollectionIntervalSeconds,
+  physicsRate,
+  maxPhysicsStepsPerFrame,
   infiniteLoopDetection,
   loopCount,
   inputAssets,
@@ -900,7 +905,8 @@ function PlayOverlayView({
     sceneLayers,
   };
   const initialFrameCapRef = useRef(frameCap);
-  const initialGarbageCollectionIntervalRef = useRef(garbageCollectionIntervalTicks);
+  const initialGarbageCollectionIntervalRef = useRef(garbageCollectionIntervalSeconds);
+  const initialPhysicsTimingRef = useRef({ physicsRate, maxPhysicsStepsPerFrame });
   const initialPauseOnPlayRef = useRef(pauseOnPlay);
   const initialPauseOnErrorsRef = useRef(pauseOnErrors);
   const onPausedAtRef = useRef(onPausedAt);
@@ -1030,7 +1036,9 @@ function PlayOverlayView({
           releaseInitialSources: sceneRef.current.releaseInitialSources,
           sceneLayers: sceneRef.current.sceneLayers,
           frameCap: initialFrameCapRef.current,
-          garbageCollectionIntervalTicks: initialGarbageCollectionIntervalRef.current,
+          garbageCollectionIntervalSeconds: initialGarbageCollectionIntervalRef.current,
+          physicsRate: initialPhysicsTimingRef.current.physicsRate,
+          maxPhysicsStepsPerFrame: initialPhysicsTimingRef.current.maxPhysicsStepsPerFrame,
           traceByteBudget: initialTraceByteBudgetRef.current,
           infiniteLoopDetection: initialInfiniteLoopDetectionRef.current,
           loopCount: initialLoopCountRef.current,

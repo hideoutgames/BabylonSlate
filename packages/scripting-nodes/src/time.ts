@@ -11,7 +11,7 @@ import {
 
 /**
  * Time: global nodes with no Target. Delta Seconds, Frame Count, Time Dilation and
- * Game and Real Time read the simulation clock; Time Now, Date Now, their local
+ * Game and Real Time read the game's frame clock; Time Now, Date Now, their local
  * variants and Time MS read the wall clock, so they differ between runs.
  */
 export const timeNodes: NodeDefinition[] = [
@@ -19,7 +19,7 @@ export const timeNodes: NodeDefinition[] = [
     id: "time.getDeltaSeconds",
     title: "Get Delta Seconds",
     category: "time",
-    description: "Returns the length of the current simulation step in seconds, scaled by time dilation.",
+    description: "Returns the time since the previous frame in seconds, scaled by time dilation.",
     searchAliases: ["dt", "delta time", "frame time", "step"],
     pure: true,
     pins: () => [pin("deltaSeconds", "Delta Seconds", "out", FLOAT)],
@@ -29,7 +29,7 @@ export const timeNodes: NodeDefinition[] = [
     id: "time.getCurrentFrameCount",
     title: "Get Current Frame Count",
     category: "time",
-    description: "Returns how many frames the game has finished since Play started.",
+    description: "Returns how many logic frames the game has finished since Play started.",
     searchAliases: ["frame number", "frame index", "tick count"],
     pure: true,
     pins: () => [pin("frameCount", "Frame Count", "out", INT)],

@@ -307,10 +307,12 @@ describe("inspectSnapshotFromCommand", () => {
 });
 
 describe("resolvePlayFrameCap", () => {
-  it("defaults omitted or invalid caps to 60 so Play is not Infinity", () => {
-    expect(resolvePlayFrameCap()).toBe(60);
-    expect(resolvePlayFrameCap(0)).toBe(60);
-    expect(resolvePlayFrameCap(-1)).toBe(60);
+  it("follows the display (0) for omitted, zero or invalid caps, never Infinity", () => {
+    expect(resolvePlayFrameCap()).toBe(0);
+    expect(resolvePlayFrameCap(0)).toBe(0);
+    expect(resolvePlayFrameCap(-1)).toBe(0);
+    expect(resolvePlayFrameCap(Number.NaN)).toBe(0);
+    expect(resolvePlayFrameCap(Number.POSITIVE_INFINITY)).toBe(0);
   });
 
   it("keeps a positive session cap", () => {

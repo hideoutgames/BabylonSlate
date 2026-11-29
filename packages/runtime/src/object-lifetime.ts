@@ -7,19 +7,22 @@ import {
 } from "@haptic/object-model";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
-export { DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS } from "@haptic/core";
+export { DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS } from "@haptic/core";
+
+/** Slack for a due time that lands on a frame boundary to within rounding: the frame that ends there is due. */
+const DUE_EPSILON = 1e-9;
 
 /**
  * Marking work units (`ObjectCollector.workDone`) a collection cycle spends per
- * tick. Sized so a slice stays far below a frame's budget on a tablet: about
- * 0.1 ms on desktop. A world whose marking needs more takes several ticks.
+ * frame. Sized so a slice stays far below a frame's budget on a tablet: about
+ * 0.1 ms on desktop. A world whose marking needs more takes several frames.
  */
 export const GARBAGE_COLLECTION_SLICE_WORK = 4096;
 
 export type ObjectLifetimeStats = CollectionResult & {
-  /** The tick the cycle finished at. */
+  /** The tick (logic frame) the cycle finished at. */
   tickIndex: number;
-  /** Ticks the cycle ran in, from its first slice to the one that finished it. */
+  /** Frames the cycle ran in, from its first slice to the one that finished it. */
   ticks: number;
   /** Wall time of the cycle's slices together, for the Stats line only; never used to decide anything. */
   ms: number;
@@ -39,22 +42,29 @@ interface ObjectLifetimeDeps {
   world(): World;
   /** Owned objects alive now, in a fixed order: they are roots. */
   roots(): Iterable<EngineObject | null | undefined>;
-  intervalTicks(): number;
+  /** Real seconds between cycle starts (Project Settings › Garbage Collection Interval). */
+  intervalSeconds(): number;
   now(): number;
 }
 
 /**
- * When the collector runs, always at the end of a tick when no script is
- * mid-call. A cycle starts at a tick index that is a multiple of
- * `intervalTicks`, when none is in progress and collectable objects exist or an
- * actor or layer was destroyed since the last cycle began. It marks at most
- * `GARBAGE_COLLECTION_SLICE_WORK` units per tick; once marking has nothing
- * left it finishes (rechecks and sweeps) at the next tick, or in the same tick
+ * When the collector runs, always at the end of a frame when no script is
+ * mid-call. The collector keeps its own clock of the frames' real (undilated,
+ * clamped) deltas; a cycle starts in the frame whose span of that clock reaches
+ * a multiple of `intervalSeconds` (the frame that ends on one counts, the one
+ * that starts on it does not, so the first falls one interval into the
+ * session), when none is in progress and
+ * collectable objects exist or an actor or layer was destroyed since the last
+ * cycle began. The cadence is real time, so it does not change with the frame
+ * rate, time dilation or a game pause. It marks at most
+ * `GARBAGE_COLLECTION_SLICE_WORK` units per frame; once marking has nothing
+ * left it finishes (rechecks and sweeps) at the next frame, or in the same frame
  * when the whole marking fit in its first slice. A Scene change, Collect
- * Garbage and the `gc` command finish a cycle in that tick: the one in progress,
+ * Garbage and the `gc` command finish a cycle in that frame: the one in progress,
  * or an atomic pass. A class registry change during a cycle restarts it as an
  * atomic pass, since the variables it skips as scalars may have changed.
- * Everything is counted in ticks and work units, never wall time.
+ * Only frame deltas and work units decide, never wall time, so a session that
+ * replays the same deltas collects on the same frames.
  */
 export class RuntimeObjectLifetime implements RuntimeSubsystem {
   readonly collector: ObjectCollector;
@@ -68,6 +78,8 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
   private cycleRegistryRevision = 0;
   /** Marking had nothing left at the end of an earlier tick of this cycle. */
   private markingDone = false;
+  /** Real seconds of the frames so far: the clock the interval counts. */
+  private clockSeconds = 0;
   private readonly scalarCache = new Map<string, ReadonlySet<string>>();
   /** The class registry revision `scalarCache` was built at: hot reload re-declares variables. */
   private scalarRevision = -1;
@@ -89,9 +101,12 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
     return this.last;
   }
 
-  afterTick(tickIndex: number): void {
+  /** The end of logic frame `tickIndex`, which covered `frameSeconds` of real time. */
+  afterTick(tickIndex: number, frameSeconds: number): void {
     const collector = this.collector;
     const world = this.deps.world();
+    const from = this.clockSeconds;
+    const to = this.clockSeconds = from + (frameSeconds > 0 ? frameSeconds : 0);
     if (this.requested || this.sceneChanged) {
       const start = this.deps.now();
       this.requested = false;
@@ -117,9 +132,11 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
       }
       return;
     }
-    const interval = Math.max(1, Math.floor(this.deps.intervalTicks()));
+    const interval = this.deps.intervalSeconds();
     const work = collector.size > 0 || world.destroyCount !== this.seenDestroyCount;
-    if (!work || tickIndex % interval !== 0) return;
+    if (!work || !(interval > 0)) return;
+    // A multiple of the interval in (from, to]: the frame that ends on one is due, the one starting on it is not.
+    if (Math.floor(to / interval + DUE_EPSILON) <= Math.floor(from / interval + DUE_EPSILON)) return;
     const start = this.deps.now();
     this.startCycle(tickIndex, world);
     collector.begin(this.deps.roots());

@@ -1,6 +1,6 @@
 import type { CommandMessage, GameSessionMode } from "@haptic/bridge";
 import {
-  DEFAULT_PLAY_FRAME_CAP,
+  PLAY_FRAME_CAP_DISPLAY,
   type ScalabilityRequest,
   type ScalabilitySession,
 } from "@haptic/core";
@@ -183,7 +183,8 @@ export class RuntimeConsole {
       setFramesInFlight: (mode) => host.emit({ type: "setFramesInFlightDebug", mode }),
       setPreserveDrawingBuffer: (enabled) => host.emit({ type: "setPreserveDrawingBufferDebug", enabled: Boolean(enabled) }),
       setFrameCap: (fps) => {
-        host.requestScalability({ kind: "patch", frameCap: fps > 0 ? fps : DEFAULT_PLAY_FRAME_CAP });
+        // 0, or anything that is not a positive number, follows the display.
+        host.requestScalability({ kind: "patch", frameCap: Number.isFinite(fps) && fps > 0 ? fps : PLAY_FRAME_CAP_DISPLAY });
       },
       getFrameCap: () => host.scalability().requested.frameCap,
       setVolume: (volume) => {

@@ -25,6 +25,7 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
     releaseAssets: (ownerGuid) => rt.assetPreloads.releaseOwner(ownerGuid),
     releaseScriptState: (owner) => rt.scriptHost.releaseObject(owner),
     activateScriptState: (owner) => rt.scriptHost.activateGlobalEvents(owner),
+    ownerCreated: (owner) => rt.scriptHost.notePhysicsTickOwner(owner),
     reportError: (error) => { rt.reportError(error); },
   });
 }
@@ -158,7 +159,6 @@ export function createActorRealization(rt: RuntimeComposition): ActorRealization
     streams: () => rt.streams,
     boundaries: () => rt.boundaries,
     physicsKind: () => rt.physics.kind,
-    fixedStepSeconds: () => rt.dt,
     renderSlots: () => rt.renderSlots,
     renderEmitter: () => rt.renderEmitter,
     audioParticles: () => rt.audioParticles,

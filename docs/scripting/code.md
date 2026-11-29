@@ -56,9 +56,9 @@ A class whose parent ticks (an Actor, an Actor Component, the Game Instance, a s
 | Property | What it does |
 | --- | --- |
 | `this.tickEnabled` | Whether `tick` runs. On unless you turn it off. |
-| `this.tickInterval` | Seconds between ticks; 0 (the default) ticks every step. With an interval, `deltaSeconds` is the time since the last tick. |
+| `this.tickInterval` | Seconds of game time between ticks; 0 (the default) ticks every frame. With an interval, `tick` runs on the first frame at or past each interval, with `deltaSeconds` the game time since the last tick, exactly as a graph Class's **Tick Interval** does (actors of one class spread their ticks over the interval). |
 
-New assets set `this.tickEnabled = true;` in their constructor. Set either property in the constructor or in any method at run time; a change takes effect from the next step. Behaviour Tree ticks follow the tree, and setting these properties in a class whose parent does not tick is a warning, since they do nothing there.
+New assets set `this.tickEnabled = true;` in their constructor. Set either property in the constructor or in any method at run time; a change takes effect from the next frame. Neither affects `physicsTick`, which runs at every physics step. Behaviour Tree ticks follow the tree, and setting these properties in a class whose parent does not tick is a warning, since they do nothing there.
 
 ## What each parent gives you
 
@@ -68,8 +68,8 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 
 | Parent | New asset | Also available |
 | --- | --- | --- |
-| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | |
-| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)` |
+| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)` |
+| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)` |
 | Scene Layer Actor Switcher | As Scene Layer Actor | Also `sceneLayerActorSwitching(previousActor, currentActor, previousIndex: number, index: number)` and `sceneLayerActorSwitched(…)` with the same parameters |
 | Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)` |
 | Scene Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `sceneLoaded(sceneName: string)`, `streamedSceneLoaded(streamingActor, scene)`, `streamedSceneUnloaded(streamingActor, scene)`, `sceneLayerAdded(sceneLayer)`, `sceneLayerRemoved(sceneLayer)`, `sceneActorSpawned(actor)`, `sceneActorDestroyed(actor)` |
@@ -91,7 +91,8 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 - `super.<method>(…)` runs the parent class's version, which is how a Code asset that extends another builds on it. For an engine Parent it does what the engine does when a Class does not override the method: nothing for events, `true` for a decorator, `"running"` for a task, Linear for a curve, an empty tag or no markup for a decorator.
 - A Debug Command is named after its class in lower case (`Heal` is `heal`), and `run`'s parameters are its arguments: `run(amount: number, target?: string)` takes a number and an optional text. `this.ctx.reportCommand(success, output)` reports a failure.
 - A Function Library's methods are functions every graph can call, and its fields are shared by every call. An Editor Function Library and an Editor Utility Object run in the editor only, in a trusted project, as their graph versions do.
-- `tick` follows `this.tickEnabled` and `this.tickInterval` ([Tick](#tick)).
+- `tick` follows `this.tickEnabled` and `this.tickInterval` ([Tick](#tick)); with an interval, `deltaSeconds` is the time since the last tick. Behaviour Tree ticks follow the tree.
+- `physicsTick` runs before every physics step, as [**Event Physics Tick**](class/event-physics-tick.md) does, with the step's length as `deltaSeconds`; `this.tickEnabled` and `this.tickInterval` do not apply to it. Only a class that writes it runs it, marked `override` like any other.
 
 The constructor and methods are written only when the asset is created. Changing `extends` later changes nothing else.
 

@@ -38,9 +38,8 @@ type CharacterRecord = {
 const MAX_SLIDE_ITERATIONS = 6;
 const MOVE_EPS = 1e-6;
 const SUPPORT_PROBE_EXTRA = 0.005;
-/** Character solves shorter than this push bodies as if they took the nominal step (a discrete move with dt 0). */
+/** Character solves shorter than this push bodies as if they took the fixed physics step (a discrete move with dt 0). */
 const MIN_CHARACTER_SOLVE_DT = 1e-3;
-const NOMINAL_CHARACTER_SOLVE_DT = 1 / 60;
 /** Share of the relative approach speed a push removes, and the penetration recovery rate (Babylon's controller). */
 const PUSH_DAMP_FACTOR = 0.9;
 const PUSH_RECOVERY_TAU = 0.4;
@@ -67,6 +66,8 @@ export interface HavokCharacterHost {
   getBodyTransform(bodyId: string): PhysicsTransform | null;
   setBodyTargetTransform(bodyId: string, transform: PhysicsTransform): void;
   teleportBody(bodyId: string, transform: PhysicsTransform): void;
+  /** The project's fixed physics step, which a discrete move pushes bodies as. */
+  readonly fixedStepSeconds: number;
 }
 
 /**
@@ -523,8 +524,8 @@ export class HavokCharacters {
       }
 
       if (touched.length) {
-        // The requested velocity; a discrete move (dt 0) pushes as if it took the nominal step.
-        const solveDt = dt >= MIN_CHARACTER_SOLVE_DT ? dt : NOMINAL_CHARACTER_SOLVE_DT;
+        // The requested velocity; a discrete move (dt 0) pushes as if it took one fixed physics step.
+        const solveDt = dt >= MIN_CHARACTER_SOLVE_DT ? dt : this.host.fixedStepSeconds;
         this.pushDynamicBodies(touched, translation.x / solveDt, translation.y / solveDt, translation.z / solveDt, solveDt);
       }
     } finally {
