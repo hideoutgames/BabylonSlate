@@ -25,6 +25,20 @@ export function enqueueModelThumbnailJobs(jobs: ModelThumbnailJob[]): void {
   for (const listener of listeners) listener(jobs);
 }
 
+/** Capture hosts with work in hand: a queue draining, or a new project's assets being listed for it. */
+const busyHosts = new Set<object>();
+
+/** A capture host's report: whether it has queued or running work (`modelThumbnailsBusy`). */
+export function setModelThumbnailWork(host: object, busy: boolean): void {
+  if (busy) busyHosts.add(host);
+  else busyHosts.delete(host);
+}
+
+/** Whether a Content Browser capture is queued or running on the shared Engine. */
+export function modelThumbnailsBusy(): boolean {
+  return busyHosts.size > 0;
+}
+
 const projectsAwaitingThumbnails = new Set<string>();
 
 /**

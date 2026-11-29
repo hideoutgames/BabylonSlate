@@ -6,10 +6,12 @@ import { Quaternion, Vector3, type Matrix } from "@babylonjs/core/Maths/math.vec
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { sceneShadowController } from "./shadow-controller";
+import { isAuthoredLightEnabled } from "./light-policy";
 import {
   AUTHORED_CAMERA_PREFIX,
   AUTHORED_LIGHT_PREFIX,
   applyAuthoredCameraProperties,
+  applyAuthoredLightProperties,
   createPlayLight,
   scenePixelMatchedLens,
   updateAuthoredCameraTransform,
@@ -79,6 +81,26 @@ export function refreshPlayActiveCamera(
 export function applyPlayShadows(scene: Scene): void {
   const shadows = sceneShadowController(scene);
   shadows.sync();
+}
+
+/**
+ * Applies a property change to an existing Play light (an in-place `assignMesh`, which a script's property write
+ * re-sends whole). It asks for an admission sync (`requestSync`, coalesced) only when something shadow admission reads
+ * of the light changed (`planShadowAdmission`: its Cast Shadows request, Shadow Priority, enabled state, whether it
+ * lights at all and its range). Colour and intensity cost no shadow work: a moved, re-ranged or re-angled light reaches
+ * its map through the frame's own walk (`refreshShadowMaps` compares each map's light state), and the frame's own
+ * admission runs before every render whatever changed.
+ */
+export function applyPlayLightProperties(light: Light, properties: AuthoredLightProperties): void {
+  const shadows = sceneShadowController(light.getScene());
+  const requested = shadows.requestsShadow(light), priority = shadows.shadowPriority(light);
+  const authored = isAuthoredLightEnabled(light), enabled = light.isEnabled(), lights = light.intensity > 0;
+  const range = (light as { range?: number }).range;
+  applyAuthoredLightProperties(light, properties);
+  if (requested !== shadows.requestsShadow(light) || priority !== shadows.shadowPriority(light) ||
+    authored !== isAuthoredLightEnabled(light) || enabled !== light.isEnabled() || lights !== light.intensity > 0 ||
+    range !== (light as { range?: number }).range)
+    shadows.requestSync();
 }
 
 /** View through `slotId`'s camera; null returns the view to the Layer Camera. */

@@ -21,6 +21,7 @@ import {
 import { useOptionalPlay } from "../context/play-context";
 import {
   enqueueModelThumbnailJobs,
+  setModelThumbnailWork,
   subscribeModelThumbnailJobs,
   takeProjectThumbnailRequest,
   type ModelThumbnailJob,
@@ -79,6 +80,10 @@ export function ModelThumbnailCaptureHost() {
     let cancelled = false;
     const lifetime = new AbortController();
     let draining = false;
+    // Listing a new project's assets before they are queued.
+    let listing = false;
+    const host = {};
+    const reportWork = () => setModelThumbnailWork(host, !cancelled && (draining || listing));
     let activeKey: string | null = null;
     let activeWork: { guid: string; retry: boolean; cancel: () => void; interrupt: () => void } | null = null;
     const unsubscribeLoads = subscribeBlockingSceneLoads(() => {
@@ -128,6 +133,7 @@ export function ModelThumbnailCaptureHost() {
     function drain(): void {
       if (draining || (pending.size === 0 && retryLater.size === 0)) return;
       draining = true;
+      reportWork();
       tail.current = tail.current.then(async () => {
         try {
           while (!cancelled && (pending.size > 0 || retryLater.size > 0)) {
@@ -156,6 +162,7 @@ export function ModelThumbnailCaptureHost() {
           }
         } finally {
           draining = false;
+          reportWork();
         }
       });
     }
@@ -325,6 +332,8 @@ export function ModelThumbnailCaptureHost() {
     const registry = latest.current.assetRegistry;
     if (thumbnailsEnabled && projectGuid && registry && takeProjectThumbnailRequest(projectGuid)) {
       const assets = registry.list();
+      listing = true;
+      reportWork();
       void thumbnailJobsFor(
         assets,
         assets.map((asset) => asset.header.guid),
@@ -333,10 +342,14 @@ export function ModelThumbnailCaptureHost() {
         { onlyIfMissing: true },
       ).then((jobs) => {
         if (!cancelled) enqueueModelThumbnailJobs(jobs);
-      }).catch(() => undefined);
+      }).catch(() => undefined).finally(() => {
+        listing = false;
+        reportWork();
+      });
     }
     return () => {
       cancelled = true;
+      reportWork();
       lifetime.abort();
       unsubscribeLoads();
       activeWork?.cancel();

@@ -12,6 +12,7 @@ import {
 } from "../lib/dirty-trace";
 import { renderProfile, resetRenderProfile, type RenderProfile } from "../lib/render-profile";
 import { shownCompressionState, unfinishedTextureEncodePaths } from "../lib/texture-encode-state";
+import { modelThumbnailsBusy } from "../lib/model-thumbnail-queue";
 import type { DocumentService } from "../services/document-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
@@ -122,6 +123,8 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       textureAlignment: () => { runs: number; pending: number; requeued: string[] };
       /** Texture paths whose KTX2 encode is still pending or running. */
       pendingTextureEncodes: () => string[];
+      /** Whether a Content Browser thumbnail capture is queued or running on the shared Engine. */
+      thumbnailsBusy: () => boolean;
       textureEncodeState: (path: string) => {
         compressionState: string | null;
         encodeError: string | null;
@@ -326,6 +329,7 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
     textureAlignment: () => projectService.textureAlignmentState,
     pendingTextureEncodes: () =>
       unfinishedTextureEncodePaths(projectService.registry?.list() ?? [], projectService.textureEncodingGuids),
+    thumbnailsBusy: modelThumbnailsBusy,
     textureEncodeState: (path: string) => {
       const asset = projectService.registry
         ?.list()
