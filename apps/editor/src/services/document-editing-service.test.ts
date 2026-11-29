@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  classHeaderMeta,
   createActor,
   createDefaultScene,
+  createDefaultSceneLayer,
   documentId,
   MAIN_SCENE_FILE,
+  normalizeSceneLayer,
+  sceneLayerToEditorScene,
   type DocumentRef,
   type ProjectStorage,
   type SerializedActor,
@@ -346,6 +350,139 @@ describe("DocumentEditingService", () => {
     expect(documents.getDocument(sceneId)!.content).toBe(opened);
     expect(editSession.getStack(sceneId).canUndo).toBe(true);
     expect(saves).not.toHaveBeenCalled();
+  });
+
+  describe("Class instances in an open Scene Layer", () => {
+    const classPath = "assets/Health Bar.class.hasset";
+    const classRef: DocumentRef = { kind: "graph", path: classPath, label: "Health Bar" };
+    const layerRef: DocumentRef = { kind: "scene-layer", path: "assets/Hud.scenelayer.hasset", label: "Hud" };
+    const identity = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } as SerializedComponent["transform"];
+    const panel: SerializedComponent = { id: "panel", classId: "2DPanelComponent", properties: { marginLeft: 0.1, marginRight: 0.1 }, parentId: null };
+    const label: SerializedComponent = { id: "label", classId: "2DTextComponent", properties: { text: "HP" }, parentId: "panel" };
+    const graph = (components: SerializedComponent[]): SerializedGraph => ({ nodes: [], edges: [], components });
+    /** The instance as placed from `[panel]`, with the instance's own right margin. */
+    const placed = (marginLeft = 0.1): SerializedActor => ({
+      ...createActor("bar", "Health Bar", { classId: classIdForGraphPath(classPath) }),
+      components: [{
+        id: "bar-2DPanelComponent-1", classId: "2DPanelComponent", sourceId: "panel", parentId: null, transform: identity,
+        properties: { marginLeft, marginRight: 0.4 }, overrideKeys: ["marginRight"],
+      }],
+    });
+    const layerWith = (actor: SerializedActor) => ({ ...createDefaultSceneLayer(), actors: [actor] });
+    const LAYER_ID = documentId(layerRef);
+    const instanceRows = (documents: DocumentService, id = LAYER_ID) =>
+      (documents.getDocument(id)!.content as SerializedScene).actors[0]!.components;
+    const rowsOf = (documents: DocumentService) =>
+      instanceRows(documents).map((row) => [row.sourceId, row.properties]);
+    /** A registry stub listing saved Class headers; `parentClass` names the parent class id. */
+    const withClassHeaders = (project: ProjectService, classes: Array<{ path: string; parentClass: string; components: SerializedComponent[] }>) => {
+      const assets = classes.map(({ path, parentClass, components }) => ({
+        path, rootId: "project",
+        header: { type: "Class", name: path, guid: `guid:${path}`, parentClass, payload: classHeaderMeta({ components }) },
+      }));
+      (project as unknown as { registry: unknown }).registry = { list: () => assets, getByPath: () => undefined, getByGuid: () => undefined };
+      return assets;
+    };
+
+    it("follows the Class's component edits, keeping instance overrides, as one Undo step of the layer", async () => {
+      const { documents, editSession, editing, open } = createEditing();
+      const classId = await open(classRef, graph([panel]));
+      await open(layerRef, layerWith(placed()));
+      const opened = structuredClone(instanceRows(documents));
+
+      expect(await editing.applyGraphChange(classId, graph([{ ...panel, properties: { marginLeft: 0.25, marginRight: 0.2 } }, label]))).toBe(true);
+
+      expect(rowsOf(documents)).toEqual([
+        ["panel", { marginLeft: 0.25, marginRight: 0.4 }],
+        ["label", { text: "HP" }],
+      ]);
+      // The new row hangs under the instance's own panel row.
+      expect(instanceRows(documents)[1]!.parentId).toBe("bar-2DPanelComponent-1");
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(1);
+      editing.stepHistory("undo", LAYER_ID);
+      expect(instanceRows(documents)).toEqual(opened);
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
+    });
+
+    it("follows Undo and Redo in the Class tab", async () => {
+      const { documents, editing, open } = createEditing();
+      const classId = await open(classRef, graph([panel]));
+      await open(layerRef, layerWith(placed()));
+      await editing.applyGraphChange(classId, graph([panel, label]));
+
+      editing.stepHistory("undo", classId);
+      await vi.waitFor(() => expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]));
+      editing.stepHistory("redo", classId);
+      await vi.waitFor(() => expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]));
+    });
+
+    it("syncs a Scene Layer as it opens, leaving another open document's history alone", async () => {
+      const { documents, editSession, editing, open } = createEditing();
+      await open(classRef, graph([panel]));
+      // Saved before the Class's left margin changed to 0.1.
+      const sceneId = await open(SCENE_REF, { ...createDefaultScene("2d"), actors: [placed(0.05)] });
+      await editing.applySceneChange(sceneId, { ...(documents.getDocument(sceneId)!.content as SerializedScene), name: "Edited" });
+      await open(layerRef, layerWith(placed(0.05)));
+
+      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+
+      expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]);
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
+      expect(editSession.getStack(LAYER_ID).canUndo).toBe(false);
+      expect(instanceRows(documents, sceneId)[0]!.properties.marginLeft).toBe(0.05);
+      expect(editSession.getStack(sceneId).undoDepth).toBe(1);
+    });
+
+    it("follows a reparented Class's new inherited rows", async () => {
+      const { documents, editing, open, project } = createEditing();
+      const frame = (id: string): SerializedComponent => ({ id, classId: "2DPanelComponent", properties: {}, parentId: null });
+      const headers = withClassHeaders(project, [
+        { path: "assets/Frame A.class.hasset", parentClass: "SceneLayerActor", components: [frame("frame-a")] },
+        { path: "assets/Frame B.class.hasset", parentClass: "SceneLayerActor", components: [frame("frame-b")] },
+        { path: classPath, parentClass: "Frame_A", components: [panel] },
+      ]);
+      await open(classRef, graph([panel]));
+      await open(layerRef, layerWith({ ...placed(), components: [] }));
+      await editing.syncPrefabInstances();
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["frame-a", "panel"]);
+
+      // What Reparent writes: the Class's saved header names its new parent.
+      headers[2]!.header.parentClass = "Frame_B";
+      await editing.syncPrefabsForSources([classRef]);
+
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["frame-b", "panel"]);
+    });
+
+    it("returns to the saved Class when its tab closes with the edits discarded", async () => {
+      const { documents, editing, open, project } = createEditing();
+      withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor", components: [panel] }]);
+      const classId = await open(classRef, graph([panel]));
+      await open(layerRef, layerWith(placed()));
+      await editing.applyGraphChange(classId, graph([panel, label]));
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]);
+
+      documents.closeDocument(classId);
+      await editing.syncPrefabsForSources([classRef]);
+
+      expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]);
+    });
+
+    it("follows a Class reloaded from disk, and syncs a Scene Layer reloaded from disk as when opened", async () => {
+      const { documents, editSession, editing, open } = createEditing();
+      const classId = await open(classRef, graph([panel]));
+      await open(layerRef, layerWith(placed()));
+
+      documents.replaceLoadedContent(classId, graph([panel, label]));
+      await editing.syncAfterReload([classId]);
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]);
+
+      documents.replaceLoadedContent(LAYER_ID, sceneLayerToEditorScene(normalizeSceneLayer(layerWith(placed(0.05)))));
+      editSession.dropDocument(LAYER_ID);
+      await editing.syncAfterReload([LAYER_ID]);
+      expect(rowsOf(documents).map(([sourceId, properties]) => [sourceId, properties?.marginLeft])).toEqual([["panel", 0.1], ["label", undefined]]);
+      expect(editSession.getStack(LAYER_ID).canUndo).toBe(false);
+    });
   });
 
   it("keeps the Scene, dirty state and history when a Simulation result exceeds the Undo memory limit", async () => {

@@ -7,6 +7,7 @@ import {
   type SerializedScene,
   createActor,
   createDefaultScene,
+  createDefaultSceneLayer,
   createMeshComponent,
   identitySerializedTransform,
   normalizeScene,
@@ -15,6 +16,7 @@ import {
   PREFAB_PARENT_OVERRIDE,
   PREFAB_TRANSFORM_OVERRIDE,
   descendantClassIds,
+  instanceTemplatesForDocuments,
   mergedPrefabComponentsForClass,
   prefabAssetTemplates,
   stampUserComponentOverrides,
@@ -360,6 +362,46 @@ describe("mergedPrefabComponentsForClass", () => {
         graphs: {},
       }),
     ).toBeNull();
+  });
+});
+
+describe("instanceTemplatesForDocuments", () => {
+  it("brings a saved Scene Layer's instances up to their merged Class or Prefab, resolving each template once", () => {
+    const row = (id: string, classId: string, properties: Record<string, unknown> = {}): SerializedComponent =>
+      ({ id, classId, properties, parentId: null });
+    const frame = row("frame", "2DPanelComponent");
+    const label = { ...row("label", "2DTextComponent", { text: "HP" }), parentId: "frame" };
+    const icon = row("icon", "2DTextureComponent");
+    const unknown = createActor("d", "D", { classId: "Unknown" });
+    const layer = {
+      ...createDefaultSceneLayer(),
+      actors: [
+        createActor("a", "A", { classId: "Bar" }),
+        createActor("b", "B", { classId: "Bar" }),
+        { ...createActor("c", "C", { classId: "SceneLayerActor" }), prefabGuid: "badge" },
+        unknown,
+      ],
+    };
+    const prefabReads: string[] = [];
+    const templates = instanceTemplatesForDocuments([layer], {
+      classGraphs: { Frame: { components: [frame] }, Bar: { components: [label] } },
+      parentOf: (id) => (id === "Bar" ? "Frame" : id === "Frame" ? "SceneLayerActor" : null),
+      prefabComponents: (guid) => { prefabReads.push(guid); return guid === "badge" ? [icon] : undefined; },
+    });
+    expect(Object.keys(templates).sort()).toEqual(["Bar", "prefab:badge"]);
+    expect(prefabReads).toEqual(["badge"]);
+
+    const synced = syncSceneActorsFromPrefabs(layer, templates);
+    expect(synced.actors.map((actor) => actor.components.map((component) => [component.sourceId, component.parentId])))
+      .toEqual([
+        [["frame", null], ["label", "a-2DPanelComponent-1"]],
+        [["frame", null], ["label", "b-2DPanelComponent-1"]],
+        [["icon", null]],
+        [],
+      ]);
+    // The saved form keeps its layer fields, and an actor without a template is the same object.
+    expect(synced.settings).toBe(layer.settings);
+    expect(synced.actors[3]).toBe(unknown);
   });
 });
 

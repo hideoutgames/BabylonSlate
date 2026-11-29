@@ -103,12 +103,16 @@ export function playDocumentOverrides(registry: AssetRegistry, documents: readon
 
 type InstanceDocument = { actors: SerializedActor[] };
 
+function isInstanceActor(actor: unknown): boolean {
+  const row = actor as { classId?: unknown; components?: unknown } | null;
+  return typeof row?.classId === "string" && Array.isArray(row.components);
+}
+
 /** A Scene or Scene Layer payload whose actors sync can read; anything else is left to its normalizer. */
 function instanceDocument(type: string, payload: Record<string, unknown>): InstanceDocument | null {
   if (type !== "Scene" && type !== "SceneLayer") return null;
   const actors = payload.actors;
-  return Array.isArray(actors) && actors.every((actor) => actor && typeof actor === "object" && Array.isArray((actor as { components?: unknown }).components))
-    ? payload as unknown as InstanceDocument : null;
+  return Array.isArray(actors) && actors.every(isInstanceActor) ? payload as unknown as InstanceDocument : null;
 }
 
 /** A Prefab asset's components as Play reads them: its working document, else its saved header. */

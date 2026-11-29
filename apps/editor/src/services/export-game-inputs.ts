@@ -227,7 +227,11 @@ function syncExportedInstances(options: {
     const type = byGuid.get(guid)?.header.type;
     if ((type !== "Scene" && type !== "SceneLayer") || !options.bytes.has(guid)) continue;
     const actors = (payload as { actors?: unknown }).actors;
-    if (!Array.isArray(actors) || !actors.every((actor) => Array.isArray((actor as { components?: unknown } | null)?.components))) continue;
+    // Anything else is left as stored, for the player's loader to normalize.
+    if (!Array.isArray(actors) || !actors.every((actor) => {
+      const row = actor as { classId?: unknown; components?: unknown } | null;
+      return typeof row?.classId === "string" && Array.isArray(row.components);
+    })) continue;
     owners.push({ guid, type, document: payload as { actors: SerializedActor[] } });
   }
   const synced = new Set<string>();
