@@ -15,6 +15,8 @@ describe("colliderAffectsNavigation", () => {
     ["a kinematic Rigid Body", [rigid("kinematic")], false],
     ["Movement", [{ classId: "MovementComponent" }], false],
     ["Movement beside a static Rigid Body", [rigid("static"), { classId: "MovementComponent" }], false],
+    ["a Nav Agent", [{ classId: "NavAgentComponent" }], false],
+    ["a Nav Agent beside a static Rigid Body", [rigid("static"), { classId: "NavAgentComponent" }], false],
   ] as const)("Auto walls a Collider on an actor with %s: %s", (_, components, expected) => {
     const shape = collider();
     expect(colliderAffectsNavigation(actor("a", [...components, shape]), shape)).toBe(expected);
@@ -43,6 +45,9 @@ describe("colliderAffectsNavigation", () => {
       ["root", actor("root", [rigid("dynamic")])],
       ["middle", actor("middle", [rigid("static")], "root")],
     ]);
+    expect(colliderAffectsNavigation(child, shape, byId)).toBe(false);
+    // A Nav Agent ancestor carries it too.
+    byId.set("root", actor("root", [{ classId: "NavAgentComponent" }]));
     expect(colliderAffectsNavigation(child, shape, byId)).toBe(false);
     byId.set("root", actor("root", [rigid("static")]));
     expect(colliderAffectsNavigation(child, shape, byId)).toBe(true);

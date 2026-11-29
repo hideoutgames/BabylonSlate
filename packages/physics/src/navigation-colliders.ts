@@ -29,44 +29,33 @@ export function navBodyMotion(actor: NavActor): "static" | "moving" | "none" {
     : "none";
 }
 
+/** Whether the bake treats an actor as moving: its own body moves (`navBodyMotion`), or a Nav Agent steers it. */
+function navActorMoves(actor: NavActor): boolean {
+  return navBodyMotion(actor) === "moving" || actor.components.some((component) => component.classId === "NavAgentComponent");
+}
+
 /**
- * Whether an actor's Colliders stay put: its own body does not move (a static body, or none: an authored fixed
- * shape), and no ancestor moves it (a static body under a moving one is hosted on that body, as `PhysicsHosting`
- * does, and a bodiless child follows its parent). A parent cycle stops the walk.
+ * Whether an actor's Colliders and Meshes stay put: it does not move itself (`navActorMoves`: a moving body or a Nav
+ * Agent; a static body or none, an authored fixed shape, stays), and no ancestor moves it (a static body under a
+ * moving one is hosted on that body, as `PhysicsHosting` does, and a bodiless child follows its parent). A parent
+ * cycle stops the walk.
  */
 export function navActorStaysPut(actor: NavActor, actorsById?: ReadonlyMap<string, NavActor>): boolean {
-  if (navBodyMotion(actor) === "moving") return false;
+  if (navActorMoves(actor)) return false;
   const seen = new Set<string>();
   for (let parentId = actor.parentId; parentId && actorsById && !seen.has(parentId);) {
     seen.add(parentId);
     const parent = actorsById.get(parentId);
     if (!parent) break;
-    if (navBodyMotion(parent) === "moving") return false;
+    if (navActorMoves(parent)) return false;
     parentId = parent.parentId;
   }
   return true;
 }
 
 /**
- * Whether an actor or an ancestor is steered by a Nav Agent, which moves it without a body: the crowd places it.
- * A cycle stops the walk.
- */
-function carriedByNavAgent(actor: NavActor, actorsById?: ReadonlyMap<string, NavActor>): boolean {
-  const seen = new Set<string>();
-  for (let current: NavActor | undefined = actor; current;) {
-    if (current.components.some((component) => component.classId === "NavAgentComponent")) return true;
-    const parentId: string | null | undefined = current.parentId;
-    if (!parentId || !actorsById || seen.has(parentId)) return false;
-    seen.add(parentId);
-    current = actorsById.get(parentId);
-  }
-  return false;
-}
-
-/**
  * Whether a 3D Mesh component's geometry carves the nav bake: `always` always, `never` never, `auto` only when its
- * actor stays put as a 2D Collider's must (`navActorStaysPut`) and no Nav Agent steers it or an ancestor, so a
- * character's own Mesh never blocks the navmesh it walks on.
+ * actor stays put (`navActorStaysPut`), so a character's own Mesh never blocks the navmesh it walks on.
  */
 export function meshAffectsNavigation(
   actor: NavActor,
@@ -75,7 +64,7 @@ export function meshAffectsNavigation(
 ): boolean {
   const mode = parseColliderAffectsNavigation(mesh.properties?.affectsNavigation);
   if (mode !== "auto") return mode === "always";
-  return navActorStaysPut(actor, actorsById) && !carriedByNavAgent(actor, actorsById);
+  return navActorStaysPut(actor, actorsById);
 }
 
 /**

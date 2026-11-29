@@ -399,6 +399,10 @@ describe("collectNavBakeGeometry", () => {
     // A placed character: a dynamic body, or Movement, carves nothing.
     expect(wallCount([body("dynamic"), shape()])).toBe(0);
     expect(wallCount([{ id: "move", classId: "MovementComponent", properties: {} }, shape()])).toBe(0);
+    // A Nav Agent moves its actor too; a bodiless Collider without one stays put and walls.
+    expect(wallCount([{ id: "agent", classId: "NavAgentComponent", properties: {} }, shape()])).toBe(0);
+    expect(wallCount([{ id: "agent", classId: "NavAgentComponent", properties: {} }, shape({ affectsNavigation: "always" })])).toBeGreaterThan(0);
+    expect(wallCount([shape()])).toBeGreaterThan(0);
     expect(wallCount([body("static"), shape({ isTrigger: true })])).toBe(0);
     expect(wallCount([body("static"), shape({ blocks: "light" })])).toBe(0);
     expect(wallCount([body("static"), shape({ affectsNavigation: "never" })])).toBe(0);
