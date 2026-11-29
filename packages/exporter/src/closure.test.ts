@@ -40,6 +40,8 @@ describe("collectExportReachability", () => {
       sceneByGuid: () => null, graphByGuid: () => null,
     });
     expect(result.ok && result.value.guids).toEqual(["command", "later", "scene"]);
+    // A command loads when it runs, not when the game starts.
+    expect(result.ok && [...result.value.startupGuids]).toEqual([]);
   });
   it("packs owned entries, their definition and typed nested dependencies without packing entry paths or text", () => {
     const schema = [
@@ -439,6 +441,8 @@ describe("collectExportReachability", () => {
     );
     expect(result.value.guids).not.toContain("unused");
     expect(result.value.guids).not.toContain("euo-1");
+    // The Game Instance Class loads at startup by its class id; the Scene's own references load with it.
+    expect([...result.value.startupGuids]).toEqual(["class-game"]);
   });
 
   it("follows sprite payload textureGuid when header.dependencies is empty", () => {
@@ -1309,6 +1313,9 @@ describe("collectExportReachability subsystem roots", () => {
       { guid: "plain", name: "Plain", parentClass: "Object" },
     ]);
     expect(result).toMatchObject({ ok: true, value: { guids: ["item", "rise", "scene", "tilt", "tilt-leaf"] } });
+    // No Scene names them, so the exported game loads them when it starts, as Play does: a Decorator's tag is read then.
+    if (!result.ok) throw new Error(result.error);
+    expect([...result.value.startupGuids].sort()).toEqual(["item", "rise", "tilt", "tilt-leaf"]);
   });
 
   it("packs every custom easing curve Class, which curves name only by Class id", () => {
@@ -1318,6 +1325,8 @@ describe("collectExportReachability subsystem roots", () => {
       { guid: "plain", name: "Plain", parentClass: "Object" },
     ]);
     expect(result).toMatchObject({ ok: true, value: { guids: ["scene", "smooth", "smoother"] } });
+    if (!result.ok) throw new Error(result.error);
+    expect([...result.value.startupGuids].sort()).toEqual(["smooth", "smoother"]);
   });
 
   it("packs subsystem classes from enabled plugins only", () => {
@@ -1329,6 +1338,9 @@ describe("collectExportReachability subsystem roots", () => {
       new Set(["on"]),
     );
     expect(result).toMatchObject({ ok: true, value: { guids: ["on", "scene"] } });
+    // A root the export leaves out never loads at startup.
+    if (!result.ok) throw new Error(result.error);
+    expect([...result.value.startupGuids]).toEqual(["on"]);
   });
 });
 

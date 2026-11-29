@@ -50,7 +50,7 @@ import {
 } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
-import { ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
 import {
   CREATABLE_ASSET_TYPES,
   isMaterialSamplerTextureAsset,
@@ -62,7 +62,8 @@ import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
 import { DocumentService } from "./document-service";
 import { assetsFromIndexed } from "./export-game";
-import { acquirePlayAssetSources } from "./play-asset-sources";
+import { exportProjectGameArtifact } from "./export-game-artifact";
+import { acquirePlayAssetSources, requiredProjectAssets } from "./play-asset-sources";
 import { createPlayContentService } from "./play-content-service";
 import { ProjectService } from "./project-service";
 import { SourceControlService } from "./source-control-service";
@@ -532,6 +533,31 @@ describe("FeatureTest starter", () => {
       prepared.release();
     }
   }, 120_000);
+
+  it("starts the exported game with the Classes Rich Text and easing curves name by string, as Play does", async () => {
+    const registry = reopened.registry!;
+    // Packaging runs as for a project the user trusts: its console command opens a URL.
+    const trusted = Object.create(reopened, {
+      extensions: { value: Object.create(reopened.extensions, { assertTrustGatedNodesAllowed: { value: () => {} } }) },
+    }) as ProjectService;
+    const exported = await exportProjectGameArtifact(trusted, document, {
+      platform: "web", previewBuild: true,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!exported.ok) throw new Error(exported.error);
+    const { manifest } = exported.value;
+    // The player boots the startup Scene's closure and the startup-required assets, then loads their compiled scripts.
+    const startup = requiredGameAssets(manifest, [manifest.startupSceneGuid, ...manifest.assets.flatMap((entry) => entry.startupRequired ? [entry.guid] : [])]);
+    const startupScripts = new Set(manifest.assets.flatMap((entry) => entry.type === "CompiledScript" && startup.has(entry.guid) ? [entry.classId] : []));
+    const named = ["FT_RichTextHintTag", "FT_RichTextTiltEffect", "FT_RichTextRiseMode", "FT_ScriptEaseSquare"];
+    // Play loads every Class named only by a string with any Scene (`requiredProjectAssets`).
+    const playClasses = requiredProjectAssets(registry, document).flatMap((guid) => {
+      const asset = registry.getByGuid(guid);
+      return asset?.header.type === "Class" ? [classIdFromClassAsset(asset)] : [];
+    });
+    expect(playClasses).toEqual(expect.arrayContaining(named));
+    expect(named.filter((classId) => !startupScripts.has(classId))).toEqual([]);
+  }, 300_000);
 
   // Each scene plays headlessly as in editor Play: its probes assert what they check, so a broken feature fails here.
   // Event handlers whose asserts would pass by never running also print a line, which must appear.
