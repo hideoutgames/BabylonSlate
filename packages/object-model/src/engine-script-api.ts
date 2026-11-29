@@ -1203,6 +1203,7 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Dead Zone", typeId: "float", propertyKey: "deadZone" },
       { name: "Horizontal Axis", typeId: "string", propertyKey: "horizontalControl" },
       { name: "Vertical Axis", typeId: "string", propertyKey: "verticalControl" },
+      { name: "Movement Vector 2D", typeId: "vec2", propertyKey: "movementVector2D", getOnly: true },
     ],
   },
   {

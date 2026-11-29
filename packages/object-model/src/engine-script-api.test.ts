@@ -30,11 +30,14 @@ describe("engine script API catalog", () => {
     expect(Object.keys(COMPONENTS_WITHOUT_SCRIPT_MEMBERS).filter((classId) => listed.has(classId))).toEqual([]);
   });
 
-  it("exposes NavMesh bake settings read-only and Scene Streaming's Target Scene", () => {
+  it("exposes NavMesh bake settings and the 2D Joystick's vector read-only, and Scene Streaming's Target Scene", () => {
     const names = (classId: string) =>
       engineScriptApiFor(classId)?.variables?.map((variable) => `${variable.name}${variable.getOnly ? " (get)" : ""}`);
     expect(names("NavMeshComponent")).toContain("Walkable Radius (get)");
     expect(names("NavMeshBlockerComponent")).toEqual(["Dynamic (get)", "Kind", "Area", "Cost"]);
+    // The joystick's stick, as a 2D Input Axis reports it.
+    expect(engineScriptApiFor("2DJoystickComponent")?.variables).toContainEqual(
+      { name: "Movement Vector 2D", typeId: "vec2", propertyKey: "movementVector2D", getOnly: true });
     expect(engineScriptApiFor("SceneStreamingComponent")?.variables).toEqual([
       { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
     ]);

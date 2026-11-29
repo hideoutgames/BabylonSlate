@@ -2279,6 +2279,11 @@ describe("scriptPaletteNodes", () => {
           node.id === "functions.call:NavAgentComponent:Stop Movement",
       ),
     ).toBe(true);
+    // A runtime output is offered as a Get only.
+    const stickVector = nodes.find((node) => node.id === "variables.get:2DJoystickComponent:Movement Vector 2D");
+    expect(stickVector?.defaultData).toMatchObject({ propertyKey: "movementVector2D", typeId: "vec2", getOnly: true });
+    expect(stickVector?.pins?.find((pin) => pin.direction === "out")?.type.kind).toBe("vec2");
+    expect(nodes.some((node) => node.id === "variables.set:2DJoystickComponent:Movement Vector 2D")).toBe(false);
   });
 
   it("injects function-local Get/Set only when that function graph is open", () => {

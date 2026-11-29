@@ -18,6 +18,7 @@ import {
   RICH_TEXT_2D_LETTER_CLASS_ID, RICH_TEXT_DECORATE_FUNCTION, RICH_TEXT_GET_KEYS_FUNCTION, RICH_TEXT_GET_TAG_FUNCTION,
   type EngineOverridableFunction, type EngineScriptFunction,
 } from "@haptic/object-model";
+import { OWNED_COMPONENT_GET_NODE_ID, ownedGetNodeProperties } from "@haptic/scripting-nodes";
 import {
   comp,
   requireRef,
@@ -313,10 +314,62 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   // Scene Layers keep Timeline Clips too; each FT_HUD instance plays its own Reveal.
   const reveal = createTimelineClip("ft-timeline-clip-hud-reveal", "Reveal");
   layer.timelineClips = [reveal];
-  layer.script = withScalabilityReport(
+  const joystick = layer.actors.find((actor) => actor.id === "ft-ui-joystick");
+  if (!joystick) throw new Error("FT_HUD has no joystick for its Scene Layer Script.");
+  layer.script = withJoystickVectorReport(withScalabilityReport(
     withFeatureTestHudPulse(ownedActorProbeScript("FT_HUD", title, { clip: reveal }), refs.timeline, "report", "get-component"),
-  );
+  ), joystick);
   return layer;
+}
+
+/**
+ * Event Tick reads the joystick's Movement Vector 2D (the stick as a 2D Input Axis reports it) and, while the stick
+ * is pushed, prints it under one key, so the line follows the stick and clears soon after release.
+ */
+function withJoystickVectorReport(graph: SerializedGraph, joystick: SerializedActor): SerializedGraph {
+  const stick = joystick.components.find((component) => component.classId === "2DJoystickComponent");
+  const variable = engineScriptApiFor("2DJoystickComponent")?.variables?.find((entry) => entry.propertyKey === "movementVector2D");
+  if (!stick || !variable) throw new Error("FT_HUD's joystick has no Movement Vector 2D.");
+  const y = 2800;
+  return {
+    ...graph,
+    nodes: [
+      ...graph.nodes,
+      gNode("stick-tick", "flow.event.tick", 0, y),
+      gNode("stick-component", OWNED_COMPONENT_GET_NODE_ID, 0, y + 180, ownedGetNodeProperties({
+        actorId: joystick.id, actorName: joystick.name, actorClassId: joystick.classId ?? "SceneLayerActor",
+        componentId: stick.id, componentName: stick.name || "2D Joystick", componentClassId: stick.classId,
+      })),
+      gNode("stick-vector", "variables.get", 260, y + 180, {
+        variableName: variable.name,
+        variableId: `engine:2DJoystickComponent:var:${variable.propertyKey}`,
+        scope: "member",
+        typeId: variable.typeId,
+        classId: "2DJoystickComponent",
+        propertyKey: variable.propertyKey,
+        getOnly: true,
+      }),
+      gNode("stick-length", "vector.length2", 520, y + 180),
+      gNode("stick-pushed", "math.greater", 780, y + 180, { "default:b": 0 }),
+      gNode("stick-branch", "flow.branch", 1040, y),
+      gNode("stick-axes", "vector.break2", 520, y + 360),
+      gNode("stick-text", "string.format", 1040, y + 360, { "default:format": "FT_HUD joystick Movement Vector 2D ({x}, {y})" }),
+      gNode("stick-print", "debug.printString", 1300, y, { "default:key": "ft-hud-joystick", "default:duration": 0.25 }),
+    ],
+    edges: [
+      ...graph.edges,
+      gWire("stick-tick", "execOut", "stick-branch", "execIn"),
+      gWire("stick-branch", "true", "stick-print", "execIn"),
+      gWire("stick-component", "component", "stick-vector", "target"),
+      gWire("stick-vector", "value", "stick-length", "v"),
+      gWire("stick-length", "out", "stick-pushed", "a"),
+      gWire("stick-pushed", "out", "stick-branch", "condition"),
+      gWire("stick-vector", "value", "stick-axes", "in"),
+      gWire("stick-axes", "x", "stick-text", "arg:x"),
+      gWire("stick-axes", "y", "stick-text", "arg:y"),
+      gWire("stick-text", "out", "stick-print", "inString"),
+    ],
+  };
 }
 
 /**
