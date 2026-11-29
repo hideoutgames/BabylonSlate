@@ -19,7 +19,7 @@ import {
   text2dMsdfStatus,
   type SerializedComponent,
 } from "@haptic/core";
-import type { PropertyRow } from "@haptic/editor-kit";
+import type { AlignmentGlyph, AlignmentOption, PropertyRow } from "@haptic/editor-kit";
 import {
   assetRow,
   genericRows,
@@ -30,6 +30,13 @@ import {
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
 import { richTextAppearPropertyRows } from "./rich-text-appear-property-rows";
+
+const TEXT_ALIGNMENT_GLYPHS: Record<string, AlignmentGlyph> = { left: "start", top: "start", center: "center", right: "end", bottom: "end" };
+
+/** Text alignments as the Alignment control offers them. */
+function alignmentOptions<V extends string>(values: readonly V[], labels: Record<V, string>): AlignmentOption[] {
+  return values.map((value) => ({ value, label: labels[value], glyph: TEXT_ALIGNMENT_GLYPHS[value] ?? "center" }));
+}
 
 export function text3DPropertyRows(
   actorId: string,
@@ -63,16 +70,15 @@ export function text3DPropertyRows(
       onChange: (next) => update("color", next),
     },
     {
-      kind: "enum",
+      kind: "alignment",
       id: rowId(actorId, component.id, "alignment"),
       label: "Alignment",
+      axis: "horizontal",
+      variant: "text",
       value: parsed.alignment,
       defaultValue: "left",
-      options: TEXT3D_ALIGNMENTS.map((value) => ({
-        value,
-        label: TEXT3D_ALIGNMENT_LABELS[value],
-      })),
-      onChange: (next) => update("alignment", next),
+      options: alignmentOptions(TEXT3D_ALIGNMENTS, TEXT3D_ALIGNMENT_LABELS),
+      onChange: (next) => update("alignment", next ?? "left"),
     },
     assetRow(
       actorId,
@@ -249,28 +255,26 @@ export function text2DPropertyRows(
       onChange: (next) => update("outlineColor", next),
     },
     {
-      kind: "enum",
+      kind: "alignment",
       id: rowId(actorId, component.id, "alignment"),
       label: "Alignment",
+      axis: "horizontal",
+      variant: "text",
       value: parsed.alignment,
       defaultValue: "left",
-      options: TEXT2D_ALIGNMENTS.map((value) => ({
-        value,
-        label: TEXT2D_ALIGNMENT_LABELS[value],
-      })),
-      onChange: (next) => update("alignment", next),
+      options: alignmentOptions(TEXT2D_ALIGNMENTS, TEXT2D_ALIGNMENT_LABELS),
+      onChange: (next) => update("alignment", next ?? "left"),
     },
     {
-      kind: "enum",
+      kind: "alignment",
       id: rowId(actorId, component.id, "verticalAlignment"),
       label: "Vertical Alignment",
+      axis: "vertical",
+      variant: "text",
       value: parsed.verticalAlignment,
       defaultValue: "center",
-      options: TEXT2D_VERTICAL_ALIGNMENTS.map((value) => ({
-        value,
-        label: TEXT2D_VERTICAL_ALIGNMENT_LABELS[value],
-      })),
-      onChange: (next) => update("verticalAlignment", next),
+      options: alignmentOptions(TEXT2D_VERTICAL_ALIGNMENTS, TEXT2D_VERTICAL_ALIGNMENT_LABELS),
+      onChange: (next) => update("verticalAlignment", next ?? "center"),
     },
     {
       kind: "slider",

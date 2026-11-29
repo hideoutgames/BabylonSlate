@@ -29,28 +29,38 @@ function document() {
 const row = (rows: PropertyRow[], id: string) => rows.find((entry) => entry.id === id)!;
 
 describe("Slot rows", () => {
-  it("shows each slotted actor's resolved alignment, following a box parent when unset, and stores only what differs", () => {
+  it("shows an unset alignment as inherited from a box parent, and stores only what differs", () => {
     const doc = document();
     const own = overlaySlotPropertyRows([doc.get("c")], doc.lookup, doc.update(["c"]));
-    expect(row(own, "actor-slot-horizontalAlignment")).toMatchObject({ value: "right", defaultValue: "right" });
+    expect(row(own, "actor-slot-horizontalAlignment")).toMatchObject({ kind: "alignment", value: null, inheritedValue: "right", defaultValue: null, mixed: false });
+    expect(row(own, "actor-slot-horizontalAlignment").label).toBe("Horizontal Alignment");
     const vertical = row(own, "actor-slot-verticalAlignment");
-    if (vertical.kind !== "enum") throw new Error("expected an enum row");
-    expect(vertical.options.map((option) => option.label)).toEqual(["Top", "Center", "Bottom", "Fill"]);
+    if (vertical.kind !== "alignment") throw new Error("expected an alignment row");
+    expect(vertical.options.map((option) => [option.label, option.glyph])).toEqual([["Top", "start"], ["Center", "center"], ["Bottom", "end"], ["Fill", "fill"]]);
     vertical.onChange("bottom");
-    expect(doc.get("c").layoutSlot).toEqual({ verticalAlignment: "bottom", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 });
+    expect(doc.get("c").layoutSlot).toEqual({ verticalAlignment: "bottom", marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0 });
+    // The parent's value, and Reset, unset it again.
     vertical.onChange("top");
+    expect(doc.get("c").layoutSlot).toBeUndefined();
+    vertical.onChange("fill");
+    vertical.onChange(null);
     expect(doc.get("c").layoutSlot).toBeUndefined();
   });
 
-  it("edits a mixed multi-selection: one alignment for all, each margin from its own value", () => {
+  it("edits a mixed multi-selection: one alignment for all, one Margin field with each side mixed or shared", () => {
     const doc = document();
     const rows = overlaySlotPropertyRows([doc.get("a"), doc.get("b")], doc.lookup, doc.update(["a", "b"]));
-    const horizontal = row(rows, "actor-slot-horizontalAlignment"), margin = row(rows, "actor-slot-marginLeft");
-    expect(horizontal).toMatchObject({ value: "center", mixed: true });
-    expect(margin).toMatchObject({ mixed: true, itemValues: [0, 0.25] });
-    if (margin.kind !== "number" || horizontal.kind !== "enum") throw new Error("unexpected row kinds");
-    margin.onItemValuesChange!([0.5, 0.75]);
-    expect([doc.get("a").layoutSlot?.marginLeft, doc.get("b").layoutSlot?.marginLeft]).toEqual([0.5, 0.75]);
+    const horizontal = row(rows, "actor-slot-horizontalAlignment"), margin = row(rows, "actor-slot-margin");
+    expect(rows.map((entry) => entry.label)).toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin"]);
+    expect(horizontal).toMatchObject({ value: null, mixed: true });
+    expect(row(rows, "actor-slot-verticalAlignment")).toMatchObject({ value: null, inheritedValue: "center", mixed: false });
+    // Left, Top, Right, Bottom.
+    expect(margin).toMatchObject({ kind: "margin", mixed: true, mixedSides: [true, false, false, false], itemValues: [[0, 0, 0, 0], [0.25, 0, 0, 0]] });
+    if (margin.kind !== "margin" || horizontal.kind !== "alignment") throw new Error("unexpected row kinds");
+    margin.onItemValuesChange!([[0.5, 0, 0, 0], [0.75, 0, 0.1, 0]]);
+    expect([doc.get("a").layoutSlot, doc.get("b").layoutSlot?.marginRight]).toEqual([{ marginLeft: 0.5, marginTop: 0, marginRight: 0, marginBottom: 0 }, 0.1]);
+    margin.onChange([1, 2, 3, 4]);
+    expect(doc.get("b").layoutSlot).toEqual({ horizontalAlignment: "right", marginLeft: 1, marginTop: 2, marginRight: 3, marginBottom: 4 });
     horizontal.onChange("fill");
     expect([doc.get("a").layoutSlot?.horizontalAlignment, doc.get("b").layoutSlot?.horizontalAlignment]).toEqual(["fill", "fill"]);
   });
@@ -80,23 +90,27 @@ describe("component Slot and Padding rows", () => {
   it("shows a slotted component's Slot rows in the component card, written as its layoutSlot property", () => {
     const writes: Array<[string, unknown]> = [];
     const rows = componentPropertyRows("button", label, (key, value) => writes.push([key, value]), { ...context, actorComponents: () => [hit, label] });
-    expect(rows.slice(0, 6).map((entry) => entry.label)).toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin Left", "Margin Right", "Margin Top", "Margin Bottom"]);
-    const horizontal = rows[0]!;
-    if (horizontal.kind !== "enum") throw new Error("expected an enum row");
-    expect(horizontal).toMatchObject({ value: "center", defaultValue: "center" });
+    expect(rows.slice(0, 3).map((entry) => entry.label)).toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin"]);
+    const [horizontal, , margin] = rows;
+    if (horizontal?.kind !== "alignment" || margin?.kind !== "margin") throw new Error("expected alignment and margin rows");
+    expect(horizontal).toMatchObject({ value: null, inheritedValue: "center", defaultValue: null });
     horizontal.onChange("right");
-    expect(writes).toEqual([["layoutSlot", { horizontalAlignment: "right", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 }]]);
+    margin.onChange([0.1, 0.2, 0.3, 0.4]);
+    expect(writes).toEqual([
+      ["layoutSlot", { horizontalAlignment: "right", marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0 }],
+      ["layoutSlot", { marginLeft: 0.1, marginTop: 0.2, marginRight: 0.3, marginBottom: 0.4 }],
+    ]);
     expect(componentPropertyRows("button", { ...label, parentId: null }, () => {}, { ...context, actorComponents: () => [hit, label] })
       .some((entry) => entry.label === "Horizontal Alignment")).toBe(false);
   });
 
   it("gives a slot-parent component Padding rows and a slotted one a transform without Position", () => {
     const writes: Array<[string, unknown]> = [];
-    const padding = componentPaddingPropertyRows("button", hit, (key, value) => writes.push([key, value]));
-    const top = padding.find((entry) => entry.label === "Padding Top")!;
-    if (top.kind !== "number") throw new Error("expected a number row");
-    top.onChange(0.25);
-    expect(writes).toEqual([["layoutPadding", { left: 0, right: 0, top: 0.25, bottom: 0 }]]);
+    const [padding] = componentPaddingPropertyRows("button", hit, (key, value) => writes.push([key, value]));
+    if (padding?.kind !== "margin") throw new Error("expected a margin row");
+    expect(padding).toMatchObject({ label: "Padding", value: [0, 0, 0, 0], min: 0 });
+    padding.onChange([0, 0.25, 0, 0]);
+    expect(writes).toEqual([["layoutPadding", { left: 0, top: 0.25, right: 0, bottom: 0 }]]);
     expect(componentPaddingPropertyRows("button", label, () => {})).toEqual([]);
     const transform = spatialTransformPropertyRows("label", "2d", identitySerializedTransform(), () => {});
     expect(slottedComponentTransformRows(transform, label, [hit, label]).map((entry) => entry.id)).toEqual(["label-z-order", "label-rotation", "label-scale"]);
@@ -115,12 +129,12 @@ describe("Padding rows", () => {
     const doc = document();
     expect(overlayPaddingPropertyRows([doc.get("column")], doc.update(["column"]))).toEqual([]);
     expect(overlayPaddingPropertyRows([doc.get("a")], doc.update(["a"]))).toEqual([]);
-    const left = row(overlayPaddingPropertyRows([doc.get("panel")], doc.update(["panel"])), "actor-padding-left");
-    expect(left.label).toBe("Padding Left");
-    if (left.kind !== "number") throw new Error("expected a number row");
-    left.onChange(0.5);
-    expect(doc.get("panel").layoutPadding).toEqual({ left: 0.5, right: 0, top: 0, bottom: 0 });
-    left.onChange(0);
+    const padding = row(overlayPaddingPropertyRows([doc.get("panel")], doc.update(["panel"])), "actor-padding");
+    expect(padding.label).toBe("Padding");
+    if (padding.kind !== "margin") throw new Error("expected a margin row");
+    padding.onChange([0.5, 0.1, 0.2, 0.3]);
+    expect(doc.get("panel").layoutPadding).toEqual({ left: 0.5, top: 0.1, right: 0.2, bottom: 0.3 });
+    padding.onChange([0, 0, 0, 0]);
     expect(doc.get("panel")).not.toHaveProperty("layoutPadding");
   });
 });

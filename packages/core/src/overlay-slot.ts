@@ -28,8 +28,9 @@ export interface OverlayLayoutPadding {
   bottom: number;
 }
 
-export const OVERLAY_SLOT_MARGIN_KEYS = ["marginLeft", "marginRight", "marginTop", "marginBottom"] as const;
-export const OVERLAY_PADDING_KEYS = ["left", "right", "top", "bottom"] as const;
+/** Left, Top, Right, Bottom: the order the Inspector's Margin field edits them. */
+export const OVERLAY_SLOT_MARGIN_KEYS = ["marginLeft", "marginTop", "marginRight", "marginBottom"] as const;
+export const OVERLAY_PADDING_KEYS = ["left", "top", "right", "bottom"] as const;
 
 const DEFAULT_SLOT: OverlayLayoutSlot = Object.freeze({ marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 });
 const DEFAULT_PADDING: OverlayLayoutPadding = Object.freeze({ left: 0, right: 0, top: 0, bottom: 0 });

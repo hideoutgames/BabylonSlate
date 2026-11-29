@@ -17,10 +17,10 @@ Make the HUD elements children of this actor. To cover the whole layer, set Widt
 | Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | No effect on a Safe Area, because its children share one area. |
 | Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. Places each child inside the box; Stretch makes it fill the box on that axis. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the box edge and its children, in layer units. |
+| Padding | Space between the box edge and its children, in layer units. |
 | Use Safe Area | Turns the device's safe area on or off for the whole box. Default on. |
 | Safe Left, Safe Right, Safe Top, Safe Bottom | Whether the device's safe area applies on each edge. Default on. |
-| Inset Left, Inset Right, Inset Top, Inset Bottom | Extra space added on each edge, in layer units. Default 0. |
+| Inset | Extra space added on each edge (Left, Top, Right, Bottom), in layer units. Default 0. |
 
 ## Notes
 

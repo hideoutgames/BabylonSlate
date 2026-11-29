@@ -17,7 +17,7 @@ Add the content as child actors or child components of the box. Content larger t
 | Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | No effect on a Scroll Box, because its children share one area. |
 | Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. Default Start. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the window edge and the content, in layer units. |
+| Padding | Space between the window edge and the content, in layer units. |
 | Scroll Axis | Vertical, Horizontal or Both. Default Vertical. |
 | Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
 

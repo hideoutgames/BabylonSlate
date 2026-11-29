@@ -1,5 +1,6 @@
 import { colorToHex, type ColorValue } from "./color-field";
 import type { Color4Value, PropertyRow, Vector3Value } from "./property-grid";
+import { clampMargin, formatMarginValue, type MarginValue } from "./margin-values";
 
 /**
  * One copied Inspector value: the kind of row it came from, the value, and for
@@ -21,6 +22,7 @@ let copied: PropertyClipboardEntry | null = null;
 export function canCopyPropertyRow(row: PropertyRow): boolean {
   if (row.mixed) return false;
   if (row.kind === "vector3" && row.mixedAxes?.some(Boolean)) return false;
+  if (row.kind === "margin" && row.mixedSides?.some(Boolean)) return false;
   return true;
 }
 
@@ -45,6 +47,12 @@ function propertyRowText(row: PropertyRow): string {
       return row.value;
     case "enum":
       return row.options.find((option) => option.value === row.value)?.label ?? row.value;
+    case "alignment": {
+      const value = row.value ?? row.inheritedValue;
+      return row.options.find((option) => option.value === value)?.label ?? value ?? "";
+    }
+    case "margin":
+      return formatMarginValue(row.value);
     case "color":
       return row.value ? colorToHex(row.value) : "";
     case "asset":
@@ -101,7 +109,13 @@ export function pastedPropertyValue(row: PropertyRow, entry: PropertyClipboardEn
     case "text":
       return (kind === "text" || kind === "info") && typeof value === "string" ? value : undefined;
     case "enum":
-      return kind === "enum" && row.options.some((option) => option.value === value && !option.disabled) ? value : undefined;
+      return (kind === "enum" || kind === "alignment") && row.options.some((option) => option.value === value && !option.disabled) ? value : undefined;
+    case "alignment":
+      // An unset alignment pastes as unset; an enum of the same choices pastes its value.
+      if (kind === "alignment" && value === null) return null;
+      return (kind === "alignment" || kind === "enum") && row.options.some((option) => option.value === value) ? value : undefined;
+    case "margin":
+      return kind === "margin" && isNumberArray(value, 4) ? clampMargin(value as MarginValue, row.min, row.max) : undefined;
     case "color":
       if (kind === "color" && isNumberArray(value, 3)) return value as ColorValue;
       if (kind === "color4" && isNumberArray(value, 4)) return value.slice(0, 3) as ColorValue;

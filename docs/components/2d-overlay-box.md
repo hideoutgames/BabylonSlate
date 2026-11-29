@@ -17,7 +17,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | No effect on an Overlay Box, because its children share one area. |
 | Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. The alignment of children whose own is not set; Stretch makes them Fill. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the box edge and its children, in layer units. |
+| Padding | Space between the box edge and its children, in layer units. |
 
 ## Notes
 

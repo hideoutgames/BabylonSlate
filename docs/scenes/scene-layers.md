@@ -7,7 +7,7 @@ A Scene Layer is a flat 2D overlay that draws on top of the world: a HUD, a paus
 1. In the **Content Browser**, choose **New Asset > World > Scene Layer**, then double-tap it.
 2. The viewport is always 2D and unlit. The orange frame is the layer's design canvas ([Canvas size and scaling](#canvas-size-and-scaling)).
 3. Add actors with **+** in the **Outliner**. In a Scene Layer, **Featured** lists only the built-in 2D elements (**2D Panel**, **2D Text**, **2D Button** and the rest), and the **Overlay** category holds them too. You can also drag them from the **Assets** window, which lists the built-in 2D elements first ([Place from the Assets window](actors.md#place-from-the-assets-window)).
-4. Select an actor and use the box around it: drag inside to move, drag a handle to resize, drag the knob above it to rotate. For **2D Text**, resizing changes the text box rather than the letters. A child placed by its parent cannot be moved ([Elements inside elements](#elements-inside-elements)). While the actor's **Scale** is linked in the **Inspector**, resizing keeps its proportions: an edge handle scales the other axis about the box's middle, and a corner keeps the aspect ratio.
+4. Select an actor and use the box around it: drag inside to move, drag a handle to resize, drag the knob above it to rotate. For **2D Text**, resizing changes the text box rather than the letters. A child placed by its parent shows only an outline when selected ([Elements inside elements](#elements-inside-elements)). While the actor's **Scale** is linked in the **Inspector**, resizing keeps its proportions: an edge handle scales the other axis about the box's middle, and a corner keeps the aspect ratio.
 
 With several actors selected, the **Inspector** shows what they all have and edits them together, as in a scene ([Several actors](actors.md#several-actors)).
 
@@ -69,16 +69,16 @@ Such a child keeps its own size: resizing or stretching the parent never stretch
 
 | Setting | Description |
 | --- | --- |
-| Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**. Where the child sits across its parent. Inside a layout box it starts as the box's own alignment; elsewhere it starts as **Center**. |
+| Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**. Where the child sits across its parent. Until you pick one it follows its parent, shown as a faint button: inside a layout box the box's own alignment, elsewhere **Center**. Picking the parent's alignment, or **Reset**, follows the parent again. |
 | Vertical Alignment | **Top**, **Center**, **Bottom** or **Fill**. |
-| Margin Left, Margin Right, Margin Top, Margin Bottom | Space kept between the child and the parent's edges, in layer units. Default 0. |
+| Margin | Space kept between the child and the parent's edges, in layer units: Left, Top, Right, Bottom. Default 0. |
 
 - **Fill** makes the child as wide (or tall) as its parent less the margins by changing its size, not by stretching it: a 2D Text or 2D Rich Text gets that text box, a form control or painter its Width or Height, and a panel, texture or material its Scale.
-- A parent that is not a layout box has **Padding Left**, **Padding Right**, **Padding Top** and **Padding Bottom** rows in its **Inspector**: space kept between its edges and all its children, in layer units. Layout boxes use their own padding settings.
+- A parent that is not a layout box has a **Padding** row in its **Inspector**: space kept between its edges and all its children, in layer units. Layout boxes use their own padding settings.
 - Inside a Vertical or Horizontal Box, the box still stacks its children; a child's alignment places it across the box, and its margins add space around it. A child set to **Fill** along the stack takes a share of the leftover space.
-- In the viewport you can select such a child and resize or rotate it, but not move it, and it has no resize handles on an axis set to **Fill**. While several actors are selected, dragging moves only the free ones. While you resize the parent, its children keep their size.
+- In the viewport such a child shows only an outline when selected: it has no handles and cannot be dragged, since its parent places and sizes it. Tapping it still selects, and dragging over it pans or, after a hold, selects with a box. With free actors selected too, the box and its handles act on the free ones and the placed ones keep just their outline. **Drop** leaves placed children where they are. While you resize the parent, its children keep their size.
 - Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again. **Set Actor Scale** still sizes it.
-- A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has Padding rows; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component cannot be moved either.
+- A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has a Padding row; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.
 - A **2D Joystick** has no width or height, so **Fill** sets its Scale.
 - Slot alignment, margins and padding cannot be read or changed from scripts yet.
 
