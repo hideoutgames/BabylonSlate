@@ -25,7 +25,7 @@ function fixture() {
   return new Scene(engine);
 }
 
-it("draws a Scene given no project quality at full resolution, and one given a tier at that tier's scale", () => {
+it("draws a Scene given no quality at full resolution, and one given a tier at that tier's scale", () => {
   // An editor view or asset preview without the project's settings has no tier: not the default tier's 0.85.
   const scene = fixture();
   expect(resolveSceneRenderingQuality(scene).resolution.scale).toBe(1);

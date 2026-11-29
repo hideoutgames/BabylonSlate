@@ -54,7 +54,7 @@ it("preserves the manual count across Auto, reset and shadow disablement", async
   await waitFor(() => expect(count()).toBeNull());
   expect(screen.getByLabelText("Local Shadow Budget Mode")).toHaveProperty("disabled", true);
 });
-it("keeps independent scene overrides and resets to live project shadow distance", () => {
+it("keeps independent scene overrides and resets to this device's live shadow distance", () => {
   const view = render(<SceneFields />);
   const distance = () =>
     screen.getByLabelText("Shadow Distance") as HTMLInputElement;

@@ -783,7 +783,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByLabelText("Shadow Distance")).toHaveProperty("value", "350");
   });
 
-  it("shows the overridable Project Settings → Rendering sections in their Project Settings order, found by their labels as shown", () => {
+  it("shows the overridable rendering sections in their section order, found by their labels as shown", () => {
     harness.render.mode = "cel";
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     const titles = RENDERING_SETTINGS_SECTIONS.filter((section) => section.scene).map((section) => section.title);
