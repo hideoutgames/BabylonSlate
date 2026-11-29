@@ -40,10 +40,9 @@ describe("nested SceneLayer layout", () => {
     expect(source).toEqual(before);
   });
 
-  it("applies a root box's padding once and combines actor-level padding helpers without mutating authored data", () => {
+  it("applies a root box's padding once without mutating authored data", () => {
     const source = [actor("root", [
-      component("box", "2DOverlayBoxComponent", { width: 10, height: 8, paddingLeft: 1, paddingRight: 1 }),
-      component("padding", "2DPaddingComponent", { paddingTop: 1, paddingBottom: 1 }),
+      component("box", "2DOverlayBoxComponent", { width: 10, height: 8, paddingLeft: 1, paddingRight: 1, paddingTop: 1, paddingBottom: 1 }),
       component("content", "2DMaterialComponent", { widthMode: "fill", heightMode: "fill" }, "box"),
       component("focus", "2DFocusTargetComponent", {}, "box"),
       component("button", "2DButtonComponent", {}, "box"),
@@ -83,15 +82,6 @@ describe("nested SceneLayer layout", () => {
     expect(result.entries.get("sibling/visual")!.rect).toEqual({ x: -1.5, y: 0.5, width: 1, height: 1 });
     expect(source).toEqual(before);
   });
-  it("insets a visual parent's component children and uses Painter's actual default bounds", () => {
-    const source = [actor("root", [component("surface", "2DPainterComponent"),
-      component("padding", "2DPaddingComponent", { paddingLeft: 1, paddingRight: 2, paddingTop: 3, paddingBottom: 1 }, "surface"),
-      component("content", "2DMaterialComponent", { widthMode: "fill", heightMode: "fill" }, "surface"),
-    ])];
-    const result = resolveOverlayLayout(source);
-    expect(result.entries.get("root/surface")!.rect).toEqual({ x: 0, y: 0, width: 10, height: 10 });
-    expect(result.entries.get("root/content")!.rect).toEqual({ x: -0.5, y: -1, width: 7, height: 6 });
-  });
   it("reports the scroll content viewport and scale independently of ancestor clipping", () => {
     const root = actor("root", [component("scroll", "2DScrollBoxComponent", { width: 6, height: 4, paddingLeft: 1, paddingRight: 1, paddingTop: 1 }),
       component("column", "2DVerticalBoxComponent", { width: 4, height: 10 }, "scroll")]);
@@ -101,7 +91,7 @@ describe("nested SceneLayer layout", () => {
   });
   it("arranges Outliner children with nested component boxes, weighted spacers and parent padding", () => {
     const source = [
-      actor("root", [component("column", "2DVerticalBoxComponent", { width: 10, height: 10, gap: 1 }), component("inset", "2DPaddingComponent", { paddingTop: 1, paddingBottom: 1 }, "column")]),
+      actor("root", [component("column", "2DVerticalBoxComponent", { width: 10, height: 10, gap: 1, paddingTop: 1, paddingBottom: 1 })]),
       actor("row", [component("horizontal", "2DHorizontalBoxComponent", { widthMode: "fill", height: 2, gap: 1 }), component("left", "2DMaterialComponent", {}, "horizontal"), component("gap", "2DSpacerComponent", { widthMode: "fill" }, "horizontal"), component("right", "2DMaterialComponent", {}, "horizontal")], "root"),
       actor("bottom", [component("visual", "2DMaterialComponent")], "root"),
     ];
@@ -150,5 +140,115 @@ describe("nested SceneLayer layout", () => {
     expect(result.entries.get("root/rich")!.rect.width).toBeCloseTo(0.544);
     expect(result.entries.get("root/rich")!.rect.height).toBeCloseTo(1.152);
     expect(result.entries.get("root/row")!.rect.width).toBeCloseTo(1.312);
+  });
+});
+
+describe("slotted children", () => {
+  const panel = (id: string, scale: [number, number], extra: Partial<SerializedActor> = {}, parentId: string | null = null) => {
+    const entry = actor(id, [component("panel", "2DPanelComponent")], parentId);
+    entry.transform.position = [10, 0, 0];
+    entry.transform.scale = [scale[0], scale[1], 1];
+    return Object.assign(entry, extra);
+  };
+  // A 100 × 50 px text box: 1 × 0.5 layer units at 100 Pixels Per Unit.
+  const text = (id: string, parentId: string, extra: Partial<SerializedActor> = {}) => {
+    const entry = actor(id, [component("text", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50 })], parentId);
+    entry.transform.position = [3, 3, -2];
+    return Object.assign(entry, extra);
+  };
+  const margins = { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 };
+  const laid = (result: ReturnType<typeof resolveOverlayLayout>, id: string) => result.actors.find(entry => entry.id === id)!;
+
+  it("centres a child by default, ignoring its authored position, and cancels the parent's scale", () => {
+    const source = [panel("button", [4, 2]), text("label", "button")];
+    const before = structuredClone(source);
+    const result = resolveOverlayLayout(source);
+    expect(result.entries.get("label/text")!.rect).toEqual({ x: 10, y: 0, width: 1, height: 0.5 });
+    expect(laid(result, "label").transform).toMatchObject({ position: [0, 0, -2], scale: [0.25, 0.5, 1] });
+    expect(source).toEqual(before);
+  });
+
+  it.each([
+    ["left", "top", -1.5, 0.75],
+    ["center", "center", 0, 0],
+    ["right", "bottom", 1.5, -0.75],
+  ] as const)("aligns %s / %s inside the parent rectangle", (horizontalAlignment, verticalAlignment, x, y) => {
+    const result = resolveOverlayLayout([panel("button", [4, 2]), text("label", "button", { layoutSlot: { horizontalAlignment, verticalAlignment, ...margins } })]);
+    expect(result.entries.get("label/text")!.rect).toEqual({ x: 10 + x, y, width: 1, height: 0.5 });
+  });
+
+  it("insets the alignment by the child's margins and the parent's padding, in layer units", () => {
+    const source = [panel("button", [4, 2], { layoutPadding: { left: 0, right: 0.25, top: 0.1, bottom: 0 } }),
+      text("label", "button", { layoutSlot: { horizontalAlignment: "right", verticalAlignment: "top", ...margins, marginRight: 0.1, marginTop: 0.2 } })];
+    const rect = resolveOverlayLayout(source).entries.get("label/text")!.rect;
+    expect(rect.x).toBeCloseTo(10 + 2 - 0.25 - 0.1 - 0.5);
+    expect(rect.y).toBeCloseTo(1 - 0.1 - 0.2 - 0.25);
+  });
+
+  it("keeps a child's own size whatever the parent's scale, and follows the parent's rotation", () => {
+    const parent = panel("button", [8, 1]);
+    parent.transform.rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+    const result = resolveOverlayLayout([parent, text("label", "button", { layoutSlot: { horizontalAlignment: "right", ...margins } })]);
+    const rect = result.entries.get("label/text")!.rect;
+    // Turned a quarter: the parent's right edge is 4 units up, and the text box stands across it.
+    expect(rect.x).toBeCloseTo(10);
+    expect(rect.y).toBeCloseTo(3.5);
+    expect(rect.width).toBeCloseTo(0.5);
+    expect(rect.height).toBeCloseTo(1);
+  });
+
+  it("fills by resizing: a text box's wrap, a control's width and height and a panel's scale", () => {
+    const fill = { horizontalAlignment: "fill" as const, verticalAlignment: "fill" as const, ...margins, marginLeft: 0.5, marginRight: 0.5 };
+    const slider = actor("slider", [component("control", "2DSliderComponent", { width: 2, height: 0.5 })], "button");
+    const inner = panel("inner", [1, 1], { layoutSlot: { horizontalAlignment: "fill", ...margins } }, "button");
+    const result = resolveOverlayLayout([panel("button", [4, 2]), text("label", "button", { layoutSlot: fill }), { ...slider, layoutSlot: fill }, inner], { pixelsPerUnit: 100 });
+    const label = laid(result, "label");
+    expect(label.components[0]!.properties).toMatchObject({ wrapWidth: 300, wrapHeight: 200 });
+    expect(label.transform.scale).toEqual([0.25, 0.5, 1]);
+    expect(result.entries.get("label/text")!.rect).toEqual({ x: 10, y: 0, width: 3, height: 2 });
+    expect(laid(result, "slider").components[0]!.properties).toMatchObject({ width: 3, height: 2 });
+    expect(laid(result, "inner").components[0]!.properties).toMatchObject({ layoutDestWidth: 4, layoutDestHeight: 1 });
+    expect(laid(result, "inner").transform.scale).toEqual([1, 0.5, 1]);
+  });
+
+  it("lets a stack box allocate each cell while slot alignment and margins place the child, unset following the box", () => {
+    const source = [
+      actor("column", [component("box", "2DVerticalBoxComponent", { width: 4, height: 4, horizontalAlignment: "end" })]),
+      text("follow", "column"),
+      text("left", "column", { layoutSlot: { horizontalAlignment: "left", ...margins, marginLeft: 0.25, marginTop: 0.5 } }),
+      text("wide", "column", { layoutSlot: { horizontalAlignment: "fill", ...margins } }),
+    ];
+    const result = resolveOverlayLayout(source, { pixelsPerUnit: 100 });
+    expect(result.entries.get("follow/text")!.rect).toEqual({ x: 1.5, y: 1.75, width: 1, height: 0.5 });
+    expect(result.entries.get("left/text")!.rect).toEqual({ x: -1.25, y: 0.75, width: 1, height: 0.5 });
+    expect(result.entries.get("wide/text")!.rect).toEqual({ x: 0, y: 0.25, width: 4, height: 0.5 });
+    expect(laid(result, "wide").components[0]!.properties.wrapWidth).toBe(400);
+  });
+
+  it("gives a Fill child of a vertical stack the leftover height", () => {
+    const source = [
+      actor("column", [component("box", "2DVerticalBoxComponent", { width: 4, height: 4 })]),
+      text("top", "column"),
+      text("rest", "column", { layoutSlot: { verticalAlignment: "fill", ...margins } }),
+    ];
+    const result = resolveOverlayLayout(source, { pixelsPerUnit: 100 });
+    expect(result.entries.get("rest/text")!.rect).toEqual({ x: -1.5, y: -0.25, width: 1, height: 3.5 });
+  });
+
+  it("leaves the interaction-only button helper covering its parent and looks through anchor carriers", () => {
+    const helper = actor("hit", [component("button", "2DButtonComponent")], "button");
+    helper.transform.position = [0.2, 0.1, 0];
+    const source = [panel("button", [4, 2]), helper, actor("pin", [component("anchor", "2DAnchorComponent")], "button"), text("label", "pin")];
+    const result = resolveOverlayLayout(source);
+    expect(laid(result, "hit").transform.position).toEqual([0.2, 0.1, 0]);
+    expect(result.entries.get("label/text")!.rect).toEqual({ x: 10, y: 0, width: 1, height: 0.5 });
+  });
+
+  it("keeps the children of actors that draw no rectangle free", () => {
+    const caption = text("caption", "none");
+    caption.parentId = null;
+    caption.transform.scale = [2, 2, 1];
+    const source = [caption, text("note", "caption")];
+    expect(resolveOverlayLayout(source).actors).toBe(source);
   });
 });
