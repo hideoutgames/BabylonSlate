@@ -96,6 +96,15 @@ export interface ContentBrowserNewAssetDialogProps {
   onCreate: () => void;
 }
 
+/**
+ * Phones put a row's label beside its control so the form leaves room for the
+ * Parent Class tree. The label column fits "Parent Class", so the Name,
+ * Location and Parent Class controls line up.
+ */
+// `min-w-24` too: a Field stretches its children (`*:w-full`), which overrides a plain width.
+const PHONE_ROW_LABEL = "w-24 min-w-24 shrink-0 whitespace-nowrap";
+const PHONE_ROW_FIELD = "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 [&>[data-slot=field-error]]:col-start-2";
+
 /** Where the asset is written; a button that opens the folder picker when the caller allows a change. */
 function NewAssetLocation({
   folder,
@@ -103,7 +112,10 @@ function NewAssetLocation({
   onChange,
   folderTrees,
   isFolderDisabled,
+  inline = false,
 }: {
+  /** Label beside the control (phones) instead of above it. */
+  inline?: boolean;
   folder: string;
   busy: boolean;
   onChange?: (folder: string) => void;
@@ -119,8 +131,8 @@ function NewAssetLocation({
   );
   return (
     <FieldGroup>
-      <Field>
-        <FieldLabel htmlFor={onChange ? "new-asset-location" : undefined}>Location</FieldLabel>
+      <Field className={cn(inline && PHONE_ROW_FIELD)}>
+        <FieldLabel htmlFor={onChange ? "new-asset-location" : undefined} className={cn(inline && PHONE_ROW_LABEL)}>Location</FieldLabel>
         {onChange ? (
           <Button
             id="new-asset-location"
@@ -303,6 +315,7 @@ export function ContentBrowserNewAssetDialog({
   // The same rule as Rename, so a created name can always be renamed back.
   const nameError = name.trim() ? contentEntryNameError(name) : null;
   const nameInvalid = Boolean(takenNameError) || Boolean(nameError);
+  const typeLabel = extensionType ? extensionType.title : creatableAssetTypeLabel(builtInType);
   const typeDescription = extensionType
     ? extensionType.description ?? `Added by ${extensionType.extensionName}.`
     : creatableAssetTypeDescription(builtInType);
@@ -355,27 +368,38 @@ export function ContentBrowserNewAssetDialog({
               type === "Class" && "border-b",
             )}
           >
-            <div className="flex items-start gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted">
-                <TypeVisualIcon visual={selectedVisual} />
-              </span>
-              <div className="min-w-0 flex flex-col gap-1">
-                <p className="truncate font-medium">
-                  {extensionType ? extensionType.title : creatableAssetTypeLabel(builtInType)}
-                </p>
-                {/* One line on phones so the form leaves room for the Parent Class tree. */}
+            {phone ? (
+              // One compact line on phones: the type name always shows; the
+              // description takes what is left and keeps its full text as a title.
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
+                  <TypeVisualIcon visual={selectedVisual} />
+                </span>
+                <p className="max-w-[70%] shrink-0 truncate font-medium">{typeLabel}</p>
                 <p
-                  className={cn("text-sm text-muted-foreground", phone && "truncate")}
-                  title={phone ? typeDescription : undefined}
+                  className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
+                  title={typeDescription}
                   data-testid="new-asset-type-description"
                 >
                   {typeDescription}
                 </p>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-start gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted">
+                  <TypeVisualIcon visual={selectedVisual} />
+                </span>
+                <div className="min-w-0 flex flex-col gap-1">
+                  <p className="truncate font-medium">{typeLabel}</p>
+                  <p className="text-sm text-muted-foreground" data-testid="new-asset-type-description">
+                    {typeDescription}
+                  </p>
+                </div>
+              </div>
+            )}
             <FieldGroup>
-              <Field data-invalid={nameInvalid || undefined}>
-                <FieldLabel htmlFor="new-asset-name">Name</FieldLabel>
+              <Field data-invalid={nameInvalid || undefined} className={cn(phone && PHONE_ROW_FIELD)}>
+                <FieldLabel htmlFor="new-asset-name" className={cn(phone && PHONE_ROW_LABEL)}>Name</FieldLabel>
                 <Input
                   ref={nameRef}
                   id="new-asset-name"
@@ -462,6 +486,7 @@ export function ContentBrowserNewAssetDialog({
                 onChange={onDestinationFolderChange}
                 folderTrees={folderTrees}
                 isFolderDisabled={isFolderDisabled}
+                inline={phone}
               />
             ) : null}
           </div>
@@ -470,7 +495,7 @@ export function ContentBrowserNewAssetDialog({
             // that the details scroll as a whole.
             <div className="flex flex-1 flex-col">
               <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
-                <FieldLabel className="shrink-0 whitespace-nowrap">Parent Class</FieldLabel>
+                <FieldLabel className={phone ? PHONE_ROW_LABEL : "shrink-0 whitespace-nowrap"}>Parent Class</FieldLabel>
                 <SearchInput
                   value={parentSearch}
                   onChange={setParentSearch}
