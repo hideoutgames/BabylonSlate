@@ -208,6 +208,13 @@ describe("Code assets", () => {
     const module = hostile.bundles[0]!.source;
     expect(module).toContain("function __hapticCodeApi(scope) {");
     expect(injection(module)).toBeNull();
+    // A Global Event's name, guid and fields reach a call's hidden table only as JSON (all of them for a reference built at runtime).
+    const events = compileCodeDocumentsWith(tools, [{
+      path: "assets/Caller.code.hasset", className: HOSTILE, parentClassId: "Actor",
+      content: { source: `export default class Caller extends Actor {\n  beginPlay() { Engine.GlobalEvents.call("x#ge-1", {}); Engine.GlobalEvents.call(this.pick, {}); }\n}\n`, tickEnabled: true, tickInterval: 0, defaults: {} },
+    }], { parentOf: () => null, codeClassIds: new Set(), globalEvents: [{ guid: "ge-1", name: HOSTILE, fields: [] }, { guid: HOSTILE, name: HOSTILE, fields: [{ id: HOSTILE, name: HOSTILE, typeId: "int" }] }] });
+    expect(events.bundles).toHaveLength(1);
+    expect(injection(events.bundles[0]!.source)).toBeNull();
     // The class name reaches loadAsset's hidden location argument only as a JSON string literal.
     expect(module).toContain(`, "Texture", ${JSON.stringify(`${HOSTILE} line 6`)})`);
     // The functions' text is the same for any asset: none of its data reaches them.
