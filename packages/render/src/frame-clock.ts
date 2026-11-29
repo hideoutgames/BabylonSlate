@@ -13,8 +13,16 @@ const FRAME_TIME_STALE_MS = 100;
  */
 export function frameClockMs(): number {
   const now = performance.now();
+  return now - frameWorkMs(now);
+}
+
+/**
+ * How far into its animation frame a reading at `now` (`performance.now()`) is: the work the frame ran before it. Zero
+ * without a document or outside a frame. A clock on another timeline subtracts it to read the frame's own time.
+ */
+export function frameWorkMs(now: number = performance.now()): number {
   const time = typeof document !== "undefined" ? document.timeline?.currentTime : undefined;
-  return typeof time === "number" && time <= now && now - time < FRAME_TIME_STALE_MS ? time : now;
+  return typeof time === "number" && time <= now && now - time < FRAME_TIME_STALE_MS ? now - time : 0;
 }
 
 /** {@link frameClockMs} on the shared epoch clock (`performance.timeOrigin` plus it), which snapshot pose times use. */

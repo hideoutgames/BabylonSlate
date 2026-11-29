@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { PrecisionDate } from "@babylonjs/core/Misc/precisionDate";
 import { Scene } from "@babylonjs/core/scene";
 import * as frameClock from "./frame-clock";
 import { FramePairedValue } from "./frame-paired-value";
@@ -29,13 +30,17 @@ describe("material Time", () => {
     const scene = new Scene(engine);
     try {
       const block = new GameTimeInputBlock("time");
+      // The scene clock reads later than the frame's own time by the work the frame ran first, a different amount each frame.
       let frame = engine.startTime + 1000;
-      vi.spyOn(frameClock, "frameClockMs").mockImplementation(() => frame);
+      let work = 0;
+      vi.spyOn(PrecisionDate, "Now", "get").mockImplementation(() => frame + work);
+      vi.spyOn(frameClock, "frameWorkMs").mockImplementation(() => work);
       const values: number[] = [];
       for (let index = 0; index < 4; index++) {
         block.animate(scene);
         values.push(block.value as number);
         frame += 1000 / 60;
+        work = (index * 3.7) % 9;
       }
       for (let index = 1; index < values.length; index++) expect(values[index]! - values[index - 1]!).toBeCloseTo(1 / 60, 6);
       setSceneGameTimePaused(scene, true);
