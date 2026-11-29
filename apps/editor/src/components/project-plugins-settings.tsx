@@ -24,7 +24,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
-import { documentKindForAssetType, type ExecuteTypeScriptAsset } from "@haptic/core";
+import { documentKindForAssetType, type ExecuteScriptAsset } from "@haptic/core";
 import {
   useDocumentActions,
   useProjectState,
@@ -40,7 +40,7 @@ import {
 import { resolvePluginEnabled } from "@haptic/assets";
 import { resolvePluginIcon } from "../lib/plugin-icons";
 import { PluginExportDialog } from "./plugin-export-dialog";
-import { ExecuteTypeScriptImportDialog } from "./execute-typescript-import-dialog";
+import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
 import { SettingsSection } from "./settings-section";
 
 const SHOW_PLUGIN_CONTENT_HINT = "Hiding plugin folders in the Content Browser keeps their assets available.";
@@ -86,9 +86,9 @@ export function ProjectPluginsSettings() {
     displayName: string;
     bytes: Uint8Array;
   } | null>(null);
-  /** A plugin whose Execute TypeScript waits for the user, with the Keep / Replace choice already made. */
+  /** A plugin whose Execute Script waits for the user, with the Keep / Replace choice already made. */
   const [importReview, setImportReview] = useState<{
-    assets: ExecuteTypeScriptAsset[];
+    assets: ExecuteScriptAsset[];
     bytes: Uint8Array;
     decision?: "keep" | "replace";
   } | null>(null);
@@ -165,9 +165,9 @@ export function ProjectPluginsSettings() {
   const runImport = async (
     bytes: Uint8Array,
     decision?: "keep" | "replace",
-    allowExecuteTypeScript = false,
+    allowExecuteScript = false,
   ) => {
-    const result = await importPlugin(bytes, decision, { allowExecuteTypeScript });
+    const result = await importPlugin(bytes, decision, { allowExecuteScript });
     if (result.status === "conflict") {
       setImportConflict({
         displayName: result.incoming.settings.displayName,
@@ -176,8 +176,8 @@ export function ProjectPluginsSettings() {
       return;
     }
     setImportConflict(null);
-    // Nothing was written: the plugin installs only once its Execute TypeScript is confirmed.
-    if (result.status === "executeTypeScript") setImportReview({ assets: result.assets, bytes, decision });
+    // Nothing was written: the plugin installs only once its Execute Script is confirmed.
+    if (result.status === "executeScript") setImportReview({ assets: result.assets, bytes, decision });
   };
 
   const handleImportClick = async () => {
@@ -528,7 +528,7 @@ export function ProjectPluginsSettings() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <ExecuteTypeScriptImportDialog
+      <ExecuteScriptImportDialog
         assets={importReview?.assets ?? null}
         onCancel={() => setImportReview(null)}
         onConfirm={() => {

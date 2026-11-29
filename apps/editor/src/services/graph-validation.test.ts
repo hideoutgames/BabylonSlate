@@ -27,11 +27,11 @@ import {
 
 const registry = createDefaultNodeRegistry();
 
-describe("validateSerializedGraph with an Execute TypeScript body", () => {
+describe("validateSerializedGraph with an Execute Script body", () => {
   const graph: SerializedGraph = {
     nodes: [
       { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
-      { id: "ts", type: "debug.executeTypeScript", position: { x: 0, y: 0 }, data: { inputs: [], outputs: [], body: "const n: number = 1;\nctx.log(n);" } },
+      { id: "ts", type: "debug.executeScript", position: { x: 0, y: 0 }, data: { inputs: [], outputs: [], body: "const n: number = 1;\nctx.log(n);" } },
     ],
     edges: [{ id: "e", source: "begin", sourceHandle: "execOut", target: "ts", targetHandle: "execIn" }],
   };
@@ -278,12 +278,12 @@ describe("hydrateSerializedGraphForEditor", () => {
     expect(hydrated.edges).toHaveLength(1);
   });
 
-  it("refreshes edited Execute TypeScript pins and removes links to deleted pins", () => {
+  it("refreshes edited Execute Script pins and removes links to deleted pins", () => {
     const graph: SerializedGraph = {
-      nodes: [{ id: "js", type: "debug.executeTypeScript", position: { x: 0, y: 0 }, data: {
+      nodes: [{ id: "js", type: "debug.executeScript", position: { x: 0, y: 0 }, data: {
         inputs: [{ name: "items", type: { kind: "array", element: { kind: "float" } } }],
         outputs: [{ name: "result", type: { kind: "map", key: { kind: "string" }, value: { kind: "float" } } }],
-        __pins: registry.get("debug.executeTypeScript")!.pins({ outputs: [{ name: "old", type: { kind: "float" } }] }),
+        __pins: registry.get("debug.executeScript")!.pins({ outputs: [{ name: "old", type: { kind: "float" } }] }),
       } }, { id: "log", type: "debug.log", position: { x: 0, y: 0 }, data: {} }],
       edges: [{ id: "stale", source: "js", sourceHandle: "out_old", target: "log", targetHandle: "message" }],
     };

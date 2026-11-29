@@ -1,10 +1,10 @@
-# Execute TypeScript
+# Scripts in TypeScript
 
-The [Execute TypeScript](class/execute-typescript.md) node runs a short piece of TypeScript inside a graph, for logic that is easier to write as code. Plain JavaScript works too.
+The [Execute Script](class/execute-script.md) node runs a short script inside a graph, for logic that is easier to write as code. You write the script in TypeScript or in plain JavaScript: every JavaScript script is also valid here.
 
 ## Add the node
 
-1. In **Add Node**, search for **Execute TypeScript**. It is in the **Debug** category.
+1. In **Add Node**, search for **Execute Script**, or for TypeScript, JavaScript or Code. It is in the **Debug** category.
 2. Select the node. In the **Inspector**, add pins under **Inputs** and **Outputs**. Each pin has a name and a type, and can be **Single**, **Array** or **Map**.
 3. Write the code in **Function Body** in the **Inspector**. The change applies when you leave the editor. For more room, tap the button next to **Function Body** to open it in its own tab ([Long text and code](../start/editor-tour.md#long-text-and-code)).
 
@@ -58,16 +58,16 @@ Syntax errors in the body, TypeScript syntax included, appear in **Compiler Resu
 
 ## Trusted projects
 
-The body is not sandboxed: it runs with the same access as the rest of your game, in Play, in Simulate and in packaged games. So a project that came from somewhere else, such as a repository you cloned, a folder someone sent you or a template, must be trusted on this computer before its Execute TypeScript runs. This is the same [Workspace Trust](../projects/extensions.md#trust-project-extensions) that holds back project extensions.
+The body is not sandboxed: it runs with the same access as the rest of your game, in Play, in Simulate and in packaged games. So a project that came from somewhere else, such as a repository you cloned, a folder someone sent you or a template, must be trusted on this computer before its Execute Script runs. This is the same [Workspace Trust](../projects/extensions.md#trust-project-extensions) that holds back project extensions.
 
-- In a project this computer does not trust, **Play**, **Simulate**, **Preview Build** and packaging stop with a message when anything they would run contains Execute TypeScript with code in its body. A Scene, Class or other asset that a running game loads later and that contains it stops loading with the same message.
+- In a project this computer does not trust, **Play**, **Simulate**, **Preview Build** and packaging stop with a message when anything they would run contains Execute Script with code in its body. A Scene, Class or other asset that a running game loads later and that contains it stops loading with the same message.
 - The banner above the documents then names the assets. Choose **Trust Project**, or turn on **Trust This Project** under **Editor Utility Objects** in **Project Settings > General**. It takes effect at once; play again. Turning **Trust This Project** off takes effect at once too.
-- Projects you create in Haptic are trusted. Projects without Execute TypeScript play as before, whether trusted or not.
+- Projects you create in Haptic are trusted. Projects without Execute Script play as before, whether trusted or not.
 - [Open URL](class/open-url.md) and the nodes an [extension adds](../projects/extensions.md#graph-nodes) wait for trust the same way. When Play stops, one message names each of them with the assets that hold it.
 - Only nodes with code count: an empty body, or one of only spaces, does not. A body that holds only a comment counts. Nodes not connected to anything that runs are left out of the game, so they do not count either.
-- Trust belongs to the project's folder on this computer. Pulling changes into a trusted project with [Source Control](../projects/source-control.md) keeps it trusted, so review incoming Classes and Scenes for Execute TypeScript before you play them.
-- A packaged game holds whatever Execute TypeScript the project had when you packaged it. The game itself does not check again.
-- When you import assets or plugins that contain Execute TypeScript, Haptic lists them first. See [Importing Assets](../editor/importing.md#assets-with-execute-typescript).
+- Trust belongs to the project's folder on this computer. Pulling changes into a trusted project with [Source Control](../projects/source-control.md) keeps it trusted, so review incoming Classes and Scenes for Execute Script before you play them.
+- A packaged game holds whatever Execute Script the project had when you packaged it. The game itself does not check again.
+- When you import assets or plugins that contain Execute Script, Haptic lists them first. See [Importing Assets](../editor/importing.md#assets-with-execute-script).
 
 ## Notes
 
@@ -75,4 +75,4 @@ The body is not sandboxed: it runs with the same access as the rest of your game
 - On touch screens, the code editor shows a key bar with a **Complete** button, braces, brackets, parentheses, semicolons, quotes, comparison signs and **Tab**. In a text tab, the editor and its key bar move up above the on-screen keyboard while it is open, so the line you are typing stays in view.
 - Only use code you trust, and review it in projects or plugins you import.
 - For most logic, regular nodes are easier to read and debug. Use this node for calculations or text handling that would need many nodes.
-- An Animation Graph's **Preview** never runs Execute TypeScript.
+- An Animation Graph's **Preview** never runs Execute Script.

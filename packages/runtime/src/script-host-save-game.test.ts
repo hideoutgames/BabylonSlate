@@ -76,7 +76,7 @@ describe("ScriptHost save APIs", () => {
     const graph: LogicGraph = { id: "migration", kind: "event", nodes: [node("event", "flow.event.saveMigration"),
       node("read", "saveGame.migrationGetField", { fieldId: "coins", typeId: "int" }),
       node("write", "saveGame.migrationSetField", { fieldId: "coins", typeId: "int" }),
-      node("convert", "debug.executeTypeScript", { inputs: [{ name: "old", type: { kind: "int" } }], outputs: [{ name: "next", type: { kind: "int" } }],
+      node("convert", "debug.executeScript", { inputs: [{ name: "old", type: { kind: "int" } }], outputs: [{ name: "next", type: { kind: "int" } }],
         body: fail ? "throw new Error('Cannot migrate');" : "next = old + 5;" })], edges: [
         { id: "run", sourceNodeId: "event", sourcePinId: "execOut", targetNodeId: "convert", targetPinId: "execIn" },
         { id: "read", sourceNodeId: "read", sourcePinId: "value", targetNodeId: "convert", targetPinId: "in_old" },

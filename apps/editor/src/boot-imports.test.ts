@@ -56,7 +56,7 @@ describe("editor boot imports", () => {
     expect(closure.filter((file) => CODE_EDITOR_IMPORT.test(readFileSync(join(SRC, file), "utf8")))).toEqual([]);
   });
 
-  it("keep Sucrase out of the Homepage and the Editor route, which load it with the first compile or graph holding Execute TypeScript", () => {
+  it("keep Sucrase out of the Homepage and the Editor route, which load it with the first compile or graph holding Execute Script", () => {
     const closure = [...new Set(["main.tsx", "routes/editor-route.tsx"].flatMap((entry) => staticClosure(entry)))];
     // The modules that strip types and validate graphs are reached, so an empty result is a finding.
     for (const module of ["lib/typescript-strip.ts", "panels/graph-panel.tsx", "services/play-content-service.ts"]) expect(closure).toContain(module);

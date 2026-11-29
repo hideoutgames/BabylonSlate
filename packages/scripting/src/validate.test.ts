@@ -152,7 +152,7 @@ describe("validateGraphs", () => {
     { async: false, body: "with (ctx) { doubled = speed; }", parseError: true },
     { async: false, body: "let doubled = speed;", parseError: true },
     { async: false, body: "doubled = speed * 2;", parseError: false },
-  ])("validates Execute TypeScript with its authored async flag ($async, $body)", ({ async, body, parseError }) => {
+  ])("validates Execute Script with its authored async flag ($async, $body)", ({ async, body, parseError }) => {
     const graph: LogicGraph = {
       id: "g",
       kind: "function",
@@ -166,7 +166,7 @@ describe("validateGraphs", () => {
         },
         {
           id: "js",
-          typeId: "debug.executeTypeScript",
+          typeId: "debug.executeScript",
           position: { x: 200, y: 0 },
           pins: [
             pin("execIn", "exec", "in", EXEC),
@@ -186,7 +186,7 @@ describe("validateGraphs", () => {
     expect(diags.some((d) => d.code === "ts.parse")).toBe(parseError);
   });
 
-  describe("checks an Execute TypeScript body as its transform leaves it", () => {
+  describe("checks an Execute Script body as its transform leaves it", () => {
     const graphWith = (body: string): LogicGraph => ({
       id: "g",
       kind: "function",
@@ -194,7 +194,7 @@ describe("validateGraphs", () => {
         { id: "in", typeId: "flow.function.input", position: { x: 0, y: 0 }, pins: [pin("execOut", "then", "out", EXEC)], properties: {} },
         {
           id: "ts",
-          typeId: "debug.executeTypeScript",
+          typeId: "debug.executeScript",
           position: { x: 200, y: 0 },
           pins: [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
           properties: { body, inputs: [], outputs: [] },
@@ -223,7 +223,7 @@ describe("validateGraphs", () => {
 
     it("reports a transform error at the body line and column it names", () => {
       expect(parseDiagnostics("const a = 1;\nconst b = 2;\nconst c: = 3;", () => ({ error: { message: "Unexpected token", line: 3, column: 10 } })))
-        .toEqual([{ message: "Execute TypeScript parse error: Unexpected token", bodyLine: 3, bodyColumn: 10 }]);
+        .toEqual([{ message: "Execute Script parse error: Unexpected token", bodyLine: 3, bodyColumn: 10 }]);
     });
   });
 
@@ -1660,7 +1660,7 @@ describe("validateGraphs", () => {
         },
         {
           id: "js",
-          typeId: "debug.executeTypeScript",
+          typeId: "debug.executeScript",
           position: { x: 200, y: 80 },
           pins: [
             pin("execIn", "exec", "in", EXEC),

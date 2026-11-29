@@ -14,7 +14,7 @@ import { codeMirrorKey } from "../lib/code-editor-keys";
 import type { EditorCommandId, ResolvedKeybinds } from "../lib/editor-keybinds";
 import { REVEAL_CARET_EVENT } from "../shell/use-on-screen-keyboard-inset";
 
-/** `typescript` also reads plain JavaScript; Execute TypeScript bodies and Text Editor code tabs use it. */
+/** `typescript` also reads plain JavaScript; Execute Script bodies and Text Editor code tabs use it. */
 export type CodeBodyLanguage = "javascript" | "typescript" | "glsl";
 
 export type JsBodyEditorProps = {

@@ -479,17 +479,17 @@ describe("COW containers and O(1) value-keyed Map", () => {
     expect(snapZero).toBe(0);
   });
 
-  it("marks container inputs shared when passed to debug.executeTypeScript so aliased JS references stay isolated", () => {
+  it("marks container inputs shared when passed to debug.executeScript so aliased JS references stay isolated", () => {
     const arrProp = { variableName: "A", typeId: "int", container: "array", implicitSelf: true };
     const graph: LogicGraph = {
-      id: "execTsCow",
+      id: "execScriptCow",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
         node(registry, "make", "array.make", { count: 1, "default:item0": 10 }),
         node(registry, "setA0", "variables.set", arrProp),
         node(registry, "getA1", "variables.get", arrProp),
-        node(registry, "js", "debug.executeTypeScript", {
+        node(registry, "js", "debug.executeScript", {
           inputs: [{ name: "arr", type: { kind: "array", element: { kind: "int" } } }],
           outputs: [],
           body: "ctx.stashed = arr;",

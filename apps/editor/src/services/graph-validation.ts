@@ -95,7 +95,7 @@ export {
 
 export type ValidateSerializedGraphOptions = {
   /**
-   * Strips Execute TypeScript bodies' types before their syntax is checked (`typeScriptStripperFor`).
+   * Strips Execute Script bodies' types before their syntax is checked (`typeScriptStripperFor`).
    * `"loading"`: the transform is still loading, so no body is parsed yet rather than one being
    * misread as JavaScript.
    */
@@ -473,7 +473,7 @@ function pureLatentDiagnostics(
         : classId;
       const waits =
         registry.get(typeId)?.latent === true ||
-        (typeId === "debug.executeTypeScript" && node.data.async === true) ||
+        (typeId === "debug.executeScript" && node.data.async === true) ||
         (typeId === "functions.call" && node.data.pure !== true &&
           isLatentFunctionKey(callClass, String(node.data.functionName ?? ""), latent, parentOf));
       if (!waits) continue;

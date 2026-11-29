@@ -1,4 +1,4 @@
-import { findExecuteTypeScriptNodes, type ScriptBodyTransform } from "@haptic/core";
+import { findExecuteScriptNodes, type ScriptBodyTransform } from "@haptic/core";
 
 type Sucrase = typeof import("sucrase");
 
@@ -6,7 +6,7 @@ let sucrase: Promise<Sucrase> | null = null;
 
 /**
  * Sucrase, imported once and only on demand: by Extension code linking and by compiles whose graphs
- * hold Execute TypeScript. It never loads with the editor route, and the player never has it.
+ * hold Execute Script. It never loads with the editor route, and the player never has it.
  */
 export function loadSucrase(): Promise<Sucrase> {
   sucrase ??= import("sucrase").catch((error: unknown) => {
@@ -19,10 +19,10 @@ export function loadSucrase(): Promise<Sucrase> {
 // A body is a function body: top-level `return`, `await` and `yield` must parse. The wrapper opens and
 // closes on lines of its own, so body line N is wrapped line N + 1. Which of them a body may use is
 // checked on the stripped code, as for plain JavaScript.
-const WRAP_OPEN = "async function* __executeTypeScriptBody() {";
+const WRAP_OPEN = "async function* __executeScriptBody() {";
 const WRAP_CLOSE = "}";
 
-/** Strips the types from one Execute TypeScript body with `sucrase`, keeping every line where it was. */
+/** Strips the types from one Execute Script body with `sucrase`, keeping every line where it was. */
 export function stripTypeScriptBody(transform: Sucrase["transform"], source: string): ReturnType<ScriptBodyTransform> {
   let code: string;
   try {
@@ -47,7 +47,7 @@ export function stripTypeScriptBody(transform: Sucrase["transform"], source: str
 
 let stripper: Promise<ScriptBodyTransform> | null = null;
 
-/** The Execute TypeScript body transform, loading Sucrase on first use. No type checking happens. */
+/** The Execute Script body transform, loading Sucrase on first use. No type checking happens. */
 export function loadTypeScriptStripper(): Promise<ScriptBodyTransform> {
   stripper ??= loadSucrase().then(({ transform }) => (source: string) => stripTypeScriptBody(transform, source));
   return stripper;
@@ -55,8 +55,8 @@ export function loadTypeScriptStripper(): Promise<ScriptBodyTransform> {
 
 /**
  * The transform a compile or validation of `documents` needs: loaded only when one of them holds an
- * Execute TypeScript node with a body, so a project without one never loads Sucrase.
+ * Execute Script node with a body, so a project without one never loads Sucrase.
  */
 export async function typeScriptStripperFor(documents: unknown): Promise<ScriptBodyTransform | undefined> {
-  return findExecuteTypeScriptNodes(documents).length > 0 ? loadTypeScriptStripper() : undefined;
+  return findExecuteScriptNodes(documents).length > 0 ? loadTypeScriptStripper() : undefined;
 }

@@ -4,4 +4,4 @@ Every user-facing name is **Title Case**: each word capitalized, spaces kept, ac
 
 - Event node titles read `Event Begin Play`, `Event On Hit`; class member names store only the body (`Begin Play`). Format typed or generated names with `formatEventMemberName` / `formatEventTitle` from `@haptic/editor-kit`.
 - Run property keys and free-typed labels through `humanizePropertyLabel` so `2D`, `3D`, `UI` and `ID` stay acronyms. Hardcoded Inspector `label:` strings are written in Title Case.
-- Scripting node `title` values (`Get Actor Location`, `Execute TypeScript`), pin display names (`Delta Seconds`), buttons, menus and catalog titles follow the same rule.
+- Scripting node `title` values (`Get Actor Location`, `Execute Script`), pin display names (`Delta Seconds`), buttons, menus and catalog titles follow the same rule.

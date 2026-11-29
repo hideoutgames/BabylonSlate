@@ -1,4 +1,4 @@
-import { classIdForAssetPath, consoleCommandMetadataFromGraph, findExecuteTypeScriptNodes, fnv1a, type ScriptBodyTransform, type TrustGatedNode } from "@haptic/core";
+import { classIdForAssetPath, consoleCommandMetadataFromGraph, findExecuteScriptNodes, fnv1a, type ScriptBodyTransform, type TrustGatedNode } from "@haptic/core";
 import { stripAssetFileSuffix } from "@haptic/assets";
 import {
   displayNodeTitle,
@@ -145,7 +145,7 @@ export function compileGraphDocument(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
-    /** Strips Execute TypeScript bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
+    /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
     transformScriptBody?: ScriptBodyTransform;
   },
 ): ScriptBundleEntry | null {
@@ -557,7 +557,7 @@ export type GraphCompileCacheOptions = {
   dataDefinitions?: HydrateGraphOptions["dataDefinitions"];
   tagRegistry?: TagRegistry;
   /**
-   * Strips Execute TypeScript bodies' types (`typeScriptStripperFor`). Every editor compile of graphs
+   * Strips Execute Script bodies' types (`typeScriptStripperFor`). Every editor compile of graphs
    * holding a body passes it; without it a body compiles as JavaScript. Part of the cache key.
    */
   transformScriptBody?: ScriptBodyTransform;
@@ -720,11 +720,11 @@ export class GraphScriptCompileCache {
 }
 
 /**
- * The transform for one document: only one holding Execute TypeScript uses it, so the others keep the
+ * The transform for one document: only one holding Execute Script uses it, so the others keep the
  * cache entries a compile without it made (Compile on Save, a closure with no TypeScript).
  */
 function transformFor(document: unknown, transform: ScriptBodyTransform | undefined): ScriptBodyTransform | undefined {
-  return transform && findExecuteTypeScriptNodes(document).length > 0 ? transform : undefined;
+  return transform && findExecuteScriptNodes(document).length > 0 ? transform : undefined;
 }
 
 function compileGraphDocumentCached(

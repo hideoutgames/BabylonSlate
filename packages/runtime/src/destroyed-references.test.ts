@@ -121,7 +121,7 @@ const toucher = (source: string) => compileClassScript({
       graphNode(registry, "store", "variables.set", target),
       graphNode(registry, "destroy", "actor.destroy"),
       graphNode(registry, "tick", "flow.event.tick"),
-      graphNode(registry, "touch", "debug.executeTypeScript", { body: source }),
+      graphNode(registry, "touch", "debug.executeScript", { body: source }),
     ],
     edges: [
       wire("begin", "execOut", "store", "execIn"),

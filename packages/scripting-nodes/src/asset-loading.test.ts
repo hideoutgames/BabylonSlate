@@ -15,9 +15,9 @@ const edge = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, t
   id: `${sourceNodeId}:${sourcePinId}:${targetNodeId}:${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId,
 });
 
-/** An Execute TypeScript node that records `[label, ...inputs]`. */
+/** An Execute Script node that records `[label, ...inputs]`. */
 function recorder(registry: NodeRegistry, id: string, label: string, inputs: Array<{ name: string; type: PinType }>) {
-  return node(registry, id, "debug.executeTypeScript", {
+  return node(registry, id, "debug.executeScript", {
     inputs, body: `ctx.events.push(${JSON.stringify(label)}, ${inputs.map(input => input.name).join(", ")});`,
   });
 }

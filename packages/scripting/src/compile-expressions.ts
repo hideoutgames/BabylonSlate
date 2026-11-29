@@ -36,7 +36,7 @@ function pooledDefault(s: CodegenState, type: GraphPin["type"]): string {
     type,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteTypeScript,
+    !s.hasExecuteScript,
   );
 }
 
@@ -80,7 +80,7 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
     undefined,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteTypeScript,
+    !s.hasExecuteScript,
   );
   s.exprCache.set(key, lit);
   return lit;

@@ -743,7 +743,7 @@ export function GraphPanel(
     (nodeId: string, data: Record<string, unknown>) => {
       const type = nodeTypeById.get(nodeId);
       if (type === CREATE_EVENT_NODE_TYPE_ID) return renderCreateEventBody(nodeId, data);
-      return type === "debug.executeTypeScript" ? (
+      return type === "debug.executeScript" ? (
         <div className="w-88 border-t px-3 py-2">
           <LazyGlslCodePreview
             value={String(data.body ?? "")}

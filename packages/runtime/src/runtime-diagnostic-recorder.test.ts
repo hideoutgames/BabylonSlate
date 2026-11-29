@@ -19,7 +19,7 @@ const node = (id: string, typeId: string, properties: Record<string, unknown> = 
 function doorScript(): CompiledScript {
   const compiled = compileGraph({ id: "event-graph", kind: "event", nodes: [
     node("tick", "flow.event.tick"),
-    node("js", "debug.executeTypeScript", { inputs: [], outputs: [], body: "let total = 0; for (let i = 0; i < 10; i++) total += i;" }),
+    node("js", "debug.executeScript", { inputs: [], outputs: [], body: "let total = 0; for (let i = 0; i < 10; i++) total += i;" }),
   ], edges: [{ id: "exec", sourceNodeId: "tick", sourcePinId: "execOut", targetNodeId: "js", targetPinId: "execIn" }] },
   { assetGuid: "Door.class", registry });
   return { assetGuid: "Door.class", classId: "Door", className: "Door", source: compiled.source, anchors: compiled.anchors,

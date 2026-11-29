@@ -53,9 +53,9 @@ See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 
 - **Export > Export To File** saves a `.hplugin` file. See [Saving exported files](index.md#saving-exported-files).
 - **Import Plugin** adds a `.hplugin` file to the project. If the same plugin and version is already installed, choose **Keep** or **Replace**. A different version updates the installed plugin.
-- When the plugin's assets contain [Execute TypeScript](../scripting/typescript.md) code, **Import Execute TypeScript?** lists them before anything is installed. **Cancel** leaves the project as it was. A plugin whose assets cannot be read, such as one missing a file its assets store their content in, is not installed.
-- Plugins that come with Haptic are copied in from **Engine Plugins** without asking. Any other Engine Plugin whose assets contain Execute TypeScript asks first when you enable it in a project.
-- Creating a project asks once about all such Engine Plugins: **Include Execute TypeScript?** lists their assets. **Include** copies them into the new project; **Create Without** creates the project without them, and you can enable them in it later. Including them does not change whether the project is trusted: a project you create from scratch is trusted, while one made from a template is not, so its Execute TypeScript waits until you [trust it](../scripting/typescript.md#trusted-projects).
+- When the plugin's assets contain [Execute Script](../scripting/typescript.md) code, **Import Execute Script?** lists them before anything is installed. **Cancel** leaves the project as it was. A plugin whose assets cannot be read, such as one missing a file its assets store their content in, is not installed.
+- Plugins that come with Haptic are copied in from **Engine Plugins** without asking. Any other Engine Plugin whose assets contain Execute Script asks first when you enable it in a project.
+- Creating a project asks once about all such Engine Plugins: **Include Execute Script?** lists their assets. **Include** copies them into the new project; **Create Without** creates the project without them, and you can enable them in it later. Including them does not change whether the project is trusted: a project you create from scratch is trusted, while one made from a template is not, so its Execute Script waits until you [trust it](../scripting/typescript.md#trusted-projects).
 - **Export > Export To Engine Plugins** adds the plugin to your Engine Plugins on this device.
 
 ## Engine Plugins

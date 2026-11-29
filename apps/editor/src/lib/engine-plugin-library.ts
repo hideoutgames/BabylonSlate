@@ -1,7 +1,7 @@
 import {
   discoverEnginePlugins,
   encodePluginSettingsDocument,
-  executeTypeScriptInPluginFiles,
+  executeScriptInPluginFiles,
   readProjectTree,
   exportPluginZip,
   inspectHplugin,
@@ -10,7 +10,7 @@ import {
   type PluginSettingsPayload,
   type PluginDescriptor,
 } from "@haptic/assets";
-import { newGuid, type ExecuteTypeScriptAsset, type ProjectStorage } from "@haptic/core";
+import { newGuid, type ExecuteScriptAsset, type ProjectStorage } from "@haptic/core";
 import {
   createMountedProjectStorage,
   type ProjectStorageMount,
@@ -40,15 +40,15 @@ export interface EnginePluginEntry extends PluginDescriptor {
   enabledByDefault: boolean;
 }
 
-/** A library plugin, not bundled with Haptic, whose assets hold Execute TypeScript. */
-export interface NewProjectExecuteTypeScriptPlugin {
+/** A library plugin, not bundled with Haptic, whose assets hold Execute Script. */
+export interface NewProjectExecuteScriptPlugin {
   pluginGuid: string;
   displayName: string;
-  assets: ExecuteTypeScriptAsset[];
+  assets: ExecuteScriptAsset[];
 }
 
 /** Asks once whether a new project includes these plugins; true includes them all, false leaves them all out. */
-export type NewProjectExecuteTypeScriptReview = (plugins: readonly NewProjectExecuteTypeScriptPlugin[]) => Promise<boolean>;
+export type NewProjectExecuteScriptReview = (plugins: readonly NewProjectExecuteScriptPlugin[]) => Promise<boolean>;
 
 export type EnginePluginImportResult =
   | { status: "imported"; entry: EnginePluginEntry }
@@ -175,7 +175,7 @@ export class EnginePluginLibrary {
    * A captured library is immutable; later edits cannot change an open project.
    *
    * A new project copies the snapshot and starts trusted, so `forNewProject` discloses every entry not
-   * bundled with Haptic whose assets hold Execute TypeScript: `reviewExecuteTypeScript` is asked once
+   * bundled with Haptic whose assets hold Execute Script: `reviewExecuteScript` is asked once
    * with all of them and includes them only when it resolves true. Without it (no UI to ask with),
    * or when it resolves false, they are left out, and the project is created without them. An entry
    * that cannot be read to tell is always left out. Whether an entry is bundled is where the library
@@ -184,12 +184,12 @@ export class EnginePluginLibrary {
    */
   async createStorageSnapshot(options: {
     forNewProject?: boolean;
-    reviewExecuteTypeScript?: NewProjectExecuteTypeScriptReview;
+    reviewExecuteScript?: NewProjectExecuteScriptReview;
   } = {}): Promise<ProjectStorage> {
     if (!options.forNewProject) return this.serialize(async () => this.captureStorage(await this.readState()));
     const { state, scripted, unreadable } = await this.serialize(async () => {
       const state = await this.readState();
-      const scripted: NewProjectExecuteTypeScriptPlugin[] = [];
+      const scripted: NewProjectExecuteScriptPlugin[] = [];
       const unreadable = new Set<string>();
       for (const entry of state.entries) {
         if (entry.bundled) continue;
@@ -197,7 +197,7 @@ export class EnginePluginLibrary {
         if (!record) continue;
         try {
           const files = await readProjectTree(this.libraryStorage, record.generationPath);
-          const assets = await executeTypeScriptInPluginFiles(files);
+          const assets = await executeScriptInPluginFiles(files);
           if (assets.length === 0) continue;
           // Named by where the plugin's files will sit, not by the library's storage generation.
           const prefix = `${record.generationPath}/`;
@@ -210,8 +210,8 @@ export class EnginePluginLibrary {
       }
       return { state, scripted, unreadable };
     });
-    const include = scripted.length > 0 && options.reviewExecuteTypeScript
-      ? await options.reviewExecuteTypeScript(scripted)
+    const include = scripted.length > 0 && options.reviewExecuteScript
+      ? await options.reviewExecuteScript(scripted)
       : false;
     const withheld = new Set([...unreadable, ...(include ? [] : scripted.map((plugin) => plugin.pluginGuid))]);
     return this.serialize(() => this.captureStorage({ ...state, entries: state.entries.filter((entry) => !withheld.has(entry.pluginGuid)) }));

@@ -140,7 +140,7 @@ describe("Get <Actor> and Get <Component> (<Actor>)", () => {
         node("actor", OWNED_ACTOR_GET_NODE_ID, { sceneActorId: "panel", sceneActorName: "Panel", sceneActorClassId: "Actor" }),
         node("component", OWNED_COMPONENT_GET_NODE_ID, { sceneActorId: "panel", sceneActorName: "Panel", sceneComponentId: "panel-mesh", sceneComponentName: "Mesh", sceneComponentClassId: "MeshComponent" }),
         node("missing", OWNED_ACTOR_GET_NODE_ID, { sceneActorId: "gone", sceneActorName: "Gone" }),
-        node("log", "debug.executeTypeScript", {
+        node("log", "debug.executeScript", {
           inputs: [{ name: "actor", type: STRING }, { name: "component", type: STRING }, { name: "missing", type: STRING }],
           outputs: [],
           body: 'ctx.log("log", "Script", "refs:" + ctx.self.guid + ":" + actor?.guid + ":" + component?.owner?.guid + ":" + component?.classId + ":" + missing);',
@@ -238,7 +238,7 @@ describe("Get <Name> Timeline Clip", () => {
         node("begin", "flow.event.beginPlay"),
         node("clip", OWNED_TIMELINE_CLIP_GET_NODE_ID, { sceneTimelineClipId: "reveal", sceneTimelineClipName: "Reveal" }),
         node("missing", OWNED_TIMELINE_CLIP_GET_NODE_ID, { sceneTimelineClipId: "gone", sceneTimelineClipName: "Gone" }),
-        node("play", "debug.executeTypeScript", {
+        node("play", "debug.executeScript", {
           inputs: [{ name: "clip", type: STRING }, { name: "missing", type: STRING }],
           outputs: [],
           body: 'ctx.timelineClipControl(clip, "play", {}); ctx.log("log", "Script", "clip:" + clip?.classId + ":" + ctx.timelineClipState(clip, "playing") + ":" + missing);',
@@ -297,12 +297,12 @@ describe("Get <Name> Timeline Clip", () => {
         node("bind-finished", "flow.dispatcher.bind", finished),
         node("play", "timelineClip.play"),
         node("on-line", "flow.event.custom", { name: "Show Line", pins: [{ name: "Said", typeId: "string", direction: "out" }] }),
-        node("log-line", "debug.executeTypeScript", {
+        node("log-line", "debug.executeScript", {
           inputs: [{ name: "said", type: STRING }], outputs: [],
           body: 'ctx.log("log", "Script", "line:" + ctx.self.guid + ":" + said);',
         }),
         node("on-finished", "flow.event.custom", { name: "Done", pins: [] }),
-        node("log-finished", "debug.executeTypeScript", { inputs: [], outputs: [], body: 'ctx.log("log", "Script", "done:" + ctx.self.guid);' }),
+        node("log-finished", "debug.executeScript", { inputs: [], outputs: [], body: 'ctx.log("log", "Script", "done:" + ctx.self.guid);' }),
       ],
       edges: [
         { id: "x1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "bind-line", targetPinId: "execIn" },
@@ -360,7 +360,7 @@ describe("Get <Name> Timeline Clip", () => {
         node("loaded", TIMELINE_LOADED_CLIPS_NODE_ID),
         node("bind", "flow.dispatcher.bind", refired),
         node("play", "timelineClip.play"),
-        node("log-loaded", "debug.executeTypeScript", {
+        node("log-loaded", "debug.executeScript", {
           inputs: [{ name: "clips", type: STRING }], outputs: [],
           body: 'ctx.log("log", "Script", "loaded:" + clips.map((entry) => entry.classId).join(","));',
         }),
@@ -368,7 +368,7 @@ describe("Get <Name> Timeline Clip", () => {
           { name: "Said", typeId: "string", direction: "out" },
           { name: "Clip", typeId: "object", typeClassId: clipClass, direction: "out" },
         ] }),
-        node("log-line", "debug.executeTypeScript", {
+        node("log-line", "debug.executeScript", {
           inputs: [{ name: "said", type: STRING }, { name: "clip", type: STRING }], outputs: [],
           body: 'ctx.log("log", "Script", "refired:" + said + ":" + clip?.classId);',
         }),

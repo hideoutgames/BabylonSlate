@@ -7,7 +7,7 @@ import type { SerializedGraph } from "@haptic/core";
 import { compileGraphDocuments } from "./script-compiler";
 
 /**
- * Asset text must never become code except through an Execute TypeScript body, which Workspace Trust
+ * Asset text must never become code except through an Execute Script body, which Workspace Trust
  * gates. This places one hostile string, which breaks out of every context generated code could put it
  * in (string literals of both quotes, template literals and their substitutions, line and block
  * comments, every line terminator, bare numbers, array and object syntax), into every property each
@@ -37,8 +37,8 @@ const SHAPES: unknown[] = [
   { [HOSTILE]: HOSTILE },
 ];
 
-/** The execution body of the Execute TypeScript node is code by design; its pin names are not. */
-const CODE_BY_DESIGN = new Set(["debug.executeTypeScript:body"]);
+/** The execution body of the Execute Script node is code by design; its pin names are not. */
+const CODE_BY_DESIGN = new Set(["debug.executeScript:body"]);
 
 const registry = createDefaultNodeRegistry();
 
@@ -173,7 +173,7 @@ describe("generated code never runs asset text", () => {
   });
 });
 
-describe("asset payloads that ran code without Execute TypeScript", () => {
+describe("asset payloads that ran code without Execute Script", () => {
   type Pwned = { __pwned?: boolean };
   const payload = "x */ globalThis.__pwned = true; /*";
 

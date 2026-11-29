@@ -175,7 +175,7 @@ export type CollectExportGameParams = {
   onPhase?: (phase: "Compiling" | "Writing Pack") => void;
   /**
    * Workspace Trust for trust-gated nodes (`EditorExtensionService.assertTrustGatedNodesAllowed`):
-   * called with what the compiled scripts carry (Execute TypeScript, Open URL, Extension nodes) before
+   * called with what the compiled scripts carry (Execute Script, Open URL, Extension nodes) before
    * anything is packed; it throws to refuse. Omitted, the export refuses every such script.
    */
   assertTrustGatedNodesAllowed?: (findings: readonly TrustGateFinding[]) => void;
@@ -623,7 +623,7 @@ export async function collectAndExportGame(
   const scripts: ScriptBundleEntry[] = [];
   if (graphDocs.length || animDocs.length || embeddedDocs.length) {
     const { compileAnimGraphScripts, compileGraphDocuments, classIdForGraphPath, classDisplayNameForGraphPath } = await import("./script-compiler");
-    // Execute TypeScript bodies ship as JavaScript: their types are stripped here, so the player never transpiles.
+    // Execute Script bodies ship as JavaScript: their types are stripped here, so the player never transpiles.
     const { typeScriptStripperFor } = await import("../lib/typescript-strip");
     const transformScriptBody = await typeScriptStripperFor([graphDocs, animDocs, embeddedDocs]);
     // A script that fails codegen fails the export instead of shipping without it.

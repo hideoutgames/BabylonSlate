@@ -1496,7 +1496,7 @@ describe("Play Scene Layer documents", () => {
 
 /** One trust-gated node of each kind, as the compiler records it. */
 const TRUST_GATED_NODES: TrustGatedNode[] = [
-  { nodeId: "js", kind: "executeTypeScript", title: "Execute TypeScript" },
+  { nodeId: "js", kind: "executeScript", title: "Execute Script" },
   { nodeId: "url", kind: "openUrl", title: "Open URL" },
   { nodeId: "ext", kind: "extension", title: "Start Discord Rich Presence" },
 ];

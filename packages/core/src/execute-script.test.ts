@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { findExecuteTypeScriptNodes, hasExecuteTypeScriptBody } from "./execute-typescript";
+import { findExecuteScriptNodes, hasExecuteScriptBody } from "./execute-script";
 
-const node = (id: string, data: Record<string, unknown>, type = "debug.executeTypeScript") =>
+const node = (id: string, data: Record<string, unknown>, type = "debug.executeScript") =>
   ({ id, type, position: { x: 0, y: 0 }, data });
 
-describe("findExecuteTypeScriptNodes", () => {
+describe("findExecuteScriptNodes", () => {
   it("finds saved and compiled nodes wherever a document nests them, naming the Class function a node is in", () => {
     const classDocument = {
       nodes: [node("event", { body: "ctx.log('event');" }), node("tick", {}, "flow.event.tick")],
@@ -15,23 +15,23 @@ describe("findExecuteTypeScriptNodes", () => {
     const scene = { actors: [], script: { nodes: [node("sceneNode", { body: "1" })], edges: [] } };
     const animGraph = {
       stateMachine: { states: [{ id: "idle", stateGraph: { nodes: [], edges: [] } }], transitions: [] },
-      animationObject: { nodes: [{ id: "compiled", typeId: "debug.executeTypeScript", properties: { body: "2" } }], edges: [] },
+      animationObject: { nodes: [{ id: "compiled", typeId: "debug.executeScript", properties: { body: "2" } }], edges: [] },
     };
-    expect(findExecuteTypeScriptNodes(classDocument)).toEqual([
+    expect(findExecuteScriptNodes(classDocument)).toEqual([
       { nodeId: "event", body: "ctx.log('event');" },
       { nodeId: "inFunction", functionName: "Fire", body: "fetch('x')" },
     ]);
-    expect(findExecuteTypeScriptNodes(scene)).toEqual([{ nodeId: "sceneNode", body: "1" }]);
-    expect(findExecuteTypeScriptNodes(animGraph)).toEqual([{ nodeId: "compiled", body: "2" }]);
+    expect(findExecuteScriptNodes(scene)).toEqual([{ nodeId: "sceneNode", body: "1" }]);
+    expect(findExecuteScriptNodes(animGraph)).toEqual([{ nodeId: "compiled", body: "2" }]);
   });
 
   it("judges a node by the type it hydrates as, so a saved __nodeType cannot hide one", () => {
-    expect(findExecuteTypeScriptNodes({ nodes: [node("hidden", { __nodeType: "debug.executeTypeScript", body: "x()" }, "flow.branch")] }))
+    expect(findExecuteScriptNodes({ nodes: [node("hidden", { __nodeType: "debug.executeScript", body: "x()" }, "flow.branch")] }))
       .toEqual([{ nodeId: "hidden", body: "x()" }]);
   });
 
   it("counts any body that is not only whitespace, comments and non-string values included, as codegen compiles them", () => {
-    const found = findExecuteTypeScriptNodes({
+    const found = findExecuteScriptNodes({
       nodes: [
         node("empty", { body: "" }),
         node("blank", { body: "  \n\t" }),
@@ -42,13 +42,13 @@ describe("findExecuteTypeScriptNodes", () => {
     });
     expect(found.map((entry) => entry.nodeId)).toEqual(["comment", "array"]);
     expect(found[1]!.body).toBe("alert(1)");
-    expect(hasExecuteTypeScriptBody(null)).toBe(false);
-    expect(hasExecuteTypeScriptBody(0)).toBe(true);
+    expect(hasExecuteScriptBody(null)).toBe(false);
+    expect(hasExecuteScriptBody(0)).toBe(true);
   });
 
   it("walks a document nested far deeper than the call stack allows", () => {
     let deep: unknown = { nodes: [node("deep", { body: "y()" })] };
     for (let depth = 0; depth < 100_000; depth += 1) deep = { child: deep };
-    expect(findExecuteTypeScriptNodes(deep)).toEqual([{ nodeId: "deep", body: "y()" }]);
+    expect(findExecuteScriptNodes(deep)).toEqual([{ nodeId: "deep", body: "y()" }]);
   });
 });

@@ -101,31 +101,31 @@ it("asks for trust when only registered Editor Utilities are held back", () => {
   expect(banner.textContent).not.toContain("Extensions (");
 });
 
-it("names the assets whose Execute TypeScript was refused, and shows again after Not Now when more are refused", () => {
+it("names the assets whose Execute Script was refused, and shows again after Not Now when more are refused", () => {
   harness.untrusted = [];
-  harness.untrustedNodes = [{ kind: "executeTypeScript", title: "Execute TypeScript", assets: ["Hero"] }];
+  harness.untrustedNodes = [{ kind: "executeScript", title: "Execute Script", assets: ["Hero"] }];
   harness.refusals = 1;
   const { rerender } = render(<ProjectTrustBanner />);
   const banner = screen.getByTestId("project-trust-banner");
-  expect(banner.textContent).toContain("Execute TypeScript (Hero)");
+  expect(banner.textContent).toContain("Execute Script (Hero)");
   expect(banner.textContent).not.toContain("Extensions (");
   fireEvent.click(screen.getByRole("button", { name: "Not Now" }));
   expect(screen.queryByTestId("project-trust-banner")).toBeNull();
-  harness.untrustedNodes = [{ kind: "executeTypeScript", title: "Execute TypeScript", assets: ["Hero", "Level 1"] }];
+  harness.untrustedNodes = [{ kind: "executeScript", title: "Execute Script", assets: ["Hero", "Level 1"] }];
   harness.refusals = 2;
   rerender(<ProjectTrustBanner />);
-  expect(screen.getByTestId("project-trust-banner").textContent).toContain("Execute TypeScript (Hero, Level 1)");
+  expect(screen.getByTestId("project-trust-banner").textContent).toContain("Execute Script (Hero, Level 1)");
   // Refused again for the same asset after Not Now: it shows again.
   fireEvent.click(screen.getByRole("button", { name: "Not Now" }));
   harness.refusals = 3;
   rerender(<ProjectTrustBanner />);
-  expect(screen.getByTestId("project-trust-banner").textContent).toContain("Execute TypeScript (Hero, Level 1)");
+  expect(screen.getByTestId("project-trust-banner").textContent).toContain("Execute Script (Hero, Level 1)");
 });
 
 it("names each kind of refused node by its title in one prompt, an Extension node as one", () => {
   harness.untrusted = [];
   harness.untrustedNodes = [
-    { kind: "executeTypeScript", title: "Execute TypeScript", assets: ["Hero"] },
+    { kind: "executeScript", title: "Execute Script", assets: ["Hero"] },
     { kind: "openUrl", title: "Open URL", assets: ["Menu"] },
     { kind: "extension", title: "Open URL", assets: ["Game"] },
   ];
@@ -133,5 +133,5 @@ it("names each kind of refused node by its title in one prompt, an Extension nod
   render(<ProjectTrustBanner />);
   expect(screen.getAllByTestId("project-trust-banner")).toHaveLength(1);
   expect(screen.getByTestId("project-trust-banner").textContent).toContain(
-    "This project's Execute TypeScript (Hero), Open URL (Menu) and Extension node Open URL (Game) would run on this computer.");
+    "This project's Execute Script (Hero), Open URL (Menu) and Extension node Open URL (Game) would run on this computer.");
 });

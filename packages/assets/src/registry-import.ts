@@ -1,7 +1,7 @@
 import { classIdForAssetPath, ENGINE_VERSION } from "@haptic/core";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
-import { executeTypeScriptInImportResults, UnconfirmedExecuteTypeScriptError } from "./execute-typescript-scan";
+import { executeScriptInImportResults, UnconfirmedExecuteScriptError } from "./execute-script-scan";
 import { stableStringify } from "./bytes";
 import type { ContentRoot } from "./content-root";
 import { mergeFontAttachPayload } from "./font-payload";
@@ -93,10 +93,10 @@ export type ImportFileExtras = AssetImportControl & {
   /** The project's Nearest Texture Filtering (`ImportOptions.nearestTextures`). */
   nearestTextures?: boolean;
   /**
-   * The user confirmed this file's Execute TypeScript (the Content Browser's disclosure). Without it, a
-   * file whose assets hold an Execute TypeScript body imports nothing (`UnconfirmedExecuteTypeScriptError`).
+   * The user confirmed this file's Execute Script (the Content Browser's disclosure). Without it, a
+   * file whose assets hold an Execute Script body imports nothing (`UnconfirmedExecuteScriptError`).
    */
-  allowExecuteTypeScript?: boolean;
+  allowExecuteScript?: boolean;
 };
 
 export async function importFile(
@@ -133,9 +133,9 @@ export async function importFile(
         : result,
   );
   // Foreign code is disclosed before it is written: an unconfirmed file writes nothing.
-  if (!extras?.allowExecuteTypeScript) {
-    const executeTypeScript = executeTypeScriptInImportResults(results, joinRelative(folderRelative, fileName));
-    if (executeTypeScript.length > 0) throw new UnconfirmedExecuteTypeScriptError(executeTypeScript);
+  if (!extras?.allowExecuteScript) {
+    const executeScript = executeScriptInImportResults(results, joinRelative(folderRelative, fileName));
+    if (executeScript.length > 0) throw new UnconfirmedExecuteScriptError(executeScript);
   }
 
   const created: Array<{ asset: IndexedAsset; result: ImportResult }> = [];

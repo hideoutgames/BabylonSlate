@@ -12,8 +12,8 @@ import {
   inspectorLiteralPinDefaults,
   isFlowSwitchTypeId,
   logNodePropertyRows,
-  typeScriptPinRows,
-  typeScriptPinsFromRows,
+  executeScriptPinRows,
+  executeScriptPinsFromRows,
   parameterTypeFromPin,
   patchFlowSwitchCases,
   pinDefaultPropertyRows,
@@ -157,17 +157,17 @@ describe("Tag property rows", () => {
   });
 });
 
-describe("Execute TypeScript pin types", () => {
+describe("Execute Script pin types", () => {
   it("preserves reference constraints and typed arrays and maps when editing pin names", () => {
     const pins = [
       { id: "object", name: "target", type: { kind: "objectRef", classId: "Hero" } },
       { id: "array", name: "items", type: { kind: "array", element: { kind: "structRef", guid: "item" } } },
       { id: "map", name: "lookup", type: { kind: "map", key: { kind: "enumRef", guid: "key" }, value: { kind: "assetRef", assetType: "Texture" } } },
     ];
-    const rows = typeScriptPinRows(pins, "in");
+    const rows = executeScriptPinRows(pins, "in");
     expect(rows[2]).toMatchObject({ type: "asset", typeClassId: "Texture", container: "map", keyTypeId: "enum", keyTypeClassId: "key" });
     rows[0]!.name = "actor";
-    expect(typeScriptPinsFromRows(rows)).toEqual([{ ...pins[0], name: "actor" }, pins[1], pins[2]]);
+    expect(executeScriptPinsFromRows(rows)).toEqual([{ ...pins[0], name: "actor" }, pins[1], pins[2]]);
   });
 });
 

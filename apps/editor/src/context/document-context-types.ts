@@ -169,7 +169,7 @@ export interface DocumentContextValue {
   createProjectPlugin: (displayName: string) => Promise<PluginDescriptor>;
   deleteProjectPlugin: (guid: string) => Promise<void>;
   exportPlugin: (guid: string) => Promise<Uint8Array>;
-  /** Returns `executeTypeScript` without writing unless `options.allowExecuteTypeScript` confirms the plugin's Execute TypeScript. */
+  /** Returns `executeScript` without writing unless `options.allowExecuteScript` confirms the plugin's Execute Script. */
   importPlugin: (
     bytes: Uint8Array,
     decision?: "keep" | "replace",

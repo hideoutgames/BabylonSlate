@@ -11,7 +11,7 @@ import { trustGateNodeLabel } from "../services/trust-gate";
  * Workspace Trust's prompt: shown while project code is held back because this
  * computer does not trust the project: code that would start on its own
  * (enabled Project Extensions, registered Editor Utilities) and the
- * Execute TypeScript, Open URL and Extension nodes that Play, Preview Build or
+ * Execute Script, Open URL and Extension nodes that Play, Preview Build or
  * packaging refused, each named by its node title. It never blocks
  * the editor; Not Now hides it until the project opens again or something new
  * is held back.

@@ -40,7 +40,7 @@ export * from "./project-appearance";
 export * from "./document";
 export * from "./app-identity";
 export * from "./editor-only";
-export * from "./execute-typescript";
+export * from "./execute-script";
 export * from "./trust-gate";
 export * from "./generated-source";
 export * from "./class-member-category";

@@ -26,7 +26,7 @@ export type PinPickerType = (typeof PIN_PICKER_TYPES)[number];
 
 /**
  * Class graph declarations (variables, signature rows of functions, custom
- * events, Event Dispatchers and Script Interfaces, Execute TypeScript pins):
+ * events, Event Dispatchers and Script Interfaces, Execute Script pins):
  * the data types plus Delegate. Assets that store values as data (Structures,
  * Data Definitions, Save Games, Blackboards) keep `PIN_PICKER_TYPES`, because
  * a delegate has no value to save or type in.

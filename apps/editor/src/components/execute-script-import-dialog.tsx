@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ExecuteTypeScriptAsset } from "@haptic/core";
+import type { ExecuteScriptAsset } from "@haptic/core";
 import { CodeIcon } from "lucide-react";
 import {
   AlertDialog,
@@ -15,11 +15,11 @@ import {
 import { cn } from "@haptic/ui/lib/utils";
 
 /** An asset the dialog lists; `plugin` names the plugin it comes from, when the batch spans plugins. */
-export type ExecuteTypeScriptReviewAsset = ExecuteTypeScriptAsset & { plugin?: string };
+export type ExecuteScriptReviewAsset = ExecuteScriptAsset & { plugin?: string };
 
-export type ExecuteTypeScriptImportDialogProps = {
-  /** The assets of the batch that hold Execute TypeScript; the dialog is open while there are any. */
-  assets: readonly ExecuteTypeScriptReviewAsset[] | null;
+export type ExecuteScriptImportDialogProps = {
+  /** The assets of the batch that hold Execute Script; the dialog is open while there are any. */
+  assets: readonly ExecuteScriptReviewAsset[] | null;
   /**
    * `import` (default): Import or Cancel, which imports nothing. `newProject`: a New Project's library
    * plugins, Include or Create Without, which creates the project without them.
@@ -37,26 +37,26 @@ export type ExecuteTypeScriptImportDialogProps = {
 };
 
 /**
- * Discloses Execute TypeScript before anything is written: what an import brings in (Content Browser
+ * Discloses Execute Script before anything is written: what an import brings in (Content Browser
  * files, ZIPs and drops, or a `.hplugin`), or the Engine Plugins a New Project would copy. One dialog
  * per batch, listing each asset with its node count.
  */
-export function ExecuteTypeScriptImportDialog({
+export function ExecuteScriptImportDialog({
   assets, purpose = "import", newProjectTrusted = false, className, onConfirm, onCancel,
-}: ExecuteTypeScriptImportDialogProps) {
+}: ExecuteScriptImportDialogProps) {
   const list = assets ?? [];
   const newProject = purpose === "newProject";
   return (
     <AlertDialog open={list.length > 0} onOpenChange={(open) => { if (!open) onCancel(); }}>
-      <AlertDialogContent variant="warning" className={cn("data-[size=default]:sm:max-w-md", className)} data-testid="execute-typescript-import-dialog">
+      <AlertDialogContent variant="warning" className={cn("data-[size=default]:sm:max-w-md", className)} data-testid="execute-script-import-dialog">
         <AlertDialogHeader>
           <AlertDialogMedia>
             <CodeIcon />
           </AlertDialogMedia>
-          <AlertDialogTitle>{newProject ? "Include Execute TypeScript?" : "Import Execute TypeScript?"}</AlertDialogTitle>
+          <AlertDialogTitle>{newProject ? "Include Execute Script?" : "Import Execute Script?"}</AlertDialogTitle>
           {newProject ? (
             <AlertDialogDescription>
-              Engine Plugins from your library contain Execute TypeScript nodes. Their code runs without a sandbox, with
+              Engine Plugins from your library contain Execute Script nodes. Their code runs without a sandbox, with
               the same access as the game, when the project plays or is packaged. Include them only if you trust where
               they came from; otherwise the project is created without them.{" "}
               {newProjectTrusted
@@ -65,14 +65,14 @@ export function ExecuteTypeScriptImportDialog({
             </AlertDialogDescription>
           ) : (
             <AlertDialogDescription>
-              {list.length === 1 ? "This asset contains" : "These assets contain"} Execute TypeScript nodes. Their code runs
+              {list.length === 1 ? "This asset contains" : "These assets contain"} Execute Script nodes. Their code runs
               without a sandbox, with the same access as the game, when the project plays or is packaged. Import only if
               you trust where {list.length === 1 ? "it" : "they"} came from.
             </AlertDialogDescription>
           )}
         </AlertDialogHeader>
         <ul className="max-h-60 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm"
-          data-testid="execute-typescript-import-list">
+          data-testid="execute-script-import-list">
           {list.map((asset, index) => (
             <li key={`${asset.guid}:${index}`} className="flex items-baseline justify-between gap-3 px-3 py-1.5">
               <span className="min-w-0 truncate" title={asset.path ?? asset.name}>
@@ -85,8 +85,8 @@ export function ExecuteTypeScriptImportDialog({
           ))}
         </ul>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="execute-typescript-import-cancel">{newProject ? "Create Without" : "Cancel"}</AlertDialogCancel>
-          <AlertDialogAction data-testid="execute-typescript-import-confirm" onClick={onConfirm}>
+          <AlertDialogCancel data-testid="execute-script-import-cancel">{newProject ? "Create Without" : "Cancel"}</AlertDialogCancel>
+          <AlertDialogAction data-testid="execute-script-import-confirm" onClick={onConfirm}>
             {newProject ? "Include" : "Import"}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -101,12 +101,12 @@ export function ExecuteTypeScriptImportDialog({
  * the host unmounting (its panel closed, the project closed) answers false, so a waiting import always
  * settles and writes nothing.
  */
-export function useExecuteTypeScriptReview(): {
-  assets: ExecuteTypeScriptReviewAsset[] | null;
-  review: (assets: ExecuteTypeScriptReviewAsset[]) => Promise<boolean>;
+export function useExecuteScriptReview(): {
+  assets: ExecuteScriptReviewAsset[] | null;
+  review: (assets: ExecuteScriptReviewAsset[]) => Promise<boolean>;
   answer: (confirmed: boolean) => void;
 } {
-  const [assets, setAssets] = useState<ExecuteTypeScriptReviewAsset[] | null>(null);
+  const [assets, setAssets] = useState<ExecuteScriptReviewAsset[] | null>(null);
   const answerRef = useRef<((confirmed: boolean) => void) | null>(null);
   const answer = useCallback((confirmed: boolean) => {
     const resolve = answerRef.current;
@@ -114,7 +114,7 @@ export function useExecuteTypeScriptReview(): {
     setAssets(null);
     resolve?.(confirmed);
   }, []);
-  const review = useCallback((next: ExecuteTypeScriptReviewAsset[]) => new Promise<boolean>((resolve) => {
+  const review = useCallback((next: ExecuteScriptReviewAsset[]) => new Promise<boolean>((resolve) => {
     answerRef.current?.(false);
     answerRef.current = resolve;
     setAssets(next);

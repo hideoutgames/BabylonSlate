@@ -58,7 +58,7 @@ describe("AnimGraphPreviewSession", () => {
   });
 
   it.each([
-    { nodeId: "js", kind: "executeTypeScript" as const, title: "Execute TypeScript" },
+    { nodeId: "js", kind: "executeScript" as const, title: "Execute Script" },
     { nodeId: "ext", kind: "extension" as const, title: "Read Sensor" },
   ])("never loads a rule script that carries a trust-gated node ($title), as the preview runs without a click", async (gated) => {
     const doc = locomotion();

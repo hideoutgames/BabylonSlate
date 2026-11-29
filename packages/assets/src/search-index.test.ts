@@ -167,7 +167,7 @@ describe("ProjectSearchIndex", () => {
     ).toBe(true);
   });
 
-  it("indexes graph nodes, variable names, and skips ExecuteTypeScript bodies", async () => {
+  it("indexes graph nodes, variable names, and skips ExecuteScript bodies", async () => {
     const storage = await createStorage();
     await writeDocument(storage, "assets/main.class.hasset", {
       guid: "graph-1",
@@ -192,7 +192,7 @@ describe("ProjectSearchIndex", () => {
           },
           {
             id: "js-1",
-            type: "debug.executeTypeScript",
+            type: "debug.executeScript",
             data: { body: "uniqueBodyTokenShouldNotMatch" },
           },
           { id: "knot-1", type: "flow.reroute", data: { __reroute: true, title: "Reroute" } },
@@ -208,7 +208,7 @@ describe("ProjectSearchIndex", () => {
         "debug.log": "Log",
         "variables.get": "Get Variable",
         "variables.getValidated": "Validated Get",
-        "debug.executeTypeScript": "Execute TypeScript",
+        "debug.executeScript": "Execute Script",
         "flow.reroute": "Reroute",
       },
     });

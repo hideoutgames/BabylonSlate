@@ -138,7 +138,7 @@ export function assembleModule(
 
   // Chunks without body anchors (math helpers) go first. A stack frame inside
   // one then has no preceding anchor, so error mapping falls through to the
-  // calling statement instead of landing on an earlier ExecuteTypeScript body.
+  // calling statement instead of landing on an earlier ExecuteScript body.
   const hasBodyAnchors = (chunk: HoistChunk) => (chunk.bodyAnchors?.length ?? 0) > 0;
   for (const chunk of [
     ...s.hoisted.filter((entry) => !hasBodyAnchors(entry)),

@@ -1,5 +1,5 @@
 import { isPureNode } from "./node-registry";
-import { EXECUTE_TYPESCRIPT_NODE_TYPE, executeTypeScriptBodyText, formatEventTitle, humanizePropertyLabel } from "@haptic/core";
+import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, formatEventTitle, humanizePropertyLabel } from "@haptic/core";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "./ir";
 import { findNode, findPin } from "./ir";
 import { compiledNodeIds, entryNodes } from "./compiled-nodes";
@@ -521,7 +521,7 @@ function validatePinTyping(
   return out;
 }
 
-function executeTypeScriptRowNames(value: unknown): string[] {
+function executeScriptRowNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((row: unknown) => {
     const name = row && typeof row === "object" ? (row as { name?: unknown }).name : undefined;
@@ -529,17 +529,17 @@ function executeTypeScriptRowNames(value: unknown): string[] {
   });
 }
 
-function validateExecuteTypeScript(
+function validateExecuteScript(
   graph: LogicGraph,
   ctx: TypeContext,
   transformScriptBody: ValidateOptions["transformScriptBody"],
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const node of graph.nodes) {
-    if (node.typeId !== EXECUTE_TYPESCRIPT_NODE_TYPE) continue;
+    if (node.typeId !== EXECUTE_SCRIPT_NODE_TYPE) continue;
     const parseError = (message: string, bodyLine: number, bodyColumn: number) => diagnostic({
       code: "ts.parse",
-      message: `Execute TypeScript parse error: ${message}`,
+      message: `Execute Script parse error: ${message}`,
       assetGuid: ctx.assetGuid,
       graphId: graph.id,
       nodeId: node.id,
@@ -548,7 +548,7 @@ function validateExecuteTypeScript(
     });
     // The code the compiler inlines: types stripped, every line where the author wrote it, so a
     // position in it is a position in the authored body.
-    const authored = executeTypeScriptBodyText(node.properties.body);
+    const authored = executeScriptBodyText(node.properties.body);
     const stripped = transformScriptBody ? transformScriptBody(authored) : { code: authored };
     if ("error" in stripped) {
       out.push(parseError(stripped.error.message, stripped.error.line, stripped.error.column));
@@ -560,8 +560,8 @@ function validateExecuteTypeScript(
     // declared by `let`. Invalid row names are the node's own error, so they
     // fall back to a bare wrapper here.
     const ParseFunction = node.properties.async ? AsyncFunction : Function;
-    const inputs = executeTypeScriptRowNames(node.properties.inputs);
-    const outputs = executeTypeScriptRowNames(node.properties.outputs);
+    const inputs = executeScriptRowNames(node.properties.inputs);
+    const outputs = executeScriptRowNames(node.properties.outputs);
     let params = ["ctx", ...inputs];
     let prologue = `"use strict";${outputs.length > 0 ? ` let ${outputs.join(", ")};` : ""}`;
     try {
@@ -1573,7 +1573,7 @@ export function validateGraphs(
     diagnostics.push(
       ...keep(validateUnexecutedSources(graph, ctx, compiled, options.registry, incoming)),
     );
-    diagnostics.push(...keep(validateExecuteTypeScript(graph, ctx, options.transformScriptBody)));
+    diagnostics.push(...keep(validateExecuteScript(graph, ctx, options.transformScriptBody)));
     diagnostics.push(...keep(validateMemberBindings(graph, ctx)));
     diagnostics.push(...keep(validateComponentAndInheritedBindings(graph, ctx)));
     diagnostics.push(...keep(validateTypeRefs(graph, ctx)));

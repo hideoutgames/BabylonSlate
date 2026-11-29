@@ -40,7 +40,7 @@ export type CompileResult = {
   /**
    * The trust-gated nodes (`NodeDefinition.trustGate`) whose code this module carries: Execute
    * JavaScript with a body, Open URL and Extension nodes. An unrooted, stripped or excluded node
-   * (an empty Execute TypeScript) is not here, as none of its code ships.
+   * (an empty Execute Script) is not here, as none of its code ships.
    */
   trustGatedNodes: TrustGatedNode[];
 };
@@ -86,7 +86,7 @@ export type CompileOptions = {
    */
   isLatentFunction?: (classId: string, functionName: string) => boolean;
   /**
-   * Strips the types from each Execute TypeScript body before it is inlined. Without it a body
+   * Strips the types from each Execute Script body before it is inlined. Without it a body
    * compiles as plain JavaScript, so TypeScript-only syntax fails to parse.
    */
   transformScriptBody?: ScriptBodyTransform;

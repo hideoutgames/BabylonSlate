@@ -187,8 +187,8 @@ describe("EnginePluginsSettings", () => {
     fireEvent.click(within(enable).getByRole("button", { name: "Project & Engine" }));
     await waitFor(() => expect(library.setEnabledByDefault).toHaveBeenCalledWith("custom", true));
     expect(library.export).toHaveBeenCalledWith("custom");
-    // Not bundled with Haptic, so its Execute TypeScript, if any, would be disclosed first.
-    expect(project.importPlugin).toHaveBeenCalledWith(bytes, undefined, { allowExecuteTypeScript: false });
+    // Not bundled with Haptic, so its Execute Script, if any, would be disclosed first.
+    expect(project.importPlugin).toHaveBeenCalledWith(bytes, undefined, { allowExecuteScript: false });
     expect(project.applyPluginOverrides).toHaveBeenCalledWith({ custom: { enabled: true } });
     expect(project.overrides).toEqual({ custom: { enabled: true } });
 
@@ -215,8 +215,8 @@ describe("EnginePluginsSettings", () => {
     expect(library.setEnabledByDefault).toHaveBeenCalledTimes(1);
   });
 
-  describe("Execute TypeScript in library plugins", () => {
-    const disclosed = { status: "executeTypeScript", incoming: {}, assets: [{ guid: "hero", name: "Hero", type: "Class", nodes: [{ nodeId: "js", body: "x" }] }] };
+  describe("Execute Script in library plugins", () => {
+    const disclosed = { status: "executeScript", incoming: {}, assets: [{ guid: "hero", name: "Hero", type: "Class", nodes: [{ nodeId: "js", body: "x" }] }] };
 
     it("copies a plugin bundled with Haptic in without asking", async () => {
       project.open = true;
@@ -228,34 +228,34 @@ describe("EnginePluginsSettings", () => {
       fireEvent.click(within(await screen.findByTestId("engine-plugin-row-bundled")).getByRole("switch"));
       fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Enable Starter Content" })).getByRole("button", { name: "Project Only" }));
       await waitFor(() => expect(project.applyPluginOverrides).toHaveBeenCalledWith({ bundled: { enabled: true } }));
-      expect(project.importPlugin.mock.calls).toEqual([[bytes, undefined, { allowExecuteTypeScript: true }]]);
-      expect(screen.queryByTestId("execute-typescript-import-dialog")).toBeNull();
+      expect(project.importPlugin.mock.calls).toEqual([[bytes, undefined, { allowExecuteScript: true }]]);
+      expect(screen.queryByTestId("execute-script-import-dialog")).toBeNull();
     });
 
-    it("discloses any other entry's Execute TypeScript; Cancel copies nothing and keeps the default", async () => {
+    it("discloses any other entry's Execute Script; Cancel copies nothing and keeps the default", async () => {
       project.open = true;
       const bytes = new Uint8Array([2]);
       library.export.mockResolvedValue(bytes);
-      project.importPlugin.mockImplementation(async (_bytes: unknown, _decision: unknown, options?: { allowExecuteTypeScript?: boolean }) =>
-        options?.allowExecuteTypeScript ? { status: "imported", descriptor: { ...entry("custom", false), source: "project" } } : disclosed);
+      project.importPlugin.mockImplementation(async (_bytes: unknown, _decision: unknown, options?: { allowExecuteScript?: boolean }) =>
+        options?.allowExecuteScript ? { status: "imported", descriptor: { ...entry("custom", false), source: "project" } } : disclosed);
       render(<EnginePluginsSettings />);
       const toggle = async () => {
         fireEvent.click(within(await screen.findByTestId("engine-plugin-row-custom")).getByRole("switch"));
         fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Enable User Plugin" })).getByRole("button", { name: "Project & Engine" }));
-        return screen.findByTestId("execute-typescript-import-dialog");
+        return screen.findByTestId("execute-script-import-dialog");
       };
-      fireEvent.click(within(await toggle()).getByTestId("execute-typescript-import-cancel"));
-      await waitFor(() => expect(screen.queryByTestId("execute-typescript-import-dialog")).toBeNull());
+      fireEvent.click(within(await toggle()).getByTestId("execute-script-import-cancel"));
+      await waitFor(() => expect(screen.queryByTestId("execute-script-import-dialog")).toBeNull());
       // The action finished (the page's load, the bundled check and the action's own list refresh ran), so the page takes the next one.
       await waitFor(() => expect(library.list).toHaveBeenCalledTimes(3));
       expect(project.importPlugin).toHaveBeenCalledTimes(1);
       expect(project.applyPluginOverrides).not.toHaveBeenCalled();
       expect(library.setEnabledByDefault).not.toHaveBeenCalled();
 
-      fireEvent.click(within(await toggle()).getByTestId("execute-typescript-import-confirm"));
+      fireEvent.click(within(await toggle()).getByTestId("execute-script-import-confirm"));
       await waitFor(() => expect(library.setEnabledByDefault).toHaveBeenCalledWith("custom", true));
       expect(project.importPlugin.mock.calls.map(([, , options]) => options)).toEqual([
-        { allowExecuteTypeScript: false }, { allowExecuteTypeScript: false }, { allowExecuteTypeScript: true },
+        { allowExecuteScript: false }, { allowExecuteScript: false }, { allowExecuteScript: true },
       ]);
       expect(project.applyPluginOverrides).toHaveBeenCalledWith({ custom: { enabled: true } });
     });

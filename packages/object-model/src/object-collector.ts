@@ -53,7 +53,7 @@ function isPlainRecord(value: object): value is Record<string, unknown> {
  * changing the graph, and `finish` completes it atomically. Every write to a
  * variable map advances its `variablesRevision`, but containers held in
  * variables (arrays, maps, structures) can change in place unseen, for example
- * from Execute TypeScript. So `finish` re-establishes reachability at that
+ * from Execute Script. So `finish` re-establishes reachability at that
  * moment before it sweeps: it marks the current roots and root sources,
  * rescans every owner scanned by a step whose revision moved, rescans the
  * containers of the others, and drains. Objects created during the cycle get

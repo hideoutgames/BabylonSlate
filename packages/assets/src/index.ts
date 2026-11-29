@@ -61,7 +61,7 @@ export * from "./tilemap-chains";
 export * from "./tilemap-paint";
 export * from "./tilemap-selection";
 export * from "./importers";
-export * from "./execute-typescript-scan";
+export * from "./execute-script-scan";
 export * from "./migration";
 export * from "./project-manifest";
 export * from "./payload-loader";

@@ -117,7 +117,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   } = usePrefabEditing();
   const viewportMode = useOptionalSceneEditing()?.viewportMode ?? "3d";
   const [parentClassPickOpen, setParentClassPickOpen] = useState(false);
-  const [selectedTsPin, selectTsPin] = useState<string | null>(null);
+  const [selectedScriptPin, selectScriptPin] = useState<string | null>(null);
   const [parentClassError, setParentClassError] = useState<string | null>(null);
   const [classPinPick, setClassPinPick] = useState<{
     pinId: string;
@@ -250,7 +250,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       isDataGraphNode(node.type) ||
       node.type === "struct.make" ||
       node.type === "struct.break" ||
-      node.type === "debug.executeTypeScript" ||
+      node.type === "debug.executeScript" ||
       node.type === "tags.select" ||
       // Operand types follow the wires, which the saved node may not hold yet.
       isNumericOperatorNode(node.type) ||
@@ -615,8 +615,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         focusBodyLine={focusDiagnostic?.bodyLine}
         catalogs={catalogs}
         persistGraph={persistGraph}
-        selectedTsPin={selectedTsPin}
-        selectTsPin={selectTsPin}
+        selectedScriptPin={selectedScriptPin}
+        selectScriptPin={selectScriptPin}
         onRenameEvent={renameEvent}
         classPinPick={classPinPick}
         setClassPinPick={setClassPinPick}

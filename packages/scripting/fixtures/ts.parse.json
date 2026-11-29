@@ -24,7 +24,7 @@
     },
     {
       "id": "js",
-      "typeId": "debug.executeTypeScript",
+      "typeId": "debug.executeScript",
       "position": {
         "x": 7400,
         "y": 0

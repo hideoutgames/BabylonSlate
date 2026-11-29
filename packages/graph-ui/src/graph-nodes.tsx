@@ -95,8 +95,8 @@ function visualFromData(
     role: nodeVisualRole(input),
     kind: nodeKind({
       ...input,
-      // An async Execute TypeScript waits like a latent call without the latent header colour.
-      latent: input.latent || (nodeType === "debug.executeTypeScript" && data.async === true),
+      // An async Execute Script waits like a latent call without the latent header colour.
+      latent: input.latent || (nodeType === "debug.executeScript" && data.async === true),
       interface: data.__interface === true,
       reroute: isRerouteNodeData(data),
     }),

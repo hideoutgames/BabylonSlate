@@ -31,13 +31,13 @@ Rows also show **Experimental**, **Beta** and **Gameplay** badges, the version, 
 
 ## Trust project extensions
 
-A project's own extensions, its [Editor Utility Objects](../scripting/editor-scripting.md), and its [Execute TypeScript](../scripting/typescript.md#trusted-projects), [Open URL](../scripting/class/open-url.md) and [extension](#graph-nodes) nodes are code that came with the project, for example from a repository you cloned or a folder someone sent you. Haptic does not run them until you trust the project on this computer.
+A project's own extensions, its [Editor Utility Objects](../scripting/editor-scripting.md), and its [Execute Script](../scripting/typescript.md#trusted-projects), [Open URL](../scripting/class/open-url.md) and [extension](#graph-nodes) nodes are code that came with the project, for example from a repository you cloned or a folder someone sent you. Haptic does not run them until you trust the project on this computer.
 
-- When you open a project whose enabled extensions or registered Editor Utility Objects are not trusted, a banner says what is held back. It also appears, naming each node and its assets, when Play, Preview Build or packaging stops because of Execute TypeScript, Open URL or extension nodes. Choose **Trust Project** to run them, or **Not Now** to keep working without them.
+- When you open a project whose enabled extensions or registered Editor Utility Objects are not trusted, a banner says what is held back. It also appears, naming each node and its assets, when Play, Preview Build or packaging stops because of Execute Script, Open URL or extension nodes. Choose **Trust Project** to run them, or **Not Now** to keep working without them.
 - You can trust a project, or take trust back, with **Trust This Project** in **Project Settings > Project Extensions** or under **Editor Utility Objects** in **Project Settings > General**. It is one switch for all three. Taking trust back stops extensions and Editor Utility Objects straight away.
-- Until you trust the project, its extensions add no commands, its Editor Utility Objects do not start (the **Output Log** says why), and Play, Simulate, Preview Build and packaging stop with a message if a gameplay extension is enabled or what they would run contains Execute TypeScript, Open URL or extension nodes.
+- Until you trust the project, its extensions add no commands, its Editor Utility Objects do not start (the **Output Log** says why), and Play, Simulate, Preview Build and packaging stop with a message if a gameplay extension is enabled or what they would run contains Execute Script, Open URL or extension nodes.
 - Trust belongs to this computer and to the project's folder. A copy of the project in another folder, or a different project in the same folder, asks again. Projects you create from scratch in Haptic are trusted. Projects made from a template, cloned or opened from a folder are not.
-- Pulling changes into a trusted project keeps it trusted, including any new extension code, Execute TypeScript or Open URL nodes the changes bring. Review what you pull from people you do not know.
+- Pulling changes into a trusted project keeps it trusted, including any new extension code, Execute Script or Open URL nodes the changes bring. Review what you pull from people you do not know.
 - Engine extensions always run: they come with Haptic or you added them to this computer yourself.
 
 Trust a project only if you trust where it came from.
@@ -332,7 +332,7 @@ export function setPresence(details, party) {
 Turn off **Editor Only** to make a gameplay extension. While it is enabled:
 
 - Its game entry loads before your game's scripts in Play, Preview Build and packaged games.
-- Everything the game entry exports becomes its game library. [Execute TypeScript](../scripting/typescript.md) nodes call it as `extensions.<Library Name>`.
+- Everything the game entry exports becomes its game library. [Execute Script](../scripting/typescript.md) nodes call it as `extensions.<Library Name>`.
 - Its `assets` folder joins the project's content. You can use those assets in pickers, scenes and scripts, and the game packs the ones it reaches, as it does with project assets.
 
 A game entry for an extension with the Library Name `weather`:
@@ -343,7 +343,7 @@ export function rainChance(humidity) {
 }
 ```
 
-An Execute TypeScript node with the input **humidity** and the output **chance** calls it:
+An Execute Script node with the input **humidity** and the output **chance** calls it:
 
 ```js
 chance = extensions.weather.rainChance(humidity);

@@ -33,16 +33,16 @@ import type { GraphLocation } from "../lib/graph-location";
 import type { TextField } from "../services/text-editor-bindings";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
 import { subclassClassEntries } from "../lib/component-property-rows";
-import { executeTypeScriptNameError } from "@haptic/scripting-nodes";
+import { executeScriptNameError } from "@haptic/scripting-nodes";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
 import {
   commandParameterRows,
   commandParametersFromRows,
   flowSwitchCaseListValues,
   isFlowSwitchTypeId,
-  typeScriptPinRows,
+  executeScriptPinRows,
   patchFlowSwitchCases,
-  typeScriptPinsFromRows,
+  executeScriptPinsFromRows,
 } from "../lib/graph-inspector";
 import { canRenameCustomEvent, patchClassMember } from "../lib/class-members";
 import { filterInspectorPinPickerAssets } from "../lib/content-browser-helpers";
@@ -101,12 +101,12 @@ export interface GraphNodeDetailsProps {
   graphLocation: GraphLocation;
   /** The graph's host class id, so a function signature edit reaches only its own Calls. */
   classId?: string;
-  /** The focused diagnostic's line in an Execute TypeScript body. */
+  /** The focused diagnostic's line in an Execute Script body. */
   focusBodyLine?: number;
   catalogs: InspectorCatalogs;
   persistGraph: (next: SerializedGraph) => void;
-  selectedTsPin: string | null;
-  selectTsPin: Dispatch<SetStateAction<string | null>>;
+  selectedScriptPin: string | null;
+  selectScriptPin: Dispatch<SetStateAction<string | null>>;
   /** Rename Event: the selected custom event's inline header rename in the Event Graph. */
   onRenameEvent: (nodeId: string) => void;
   classPinPick: ClassPinPick | null;
@@ -123,8 +123,8 @@ export interface GraphNodeDetailsProps {
   animClipGraph?: AnimClipPickGraph | null;
 }
 
-/** An Execute TypeScript node's Function Body: CodeMirror inline, or full size in its own tab. */
-function ExecuteTypeScriptBodyField({ field, value, bodyLine, names }: {
+/** An Execute Script node's Function Body: CodeMirror inline, or full size in its own tab. */
+function ExecuteScriptBodyField({ field, value, bodyLine, names }: {
   /** Where the body lives: the inline field and its Text Editor tab both write through it. */
   field: TextField;
   value: string;
@@ -166,8 +166,8 @@ export function GraphNodeDetails({
   focusBodyLine,
   catalogs,
   persistGraph,
-  selectedTsPin,
-  selectTsPin,
+  selectedScriptPin,
+  selectScriptPin,
   onRenameEvent,
   classPinPick,
   setClassPinPick,
@@ -206,7 +206,7 @@ export function GraphNodeDetails({
     return { bones, cachedPoses: cachedPoses ?? [] };
   }, [animClipGraph, assetRegistry, cachedPoses, registryEpoch, skeletonGuid]);
 
-  const isExecTs = selectedNode.type === "debug.executeTypeScript";
+  const isExecScript = selectedNode.type === "debug.executeScript";
   const isCommandRun = selectedNode.type === "flow.event.commandRun";
   const isCustomEvent = selectedNode.type === "flow.event.custom";
   const inputs = Array.isArray(selectedNode.data.inputs)
@@ -216,8 +216,8 @@ export function GraphNodeDetails({
     ? (selectedNode.data.outputs as Array<{ name: string; type?: unknown }>)
     : [];
   // Inputs and outputs share one generated function scope.
-  const tsNameError = isExecTs
-    ? executeTypeScriptNameError([...inputs, ...outputs].map((pin) => pin.name))
+  const scriptNameError = isExecScript
+    ? executeScriptNameError([...inputs, ...outputs].map((pin) => pin.name))
     : undefined;
   const commandParams = Array.isArray(selectedNode.data.parameters)
     ? (selectedNode.data.parameters as Array<{
@@ -367,13 +367,13 @@ export function GraphNodeDetails({
             onChange={persistGraph}
           />
         ) : null}
-        {isExecTs ? (
+        {isExecScript ? (
           <>
             <PinListEditor
               title="Inputs"
-              rows={typeScriptPinRows(inputs, "in")}
+              rows={executeScriptPinRows(inputs, "in")}
               showContainer showOptional={false} showDefault={false}
-              selectedId={selectedTsPin} onSelect={selectTsPin}
+              selectedId={selectedScriptPin} onSelect={selectScriptPin}
               classEntries={objectClassEntries}
               typeAssets={typeAssets}
               types={CLASS_PIN_PICKER_TYPES}
@@ -381,14 +381,14 @@ export function GraphNodeDetails({
               itemLabel="Input"
               testIdPrefix="js-input"
               onChange={(rows) =>
-                updateNodeData({ inputs: typeScriptPinsFromRows(rows) })
+                updateNodeData({ inputs: executeScriptPinsFromRows(rows) })
               }
             />
             <PinListEditor
               title="Outputs"
-              rows={typeScriptPinRows(outputs, "out")}
+              rows={executeScriptPinRows(outputs, "out")}
               showContainer showOptional={false} showDefault={false}
-              selectedId={selectedTsPin} onSelect={selectTsPin}
+              selectedId={selectedScriptPin} onSelect={selectScriptPin}
               classEntries={objectClassEntries}
               typeAssets={typeAssets}
               types={CLASS_PIN_PICKER_TYPES}
@@ -396,13 +396,13 @@ export function GraphNodeDetails({
               itemLabel="Output"
               testIdPrefix="js-output"
               onChange={(rows) =>
-                updateNodeData({ outputs: typeScriptPinsFromRows(rows) })
+                updateNodeData({ outputs: executeScriptPinsFromRows(rows) })
               }
             />
-            {tsNameError ? (
-              <FieldError data-testid="ts-name-error">{tsNameError}</FieldError>
+            {scriptNameError ? (
+              <FieldError data-testid="script-name-error">{scriptNameError}</FieldError>
             ) : null}
-            <ExecuteTypeScriptBodyField
+            <ExecuteScriptBodyField
               key={selectedNode.id}
               field={{ kind: "graph-node", property: "body", location: graphLocation, functionId: activeFunctionId, nodeId: selectedNode.id }}
               value={String(selectedNode.data.body ?? "")}

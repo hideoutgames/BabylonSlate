@@ -21,7 +21,7 @@ export function LazyCodeBodyEditor(props: CodeBodyEditorProps) {
   );
 }
 
-/** An Execute TypeScript node's body editor. */
+/** An Execute Script node's body editor. */
 export function LazyTypeScriptBodyEditor(props: JsBodyEditorProps) {
   return <LazyCodeBodyEditor {...props} language="typescript" />;
 }

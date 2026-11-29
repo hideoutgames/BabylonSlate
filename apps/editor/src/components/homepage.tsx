@@ -93,7 +93,7 @@ import { HomepageDiscordBadge } from "./homepage-discord-badge";
 import { HomepageUpdateBadge } from "./homepage-update-badge";
 import { ReleaseNews } from "./release-news";
 import { HomepageCreateDialog } from "./homepage-create-dialog";
-import { ExecuteTypeScriptImportDialog, useExecuteTypeScriptReview } from "./execute-typescript-import-dialog";
+import { ExecuteScriptImportDialog, useExecuteScriptReview } from "./execute-script-import-dialog";
 import { HomepageDeleteProjectsDialog } from "./homepage-delete-projects-dialog";
 import { HomepageGallery } from "./homepage-gallery";
 import { HomepageProjectCard } from "./homepage-project-card";
@@ -206,8 +206,8 @@ export function Homepage({
       cancelled = true;
     };
   }, [dataReady, projects.length, transition.ready]);
-  // A New Project's Engine Plugins with Execute TypeScript: asked while the launcher card shows, so above it.
-  const executeTypeScript = useExecuteTypeScriptReview();
+  // A New Project's Engine Plugins with Execute Script: asked while the launcher card shows, so above it.
+  const executeScript = useExecuteScriptReview();
   // A built-in starter is created from scratch and starts trusted; a template project does not.
   const [newProjectTrusted, setNewProjectTrusted] = useState(false);
   const launch = async (
@@ -924,9 +924,9 @@ export function Homepage({
                       setProgress((current) => Math.max(current ?? 0, percent));
                       transition.setProgress(percent);
                     },
-                    reviewExecuteTypeScript: (plugins) => {
+                    reviewExecuteScript: (plugins) => {
                       setNewProjectTrusted(isBuiltInStarterKind(templateId));
-                      return executeTypeScript.review(plugins.flatMap((plugin) =>
+                      return executeScript.review(plugins.flatMap((plugin) =>
                         plugin.assets.map((asset) => ({ ...asset, plugin: plugin.displayName }))));
                     },
                     ...(newRepository ? { repository: newRepository } : {}),
@@ -956,13 +956,13 @@ export function Homepage({
           );
         }}
       />
-      <ExecuteTypeScriptImportDialog
+      <ExecuteScriptImportDialog
         purpose="newProject"
         newProjectTrusted={newProjectTrusted}
         className="homepage-theme z-[1001]"
-        assets={executeTypeScript.assets}
-        onConfirm={() => executeTypeScript.answer(true)}
-        onCancel={() => executeTypeScript.answer(false)}
+        assets={executeScript.assets}
+        onConfirm={() => executeScript.answer(true)}
+        onCancel={() => executeScript.answer(false)}
       />
       <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>
         <AlertDialogContent

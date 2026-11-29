@@ -41,7 +41,7 @@ const EMPTY_EXTENSIONS: ExtensionLibraries = Object.freeze(Object.create(null) a
 
 /**
  * `extensions` (gameplay Extension libraries) is the shim's one parameter, a
- * free name for every function in the module, Execute TypeScript bodies included.
+ * free name for every function in the module, Execute Script bodies included.
  */
 function loadViaFunctionShim({ source, entryPoints }: CompiledModuleSource, label: string, extensions: ExtensionLibraries): CompiledModuleExports {
   const declarations = new Map<string, number[]>(entryPoints.map((point) => [point.name, []]));

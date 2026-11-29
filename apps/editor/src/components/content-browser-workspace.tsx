@@ -88,7 +88,7 @@ import { ForceUnlockDialog } from "./source-control-force-unlock-dialog";
 import { ContentBrowserMoveDialog } from "./content-browser-move-dialog";
 import { ContentBrowserCopyProgressDialog } from "./content-browser-copy-progress-dialog";
 import { ImportProgressDialog } from "./import-progress-dialog";
-import { ExecuteTypeScriptImportDialog } from "./execute-typescript-import-dialog";
+import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
 import { ContentBrowserNewAssetDialog } from "./content-browser-new-asset-dialog";
 import { ContentBrowserSelectionActions } from "./content-browser-selection-actions";
 import { usePhoneLayout, usePhoneTouchSizing } from "../shell/use-platform-layout";
@@ -590,8 +590,8 @@ function ContentBrowserWorkspaceBody({
     handleImport,
     handleImportInputChange,
     progressDialogProps: importProgressDialogProps,
-    executeTypeScriptReview,
-    answerExecuteTypeScriptReview,
+    executeScriptReview,
+    answerExecuteScriptReview,
   } = useContentBrowserImportFlow({
     assetRegistry,
     selectedRoot,
@@ -1118,10 +1118,10 @@ function ContentBrowserWorkspaceBody({
 
 
       <ImportProgressDialog {...importProgressDialogProps} />
-      <ExecuteTypeScriptImportDialog
-        assets={executeTypeScriptReview}
-        onConfirm={() => answerExecuteTypeScriptReview(true)}
-        onCancel={() => answerExecuteTypeScriptReview(false)}
+      <ExecuteScriptImportDialog
+        assets={executeScriptReview}
+        onConfirm={() => answerExecuteScriptReview(true)}
+        onCancel={() => answerExecuteScriptReview(false)}
       />
 
       <AssetPicker

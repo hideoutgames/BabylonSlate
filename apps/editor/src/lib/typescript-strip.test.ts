@@ -44,9 +44,9 @@ describe("loadTypeScriptStripper", () => {
 });
 
 describe("typeScriptStripperFor", () => {
-  const node = (body: unknown) => ({ id: "n", type: "debug.executeTypeScript", position: { x: 0, y: 0 }, data: { body } });
+  const node = (body: unknown) => ({ id: "n", type: "debug.executeScript", position: { x: 0, y: 0 }, data: { body } });
 
-  it("loads the transform only for documents holding an Execute TypeScript body", async () => {
+  it("loads the transform only for documents holding an Execute Script body", async () => {
     expect(await typeScriptStripperFor([{ nodes: [node("")], edges: [] }, { nodes: [{ id: "b", type: "flow.branch", data: {} }] }])).toBeUndefined();
     expect(await typeScriptStripperFor([{ nodes: [node("const n: number = 1;")], edges: [] }])).toBe(strip);
   });
@@ -66,7 +66,7 @@ function typeScriptGraph(registry: NodeRegistry, body: string, async = false): L
     kind: "event",
     nodes: [
       graphNode(registry, "entry", "flow.entry"),
-      graphNode(registry, "ts", "debug.executeTypeScript", {
+      graphNode(registry, "ts", "debug.executeScript", {
         inputs: [{ name: "value", type: FLOAT }],
         outputs: [{ name: "result", type: FLOAT }],
         "default:in_value": 4,
@@ -100,7 +100,7 @@ const TYPED_BODY = [
   "result = (value as number) * scale.factor;",
 ].join("\n");
 
-describe("compiling Execute TypeScript with the stripper", () => {
+describe("compiling Execute Script with the stripper", () => {
   const registry = createDefaultNodeRegistry();
 
   it.each([false, true])("runs a body with an annotation, an interface and `as` (async=%s)", async (async) => {

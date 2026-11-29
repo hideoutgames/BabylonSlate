@@ -1142,7 +1142,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Draw Debug Sphere](draw-debug-sphere.md) | Draws a wireframe sphere at a world position. |
 | [Draw Debug Square](draw-debug-square.md) | Draws a square outline at a world position. |
 | [Execute Console Command](execute-console-command.md) | Runs a console command and waits for it to finish. |
-| [Execute TypeScript](execute-typescript.md) | Runs your own TypeScript or JavaScript function body inline, with custom input and output pins. |
+| [Execute Script](execute-script.md) | Runs your own TypeScript or JavaScript function body inline, with custom input and output pins. |
 | [Log](log.md) | Writes a message to the Output Log with a chosen severity and category. |
 | [Print](print.md) | Shows any value as on-screen text while the game runs. |
 | [Print String](print-string.md) | Shows a string as on-screen text while the game runs. |

@@ -182,7 +182,7 @@ describe("Print and Print String", () => {
   });
 });
 
-describe("Execute TypeScript", () => {
+describe("Execute Script", () => {
   it("binds inputs and outputs named like the exec pins to their own pins", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
@@ -190,7 +190,7 @@ describe("Execute TypeScript", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeTypeScript", {
+        node(registry, "js", "debug.executeScript", {
           inputs: [{ name: "exec", type: { kind: "float" } }],
           outputs: [{ name: "then", type: { kind: "float" } }],
           "default:in_exec": 4,
@@ -230,7 +230,7 @@ describe("Execute TypeScript", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeTypeScript", { inputs, outputs, body: "" }),
+        node(registry, "js", "debug.executeScript", { inputs, outputs, body: "" }),
       ],
       edges: [edge("e1", "begin", "execOut", "js", "execIn")],
     };
@@ -246,7 +246,7 @@ describe("Execute TypeScript", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "ts", "debug.executeTypeScript", { inputs: [], outputs: [], body: "const n: number = 2;\nctx.log(n);" }),
+        node(registry, "ts", "debug.executeScript", { inputs: [], outputs: [], body: "const n: number = 2;\nctx.log(n);" }),
       ],
       edges: [edge("e1", "begin", "execOut", "ts", "execIn")],
     };
@@ -274,7 +274,7 @@ describe("Execute TypeScript", () => {
         registry,
         transformScriptBody: () => ({ error: { message: "Unexpected token", line: 2, column: 4 } }),
       });
-      expect(() => run(compiled.source, {})).toThrow("Execute TypeScript parse error on line 2: Unexpected token");
+      expect(() => run(compiled.source, {})).toThrow("Execute Script parse error on line 2: Unexpected token");
     });
   });
 
@@ -285,7 +285,7 @@ describe("Execute TypeScript", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "js", "debug.executeTypeScript", { inputs: [], outputs: [], body }),
+        node(registry, "js", "debug.executeScript", { inputs: [], outputs: [], body }),
       ],
       edges: wired ? [edge("e1", "begin", "execOut", "js", "execIn")] : [],
     });
@@ -299,7 +299,7 @@ describe("Execute TypeScript", () => {
       ["an unrooted node, which compiles to nothing", "ctx.log('hi');", false, []],
     ])("%s", (_label, body, wired, expected) => {
       const compiled = compileGraph(graphWith(body, wired), { assetGuid: "a", registry });
-      expect(compiled.trustGatedNodes).toEqual(expected.map((nodeId) => ({ nodeId, kind: "executeTypeScript", title: "Execute TypeScript" })));
+      expect(compiled.trustGatedNodes).toEqual(expected.map((nodeId) => ({ nodeId, kind: "executeScript", title: "Execute Script" })));
       expect(compiled.source.includes("--- user body ---")).toBe(wired);
     });
 

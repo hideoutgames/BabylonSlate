@@ -61,8 +61,8 @@ export type CodegenState = {
   readonly constPool: Map<string, string>;
   /** Deduplicated module-scope hoisted pure helper expressions (`expression -> var name`). */
   readonly hoistedPureHelpers: Map<string, string>;
-  /** True when the graph contains an ExecuteTypeScript node (disables shared empty Map sentinel). */
-  readonly hasExecuteTypeScript: boolean;
+  /** True when the graph contains an ExecuteScript node (disables shared empty Map sentinel). */
+  readonly hasExecuteScript: boolean;
   /** Container mutator node ids proven to be linear self-updates (`SetVar(v, Mutate(GetVar(v)))`). */
   readonly linearSelfUpdates: ReadonlySet<string>;
   /** `variables.get` node ids reading an array/map whose value escapes and must be marked shared. */
@@ -148,7 +148,7 @@ export function createCodegenState(
 ): CodegenState {
   graph = withResolvedPinTypes(collapseReroutes(graph));
   const index = indexGraph(graph);
-  const hasExecuteTypeScript = graph.nodes.some((node) => node.typeId === "debug.executeTypeScript");
+  const hasExecuteScript = graph.nodes.some((node) => node.typeId === "debug.executeScript");
   const { linearSelfUpdates, sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(graph, index);
   const hoisted: HoistChunk[] = [];
   const hoistedPureHelpers = new Map<string, string>();
@@ -169,7 +169,7 @@ export function createCodegenState(
     accessLocations: new Set(),
     constPool: new Map(),
     hoistedPureHelpers,
-    hasExecuteTypeScript,
+    hasExecuteScript,
     linearSelfUpdates,
     sharedContainerReads,
     fannedOutContainers,
@@ -290,7 +290,7 @@ const OPAQUE_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
   "dispatcher.call",
   "dispatcher.bind",
   "variables.setByRef",
-  "debug.executeTypeScript",
+  "debug.executeScript",
   "actor.spawn",
   "actor.destroy",
   "component.add",
@@ -315,7 +315,7 @@ function variableStoreKey(node: GraphNode): string {
  * the container fed into `containerPinId`, so `For Each` / `For Each Map` can
  * iterate directly without cloning a snapshot. Falls back to `false` whenever
  * aliasing, external callbacks (including a Pure Call any body node reads),
- * latent suspension, or `ExecuteTypeScript` is possible.
+ * latent suspension, or `ExecuteScript` is possible.
  */
 export function isLoopBodyReadOnlyFor(
   s: CodegenState,
@@ -323,7 +323,7 @@ export function isLoopBodyReadOnlyFor(
   loopBodyPin: string,
   containerPinId: string,
 ): boolean {
-  if (s.hasExecuteTypeScript) return false;
+  if (s.hasExecuteScript) return false;
   const inEdge = s.index.incoming(loopNode.id, containerPinId);
   if (!inEdge) return false;
   const srcNode = s.index.node(inEdge.sourceNodeId);
@@ -397,9 +397,9 @@ function variableIdentityKey(node: GraphNode): string | undefined {
   return `self:${propertyKey}`;
 }
 
-/** A data dependency that can run script code when it is read: a Pure Call or Execute TypeScript. */
+/** A data dependency that can run script code when it is read: a Pure Call or Execute Script. */
 function runsScriptCode(dep: GraphNode): boolean {
-  return dep.typeId === "debug.executeTypeScript" || dep.typeId === "functions.call";
+  return dep.typeId === "debug.executeScript" || dep.typeId === "functions.call";
 }
 
 /** Source node ids wired into `node`'s data input pins, except `skipPinId`. */
@@ -648,7 +648,7 @@ export function poolFrozenConstant(s: CodegenState, literal: string): string {
   return name;
 }
 
-/** Module-scope shared empty Map sentinel (used only in graphs without ExecuteTypeScript). */
+/** Module-scope shared empty Map sentinel (used only in graphs without ExecuteScript). */
 export function emptyMapSentinel(s: CodegenState): string {
   const key = "__EMPTY_MAP_SENTINEL__";
   const existing = s.constPool.get(key);
