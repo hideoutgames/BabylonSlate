@@ -238,6 +238,39 @@ describe("COW containers and O(1) value-keyed Map", () => {
     expect(stored[1]![1]).toBe(stored[0]![1]);
   });
 
+  it("keeps a Validated Get's copy isolated from a later in-place self-update", () => {
+    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+    const graph: LogicGraph = {
+      id: "validatedGet",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "make", "array.make", { count: 1, "default:item0": 1 }),
+        node(registry, "setItems0", "variables.set", arrProp("Items")),
+        node(registry, "validated", "variables.getValidated", arrProp("Items")),
+        node(registry, "setBackup", "variables.set", arrProp("Backup")),
+        node(registry, "getItems", "variables.get", arrProp("Items")),
+        node(registry, "append", "array.append", { "default:item": 2 }),
+        node(registry, "setItems1", "variables.set", arrProp("Items")),
+      ],
+      edges: [
+        edge("x1", "begin", "execOut", "setItems0", "execIn"),
+        edge("d1", "make", "out", "setItems0", "value"),
+        edge("x2", "setItems0", "execOut", "validated", "execIn"),
+        edge("x3", "validated", "isValid", "setBackup", "execIn"),
+        edge("d2", "validated", "value", "setBackup", "value"),
+        edge("x4", "setBackup", "execOut", "setItems1", "execIn"),
+        edge("d3", "getItems", "value", "append", "array"),
+        edge("d4", "append", "out", "setItems1", "value"),
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    expect(compiled.source).toContain("__arr_append_cow");
+    const { vars } = runBeginPlay(compiled.source);
+    expect(vars.get("Backup")).toEqual([1]);
+    expect(vars.get("Items")).toEqual([1, 2]);
+  });
+
   it("isolates two variables set from one container output when one is later updated in place", () => {
     const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
     const store = node(registry, "store", "functions.call", {

@@ -205,6 +205,13 @@ export const variableNodes: NodeDefinition[] = [
         ctx.node.properties.scope === "local"
           ? localVariableIdent(name)
           : memberGetExpr(ctx, name);
+      // The output is a second owner of the stored array or map: never a linear self-update's read.
+      const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
+      if (valueType?.kind === "array" || valueType?.kind === "map") {
+        hoistCowHelpers(ctx);
+        ctx.emit(`${value} = __cowShare(${expr});`);
+        return;
+      }
       ctx.emit(`${value} = ${expr};`);
     },
   },
