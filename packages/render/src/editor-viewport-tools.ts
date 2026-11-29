@@ -286,7 +286,7 @@ export function createEditorViewportTools({
       const sceneData = editorSync.serializedScene();
       if (slotDrag && sceneData) {
         slotDrag.relayout(sceneData.actors, selectionGizmoRoots(lastSelectedActorIds, parentIdOf), (id) => editorSync.meshForActor(id),
-          readMeshLocalTransform, editorSync.overlayLayoutOptions());
+          readMeshLocalTransform, editorSync.overlayLayoutOptions(), (actorId, componentId) => editorSync.meshForComponent(actorId, componentId));
       }
       syncAuthoredAreaLightsFromMeshes(scene, (id) => editorSync.meshForActor(id));
       if (sceneData) {

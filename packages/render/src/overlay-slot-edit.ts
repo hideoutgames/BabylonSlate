@@ -1,6 +1,7 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import {
   overlaySlotParent,
+  overlaySlotParentComponent,
   resolvedOverlaySlotAlignment,
   resolveOverlayLayout,
   type OverlayLayoutOptions,
@@ -63,10 +64,11 @@ export class OverlaySlotDrag {
 
   /**
    * Lay the Scene Layer out again with the selection's live poses and write the slotted actors' laid-out poses to their
-   * meshes. A slotted text being resized keeps the box's live preview of its wrap.
+   * meshes, and those of slotted components. A slotted text being resized keeps the box's live preview of its wrap.
    */
   relayout(actors: readonly SerializedActor[], roots: readonly string[], meshForActor: (id: string) => AbstractMesh | null,
-    readLive: (mesh: AbstractMesh) => SerializedTransform, options: OverlayLayoutOptions): void {
+    readLive: (mesh: AbstractMesh) => SerializedTransform, options: OverlayLayoutOptions,
+    meshForComponent: (actorId: string, componentId: string) => AbstractMesh | null = () => null): void {
     const live = new Map<string, SerializedTransform>();
     for (const id of roots) {
       const mesh = meshForActor(id);
@@ -81,12 +83,7 @@ export class OverlaySlotDrag {
     if (laidOut === source) return;
     const byId = new Map(source.map((actor) => [actor.id, actor]));
     const written: AbstractMesh[] = [];
-    for (const actor of laidOut) {
-      const authored = byId.get(actor.id);
-      if (!authored || !overlaySlotParent(authored, (id) => byId.get(id))) continue;
-      const mesh = meshForActor(actor.id);
-      if (!mesh || this.start.has(actor.id) && isText2DOverlayMesh(mesh)) continue;
-      const { position, scale } = actor.transform;
+    const write = (mesh: AbstractMesh, { position, scale }: SerializedTransform) => {
       // Frozen roots would not follow a moving parent either.
       if (mesh.isWorldMatrixFrozen) mesh.unfreezeWorldMatrix();
       mesh.position.x = position[0];
@@ -94,6 +91,19 @@ export class OverlaySlotDrag {
       mesh.scaling.x = scale[0];
       mesh.scaling.y = scale[1];
       written.push(mesh);
+    };
+    for (const actor of laidOut) {
+      const authored = byId.get(actor.id);
+      if (!authored) continue;
+      const components = new Map(authored.components.map((component) => [component.id, component]));
+      for (const component of actor.components) {
+        const source = components.get(component.id);
+        const mesh = source && component.transform && overlaySlotParentComponent(source, (id) => components.get(id)) ? meshForComponent(actor.id, component.id) : null;
+        if (mesh) write(mesh, component.transform!);
+      }
+      if (!overlaySlotParent(authored, (id) => byId.get(id))) continue;
+      const mesh = meshForActor(actor.id);
+      if (mesh && !(this.start.has(actor.id) && isText2DOverlayMesh(mesh))) write(mesh, actor.transform);
     }
     const depth = (mesh: AbstractMesh) => { let count = 0; for (let at = mesh.parent; at; at = at.parent) count++; return count; };
     for (const mesh of written.sort((a, b) => depth(a) - depth(b))) mesh.computeWorldMatrix(true);

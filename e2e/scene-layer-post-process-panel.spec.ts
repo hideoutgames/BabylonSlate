@@ -143,10 +143,15 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
   }, { parentClass: "SceneLayerActor", dependencies: [GAIN_GUID] }));
   /** The same actors in both layers; only the frame differs: a plain parent, or the panel Class. */
   const actors = (frameClass: string): SerializedActor[] => [
-    // Scale 8 × 6 is the panel's size; the child halves it back.
+    // Scale 8 × 6 is the panel's size. The icon is 4 × 3 with its centre 3.2 right of the frame's: under the empty
+    // frame it inherits half the frame's scale; under the panel, which places it as a slot, it has its own size and a
+    // Left margin of 5.2, so both layers draw it in the same place.
     createActor("frame", "Frame", { classId: frameClass, transform: placed([-4, 0], [8, 6]),
       components: frameClass === "main" ? [postProcessingPanel] : [] }),
-    createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame", transform: placed([0.4, 0], [0.5, 0.5]), components: [quad("blue", BLUE_GUID, [1, 1])] }),
+    createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame",
+      transform: frameClass === "main" ? placed([0, 0], [4, 3]) : placed([0.4, 0], [0.5, 0.5]),
+      layoutSlot: { horizontalAlignment: "left", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },
+      components: [quad("blue", BLUE_GUID, [1, 1])] }),
     createActor("side", "Side", { classId: "SceneLayerActor", transform: placed([4, 0], [1, 1]), components: [quad("green", GREEN_GUID, [4, 3])] }),
     // Editor Play loads the Materials a layer's components name, not one a script names first: a switched-off panel
     // with nothing under it names Gain in both layers, so the script's Material is loaded. It draws nothing.

@@ -63,6 +63,8 @@ The frame is saved with the Class and only changes the editor view; it does not 
 
 An actor whose parent draws a rectangle is placed by that parent: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
 
+The same goes for components inside one actor, as in a Scene Layer Actor Class's **Prefab**: a component attached beneath a component of those kinds, such as a 2D Text beneath a 2D Button, is placed by it and keeps its own size however the actor is scaled. A component at the top of the actor is placed by the actor as before.
+
 Such a child keeps its own size: resizing or stretching the parent never stretches it, so text keeps its letters' size and shape. It turns with its parent and fades with it as before. Its place comes from the **Slot** rows of its **Inspector**, which replace its Position:
 
 | Setting | Description |
@@ -76,6 +78,9 @@ Such a child keeps its own size: resizing or stretching the parent never stretch
 - Inside a Vertical or Horizontal Box, the box still stacks its children; a child's alignment places it across the box, and its margins add space around it. A child set to **Fill** along the stack takes a share of the leftover space.
 - In the viewport you can select such a child and resize or rotate it, but not move it, and it has no resize handles on an axis set to **Fill**. While several actors are selected, dragging moves only the free ones. While you resize the parent, its children keep their size.
 - Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again. **Set Actor Scale** still sizes it.
+- A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has Padding rows; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component cannot be moved either.
+- A **2D Joystick** has no width or height, so **Fill** sets its Scale.
+- Slot alignment, margins and padding cannot be read or changed from scripts yet.
 
 ## Canvas size and scaling
 
