@@ -912,6 +912,7 @@ function ContentBrowserWorkspaceBody({
       typeVisualFor={typeVisualFor}
       locks={treeLocks}
       changes={changeStatuses}
+      unsavedPaths={unsavedPaths}
       treeSelectedId={treeSelectedId}
       treeSelectedIds={treeSelectedIds}
       onSelect={(id, options) => {

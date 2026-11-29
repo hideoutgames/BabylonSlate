@@ -1,26 +1,6 @@
 import { InlineRenameInput, SelectableText } from "@haptic/editor-kit";
 import { CardTitle } from "@haptic/ui/components/card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
-
-/**
- * The tab title's unsaved "*" beside an asset's name: a never-saved new asset
- * or one with unsaved edits in an open tab. Named and explained by its tooltip.
- */
-function UnsavedMarker() {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<span />}
-        aria-label="Unsaved Changes"
-        data-testid="content-item-unsaved"
-        className="shrink-0 text-muted-foreground"
-      >
-        *
-      </TooltipTrigger>
-      <TooltipContent>Unsaved Changes</TooltipContent>
-    </Tooltip>
-  );
-}
+import { UnsavedMarker } from "./unsaved-marker";
 
 /**
  * A grid tile's name row: the title, or its inline rename field in the same

@@ -594,6 +594,12 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(marker(0)?.textContent).toBe("*");
     expect(marker(1)?.textContent).toBe("*");
     expect(marker(2)).toBeNull();
+    // The folder tree's asset rows carry the same mark, in their names; folders never do.
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    expect(within(tree).getByRole("treeitem", { name: "tex-0 Unsaved Changes" })).toBeTruthy();
+    expect(within(tree).getByRole("treeitem", { name: "tex-1 Unsaved Changes" })).toBeTruthy();
+    expect(within(tree).getByRole("treeitem", { name: "tex-2" })).toBeTruthy();
+    expect(within(tree).getAllByLabelText("Unsaved Changes")).toHaveLength(2);
   });
   it("blocks other actions while a Duplicate runs and reports its failure", async () => {
     installRegistry([texture(0)]);

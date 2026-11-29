@@ -92,6 +92,8 @@ export interface TreeViewNode {
   trailing?: ReactNode;
   /** Noninteractive value summary; pointer gestures still select the row. */
   preview?: ReactNode;
+  /** Noninteractive mark right after the label (an unsaved "*"), part of the row's name; hidden while renaming. */
+  labelSuffix?: ReactNode;
   /** Optional type cue, rendered between the disclosure and the label. */
   icon?: ReactNode;
   muted?: boolean;
@@ -837,7 +839,7 @@ export function TreeView({
               <div
                 key={node.id}
                 id={rowId(node.id)}
-                aria-labelledby={`${rowId(node.id)}-label${node.preview ? ` ${rowId(node.id)}-preview` : ""}`}
+                aria-labelledby={`${rowId(node.id)}-label${node.labelSuffix && renamingId !== node.id ? ` ${rowId(node.id)}-suffix` : ""}${node.preview ? ` ${rowId(node.id)}-preview` : ""}`}
                 aria-posinset={hierarchy[index]?.position}
                 aria-setsize={hierarchy[index]?.size}
                 role="treeitem"
@@ -990,6 +992,11 @@ export function TreeView({
                     {node.label}
                   </span>
                 )}
+                {node.labelSuffix && renamingId !== node.id ? (
+                  <span id={`${rowId(node.id)}-suffix`} className="-ml-0.5 shrink-0">
+                    {node.labelSuffix}
+                  </span>
+                ) : null}
                 {node.renamable && renamingId !== node.id ? <span className="min-w-0 flex-1" aria-hidden /> : null}
                 {node.preview ? (
                   <span
