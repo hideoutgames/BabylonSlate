@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OrientedConnection } from "./graph-connect";
-import { findProximityConnections, pinBox, pinBoxWithinReach, type ProximityPin } from "./graph-proximity";
+import { findProximityConnections as findSuggestions, pinBox, pinBoxWithinReach, type ProximityPin } from "./graph-proximity";
 
 const source: ProximityPin = {
   nodeId: "source",
@@ -22,6 +22,11 @@ const expectedConnection: OrientedConnection = {
   target: "target",
   targetHandle: "input",
 };
+/** The suggested wires alone, for the cases that are not about replacement. */
+function findProximityConnections(options: Parameters<typeof findSuggestions>[0]): OrientedConnection[] {
+  return findSuggestions(options).map(({ connection }) => connection);
+}
+
 const defaults = {
   pins: [source, target],
   edges: [],
@@ -65,51 +70,101 @@ describe("findProximityConnections", () => {
     }
   });
 
-  it("ignores a pin with any existing connection at either endpoint", () => {
-    const existingEdges = [
-      {
-        source: "source",
-        sourceHandle: "value",
-        target: "other",
-        targetHandle: "in",
-      },
-      {
-        source: "other",
-        sourceHandle: "out",
-        target: "target",
-        targetHandle: "input",
-      },
-      // Endpoint occupancy survives legacy input-first edge orientation.
-      {
-        source: "other",
-        sourceHandle: "out",
-        target: "source",
-        targetHandle: "value",
-      },
-      {
-        source: "target",
-        sourceHandle: "input",
-        target: "other",
-        targetHandle: "in",
-      },
-    ];
-    for (const edge of existingEdges) {
-      expect(
-        findProximityConnections({ ...defaults, edges: [edge] }),
-      ).toEqual([]);
-    }
-    expect(
-      findProximityConnections({
+  describe("pins that already have wires", () => {
+    const exclusiveInput = () => ({ source: false, target: true });
+    const exclusiveOutput = () => ({ source: true, target: false });
+    const intoTarget = { id: "into-target", source: "other", sourceHandle: "out", target: "target", targetHandle: "input" };
+    const fromSource = { id: "from-source", source: "source", sourceHandle: "value", target: "other", targetHandle: "in" };
+
+    it.each([
+      { name: "a pin that takes several wires gains one", edges: [intoTarget, fromSource], replacesEnds: () => ({ source: false, target: false }), replaces: [] },
+      { name: "an exclusive input swaps its wire", edges: [intoTarget, fromSource], replacesEnds: exclusiveInput, replaces: [intoTarget] },
+      { name: "an exclusive output swaps its wire", edges: [intoTarget, fromSource], replacesEnds: exclusiveOutput, replaces: [fromSource] },
+      { name: "both exclusive ends swap theirs", edges: [intoTarget, fromSource], replacesEnds: () => ({ source: true, target: true }), replaces: [fromSource, intoTarget] },
+      // Endpoint matching follows the stored orientation, as manual wiring does.
+      { name: "an input-first wire is not on the output", edges: [{ ...fromSource, source: "other", sourceHandle: "out", target: "source", targetHandle: "value" }], replacesEnds: exclusiveOutput, replaces: [] },
+    ])("$name", ({ edges, replacesEnds, replaces }) => {
+      expect(findSuggestions({ ...defaults, edges, replacesEnds })).toEqual([
+        { connection: expectedConnection, distance: 50, replaces },
+      ]);
+    });
+
+    it("never suggests a pair that is already wired", () => {
+      expect(findSuggestions({ ...defaults, edges: [{ id: "wired", ...expectedConnection }], replacesEnds: exclusiveInput })).toEqual([]);
+    });
+
+    it("never replaces a wire inside the moving selection", () => {
+      const options = {
         ...defaults,
-        edges: [
-          {
-            ...expectedConnection,
-            sourceHandle: "other",
-            targetHandle: "other",
-          },
-        ],
-      }),
-    ).toEqual([expectedConnection]);
+        pins: [source, target, { nodeId: "peer", pinId: "in", direction: "in" as const, x: 500, y: 0 }],
+        movingNodeIds: new Set(["source", "peer"]),
+        edges: [{ id: "inside", source: "source", sourceHandle: "value", target: "peer", targetHandle: "in" }],
+      };
+      expect(findSuggestions({ ...options, replacesEnds: exclusiveOutput })).toEqual([]);
+      // A pin that keeps its wires still gains one.
+      expect(findProximityConnections(options)).toEqual([expectedConnection]);
+    });
+
+    // The moving output is wired to `held`, 40 away; `target` competes from 50, 40 or 20 away.
+    const held = { id: "held-wire", source: "source", sourceHandle: "value", target: "held", targetHandle: "input" };
+    it.each([
+      { name: "a farther pin leaves the wire in range alone", at: { x: 30, y: 40 }, expected: [] },
+      { name: "an equally near pin leaves it alone", at: { x: 0, y: 40 }, expected: [] },
+      {
+        name: "a strictly nearer pin replaces it",
+        at: { x: 20, y: 0 },
+        expected: [{ connection: expectedConnection, distance: 20, replaces: [held] }],
+      },
+    ])("$name", ({ at, expected }) => {
+      expect(
+        findSuggestions({
+          ...defaults,
+          pins: [source, { ...target, ...at }, { ...target, nodeId: "held", x: 40, y: 0 }],
+          edges: [held],
+          replacesEnds: exclusiveOutput,
+        }),
+      ).toEqual(expected);
+    });
+
+    it("holds a wired pin in range even where it takes several wires", () => {
+      expect(
+        findSuggestions({
+          ...defaults,
+          pins: [source, target, { ...target, nodeId: "held", x: 40, y: 0 }],
+          edges: [held],
+        }),
+      ).toEqual([]);
+    });
+
+    it("lets a wire whose other pin is out of range be replaced", () => {
+      const held = { id: "held-wire", source: "source", sourceHandle: "value", target: "held", targetHandle: "input" };
+      expect(
+        findSuggestions({
+          ...defaults,
+          pins: [source, target, { ...target, nodeId: "held", x: 60, y: 0 }],
+          edges: [held],
+          replacesEnds: exclusiveOutput,
+        }),
+      ).toEqual([{ connection: expectedConnection, distance: 50, replaces: [held] }]);
+    });
+
+    it("keeps the nearer of two suggestions that would replace each other's wire", () => {
+      expect(
+        findSuggestions({
+          ...defaults,
+          pins: [source, { ...source, nodeId: "second", y: 20 }, target],
+          movingNodeIds: new Set(["source", "second"]),
+          edges: [intoTarget],
+          replacesEnds: exclusiveInput,
+        }),
+      ).toEqual([
+        {
+          connection: { ...expectedConnection, source: "second" },
+          distance: Math.hypot(30, 20),
+          replaces: [intoTarget],
+        },
+      ]);
+    });
   });
 
   it("only connects across the moving selection boundary", () => {
@@ -194,18 +249,13 @@ describe("findProximityConnections", () => {
     const pins = [
       source,
       target,
-      { ...target, pinId: "occupied" },
       { ...target, pinId: "far", x: 100 },
       { ...target, pinId: "backwards", x: -10 },
       { ...target, pinId: "wrong-direction", direction: "out" as const },
       { ...target, nodeId: "also-moving" },
     ];
-    const edges = [
-      { ...expectedConnection, targetHandle: "occupied", source: "other" },
-    ];
     const resolutions: Array<OrientedConnection | null> = [
       null,
-      { ...expectedConnection, targetHandle: "occupied" },
       { ...expectedConnection, targetHandle: "missing" },
       { ...expectedConnection, targetHandle: "far" },
       { ...expectedConnection, targetHandle: "backwards" },
@@ -218,7 +268,6 @@ describe("findProximityConnections", () => {
         findProximityConnections({
           ...defaults,
           pins,
-          edges,
           movingNodeIds: new Set(["source", "also-moving"]),
           resolveConnection: () => resolution,
         }),
@@ -253,7 +302,21 @@ describe("pinBoxWithinReach", () => {
       });
       const movingNodeIds = new Set(["n0", "n1"]);
       const maxDistance = 20 + random() * 300;
-      const options = { edges: [], movingNodeIds, maxDistance, isValidConnection: () => true };
+      // Wires from the moving nodes hold their pins or are replaced, by distance.
+      const edges = Array.from({ length: 6 }, (_, index) => ({
+        id: `w${index}`,
+        source: `n${index % 2}`,
+        sourceHandle: index % 4 < 2 ? "p1" : "p3",
+        target: `n${2 + Math.floor(random() * 28)}`,
+        targetHandle: random() < 0.5 ? "p0" : "p2",
+      }));
+      const options = {
+        edges,
+        movingNodeIds,
+        maxDistance,
+        isValidConnection: () => true,
+        replacesEnds: () => ({ source: true, target: true }),
+      };
       const moving = nodes.slice(0, 2).flat();
       const reach = pinBox(moving)!;
       const kept = nodes.slice(2).filter((pins) => pinBoxWithinReach(pinBox(pins), reach, maxDistance));

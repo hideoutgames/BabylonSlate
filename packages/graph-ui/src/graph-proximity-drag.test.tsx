@@ -133,6 +133,11 @@ function renderDragGraph(
       view.container.querySelectorAll<SVGPathElement>(
         ".graph-proximity-preview",
       ),
+    /** The ids of the wires drawn dimmed as replaced by the preview. */
+    replaced: () =>
+      Array.from(view.container.querySelectorAll(".react-flow__edge.graph-proximity-replaced"), (edge) =>
+        edge.getAttribute("data-id"),
+      ),
     setGraph(next: GraphDocument) {
       graph = next;
       view.rerender(editor());
@@ -239,24 +244,70 @@ describe("GraphEditor proximity dragging", () => {
     expect(graph.emitted.at(-1)?.edges ?? document.edges).toHaveLength(1);
   });
 
-  it("breaks links at the shake threshold and keeps them broken while dragging", () => {
-    const document = graphWithFreePins();
-    document.edges = [{ id: "link", source: "source", sourceHandle: "value", target: "target", targetHandle: "input" }];
-    const graph = renderDragGraph(document);
-    graph.start();
-    for (const x of [30, -30, 30]) graph.move({ x, y: 0 });
-    expect(graph.emitted).toEqual([]);
-    graph.move({ x: -30, y: 0 });
-    expect(graph.emitted).toHaveLength(1);
-    expect(graph.emitted[0]?.edges).toEqual([]);
+  describe("after a shake", () => {
+    // The node starts in range of the target: its output is 30 left of the target's input.
+    function shakenGraph() {
+      const document = graphWithFreePins();
+      document.nodes[0]!.position = { x: 130, y: 0 };
+      document.edges = [{ id: "link", source: "source", sourceHandle: "value", target: "target", targetHandle: "input" }];
+      return document;
+    }
+    // Four 30px moves with three reversals, every one within 40 of the target's input.
+    const shake = (graph: ReturnType<typeof renderDragGraph>) => {
+      for (const x of [150, 120, 150, 120]) graph.move({ x, y: 0 });
+    };
 
-    // Keep holding the node and move its now-free pins into assistance range.
-    graph.move();
-    expect(graph.previews()).toHaveLength(0);
-    graph.stop({ x: 140, y: 10 });
-    expect(graph.emitted.at(-1)?.edges).toEqual([]);
-    expect(graph.emitted.at(-1)?.nodes.find((node) => node.id === "source")?.position)
-      .toEqual({ x: 140, y: 10 });
+    it("breaks links at the threshold and leaves the broken pair alone until it has been apart", () => {
+      const graph = renderDragGraph(shakenGraph());
+      graph.start();
+      for (const x of [150, 120, 150]) graph.move({ x, y: 0 });
+      expect(graph.emitted).toEqual([]);
+      graph.move({ x: 120, y: 0 });
+      expect(graph.emitted).toHaveLength(1);
+      expect(graph.emitted[0]?.edges).toEqual([]);
+
+      // Still holding the node beside the pin it was just disconnected from.
+      graph.move({ x: 130, y: 0 });
+      expect(graph.previews()).toHaveLength(0);
+      // Away and back again, in the same drag.
+      graph.move({ x: 0, y: 0 });
+      expect(graph.previews()).toHaveLength(0);
+      graph.move({ x: 130, y: 0 });
+      expect(graph.previews()).toHaveLength(1);
+      graph.stop({ x: 130, y: 0 });
+      // The shake and the release are two saved changes.
+      expect(graph.emitted).toHaveLength(2);
+      expect(graph.emitted[1]?.edges).toEqual([
+        { id: "e:source:value:target:input", source: "source", sourceHandle: "value", target: "target", targetHandle: "input", type: "default" },
+      ]);
+    });
+
+    it("previews a different pair in range straight away", () => {
+      const document = shakenGraph();
+      document.nodes.push({ id: "other", type: "test.target", position: { x: 260, y: 200 }, data: { title: "Other", __pins: [floatInput] } });
+      const graph = renderDragGraph(document);
+      graph.start();
+      shake(graph);
+      expect(graph.emitted.at(-1)?.edges).toEqual([]);
+      // The other input is 10 right of and 6 below the output; the target's is far above.
+      graph.move({ x: 150, y: 194 });
+      expect(graph.previews()).toHaveLength(1);
+      graph.stop({ x: 150, y: 194 });
+      expect(graph.emitted.at(-1)?.edges.map((edge) => edge.id)).toEqual(["e:source:value:other:input"]);
+    });
+
+    it("detects a second shake in the same drag", () => {
+      const document = shakenGraph();
+      const graph = renderDragGraph(document);
+      graph.start();
+      shake(graph);
+      expect(graph.emitted.at(-1)?.edges).toEqual([]);
+      // The host puts the wire back while the node is still held.
+      graph.setGraph({ ...document, nodes: graph.emitted.at(-1)!.nodes });
+      shake(graph);
+      expect(graph.emitted.at(-1)?.edges).toEqual([]);
+      expect(graph.emitted).toHaveLength(2);
+    });
   });
 
   it("keeps discovering nearby pins after the host refreshes a drag that started out of range", () => {
@@ -504,5 +555,183 @@ describe("GraphEditor proximity dragging", () => {
     graph.stop();
     expect(graph.emitted).toEqual([]);
     expect(pinConversion).not.toHaveBeenCalled();
+  });
+});
+
+const execIn: SerializedPin = { id: "exec", name: "Exec", kind: "exec", direction: "in", type: { kind: "exec" } };
+const execOut: SerializedPin = { id: "then", name: "Then", kind: "exec", direction: "out", type: { kind: "exec" } };
+
+function graphNode(id: string, position: Node["position"], pins: SerializedPin[]): GraphDocument["nodes"][number] {
+  return { id, type: `test.${id}`, position, data: { title: id, __pins: pins } };
+}
+
+function wire(source: string, sourceHandle: string, target: string, targetHandle: string) {
+  return { id: `e:${source}:${sourceHandle}:${target}:${targetHandle}`, source, sourceHandle, target, targetHandle, type: "default" };
+}
+
+describe("GraphEditor proximity dragging onto wired pins", () => {
+  it("previews swapping an exclusive data input's wire, dims it, and swaps it on release", () => {
+    const document = graphWithFreePins();
+    document.nodes.push(graphNode("other", { x: 0, y: 400 }, [floatOutput]));
+    document.edges = [wire("other", "value", "target", "input")];
+    const graph = renderDragGraph(document);
+    graph.start();
+    graph.move();
+    expect(graph.previews()).toHaveLength(1);
+    expect(graph.replaced()).toEqual(["e:other:value:target:input"]);
+    expect(graph.emitted).toEqual([]);
+
+    graph.move({ x: 0, y: 0 });
+    expect(graph.previews()).toHaveLength(0);
+    expect(graph.replaced()).toEqual([]);
+
+    graph.move();
+    graph.stop();
+    expect(graph.replaced()).toEqual([]);
+    expect(graph.emitted).toHaveLength(1);
+    expect(graph.emitted[0]?.edges).toEqual([wire("source", "value", "target", "input")]);
+  });
+
+  it("adds a second wire to an execution input", () => {
+    const document: GraphDocument = {
+      nodes: [
+        graphNode("source", { x: 0, y: 0 }, [execOut]),
+        graphNode("target", { x: 260, y: 0 }, [execIn]),
+        graphNode("other", { x: 0, y: 400 }, [execOut]),
+      ],
+      edges: [wire("other", "then", "target", "exec")],
+    };
+    const graph = renderDragGraph(document);
+    graph.start();
+    graph.move();
+    expect(graph.previews()).toHaveLength(1);
+    expect(graph.replaced()).toEqual([]);
+    graph.stop();
+    expect(graph.emitted.at(-1)?.edges).toEqual([wire("other", "then", "target", "exec"), wire("source", "then", "target", "exec")]);
+  });
+
+  it("swaps a single-wire execution output's wire and says so", () => {
+    const document: GraphDocument = {
+      nodes: [
+        graphNode("source", { x: 0, y: 0 }, [execOut]),
+        graphNode("target", { x: 260, y: 0 }, [execIn]),
+        graphNode("far", { x: 900, y: 400 }, [execIn]),
+      ],
+      edges: [wire("source", "then", "far", "exec")],
+    };
+    const graph = renderDragGraph(document, { singleExecOutputOnConnect: true });
+    graph.start();
+    graph.move();
+    expect(graph.previews()).toHaveLength(1);
+    expect(graph.replaced()).toEqual(["e:source:then:far:exec"]);
+    expect(graph.queryByTestId("graph-notice")).toBeNull();
+    graph.stop();
+    expect(graph.emitted.at(-1)?.edges).toEqual([wire("source", "then", "target", "exec")]);
+    expect(graph.getByTestId("graph-notice").textContent).toBe("Replaced the existing wire. Use a Sequence to run several.");
+  });
+
+  it("leaves a wire in range alone when a farther pin competes for the same output", () => {
+    const document: GraphDocument = {
+      nodes: [
+        graphNode("source", { x: 0, y: 0 }, [execOut]),
+        // After the move, `near` is 20 from the output and `target` 30.
+        graphNode("near", { x: 250, y: 0 }, [execIn]),
+        graphNode("target", { x: 260, y: 0 }, [execIn]),
+      ],
+      edges: [wire("source", "then", "near", "exec")],
+    };
+    const graph = renderDragGraph(document, { singleExecOutputOnConnect: true });
+    graph.start();
+    graph.move();
+    expect(graph.previews()).toHaveLength(0);
+    expect(graph.replaced()).toEqual([]);
+    graph.stop();
+    expect(graph.emitted.at(-1)?.edges ?? document.edges).toEqual([wire("source", "then", "near", "exec")]);
+  });
+});
+
+describe("GraphEditor dropping a node onto an execution wire", () => {
+  // `a`'s output and `b`'s input sit level at y 32; the dragged node's exec pins are 100 apart.
+  function wiredGraph(bX = 600, pins: { a: SerializedPin; b: SerializedPin } = { a: execOut, b: execIn }): GraphDocument {
+    return {
+      nodes: [
+        graphNode("source", { x: 300, y: 400 }, [execIn, execOut]),
+        graphNode("a", { x: 0, y: 0 }, [pins.a]),
+        graphNode("b", { x: bX, y: 0 }, [pins.b]),
+      ],
+      edges: [wire("a", pins.a.id, "b", pins.b.id)],
+    };
+  }
+  const inserted = [wire("a", "then", "source", "exec"), wire("source", "then", "b", "exec")];
+
+  it("previews the node wired in between, dims the wire, and inserts it on release", () => {
+    const graph = renderDragGraph(wiredGraph());
+    graph.start();
+    graph.move({ x: 300, y: 10 });
+    expect(graph.previews()).toHaveLength(2);
+    expect(graph.replaced()).toEqual(["e:a:then:b:exec"]);
+    expect(graph.emitted).toEqual([]);
+
+    graph.move({ x: 300, y: 200 });
+    expect(graph.previews()).toHaveLength(0);
+    expect(graph.replaced()).toEqual([]);
+
+    graph.move({ x: 300, y: 10 });
+    graph.stop({ x: 300, y: 10 });
+    expect(graph.replaced()).toEqual([]);
+    expect(graph.emitted).toHaveLength(1);
+    expect(graph.emitted[0]?.edges).toEqual(inserted);
+    expect(graph.emitted[0]?.nodes.find((node) => node.id === "source")?.position).toEqual({ x: 300, y: 10 });
+  });
+
+  it("inserts at the snapped position with Snapped Nodes", () => {
+    const graph = renderDragGraph(wiredGraph(), {}, { assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, nodeSnapGrid: 10 });
+    graph.start();
+    graph.move({ x: 303, y: 4 });
+    expect(graph.previews()).toHaveLength(2);
+    graph.release({ x: 303, y: 4 });
+    const last = graph.emitted.at(-1);
+    expect(last?.edges).toEqual(inserted);
+    expect(last?.nodes.find((node) => node.id === "source")?.position).toEqual({ x: 300, y: 0 });
+  });
+
+  it.each([
+    // The output is 60 past the end of the wire.
+    { name: "only the input is near the wire", document: () => wiredGraph(), at: { x: 560, y: 0 }, props: {} },
+    // The input is 41 from the wire's end, the output 117.
+    { name: "the wire is too short for the node", document: () => wiredGraph(150), at: { x: 160, y: 40 }, props: {} },
+    {
+      name: "the host refuses one half",
+      document: () => wiredGraph(),
+      at: { x: 300, y: 10 },
+      props: { canConnect: (connection: { target: string }) => connection.target !== "b" },
+    },
+    { name: "the wire carries data", document: () => wiredGraph(600, { a: floatOutput, b: floatInput }), at: { x: 300, y: 10 }, props: {} },
+  ])("offers no insertion when $name", ({ document, at, props }) => {
+    const initial = document();
+    const graph = renderDragGraph(initial, props);
+    graph.start();
+    graph.move(at);
+    expect(graph.previews()).toHaveLength(0);
+    expect(graph.replaced()).toEqual([]);
+    graph.stop(at);
+    expect(graph.emitted.at(-1)?.edges ?? initial.edges).toEqual(initial.edges);
+  });
+
+  it.each([
+    // `c`'s output is 14 from the dragged input, nearer than the wire's 40.
+    { name: "prefers a nearer pin to the wire", cY: 30, previews: 1, replaced: [], edges: [wire("a", "then", "b", "exec"), wire("c", "then", "source", "exec")] },
+    { name: "inserts when the other pin is far", cY: -300, previews: 2, replaced: ["e:a:then:b:exec"], edges: inserted },
+  ])("$name", ({ cY, previews, replaced, edges }) => {
+    const document = wiredGraph();
+    document.nodes.push(graphNode("c", { x: 150, y: cY }, [execOut]));
+    const graph = renderDragGraph(document);
+    graph.start();
+    // Both dragged pins are 40 below the wire.
+    graph.move({ x: 260, y: 40 });
+    expect(graph.previews()).toHaveLength(previews);
+    expect(graph.replaced()).toEqual(replaced);
+    graph.stop({ x: 260, y: 40 });
+    expect(graph.emitted.at(-1)?.edges).toEqual(edges);
   });
 });

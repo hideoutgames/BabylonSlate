@@ -173,6 +173,29 @@ function directedEdgeId(edge: OrientedConnection): string {
   return `e:${edge.source}:${edge.sourceHandle}:${edge.target}:${edge.targetHandle}`;
 }
 
+/**
+ * Which ends of an oriented wire drop their other wires when it connects (`edgesAfterConnect`):
+ * an exclusive input, every input with `replaceIncoming`, a single-link output, or an exec output
+ * with `singleExecOutput`.
+ */
+export function connectReplacesEnds(
+  next: PinEdgeRef,
+  pinFor: ConnectPinLookup,
+  options?: { replaceIncoming?: boolean; singleExecOutput?: boolean },
+): { source: boolean; target: boolean } {
+  const storedTarget = pinFor(next.target, next.targetHandle ?? "");
+  const storedSource = pinFor(next.source, next.sourceHandle ?? "");
+  // An unbound any-kind pin (a Reroute's) wired to exec carries exec from now on.
+  const targetPin = withConnectedKind(storedTarget, storedSource);
+  const sourcePin = withConnectedKind(storedSource, storedTarget);
+  return {
+    source:
+      !pinAllowsMultipleOutgoing(sourcePin) ||
+      (options?.singleExecOutput === true && sourcePin?.kind === "exec"),
+    target: options?.replaceIncoming === true || !pinAllowsMultipleIncoming(targetPin),
+  };
+}
+
 export function edgesAfterConnect<T extends PinEdgeRef>(
   edges: readonly T[],
   next: T,
@@ -239,16 +262,7 @@ export function edgesAfterConnect<T extends PinEdgeRef>(
       return updated;
     }
   }
-  const storedTarget = pinFor(candidate.target, candidate.targetHandle ?? "");
-  const storedSource = pinFor(candidate.source, candidate.sourceHandle ?? "");
-  // An unbound any-kind pin (a Reroute's) wired to exec carries exec from now on.
-  const targetPin = withConnectedKind(storedTarget, storedSource);
-  const sourcePin = withConnectedKind(storedSource, storedTarget);
-  const exclusiveTarget =
-    options?.replaceIncoming === true || !pinAllowsMultipleIncoming(targetPin);
-  const exclusiveSource =
-    !pinAllowsMultipleOutgoing(sourcePin) ||
-    (options?.singleExecOutput === true && sourcePin?.kind === "exec");
+  const { source: exclusiveSource, target: exclusiveTarget } = connectReplacesEnds(candidate, pinFor, options);
   // A new wire replaces the old one on an exclusive input or single-link output.
   const kept = edges.filter(
     (edge) =>
