@@ -37,7 +37,7 @@ export const scalabilityNodes: NodeDefinition[] = [
     [input("scale", "Scale", FLOAT, 1)], (ctx) => `{ kind: "patch", render: { quality: { resolution: { scale: ${ctx.input("scale")} } } } }`),
   setter("setResolution", "Set Render Resolution", "Lock the output dimensions with letterboxing. Reset Scalability To Project Defaults restores the authored output policy.",
     [input("width", "Width", INT, 1920), input("height", "Height", INT, 1080)], (ctx) => `{ kind: "patch", render: { width: ${ctx.input("width")}, height: ${ctx.input("height")}, customResolution: true, blackBars: true } }`),
-  setter("setFrameCap", "Set Frame Cap", "Cap presentation frames per second. The fixed simulation step is unchanged.",
+  setter("setFrameCap", "Set Frame Cap", "Cap the game's frames per second, which also sets how often game logic runs; 0 follows the display's refresh rate. A cap runs at the fastest even division of the refresh rate at or below it. The physics rate is unchanged.",
     [input("fps", "Frames Per Second", FLOAT, 60)], (ctx) => `{ kind: "patch", frameCap: ${ctx.input("fps")} }`),
   setter("setShadowsEnabled", "Set Shadows Enabled", "Enable or disable shadows for this session while retaining shadow settings.",
     [input("enabled", "Enabled", BOOL, true)], (ctx) => `{ kind: "patch", render: { shadows: { enabled: ${ctx.input("enabled")} } } }`),

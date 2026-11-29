@@ -379,6 +379,51 @@ it("finds the Garbage Collection Interval and saves seconds within its range", (
   expect(updateProjectSettings).not.toHaveBeenCalled();
 });
 
+it("finds Physics Rate and Max Physics Steps Per Frame under Physics › Simulation and saves whole values in range", () => {
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+  fireEvent.change(screen.getByTestId("settings-modal-search"), { target: { value: "physics rate" } });
+  fireEvent.click(screen.getByRole("button", { name: /Physics Rate/ }));
+  const rate = screen.getByTestId("settings-physics-rate") as HTMLInputElement;
+  expect(rate.value).toBe("60 Hz");
+  fireEvent.change(rate, { target: { value: "120" } });
+  fireEvent.blur(rate);
+  expect(updateProjectSettings).toHaveBeenLastCalledWith({ physics: expect.objectContaining({ physicsRate: 120, maxPhysicsStepsPerFrame: 4 }) });
+  updateProjectSettings.mockClear();
+  fireEvent.change(rate, { target: { value: "500" } });
+  fireEvent.blur(rate);
+  expect(updateProjectSettings).not.toHaveBeenCalled();
+
+  const steps = screen.getByTestId("settings-max-physics-steps") as HTMLInputElement;
+  expect(steps.value).toBe("4");
+  fireEvent.change(steps, { target: { value: "2" } });
+  fireEvent.blur(steps);
+  expect(updateProjectSettings).toHaveBeenLastCalledWith({ physics: expect.objectContaining({ physicsRate: 60, maxPhysicsStepsPerFrame: 2 }) });
+  updateProjectSettings.mockClear();
+  fireEvent.change(steps, { target: { value: "9" } });
+  fireEvent.blur(steps);
+  expect(updateProjectSettings).not.toHaveBeenCalled();
+});
+
+it("follows the display by default and stages a Play Frame Cap in frames per second until Done", async () => {
+  showRenderingSections("playPreview");
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+  fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+  const mode = screen.getByTestId("setting-play-frame-cap");
+  expect(mode.textContent).toContain("Display Refresh Rate");
+  expect(screen.queryByTestId("setting-play-frame-cap-fps")).toBeNull();
+  fireEvent.click(mode);
+  const option = await screen.findByRole("option", { name: "Frames Per Second" });
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+  const fps = await screen.findByTestId("setting-play-frame-cap-fps") as HTMLInputElement;
+  expect(fps.value).toBe("60");
+  fireEvent.change(fps, { target: { value: "30" } });
+  fireEvent.blur(fps);
+  expect(updateProjectSettings).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(updateProjectSettings).toHaveBeenLastCalledWith(expect.objectContaining({ playFrameCap: 30 }));
+});
+
 it("finds the trace budget and persists MiB edits as bytes", async () => {
   const store = createAppSettingsStore();
   const previous = await store.load();
@@ -728,7 +773,9 @@ describe("SettingsModal project authoring", () => {
     const defaultPreset = { id: "default", name: "Default", layer: 1, mask: 0xffffffff, overlapMask: 0 };
     fireEvent.click(screen.getByRole("radio", { name: "Default Overlap" }));
     expect(updateProjectSettings).toHaveBeenLastCalledWith({
-      physics: { collisionLayers: ["Default"], collisionPresets: [{ ...defaultPreset, mask: 0xfffffffe, overlapMask: 1 }] },
+      // The rest of Physics (its Simulation rows) is kept as it was.
+      physics: { collisionLayers: ["Default"], collisionPresets: [{ ...defaultPreset, mask: 0xfffffffe, overlapMask: 1 }],
+        physicsRate: 60, maxPhysicsStepsPerFrame: 4 },
     });
     fireEvent.change(screen.getByTestId("settings-collision-presets-add-value"), { target: { value: "Ghost Pass" } });
     fireEvent.click(screen.getByTestId("settings-collision-presets-add"));
@@ -736,6 +783,7 @@ describe("SettingsModal project authoring", () => {
       physics: {
         collisionLayers: ["Default"],
         collisionPresets: [defaultPreset, { id: "ghost-pass", name: "Ghost Pass", layer: 1, mask: 0xffffffff, overlapMask: 0 }],
+        physicsRate: 60, maxPhysicsStepsPerFrame: 4,
       },
     });
   });

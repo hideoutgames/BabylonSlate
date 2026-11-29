@@ -106,7 +106,6 @@ export const SCENE_RENDER_SETTING_OWNERS = {
   cameraBounds2D: "independent",
   cameraLocation2D: "independent",
   gravity: "non-rendering",
-  fixedTimestepMs: "non-rendering",
   physicsWorld: "non-rendering",
   grid: "non-rendering",
   editorJoystickEnabled: "non-rendering",

@@ -295,6 +295,7 @@ export function createPhysics(
     kind: options.physicsWorld ?? options.playScene?.settings.physicsWorld ?? "3d",
     gravity: options.gravity ?? [0, -9.81, 0],
     havokWasmUrl: options.havokWasmUrl,
+    fixedStepSeconds: rt.dt,
     preferSoftware: options.preferSoftwarePhysics ?? false,
     pixelsPerUnit: options.pixelsPerUnit,
     tilemaps,
@@ -438,6 +439,7 @@ export function createTickPipeline(rt: RuntimeComposition, options: RuntimeDrive
     meterScripts: (meter) => rt.scriptHost.setCostMeter(meter),
   }, {
     dt: rt.dt,
+    maxPhysicsStepsPerFrame: rt.maxPhysicsStepsPerFrame,
     seed: rt.seed,
     generation: rt.sessionGeneration,
     mode: rt.sessionMode,

@@ -94,6 +94,10 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
     ]],
   ]),
   ...category("physics", [
+    ["simulation", "Simulation", [
+      ["Physics Rate", "settings-physics-rate"],
+      ["Max Physics Steps Per Frame", "settings-max-physics-steps"],
+    ]],
     ["collisionLayers", "Collision Layers", [["Collision Layers"]]],
     ["collisionPresets", "Collision Presets", [["Collision Presets", "settings-collision-presets"]]],
   ]),
@@ -198,7 +202,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Water Blend Distance River Lake Ocean Merge", "setting-water-blend-distance"],
     ]],
     ["playPreview", "Play Preview", [
-      ["Play Frame Cap", "setting-play-frame-cap"],
+      ["Play Frame Cap Display Refresh Rate Frames Per Second", "setting-play-frame-cap"],
       ["Follow System Aspect Ratio", "setting-play-follow-system"],
       ["Play Aspect Width", "setting-play-aspect-width"],
       ["Play Aspect Height", "setting-play-aspect-height"],

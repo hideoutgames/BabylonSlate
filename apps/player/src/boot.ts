@@ -536,6 +536,8 @@ function initializePlayer(
     // The view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
     frameSource: "host" as const,
     garbageCollectionIntervalSeconds: manifest.garbageCollectionIntervalSeconds,
+    physicsRate: manifest.physicsRate,
+    maxPhysicsStepsPerFrame: manifest.maxPhysicsStepsPerFrame,
     traceByteBudget: options.traceByteBudget,
     renderSettings: manifest.render,
     project: manifest.project,

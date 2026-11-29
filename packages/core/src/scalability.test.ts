@@ -81,6 +81,7 @@ describe("runtime scalability session", () => {
   });
   it("rejects nonfinite values and unknown keys atomically without resetting valid settings", () => {
     const { settings, transactions } = session();
+    expect(settings.request({ kind: "patch", frameCap: -1 }).status).toBe("failed");
     for (const value of [NaN, Infinity, -Infinity]) {
       expect(settings.request({ kind: "patch", render: { width: value }, frameCap: 45 }).status).toBe("failed");
       expect(settings.request({ kind: "patch", frameCap: value }).status).toBe("failed");
@@ -90,6 +91,14 @@ describe("runtime scalability session", () => {
     expect(settings.request({ kind: "patch", render: { mode: "smooth" } } as never).status).toBe("failed");
     expect(settings.requested.frameCap).toBe(30);
     expect(transactions).toHaveLength(0);
+  });
+  it("takes a frame cap of 0 as the display's refresh rate", () => {
+    const { settings, transactions } = session();
+    expect(settings.request({ kind: "patch", frameCap: 0 }).status).not.toBe("failed");
+    expect(settings.requested.frameCap).toBe(0);
+    expect(transactions.at(-1)?.settings.frameCap).toBe(0);
+    // A session without a project cap follows the display too.
+    expect(new ScalabilitySession(undefined, undefined).requested.frameCap).toBe(0);
   });
   it("normalizes finite out-of-range values and retains only explicitly overridden fields", () => {
     const { settings } = session();

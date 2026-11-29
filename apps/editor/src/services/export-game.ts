@@ -149,6 +149,8 @@ export type CollectExportGameParams = {
   globalFallback?: string;
   playFrameCap: number;
   garbageCollectionIntervalSeconds?: number;
+  physicsRate?: number;
+  maxPhysicsStepsPerFrame?: number;
   touchMinTargetPx?: number;
   pixelsPerUnit?: number;
   sortingLayers?: readonly string[];
@@ -722,6 +724,8 @@ export async function collectAndExportGame(
     globalFallback: params.globalFallback,
     playFrameCap: params.playFrameCap,
     garbageCollectionIntervalSeconds: params.garbageCollectionIntervalSeconds,
+    physicsRate: params.physicsRate,
+    maxPhysicsStepsPerFrame: params.maxPhysicsStepsPerFrame,
     touchMinTargetPx: params.touchMinTargetPx,
     pixelsPerUnit: params.pixelsPerUnit,
     sortingLayers: params.sortingLayers,

@@ -1,5 +1,5 @@
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizePlayFrameCap, normalizeRenderProjectSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderProjectSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -445,6 +445,8 @@ export async function exportGame(
     render: normalizeRenderProjectSettings(options.renderSettings),
     playFrameCap: normalizePlayFrameCap(options.playFrameCap),
     garbageCollectionIntervalSeconds: normalizeGarbageCollectionIntervalSeconds(options.garbageCollectionIntervalSeconds),
+    physicsRate: normalizePhysicsRate(options.physicsRate),
+    maxPhysicsStepsPerFrame: normalizeMaxPhysicsStepsPerFrame(options.maxPhysicsStepsPerFrame),
     touchMinTargetPx:
       typeof options.touchMinTargetPx === "number" &&
       options.touchMinTargetPx > 0
@@ -515,7 +517,7 @@ function normalizeGlobalFallback(value: unknown): string {
 /** Fields `exportGame` always writes; a manifest without one predates the current exporter. */
 const REQUIRED_MANIFEST_FIELDS = [
   "project", "focusNavigation", "sceneLayerPostProcessStack", "startupSceneGuid", "globalFallback", "occlusionEnabled", "reverbWetScale", "reverbDecayScale",
-  "reverbDampingScale", "bundleDebugger", "render", "playFrameCap", "garbageCollectionIntervalSeconds", "touchMinTargetPx", "pixelsPerUnit",
+  "reverbDampingScale", "bundleDebugger", "render", "playFrameCap", "garbageCollectionIntervalSeconds", "physicsRate", "maxPhysicsStepsPerFrame", "touchMinTargetPx", "pixelsPerUnit",
   "pixelPerfect", "nearestTextures", "sortingLayers", "physicsWorld", "platform", "collisionPresets", "assets",
 ] as const satisfies readonly (keyof GameManifest)[];
 const DEBUGGER_MANIFEST_FIELDS = ["infiniteLoopDetection", "loopCount"] as const satisfies readonly (keyof GameManifest)[];
@@ -556,6 +558,8 @@ export function parseGameManifest(source: string): GameManifest {
     sceneLayerPostProcessStack: normalizeSceneLayerPostProcessStack(parsed.sceneLayerPostProcessStack),
     playFrameCap: normalizePlayFrameCap(parsed.playFrameCap),
     garbageCollectionIntervalSeconds: normalizeGarbageCollectionIntervalSeconds(parsed.garbageCollectionIntervalSeconds),
+    physicsRate: normalizePhysicsRate(parsed.physicsRate),
+    maxPhysicsStepsPerFrame: normalizeMaxPhysicsStepsPerFrame(parsed.maxPhysicsStepsPerFrame),
     project: { name: parsed.project!.name, version: parsed.project!.version, buildNumber: parsed.project!.buildNumber },
     globalFallback: normalizeGlobalFallback(parsed.globalFallback),
     ...(gameInstanceClass ? { gameInstanceClass } : {}),

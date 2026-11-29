@@ -24,7 +24,7 @@ import { projectEffectsScope, sceneEffectsScope } from "./render-effects-scope";
 import { RenderQualityFields } from "./render-quality-fields";
 import { SceneLayerPostProcessSettings } from "./scene-layer-post-process-settings";
 import { ShadowSettingsFields, SHADOW_SETTINGS_SEARCH_TEXT } from "./shadow-settings-fields";
-import { LargeWorldRenderingField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
+import { LargeWorldRenderingField, PlayFrameCapField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
 
 /** What a section edits in Project Settings → Rendering. */
 export interface RenderingProjectContext {
@@ -201,17 +201,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     title: "Play Preview",
     project: ({ projectDocument, updateProjectSettings }) => (
       <FieldGroup className="gap-2">
-        <Field className="settings-field">
-          <FieldLabel htmlFor="setting-play-frame-cap">Play Frame Cap</FieldLabel>
-          <NumberField
-            id="setting-play-frame-cap"
-            min={1}
-            className="min-h-[var(--chrome-row,28px)]"
-            data-testid="setting-play-frame-cap"
-            value={projectDocument.settings.playFrameCap}
-            onChange={(playFrameCap) => updateProjectSettings({ playFrameCap })}
-          />
-        </Field>
+        <PlayFrameCapField projectDocument={projectDocument} updateProjectSettings={updateProjectSettings} />
         <PlayPreviewSettingsFields
           settings={projectDocument.settings.playPreview}
           onChange={(playPreview) => updateProjectSettings({ playPreview })}

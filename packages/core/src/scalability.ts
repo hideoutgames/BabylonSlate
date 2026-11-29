@@ -192,8 +192,9 @@ export class ScalabilitySession {
     } else if (request.kind === "patch") {
       const error = validatePatch(request.render ?? {}, before.render);
       if (error) return this.rejected("failed", error);
-      if (request.frameCap !== undefined && (!Number.isFinite(request.frameCap) || request.frameCap <= 0))
-        return this.rejected("failed", "Frame cap must be a finite number greater than zero.");
+      // 0 follows the display's refresh rate (`PLAY_FRAME_CAP_DISPLAY`).
+      if (request.frameCap !== undefined && (typeof request.frameCap !== "number" || !Number.isFinite(request.frameCap) || request.frameCap < 0))
+        return this.rejected("failed", "Frame cap must be 0 (the display's refresh rate) or a finite number of frames per second.");
       const patch = request.render ?? {};
       const normalized = normalizeRenderProjectSettings(mergeRenderSettings(before.render, patch));
       const selected = selectedFields(patch as Record<string, unknown>, normalized as unknown as Record<string, unknown>) as RenderSettingsPatch;

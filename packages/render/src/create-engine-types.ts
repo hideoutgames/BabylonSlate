@@ -424,7 +424,7 @@ export interface CreateEngineOptions {
   colorScheme?: EditorColorScheme;
   /** Play `clearColor` from scene `settings.environmentColor`. */
   environmentColor?: readonly [number, number, number];
-  /** Optional fps cap. Play sessions pass project `playFrameCap` (default 60). */
+  /** Optional fps cap. Play sessions pass project `playFrameCap`: 0 (the default) follows the display, a cap paces at an even division of it. */
   frameCap?: number;
   renderSettings?: Partial<RenderProjectSettings>;
   onScalabilityApplied?: (acknowledgement: ScalabilityAcknowledgement) => void;

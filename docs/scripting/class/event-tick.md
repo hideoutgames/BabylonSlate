@@ -16,7 +16,7 @@ Runs once on every frame, or once every **Tick Interval**, giving the time since
 ## Notes
 
 - The game runs one tick per displayed frame, so at 120 frames a second **Event Tick** runs twice as often as at 60, each time with half the **Delta Seconds**. Multiply speeds, rates and timers by **Delta Seconds** so the game behaves the same at any frame rate.
-- A long frame counts as at most four physics steps (about 67 ms at the 60 Hz physics rate); the rest of the time is skipped, so the game slows down instead of jumping ahead.
+- A long frame counts as at most **Max Physics Steps Per Frame** physics steps (four, about 67 ms at the default 60 Hz **Physics Rate**; see [Physics steps and frames](../../physics/index.md#physics-steps-and-frames)); the rest of the time is skipped, so the game slows down instead of jumping ahead.
 - Physics steps at a fixed rate inside the frames, so a frame can run several physics steps or none. See [Physics](../../physics/index.md).
 - Set **Event Tick** to Disabled in **Actor Defaults** to stop it for an actor; components keep ticking.
 - While the game is paused by [**Set Game Paused**](set-game-paused.md), it runs only for actors and Game Instances with **Tick On Pause**, and for actors in a Scene Layer with **Tick On Pause**.

@@ -94,7 +94,10 @@ export interface RuntimeDriverOptions {
   /** Game libraries of enabled gameplay Extensions, dependencies first (`extensions.<libraryName>` in scripts). */
   extensionLibraries?: readonly import("@haptic/core").ExtensionGameLibrary[];
   seed: number;
+  /** The fixed physics step in seconds, 1 / Physics Rate (Project Settings › Physics); default 1/60. */
   dt?: number;
+  /** Max Physics Steps Per Frame (Project Settings › Physics), 1..8; default 4. With `dt` it sets the frame clamp. */
+  maxPhysicsStepsPerFrame?: number;
   maxActors?: number;
   onCommand?: (command: CommandMessage) => void;
   /** Authored Input Action / Input Axis assets; the starter controls when omitted. */

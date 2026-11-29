@@ -153,9 +153,14 @@ export type GameManifest = {
   reverbDampingScale?: number;
   bundleDebugger: boolean;
   render: RenderProjectSettings;
+  /** Play frame cap in fps; 0 follows the display's refresh rate. */
   playFrameCap: number;
-  /** Project Garbage Collection Interval in ticks. */
+  /** Project Garbage Collection Interval in real seconds. */
   garbageCollectionIntervalSeconds: number;
+  /** Project Physics Rate in Hz. */
+  physicsRate: number;
+  /** Project Max Physics Steps Per Frame. */
+  maxPhysicsStepsPerFrame: number;
   touchMinTargetPx?: number;
   pixelsPerUnit: number;
   /** Ordered 2D sorting layers. */
@@ -201,6 +206,9 @@ export type ExportGameOptions = {
   renderSettings: RenderProjectSettings;
   playFrameCap?: number;
   garbageCollectionIntervalSeconds?: number;
+  /** Project Physics Rate (Hz) and Max Physics Steps Per Frame; omitted: 60 and 4. */
+  physicsRate?: number;
+  maxPhysicsStepsPerFrame?: number;
   touchMinTargetPx?: number;
   pixelsPerUnit?: number;
   sortingLayers?: readonly string[];

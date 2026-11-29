@@ -124,9 +124,9 @@ Haptic is built with open-source software. To read the licences, open **Manage A
 | Project | Export | What a game package includes, its App Identity (with the project version and build number) and App Icon, and Export Project |
 | Gameplay | Game | Startup Scene, Game Instance, 2D pixels per unit and sorting layers |
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
-| Gameplay | Physics | Collision layers and presets |
+| Gameplay | Physics | **Simulation**: **Physics Rate** (30 to 240 Hz, default 60) and **Max Physics Steps Per Frame** (1 to 8, default 4; see [Physics steps and frames](../physics/index.md#physics-steps-and-frames)); collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |
-| Graphics & Audio | Rendering | Render mode, scalability, shadows, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview |
+| Graphics & Audio | Rendering | Render mode, scalability, shadows, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Display Refresh Rate** by default, or a cap in **Frames Per Second**; see [Frame cap](../graphics/index.md#frame-cap)) |
 | Graphics & Audio | Textures | Retry failed texture compression |
 | Graphics & Audio | Fonts | Default font and fallbacks |
 | Graphics & Audio | Audio | Audio Mixer, occlusion and reverb |

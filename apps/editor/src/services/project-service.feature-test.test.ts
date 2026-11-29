@@ -5,6 +5,7 @@ import {
   isOverlaySlotBoxClass,
   overlayLayoutSlotOf,
   overlaySlotParent,
+  PLAY_FRAME_CAP_DISPLAY,
   type ProjectDocument,
   type SerializedComponent,
   type SerializedGraph,
@@ -60,6 +61,7 @@ import {
 } from "../lib/content-browser-helpers";
 import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
+import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
@@ -514,6 +516,15 @@ describe("FeatureTest starter", () => {
     ]));
     // Vector and Rotator graph variables drive the skeletal controls' targets.
     expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator"]));
+  });
+
+  it("authors the Physics Rate, step budget, frame cap and collection interval Play runs it with", () => {
+    expect(document.settings.physics).toMatchObject({
+      physicsRate: FEATURE_TEST_PHYSICS_RATE, maxPhysicsStepsPerFrame: FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME,
+    });
+    // Play follows the display; the Feature Test Check sets its own cap for measurements.
+    expect(document.settings.playFrameCap).toBe(PLAY_FRAME_CAP_DISPLAY);
+    expect(document.settings.garbageCollectionIntervalSeconds).toBe(0.5);
   });
 
   it("authors physics without pairing problems", async () => {

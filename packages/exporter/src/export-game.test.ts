@@ -140,8 +140,9 @@ describe("exportGame", () => {
     if (!result.ok) throw new Error(result.error);
     const json = new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE));
     const restored = parseGameManifest(json);
-    expect(result.value.manifest.playFrameCap).toBe(60);
-    expect(restored.playFrameCap).toBe(60);
+    // An invalid cap follows the display (0).
+    expect(result.value.manifest.playFrameCap).toBe(0);
+    expect(restored.playFrameCap).toBe(0);
     expect(restored.render).toMatchObject({
       mode: "cel", width: 1366, height: 768,
       quality: { textures: { anisotropy: 8 }, resolution: { scale: 0.85 } },
@@ -158,7 +159,7 @@ describe("exportGame", () => {
     });
     for (const value of ["30", 0, -1, 24]) {
       malformed.playFrameCap = value;
-      expect(parseGameManifest(JSON.stringify(malformed)).playFrameCap).toBe(value === 24 ? 24 : 60);
+      expect(parseGameManifest(JSON.stringify(malformed)).playFrameCap).toBe(value === 24 ? 24 : 0);
     }
   });
   it("writes the Garbage Collection Interval in seconds and reads an invalid one as the 1 s default", async () => {
@@ -175,6 +176,31 @@ describe("exportGame", () => {
     expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalSeconds).toBe(1);
     json.garbageCollectionIntervalSeconds = 600;
     expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalSeconds).toBe(60);
+  });
+
+  it("writes Physics Rate and Max Physics Steps Per Frame to game.json and reads them back within range", async () => {
+    const exported = async (physics: { physicsRate?: number; maxPhysicsStepsPerFrame?: number }) => {
+      const result = await exportGame({
+        platform: "web",
+        bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+        ...physics, scripts: [], assets: [], playerFiles: stubPlayer(),
+      });
+      if (!result.ok) throw new Error(result.error);
+      return JSON.parse(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE)));
+    };
+    const json = await exported({ physicsRate: 120, maxPhysicsStepsPerFrame: 2 });
+    expect([json.physicsRate, json.maxPhysicsStepsPerFrame]).toEqual([120, 2]);
+    const parsed = parseGameManifest(JSON.stringify(json));
+    expect([parsed.physicsRate, parsed.maxPhysicsStepsPerFrame]).toEqual([120, 2]);
+    // Omitted: the 60 Hz, four-step defaults. Out of range: clamped, as Project Settings does.
+    const defaults = await exported({});
+    expect([defaults.physicsRate, defaults.maxPhysicsStepsPerFrame]).toEqual([60, 4]);
+    Object.assign(json, { physicsRate: 500, maxPhysicsStepsPerFrame: 0 });
+    const clamped = parseGameManifest(JSON.stringify(json));
+    expect([clamped.physicsRate, clamped.maxPhysicsStepsPerFrame]).toEqual([240, 1]);
+    // A manifest without them predates the exporter.
+    delete json.physicsRate;
+    expect(() => parseGameManifest(JSON.stringify(json))).toThrow(/physicsRate/);
   });
 
   it("ships gameplay Extension libraries and their assets in game.json for the player to load", async () => {

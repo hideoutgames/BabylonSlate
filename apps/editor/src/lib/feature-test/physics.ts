@@ -110,6 +110,10 @@ export async function buildFeatureTestPhysics(ctx: FeatureTestContext): Promise<
   refsByContext.set(ctx, { walker, bodyWalker, launchPad, sweeper });
 }
 
+/** Project Settings › Physics › Simulation the starter authors. */
+export const FEATURE_TEST_PHYSICS_RATE = 60;
+export const FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME = 4;
+
 /**
  * Place the Physics and Constraints And Movement zones, the `FT_Stress`
  * physics region, and name the project collision layers.
@@ -132,7 +136,10 @@ export async function placeFeatureTestPhysics(ctx: FeatureTestContext): Promise<
       // Ghost Pass Ball: a Dynamic body that overlaps the Ghost layer instead of blocking it.
       { id: GHOST_PASS_PRESET, name: "Ghost Pass", layer: LAYER.dynamic, mask: (ALL_LAYERS & ~LAYER.ghost) >>> 0, overlapMask: LAYER.ghost },
     ];
-    return { ...settings, physics: { ...settings.physics, collisionLayers, collisionPresets } };
+    // The physics timing the workload is measured at: 60 steps a second, at most four a frame (the defaults, authored
+    // so a change to either is a decision about the baselines).
+    return { ...settings, physics: { ...settings.physics, collisionLayers, collisionPresets,
+      physicsRate: FEATURE_TEST_PHYSICS_RATE, maxPhysicsStepsPerFrame: FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME } };
   });
 }
 

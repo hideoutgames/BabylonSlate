@@ -35,7 +35,7 @@ The game keeps running while the console is open, and pressing the game does not
 | `quality water` | tier or `reset`; setting and value | Water rendering quality, or one water setting (see below). Buoyancy is unaffected. |  |
 | `quality postprocessing` | tier or `reset`; `ambientOcclusion`, `reflections` or `volumetricLighting` `on`/`off`; `antialiasing` `msaa4`/`msaa2`/`fxaa`/`off` | Post-processing quality, whether the tier allows one effect, or the [Anti-Aliasing](../graphics/post-processing.md#anti-aliasing) mode. An effect still runs only where the project turns it on. |  |
 | `quality lighting` | tier or `reset`; `budget` N or `auto` | Lighting quality and the number of local lights. |  |
-| `framecap` | fps | Limits the frame rate. 0 or less uses 60. |  |
+| `framecap` | fps | Limits the frame rate. 0 or less follows the display's refresh rate, the default. With no argument it prints the cap. |  |
 | `volume` | 0 to 1 | Sets the master volume, like [Set Global Volume](../scripting/class/set-global-volume.md). |  |
 | `quit` |  | Stops the session. Play and Preview Build close and return to the editor; an exported game stops running. |  |
 | `help` | command name | Lists every command, or shows one command's arguments. |  |

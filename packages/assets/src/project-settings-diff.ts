@@ -421,6 +421,8 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   value("saveGame.defaultProfile", "saveGames", "Default Profile", text),
   value("saveGame.wipeOnPlay", "saveGames", "Wipe Preview Saves On Play", onOff),
 
+  value("physics.physicsRate", "physics", "Physics Rate", withUnit("Hz")),
+  value("physics.maxPhysicsStepsPerFrame", "physics", "Max Physics Steps Per Frame", number),
   {
     // Bit order: a layer's position is the bit colliders store, so rows follow positions.
     kind: "list",

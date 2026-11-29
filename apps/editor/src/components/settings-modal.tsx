@@ -22,6 +22,8 @@ import {
   AUTO_SAVE_INTERVAL_MINUTES,
   GARBAGE_COLLECTION_INTERVAL_SECONDS,
   MAX_COLLISION_LAYERS,
+  MAX_PHYSICS_STEPS_PER_FRAME,
+  PHYSICS_RATE_HZ,
   normalizeRenderEffectsSettings,
 } from "@haptic/core";
 import {
@@ -118,6 +120,8 @@ const PROJECT_ASSET_CREATE_OPTIONS: AssetCreateOptions = { ownerPath: null };
 
 // Label tooltips that also stay their control's screen-reader description.
 const INFINITE_LOOP_HINT = "Stops runaway scripts in Play and Preview. Off in release exports.";
+const PHYSICS_RATE_HINT = "Fixed physics steps per second, whatever the frame rate. Higher is steadier and costs more every second.";
+const MAX_PHYSICS_STEPS_HINT = "A longer frame drops the rest of its time, so the game slows instead of jumping; this many steps over the Physics Rate is the longest Delta Seconds.";
 const GARBAGE_COLLECTION_HINT = "How often unreferenced Create Object objects are collected, in real time at any frame rate.";
 
 const GENERIC_FONT_FALLBACKS = [
@@ -580,6 +584,51 @@ export function SettingsModal({
         projectDocument &&
         activeCategoryId === "physics" ? (
         <FieldGroup>
+          <SettingsSection id="simulation" title="Simulation">
+            <Field className="settings-field">
+              <LabelHint hint={PHYSICS_RATE_HINT}>
+                <FieldLabel htmlFor="settings-physics-rate">Physics Rate</FieldLabel>
+              </LabelHint>
+              <NumberField
+                id="settings-physics-rate"
+                min={PHYSICS_RATE_HZ.min}
+                max={PHYSICS_RATE_HZ.max}
+                integer
+                unit="Hz"
+                rejectOutOfRange
+                aria-describedby="settings-physics-rate-description"
+                className="min-h-[var(--chrome-row,28px)]"
+                value={projectDocument.settings.physics.physicsRate}
+                onChange={(physicsRate) =>
+                  updateProjectSettings({ physics: { ...projectDocument.settings.physics, physicsRate } })}
+                data-testid="settings-physics-rate"
+              />
+              <FieldDescription id="settings-physics-rate-description" className="sr-only">
+                {PHYSICS_RATE_HINT}
+              </FieldDescription>
+            </Field>
+            <Field className="settings-field">
+              <LabelHint hint={MAX_PHYSICS_STEPS_HINT}>
+                <FieldLabel htmlFor="settings-max-physics-steps">Max Physics Steps Per Frame</FieldLabel>
+              </LabelHint>
+              <NumberField
+                id="settings-max-physics-steps"
+                min={MAX_PHYSICS_STEPS_PER_FRAME.min}
+                max={MAX_PHYSICS_STEPS_PER_FRAME.max}
+                integer
+                rejectOutOfRange
+                aria-describedby="settings-max-physics-steps-description"
+                className="min-h-[var(--chrome-row,28px)]"
+                value={projectDocument.settings.physics.maxPhysicsStepsPerFrame}
+                onChange={(maxPhysicsStepsPerFrame) =>
+                  updateProjectSettings({ physics: { ...projectDocument.settings.physics, maxPhysicsStepsPerFrame } })}
+                data-testid="settings-max-physics-steps"
+              />
+              <FieldDescription id="settings-max-physics-steps-description" className="sr-only">
+                {MAX_PHYSICS_STEPS_HINT}
+              </FieldDescription>
+            </Field>
+          </SettingsSection>
           <SettingsSection id="collisionLayers" title="Collision Layers">
             <Field className="settings-row">
               <FieldLabel className="sr-only">Collision Layers</FieldLabel>

@@ -13,6 +13,7 @@ import type { SpringArmProbeSync } from "./spring-arm-probe";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import type { MovementWorldSync } from "./movement";
 import type { RenderTargetPayload, RenderTargetTexturePayload } from "@haptic/core";
+import { normalizeMaxPhysicsStepsPerFrame, PHYSICS_RATE_HZ } from "@haptic/core";
 import type { WaterDefinition } from "@haptic/core";
 import type { ScalabilitySession, ScalabilityRequest, ScalabilityResult, ScalabilitySnapshot, ScalabilityAcknowledgement } from "@haptic/core";
 import { decodeLandscapeField, parseFoliageProperties, parseLandscapeProperties, type CollisionTriangleMesh } from "@haptic/core";
@@ -219,6 +220,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly demandAssetCatalog: boolean;
   private readonly onCommand?: (command: CommandMessage) => void;
   readonly dt: number;
+  readonly maxPhysicsStepsPerFrame: number;
   readonly seed: number;
   readonly acquireScene?: AcquireRuntimeScene;
   readonly deferSceneModelsReady: boolean;
@@ -486,7 +488,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.globalParameters.replaceCatalog(options.globalParameterCatalog);
     this.propertyWrites = createPropertyWrites(this, options);
     this.scalability = createScalability(this, options);
-    this.dt = options.dt ?? 1 / 60;
+    this.dt = options.dt !== undefined && options.dt > 0 ? options.dt : 1 / PHYSICS_RATE_HZ.default;
+    this.maxPhysicsStepsPerFrame = normalizeMaxPhysicsStepsPerFrame(options.maxPhysicsStepsPerFrame);
     this.seed = options.seed;
     this.onCommand = options.onCommand;
     const tilesets = new Map(Object.entries(options.tilesets ?? {}));

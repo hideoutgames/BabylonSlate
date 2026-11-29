@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ResourceCache } from "./resource-cache";
 import { accountedEntry, setTestTextureBudget } from "./test-support/resource-cache-budget";
-import { RenderScheduler } from "./render-scheduler";
+import { pacedFrameIntervalMs, RenderScheduler } from "./render-scheduler";
 import { SnapshotSampler, writeSampledAudioPoses } from "./snapshot-sync";
 import {
   SNAPSHOT_DIRTY_FLAG_FULL,
@@ -288,6 +288,86 @@ describe("render scheduler", () => {
     scheduler.noteRendered(0);
     expect(scheduler.shouldRender(1)).toBe(false);
     expect(scheduler.shouldRender(17)).toBe(true);
+  });
+});
+
+describe("render scheduler: Play frame cap paced on the display", () => {
+  it.each([
+    // Cap 60: the largest rate at or below it that divides the refresh rate.
+    { cap: 60, hz: 60, fps: 60 },
+    { cap: 60, hz: 59.94, fps: 59.94 },
+    { cap: 60, hz: 90, fps: 45 },
+    { cap: 60, hz: 120, fps: 60 },
+    { cap: 60, hz: 144, fps: 48 },
+    { cap: 30, hz: 144, fps: 28.8 },
+    { cap: 72, hz: 144, fps: 72 },
+    // A cap above the display runs every refresh.
+    { cap: 240, hz: 144, fps: 144 },
+  ])("paces a cap of $cap at $fps fps on a $hz Hz display", ({ cap, hz, fps }) => {
+    expect(1000 / pacedFrameIntervalMs(cap, 1000 / hz)).toBeCloseTo(fps, 9);
+  });
+
+  it("paces at the cap itself before the display is measured, and not at all without a cap", () => {
+    expect(pacedFrameIntervalMs(60, 0)).toBeCloseTo(1000 / 60, 12);
+    expect(pacedFrameIntervalMs(Number.POSITIVE_INFINITY, 1000 / 144)).toBe(0);
+    expect(pacedFrameIntervalMs(0, 1000 / 144)).toBe(0);
+  });
+
+  /**
+   * A Play view's game frames over `seconds` of a `hz` display whose callbacks come `jitter(index)` ms off the
+   * vsync, each timestamp floored to whole milliseconds when `quantize` (WebKit's timers outside cross-origin
+   * isolation); returns how many vsyncs apart the game frames were, after the first half second.
+   */
+  function gameFrameGaps(cap: number, hz: number, options: { seconds?: number; notesDisplay?: boolean; quantize?: boolean } = {}) {
+    const { seconds = 2, notesDisplay = true, quantize = false } = options;
+    const scheduler = new RenderScheduler();
+    scheduler.setFrameCap(cap);
+    const vsyncs: number[] = [];
+    for (let index = 0; index < seconds * hz; index++) {
+      const exact = (index * 1000) / hz + ((index * 7) % 5) * 0.08;
+      const now = quantize ? Math.floor(exact) : exact;
+      if (notesDisplay) scheduler.noteDisplayFrame(now);
+      if (!scheduler.shouldRunGameFrame(now)) continue;
+      scheduler.noteGameFrame(now);
+      vsyncs.push(index);
+    }
+    const settled = vsyncs.filter((index) => index >= hz / 2);
+    return settled.slice(1).map((index, at) => index - settled[at]!);
+  }
+
+  it.each([
+    { cap: 60, hz: 144, gap: 3 },
+    { cap: 60, hz: 120, gap: 2 },
+    { cap: 60, hz: 90, gap: 2 },
+    { cap: 60, hz: 60, gap: 1 },
+    { cap: 30, hz: 60, gap: 2 },
+  ])("runs a cap of $cap on a $hz Hz display every $gap vsyncs, evenly", ({ cap, hz, gap }) => {
+    const gaps = gameFrameGaps(cap, hz);
+    expect(gaps.length).toBeGreaterThan(10);
+    expect(new Set(gaps)).toEqual(new Set([gap]));
+    // Through 1 ms timer steps too.
+    expect(new Set(gameFrameGaps(cap, hz, { quantize: true }))).toEqual(new Set([gap]));
+  });
+
+  it("runs a game frame on every vsync with no cap, the Display Refresh Rate default", () => {
+    for (const hz of [60, 120, 144]) expect(new Set(gameFrameGaps(0, hz))).toEqual(new Set([1]));
+  });
+
+  it("leaves a view that notes no display frames (an editor viewport) on the cap's own interval", () => {
+    // 60 on 144 Hz without a measurement alternates two and three vsyncs, as the Viewport Frame Cap always has.
+    expect(new Set(gameFrameGaps(60, 144, { notesDisplay: false }))).toEqual(new Set([2, 3]));
+  });
+
+  it("measures the display again after the page was hidden", () => {
+    const scheduler = new RenderScheduler();
+    for (let index = 0; index < 30; index++) scheduler.noteDisplayFrame((index * 1000) / 144);
+    expect(scheduler.displayRefreshIntervalMs).toBeCloseTo(1000 / 144, 9);
+    scheduler.setDocumentVisible(false);
+    scheduler.setDocumentVisible(true);
+    // The hidden gap is not a refresh interval: the next frame starts a new measurement on the same estimate.
+    scheduler.noteDisplayFrame(60_000);
+    scheduler.noteDisplayFrame(60_000 + 1000 / 144);
+    expect(scheduler.displayRefreshIntervalMs).toBeCloseTo(1000 / 144, 9);
   });
 });
 

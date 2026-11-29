@@ -3043,9 +3043,12 @@ function initializeEngine(
   // before any view samples. The tick's signal leaves once this frame has sampled (`prepareSnapshot`), or at the
   // frame's end when nothing sampled (a view that does not draw this frame).
   const beginGameFrame = () => {
-    const source = gameFrames;
-    if (!source || disposed) return;
+    if (disposed) return;
     const now = frameClockMs();
+    // Every animation frame measures the display, which paces a frame cap at an even division of its refresh rate.
+    scheduler.noteDisplayFrame(now);
+    const source = gameFrames;
+    if (!source) return;
     if (!scheduler.shouldRunGameFrame(now)) return;
     scheduler.noteGameFrame(now);
     gameFramePending = now;

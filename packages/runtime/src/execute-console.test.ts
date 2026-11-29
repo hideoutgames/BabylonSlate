@@ -68,7 +68,7 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
       expect(runtime.executeConsoleCommand("quality resolution").output).toContain('"scale":0.85');
     } finally { runtime.stop(); }
   });
-  it.each([0, -1])("reports the effective fallback cap for framecap %s", (cap) => {
+  it.each([0, -1])("follows the display by default and for framecap %s", (cap) => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -76,10 +76,16 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
       onCommand: (command) => commands.push(command),
     });
     try {
-      expect(runtime.executeConsoleCommand(`framecap ${cap}`).output).toBe("framecap 60");
-      expect(runtime.executeConsoleCommand("framecap").output).toBe("framecap 60");
-      expect(runtime.getScalability().requested.frameCap).toBe(60);
+      // The default already follows the display, so asking for it changes nothing.
+      expect(runtime.executeConsoleCommand("framecap").output).toBe("framecap 0 (display refresh rate)");
+      expect(runtime.executeConsoleCommand(`framecap ${cap}`).output).toBe("framecap 0 (display refresh rate)");
+      expect(runtime.getScalability().requested.frameCap).toBe(0);
       expect(commands.filter((command) => command.type === "setScalability")).toHaveLength(0);
+      // From an explicit cap, back to the display.
+      expect(runtime.executeConsoleCommand("framecap 30").output).toBe("framecap 30");
+      expect(runtime.executeConsoleCommand(`framecap ${cap}`).output).toBe("framecap 0 (display refresh rate)");
+      expect(commands.filter((command) => command.type === "setScalability").map((command) =>
+        (command as Extract<CommandMessage, { type: "setScalability" }>).transaction.settings.frameCap)).toEqual([30, 0]);
     } finally {
       runtime.stop();
     }

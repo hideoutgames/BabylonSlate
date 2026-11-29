@@ -545,6 +545,7 @@ async function acquirePlayAssetSourcesAttempt(
       assetCatalogVersion: 1, startupSceneGuid: roots.find((id) => host.registry.getByGuid(id)?.header.type === "Scene") ?? "",
       bundleDebugger: true, render: project.settings.render, playFrameCap: project.settings.playFrameCap,
       garbageCollectionIntervalSeconds: project.settings.garbageCollectionIntervalSeconds,
+      physicsRate: project.settings.physics.physicsRate, maxPhysicsStepsPerFrame: project.settings.physics.maxPhysicsStepsPerFrame,
       pixelsPerUnit: project.settings.twoD.pixelsPerUnit, sortingLayers: project.settings.twoD.sortingLayers,
       pixelPerfect: project.settings.twoD.pixelPerfect, nearestTextures: nearestTextureFiltering(project.settings.twoD), physicsWorld: "3d",
       platform: editorBuildPlatform(), collisionPresets: project.settings.physics.collisionPresets,

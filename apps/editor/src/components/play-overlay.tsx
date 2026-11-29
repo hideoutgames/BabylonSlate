@@ -149,6 +149,9 @@ export interface PlayOverlayProps {
   frameCap?: number;
   /** Project Garbage Collection Interval, applied when the session starts. */
   garbageCollectionIntervalSeconds?: number;
+  /** Project Physics Rate and Max Physics Steps Per Frame, applied when the session starts. */
+  physicsRate?: number;
+  maxPhysicsStepsPerFrame?: number;
   infiniteLoopDetection?: boolean;
   loopCount?: number;
   inputAssets?: import("@haptic/core").InputAssetDefinition[];
@@ -419,6 +422,8 @@ function PlayOverlayView({
   sceneLayers,
   frameCap = DEFAULT_PLAY_FRAME_CAP,
   garbageCollectionIntervalSeconds,
+  physicsRate,
+  maxPhysicsStepsPerFrame,
   infiniteLoopDetection,
   loopCount,
   inputAssets,
@@ -890,6 +895,7 @@ function PlayOverlayView({
   };
   const initialFrameCapRef = useRef(frameCap);
   const initialGarbageCollectionIntervalRef = useRef(garbageCollectionIntervalSeconds);
+  const initialPhysicsTimingRef = useRef({ physicsRate, maxPhysicsStepsPerFrame });
   const initialPauseOnPlayRef = useRef(pauseOnPlay);
   const initialPauseOnErrorsRef = useRef(pauseOnErrors);
   const onPausedAtRef = useRef(onPausedAt);
@@ -1020,6 +1026,8 @@ function PlayOverlayView({
           sceneLayers: sceneRef.current.sceneLayers,
           frameCap: initialFrameCapRef.current,
           garbageCollectionIntervalSeconds: initialGarbageCollectionIntervalRef.current,
+          physicsRate: initialPhysicsTimingRef.current.physicsRate,
+          maxPhysicsStepsPerFrame: initialPhysicsTimingRef.current.maxPhysicsStepsPerFrame,
           traceByteBudget: initialTraceByteBudgetRef.current,
           infiniteLoopDetection: initialInfiniteLoopDetectionRef.current,
           loopCount: initialLoopCountRef.current,

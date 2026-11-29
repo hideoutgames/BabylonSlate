@@ -197,7 +197,11 @@ export interface ProjectSettings {
   /** Project-wide Tag paths and stable numeric identifiers. */
   tags: TagRegistry;
   touchMinTargetPx: number;
-  /** Play/Preview render cap in fps. Editor viewports use Engine Settings. */
+  /**
+   * Play / Preview / exported game frame cap in fps, which also paces game logic: `PLAY_FRAME_CAP_DISPLAY` (0, the
+   * default) runs at the display's refresh rate; a cap above 0 paces at the largest even division of the measured
+   * refresh rate at or below it (`RenderScheduler`). Editor viewports use Engine Settings.
+   */
   playFrameCap: number;
   /** Recompile open graphs whenever the project is saved. */
   compileOnSave: boolean;
@@ -615,7 +619,9 @@ export const DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS: SourceControlProjectSettin
     releaseLocksAfterPush: true,
   };
 
-export const DEFAULT_PLAY_FRAME_CAP = 60;
+/** Play Frame Cap value that follows the display: logic and rendering run once per display refresh. */
+export const PLAY_FRAME_CAP_DISPLAY = 0;
+export const DEFAULT_PLAY_FRAME_CAP = PLAY_FRAME_CAP_DISPLAY;
 export const DEFAULT_INFINITE_LOOP_DETECTION = true;
 export const DEFAULT_LOOP_COUNT = 1_000_000;
 /** Garbage Collection Interval bounds, in real seconds. */
@@ -666,6 +672,35 @@ export interface PhysicsProjectSettings {
    * ([collision-presets.ts](./collision-presets.ts)).
    */
   collisionPresets: CollisionPreset[];
+  /** Fixed physics steps per real second (Hz), `PHYSICS_RATE_HZ`; the fixed step is its reciprocal. */
+  physicsRate: number;
+  /**
+   * Physics steps one frame may run, `MAX_PHYSICS_STEPS_PER_FRAME`; a longer frame drops the rest of its time. The
+   * longest Delta Seconds is `maxPhysicsStepsPerFrame / physicsRate` (`maxFrameDeltaSeconds`).
+   */
+  maxPhysicsStepsPerFrame: number;
+}
+
+/** Physics Rate bounds and default, in steps per second. */
+export const PHYSICS_RATE_HZ = { min: 30, max: 240, default: 60 } as const;
+/** Max Physics Steps Per Frame bounds and default. */
+export const MAX_PHYSICS_STEPS_PER_FRAME = { min: 1, max: 8, default: 4 } as const;
+
+/** A whole Physics Rate within bounds; anything but a finite number is the default. Shared by loading, export and boot. */
+export function normalizePhysicsRate(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return PHYSICS_RATE_HZ.default;
+  return Math.min(PHYSICS_RATE_HZ.max, Math.max(PHYSICS_RATE_HZ.min, Math.round(value)));
+}
+
+/** A whole Max Physics Steps Per Frame within bounds; anything but a finite number is the default. */
+export function normalizeMaxPhysicsStepsPerFrame(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return MAX_PHYSICS_STEPS_PER_FRAME.default;
+  return Math.min(MAX_PHYSICS_STEPS_PER_FRAME.max, Math.max(MAX_PHYSICS_STEPS_PER_FRAME.min, Math.round(value)));
+}
+
+/** The longest frame delta a game takes: its physics step budget, `maxPhysicsStepsPerFrame` fixed steps. */
+export function maxFrameDeltaSeconds(physicsRate: number, maxPhysicsStepsPerFrame: number): number {
+  return normalizeMaxPhysicsStepsPerFrame(maxPhysicsStepsPerFrame) / normalizePhysicsRate(physicsRate);
 }
 
 export const DEFAULT_TWO_D_PROJECT_SETTINGS: TwoDProjectSettings = {
@@ -723,6 +758,8 @@ function physicsSettings(physics: Partial<PhysicsProjectSettings> | undefined): 
   return {
     collisionLayers: normalizeCollisionLayers(physics?.collisionLayers),
     collisionPresets: normalizeCollisionPresets(physics?.collisionPresets),
+    physicsRate: normalizePhysicsRate(physics?.physicsRate),
+    maxPhysicsStepsPerFrame: normalizeMaxPhysicsStepsPerFrame(physics?.maxPhysicsStepsPerFrame),
   };
 }
 
@@ -761,11 +798,14 @@ export function normalizeGarbageCollectionIntervalSeconds(value: unknown): numbe
   return Math.min(GARBAGE_COLLECTION_INTERVAL_SECONDS.max, Math.max(GARBAGE_COLLECTION_INTERVAL_SECONDS.min, value));
 }
 
-/** Presentation default shared by project loading, export and player boot. */
+/**
+ * A frame cap in fps, or `PLAY_FRAME_CAP_DISPLAY` (0) to follow the display; anything but a positive finite number
+ * follows the display. Shared by project loading, export, player boot and the session's scalability state.
+ */
 export function normalizePlayFrameCap(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value
-    : DEFAULT_PLAY_FRAME_CAP;
+    : PLAY_FRAME_CAP_DISPLAY;
 }
 
 /** Shared authored/export/boot boundary. Drops unknown and editor-local fields. */

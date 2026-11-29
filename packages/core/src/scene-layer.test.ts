@@ -29,9 +29,6 @@ describe("SceneLayer schema", () => {
     expect(layer.settings.gravity).toEqual(
       createDefaultSceneSettings("2d").gravity,
     );
-    expect(layer.settings.fixedTimestepMs).toBe(
-      createDefaultSceneSettings("2d").fixedTimestepMs,
-    );
     expect(layer.settings.canvas).toEqual({
       sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen", customSizePx: { width: 400, height: 300 },
     });
