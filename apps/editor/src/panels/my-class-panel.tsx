@@ -68,6 +68,7 @@ import { MemberAccessChooser } from "../components/member-access-chooser";
 import { DispatcherActionChooser } from "../components/dispatcher-action-chooser";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { addDispatcherNodes } from "../lib/class-member-nodes";
+import { spawnInView } from "../lib/class-member-view-spawn";
 import { classMemberReferenceTargets } from "../lib/class-member-references";
 import { FolderIcon, PlusIcon } from "lucide-react";
 import { GraphDropHint, NodeKindIcon, nodeKind, type GraphDropHintState, type NodeKind } from "@haptic/graph-ui";
@@ -800,10 +801,12 @@ function ClassMembersView({
     const row = memberId ? rowById.get(memberId) : undefined;
     if (!graph || !memberId || row?.kind !== "variable") return;
     onGraphChange(
-      addVariableAccessNode(graph, dropVariableBinding(graph, dropRowOf(row)), access, {
-        functionId: activeFunctionId,
-        classId: row.inheritedFrom ?? classId,
-      }),
+      spawnInView(graph, activeFunctionId, canvasDropApi, (position) =>
+        addVariableAccessNode(graph, dropVariableBinding(graph, dropRowOf(row)), access, {
+          functionId: activeFunctionId,
+          classId: row.inheritedFrom ?? classId,
+          position,
+        })),
     );
   };
   /** **Call Event** / **Bind Event**: the dispatcher's node in the open graph, as Get / Set place a variable's. */
@@ -814,10 +817,12 @@ function ClassMembersView({
       (entry) => entry.kind === "dispatcher" && entry.id === memberId,
     );
     onGraphChange(
-      addDispatcherNodes(graph, declared ?? dropRowOf(row), action, {
-        functionId: activeFunctionId,
-        classId: row.inheritedFrom ?? classId,
-      }),
+      spawnInView(graph, activeFunctionId, canvasDropApi, (position) =>
+        addDispatcherNodes(graph, declared ?? dropRowOf(row), action, {
+          functionId: activeFunctionId,
+          classId: row.inheritedFrom ?? classId,
+          position,
+        })),
     );
   };
   const dropMembers = (ids: readonly string[], clientX: number, clientY: number) => {

@@ -169,6 +169,7 @@ import {
 } from "./graph-marquee";
 import {
   createGraphCanvasDropApi,
+  freeCanvasViewPosition,
   type GraphCanvasDropApi,
 } from "./graph-canvas-api";
 import {
@@ -2830,28 +2831,10 @@ function GraphEditorCanvas({
       // step by node footprint to a free slot.
       let position = pendingConnect?.position;
       if (!position) {
-        const bounds = wrapperRef.current?.getBoundingClientRect();
-        const center = screenToFlowPosition({
-          x: (bounds?.left ?? 0) + (bounds?.width ?? 0) / 2,
-          y: (bounds?.top ?? 0) + (bounds?.height ?? 0) / 2,
-        });
-        // Canvas overlays (the toolbar) cover part of the view: a node placed under one cannot be
-        // seen or pressed, so those areas count as taken.
-        const covered = [...(wrapperRef.current?.querySelectorAll<HTMLElement>("[data-graph-overlay]") ?? [])].flatMap(
-          (overlay) => {
-            const rect = overlay.getBoundingClientRect();
-            if (rect.width <= 0 || rect.height <= 0) return [];
-            const from = screenToFlowPosition({ x: rect.left, y: rect.top });
-            const to = screenToFlowPosition({ x: rect.right, y: rect.bottom });
-            return [{ x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y }];
-          },
-        );
-        position = freeNodePosition(
-          center,
-          estimateGraphNodeSize(paletteNode.pins, paletteNode.defaultData),
-          graphStateRef.current.nodes,
-          covered,
-        );
+        const size = estimateGraphNodeSize(paletteNode.pins, paletteNode.defaultData);
+        // An unmeasured canvas (tests, a hidden tab) centres on the flow point under the screen origin.
+        position = freeCanvasViewPosition(wrapperRef.current, screenToFlowPosition, size, graphStateRef.current.nodes) ??
+          freeNodePosition(screenToFlowPosition({ x: 0, y: 0 }), size, graphStateRef.current.nodes);
       }
       const takenIds = new Set(graphStateRef.current.nodes.map((node) => node.id));
       const canvasNode = (entry: PaletteNode, at: { x: number; y: number }, selected: boolean): CanvasNode => {
@@ -3963,8 +3946,10 @@ function GraphEditorCanvas({
   useEffect(() => {
     if (!onCanvasApi) return;
     onCanvasApi(
-      createGraphCanvasDropApi(wrapperRef.current, (point) =>
-        screenToFlowPositionRef.current(point),
+      createGraphCanvasDropApi(
+        wrapperRef.current,
+        (point) => screenToFlowPositionRef.current(point),
+        () => graphStateRef.current.nodes,
       ),
     );
     return () => onCanvasApi(null);
