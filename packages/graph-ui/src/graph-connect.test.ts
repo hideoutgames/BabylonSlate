@@ -994,6 +994,74 @@ describe("filterPaletteForPin", () => {
       expect(paletteConnectPin({ ...attach, targetPinId: undefined }, cableOut, assignable)?.id).toBe("other");
     });
   });
+
+  describe("Cast To rows with a class relation", () => {
+    // Object > ActorComponent > Joystick > TwinJoystick; ActorComponent > Anchor (a sibling of Joystick).
+    const parents: Record<string, string> = {
+      ActorComponent: "Object",
+      Joystick: "ActorComponent",
+      TwinJoystick: "Joystick",
+      Anchor: "ActorComponent",
+    };
+    const hierarchy = {
+      isSubclassOf(child: string, parent: string) {
+        for (let id: string | undefined = child; id; id = parents[id]) if (id === parent) return true;
+        return false;
+      },
+    };
+    const assignable: PinCompatibilityRule = (outgoing, incoming) =>
+      isAssignable(outgoing.type as PinType, incoming.type as PinType, { hierarchy });
+    const related = (a: string, b: string) => hierarchy.isSubclassOf(a, b) || hierarchy.isSubclassOf(b, a);
+    const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
+      ({ id, name: id, kind: "data", direction, type });
+    const cast = (classId: string): PaletteNode => ({
+      id: `casting.cast:${classId}`,
+      nodeType: "casting.cast",
+      title: `Cast To ${classId}`,
+      category: "casting",
+      pins: [
+        execIn,
+        execOut,
+        dataPin("object", "in", { kind: "objectRef", classId: "Object" }),
+        dataPin("class", "in", { kind: "classRef", classId: "Object" }),
+        dataPin("result", "out", { kind: "objectRef", classId }),
+      ],
+      defaultData: { "default:class": classId },
+    });
+    const casts = ["Object", "ActorComponent", "Joystick", "TwinJoystick", "Anchor"].map(cast);
+    const ids = (dragged: SerializedPin, classesRelated?: (a: string, b: string) => boolean) =>
+      filterPaletteForPin(casts, dragged, assignable, undefined, classesRelated)
+        .map((node) => node.id)
+        .sort();
+
+    it("lists the dragged object's own class, its ancestors and descendants, never a sibling", () => {
+      expect(ids(dataPin("out", "out", { kind: "objectRef", classId: "Joystick" }), related)).toEqual([
+        "casting.cast:ActorComponent",
+        "casting.cast:Joystick",
+        "casting.cast:Object",
+        "casting.cast:TwinJoystick",
+      ]);
+    });
+
+    it("relates a dragged class reference the same way", () => {
+      expect(ids(dataPin("out", "out", { kind: "classRef", classId: "Anchor" }), related)).toEqual([
+        "casting.cast:ActorComponent",
+        "casting.cast:Anchor",
+        "casting.cast:Object",
+      ]);
+    });
+
+    it("keeps an input-side drag to casts whose Result fits the input", () => {
+      expect(ids(dataPin("in", "in", { kind: "objectRef", classId: "Joystick" }), related)).toEqual([
+        "casting.cast:Joystick",
+        "casting.cast:TwinJoystick",
+      ]);
+    });
+
+    it("lists every cast without a host class relation", () => {
+      expect(ids(dataPin("out", "out", { kind: "objectRef", classId: "Joystick" }))).toHaveLength(5);
+    });
+  });
 });
 
 describe("oppositeSideHandleId", () => {

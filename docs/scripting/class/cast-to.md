@@ -27,4 +27,4 @@ Tests whether an object belongs to a class and returns it as that class if so.
 - Execution always continues through the single output, so check **Success** with a [**Branch**](branch.md).
 - Objects of a derived class pass the test, and **Result** is empty when the cast fails.
 - A destroyed object fails every cast.
-- **Add Node** lists a Cast To row for each class, with **Class** already filled in.
+- **Add Node** lists a Cast To row for each class, with **Class** already filled in. With **Context Sensitive** on, dragging from an object or a class lists only the casts to its own class, the classes it inherits from and the classes that inherit from it; turn Context Sensitive off to see every class.

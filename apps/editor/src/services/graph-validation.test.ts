@@ -4,7 +4,7 @@ import { createText3DComponent } from "@haptic/core";
 import { arrayOf, objectRef } from "@haptic/scripting";
 import { createDefaultNodeRegistry, formatArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import { engineParentOf } from "@haptic/editor-kit";
-import { filterPaletteForPin, type SerializedPin } from "@haptic/graph-ui";
+import { filterPaletteForPin, paletteClassMemberCategory, type SerializedPin } from "@haptic/graph-ui";
 import { ownedTimelineClipDispatcherSymbols } from "../lib/owned-actor-gets";
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { collectParentFunctionSignatures } from "../lib/overridable-functions";
@@ -20,6 +20,7 @@ import {
   newCustomEventPaletteNode,
   ScriptPaletteCache,
   scriptPaletteNodes,
+  scriptClassesRelated,
   scriptPinCompatibility,
   validateSerializedGraph,
 } from "./graph-validation";
@@ -3179,6 +3180,55 @@ describe("Add Node from a dragged pin", () => {
     const fromFloat = suggested(nodes, output({ kind: "float" }));
     expect(fromFloat).toContain("variables.set:MyDoor:Health");
     expect(fromFloat).not.toContain("variables.set:target:MyDoor:Health");
+  });
+
+  it("lists only Cast To rows up or down the dragged class's hierarchy under Context Sensitive", () => {
+    const nodes = myDoor();
+    const related = scriptClassesRelated(classHierarchyFromParentOf(parentOf));
+    const casts = (pin: SerializedPin) =>
+      filterPaletteForPin(nodes, pin, rule, undefined, related).filter((node) => node.nodeType === "casting.cast").map((node) => node.id);
+    expect(nodes.map((node) => node.id)).toEqual(
+      expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:2DJoystickComponent", "casting.cast:Door"]),
+    );
+    const fromJoystick = casts(output({ kind: "objectRef", classId: "2DJoystickComponent" }));
+    expect(fromJoystick).toEqual(expect.arrayContaining([
+      "casting.cast:2DJoystickComponent",
+      "casting.cast:ActorComponent",
+      "casting.cast:Object",
+    ]));
+    expect(fromJoystick).not.toContain("casting.cast:2DAnchorComponent");
+    expect(fromJoystick).not.toContain("casting.cast:Door");
+    // Down the hierarchy too: an Actor reaches Door and MyDoor, never a component.
+    const fromActor = casts(output({ kind: "objectRef", classId: "Actor" }));
+    expect(fromActor).toEqual(expect.arrayContaining(["casting.cast:Door", "casting.cast:MyDoor", "casting.cast:Actor"]));
+    expect(fromActor).not.toContain("casting.cast:2DJoystickComponent");
+    expect(casts(output({ kind: "classRef", classId: "Door" }))).not.toContain("casting.cast:ActorComponent");
+    // Without the rule every Cast To row still connects to an object.
+    expect(filterPaletteForPin(nodes, output({ kind: "objectRef", classId: "2DJoystickComponent" }), rule).map((node) => node.id))
+      .toContain("casting.cast:2DAnchorComponent");
+  });
+
+  it("labels the dragged class's own and inherited members Class Variables and Class Functions", () => {
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Door",
+      classId: "MyDoor",
+      parentOf,
+      graph: { nodes: [], edges: [], members: [{ id: "hp", kind: "variable", name: "Health", typeId: "float" }] },
+      otherClassGraphs: {
+        Door: { nodes: [], edges: [], members: [{ id: "swing", kind: "function", name: "Swing" }] },
+      },
+    });
+    const category = (id: string, classId = "MyDoor") =>
+      paletteClassMemberCategory(nodes.find((node) => node.id === id)!, output({ kind: "objectRef", classId }), rule);
+    expect(category("variables.get:target:MyDoor:Health")).toBe("Class Variables");
+    expect(category("functions.call:Door:Swing")).toBe("Class Functions");
+    expect(category("functions.call:2DSliderComponent:Set Value", "2DSliderComponent")).toBe("Class Functions");
+    // The Self row without a Target, another class's member and a non-member row stay plain.
+    expect(category("variables.get:MyDoor:Health")).toBeUndefined();
+    expect(category("functions.call:2DSliderComponent:Set Value")).toBeUndefined();
+    expect(category("casting.cast:MyDoor")).toBeUndefined();
+    // A parent's member is not one of a parent reference's children.
+    expect(category("variables.get:target:MyDoor:Health", "Door")).toBeUndefined();
   });
 
   it("still offers a custom event and Create Event for a dispatcher from its dragged Event pin", () => {

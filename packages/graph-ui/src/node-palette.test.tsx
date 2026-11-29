@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isAssignable, type PinType } from "@haptic/scripting";
 import { basicParticleStageRole } from "@haptic/ui/lib/data-types";
 import { NodePalette } from "./node-palette";
 import { nodeRoleClass } from "./node-theme";
@@ -680,5 +681,137 @@ describe("NodePalette", () => {
       "node-palette-item-logic.and",
       "node-palette-item-debug.print",
     ]);
+  });
+});
+
+describe("NodePalette Class member categories", () => {
+  // Hero inherits Actor; Cable is unrelated.
+  const hierarchy = {
+    isSubclassOf: (child: string, parent: string) =>
+      child === parent || parent === "Object" || (child === "Hero" && parent === "Actor"),
+  };
+  const assignable = (outgoing: SerializedPin, incoming: SerializedPin) =>
+    isAssignable(outgoing.type as PinType, incoming.type as PinType, { hierarchy });
+  const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
+    ({ id, name: id, kind: "data", direction, type });
+  const objectPin = (direction: "in" | "out", classId: string, id = "target") =>
+    dataPin(id, direction, { kind: "objectRef", classId });
+  const member = (id: string, title: string, category: string, owner: string): PaletteNode => ({
+    id,
+    title,
+    category,
+    pins: [objectPin("in", owner), dataPin("value", "out", { kind: "float" })],
+    targetPinId: "target",
+  });
+  const heroHealth = member("variables.get:Hero:Health", "Get Health", "variables", "Hero");
+  const heroJump = member("functions.call:Hero:Jump", "Call Jump", "functions", "Hero");
+  const actorHide = member("functions.call:Actor:Hide", "Call Hide", "functions", "Actor");
+  const heroDied = member("dispatchers.bind:Hero:Died", "Bind Died", "eventDispatchers", "Hero");
+  const cableLength = member("variables.get:Cable:Length", "Get Length", "variables", "Cable");
+  // The graph's own variable: no Target.
+  const ownScore: PaletteNode = {
+    id: "variables.get:Door:Score",
+    title: "Get Score",
+    category: "variables",
+    pins: [dataPin("value", "out", { kind: "float" })],
+  };
+  // An engine API row taking an Actor Target, outside the member categories.
+  const location: PaletteNode = { ...member("actor.getLocation", "Get Actor Location", "transform", "Actor") };
+  const castHero: PaletteNode = {
+    id: "casting.cast:Hero",
+    nodeType: "casting.cast",
+    title: "Cast To Hero",
+    category: "casting",
+    pins: [objectPin("in", "Object", "object"), objectPin("out", "Hero", "result")],
+    defaultData: { "default:class": "Hero" },
+  };
+  const nodes = [heroHealth, heroJump, actorHide, heroDied, cableLength, ownScore, location, castHero];
+  const heroOut = objectPin("out", "Hero", "value");
+
+  const rowCategory = (id: string) =>
+    document.querySelector(`[data-testid="node-palette-item-${id}"]`)?.lastElementChild?.textContent;
+  const categoryOf = (id: string) => {
+    const rows = [...document.querySelectorAll('[role="treeitem"]')];
+    const index = rows.findIndex((row) => row.getAttribute("data-testid") === `node-palette-item-${id}`);
+    const heading = rows.slice(0, index).reverse().find((row) => row.getAttribute("aria-expanded") !== null);
+    return heading?.getAttribute("data-testid");
+  };
+
+  it("labels the dragged class's and its ancestors' members Class Variables / Class Functions in the suggestions", () => {
+    render(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={nodes} onAddNode={() => {}} filterPin={heroOut} pinCompatibility={assignable} />,
+    );
+    expect(rowCategory("variables.get:Hero:Health")).toBe("Class Variables");
+    expect(rowCategory("functions.call:Hero:Jump")).toBe("Class Functions");
+    expect(rowCategory("functions.call:Actor:Hide")).toBe("Class Functions");
+    expect(rowCategory("dispatchers.bind:Hero:Died")).toBe("Class Event Dispatchers");
+    expect(rowCategory("actor.getLocation")).toBe("Transform");
+    expect(rowCategory("casting.cast:Hero")).toBe("Casting");
+    expect(document.querySelector('[data-testid="node-palette-item-variables.get:Cable:Length"]')).toBeNull();
+  });
+
+  it("groups them under their own Class categories with Context Sensitive off and adds the original row", () => {
+    const onAddNode = vi.fn();
+    const { getByTestId } = render(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={nodes} onAddNode={onAddNode} filterPin={heroOut} pinCompatibility={assignable} />,
+    );
+    fireEvent.click(getByTestId("node-palette-context-sensitive"));
+    expect(categoryOf("variables.get:Hero:Health")).toBe("node-palette-category-Class Variables");
+    expect(categoryOf("functions.call:Actor:Hide")).toBe("node-palette-category-Class Functions");
+    expect(categoryOf("variables.get:Cable:Length")).toBe("node-palette-category-variables");
+    expect(categoryOf("variables.get:Door:Score")).toBe("node-palette-category-variables");
+    expect(getByTestId("node-palette-category-Class Variables").textContent).toMatch(/^Class Variables1$/);
+
+    fireEvent.click(getByTestId("node-palette-item-variables.get:Hero:Health"));
+    expect(onAddNode).toHaveBeenCalledWith(heroHealth);
+  });
+
+  it("finds a Class row by its plain category name", () => {
+    const { getByPlaceholderText } = render(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={nodes} onAddNode={() => {}} filterPin={heroOut} pinCompatibility={assignable} />,
+    );
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "dispatchers" } });
+    expect(rowCategory("dispatchers.bind:Hero:Died")).toBe("Class Event Dispatchers");
+  });
+
+  it("keeps plain labels without a dragged pin and for an input-side drag", () => {
+    const { getByTestId, queryByTestId, rerender } = render(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={nodes} onAddNode={() => {}} pinCompatibility={assignable} />,
+    );
+    fireEvent.click(getByTestId("node-palette-context-sensitive"));
+    expect(queryByTestId("node-palette-category-Class Variables")).toBeNull();
+    expect(categoryOf("variables.get:Hero:Health")).toBe("node-palette-category-variables");
+
+    rerender(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={nodes} onAddNode={() => {}} filterPin={objectPin("in", "Hero", "value")} pinCompatibility={assignable} />,
+    );
+    expect(queryByTestId("node-palette-category-Class Variables")).toBeNull();
+    expect(queryByTestId("node-palette-category-Class Functions")).toBeNull();
+  });
+
+  it("labels a dragged Structure's Make and Break rows Class Variables", () => {
+    const structRow = (id: string, title: string, guid: string, direction: "in" | "out"): PaletteNode => ({
+      id: `${id}:${guid}`,
+      nodeType: id,
+      title,
+      category: "struct",
+      pins: [dataPin("value", direction, { kind: "structRef", guid })],
+      defaultData: { structGuid: guid },
+    });
+    const breakStats = structRow("struct.break", "Break Stats", "stats-guid", "in");
+    const breakLoot = structRow("struct.break", "Break Loot", "loot-guid", "in");
+    const { getByTestId } = render(
+      <NodePalette
+        open
+        onOpenChange={() => {}}
+        paletteNodes={[breakStats, breakLoot]}
+        onAddNode={() => {}}
+        filterPin={dataPin("out", "out", { kind: "structRef", guid: "stats-guid" })}
+      />,
+    );
+    expect(rowCategory("struct.break:stats-guid")).toBe("Class Variables");
+    fireEvent.click(getByTestId("node-palette-context-sensitive"));
+    expect(categoryOf("struct.break:stats-guid")).toBe("node-palette-category-Class Variables");
+    expect(categoryOf("struct.break:loot-guid")).toBe("node-palette-category-struct");
   });
 });
