@@ -68,3 +68,21 @@ A delegate pin is a square. While it is unconnected it is dark red inside a ligh
 - A dispatcher called again from its own bound events stops after 64 levels and reports an error in the **Output Log**.
 - An empty **Target** or **Event** does nothing and reports an error such as `Health Bar: Bind Event To On Damaged (Target) tried to access null.`.
 - Bindings last until the object is destroyed or Play stops. They are not saved in [Save Games](save-games.md). The Game Instance and subsystems keep theirs across scene changes.
+
+## Global Events, Event Dispatchers and Script Interfaces
+
+All three let one graph run logic in another. They differ in who decides which objects take part.
+
+| | [Global Event](../assets/global-event.md) | Event Dispatcher | [Script Interface](interfaces.md) |
+| --- | --- | --- | --- |
+| Defined in | Its own asset | A Class | Its own asset |
+| Call needs | Nothing: no Target | The object that owns the dispatcher | The object to call |
+| Who runs | Every object in play whose class has the event node | The events bound to that dispatcher | That one object, if its class implements the method |
+| Listeners join by | Having the event node | Binding at run time | Implementing the method |
+| Returns values | No | No | Yes |
+| Works in | Any graph: Classes of every kind, Scene and Scene Layer scripts, Animation Objects | Classes; Scene and Scene Layer scripts bind only | Classes |
+
+- Use a **Global Event** for game-wide news that many unrelated objects react to, such as a score change, a level finishing or a setting changing, when the caller should not need to know who listens.
+- Use an **Event Dispatcher** when listeners care about one object, such as one enemy's health, or need to start and stop listening at run time.
+- Use a **Script Interface** to ask one object to do something, or to read an answer back, whatever its class.
+- A Global Event reaches a Global Event node in a running Behaviour Tree Task, but not in Behaviour Tree Decorators, Services or Composites, Function Libraries, Debug Commands, or Rich Text and easing classes, which have no object in play to receive it. Editor Utility graphs can neither call nor receive one.

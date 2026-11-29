@@ -211,7 +211,7 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 | --- | --- |
 | Class | Class, Code (their own menu group, first after Folder) |
 | World | Scene (one Scene tab at a time), SceneLayer (2D overlay), Prefab (placeable components without logic) |
-| Scripting | Enum, Structure, ScriptInterface, SaveGame |
+| Scripting | Enum, Structure, ScriptInterface, GlobalEvent, SaveGame |
 | Data and input | DataDefinition, DataTree, FloatCurve, VectorCurve, ColorCurve, InputAction, InputAxis |
 | 2D and animation | Sprite, SpriteAnimation, Tileset, Tilemap, AnimationGraph3D, AnimationGraph2D, BlendSpace, SpriteBlendSpace |
 | Rendering | Material (the shader graph; there is no separate Shader type), MaterialFunction, MaterialInstance, RenderTarget, RenderTargetTexture, Water, ParticleEmitter, ParticleGraph, ParticleSystem, SkyboxCreator (editor-only helper) |
@@ -221,6 +221,7 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 | Not Content Browser assets | PluginSettings (one per plugin), Trace (`.htrace` in derived data) |
 
 - **Code** (`.code.hasset`): a TypeScript class as an asset ([Text scripting](#text-scripting)). Its parent is any engine base a Class can extend (`ENGINE_BASE_CLASSES`) or another Code asset, never a graph Class; a graph Class may extend a Code asset. Each base's events and overridable functions are one table (`codeBaseMembersFor`, [scripting.md](architecture/scripting.md#code-assets)) that New Asset's template, validation, completion, the compiler and the runtime read; the template is written only at creation, and reparenting rewrites only `extends`.
+- **GlobalEvent** (`.globalevent.hasset`): one targetless event with ordered typed fields. **Call Global <Name>** runs it on every receiver in the running game, and a graph receives it by holding **Global <Name>**: game-wide news without a sender knowing its listeners or binding at run time, which Event Dispatchers (one owner, bound listeners) and Script Interfaces (one target, return values) do not cover. Not trust-gated (no user code), never replicated, not reachable from Code assets yet ([scripting.md](architecture/scripting.md#global-events)).
 - **Class parents, not file types**: Object, Actor, ActorComponent, GameInstance, GameSubsystem, SceneSubsystem (hidden abstract `Subsystem` is never offered), FunctionLibrary, EditorFunctionLibrary, EditorUtilityObject, DebugCommand, BTTask, BTDecorator, BTService, BTComposite, plus scene/streaming/capture actor bases ([ids.ts](../../packages/object-model/src/ids.ts)).
 - Every creatable class picks a parent at creation; re-parenting is supported with cycle detection and a diff of broken inherited members.
 - EditorUtilityObject and EditorFunctionLibrary are editor-only and stripped from Play and export; leftover `EditorUtilityInterface` strings stay editor-only.

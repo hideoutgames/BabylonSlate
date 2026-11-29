@@ -35,6 +35,7 @@ Assets are the building blocks of a project: Scenes, Classes, Materials, sounds,
 | [Enum](enum.md) | Named integer members used by pins and variables. |
 | [Structure](structure.md) | A user-defined record of typed fields. |
 | [Script Interface](script-interface.md) | A contract of methods that Classes can implement. |
+| [Global Event](global-event.md) | An event with typed fields that any graph can call, and every listening object receives. |
 | [Save Game](save-game.md) | Typed player progress with defaults, stable fields and reliable local save slots. |
 
 ## 2D
