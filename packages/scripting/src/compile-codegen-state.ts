@@ -314,8 +314,8 @@ function variableStoreKey(node: GraphNode): string {
  * Conservatively proves that `loopNode`'s body (`loopBodyPin`) cannot mutate
  * the container fed into `containerPinId`, so `For Each` / `For Each Map` can
  * iterate directly without cloning a snapshot. Falls back to `false` whenever
- * aliasing, external callbacks, latent suspension, or `ExecuteJavaScript` is
- * possible.
+ * aliasing, external callbacks (including a Pure Call any body node reads),
+ * latent suspension, or `ExecuteJavaScript` is possible.
  */
 export function isLoopBodyReadOnlyFor(
   s: CodegenState,
@@ -343,6 +343,8 @@ export function isLoopBodyReadOnlyFor(
   }
 
   const visited = new Set<string>();
+  // Data dependencies already walked: a Pure Call among them can run a function that writes the container.
+  const dataVisited = new Set<string>();
   const queue: ExecTarget[] = [...execSuccessorEdges(s.index, loopNode.id, loopBodyPin)];
   while (queue.length > 0) {
     const target = queue.pop()!;
@@ -360,6 +362,7 @@ export function isLoopBodyReadOnlyFor(
     const def = s.options.registry.get(node.typeId);
     if (!def || def.latent === true) return false;
     if (OPAQUE_LOOP_BODY_NODES.has(node.typeId)) return false;
+    if (someDataDependency(s.index, dataInputSources(s.index, node), runsScriptCode, dataVisited)) return false;
 
     if (node.typeId === "variables.set") {
       const setVarKey = variableIdentityKey(node);
@@ -394,9 +397,48 @@ function variableIdentityKey(node: GraphNode): string | undefined {
   return `self:${propertyKey}`;
 }
 
+/** A data dependency that can run script code when it is read: a Pure Call or Execute JavaScript. */
+function runsScriptCode(dep: GraphNode): boolean {
+  return dep.typeId === "debug.executeJavaScript" || dep.typeId === "functions.call";
+}
+
+/** Source node ids wired into `node`'s data input pins, except `skipPinId`. */
+function dataInputSources(index: GraphIndex, node: GraphNode, skipPinId?: string): string[] {
+  const sources: string[] = [];
+  for (const pin of node.pins) {
+    if (pin.direction !== "in" || pin.kind !== "data" || pin.id === skipPinId) continue;
+    const edge = index.incoming(node.id, pin.id);
+    if (edge) sources.push(edge.sourceNodeId);
+  }
+  return sources;
+}
+
+/**
+ * True when `matches` holds for a node among `roots` and their transitive data inputs. Nodes in
+ * `visited` were already walked without a match and are skipped.
+ */
+function someDataDependency(
+  index: GraphIndex,
+  roots: readonly string[],
+  matches: (dep: GraphNode) => boolean,
+  visited = new Set<string>(),
+): boolean {
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const dep = index.node(id);
+    if (!dep) continue;
+    if (matches(dep)) return true;
+    stack.push(...dataInputSources(index, dep));
+  }
+  return false;
+}
+
 /**
  * Returns true if any pure data dependency feeding `node`'s non-container input
- * pins reads the same variable (`varKey`) or calls an opaque node. Used to keep
+ * pins reads the same variable (`varKey`) or runs script code. Used to keep
  * multi-step COW chains sound so step 1's in-place mutation cannot be observed
  * by step 2's other argument expressions.
  */
@@ -406,28 +448,11 @@ function sideInputsReadVariable(
   skipPinId: string,
   varKey: string,
 ): boolean {
-  const visited = new Set<string>();
-  const stack: string[] = [];
-  for (const pin of node.pins) {
-    if (pin.direction !== "in" || pin.kind !== "data" || pin.id === skipPinId) continue;
-    const edge = index.incoming(node.id, pin.id);
-    if (edge) stack.push(edge.sourceNodeId);
-  }
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (visited.has(id)) continue;
-    visited.add(id);
-    const dep = index.node(id);
-    if (!dep) continue;
-    if (dep.typeId === "debug.executeJavaScript" || dep.typeId === "functions.call") return true;
-    if (dep.typeId === "variables.get" && variableIdentityKey(dep) === varKey) return true;
-    for (const pin of dep.pins) {
-      if (pin.direction !== "in" || pin.kind !== "data") continue;
-      const edge = index.incoming(dep.id, pin.id);
-      if (edge) stack.push(edge.sourceNodeId);
-    }
-  }
-  return false;
+  return someDataDependency(
+    index,
+    dataInputSources(index, node, skipPinId),
+    (dep) => runsScriptCode(dep) || (dep.typeId === "variables.get" && variableIdentityKey(dep) === varKey),
+  );
 }
 
 /**

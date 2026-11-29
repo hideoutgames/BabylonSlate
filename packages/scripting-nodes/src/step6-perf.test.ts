@@ -289,6 +289,7 @@ describe("COW containers and O(1) value-keyed Map", () => {
     expect(call.source).toContain("__arr_append_cow");
     const vars = new Map<string, unknown>();
     loadEntry(call.source, "onBeginPlay")({
+      self: { guid: "actor", destroyed: false },
       getVariable: (k: string) => vars.get(k),
       setVariable: (k: string, v: unknown) => vars.set(k, v),
       // Stands in for a Function whose graph sets A to P and B to Q.
