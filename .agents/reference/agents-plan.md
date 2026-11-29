@@ -16,6 +16,14 @@ Provider terms, store rules and protocol versions move quickly. Every statement 
   - Python, JavaScript or native code execution in the on-device shell.
 - Free: no Haptic-run server, proxy or relay. Inference is paid by each user to their own provider; keys and tokens go only to that provider.
 
+## Module
+
+- Agents are an editor-only module that can be removed without touching the engine: the runtime, player, exporter and every exported game know nothing about it.
+- All of it lives in `@haptic/agents` (protocol, transports, sessions, tool contract, model adapters; no React, no Babylon) and one editor feature folder (`apps/editor/src/agents/`: the tab, windows, settings pages, tool server). Native pieces (the streaming and socket plugins, the desktop process channel) are named for the capability, not for agents, and stay useful without the module.
+- The editor reaches the module through one registration call that contributes its chrome document, windows, settings category, account section, status bar item and keybind commands. Those extension points are added to the editor as general ones where they are hardcoded today; no editor file outside the module imports from it or names it.
+- A build flag leaves the module out of a build entirely; with it off, no agent code, dependency or setting ships. `eslint.config.js` enforces the boundary in both directions: nothing imports the module, and the module imports only public editor services.
+- The module holds no engine behaviour of its own. Everything an agent does is a call to a service the editor already exposes, so removing the module removes no capability from the editor.
+
 ## Model
 
 Three roles, joined by two protocols.
@@ -28,7 +36,8 @@ Three roles, joined by two protocols.
 
 - Client and agent speak the **Agent Client Protocol** (ACP): JSON-RPC 2.0 with `initialize`, `session/new`, `session/prompt`, `session/update`, `session/request_permission` and `session/set_config_option`. Every agent, the built-in one included, sits behind this one interface, so the tab never branches on the agent.
 - The agent reaches the project through Haptic's **MCP** server, handed to it at `session/new`. Haptic does not implement ACP's client-side `fs/*` and `terminal/*` methods: the next ACP version removes them in favour of MCP servers, and the project is not always a folder the agent can see.
-- A session belongs to one project, one agent and one device. Changing agent starts a new session.
+- A session belongs to one project, one agent and one device. The agent is fixed when the session starts and shown as a label, never as a control; another agent means a new session.
+- An agent signed in with its provider's subscription (Claude Agent, Codex, Devin) offers only that provider's models, as the agent reports them. Haptic never routes such a session to another provider, and never moves a subscription sign-in to a different agent. Only Haptic Agent, which holds the user's own keys and endpoints, lists models from more than one provider, and it too keeps one provider per session.
 - Model, effort and permission mode are whatever the agent reports as session config options (categories `model`, `thought_level`, `mode`). The tab renders the options it is given and hides the rest; it never hardcodes a model list.
 
 ## Where agents run
@@ -101,6 +110,7 @@ The iOS and iPadOS apps carry the constraints; the desktop and Android builds fo
 ## Tool server
 
 - One MCP server, exposed three ways: loopback Streamable HTTP in the desktop main process for local agents (a per-session token and an `Origin` check), tunnelled through the Agent Bridge for paired computers, and called directly in process by Haptic Agent.
+- Agents get the whole editor, not a subset: whatever a person can make or change in Haptic, an agent can. That means every asset type (create, edit, rename, move, delete), Scenes and their Actors and components, every graph kind, Scene Layers, settings, importing files already in the project, compiling and Play. A capability missing from the tool server is a defect, and the contract is generated from the editor's own descriptors so it cannot drift.
 - Tools are editor operations, not raw file writes, wherever an operation exists:
 
 | Group | Tools |
@@ -113,6 +123,8 @@ The iOS and iPadOS apps carry the constraints; the desktop and Android builds fo
 
 - Every edit goes through `DocumentEditingService` (`applySceneChange`, `applyGraphChange`, `applyAssetDocumentChange`) or the asset registry, exactly as the user's edits do. Agent edits are therefore validated, undoable where the user's are, visible live in open editors, saved by Save All, and shown by Source Control. An agent never writes `.hasset` bytes directly.
 - An agent's edits in one session form one undo group per approved tool call, and **Undo Session Edits** steps back through them.
+- The user stays in control of the result. Agent edits appear live in the open Scene, graph and asset editors; each one is listed in **Changes** and opens its asset at the changed Actor, node or field; the user can select, move, rewire, edit, undo or delete what the agent made at any time, the same as their own work, including while the agent is still running.
+- The agent and the user share one project state. Before each tool call the agent's view of an asset is checked against the editor's; if the user changed it meanwhile, the tool reports the current state instead of overwriting it, and the agent continues from there.
 - The tool contract is versioned with the engine and generated from the same descriptors as the editor (engine components, node catalog), so a new component or node is available to agents without separate work.
 
 ## Permissions
@@ -136,12 +148,14 @@ The iOS and iPadOS apps carry the constraints; the desktop and Android builds fo
 
 Mockups of every surface, with the variations compared, are kept outside the repository. The decisions:
 
-- **Tab:** a chrome document, `agents`, pinned at the right end of the tab bar before Source Control, with a badge counting sessions that wait for an answer. On phones it is an icon button beside Source Control's.
-- **Windows:** **Sessions** (left), **Conversation** (centre), **Changes** with **Activity** tabbed in (right). On phones one window shows at a time with the bottom Window picker.
-- **Beside the Scene:** the Conversation window is also offered in the Scene and asset editors' window lists, so a person can watch the viewport while an agent works. It follows the tab; it is not a second system.
-- **Sessions:** grouped by state (**Needs you**, **Working**, **Done**), two-line rows naming the agent and its last activity.
-- **Composer:** one summary control (model, effort, mode) that opens a menu, or a bottom Sheet on touch, holding the agent's config options. Context chips above the text (**Scene**, **Selection**, `@` assets). Send becomes Stop while a turn runs.
-- **Model picker:** a new session picks agent then model from a nested menu that says where each agent runs and how it is paid; inside a session the picker lists that agent's models.
+- **Agents button:** pinned at the right end of the tab bar before Source Control, with a badge counting sessions that wait for an answer. On phones it is an icon button beside Source Control's. What it does depends on the mode.
+- **Two modes, one system.** The same sessions, conversation and composer show in either; **Expand** and **Minimise** buttons in the Conversation header switch between them, and the last mode used is remembered per device in Engine Settings.
+  - **Expanded:** Agents is its own chrome document, as Source Control is: the button is its tab, and the workspace holds **Sessions** (left), **Conversation** (centre) and **Changes** with **Activity** tabbed in (right).
+  - **Minimised:** Agents is one window docked in whichever document is open, so the Scene, graph or asset stays visible and editable beside it. The button shows and hides that window and is not a tab. Sessions are a dropdown in the window's header, and Changes opens from it.
+  - Phones use the expanded mode only, one window at a time with the bottom Window picker.
+- **Sessions:** grouped by state (**Needs you**, **Working**, **Done**), one 28px row each: status dot, title, and the agent as a trailing label.
+- **Composer:** one summary control (model, effort, mode) that opens a menu, or a bottom Sheet on touch, holding the agent's config options. The session's agent is a fixed label beside it, not a choice. Context chips above the text (**Scene**, **Selection**, `@` assets). Send becomes Stop while a turn runs.
+- **Model picker:** a new session picks agent then model from a nested menu that says where each agent runs and how it is paid; inside a session the picker lists only that agent's models.
 - **Effort:** a ToggleGroup row inside the model menu, shown only when the agent reports an effort option, using the agent's own value names.
 - **Status bar:** the count of running agents; nothing polls.
 - Built from the catalog: `DropdownMenu`, `NestedMenu`, `SearchDropdown`, `ToggleGroup`, `Sheet`, `TreeView` rows, `WindowedList`, `MarkupAutocompleteTextarea`, `Empty`, `MessageDetails`. New kit pieces (conversation message list, tool call row, permission request, composer) join [components.md](components.md) and the Component Gallery.
@@ -150,6 +164,7 @@ Mockups of every surface, with the variations compared, are kept outside the rep
 
 What exists today and what each part must change. No agent, RPC or MCP code exists anywhere yet. Check these against the code before building; they are a starting map, not a contract.
 
+- **Minimised mode:** a window offered in every document kind's window list (`window-catalog.ts`, `listDockWindows`), shown and hidden from the chrome bar rather than from the Windows menu alone; the chrome bar needs a pinned button that is not a document tab. The mode is a field in `engineSettingsSchema`.
 - **Tab:** `ChromeDocumentKind` and the chrome ids (`packages/core/src/document.ts`), `pinStickyTabs` and a `setAgentsTab` beside `setSourceControlTab` (`apps/editor/src/services/document-service.ts`), the pinned-end tab and the phone button (`apps/editor/src/components/editor-chrome-bar.tsx`), the icon (`chrome-document-icon.tsx`), the document kind and window lists (`apps/editor/src/shell/window-catalog.ts`), the workspace branch (`components/document-workspace.tsx`) and a lazy panel family (`shell/panel-registry.tsx`). Follow [DockView asset editor tabs](../rules/dockview-editor-tabs.md).
 - **Settings:** `engineSettingsSchema` (`packages/vfs/src/app-settings.ts`), `ENGINE_CATEGORIES` and `ENGINE_GROUPS` (`apps/editor/src/lib/settings-catalog.ts`), `ENGINE_SETTING_FIELDS` (`lib/settings-search.ts`), a lazy page in `components/engine-settings-form.tsx`, the host filter in `components/settings-modal.tsx`, and a section in `components/homepage-account-center.tsx`.
 - **Secrets:** `SecretStore` (`packages/vfs/src/secret-store.ts`) as Source Control's `CredentialStore` uses it (`packages/source-control/src/credentials.ts`); the origin rule of `authorizedHttp`; the link warning (`components/use-host-link.tsx`).
@@ -158,7 +173,7 @@ What exists today and what each part must change. No agent, RPC or MCP code exis
 - **Edits:** `DocumentEditingService` (`apps/editor/src/services/document-editing-service.ts`) and `EditSession` (`packages/edit/src/session.ts`) already carry every edit; the extension host (`apps/editor/src/lib/editor-extension-host.ts`) is the nearest existing operations API and shares its asset operations with the tool server. Asset create, move and delete are outside undo today; agents inherit that.
 - **Files:** `ProjectStorage` (`packages/core/src/storage-port.ts`) and `ProjectService.withExclusiveWrites` (`apps/editor/src/services/project-service.ts`). The shell's filesystem adapter and the Files tools sit on the pending-write overlay.
 - **Workers:** Haptic Agent and the shell run in a module worker like the import and diff workers; the tool server stays on the page, where the editing services live.
-- **Packages:** a new `@haptic/agents` (ACP client, transports, session store, tool contract, model adapters, no React and no Babylon), with the bridge as its own small app. Import boundaries join `eslint.config.js`.
+- **Packages:** a new `@haptic/agents` and the editor feature folder ([Module](#module)), with the bridge as its own small app. Chrome documents, window lists, settings categories and account sections are closed unions and literal lists today; the module needs them to accept registered entries.
 - **Docs:** `docs/editor/agents.md` and `docs/editor/settings.md` change with each step; `architecture/agents.md` holds the built design.
 
 ## Protocols
@@ -171,9 +186,9 @@ What exists today and what each part must change. No agent, RPC or MCP code exis
 ## Order
 
 1. Design and tool contract: `architecture/agents.md`.
-2. `@haptic/agents`: ACP client, the in-process transport and a scripted fake agent.
+2. The module seam: registered chrome documents, windows, settings and account sections, the build flag, the lint boundary. Then `@haptic/agents`: ACP client, the in-process transport and a scripted fake agent.
 3. Tool server: Read and Context tools, then Edit tools through the editing services, with permissions.
-4. The Agents tab on desktop: Sessions, Conversation, Changes, the composer and pickers, against the fake agent.
+4. The Agents tab on desktop in expanded mode: Sessions, Conversation, Changes, the composer and pickers, against the fake agent. Then minimised mode and the remembered switch.
 5. Local agents on desktop: stdio transport, loopback MCP, the registry list, the agent's own sign-in.
 6. Gate: on desktop, a local agent adds a variable and graph nodes to a class, the user undoes them, and Source Control shows the saved change.
 7. Agent Bridge and pairing; native WebSocket; the tab on iPad and phone.
@@ -187,7 +202,6 @@ What exists today and what each part must change. No agent, RPC or MCP code exis
 
 | Decision | Recommendation |
 | --- | --- |
-| Where the tab is switched on | Engine Settings, per device, as requested; `project.json` stays free of agent settings |
 | API keys in the iOS app | Ship them, and be ready to remove them from iOS alone if review rejects; paired computers remain |
 | Bridge encryption on a local network | A self-signed certificate pinned at pairing, so traffic is encrypted without a public certificate |
 | Bridge distribution | Inside the desktop editor first; a standalone command for computers without Haptic afterwards |
