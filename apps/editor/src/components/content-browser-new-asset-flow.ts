@@ -167,6 +167,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       if (newExtensionType) {
         const created = await createExtensionAsset({
           registry: assetRegistry,
+          pending: true,
           rootId: destination.rootId,
           folderRelative: destination.relative,
           type: newExtensionType,
@@ -188,14 +189,17 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       if (type === "TimelineClip2D" || type === "TimelineClip3D") {
         timelineAsset = newTimelineAsset ?? (await createProjectAsset({
           registry: assetRegistry,
+          pending: true,
           rootId: destination.rootId,
           folderRelative: destination.relative,
           type: "Timeline",
           name: `${name} Timeline`,
         })).header.guid;
       }
+      // New assets stay unsaved, in memory, until Save All.
       const created = await createProjectAsset({
         registry: assetRegistry,
+        pending: true,
         rootId: destination.rootId,
         folderRelative: destination.relative,
         type,

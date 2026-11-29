@@ -1,4 +1,4 @@
-import { classIdForAssetPath, ENGINE_VERSION } from "@haptic/core";
+import { classIdForAssetPath, ENGINE_VERSION, type PendingWrites } from "@haptic/core";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
 import { executeScriptInImportResults, UnconfirmedExecuteScriptError } from "./execute-script-scan";
@@ -18,19 +18,26 @@ import { DEFAULT_THUMBNAIL_MAX_EDGE, generateThumbnailBytes } from "./thumbnails
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-export async function createAssetUnlocked(host: RegistryHost, rootId: string, relativePath: string, result: ImportResult): Promise<IndexedAsset> {
+export async function createAssetUnlocked(host: RegistryHost, rootId: string, relativePath: string, result: ImportResult, options: { pending?: boolean } = {}): Promise<IndexedAsset> {
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
+  const pending = options.pending ? host.pendingOf(root) : null;
+  if (options.pending && !pending) throw new Error(`New assets cannot be held unsaved in ${root.pathPrefix}.`);
   const path = joinRootPath(root, relativePath);
   const conflict = `Asset already exists: ${path}`;
-  return host.withReservedPath(path, conflict, () => writeCreatedAsset(host, root, path, result, conflict));
+  return host.withReservedPath(path, conflict, () => writeCreatedAsset(host, root, path, result, conflict, pending));
 }
 
-async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: string, result: ImportResult, conflict: string): Promise<IndexedAsset> {
+/**
+ * With `pending`, the file is held there instead of written, and a folder it
+ * needs is not created either: the pending file implies it until the flush
+ * writes both, so a discarded asset leaves no empty folder.
+ */
+async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: string, result: ImportResult, conflict: string, pending: PendingWrites | null = null): Promise<IndexedAsset> {
   const storage = host.storageOf(root);
   if (await storage.exists(path)) throw new Error(conflict);
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-  if (dir) {
+  if (dir && !pending) {
     await storage.mkdir(dir, true);
   }
 
@@ -77,7 +84,8 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
     chunks: split ? [split.document, ...result.chunks] : result.chunks,
     writeBlob: (sha256, data) => host.blobsOf(root).writeBlob(sha256, data),
   });
-  await storage.writeBinary(path, bytes);
+  if (pending) pending.stage(path, bytes);
+  else await storage.writeBinary(path, bytes);
   const header = readHassetHeader(bytes);
   const mtime = await host.statMtime(storage, path);
   return host.indexCreatedHeader(root.id, path, header, mtime);

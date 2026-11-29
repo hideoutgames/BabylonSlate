@@ -344,7 +344,8 @@ export function EditorChromeBar({
     canRedoActiveDocument,
     isLayoutFocused,
   } = useActiveDocumentState();
-  const { dirtyDocuments, projectDirty } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
+  const unsaved = dirtyDocuments.length > 0 || unsavedAssets.length > 0 || projectDirty;
   const { graphsNeedCompile } = useCompileState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { control: materialRenderControl } = useMaterialRenderControl();
@@ -1041,21 +1042,15 @@ export function EditorChromeBar({
               key={`save:${projectName}`}
               icon={SaveAllIcon}
               iconOnly
-              label={
-                dirtyDocuments.length > 0 || projectDirty
-                  ? "Save All (unsaved changes)"
-                  : "Save All"
-              }
+              label={unsaved ? "Save All (unsaved changes)" : "Save All"}
               command="editor.saveAll"
               data-testid="save-all-project"
               className="chrome-icon-button"
-              disabled={
-                !projectName || (dirtyDocuments.length === 0 && !projectDirty)
-              }
+              disabled={!projectName || !unsaved}
               // Only a complete save shows success; Save Failed or the migration prompt explains the rest.
               onAction={async () => (await (onSaveProject ?? saveAll)()) === "saved"}
             />
-            {dirtyDocuments.length > 0 || projectDirty ? (
+            {unsaved ? (
               <span
                 data-testid="save-all-dirty"
                 className="pointer-events-none absolute top-0.5 end-0.5 size-1.5 rounded-full bg-destructive"

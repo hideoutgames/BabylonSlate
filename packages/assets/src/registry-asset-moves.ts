@@ -1,4 +1,4 @@
-import { SourceRevisionChangedError } from "@haptic/core";
+import { SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
 import { stampDocumentChunkName } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
@@ -17,7 +17,9 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
   if (newPath === asset.path) return asset;
   return host.withReservedPath(newPath, `Target path already exists: ${newPath}`, async () => {
     const bytes = await storage.readBinary(asset.path);
-    await moveStorageFile(storage, asset.path, newPath, bytes);
+    const pending = host.pendingOf(root);
+    if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, bytes);
+    else await moveStorageFile(storage, asset.path, newPath, bytes);
     // Keep inbound refs: guid identity is unchanged, only the storage path moves.
     if (host.byPath.get(asset.path) === asset) {
       host.byPath.delete(asset.path);
@@ -60,7 +62,12 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     }
     const dir = parentPath(newPath);
     if (dir) await targetStorage.mkdir(dir, true);
-    await targetStorage.writeBinary(newPath, bytes);
+    const sourcePending = host.pendingOf(source);
+    const targetPending = host.pendingOf(target);
+    if (sourcePending?.isPending(asset.path) && targetPending) {
+      // An unsaved asset stays unsaved; a target on other storage gets it written.
+      targetPending.stage(newPath, bytes);
+    } else await targetStorage.writeBinary(newPath, bytes);
     // If removal fails, the complete copy remains for recovery.
     await sourceStorage.remove(asset.path);
     host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
@@ -107,12 +114,21 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
   });
   if (newPath !== asset.path) {
-    await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
+    const root = host.roots.get(asset.rootId);
+    const pending = root ? host.pendingOf(root) : null;
+    if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);
+    else await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
     host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
     return host.indexHeader(asset.rootId, newPath, readHassetHeader(encoded), false, await host.statMtime(storage, newPath));
   }
   await storage.writeBinary(asset.path, encoded);
   return host.indexHeader(asset.rootId, asset.path, readHassetHeader(encoded), false, await host.statMtime(storage, asset.path));
+}
+
+/** An unsaved asset moves in memory: nothing is written, and the old path stops existing. */
+function movePendingFile(pending: PendingWrites, from: string, to: string, bytes: Uint8Array): void {
+  pending.stage(to, bytes);
+  pending.discard([from]);
 }
 
 /**

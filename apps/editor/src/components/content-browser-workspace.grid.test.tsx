@@ -13,7 +13,7 @@ import { zipSync } from "fflate";
 import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultPluginSettings, createExtensionSettings, encodeAssetDocument, normalizeExtensionContributions, projectContentRoot } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
-import { MemoryStorageAdapter } from "@haptic/vfs";
+import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import { createThumbnailVersionStore, TREE_ROW_HEIGHT, type ThumbnailVersionStore } from "@haptic/editor-kit";
 import { ContentBrowserWorkspace } from "./content-browser-workspace";
 import { KeybindProvider } from "../context/keybind-context";
@@ -51,6 +51,8 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     repairAfterAssetDelete: vi.fn(async () => {}),
     replaceClassReferencesBeforeDelete: vi.fn(async () => {}),
     openDocuments: [] as unknown[],
+    dirtyDocuments: [] as unknown[],
+    unsavedAssets: [] as { path: string; label: string }[],
     setActiveDocument: vi.fn(),
     tabOrder: [] as string[],
     loadAssetThumbnail,
@@ -226,6 +228,8 @@ afterEach(async () => {
   docs.sourceControl.lockStateForPath.mockReset().mockReturnValue(null);
   docs.sourceControl.transferLock.mockReset().mockResolvedValue(undefined);
   docs.openDocuments = [];
+  docs.dirtyDocuments = [];
+  docs.unsavedAssets = [];
   docs.extensionSnapshot = { ...docs.extensionSnapshot, assetTypes: [] };
   docs.pluginDescriptors = [];
   docs.showPluginContent = false;
@@ -580,6 +584,22 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByText(/unreadable.png: File access expired/)).toBeTruthy();
     expect(busyWhileReading).toBe(true);
     expect(screen.getByTestId("content-browser-import").hasAttribute("disabled")).toBe(false);
+  });
+  it("marks a never-saved asset and one with unsaved edits in an open tab with the unsaved star, and no other", () => {
+    installRegistry([texture(0), texture(1), texture(2)]);
+    docs.unsavedAssets = [{ path: "assets/tex-0.hasset", label: "tex-0" }];
+    docs.dirtyDocuments = [{ id: "texture:assets/tex-1.hasset", ref: { kind: "texture", path: "assets/tex-1.hasset", label: "tex-1" }, dirty: true }];
+    render(<ContentBrowserWorkspace />);
+    const marker = (index: number) => within(screen.getByTestId(`content-item-assets/tex-${index}.hasset`)).queryByLabelText("Unsaved Changes");
+    expect(marker(0)?.textContent).toBe("*");
+    expect(marker(1)?.textContent).toBe("*");
+    expect(marker(2)).toBeNull();
+    // The folder tree's asset rows carry the same mark, in their names; folders never do.
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    expect(within(tree).getByRole("treeitem", { name: "tex-0 Unsaved Changes" })).toBeTruthy();
+    expect(within(tree).getByRole("treeitem", { name: "tex-1 Unsaved Changes" })).toBeTruthy();
+    expect(within(tree).getByRole("treeitem", { name: "tex-2" })).toBeTruthy();
+    expect(within(tree).getAllByLabelText("Unsaved Changes")).toHaveLength(2);
   });
   it("blocks other actions while a Duplicate runs and reports its failure", async () => {
     installRegistry([texture(0)]);
@@ -937,7 +957,7 @@ describe("ContentBrowserWorkspace grid window", () => {
 
     await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "extension-asset", path: "assets/Drizzle.hasset", label: "Drizzle" }));
     expect(createAsset).toHaveBeenCalledExactlyOnceWith("project", "Drizzle.hasset",
-      expect.objectContaining({ type: "extension.weather.preset", name: "Drizzle", payload: { rain: 3 } }));
+      expect.objectContaining({ type: "extension.weather.preset", name: "Drizzle", payload: { rain: 3 } }), { pending: true });
   });
 
   it("retains the new asset draft when the storage write fails", async () => {
@@ -1924,14 +1944,16 @@ describe("ContentBrowserWorkspace grid window", () => {
 
 describe("ContentBrowserWorkspace creating assets", () => {
   /**
-   * A real registry over memory storage. `noteAssetsCreated` advances the epoch
-   * and re-renders as the provider does, so what the grid and dialogs show
-   * after a create is exactly what the mounted registry indexed on write.
+   * A real registry over memory storage with the editor's pending writes, so
+   * creations stay unsaved as in the editor. `noteAssetsCreated` advances the
+   * epoch and re-renders as the provider does, so what the grid and dialogs
+   * show after a create is exactly what the mounted registry indexed.
    */
   async function mountProject() {
-    const storage = new MemoryStorageAdapter("documents");
-    await storage.openDocumentsProject("test.hproject");
-    const registry = new AssetRegistry(storage);
+    const disk = new MemoryStorageAdapter("documents");
+    await disk.openDocumentsProject("test.hproject");
+    const storage = new PendingWriteStorage(disk);
+    const registry = new AssetRegistry(storage, { pendingWrites: storage });
     await registry.mountRoot(projectContentRoot());
     docs.assetRegistry = registry;
     docs.thumbnailsEnabled = false;

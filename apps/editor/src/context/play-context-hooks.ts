@@ -81,7 +81,7 @@ export interface PlayContextValue {
 export type PlayRequestInputs = Pick<ActiveDocumentState, "activeDocumentId">
   & Pick<ProjectState, "projectDocument">
   & Pick<RegistryState, "assetRegistry" | "extensionService" | "projectGuid">
-  & Pick<SaveState, "dirtyDocuments" | "projectDirty">
+  & Pick<SaveState, "dirtyDocuments" | "unsavedAssets" | "projectDirty">
   & Pick<CompileState, "graphsNeedCompile">
   & {
     /** The open Scene documents in tab order. */
@@ -97,11 +97,6 @@ export type PlayUnsavedPrompt = {
   previewBuild: boolean;
   options?: PlayOptions;
 };
-
-/** The names a save prompt lists: each dirty document, then Project Settings when the project is dirty. */
-export function dirtyDocumentLabels(documents: readonly { ref: { label: string } }[], projectDirty: boolean): string[] {
-  return [...documents.map((doc) => doc.ref.label), ...(projectDirty ? ["Project Settings"] : [])];
-}
 
 export const PlayContext = createContext<PlayContextValue | null>(null);
 // Single values of the Play state, each in a context of its own: a reader

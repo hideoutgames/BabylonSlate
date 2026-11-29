@@ -171,3 +171,19 @@ export interface ProjectStorage {
   remove(path: string): Promise<void>;
   stat(path: string): Promise<FileStat>;
 }
+
+/**
+ * Files a project storage holds in memory instead of writing them (assets
+ * created in the editor and not yet saved). Every read of the storage that
+ * owns them sees them; a write to a pending path stays pending.
+ * @see .agents/reference/architecture/vfs.md#pending-writes
+ */
+export interface PendingWrites {
+  /** Hold `bytes` for `path` in memory; replaces the path's pending bytes. */
+  stage(path: string, bytes: Uint8Array): void;
+  isPending(path: string): boolean;
+  /** Every pending path, sorted. */
+  pendingPaths(): string[];
+  /** Drop pending paths (all when omitted, and the descendants of a folder path); nothing is written. */
+  discard(paths?: readonly string[]): void;
+}

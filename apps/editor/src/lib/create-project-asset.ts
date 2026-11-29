@@ -29,9 +29,15 @@ import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGr
 import { PROJECT_CONTENT_ROOT_ID } from "./plugin-ui";
 import { classIdForGraphPath } from "../services/script-compiler";
 
-/** The single New Asset write path (Content Browser and picker Create New rows). */
+/**
+ * The single New Asset write path (Content Browser and picker Create New
+ * rows). With `pending`, the asset is held in memory, unsaved, until Save All
+ * writes it (`AssetRegistry.createAsset`).
+ */
 export async function createProjectAsset(options: {
   registry: Pick<AssetRegistry, "createAsset"> & Partial<Pick<AssetRegistry, "list">>;
+  /** Hold the new asset unsaved until Save All instead of writing its file now. */
+  pending?: boolean;
   rootId: string;
   /** Folder inside the root (`Levels`), empty for the root itself. */
   folderRelative: string;
@@ -124,12 +130,14 @@ export async function createProjectAsset(options: {
     options.rootId,
     joinAssetFolderPath(options.folderRelative, fileName),
     result,
+    { pending: options.pending },
   );
 }
 
-/** New Asset's write for an extension asset type: `<Name>.hasset` holding every field's default. */
+/** New Asset's write for an extension asset type: `<Name>.hasset` holding every field's default, unsaved with `pending`. */
 export async function createExtensionAsset(options: {
   registry: Pick<AssetRegistry, "createAsset">;
+  pending?: boolean;
   rootId: string;
   folderRelative: string;
   type: ExtensionAssetTypeDescriptor;
@@ -146,7 +154,7 @@ export async function createExtensionAsset(options: {
     dependencies: [],
     payload: newExtensionAssetPayload(options.type),
     chunks: [],
-  });
+  }, { pending: options.pending });
 }
 
 /** Types a picker may offer as Create New rows (editor-only tools, and clips that need a Timeline Asset first, excluded). */
@@ -290,7 +298,8 @@ type PickerRegistry = Pick<AssetRegistry, "createAsset" | "list" | "listRoots">;
 
 /**
  * Creates an asset for a picker's Create New row: unique name, owning-document
- * folder, and Class lineage from the project. Returns the indexed asset.
+ * folder, and Class lineage from the project. The asset stays unsaved until
+ * Save All. Returns the indexed asset.
  */
 export async function createPickerAsset(options: {
   registry: PickerRegistry;
@@ -335,6 +344,7 @@ export async function createPickerAsset(options: {
     classIds,
   });
   return createProjectAsset({
+    pending: true,
     registry,
     rootId: folder.rootId,
     folderRelative: folder.relative,

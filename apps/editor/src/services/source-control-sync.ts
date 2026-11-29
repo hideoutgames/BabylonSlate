@@ -133,6 +133,13 @@ export interface SyncConfigureInput {
   settings: SourceControlProjectSettings;
   folder: ProjectFolderHandle | null;
   storage: ProjectStorage;
+  /**
+   * The project as the editor reads it, unsaved new assets included
+   * (`ProjectService.assetReadStorage`): Remove Unused Files takes the asset
+   * references that keep a blob from it, so a blob only an unsaved asset
+   * names stays. Defaults to `storage`.
+   */
+  assetStorage?: ProjectStorage;
   platform: string;
   testMode: boolean;
   /** The registry's view of a changed `.hasset`, for names, icons and blob grouping. */
@@ -171,6 +178,11 @@ const PUBLISHING_REASON = "Read-only while publishing";
 const STORAGE_WRITES = new Set<PropertyKey>(["writeText", "writeBinary", "mkdir", "remove"]);
 
 /** `storage`, whose writes go to `writer()` while it names one (the Git client's own writes while it holds the project's writes). */
+/** Where Remove Unused Files reads asset references: the editor's view (unsaved assets included) bound to the folder, else `storage`. */
+function assetReferences(input: SyncConfigureInput, storage: ProjectStorage): ProjectStorage {
+  return input.assetStorage && input.folder ? folderBoundStorage(input.assetStorage, input.folder.id) : storage;
+}
+
 function writesThrough(storage: ProjectStorage, writer: () => ProjectStorage | null): ProjectStorage {
   return new Proxy(storage, {
     get(target, key) {
@@ -697,9 +709,9 @@ export class SourceControlSyncService {
   async findUnusedFiles(): Promise<UnusedFiles> {
     const revision = this.revision;
     let found: UnusedFiles | null = null;
-    const ran = await this.run(null, "Could Not Find Unused Files", async ({ port, storage, signal }) => {
+    const ran = await this.run(null, "Could Not Find Unused Files", async ({ port, input, storage, signal }) => {
       const { committedBlobNames, unusedLfsObjects } = await import("./source-control-unused-files");
-      found = await unusedLfsObjects(storage, await port.removableLfsObjects({ signal, references: committedBlobNames }), signal);
+      found = await unusedLfsObjects(assetReferences(input, storage), await port.removableLfsObjects({ signal, references: committedBlobNames }), signal);
     }, revision, { rethrow: true });
     if (!ran || !found) throw new Error("The project closed while finding unused files.");
     return found;
@@ -737,7 +749,7 @@ export class SourceControlSyncService {
       try {
         removed = await input.exclusiveWrites(
           REMOVING_UNUSED_REASON,
-          (writer) => removeUnusedLfsObjects(storage, folderBoundStorage(writer, folder), candidates, { reading: waiting, removing: signal, onRemoving }),
+          (writer) => removeUnusedLfsObjects(assetReferences(input, storage), folderBoundStorage(writer, folder), candidates, { reading: waiting, removing: signal, onRemoving }),
           waiting,
         );
       } catch (error) {
