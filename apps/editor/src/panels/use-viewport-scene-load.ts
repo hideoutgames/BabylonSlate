@@ -29,6 +29,7 @@ import {
 } from "../lib/play-content";
 import { fontMsdfMapsFromPairs, fontGuidsForSceneRepresentation } from "../lib/play-fonts";
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
+import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import {
   changedTextureEncodings,
   sceneViewportAssetKey,
@@ -36,6 +37,9 @@ import {
   sceneViewportTextureEncodings,
   stableViewportPayloadRevisions,
   viewportOpenDocumentKey,
+  sceneViewportRootGuids,
+  VIEWPORT_WORKING_DOCUMENT_KINDS,
+  viewportWorkingDocumentKey,
   viewportPayloadRevisions,
 } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
@@ -221,10 +225,18 @@ export function useViewportSceneLoad({
   }
   const assetScanScene = assetScanSceneRef.current;
 
+  // Unsaved edits of the assets this Scene reads, at any depth (a Material Instance's parent Material, a Tilemap's
+  // Tileset), reach it as they are made: the collectors read open tabs over saved files.
+  const workingDocuments = useOpenDocumentsOfKinds(VIEWPORT_WORKING_DOCUMENT_KINDS);
+  const workingDocumentKey = useMemo(() => {
+    void registryEpoch;
+    return viewportWorkingDocumentKey(sceneViewportRootGuids(assetScanScene), assetRegistry?.list() ?? [], workingDocuments);
+  }, [assetRegistry, assetScanScene, registryEpoch, workingDocuments]);
   const viewportAssetsKey = useMemo(() => {
     void registryEpoch;
     return JSON.stringify([
       sceneViewportAssetKey(assetScanScene, assetRegistry?.list() ?? []),
+      workingDocumentKey,
       textureLodKey,
       effectsAssetGuidsKey,
       projectDocument?.settings.twoD,
@@ -237,6 +249,7 @@ export function useViewportSceneLoad({
     discardedTilemaps,
     registryEpoch,
     textureLodKey,
+    workingDocumentKey,
     effectsAssetGuidsKey,
     projectDocument?.settings.twoD,
     projectDocument?.settings.fonts,

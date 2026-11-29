@@ -872,6 +872,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         runForegroundRescan: () => runForegroundRescanRef.current(),
         applyGraphChange,
         applySceneChange,
+        applyAssetDocumentChange,
       });
     });
     return () => {
