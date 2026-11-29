@@ -116,8 +116,8 @@ it("Rapier preserves the Movement capsule's overlap while sprite frames and visu
   world.spawnActorNow(trigger);
   const animation = createDefaultSpriteAnimationPayload();
   animation.frames = [
-    { textureGuid: "texture", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: { x: 0, y: 0, width: 1, height: 1 }, width: 100, height: 100 },
-    { textureGuid: "texture", durationMs: 100, pivot: { x: 0.25, y: 0.5 }, collision: { x: 0, y: 0, width: 0.5, height: 1 }, width: 200, height: 100 },
+    { textureGuid: "texture", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 100, height: 100 },
+    { textureGuid: "texture", durationMs: 100, pivot: { x: 0.25, y: 0.5 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" as const }], width: 200, height: 100 },
   ];
   const backend = await createPhysicsBackend({ kind: "2d", gravity: { x: 0, y: 0, z: 0 } });
   const sync = new PhysicsWorldSync(backend);

@@ -139,7 +139,7 @@ describe("scene-referenced Play content", () => {
       textureGuid: "hero-tex",
       pixelsPerUnit: 32,
       pivot: { x: 0.5, y: 1 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 64,
       height: 48,
     });

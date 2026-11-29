@@ -678,7 +678,8 @@ async function buildTilemap(ctx: FeatureTestContext): Promise<{ tilemap: string;
   ground.set(7, 1, tile(CELL.grassRight));
   ground.set(10, 1, tile(CELL.grassLeft));
   ground.set(5, 2, tile(CELL.crate));
-  ground.set(6, 2, tile(CELL.crateCross));
+  // Physics Only: it merges with the crate beside it for physics but casts no 2D shadow.
+  ground.set(6, 2, tile(CELL.crateSlash));
   for (let step = 0; step < RAMP_STEPS; step++) {
     const x = 11 + step;
     const y = 2 + step;
