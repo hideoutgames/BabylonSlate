@@ -18,7 +18,7 @@ export const sceneLayerNodes: NodeDefinition[] = [
     title: "Create Scene Layer",
     category: "scene-layer",
     latent: true,
-    // Layer is typed as the picked asset's Scene Layer class, so its script's members are in reach.
+    // Layer is typed as the picked asset's Scene Layer class (`SceneLayer:<guid>`), a subclass of SceneLayer.
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
