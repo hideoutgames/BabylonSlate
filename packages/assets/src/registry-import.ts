@@ -1,3 +1,4 @@
+import { CODE_REFERENCES_META, codeAssetReferences } from "./code-asset-references";
 import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
 import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
@@ -49,9 +50,11 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
   }
 
   const body = result.chunks.find((chunk) => chunk.id === DOCUMENT_CHUNK_ID);
-  const dependencyPayload = body
+  const storedPayload = body
     ? JSON.parse(textDecoder.decode(body.data)) as Record<string, unknown>
     : result.payload;
+  // A Code asset's references are in its source, which its `.ts` holds.
+  const dependencyPayload = code?.source !== undefined ? { ...storedPayload, source: code.source } : storedPayload;
   const classes: AssetDependencyClass[] = host.list()
     .filter((asset) => isClassAssetType(asset.header.type))
     .map((asset) => ({
@@ -86,7 +89,11 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
       mode: "thin",
       ...dependencies,
       parentClass: result.parentClass ?? null,
-      payload: split ? split.header : result.payload,
+      payload: {
+        ...(split ? split.header : result.payload),
+        // What the registry compares the `.ts` with when it changes outside the editor (`withCodeSourceReferences`).
+        ...(code?.source !== undefined ? { [CODE_REFERENCES_META]: codeAssetReferences(code.source) } : {}),
+      },
     },
     chunks: split ? [split.document, ...result.chunks] : result.chunks,
     writeBlob: (sha256, data) => host.blobsOf(root).writeBlob(sha256, data),

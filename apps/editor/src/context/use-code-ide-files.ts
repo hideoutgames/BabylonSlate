@@ -5,7 +5,8 @@ import { codeIdeFilesKey, syncCodeIdeFiles } from "../services/code-ide-files";
 /**
  * Keeps the open project's IDE support files (`haptic.d.ts`, a missing `tsconfig.json`) current: on
  * project open and whenever its Code assets, or the plugins mounting some, are created, renamed, moved,
- * deleted, enabled or disabled. Writes nothing
+ * deleted, enabled or disabled. With Code assets, `haptic.d.ts` declares the Engine API once the shared idle
+ * build of the node API is done. Writes nothing
  * while the project is read-only or locked; the next change tries again.
  */
 export function useCodeIdeFiles(projectService: ProjectService, registryEpoch: number): void {
@@ -19,7 +20,14 @@ export function useCodeIdeFiles(projectService: ProjectService, registryEpoch: n
     const key = codeIdeFilesKey(assets);
     if (syncedRef.current?.guid === guid && syncedRef.current.key === key) return;
     syncedRef.current = { guid, key };
-    syncCodeIdeFiles(projectService.storagePort, assets, (asset) => registry.getRoot(asset.rootId)).catch((error: unknown) => {
+    // With Code assets, the Engine API's declarations, after the idle build of the node API the Code tab also waits
+    // for (loaded here, never on the boot path); without any, nothing builds it and `Engine` stays `any`.
+    const engineApi = key === "" ? Promise.resolve(undefined) : import("../lib/code-ide-engine-api").then((module) => module.codeIdeEngineApi());
+    engineApi.then((api) => {
+      // A newer change started its own sync meanwhile.
+      if (syncedRef.current?.guid !== guid || syncedRef.current.key !== key) return [];
+      return syncCodeIdeFiles(projectService.storagePort, assets, (asset) => registry.getRoot(asset.rootId), api);
+    }).catch((error: unknown) => {
       // Not written now (a read-only folder, a full disk): the next change retries.
       if (syncedRef.current?.guid === guid && syncedRef.current.key === key) syncedRef.current = null;
       console.warn("[editor] Could not write the IDE support files", error);

@@ -1,4 +1,5 @@
 import { findCodeCalls, parseAssetReference } from "@haptic/core";
+import type { HassetHeader } from "./hasset";
 
 /**
  * The functions whose first argument is an Asset Reference a Code class depends on. `loadAsset` resolves without
@@ -29,4 +30,40 @@ export function codeAssetReferences(source: string): Array<{ guid: string; requi
 /** The guids of `codeAssetReferences`. */
 export function codeAssetReferenceGuids(source: string): string[] {
   return codeAssetReferences(source).map((reference) => reference.guid);
+}
+
+/**
+ * Header payload key of the references a Code asset's source had when it was saved (`codeAssetReferences`). The
+ * source is the `.ts` beside the asset, which an external editor can change without a save: the registry then
+ * replaces those references in the indexed dependencies with the ones the file has now (`withCodeSourceReferences`).
+ */
+export const CODE_REFERENCES_META = "codeReferences";
+
+type CodeReference = { guid: string; required: boolean };
+
+function savedCodeReferences(header: Pick<HassetHeader, "payload">): CodeReference[] {
+  const saved = header.payload?.[CODE_REFERENCES_META];
+  return Array.isArray(saved)
+    ? saved.filter((entry): entry is CodeReference => typeof entry === "object" && entry !== null && typeof (entry as CodeReference).guid === "string")
+    : [];
+}
+
+/**
+ * `header` with the dependencies the Code source `source` names in place of those it named when saved, so an edit
+ * of the `.ts` outside the editor (a reference added or removed) is a dependency change after the next scan.
+ * Unchanged references return `header` itself.
+ */
+export function withCodeSourceReferences(header: HassetHeader, source: string): HassetHeader {
+  const saved = savedCodeReferences(header);
+  const now = codeAssetReferences(source);
+  const same = saved.length === now.length && saved.every((entry, index) => entry.guid === now[index]!.guid && entry.required === now[index]!.required);
+  if (same) return header;
+  const old = new Set(saved.map((entry) => entry.guid));
+  const kept = (list: readonly string[]) => list.filter((guid) => !old.has(guid));
+  return {
+    ...header,
+    dependencies: [...new Set([...kept(header.dependencies), ...now.map((entry) => entry.guid)])],
+    requiredDependencies: [...new Set([...kept(header.requiredDependencies), ...now.filter((entry) => entry.required).map((entry) => entry.guid)])],
+    payload: { ...header.payload, [CODE_REFERENCES_META]: now },
+  };
 }

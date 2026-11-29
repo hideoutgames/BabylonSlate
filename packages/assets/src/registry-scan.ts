@@ -1,5 +1,5 @@
 import { codeAssetPathForSource, codeSourcePathFor, isCodeAssetPath, isStorageNotFound, SourceRevisionChangedError, type ProjectStorageReader } from "@haptic/core";
-import { combinedCodeMtime } from "./registry-companions";
+import { combinedCodeMtime, headerFollowingCodeSource } from "./registry-companions";
 import { createReadAhead } from "./bounded-concurrency";
 import type { ContentRoot } from "./content-root";
 import { readAssetCatalog } from "./payload-loader";
@@ -100,7 +100,10 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
 async function readScannedCatalog(storage: ProjectStorageReader, path: string, sizeHint: number | null | undefined) {
   for (let attempt = 1; ; attempt++) {
     // The listing's size is a hint for the first attempt only: a retry follows a change.
-    try { return await readAssetCatalog(storage, path, {}, attempt === 1 ? sizeHint : undefined); }
+    try {
+      const catalog = await readAssetCatalog(storage, path, {}, attempt === 1 ? sizeHint : undefined);
+      return { ...catalog, header: await headerFollowingCodeSource(storage, path, catalog.header) };
+    }
     catch (error) {
       if (!(error instanceof SourceRevisionChangedError) || attempt === 3) throw error;
     }

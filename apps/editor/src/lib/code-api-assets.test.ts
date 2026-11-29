@@ -192,9 +192,12 @@ describe("a literal Asset Reference after its asset is renamed and moved", () =>
     const source = `export default class Loader extends Actor {
   override beginPlay() { this.log(Engine.Assets.loadAsset<DataDefinition>("assets/Stats.datadefinition.hasset#stats")); }
 }`;
+    // The source is the asset's `.ts` (written here as an external editor would, after the asset): the registry reads
+    // its references from that file.
     await storage.writeBinary("assets/Loader.code.hasset", await encodeAssetDocument({
-      guid: "loader", type: "Code", name: "Loader", version: 1, payload: { source, tickEnabled: true, tickInterval: 0, defaults: {} },
+      guid: "loader", type: "Code", name: "Loader", version: 1, payload: {},
     }, { parentClass: "Actor" }));
+    await storage.writeText("assets/Loader.ts", source);
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     await registry.renameAsset("stats", "Weapon Stats");

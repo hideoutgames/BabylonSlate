@@ -1,4 +1,7 @@
-import { codeSourcePathFor, isCodeAssetPath, isStorageNotFound, type PendingWrites, type ProjectStorage } from "@haptic/core";
+import { CODE_ASSET_TYPE, codeSourcePathFor, isCodeAssetPath, isStorageNotFound, type PendingWrites, type ProjectStorage, type ProjectStorageReader } from "@haptic/core";
+import { readCodeSource } from "./code-asset-files";
+import { withCodeSourceReferences } from "./code-asset-references";
+import type { HassetHeader } from "./hasset";
 import type { RegistryHost } from "./registry-types";
 import { moveStorageFile } from "./storage-move";
 
@@ -95,4 +98,15 @@ export async function removeCompanion(host: RegistryHost, storage: ProjectStorag
 export function combinedCodeMtime(mtime: number | null, sourceMtime: number | null | undefined): number | null {
   if (sourceMtime === undefined) return mtime === null ? null : mtime + 0.5;
   return mtime === null ? sourceMtime : sourceMtime === null ? mtime : Math.max(mtime, sourceMtime);
+}
+
+/**
+ * A Code asset's header as the registry indexes it: its dependencies follow the references its `.ts` names now
+ * (`withCodeSourceReferences`), so editing the file outside the editor changes them at the next scan. Every other
+ * header, and a Code asset whose `.ts` is missing, is returned as read.
+ */
+export async function headerFollowingCodeSource(storage: ProjectStorageReader, path: string, header: HassetHeader): Promise<HassetHeader> {
+  if (!isCodeAssetPath(path) || header.type !== CODE_ASSET_TYPE) return header;
+  const source = await readCodeSource(storage, path);
+  return source ? withCodeSourceReferences(header, source.source) : header;
 }

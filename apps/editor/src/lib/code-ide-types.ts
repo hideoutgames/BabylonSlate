@@ -41,19 +41,17 @@ export type CodeIdeClass =
   | { classId: string; sourcePath?: undefined };
 
 /**
- * The global Engine API's metadata (another change fills it in): namespaced functions and the names it adds to
- * `Math`. Until it is passed, `haptic.d.ts` declares `Engine` as `any`.
+ * The engine functions' declarations (`code-api-declarations.ts`, from the node API): `Engine` with `Engine.Assets` and
+ * `Engine.GlobalEvents`, the engine's `Math` additions, the asset types, and one `<Base>EngineMembers` interface per
+ * base with the engine members its classes have on `this`. Until the node API is built, `Engine` is `any`.
  */
-export interface EngineApiManifest {
-  functions: ReadonlyArray<{
-    namespace: string;
-    name: string;
-    params: ReadonlyArray<{ name: string; type: string; optional?: boolean }>;
-    returns: string;
-    async?: boolean;
-    description?: string;
-  }>;
-  mathAdditions: readonly string[];
+export interface CodeIdeEngineApi {
+  /** `engineApiDeclarations` then `engineMemberDeclarations`, as script declarations. */
+  declarations: string;
+  /** The bases with a `<Base>EngineMembers` interface, which their class declarations merge. */
+  memberBases: readonly string[];
+  /** Type names the declarations declare (the asset types), which the loose engine types leave to them. */
+  typeNames: readonly string[];
 }
 
 /** Every engine base's members (inherited ones included, as `codeBaseMembersFor` gives them), by base id. */
@@ -65,17 +63,8 @@ export interface CodeIdeTypesInput {
   /** The script context's members (`this.ctx.…`), as the Code tab completes them. */
   contextMembers: readonly string[];
   codeClasses: readonly CodeIdeClass[];
-  engineApi?: EngineApiManifest;
+  engineApi?: CodeIdeEngineApi;
   baseMembers?: BaseClassMemberTable;
-}
-
-/**
- * Extension point: the global Engine API's declarations from its manifest. Empty without one, and the file then
- * declares `Engine` as `any` so IDE users are not blocked. The Engine API change fills this in.
- */
-export function engineApiDeclarations(manifest?: EngineApiManifest): string[] {
-  void manifest;
-  return [];
 }
 
 /** A member's declaration line, at `optional` for one merged into the global `Object`. */
@@ -141,7 +130,7 @@ const KNOWN_TYPE_NAMES = new Set([
  * are `any`, so a template's annotation always resolves.
  */
 function engineTypeAliases(input: CodeIdeTypesInput): string[] {
-  const declared = new Set([...KNOWN_TYPE_NAMES, ...input.bases.map((base) => base.id)]);
+  const declared = new Set([...KNOWN_TYPE_NAMES, ...input.bases.map((base) => base.id), ...input.engineApi?.typeNames ?? []]);
   const names = new Set<string>();
   for (const members of Object.values(input.baseMembers ?? {})) {
     for (const member of members) {
@@ -205,16 +194,18 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
     name: "Engine base classes",
     render: (input) => {
       const members = baseClassMembers(input.baseMembers);
-      return input.bases.flatMap((base) => baseDeclaration(base, members, input.baseMembers ?? {}, input.bases));
+      const merged = new Set(input.engineApi?.memberBases ?? []);
+      return input.bases.flatMap((base) => [
+        ...baseDeclaration(base, members, input.baseMembers ?? {}, input.bases),
+        // The engine members on `this` (`this.getActorLocation()`), declared with the Engine API below.
+        ...(merged.has(base.id) && !LIBRARY_GLOBALS.has(base.id) ? [`interface ${base.id} extends ${base.id}EngineMembers {}`] : []),
+      ]);
     },
   },
   { name: "Engine types", render: (input) => engineTypeAliases(input) },
   {
     name: "Engine API",
-    render: (input) => {
-      const declarations = engineApiDeclarations(input.engineApi);
-      return declarations.length > 0 ? declarations : ["declare const Engine: any;"];
-    },
+    render: (input) => input.engineApi ? input.engineApi.declarations.trimEnd().split("\n") : ["declare const Engine: any;"],
   },
   {
     name: "Project Code classes",
@@ -302,9 +293,11 @@ export function codeIdeTypesInput(
   assets: ReadonlyArray<ClassAssetRef & { path: string }>,
   contextMembers: readonly string[],
   inProjectFolder?: (asset: ClassAssetRef & { path: string }) => boolean,
+  engineApi?: CodeIdeEngineApi,
 ): CodeIdeTypesInput {
   return {
     engineVersion: ENGINE_VERSION, bases: codeIdeBases(), contextMembers,
     codeClasses: codeIdeClasses(assets, inProjectFolder), baseMembers: codeIdeMemberTable(),
+    ...(engineApi ? { engineApi } : {}),
   };
 }

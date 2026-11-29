@@ -26,7 +26,7 @@ import { createAssetUnlocked, importFile, type ImportFileExtras } from "./regist
 import { copyFolder, duplicateAssetUnlocked } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked } from "./registry-folders";
 import { moveAssetUnlocked, renameAssetUnlocked } from "./registry-asset-moves";
-import { combinedCodeMtime, removeCompanion } from "./registry-companions";
+import { combinedCodeMtime, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
   alignCreatedTextures,
   isTextureAlignmentStale,
@@ -642,7 +642,8 @@ export class AssetRegistry {
     if (!rootId || !path.endsWith(".hasset")) return null;
     const storage = this.storageFor(rootId);
     if (!(await storage.exists(path))) return null;
-    const { header, locator } = await readAssetCatalog(storage, path);
+    const { header: stored, locator } = await readAssetCatalog(storage, path);
+    const header = await headerFollowingCodeSource(storage, path, stored);
     const mtime = await this.statMtime(storage, path);
     return this.indexHeader(rootId, path, header, false, mtime, locator);
   }
@@ -1023,10 +1024,12 @@ export class AssetRegistry {
     if (!placeholder && !this.roots.has(rootId)) return indexed;
     // The same catalog indexed again (a save's re-index after a read already indexed its bytes) keeps the entry: its
     // identity is what in-flight reads check for a change, so replacing it would fail them for nothing. A locator's
-    // revision digests the header, so an equal locator means an equal header.
+    // revision digests the header, so an equal locator means an equal header, unless a Code asset's dependencies
+    // followed its `.ts` (`headerFollowingCodeSource`), which the locator does not cover.
     const same = this.byGuid.get(header.guid);
     if (!placeholder && same && !same.placeholder && same.rootId === rootId && same.path === path &&
-      this.byPath.get(path) === same && same.locator && locator && sameLocator(same.locator, locator)) {
+      this.byPath.get(path) === same && same.locator && locator && sameLocator(same.locator, locator) &&
+      sameList(same.header.dependencies, header.dependencies) && sameList(same.header.requiredDependencies, header.requiredDependencies)) {
       if (mtime !== null) same.mtime = mtime;
       return same;
     }
@@ -1067,4 +1070,8 @@ export class AssetRegistry {
     // Creator replace deletes then recreates the same guid.
     if (!preserveInbound) this.inbound.delete(asset.header.guid);
   }
+}
+
+function sameList(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  return a === b || (!!a && !!b && a.length === b.length && a.every((entry, index) => entry === b[index]));
 }

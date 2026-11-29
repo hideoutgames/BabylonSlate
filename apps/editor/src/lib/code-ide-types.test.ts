@@ -8,12 +8,12 @@ import {
   baseClassMembers,
   CODE_IDE_SECTIONS,
   codeIdeTypesInput,
-  engineApiDeclarations,
   hapticDts,
   ideTsconfig,
   type CodeIdeTypesInput,
 } from "./code-ide-types";
 import { scriptContextMemberNames } from "./code-completions";
+import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeTemplateSource } from "./code-template";
 import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 
@@ -140,9 +140,14 @@ describe("haptic.d.ts", () => {
     ]);
   });
 
-  it("leaves the Engine API extension point empty, and fills base members from the shared table", () => {
-    expect(engineApiDeclarations()).toEqual([]);
-    expect(engineApiDeclarations({ functions: [{ namespace: "Engine", name: "now", params: [], returns: "number" }], mathAdditions: ["lerp"] })).toEqual([]);
+  it("declares Engine as any until the node API is built, merges each base's engine members, and fills base members from the shared table", () => {
+    expect(hapticDts(FIXTURE)).toContain("// Engine API\ndeclare const Engine: any;");
+    const withApi = hapticDts({ ...FIXTURE, engineApi: { declarations: "declare const Engine: { readonly Timers: {} };\ninterface ActorEngineMembers {}\n", memberBases: ["Actor", "Object"], typeNames: ["Texture"] } });
+    expect(withApi).toContain("// Engine API\ndeclare const Engine: { readonly Timers: {} };\ninterface ActorEngineMembers {}\n");
+    expect(withApi).toContain("\ninterface Actor extends ActorEngineMembers {}\n");
+    // The global Object merges no interface of its own, and the asset types are the API's, not loose `any`.
+    expect(withApi).not.toContain("interface Object extends");
+    expect(withApi).not.toContain("type Texture = any;");
     expect([...baseClassMembers()]).toEqual([]);
     expect(baseClassMembers(FIXTURE.baseMembers).get("SceneLayerActor")).toEqual([
       "beginPlay(): void;", "tick(deltaSeconds: number): void;", "/** The layer in a slot. */", "getLayer(slot: SceneLayer): Texture[];",
@@ -165,7 +170,7 @@ describe("haptic.d.ts", () => {
   });
 });
 
-/** Writes `sources` with haptic.d.ts and tsconfig.json into a fresh folder and returns what tsc prints. */
+/** Writes `sources` with haptic.d.ts (the Engine API included) and tsconfig.json into a fresh folder; what tsc prints. */
 async function typeCheck(sources: Record<string, string>): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "haptic-ide-"));
   try {
@@ -177,7 +182,7 @@ async function typeCheck(sources: Record<string, string>): Promise<string> {
       path: path.replace(/\.ts$/, ".code.hasset"),
       header: { type: "Code", name: path.slice(path.lastIndexOf("/") + 1, -3), parentClass: null },
     }));
-    await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput(assets, scriptContextMemberNames())));
+    await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput(assets, scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
     await writeFile(join(folder, "tsconfig.json"), ideTsconfig());
     const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
     try {
@@ -190,13 +195,39 @@ async function typeCheck(sources: Record<string, string>): Promise<string> {
   }
 }
 
+/** A use of the Engine API in every base's template: engine functions, a Math addition, an asset, a Global Event. */
+const API_USE = [
+  "  async useEngine(): Promise<number> {",
+  "    const at: { x: number; y: number; z: number } = Engine.Transform.getActorLocation();",
+  "    const rock: Texture = Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\");",
+  "    Engine.GlobalEvents.call<{ Points: number }>(\"assets/Scored.globalevent.hasset#scored\", { Points: 3 });",
+  "    const stop: () => void = Engine.GlobalEvents.bind<{ Points: number }>(\"assets/Scored.globalevent.hasset#scored\", (fields) => { this.log(fields.Points); });",
+  "    stop();",
+  "    await Engine.Timers.delay(1);",
+  "    void rock;",
+  "    return Math.lerp(at.x, 10, 0.5) + Math.floor(2.5);",
+  "  }",
+].join("\n");
+
+/** Three members an Actor inherits from the engine on `this`. */
+const ACTOR_MEMBERS = [
+  "  move(): void {",
+  "    this.setActorLocation({ x: 1, y: 2, z: 3 });",
+  "    const at: { x: number; y: number; z: number } = this.getActorLocation();",
+  "    this.addActorWorldOffset(at);",
+  "  }",
+].join("\n");
+
+const addMembers = (source: string, ...members: string[]) => source.replace(/\n}\n$/, `\n\n${members.join("\n\n")}\n}\n`);
+
 describe("an IDE reads Code assets without errors", () => {
   it("type-checks the generated templates, override on every overridden member, with noImplicitOverride", async () => {
     const parentOf = (id: string) => (id === "Mover" ? "Actor" : null);
     // New Asset's template for every engine base a Code asset can extend, and a Code child of one.
     const sources: Record<string, string> = Object.fromEntries(ENGINE_BASE_CLASSES.map((base) => [
-      `assets/Bases/${base}Code.ts`, codeTemplateSource(`${base}Code`, base),
+      `assets/Bases/${base}Code.ts`, addMembers(codeTemplateSource(`${base}Code`, base), API_USE),
     ]));
+    sources["assets/Bases/ActorMembers.ts"] = addMembers(codeTemplateSource("ActorMembers", "Actor"), ACTOR_MEMBERS);
     sources["assets/Code/Mover.ts"] = codeTemplateSource("Mover", "Actor").replace(
       "    super.tick(deltaSeconds);",
       "    super.tick(deltaSeconds);\n    this.log(this.self, this.ctx.args, this.deltaSeconds);\n    this.print(\"moving\", 2);",
@@ -205,15 +236,21 @@ describe("an IDE reads Code assets without errors", () => {
     sources["assets/Code/Walker.ts"] = codeTemplateSource("Walker", "Mover", parentOf)
       .replace(/\n}\n$/, "\n\n  override move(speed: number): number {\n    return super.move(speed) * 2;\n  }\n}\n");
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
+    expect(sources["assets/Bases/ActorCode.ts"]).toContain("Engine.Transform.getActorLocation()");
     expect(await typeCheck(sources)).toBe("");
   }, 60_000);
 
-  it("reports a missing override and an override of nothing, as noImplicitOverride does", async () => {
+  it("reports a missing override and an override of nothing, as noImplicitOverride does, engine members on this included", async () => {
     const output = await typeCheck({
       "assets/Bad/Unmarked.ts": "export default class Unmarked extends Actor {\n  beginPlay(): void {}\n}\n",
       "assets/Bad/Nothing.ts": "export default class Nothing extends Actor {\n  override fly(): void {}\n}\n",
+      // The engine member getActorLocation, as the editor reads it: an override.
+      "assets/Bad/Inherited.ts": "export default class Inherited extends Actor {\n  getActorLocation() { return { x: 0, y: 0, z: 0 }; }\n}\n",
+      "assets/Bad/Marked.ts": "export default class Marked extends Actor {\n  override getActorLocation() { return { x: 0, y: 0, z: 0 }; }\n}\n",
     });
     expect(output).toMatch(/Unmarked\.ts\(2,3\): error TS4114:/);
     expect(output).toMatch(/Nothing\.ts\(2,12\): error TS4113:/);
+    expect(output).toMatch(/Inherited\.ts\(2,3\): error TS4114:/);
+    expect(output).not.toMatch(/[/\\]Marked\.ts/);
   }, 60_000);
 });

@@ -9,7 +9,7 @@ import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunc
 import { EditorExtensionService } from "./editor-extension-service";
 import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
-import { isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, resolveExtensionFieldValues, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { CODE_REFERENCES_META, codeAssetReferences, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, resolveExtensionFieldValues, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -1993,8 +1993,9 @@ export class ProjectService {
           ? payloadToSave
           : undefined,
         // A Code asset's members come from its parsed source, so graph Classes extending it read them from the header.
-        headerMeta: codeSave
-          ? { ...codeSave.meta }
+        // The references its source names, so the registry can follow the `.ts` when it changes outside the editor.
+        headerMeta: codeSave && code
+          ? { ...codeSave.meta, [CODE_REFERENCES_META]: codeAssetReferences(code.source) }
           : headerMetaForSave(type, content),
         dependencyMetadata: {
           ...assetHeaderDependencyMetadata(

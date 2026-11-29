@@ -1,6 +1,6 @@
 import { isStorageNotFound, type ProjectStorage } from "@haptic/core";
 import type { ContentRoot, IndexedAsset } from "@haptic/assets";
-import { codeIdeTypesInput, HAPTIC_DTS_FILE, hapticDts, IDE_TSCONFIG_FILE, ideTsconfig } from "../lib/code-ide-types";
+import { codeIdeTypesInput, HAPTIC_DTS_FILE, hapticDts, IDE_TSCONFIG_FILE, ideTsconfig, type CodeIdeEngineApi } from "../lib/code-ide-types";
 import { scriptContextMemberNames } from "../lib/code-completions";
 
 async function readOptionalText(storage: ProjectStorage, path: string): Promise<string | null> {
@@ -23,11 +23,13 @@ export async function syncCodeIdeFiles(
   assets: readonly IndexedAsset[],
   /** The asset's content root; an engine plugin's (its own storage) is outside the project folder. */
   rootOf: (asset: IndexedAsset) => ContentRoot | undefined = () => undefined,
+  /** The Engine API's declarations (`codeIdeEngineApi`); without them `Engine` is `any`. */
+  engineApi?: CodeIdeEngineApi,
 ): Promise<string[]> {
   const written: string[] = [];
   const listed = assets.filter((asset) => !asset.placeholder && asset.rootId !== "unresolved");
   const inProjectFolder = (asset: IndexedAsset) => !rootOf(asset)?.storage;
-  const dts = hapticDts(codeIdeTypesInput(listed, scriptContextMemberNames(), (asset) => inProjectFolder(asset as IndexedAsset)));
+  const dts = hapticDts(codeIdeTypesInput(listed, scriptContextMemberNames(), (asset) => inProjectFolder(asset as IndexedAsset), engineApi));
   if (await readOptionalText(storage, HAPTIC_DTS_FILE) !== dts) {
     await storage.writeText(HAPTIC_DTS_FILE, dts);
     written.push(HAPTIC_DTS_FILE);
