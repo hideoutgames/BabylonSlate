@@ -9,8 +9,8 @@ import {
   multiplyQuat,
   parseColliderProperties,
   rotateQuatVec,
+  type AuthoredColliderShape,
   type ColliderDesc,
-  type ColliderShape,
   type PhysicsBackend,
   type PhysicsTransform,
   type Vec3,
@@ -55,7 +55,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
   >();
   private readonly ordinaryByComponent = new WeakMap<
     ActorComponent,
-    { shapeSource: unknown; shape: ColliderShape }
+    { shapeSource: unknown; shape: AuthoredColliderShape }
   >();
   /** Each collision component's descriptor variables as last read, and the variables revision they were read at. */
   private readonly variablesByComponent = new WeakMap<
@@ -191,7 +191,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       this.ordinaryByComponent.set(component, prepared);
     }
     const tuning = Object.fromEntries(
-      ["friction", "restitution", "isTrigger", "layer", "mask", "overlapMask", "collisionPreset"].map((name) => [
+      ["friction", "restitution", "isTrigger", "layer", "mask", "overlapMask", "collisionPreset", "blocks"].map((name) => [
         name,
         component.getVariable(name),
       ]),
@@ -256,6 +256,12 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         continue;
       }
       const collider = this.ordinaryCollider(component);
+      // A Light Only Collider casts 2D light shadows only (`SpriteTileColliders.lightOutlines`): no physics collider.
+      if (collider.blocks === "light") continue;
+      if (collider.shape.kind === "sprite") {
+        this.tiles.collectSpriteCollider(actor, component, collider, bodyId, scale, colliders);
+        continue;
+      }
       const baked = this.geometry(component, "ordinary").prepare(
         collider.shape,
         component.transform,
@@ -284,7 +290,6 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     if (blocking)
       this.collectBlockingVolumeCollider(actor, bodyId, blocking, scale, colliders);
     this.tiles.collectTilemap(actor, bodyId, scale, colliders);
-    this.tiles.collectSpriteColliders(actor, bodyId, scale, colliders);
     this.meshes.collectMeshColliders(actor, bodyId, scale, colliders);
     this.meshes.collectLandscapeColliders(actor, bodyId, scale, colliders);
     this.meshes.collectDynamicMeshColliders(actor, bodyId, scale, colliders);
@@ -509,6 +514,7 @@ const COLLISION_DESCRIPTOR_VARIABLES = [
   "mask",
   "overlapMask",
   "collisionPreset",
+  "blocks",
   "collisionMode",
   "meshKind",
   "assetGuid",

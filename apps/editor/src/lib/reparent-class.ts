@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { err, type Result } from "@haptic/core";
 import {
   ClassRegistry,
@@ -14,7 +15,7 @@ function editorClassRegistryFromAssets(
 ): ClassRegistry {
   const registry = new ClassRegistry();
   const pending = assets
-    .filter((asset) => asset.header.type === "Class")
+    .filter((asset) => isClassAssetType(asset.header.type))
     .map((asset) => ({
       id: classIdFromClassAsset(asset),
       parentClassId: asset.header.parentClass ?? "Actor",

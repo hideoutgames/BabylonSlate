@@ -23,6 +23,7 @@ const TWO_LOCKED: SaveFailed = {
     { id: "scene:assets/Main.scene.hasset", path: "assets/Main.scene.hasset", label: "Main Scene", holder: "Bob" },
     { id: "graph:assets/Hero.class.hasset", path: "assets/Hero.class.hasset", label: "Hero Class", holder: "Ada" },
   ],
+  assets: [],
 };
 
 afterEach(() => {
@@ -69,6 +70,23 @@ describe("SaveFailedDialog", () => {
     expect((await screen.findByTestId("save-failed-discard-error")).getAttribute("role")).toBe("alert");
     expect(state.dismissSaveFailed).not.toHaveBeenCalled();
     expect(screen.getByTestId("save-failed-dialog")).toBeTruthy();
+  });
+
+  it("lists new assets that could not be written with why, and keeps them unsaved", () => {
+    state.saveFailed = {
+      purpose: "save",
+      documents: [],
+      assets: [{ path: "assets/Rock.hasset", label: "Rock", error: "Storage is full." }],
+    };
+    render(<SaveFailedDialog />);
+    const dialog = screen.getByTestId("save-failed-dialog");
+    expect(dialog.textContent).toContain("could not be written, so they stay unsaved");
+    expect(screen.getByTestId("save-failed-files").textContent).toContain("RockStorage is full.");
+    // Nothing to reload from disk: only Ignore, which keeps them in memory.
+    expect(screen.queryByTestId("save-failed-discard")).toBeNull();
+    fireEvent.click(screen.getByTestId("save-failed-ignore"));
+    expect(state.dismissSaveFailed).toHaveBeenCalledOnce();
+    expect(state.discardDocumentChanges).not.toHaveBeenCalled();
   });
 
   it.each([

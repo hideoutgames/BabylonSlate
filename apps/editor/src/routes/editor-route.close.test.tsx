@@ -16,14 +16,18 @@ import {
 } from "@haptic/core";
 import type { CloseProjectResult } from "../context/document-context";
 import type { SaveAllOutcome } from "../context/document-context-types";
+import type { UnsavedAsset } from "../lib/dirty-document-prompts";
 import type { OpenDocument } from "../services/document-service";
 import EditorRoute from "./editor-route";
 
 const state = vi.hoisted(() => ({
   documents: [] as OpenDocument[],
   projectDirty: false,
+  unsavedAssets: [] as UnsavedAsset[],
   closeProject: vi.fn(async (): Promise<CloseProjectResult> =>
-    state.projectDirty ? { outcome: "unsaved", projectDirty: true, dirty: [] } : { outcome: "closed" }),
+    state.projectDirty || state.unsavedAssets.length > 0
+      ? { outcome: "unsaved", projectDirty: state.projectDirty, dirty: [], unsavedAssets: state.unsavedAssets }
+      : { outcome: "closed" }),
   releaseSessionsForProjectClose: vi.fn(async () => true),
   forceCloseProject: vi.fn(async () => true),
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
@@ -43,6 +47,7 @@ const state = vi.hoisted(() => ({
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: state.documents,
   dirtyDocuments: state.documents.filter((doc) => doc.dirty),
+  unsavedAssets: state.unsavedAssets,
   projectDirty: state.projectDirty,
   closeProject: state.closeProject,
   releaseSessionsForProjectClose: state.releaseSessionsForProjectClose,
@@ -132,6 +137,7 @@ vi.mock("../lib/test-particle-host-stats", () => ({
 
 beforeEach(() => {
   state.projectDirty = false;
+  state.unsavedAssets = [];
   state.closeProject.mockClear();
   state.releaseSessionsForProjectClose.mockReset().mockResolvedValue(true);
   state.forceCloseProject.mockReset().mockResolvedValue(true);
@@ -434,6 +440,21 @@ describe("project close requests", () => {
     await waitFor(() => expect(state.closeProject).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId("dirty-close-dialog")).toBeNull());
     expect(state.forceCloseProject).not.toHaveBeenCalled();
+  });
+
+  it("lists a never-saved asset beside dirty documents, and Discard closes the project", async () => {
+    state.documents.find((doc) => doc.id === "scene")!.dirty = true;
+    state.unsavedAssets = [
+      { path: "assets/Rock.hasset", label: "Rock" },
+      // Its open document is dirty too: listed once, as the document.
+      { path: "assets/Main.scene.hasset", label: "Main" },
+    ];
+    render(<EditorRoute />);
+    fireEvent.click(screen.getByRole("button", { name: "Close Project" }));
+    await screen.findByTestId("dirty-close-dialog");
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main Scene", "Rock"]);
+    fireEvent.click(screen.getByTestId("dirty-discard"));
+    await waitFor(() => expect(state.forceCloseProject).toHaveBeenCalledOnce());
   });
 
   it("reports a session that refuses to stop instead of listing unsaved work", async () => {

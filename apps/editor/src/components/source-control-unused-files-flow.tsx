@@ -15,6 +15,7 @@ import {
 import { Progress } from "@haptic/ui/components/progress";
 import { useDocumentActions, useIntegratedSync, useSaveState } from "../context/document-context";
 import { bytesLabel } from "../lib/source-control-labels";
+import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 import type { UnusedFiles } from "../services/source-control-sync";
 
 type Step =
@@ -61,12 +62,12 @@ function doneMessage(removed: UnusedFiles): string {
 
 export function SourceControlUnusedFilesFlow({ onDone }: { onDone: () => void }) {
   const sync = useIntegratedSync();
-  const { dirtyDocuments, projectDirty } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const { getAuthoringLock, withProjectWrites } = useDocumentActions();
   const refusal = (): string | null => {
     const lock = getAuthoringLock();
     if (lock.readOnly) return lock.reason ?? "Documents are read-only right now.";
-    const names = [...dirtyDocuments.map((doc) => doc.ref.label), ...(projectDirty ? ["Project Settings"] : [])];
+    const names = unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty });
     return names.length > 0 ? `Save or discard your changes to ${names.join(", ")} first.` : null;
   };
   const [step, setStep] = useState<Step>(() => {

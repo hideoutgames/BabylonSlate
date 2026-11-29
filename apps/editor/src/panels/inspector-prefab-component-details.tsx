@@ -3,6 +3,7 @@ import { normalizeModelPayload } from "@haptic/assets";
 import {
   componentHasTransform,
   identitySerializedTransform,
+  isClassAssetType,
   isFocusTargetClass,
   normalizeRenderTargetCaptureProperties,
   parseOverlayPanelProperties,
@@ -33,6 +34,7 @@ import { saveGameVariableNames } from "../lib/save-game-property-rows";
 import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
+import { slottedComponentTransformRows } from "../lib/overlay-slot-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   componentPropertyRows,
@@ -42,6 +44,8 @@ import {
 } from "../lib/component-property-rows";
 import { materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
+import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
+import { classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import {
   MATERIAL_DOCUMENT_KINDS,
@@ -114,6 +118,11 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
       collisionPresets,
       assetLabel,
       assetType,
+      assetPayload: (guid) => assetRegistry?.getByGuid?.(guid)?.header.payload,
+      classAncestry: (guid) => {
+        const asset = assetRegistry?.getByGuid?.(guid);
+        return asset && isClassAssetType(asset.header.type) ? walkAncestry(classIdFromClassAsset(asset), parentOf) : [];
+      },
       materialDomain: (guid) => materialDomains[guid],
       modelMaterialSlots: (guid) => normalizeModelPayload(
         modelDocuments.find((doc) => doc.ref.path === assetRegistry?.getByGuid?.(guid)?.path)?.content
@@ -173,7 +182,7 @@ function PrefabAssetPicker({
       onOpenChange={(open) => {
         if (!open) setAssetPick(null);
       }}
-      assets={materialSlotPickerAssets(assetPick?.materialDomain, pickerAssets, (guid) => materialDomains[guid],
+      assets={materialSlotPickerAssets(assetPick?.materialDomain, pickRequestAssets(assetPick, pickerAssets), (guid) => materialDomains[guid],
         assetPick?.property === "materialGuid" && modelMaterials ? MODEL_MATERIALS_PICKER_ENTRY : undefined)}
       allowedTypes={assetPick?.allowedTypes}
       // A domain row's Create New makes a Material of that domain; a parentless Instance would be refused.
@@ -182,7 +191,7 @@ function PrefabAssetPicker({
       title={assetPick?.title ?? "Pick Asset"}
       allowNone
       onPick={(guid) => {
-        if (!assetPick) return;
+        if (!assetPick || !pickRequestTakes(assetPick, guid)) return;
         if (!materialSlotTakes(assetPick.materialDomain, guid, (entry) => materialDomains[entry], [MODEL_MATERIALS_PICKER_ENTRY.guid])) return;
         onPick(assetPick, guid);
         setAssetPick(null);
@@ -218,13 +227,13 @@ export function PrefabComponentDetails({
     >
       {componentHasTransform(component.classId) && <PropertyGrid
         title="Transform"
-        rows={spatialTransformPropertyRows(
+        rows={slottedComponentTransformRows(spatialTransformPropertyRows(
           component.id,
           viewportMode,
           component.transform ?? identitySerializedTransform(),
           onUpdateTransform,
           { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)) },
-        )}
+        ), component, components)}
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
@@ -349,13 +358,13 @@ export function PrefabComponentsDetails({
     }), { key: (row) => keys.get(row) ?? row.id, batch });
   const transformRows = selected.some((component) => !componentHasTransform(component.classId))
     ? []
-    : merge((component) => spatialTransformPropertyRows(
+    : merge((component) => slottedComponentTransformRows(spatialTransformPropertyRows(
         component.id,
         viewportMode,
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
         { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)) },
-      ));
+      ), component, shared.components));
   const rows = merge((component, update) =>
     componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }));
   const parameterRows = selected.every((component) => component.classId === "ParticleComponent")

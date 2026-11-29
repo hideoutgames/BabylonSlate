@@ -26,6 +26,7 @@ A button draws nothing itself. It uses the actor's visual as its tap area: a [2D
 - Focus adds [Event On Focus Enter](../scripting/class/event-on-focus-enter.md), [Event On Focus Leave](../scripting/class/event-on-focus-leave.md) and [Event On Focus Activate](../scripting/class/event-on-focus-activate.md), the read-only **Focused** variable, and the **Set Focus** and **Clear Focus** functions.
 - The Hit Test value is also a variable, so a graph can change it. An actor with several buttons gets one set of events per button.
 - Navigation keys and inputs are set in **Project Settings > Focus Navigation**.
+- A label added as a child actor keeps its own size however the button is resized; its alignment and margins place it ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). An actor with only a button under a parent that draws something just makes that parent clickable and is not placed.
 
 ## Related
 

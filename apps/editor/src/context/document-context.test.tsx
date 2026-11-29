@@ -27,7 +27,8 @@ import {
 import { MANUAL_SOURCE_CONTROL, signedInHosts } from "../testing/source-control-hosts";
 import { FakeLockProvider } from "@haptic/source-control";
 import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
-import { AUDIO_REVERB_CHUNK_ID, appendJournalLines, readJournalLines, sealJournalForRecovery } from "@haptic/assets";
+import { AUDIO_REVERB_CHUNK_ID, appendJournalLines, decodeAssetDocument, readJournalLines, sealJournalForRecovery } from "@haptic/assets";
+import { readHassetHeader } from "@haptic/assets/hasset";
 import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
 import { UndoHistoryNotice } from "../components/undo-history-notice";
 import { createProjectAsset } from "../lib/create-project-asset";
@@ -1987,6 +1988,7 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     expect(documents().saveFailed).toEqual({
       purpose: "save",
       documents: [{ id: MAIN_SCENE_ID, path: MAIN_SCENE_FILE, label: openSceneLabel(), holder: "Teammate" }],
+      assets: [],
     });
     // Recovery keeps only what is still unsaved: the saved Data Definition's edit is not replayed.
     await settleJournal();
@@ -2574,5 +2576,140 @@ describe("DocumentProvider narrow subscriptions", () => {
     await act(() => actions.saveAll());
     expect(tabs.probe.value?.find((doc) => doc.id === MAIN_SCENE_ID)?.dirty).toBe(false);
     expect(save.probe.value?.dirtyDocuments).toEqual([]);
+  });
+});
+
+describe("DocumentProvider unsaved new assets", () => {
+  /** A project with a Data Definition created as the Content Browser creates it: held unsaved. */
+  async function withUnsavedDefinition() {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const stats = await act(() => createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "DataDefinition", name: "Stats" }));
+    act(() => actions.noteAssetsCreated());
+    const disk = new OpfsStorageAdapter();
+    await disk.openDocumentsProject("Stable");
+    const statsId = documentId({ kind: "data-definition", path: stats.path });
+    return { actions, registry, stats, statsId, disk };
+  }
+
+  const addHpField = (actions: DocumentActions, id: string) => act(() => actions.applyAssetDocumentChange(id, {
+    kind: "dataDefinition", fields: [{ id: "hp", name: "HP", typeId: "number", defaultValue: 10 }],
+  }));
+
+  it("keeps a new asset out of the project folder, readable and marked unsaved, until Save All writes it", async () => {
+    const { actions, registry, stats, disk } = await withUnsavedDefinition();
+
+    expect(await disk.exists(stats.path)).toBe(false);
+    expect(documents().unsavedAssets).toEqual([{ path: stats.path, label: "Stats" }]);
+    expect(registry.getByGuid(stats.header.guid)?.path).toBe(stats.path);
+    expect((await registry.readAssetDocument(stats.header.guid)).name).toBe("Stats");
+
+    expect(await act(() => actions.saveAll())).toBe("saved");
+
+    expect(readHassetHeader(await disk.readBinary(stats.path)).guid).toBe(stats.header.guid);
+    expect(documents().unsavedAssets).toEqual([]);
+  });
+
+  it("reopens a closed unsaved asset behind the active tab from memory, as a Text Editor commit does", async () => {
+    const { actions, stats, statsId, disk } = await withUnsavedDefinition();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "" }, { activate: false }));
+
+    expect(documents().activeDocumentId).toBe(MAIN_SCENE_ID);
+    const reopened = documents().openDocuments.find((doc) => doc.id === statsId);
+    expect(reopened?.content).toMatchObject({ kind: "dataDefinition" });
+    expect(await disk.exists(stats.path)).toBe(false);
+  });
+
+  it("writes an unsaved asset's open edits, never its creation content over them", async () => {
+    const { actions, stats, statsId, disk } = await withUnsavedDefinition();
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
+    await addHpField(actions, statsId);
+    const writes = vi.spyOn(OpfsStorageAdapter.prototype, "writeBinary");
+
+    try {
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      // The document is saved into memory first, then the file is written once, with it.
+      expect(writes.mock.calls.filter(([path]) => path === stats.path)).toHaveLength(1);
+    } finally {
+      writes.mockRestore();
+    }
+
+    const saved = await decodeAssetDocument(await disk.readBinary(stats.path));
+    expect((saved.payload as { fields?: { name: string }[] }).fields?.map((field) => field.name)).toEqual(["HP"]);
+    expect(documents().dirtyDocuments).toEqual([]);
+  });
+
+  it("leaves never-saved assets and their edits to Save All when Auto-Save runs", async () => {
+    const { actions, stats, statsId, disk } = await withUnsavedDefinition();
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await addHpField(actions, statsId);
+      await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 1)));
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state !== "saved"; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+    // The saved Scene was written; the new asset was not, and its edits stay unsaved.
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([statsId]);
+    expect(documents().unsavedAssets.map((asset) => asset.path)).toEqual([stats.path]);
+    expect(await disk.exists(stats.path)).toBe(false);
+  });
+
+  it("lists a never-saved asset as unsaved work when the project closes, and Discard drops it from the catalog", async () => {
+    const { actions, registry, stats, disk } = await withUnsavedDefinition();
+
+    expect(await act(() => actions.closeProject())).toMatchObject({
+      outcome: "unsaved", dirty: [], projectDirty: false, unsavedAssets: [{ path: stats.path, label: "Stats" }],
+    });
+    act(() => actions.discardUnsavedAssets());
+
+    expect(registry.getByGuid(stats.header.guid)).toBeUndefined();
+    expect(documents().unsavedAssets).toEqual([]);
+    expect(await act(() => actions.closeProject())).toEqual({ outcome: "closed" });
+    expect(await disk.exists(stats.path)).toBe(false);
+  });
+
+  it("deletes an unsaved asset from memory, leaving nothing for Save All to write", async () => {
+    const { actions, registry, stats, disk } = await withUnsavedDefinition();
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
+
+    // As Content Browser Delete does: close the tab, then delete the asset.
+    act(() => actions.closeDocumentsForPaths([stats.path]));
+    await act(() => registry.deleteAsset(stats.header.guid));
+    expect(documents().unsavedAssets).toEqual([]);
+    expect(documents().openDocuments.some((doc) => doc.ref.path === stats.path)).toBe(false);
+
+    await act(() => actions.saveAll());
+    expect(await disk.exists(stats.path)).toBe(false);
+  });
+
+  it("keeps a new asset unsaved and names it in Save Failed when its file cannot be written", async () => {
+    const { actions, registry, stats, disk } = await withUnsavedDefinition();
+    const write = OpfsStorageAdapter.prototype.writeBinary;
+    const refuse = vi.spyOn(OpfsStorageAdapter.prototype, "writeBinary").mockImplementation(function(this: OpfsStorageAdapter, path, data) {
+      return path === stats.path ? Promise.reject(new Error("Disk refused the file.")) : write.call(this, path, data);
+    });
+    try {
+      expect(await act(() => actions.saveAll())).toBe("assets-failed");
+    } finally {
+      refuse.mockRestore();
+    }
+    expect(documents().saveFailed).toEqual({
+      purpose: "save", documents: [], assets: [{ path: stats.path, label: "Stats", error: "Disk refused the file." }],
+    });
+    expect(documents().unsavedAssets.map((asset) => asset.path)).toEqual([stats.path]);
+    expect((await registry.readAssetDocument(stats.header.guid)).name).toBe("Stats");
+    expect(await disk.exists(stats.path)).toBe(false);
   });
 });

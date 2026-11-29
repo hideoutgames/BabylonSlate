@@ -4,7 +4,7 @@ import { createText3DComponent } from "@haptic/core";
 import { arrayOf, objectRef } from "@haptic/scripting";
 import { createDefaultNodeRegistry, formatArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import { engineParentOf } from "@haptic/editor-kit";
-import { filterPaletteForPin, type SerializedPin } from "@haptic/graph-ui";
+import { filterPaletteForPin, paletteClassMemberCategory, paletteConnectPin, type SerializedPin } from "@haptic/graph-ui";
 import { ownedTimelineClipDispatcherSymbols } from "../lib/owned-actor-gets";
 import { loadTypeScriptStripper } from "../lib/typescript-strip";
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
@@ -21,6 +21,7 @@ import {
   newCustomEventPaletteNode,
   ScriptPaletteCache,
   scriptPaletteNodes,
+  scriptClassesRelated,
   scriptPinCompatibility,
   validateSerializedGraph,
 } from "./graph-validation";
@@ -3206,6 +3207,99 @@ describe("Add Node from a dragged pin", () => {
     expect(fromFloat).not.toContain("variables.set:target:MyDoor:Health");
   });
 
+  it("lists only Cast To rows up or down the dragged class's hierarchy under Context Sensitive", () => {
+    const nodes = myDoor();
+    const related = scriptClassesRelated(classHierarchyFromParentOf(parentOf));
+    const casts = (pin: SerializedPin) =>
+      filterPaletteForPin(nodes, pin, rule, undefined, related).filter((node) => node.nodeType === "casting.cast").map((node) => node.id);
+    expect(nodes.map((node) => node.id)).toEqual(
+      expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:2DJoystickComponent", "casting.cast:Door"]),
+    );
+    const fromJoystick = casts(output({ kind: "objectRef", classId: "2DJoystickComponent" }));
+    expect(fromJoystick).toEqual(expect.arrayContaining([
+      "casting.cast:2DJoystickComponent",
+      "casting.cast:ActorComponent",
+    ]));
+    expect(fromJoystick).not.toContain("casting.cast:2DAnchorComponent");
+    expect(fromJoystick).not.toContain("casting.cast:Object");
+    expect(fromJoystick).not.toContain("casting.cast:Door");
+    // Down the hierarchy too: an Actor reaches Door and MyDoor, never a component.
+    const fromActor = casts(output({ kind: "objectRef", classId: "Actor" }));
+    expect(fromActor).toEqual(expect.arrayContaining(["casting.cast:Door", "casting.cast:MyDoor", "casting.cast:Actor"]));
+    expect(fromActor).not.toContain("casting.cast:2DJoystickComponent");
+    expect(casts(output({ kind: "classRef", classId: "Door" }))).not.toContain("casting.cast:ActorComponent");
+    // A plain Object reaches every class but Object itself.
+    const fromObject = casts(output({ kind: "objectRef", classId: "Object" }));
+    expect(fromObject).toEqual(expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:Door"]));
+    expect(fromObject).not.toContain("casting.cast:Object");
+    // Without the rule every Cast To row still connects to an object.
+    expect(filterPaletteForPin(nodes, output({ kind: "objectRef", classId: "2DJoystickComponent" }), rule).map((node) => node.id))
+      .toContain("casting.cast:2DAnchorComponent");
+  });
+
+  it("labels the dragged class's own and inherited members Class Variables and Class Functions", () => {
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Door",
+      classId: "MyDoor",
+      parentOf,
+      graph: { nodes: [], edges: [], members: [{ id: "hp", kind: "variable", name: "Health", typeId: "float" }] },
+      otherClassGraphs: {
+        Door: { nodes: [], edges: [], members: [{ id: "swing", kind: "function", name: "Swing" }] },
+      },
+    });
+    const category = (id: string, classId = "MyDoor") =>
+      paletteClassMemberCategory(nodes.find((node) => node.id === id)!, output({ kind: "objectRef", classId }), rule);
+    expect(category("variables.get:target:MyDoor:Health")).toBe("Class Variables");
+    expect(category("functions.call:Door:Swing")).toBe("Class Functions");
+    expect(category("functions.call:2DSliderComponent:Set Value", "2DSliderComponent")).toBe("Class Functions");
+    // The Self row without a Target, another class's member and a non-member row stay plain.
+    expect(category("variables.get:MyDoor:Health")).toBeUndefined();
+    expect(category("functions.call:2DSliderComponent:Set Value")).toBeUndefined();
+    expect(category("casting.cast:MyDoor")).toBeUndefined();
+    // A parent's member is not one of a parent reference's children.
+    expect(category("variables.get:target:MyDoor:Health", "Door")).toBeUndefined();
+  });
+
+  it("labels only the dragged class's own dispatcher rows Class Event Dispatchers, never Create Event", () => {
+    const dispatcher = (id: string, name: string) =>
+      ({ id, kind: "dispatcher" as const, name, pins: [{ name: "Amount", typeId: "float", direction: "in" as const }] });
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Door",
+      classId: "MyDoor",
+      parentOf,
+      graph: { nodes: [], edges: [] },
+      otherClassGraphs: {
+        Hero: {
+          nodes: [],
+          edges: [],
+          members: [
+            { id: "note", kind: "variable", name: "Note", typeId: "string" },
+            { id: "describe", kind: "function", name: "Describe" },
+            dispatcher("hit", "On Hit"),
+          ],
+        },
+        Lamp: { nodes: [], edges: [], members: [dispatcher("lit", "On Lit")] },
+      },
+    });
+    const heroOut = output({ kind: "objectRef", classId: "Hero" });
+    const tagged = (label: string) =>
+      nodes.filter((node) => paletteClassMemberCategory(node, heroOut, rule) === label).map((node) => node.id).sort();
+    expect(tagged("Class Variables")).toEqual(["variables.get:Hero:Note", "variables.set:Hero:Note"]);
+    expect(tagged("Class Functions")).toEqual(["functions.call:Hero:Describe"]);
+    const dispatcherRows = tagged("Class Event Dispatchers");
+    expect(dispatcherRows).toEqual(expect.arrayContaining([
+      "flow.dispatcher.call:Hero:On Hit",
+      "flow.dispatcher.bind:Hero:On Hit",
+    ]));
+    expect(dispatcherRows.every((id) => id.includes(":Hero:On Hit"))).toBe(true);
+    // Create Event (bare or for any dispatcher) and Add Custom Event take any object: never a member.
+    for (const id of ["flow.delegate.create:for:Hero:On Hit", "flow.delegate.create:for:Lamp:On Lit", "flow.event.custom:for:Lamp:On Lit"]) {
+      const row = nodes.find((node) => node.id === id);
+      expect(row, id).toBeDefined();
+      expect(paletteClassMemberCategory(row!, heroOut, rule), id).toBeUndefined();
+    }
+  });
+
   it("still offers a custom event and Create Event for a dispatcher from its dragged Event pin", () => {
     const onDamaged = { id: "d", kind: "dispatcher" as const, name: "On Damaged", pins: [{ name: "Damage", typeId: "float", direction: "in" as const }] };
     const nodes = scriptPaletteNodes(registry, {
@@ -3218,6 +3312,40 @@ describe("Add Node from a dragged pin", () => {
     expect(suggested(nodes, bindEvent)).toEqual(
       expect.arrayContaining(["flow.event.custom:for:Enemy:On Damaged", "flow.delegate.create:for:Enemy:On Damaged"]),
     );
+  });
+
+  it("offers Create Event and Add Custom Event for a dispatcher only from a matching delegate pin", () => {
+    const dispatcher = (id: string, name: string, typeId: string) =>
+      ({ id, kind: "dispatcher" as const, name, pins: [{ name: "Value", typeId, direction: "in" as const }] });
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Door",
+      classId: "MyDoor",
+      parentOf,
+      graph: { nodes: [], edges: [] },
+      otherClassGraphs: {
+        Hero: { nodes: [], edges: [], members: [dispatcher("hit", "On Hit", "float")] },
+        Lamp: { nodes: [], edges: [], members: [dispatcher("lit", "On Lit", "string")] },
+      },
+    });
+    const forRows = (ids: string[]) =>
+      ids.filter((id) => id.startsWith("flow.delegate.create:for:") || id.startsWith("flow.event.custom:for:"));
+    const fromHero = suggested(nodes, output({ kind: "objectRef", classId: "Hero" }));
+    expect(forRows(fromHero)).toEqual([]);
+    expect(fromHero).toEqual(expect.arrayContaining(["flow.dispatcher.call:Hero:On Hit", "flow.dispatcher.bind:Hero:On Hit"]));
+    // The generic Create Event still takes the object whose event or function it runs.
+    expect(fromHero).toContain("flow.delegate.create");
+    expect(forRows(suggested(nodes, output({ kind: "classRef", classId: "Hero" })))).toEqual([]);
+    expect(forRows(suggested(nodes, { ...execOut, id: "execIn", direction: "in" }))).toEqual([]);
+
+    const bindEvent = nodes.find((node) => node.id === "flow.dispatcher.bind:Hero:On Hit")!.pins!.find((pin) => pin.id === "event")!;
+    expect(forRows(suggested(nodes, bindEvent)).sort()).toEqual([
+      "flow.delegate.create:for:Hero:On Hit",
+      "flow.event.custom:for:Hero:On Hit",
+    ]);
+    const createRow = nodes.find((node) => node.id === "flow.delegate.create:for:Hero:On Hit")!;
+    expect(paletteConnectPin(createRow, bindEvent, rule)?.id).toBe("event");
+    const eventRow = nodes.find((node) => node.id === "flow.event.custom:for:Hero:On Hit")!;
+    expect(paletteConnectPin(eventRow, bindEvent, rule)?.id).toBe("OutputDelegate");
   });
 });
 

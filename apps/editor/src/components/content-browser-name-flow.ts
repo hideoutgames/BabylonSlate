@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import {
   useCallback,
   useEffect,
@@ -132,7 +133,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
         return "That name is already used in this folder.";
       }
       const next = renamedAssetPath(asset.path, entry.value);
-      return asset.header.type === "Class" && next !== asset.path
+      return isClassAssetType(asset.header.type) && next !== asset.path
         ? classIdConflict(referenceAssets, next, asset.path)
         : null;
     }

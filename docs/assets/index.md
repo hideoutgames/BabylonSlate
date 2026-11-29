@@ -31,6 +31,7 @@ Assets are the building blocks of a project: Scenes, Classes, Materials, sounds,
 | Asset | Description |
 | --- | --- |
 | [Class](class.md) | A class with a parent and a logic graph. |
+| [Code](code.md) | A class written in TypeScript, with a parent and lifecycle methods. |
 | [Enum](enum.md) | Named integer members used by pins and variables. |
 | [Structure](structure.md) | A user-defined record of typed fields. |
 | [Script Interface](script-interface.md) | A contract of methods that Classes can implement. |

@@ -114,6 +114,7 @@ function guideSidebar(): SidebarItem[] {
     section("Scenes", "scenes", ["actors", "prefabs", "streaming", "scene-layers", "landscape", "timeline"]),
     section("Scripting", "scripting", [
       "classes",
+      "code",
       "variables",
       "functions",
       "events",

@@ -10,7 +10,7 @@ In the **Content Browser**, choose **New Asset > Scripting > Script Interface**.
 
 Double-tap the asset to open it. The window has **Methods**, **Preview** and **Inspector**.
 
-- **Methods** lists the methods. Tap **Add method** (**+**) to add one, named NewMethod. Select a method and tap **Remove method** to delete it.
+- **Methods** lists the methods. Tap **Add method** (**+**) to add one, named NewMethod. Select a method and tap **Remove method** to delete it. A method is in use when a Call node calls it or a Class implements it. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.
 - **Preview** shows the selected method as a function node, with its inputs and outputs.
 - The **Inspector** edits the selected method. Tap a pin in **Preview** to select it in the pin list.
 

@@ -8,6 +8,7 @@ import {
   createDataTreeAsset,
   createDefaultRenderTargetCaptureProperties,
   createDefaultCameraShakePayload,
+  createDefaultCodeAsset,
   createDefaultCurveAssetPayload,
   normalizeCurveAssetPayload,
   createDefaultGlobalParameterCollection,
@@ -74,13 +75,15 @@ import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "../servi
 import { classIdForGraphPath } from "../services/script-compiler";
 import { assetHeaderDependencies } from "./asset-header-dependencies";
 import { newAssetFileName } from "./class-asset-lookup";
+import { isCodeClassName } from "./code-source";
+import { codeTemplateSource } from "./code-template";
 import type { CreatableAssetType } from "./content-browser-helpers";
 import { defaultPrefabComponents } from "./prefab-preview";
 
 export function defaultParentClassForType(
   type: CreatableAssetType,
 ): string | null {
-  return type === "Class" ? "Object" : null;
+  return type === "Class" ? "Object" : type === "Code" ? "Actor" : null;
 }
 
 export function buildNewAssetResult(options: {
@@ -220,6 +223,20 @@ export function buildNewAssetResult(options: {
         },
       ],
     };
+  }
+
+  if (type === "Code") {
+    // The Class Name is the class id (the file stem) and the class the source declares.
+    if (!isCodeClassName(name)) {
+      throw new Error("A Class Name starts with a letter or _ and holds only letters, digits and _.");
+    }
+    const classId = classIdForGraphPath(newAssetFileName(type, name));
+    if (isLockedEngineClassId(classId) || engineParentOf(classId) !== undefined) {
+      throw new Error(`"${classId}" is an engine class name. Choose another Class Name.`);
+    }
+    const parent = parentClass ?? defaultParentClassForType(type)!;
+    const payload = createDefaultCodeAsset(codeTemplateSource(name, parent, options.parentOf));
+    return { ...documentAsset(type, name, guid, payload as unknown as Record<string, unknown>), parentClass: parent };
   }
 
   if (type === "Sprite") {

@@ -1,9 +1,12 @@
 import {
+  isFullCollision2DBox,
   tilesetAtlasColumns,
   tilesetAtlasRows,
   tilesetTileById,
+  type Collision2DShape,
   type TilesetPayload,
 } from "@haptic/assets";
+import type { Collision2DBlocks } from "@haptic/core";
 
 /** A host mark drawn on a tile: a dot in its corner, or the tile dimmed. */
 export type AtlasTileMark = "dot" | "dim";
@@ -78,6 +81,15 @@ export interface AtlasGridColors {
   background: string;
   primary: string;
   selected: string;
+  /** Collision that blocks physics only. */
+  physics: string;
+  /** Collision that blocks light only. */
+  light: string;
+}
+
+/** The colour a collision shape is drawn with: Physics And Light primary, Physics Only and Light Only their own. */
+export function collisionBlocksColor(colors: Pick<AtlasGridColors, "primary" | "physics" | "light">, blocks: Collision2DBlocks): string {
+  return blocks === "physics" ? colors.physics : blocks === "light" ? colors.light : colors.primary;
 }
 
 export interface AtlasGridDrawInput {
@@ -92,18 +104,39 @@ export interface AtlasGridDrawInput {
   /** The tile under a hovering mouse, or 0. */
   hover: number;
   colors: AtlasGridColors;
-  /** The diagonal hatch of Full collision tiles, in atlas pixels; omitted where patterns are unavailable. */
+  /** The diagonal hatch of full-cell collision boxes, in atlas pixels; omitted where patterns are unavailable. */
   hatch?: CanvasPattern | null;
 }
 
 type GridContext = Pick<
   CanvasRenderingContext2D,
   | "setTransform" | "clearRect" | "fillRect" | "strokeRect" | "beginPath" | "moveTo" | "lineTo" | "stroke" | "arc" | "fill"
-  | "save" | "restore" | "rect" | "clip"
+  | "save" | "restore" | "rect" | "clip" | "closePath" | "setLineDash"
 > & { fillStyle: CanvasRenderingContext2D["fillStyle"]; strokeStyle: CanvasRenderingContext2D["strokeStyle"]; lineWidth: number; globalAlpha: number };
 
+/** Adds one collision shape's outline (cell units, Y down) to the current path over a cell at `x`, `y`. */
+function traceCollisionShape(ctx: GridContext, shape: Collision2DShape, x: number, y: number, width: number, height: number): void {
+  switch (shape.kind) {
+    case "box":
+      ctx.rect(x + shape.x * width, y + shape.y * height, shape.width * width, shape.height * height);
+      return;
+    case "circle":
+      ctx.moveTo(x + (shape.x + shape.radius) * width, y + shape.y * height);
+      ctx.arc(x + shape.x * width, y + shape.y * height, shape.radius * width, 0, Math.PI * 2);
+      return;
+    case "polygon":
+    case "chain":
+      shape.points.forEach((point, at) => {
+        if (at === 0) ctx.moveTo(x + point.x * width, y + point.y * height);
+        else ctx.lineTo(x + point.x * width, y + point.y * height);
+      });
+      if (shape.kind === "polygon" || shape.loop) ctx.closePath();
+  }
+}
+
 /**
- * Draw the grid over the atlas image: collision (Full hatch, Chain polyline),
+ * Draw the grid over the atlas image: collision (full-cell boxes tinted and hatched, other shapes outlined, each in
+ * its Blocks colour),
  * host marks, the hovered tile, every cell's 1 px border and the 2 px
  * selection ring, for the visible cells only. Lines keep their screen width at
  * any zoom. Returns how many cells were drawn.
@@ -119,11 +152,12 @@ export function drawAtlasTileGrid(ctx: GridContext, input: AtlasGridDrawInput): 
   const left = (id: number) => view.x + (tileset.margin + ((id - 1) % columns) * strideX) * view.scale;
   const top = (id: number) => view.y + (tileset.margin + Math.floor((id - 1) / columns) * strideY) * view.scale;
 
+  // Full-cell boxes: a tint in their Blocks colour under the shared hatch.
   for (const id of cells) {
-    const tile = tilesetTileById(tileset, id);
-    if (tile?.collision === "full") {
+    for (const shape of tilesetTileById(tileset, id)?.collision ?? []) {
+      if (!isFullCollision2DBox(shape)) continue;
       ctx.globalAlpha = 0.2;
-      ctx.fillStyle = colors.primary;
+      ctx.fillStyle = collisionBlocksColor(colors, shape.blocks);
       ctx.fillRect(left(id), top(id), cellWidth, cellHeight);
       ctx.globalAlpha = 1;
       if (input.hatch) {
@@ -132,20 +166,19 @@ export function drawAtlasTileGrid(ctx: GridContext, input: AtlasGridDrawInput): 
       }
     }
   }
-  ctx.strokeStyle = colors.primary;
+  // Every other shape as an outline in its Blocks colour; Light Only outlines are dashed.
   ctx.lineWidth = Math.max(1, Math.min(cellWidth, cellHeight) * 0.06);
   for (const id of cells) {
-    const collision = tilesetTileById(tileset, id)?.collision;
-    if (!collision || typeof collision !== "object" || collision.points.length < 2) continue;
-    ctx.beginPath();
-    collision.points.forEach((point, at) => {
-      const x = left(id) + point.x * cellWidth;
-      const y = top(id) + (1 - point.y) * cellHeight;
-      if (at === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
+    for (const shape of tilesetTileById(tileset, id)?.collision ?? []) {
+      if (isFullCollision2DBox(shape)) continue;
+      ctx.strokeStyle = collisionBlocksColor(colors, shape.blocks);
+      ctx.setLineDash(shape.blocks === "light" ? [3, 2] : []);
+      ctx.beginPath();
+      traceCollisionShape(ctx, shape, left(id), top(id), cellWidth, cellHeight);
+      ctx.stroke();
+    }
   }
+  ctx.setLineDash([]);
   if (marks && marks.size > 0) {
     for (const id of cells) {
       const mark = marks.get(id);

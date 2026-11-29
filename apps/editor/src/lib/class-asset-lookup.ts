@@ -5,8 +5,9 @@
  * without that module. `content-browser-helpers` re-exports the names its importers use.
  */
 import type { AssetRegistry } from "@haptic/assets";
+import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { CUSTOM_EASING_CURVE_CLASS_ID, GAME_SUBSYSTEM_CLASS_ID, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_DECORATOR_CLASS_ID, RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, SCENE_SUBSYSTEM_CLASS_ID, documentClassParentOf, isLockedEngineClassId } from "@haptic/object-model";
+import { CUSTOM_EASING_CURVE_CLASS_ID, GAME_SUBSYSTEM_CLASS_ID, SUBSYSTEM_CLASS_ID, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_DECORATOR_CLASS_ID, RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, SCENE_SUBSYSTEM_CLASS_ID, documentClassParentOf, isLockedEngineClassId } from "@haptic/object-model";
 import { classIdForGraphPath } from "../services/script-compiler";
 import type { CreatableAssetType } from "./content-browser-helpers";
 
@@ -36,6 +37,18 @@ export const ENGINE_BASE_CLASSES = [
   CUSTOM_EASING_CURVE_CLASS_ID,
 ] as const;
 
+/**
+ * Engine bases a Code asset may extend: those whose lifecycle is Begin Play / Tick / Destroyed
+ * (Actors and components) or On Init / Tick / On End (Object, Game Instance, subsystems), the
+ * methods a Code class defines. Bases driven by other events or engine functions (libraries, Debug
+ * Command, editor utilities, Behaviour Tree nodes, Rich Text and easing classes) are Class-only.
+ */
+export const CODE_ENGINE_BASE_CLASSES: readonly string[] = ENGINE_BASE_CLASSES.filter((id) => {
+  if (id === "Object") return true;
+  const ancestry = walkAncestry(id, (ancestor) => engineParentOf(ancestor) ?? null);
+  return ["Actor", "ActorComponent", "GameInstance", SUBSYSTEM_CLASS_ID].some((base) => ancestry.includes(base));
+});
+
 export type ClassAssetRef = {
   path?: string;
   header: {
@@ -52,6 +65,7 @@ const ASSET_FILE_SUFFIX: Partial<Record<CreatableAssetType, string>> = {
   Scene: ".scene.hasset",
   SceneLayer: ".scenelayer.hasset",
   Class: ".class.hasset",
+  Code: CODE_ASSET_FILE_SUFFIX,
   Prefab: ".prefab.hasset",
   Sprite: ".sprite.hasset",
   SpriteAnimation: ".spriteanim.hasset",
@@ -107,11 +121,11 @@ export function newAssetFileName(
 }
 
 /**
- * Compile class id for a Class asset: its file stem, or without a path the
+ * Compile class id for a Class or Code asset: its file stem, or without a path the
  * stem New Asset writes for its name (`Rain-Weather` → `Rain_Weather`).
  */
 export function classIdFromClassAsset(asset: ClassAssetRef): string {
-  return classIdForGraphPath(asset.path ?? newAssetFileName("Class", asset.header.name));
+  return classIdForGraphPath(asset.path ?? newAssetFileName(asset.header.type === CODE_ASSET_TYPE ? CODE_ASSET_TYPE : "Class", asset.header.name));
 }
 
 /** Whether a class id names an engine class, which no project Class can take. */
@@ -124,7 +138,7 @@ export function classParentLookup(
 ): (id: string) => string | null {
   const byId = new Map<string, string>();
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     const id = classIdFromClassAsset(asset);
     // The first file keeps a shared id, as in buildParentClassTreeRows.
     if (!byId.has(id)) byId.set(id, asset.header.parentClass ?? "Object");

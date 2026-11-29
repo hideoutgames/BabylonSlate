@@ -1,7 +1,7 @@
 import { isProjectOpenElsewhere, isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
-import { newGuid, normalizeDataDefinitionAsset, normalizeDataTreeAsset } from "@haptic/core";
+import { CODE_ASSET_TYPE, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset } from "@haptic/core";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
-import { getHostPlatform, isAppOwnedFolder, pickImportFiles } from "@haptic/vfs";
+import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
@@ -213,7 +213,14 @@ export type DocumentChunkSelection = readonly string[] | ((header: HassetHeader)
 
 export class ProjectService {
   private readonly writeAdmission = new ProjectWriteAdmission();
+  /**
+   * The project's storage with new assets held in memory until Save All
+   * (`pendingWrites`); every owner reads and writes through it.
+   */
   private readonly storage: ProjectStorage;
+  /** Unsaved new assets: the pending writes of `storage`. */
+  private readonly pendingWrites: PendingWriteStorage;
+  /** The files on disk only, for source control and other outside views of the folder. */
   private readonly publicStorage: ProjectStorage;
   /** The storage behind the admission guards, handed only to `withExclusiveWrites` work. */
   private readonly unguardedStorage: ProjectStorage;
@@ -269,9 +276,12 @@ export class ProjectService {
   ) {
     this.migrations = options.migrations ?? createDefaultMigrationRegistry();
     this.unguardedStorage = storage;
-    storage = guardProjectStorage(storage, this.writeAdmission, true);
+    const guarded = guardProjectStorage(storage, this.writeAdmission, true);
+    // Over the guard, so flushing pending files is admitted like any other write.
+    this.pendingWrites = new PendingWriteStorage(guarded);
+    storage = this.pendingWrites;
     this.storage = storage;
-    this.publicStorage = guardProjectStorage(storage, this.writeAdmission);
+    this.publicStorage = guardProjectStorage(guarded, this.writeAdmission);
     const assetPath = (path: string) => {
       if (!isExtensionPackagePath(path) || !path.startsWith("assets/") || !path.endsWith(".hasset")) {
         throw new Error("Extension asset writes require a project assets/*.hasset path.");
@@ -375,7 +385,7 @@ export class ProjectService {
       "createProjectPlugin", "deleteProjectPlugin", "importPlugin", "remountRegistry",
       "replaceClassReferencesBeforeDelete", "clearDeletedAssetReferences", "renameAsset", "saveDocument",
       "writeSceneNavmeshChunk", "writeSceneAudioReverbChunk", "writeAudioClipChunk",
-      "removeAudioClipChunk", "saveProject", "saveLayouts",
+      "removeAudioClipChunk", "saveProject", "saveLayouts", "saveUnsavedAssets",
     ]);
   }
 
@@ -490,10 +500,11 @@ export class ProjectService {
   }
 
   /** Save All owns one admission, even when it saves several documents after awaits. */
-  withBaselineSave<T>(save: (writer: Pick<ProjectService, "saveDocument" | "saveProject"> & ProjectSceneWriter) => Promise<T>): Promise<T> {
+  withBaselineSave<T>(save: (writer: Pick<ProjectService, "saveDocument" | "saveProject" | "saveUnsavedAssets"> & ProjectSceneWriter) => Promise<T>): Promise<T> {
     return withProjectWriter(this.writeAdmission, {
       saveDocument: this.saveDocument.bind(this),
       saveProject: this.saveProject.bind(this),
+      saveUnsavedAssets: this.saveUnsavedAssets.bind(this),
       ...this.sceneWriter(),
     }, save);
   }
@@ -660,8 +671,60 @@ export class ProjectService {
     return this.textures.retryAllFailedTextureEncoding(skip);
   }
 
+  /** The project folder's files on disk: unsaved new assets are not in it. */
   get storagePort(): ProjectStorage {
     return this.publicStorage;
+  }
+
+  /**
+   * The project as the editor reads it, unsaved new assets included, read-only:
+   * for outside views that must count what those assets reference (Remove
+   * Unused Files keeps their blobs).
+   */
+  get assetReadStorage(): ProjectStorage {
+    this.assetReadView ??= createReadOnlyProjectStorage(this.storage);
+    return this.assetReadView;
+  }
+  private assetReadView: ProjectStorage | null = null;
+
+  /** Paths of the new assets not saved yet (held in memory), sorted. */
+  get unsavedAssetPaths(): string[] {
+    return this.pendingWrites.pendingPaths();
+  }
+
+  /** Called whenever an asset becomes unsaved or stops being so (saved, discarded, deleted, moved). */
+  onUnsavedAssetsChange(listener: () => void): () => void {
+    return this.pendingWrites.subscribe(listener);
+  }
+
+  /**
+   * Writes every unsaved new asset (Save All). One that fails stays unsaved
+   * and is reported; the registry rereads each one written, whose revision
+   * is now the file's.
+   */
+  async saveUnsavedAssets(): Promise<PendingFlushResult> {
+    const result = await this.pendingWrites.flush();
+    const registry = this.assetRegistry;
+    if (registry) {
+      for (const path of result.written) await registry.reindexPath(path);
+    }
+    if (result.written.length > 0) this.emitRegistryChange();
+    return result;
+  }
+
+  /** Drops every unsaved new asset (Discard when closing the project): out of memory and out of the catalog. */
+  discardUnsavedAssets(): void {
+    const registry = this.assetRegistry;
+    const paths = this.pendingWrites.pendingPaths();
+    if (paths.length === 0) return;
+    this.pendingWrites.discard();
+    if (registry) {
+      for (const path of paths) {
+        const asset = registry.getByPath(path);
+        if (asset) registry.forgetUnsavedAsset(asset.header.guid);
+      }
+    }
+    this.emitRegistryChange();
   }
 
   get registry(): AssetRegistry | null {
@@ -1143,6 +1206,7 @@ export class ProjectService {
       this.loadedTextureSettings?.maxTextureDimension ??
       DEFAULT_TEXTURE_ENCODE_SETTINGS.maxDimension;
     const registry = new AssetRegistry(this.storage, {
+      pendingWrites: this.pendingWrites,
       blobs: this.blobs,
       alignmentRequeues: this.textures.alignmentRequeues,
       generationClock: this.registryClock,
@@ -1594,6 +1658,7 @@ export class ProjectService {
       return normalizeSceneLayer(content);
     }
     if (kind === "prefab") return { ...normalizePrefab(content) };
+    if (kind === "code") return { ...normalizeCodeAsset(content) };
     if (kind === "graph") {
       return requireClassGraphPayload(
         content as unknown as Record<string, unknown>,
@@ -1787,7 +1852,8 @@ export class ProjectService {
     const parentClass =
       options?.parentClass !== undefined
         ? options.parentClass
-        : existing?.parentClass ?? (type === "Class" ? "Actor" : null);
+        : existing?.parentClass ?? (type === "Class" ? "Actor" : type === CODE_ASSET_TYPE ? "Object" : null);
+    if (type === CODE_ASSET_TYPE) content = { ...normalizeCodeAsset(content) };
     // Imported assets keep their settings in the header beside their binary
     // chunks; a Font's MSDF attach merges into that header payload.
     // A Model and an Animation keep their payload in the document chunk and a summary in the header
@@ -1838,7 +1904,10 @@ export class ProjectService {
         headerPayload: storeInHeader
           ? payloadToSave
           : undefined,
-        headerMeta: headerMetaForSave(type, content),
+        // A Code asset's members come from its parsed source, so graph Classes extending it read them from the header.
+        headerMeta: type === CODE_ASSET_TYPE
+          ? { ...await (await import("./code-compiler")).codeHeaderMetaForSave(content, parentClass, this.assetRegistry?.list()) }
+          : headerMetaForSave(type, content),
         dependencyMetadata: assetHeaderDependencyMetadata(
           type,
           payloadToSave,

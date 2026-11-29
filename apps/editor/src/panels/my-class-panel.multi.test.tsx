@@ -1,13 +1,13 @@
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createText3DComponent, type SerializedGraph } from "@haptic/core";
 import { MyClassPanel } from "./my-class-panel";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
-import { addClassMember, ensureEventNodeOnGraph } from "../lib/class-members";
+import { addClassMember, addVariableAccessNode, ensureEventNodeOnGraph } from "../lib/class-members";
 
 type PointerInit = {
   clientX?: number;
@@ -53,6 +53,8 @@ const harness = vi.hoisted(() => ({
   path: "assets/Hero.class.hasset",
   graphs: {} as Record<string, SerializedGraph>,
   assets: [] as Array<{ path: string; header: { type: string; name: string; guid: string; parentClass?: string } }>,
+  /** Other open documents, as tabs with unsaved content. */
+  others: [] as Array<{ path: string; label: string; graph: SerializedGraph }>,
 }));
 
 vi.mock("../shell/use-platform-layout", () => ({ usePhoneLayout: () => false, usePhoneTouchSizing: () => false }));
@@ -72,6 +74,13 @@ vi.mock("../context/document-context", async () =>
         layout: null,
         dirty: false,
       },
+      ...harness.others.map((other) => ({
+        id: `graph:${other.path}`,
+        ref: { kind: "graph" as const, path: other.path, label: other.label },
+        content: other.graph,
+        layout: null,
+        dirty: true,
+      })),
     ],
     applyGraphChange,
     assetRegistry: { list: () => harness.assets },
@@ -120,13 +129,17 @@ function Probe() {
   );
 }
 
+/** What the open graph's canvas reports: its free spot in view (null while not laid out), or no canvas at all. */
+const view = { registered: true, position: null as { x: number; y: number } | null };
 const canvas = {
   containsClientPoint: (clientX: number) => clientX >= 200,
   clientToFlow: (clientX: number, clientY: number) => ({ x: clientX - 200, y: clientY }),
+  freeViewPosition: () => view.position,
 };
 function Canvas() {
   const { setCanvasDropApi } = useGraphEditing();
   useEffect(() => {
+    if (!view.registered) return;
     setCanvasDropApi(canvas);
     return () => setCanvasDropApi(null);
   }, [setCanvasDropApi]);
@@ -198,6 +211,9 @@ function pressChord(target: Element, key: string) {
 beforeEach(() => {
   harness.graphs = {};
   harness.assets = [];
+  harness.others = [];
+  view.registered = true;
+  view.position = null;
   applyGraphChange.mockImplementation(async (id, graph) => {
     harness.graphs[id.replace(/^graph:/, "")] = graph;
     return true;
@@ -362,6 +378,164 @@ describe("Class tree context menu", () => {
     const next = applyGraphChange.mock.calls[0]![1];
     expect(next.members!.map((member) => member.name)).toEqual(["Pawn", "On Hit", "Damageable"]);
     expect(Object.keys(next.functionGraphs ?? {})).toEqual([]);
+  });
+});
+
+describe("Class tree delete reference check", () => {
+  /** Hero's own Get Health, and an Enemy tab whose unsaved graph reads Hero's Health. */
+  function referencedHealth() {
+    const graph = addVariableAccessNode(heroGraph(), { id: "var-health", kind: "variable", name: "Health", typeId: "float" }, "get", {
+      classId: "Hero",
+      idFactory: () => "get-health",
+    });
+    harness.others = [{
+      path: "assets/Enemy.class.hasset",
+      label: "Enemy",
+      graph: {
+        nodes: [{ id: "enemy-get", type: "variables.get", position: { x: 0, y: 0 }, data: { variableId: "var-health", classId: "Hero", implicitSelf: false } }],
+        edges: [],
+      },
+    }];
+    return graph;
+  }
+
+  it("asks before deleting a referenced variable, and Cancel leaves the graph alone", async () => {
+    renderPanel(referencedHealth());
+    openMenu("var-health");
+    fireEvent.click(screen.getByTestId("class-menu-delete"));
+    const dialog = screen.getByTestId("delete-references-dialog");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Delete Health?");
+    expect(screen.getByTestId("delete-references-description").textContent).toBe(
+      "Health is referenced 2 times in 2 assets. Deleting it removes those nodes in this asset and leaves the references in other assets broken.",
+    );
+    expect(within(screen.getByTestId("delete-references-list")).getAllByRole("listitem").map((row) => row.textContent))
+      .toEqual(["Hero (This Asset)1", "Enemy1"]);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("delete-references-cancel")));
+    fireEvent.click(screen.getByTestId("delete-references-cancel"));
+    expect(screen.queryByTestId("delete-references-dialog")).toBeNull();
+    expect(applyGraphChange).not.toHaveBeenCalled();
+  });
+
+  it("deletes a referenced variable as one change once Delete is confirmed", () => {
+    renderPanel(referencedHealth());
+    openMenu("var-health");
+    fireEvent.click(screen.getByTestId("class-menu-delete"));
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(next.members!.some((member) => member.id === "var-health")).toBe(false);
+    expect(next.nodes.some((node) => node.id === "get-health")).toBe(false);
+  });
+
+  it("does not count references inside a function deleted with the variable", () => {
+    const graph = addVariableAccessNode(heroGraph(), { id: "var-health", kind: "variable", name: "Health", typeId: "float" }, "get", {
+      classId: "Hero",
+      functionId: "fn-jump",
+      idFactory: () => "jump-get-health",
+    });
+    renderPanel(graph);
+    click("var-health");
+    click("fn-jump", { ctrlKey: true });
+    openMenu("fn-jump");
+    fireEvent.click(screen.getByTestId("class-menu-delete"));
+    expect(screen.queryByTestId("delete-references-dialog")).toBeNull();
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Class menu node placement", () => {
+  const withDispatcher = () =>
+    addClassMember(heroGraph(), "dispatcher", "On Died", () => "disp-died", {
+      pins: [{ name: "Killer", typeId: "string", direction: "in" }],
+    });
+  /** The one node the menu item added to the Event Graph: its type and position. */
+  const addedNode = (before: SerializedGraph) => {
+    const known = new Set(before.nodes.map((node) => node.id));
+    return applyGraphChange.mock.calls[0]![1].nodes
+      .filter((node) => !known.has(node.id))
+      .map((node) => [node.type, node.position]);
+  };
+
+  it.each([
+    ["Get", "var-health", "variables.get"],
+    ["Set", "var-health", "variables.set"],
+    ["Call Event", "disp-died", "flow.dispatcher.call"],
+    ["Bind Event", "disp-died", "flow.dispatcher.bind"],
+  ])("puts the %s node at the free spot in the middle of the graph view", (item, row, type) => {
+    view.position = { x: 640, y: 320 };
+    const graph = withDispatcher();
+    renderPanel(graph);
+    openMenu(row);
+    fireEvent.click(menuItem(item));
+    expect(addedNode(graph)).toEqual([[type, { x: 640, y: 320 }]]);
+  });
+
+  it.each([
+    ["no canvas is registered", false],
+    ["the canvas is not laid out", true],
+  ])("keeps the fixed spot below the graph's nodes when %s", (_label, registered) => {
+    view.registered = registered;
+    const graph = withDispatcher();
+    renderPanel(graph);
+    openMenu("disp-died");
+    fireEvent.click(menuItem("Call Event"));
+    // Two nodes are on the Event Graph (Begin Play and On Hit), so the next spot is 80 + 2 * 80 down.
+    expect(graph.nodes).toHaveLength(2);
+    expect(addedNode(graph)).toEqual([["flow.dispatcher.call", { x: 80, y: 240 }]]);
+  });
+});
+
+describe("Event Dispatcher menu", () => {
+  const withDispatcher = () =>
+    addClassMember(heroGraph(), "dispatcher", "On Died", () => "disp-died", {
+      pins: [{ name: "Killer", typeId: "string", direction: "in" }],
+    });
+  const dispatcherNodes = (nodes: SerializedGraph["nodes"]) =>
+    nodes.filter((node) => node.type.startsWith("flow.dispatcher.")).map((node) => [node.type, node.data.name, node.data.classId]);
+
+  it("leads the row menu with Call Event and Bind Event, which variables do not get", () => {
+    renderPanel(withDispatcher());
+    openMenu("disp-died");
+    expect(menuLabels().slice(0, 2)).toEqual(["Call Event", "Bind Event"]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    openMenu("var-mana");
+    expect(menuLabels()).not.toContain("Call Event");
+    expect(menuLabels()).not.toContain("Bind Event");
+  });
+
+  it("places a Call node in the Event Graph and a Bind node in the open function", () => {
+    renderPanel(withDispatcher());
+    openMenu("disp-died");
+    fireEvent.click(screen.getByTestId("class-menu-call-event"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    expect(dispatcherNodes(applyGraphChange.mock.calls[0]![1].nodes)).toEqual([["flow.dispatcher.call", "On Died", "Hero"]]);
+    cleanup();
+    applyGraphChange.mockClear();
+    renderPanel(withDispatcher());
+    click("fn-jump");
+    expect(probe().fn).toBe("fn-jump");
+    openMenu("disp-died");
+    fireEvent.click(screen.getByTestId("class-menu-bind-event"));
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(dispatcherNodes(next.nodes)).toEqual([]);
+    expect(dispatcherNodes(next.functionGraphs!["fn-jump"]!.nodes)).toEqual([["flow.dispatcher.bind", "On Died", "Hero"]]);
+  });
+
+  it("targets the declaring Class from an inherited dispatcher row", () => {
+    harness.assets = [
+      { path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", guid: "hero", parentClass: "Base" } },
+      { path: "assets/Base.class.hasset", header: { type: "Class", name: "Base", guid: "base", parentClass: "Actor" } },
+    ];
+    harness.others = [{
+      path: "assets/Base.class.hasset",
+      label: "Base",
+      graph: addClassMember({ nodes: [], edges: [] }, "dispatcher", "On Fire", () => "base-fire"),
+    }];
+    renderPanel();
+    openMenu("native:dispatcher:Base:On Fire");
+    expect(menuLabels().slice(0, 2)).toEqual(["Call Event", "Bind Event"]);
+    fireEvent.click(screen.getByTestId("class-menu-call-event"));
+    expect(dispatcherNodes(applyGraphChange.mock.calls[0]![1].nodes)).toEqual([["flow.dispatcher.call", "On Fire", "Base"]]);
   });
 });
 

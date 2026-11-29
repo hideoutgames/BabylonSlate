@@ -8,6 +8,9 @@ import {
   AssetOpenProvider,
   AssetPickerControl,
   AtlasTileGrid,
+  Collision2DOverlay,
+  Collision2DShapeList,
+  useCollision2DSelection,
   type AtlasTileGridHandle,
   type AtlasTileMark,
   BindingCodePicker,
@@ -50,7 +53,7 @@ import {
   type RangeFieldValue,
   type VariableTypeFieldsValue,
 } from "@haptic/editor-kit";
-import { ensureTilesetTiles, normalizeTilesetPayload } from "@haptic/assets";
+import { ensureTilesetTiles, normalizeTilesetPayload, type Collision2D } from "@haptic/assets";
 import { ASSET_COLOR_VAR, PIN_COLOR_VAR } from "@haptic/ui/lib/data-types";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -76,6 +79,27 @@ const GALLERY_ASSET_CREATE: AssetCreateApi = {
   createAsset: async () => "gallery-material",
   createClass: async () => "MyGame",
 };
+
+/** The shared 2D collision editor: the overlay over a host image and the Inspector's shape list, sharing a selection. */
+function GalleryCollision2D() {
+  const [shapes, setShapes] = useState<Collision2D>(() => [
+    { kind: "box", x: 0.1, y: 0.5, width: 0.8, height: 0.4, blocks: "physicsAndLight" },
+    { kind: "polygon", points: [{ x: 0.2, y: 0.4 }, { x: 0.5, y: 0.1 }, { x: 0.8, y: 0.4 }], blocks: "light" },
+    { kind: "circle", x: 0.8, y: 0.2, radius: 0.1, blocks: "physics" },
+  ]);
+  const [selected, select] = useCollision2DSelection("gallery:collision-2d");
+  const pixels = { width: 64, height: 64 };
+  return (
+    <div className="flex flex-wrap gap-3 rounded-lg border border-border p-3" data-testid="gallery-collision-2d">
+      <div className="relative size-40 rounded-md bg-muted">
+        <Collision2DOverlay shapes={shapes} selected={selected} onSelect={select} onChange={setShapes} pixels={pixels} data-testid="gallery-collision-2d-overlay" />
+      </div>
+      <div className="w-64">
+        <Collision2DShapeList shapes={shapes} selected={selected} onSelect={select} onChange={setShapes} pixels={pixels} data-testid="gallery-collision-2d-shapes" />
+      </div>
+    </div>
+  );
+}
 
 function GalleryDisclosure() {
   const [open, setOpen] = useState(false);
@@ -463,8 +487,8 @@ export function GalleryComposites() {
                   tileWidth: 16,
                   tileHeight: 16,
                   tiles: [
-                    { id: 1, collision: "full" },
-                    { id: 2, collision: "none" },
+                    { id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] },
+                    { id: 2, collision: [{ kind: "circle", x: 0.5, y: 0.5, radius: 0.3, blocks: "light" }] },
                   ],
                 }),
               )}
@@ -479,6 +503,7 @@ export function GalleryComposites() {
           </div>
         </PanelFrame>
       </div>
+      <GalleryCollision2D />
       <div className="rounded-lg border border-border">
         <PanelFrame title="Parameter list" data-testid="gallery-parameter-list">
           <ParameterListEditor rows={parameters} onChange={setParameters} />

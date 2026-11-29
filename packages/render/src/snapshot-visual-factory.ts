@@ -22,7 +22,7 @@ import {
 } from "@haptic/core";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { ejectPlaySprite } from "./anim-apply";
-import { parseColliderProperties, type ColliderShape } from "@haptic/physics";
+import { parseColliderProperties, type AuthoredColliderShape } from "@haptic/physics";
 import {
   applyAlbedoTexture,
   applyTilemapAlbedoTextures,
@@ -170,9 +170,9 @@ export function isPlayHelperMeshKind(
 }
 
 /** Collider kinds only a 2D physics world accepts; every other kind parses as 3D. */
-const PLAY_2D_COLLIDER_KINDS = new Set(["box2d", "circle", "capsule2d", "polygon", "chain"]);
+const PLAY_2D_COLLIDER_KINDS = new Set(["box2d", "circle", "capsule2d", "polygon", "chain", "sprite"]);
 
-function parsePlayColliderShape(encoded: string): ColliderShape {
+function parsePlayColliderShape(encoded: string): AuthoredColliderShape {
   try {
     const parsed = JSON.parse(encoded) as unknown;
     if (parsed && typeof parsed === "object" && "kind" in parsed) {

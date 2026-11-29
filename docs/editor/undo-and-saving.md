@@ -1,6 +1,6 @@
 # Undo and Saving
 
-Each document keeps its own Undo history. Save All writes every change, and auto-save does it for you at a set interval.
+Each document keeps its own Undo history. Save All writes every change, new assets included, and auto-save saves your edits for you at a set interval.
 
 ## Undo and Redo
 
@@ -27,21 +27,30 @@ An edit larger than the memory limit still applies, but a **Can't Be Undone** no
 
 These actions change files or settings directly and cannot be undone:
 
-- Content Browser operations: new folders, imports, rename, move, copy and delete. Delete asks you to confirm first.
+- Content Browser operations: new assets, new folders, imports, rename, move, copy and delete. Delete asks you to confirm first.
 - Changes in **Project Settings** and **Engine Settings**.
 - Deleting a plugin, an extension or a preview save.
 
 ## Save All
 
-Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document and the project settings. A dot on the button means something is unsaved.
+Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved.
 
-If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again.
+If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** writes it.
 
-The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, **Unsaved Project Changes**, **Unrecovered Edits**, **Auto-Saving…** or **All Changes Auto-Saved**. A dot in front of it means something is unsaved or unrecovered. An asterisk marks unsaved documents in the **Open Documents** menu.
+The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, **1 Unsaved Asset**, **Unsaved Project Changes**, **Unrecovered Edits**, **Auto-Saving…** or **All Changes Auto-Saved**. A dot in front of it means something is unsaved or unrecovered. An asterisk marks unsaved documents in the **Open Documents** menu.
+
+## New assets are unsaved until you save
+
+An asset you create in the [Content Browser](content-browser.md) (**New Asset**, a **Create** item in the asset menu) or with **Create New** in an asset picker is not written to the project folder yet. It works everywhere in the editor straight away: open and edit it, pick it in other assets, play with it, rename, move, duplicate or delete it. **Save All** writes it.
+
+- An asterisk (**\***) after an asset's name in the Content Browser means it is unsaved: a new asset not saved yet, or an asset with unsaved changes in an open tab.
+- Source control and other apps see a new asset only once it is saved.
+- Imported files and new folders are written straight away.
+- Deleting an unsaved new asset removes it; nothing was ever written.
 
 ## Auto-save
 
-Haptic saves automatically a set time after you start editing. Change the interval with **Project Settings > General > Auto-Save Interval (Seconds)** (default 120, at least 1). To save only when you choose **Save All**, turn off **Auto-Save** in the same section; turning it on again starts a new interval.
+Haptic saves automatically a set time after you start editing. Auto-save never writes a new asset you have not saved yet, or its edits: only **Save All** does. If an asset that is already saved refers to an unsaved new asset, auto-save still saves that reference; should you leave without saving the new asset, the reference shows as a missing asset. Change the interval with **Project Settings > General > Auto-Save Interval (Seconds)** (default 120, at least 1). To save only when you choose **Save All**, turn off **Auto-Save** in the same section; turning it on again starts a new interval.
 
 If an auto-save fails or pauses, the status bar shows **Auto-Save Failed — Use Save All**. Choose **Save All** to save your changes yourself. Auto-save skips a file someone else has locked with source control, without asking; **Save All** tells you about it ([Source Control](../projects/source-control.md#working-with-locks)).
 
@@ -53,11 +62,15 @@ When you start **Play** with unsaved changes, **Play Without Saving** runs your 
 
 ## Closing with unsaved changes
 
-Closing a tab, closing the project or opening another scene while something is unsaved opens **Unsaved Documents**:
+Closing a tab, closing the project or opening another scene while something is unsaved opens **Unsaved Documents**. When you close the project or open another one, it also lists new assets you have not saved:
 
 - **Save All** saves, then continues.
-- **Discard** drops the unsaved changes and continues.
+- **Discard** drops the unsaved changes and continues. Discarding when the project closes removes unsaved new assets entirely.
 - **Cancel** keeps everything open.
+
+Closing the tab of an unsaved new asset and choosing **Discard** drops only the edits in that tab: the new asset stays in the Content Browser, still unsaved, until you save it, delete it or discard it when the project closes.
+
+Reloading or closing the browser window while anything is unsaved, new assets included, asks you to confirm first. **Play**, **Preview Build** and source control actions that need your work saved list new assets with your other unsaved changes.
 
 While a Simulation runs, or while Play is stopped at a breakpoint or error ([Stop in Play](../debugging/index.md#stop-in-play)), Scenes and documents with unsaved changes cannot close. Closing the scene a Simulation runs in ends the Simulation first. **Could Not Close Documents** says why, and the other tabs still close. Stop the session, then close them.
 
@@ -72,7 +85,7 @@ Recovered edits are replayed onto your saved files. If a document changed after 
 
 If the edits the last session recorded can't be read, the project still opens and **Unsaved Edits Could Not Be Read** tells you they were discarded. Your saved files are unchanged.
 
-Recovered edits are unsaved until you choose **Save All**, and they cannot be undone.
+Recovered edits are unsaved until you choose **Save All**, and they cannot be undone. A new asset that was never saved is not recovered.
 
 If the device runs out of storage space, Haptic stops recording edits for recovery: a **Crash Recovery Paused — Use Save All** notice appears (on phones too), and the status bar keeps showing it. Edits made from then on can't be recovered after a crash. Free some space and choose **Save All**: once everything is saved, recording starts again.
 

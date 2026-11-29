@@ -13,9 +13,9 @@ export interface RuntimeAssetCatalogEntry {
   type: string;
   /** Authored storage path, for example `assets/Weapons/Rifle.class.hasset`. */
   path: string;
-  /** Class assets: the class id. */
+  /** Class and Code assets: the class id. */
   classId?: string;
-  /** Class assets: the header parent class. */
+  /** Class and Code assets: the header parent class. */
   parentClass?: string;
   /** Every header reference (Soft and Hard). */
   dependencies: string[];
@@ -34,11 +34,11 @@ export const ASSET_TYPES: readonly AssetType[] = [
   })),
 ];
 
-/** Class id of a Class asset: its file stem with non-identifier characters replaced by `_`. */
+/** Class id of a Class or Code asset: its file stem with non-identifier characters replaced by `_`. */
 export function classIdForAssetPath(path: string): string {
   const file = path.split("/").pop() ?? path;
   const stem = file
-    .replace(/\.class\.hasset$/, "")
+    .replace(/\.(?:class|code)\.hasset$/, "")
     .replace(/\.hasset$/, "");
   const cleaned = stem.replace(/[^A-Za-z0-9_]+/g, "_");
   return cleaned.length > 0 ? cleaned : "Graph";

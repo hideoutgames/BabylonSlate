@@ -80,12 +80,30 @@ describe("AssetRegistry.importFile", () => {
     const before = await tree(storage);
     const refused = registry.importFile("project", "", "Hero.hasset", bytes);
     await expect(refused).rejects.toBeInstanceOf(UnconfirmedExecuteScriptError);
-    await expect(refused).rejects.toThrow("It contains Execute Script (Hero)");
+    await expect(refused).rejects.toThrow("It contains scripts (Hero)");
     expect(await tree(storage)).toEqual(before);
     expect(registry.list()).toEqual([]);
 
     const created = await registry.importFile("project", "", "Hero.hasset", bytes, { allowExecuteScript: true });
     expect(created.map((asset) => asset.header.name)).toEqual(["Hero"]);
+  });
+
+  it("discloses a Code asset's source and writes nothing until it is confirmed", async () => {
+    const { storage, registry } = await project();
+    const source = "export default class Door extends Actor {\n  beginPlay() { this.log('open'); }\n}\n";
+    const bytes = await encodeAssetDocument({
+      type: "Code", name: "Door", guid: "door", version: 1,
+      payload: { source, tickEnabled: true, tickInterval: 0, defaults: {} },
+    }, { parentClass: "Actor" });
+    expect(await executeScriptInImportFile("Door.code.hasset", bytes)).toEqual([
+      { guid: "door", name: "Door", type: "Code", path: "Door.code.hasset", nodes: [{ nodeId: "source", kind: "code", body: source }] },
+    ]);
+    const before = await tree(storage);
+    // Declining (no confirmation) imports nothing.
+    await expect(registry.importFile("project", "", "Door.code.hasset", bytes)).rejects.toThrow("It contains scripts (Door)");
+    expect(await tree(storage)).toEqual(before);
+    const created = await registry.importFile("project", "", "Door.code.hasset", bytes, { allowExecuteScript: true });
+    expect(created.map((asset) => [asset.header.name, asset.header.type])).toEqual([["Door", "Code"]]);
   });
 
   it("needs no confirmation for a file without Execute Script", async () => {

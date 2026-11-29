@@ -9,14 +9,22 @@ export type ProximityPin = {
   y: number;
 };
 
-type ProximityEdge = Pick<OrientedConnection, "source" | "target"> & {
+export type ProximityEdge = Pick<OrientedConnection, "source" | "target"> & {
+  id?: string;
   sourceHandle?: string | null;
   targetHandle?: string | null;
 };
 
-type ProximityOptions = {
+/** A suggested wire, how far apart its pins are, and the existing wires connecting it would replace. */
+export type ProximitySuggestion<E extends ProximityEdge = ProximityEdge> = {
+  connection: OrientedConnection;
+  distance: number;
+  replaces: readonly E[];
+};
+
+type ProximityOptions<E extends ProximityEdge> = {
   pins: readonly ProximityPin[];
-  edges: readonly ProximityEdge[];
+  edges: readonly E[];
   movingNodeIds: ReadonlySet<string>;
   /** Graph-coordinate radius; callers divide screen pixels by viewport zoom. */
   maxDistance: number;
@@ -24,29 +32,37 @@ type ProximityOptions = {
     connection: OrientedConnection,
   ) => OrientedConnection | null;
   isValidConnection: (connection: OrientedConnection) => boolean;
+  /**
+   * Which ends of a connection drop their other wires when it connects (exclusive pins); the
+   * host's manual wiring rule. Ends it leaves out keep their wires and gain another.
+   */
+  replacesEnds?: (connection: OrientedConnection) => { source: boolean; target: boolean };
 };
 
 function pinKey(nodeId: string, pinId: string): string {
   return `${nodeId}\u0000${pinId}`;
 }
 
-/** Edges stay the same array for a whole node drag, so each tick reuses its pin set. */
-const occupiedByEdges = new WeakMap<readonly ProximityEdge[], ReadonlySet<string>>();
+type EdgeIndex<E> = { outgoing: Map<string, E[]>; incoming: Map<string, E[]> };
 
-function occupiedPins(edges: readonly ProximityEdge[]): ReadonlySet<string> {
-  const cached = occupiedByEdges.get(edges);
+/** Edges stay the same array for a whole node drag, so each tick reuses its pin index. */
+const indexByEdges = new WeakMap<readonly ProximityEdge[], EdgeIndex<ProximityEdge>>();
+
+function edgeIndex<E extends ProximityEdge>(edges: readonly E[]): EdgeIndex<E> {
+  const cached = indexByEdges.get(edges) as EdgeIndex<E> | undefined;
   if (cached) return cached;
-  const occupied = new Set<string>();
+  const index: EdgeIndex<E> = { outgoing: new Map(), incoming: new Map() };
+  const add = (map: Map<string, E[]>, key: string, edge: E) => {
+    const list = map.get(key);
+    if (list) list.push(edge);
+    else map.set(key, [edge]);
+  };
   for (const edge of edges) {
-    if (edge.sourceHandle != null) {
-      occupied.add(pinKey(edge.source, edge.sourceHandle));
-    }
-    if (edge.targetHandle != null) {
-      occupied.add(pinKey(edge.target, edge.targetHandle));
-    }
+    if (edge.sourceHandle != null) add(index.outgoing, pinKey(edge.source, edge.sourceHandle), edge);
+    if (edge.targetHandle != null) add(index.incoming, pinKey(edge.target, edge.targetHandle), edge);
   }
-  occupiedByEdges.set(edges, occupied);
-  return occupied;
+  indexByEdges.set(edges, index as EdgeIndex<ProximityEdge>);
+  return index;
 }
 
 function compareConnections(
@@ -96,15 +112,23 @@ export function pinBoxWithinReach(box: PinBox | null, reach: PinBox, maxDistance
     box.maxY < reach.minY - maxDistance || box.minY > reach.maxY + maxDistance);
 }
 
-/** Suggest nearby, facing, unused pins without changing existing topology. */
-export function findProximityConnections({
+/**
+ * Suggest wires between nearby facing pins of the moving and the stationary nodes, as a manual
+ * wire would connect them: a pin that takes several wires gains one, an exclusive pin's wire is
+ * replaced. Nearest first, each pin joins at most one suggestion. A suggestion that would replace
+ * an existing wire between a moving and a stationary pin in range must be strictly nearer than
+ * that wire. Never suggests a pair that is already linked, or one that would replace a wire inside
+ * the moving selection.
+ */
+export function findProximityConnections<E extends ProximityEdge>({
   pins,
   edges,
   movingNodeIds,
   maxDistance,
   resolveConnection,
   isValidConnection,
-}: ProximityOptions): OrientedConnection[] {
+  replacesEnds,
+}: ProximityOptions<E>): ProximitySuggestion<E>[] {
   if (
     movingNodeIds.size === 0 ||
     !Number.isFinite(maxDistance) ||
@@ -113,22 +137,15 @@ export function findProximityConnections({
     return [];
   }
 
-  const occupied = occupiedPins(edges);
+  const { outgoing, incoming } = edgeIndex(edges);
   const available = new Map<string, ProximityPin>();
   const movingOutputs: ProximityPin[] = [];
   const movingInputs: ProximityPin[] = [];
   const stationaryOutputs: ProximityPin[] = [];
   const stationaryInputs: ProximityPin[] = [];
   for (const pin of pins) {
-    const key = pinKey(pin.nodeId, pin.pinId);
-    if (
-      occupied.has(key) ||
-      !Number.isFinite(pin.x) ||
-      !Number.isFinite(pin.y)
-    ) {
-      continue;
-    }
-    available.set(key, pin);
+    if (!Number.isFinite(pin.x) || !Number.isFinite(pin.y)) continue;
+    available.set(pinKey(pin.nodeId, pin.pinId), pin);
     const moving = movingNodeIds.has(pin.nodeId);
     const group =
       pin.direction === "out"
@@ -160,10 +177,22 @@ export function findProximityConnections({
     return dx >= 0 && distance <= maxDistanceSquared ? distance : null;
   }
 
-  const candidates: Array<{
-    connection: OrientedConnection;
+  // How far apart an existing wire's pins are, squared, when one is moving, the other is not and
+  // they are in range; null otherwise.
+  function heldDistance(edge: E): number | null {
+    if (edge.sourceHandle == null || edge.targetHandle == null) return null;
+    const source = available.get(pinKey(edge.source, edge.sourceHandle));
+    const target = available.get(pinKey(edge.target, edge.targetHandle));
+    return source && target ? distanceSquared(source, target) : null;
+  }
+
+  type Entry = {
+    source: string;
+    target: string;
     distance: number;
-  }> = [];
+    suggestion: ProximitySuggestion<E>;
+  };
+  const entries: Entry[] = [];
   function consider(source: ProximityPin, target: ProximityPin): void {
     if (distanceSquared(source, target) === null) return;
     const raw: OrientedConnection = {
@@ -174,16 +203,37 @@ export function findProximityConnections({
     };
     const connection = resolveConnection ? resolveConnection(raw) : raw;
     if (!connection) return;
-    const resolvedSource = available.get(
-      pinKey(connection.source, connection.sourceHandle),
-    );
-    const resolvedTarget = available.get(
-      pinKey(connection.target, connection.targetHandle),
-    );
+    const sourceKey = pinKey(connection.source, connection.sourceHandle);
+    const targetKey = pinKey(connection.target, connection.targetHandle);
+    const resolvedSource = available.get(sourceKey);
+    const resolvedTarget = available.get(targetKey);
     if (!resolvedSource || !resolvedTarget) return;
     const distance = distanceSquared(resolvedSource, resolvedTarget);
-    if (distance === null || !isValidConnection(connection)) return;
-    candidates.push({ connection, distance });
+    if (distance === null) return;
+    const fromSource = outgoing.get(sourceKey) ?? [];
+    if (fromSource.some((edge) => edge.target === connection.target && edge.targetHandle === connection.targetHandle)) return;
+    if (!isValidConnection(connection)) return;
+    const ends = replacesEnds?.(connection);
+    const replaces: E[] = ends?.source ? [...fromSource] : [];
+    if (ends?.target) {
+      for (const edge of incoming.get(targetKey) ?? []) if (!replaces.includes(edge)) replaces.push(edge);
+    }
+    if (replaces.some((edge) => movingNodeIds.has(edge.source) && movingNodeIds.has(edge.target))) return;
+    // A wire in range is replaced only by a strictly nearer pin, so nudging a linked node never flips it.
+    if (
+      replaces.some((edge) => {
+        const held = heldDistance(edge);
+        return held !== null && held <= distance;
+      })
+    ) {
+      return;
+    }
+    entries.push({
+      source: sourceKey,
+      target: targetKey,
+      distance,
+      suggestion: { connection, distance: Math.sqrt(distance), replaces },
+    });
   }
 
   for (const source of movingOutputs) {
@@ -192,21 +242,19 @@ export function findProximityConnections({
   for (const source of stationaryOutputs) {
     for (const target of movingInputs) consider(source, target);
   }
-  candidates.sort(
+  entries.sort(
     (left, right) =>
       left.distance - right.distance ||
-      compareConnections(left.connection, right.connection),
+      compareConnections(left.suggestion.connection, right.suggestion.connection),
   );
 
   const claimed = new Set<string>();
-  const connections: OrientedConnection[] = [];
-  for (const { connection } of candidates) {
-    const source = pinKey(connection.source, connection.sourceHandle);
-    const target = pinKey(connection.target, connection.targetHandle);
+  const suggestions: ProximitySuggestion<E>[] = [];
+  for (const { source, target, suggestion } of entries) {
     if (claimed.has(source) || claimed.has(target)) continue;
     claimed.add(source);
     claimed.add(target);
-    connections.push(connection);
+    suggestions.push(suggestion);
   }
-  return connections;
+  return suggestions;
 }

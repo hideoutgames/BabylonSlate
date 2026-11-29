@@ -70,6 +70,7 @@ if (typeof HTMLCanvasElement !== "undefined") {
       arc() {},
       rect() {},
       clip() {},
+      setLineDash() {},
       fill() {},
       stroke() {},
       strokeRect() {},

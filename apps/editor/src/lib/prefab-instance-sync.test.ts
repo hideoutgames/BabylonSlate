@@ -7,6 +7,7 @@ import {
   type SerializedScene,
   createActor,
   createDefaultScene,
+  createDefaultSceneLayer,
   createMeshComponent,
   identitySerializedTransform,
   normalizeScene,
@@ -15,6 +16,7 @@ import {
   PREFAB_PARENT_OVERRIDE,
   PREFAB_TRANSFORM_OVERRIDE,
   descendantClassIds,
+  instanceTemplatesForDocuments,
   mergedPrefabComponentsForClass,
   prefabAssetTemplates,
   stampUserComponentOverrides,
@@ -53,6 +55,27 @@ describe("syncActorComponentsFromPrefab", () => {
     expect(synced.actors.map((actor) => actor.components.map((component) => component.sourceId))).toEqual([["survivor"], ["survivor"]]);
     const line = serializeJournalLine({ v: 1, docId: "scene", at: "2026-10-07", command: commandToJournalPayload(applied.command) });
     expect(replayJournalLines([line], new Map([["scene", before]])).documents.get("scene")).toStrictEqual(stamped);
+  });
+
+  it("propagates a component's slot data and padding from the Class and keeps an instance's own slot as an override", () => {
+    const text = (slot?: Record<string, unknown>) => ({ id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
+      properties: { text: "Go", ...(slot ? { layoutSlot: slot } : {}) } });
+    const hit = (padding?: Record<string, unknown>) => ({ id: "hit", classId: "2DButtonComponent", parentId: null, transform: identitySerializedTransform(),
+      properties: padding ? { layoutPadding: padding } : {} });
+    const right = { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.1, marginTop: 0, marginBottom: 0 };
+    const before = { ...createDefaultScene(), actors: [createActor("button", "Button", { classId: "Hero", components: instantiatePrefabComponents([hit(), text()], "button") })] };
+    const updated = [hit({ left: 0.2, right: 0, top: 0, bottom: 0 }), text(right)];
+    const synced = syncSceneActorsFromPrefabs(before, { Hero: updated });
+    const [button, label] = synced.actors[0]!.components;
+    expect(button!.properties.layoutPadding).toEqual({ left: 0.2, right: 0, top: 0, bottom: 0 });
+    expect(label!.properties.layoutSlot).toEqual(right);
+    const edited = structuredClone(synced);
+    edited.actors[0]!.components[1]!.properties.layoutSlot = { verticalAlignment: "top", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 };
+    const stamped = stampUserComponentOverrides(synced, edited, { Hero: updated });
+    expect(stamped.actors[0]!.components[1]!.overrideKeys).toEqual(["layoutSlot"]);
+    const resynced = syncSceneActorsFromPrefabs(stamped, { Hero: [hit(), text({ ...right, marginRight: 0.5 })] });
+    expect(resynced.actors[0]!.components[1]!.properties.layoutSlot).toEqual(edited.actors[0]!.components[1]!.properties.layoutSlot);
+    expect(resynced.actors[0]!.components[0]!.properties.layoutPadding).toBeUndefined();
   });
 
   it("keeps private material state through prefab changes, undo and reset", () => {
@@ -360,6 +383,46 @@ describe("mergedPrefabComponentsForClass", () => {
         graphs: {},
       }),
     ).toBeNull();
+  });
+});
+
+describe("instanceTemplatesForDocuments", () => {
+  it("brings a saved Scene Layer's instances up to their merged Class or Prefab, resolving each template once", () => {
+    const row = (id: string, classId: string, properties: Record<string, unknown> = {}): SerializedComponent =>
+      ({ id, classId, properties, parentId: null });
+    const frame = row("frame", "2DPanelComponent");
+    const label = { ...row("label", "2DTextComponent", { text: "HP" }), parentId: "frame" };
+    const icon = row("icon", "2DTextureComponent");
+    const unknown = createActor("d", "D", { classId: "Unknown" });
+    const layer = {
+      ...createDefaultSceneLayer(),
+      actors: [
+        createActor("a", "A", { classId: "Bar" }),
+        createActor("b", "B", { classId: "Bar" }),
+        { ...createActor("c", "C", { classId: "SceneLayerActor" }), prefabGuid: "badge" },
+        unknown,
+      ],
+    };
+    const prefabReads: string[] = [];
+    const templates = instanceTemplatesForDocuments([layer], {
+      classGraphs: { Frame: { components: [frame] }, Bar: { components: [label] } },
+      parentOf: (id) => (id === "Bar" ? "Frame" : id === "Frame" ? "SceneLayerActor" : null),
+      prefabComponents: (guid) => { prefabReads.push(guid); return guid === "badge" ? [icon] : undefined; },
+    });
+    expect(Object.keys(templates).sort()).toEqual(["Bar", "prefab:badge"]);
+    expect(prefabReads).toEqual(["badge"]);
+
+    const synced = syncSceneActorsFromPrefabs(layer, templates);
+    expect(synced.actors.map((actor) => actor.components.map((component) => [component.sourceId, component.parentId])))
+      .toEqual([
+        [["frame", null], ["label", "a-2DPanelComponent-1"]],
+        [["frame", null], ["label", "b-2DPanelComponent-1"]],
+        [["icon", null]],
+        [],
+      ]);
+    // The saved form keeps its layer fields, and an actor without a template is the same object.
+    expect(synced.settings).toBe(layer.settings);
+    expect(synced.actors[3]).toBe(unknown);
   });
 });
 

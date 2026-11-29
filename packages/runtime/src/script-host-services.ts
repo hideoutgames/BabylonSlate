@@ -53,6 +53,7 @@ import type { RuntimeDataApi } from "./data-catalog";
 import type { LogSeverity } from "./log-ring";
 import type { TweenRequest } from "./tween-runtime";
 import type { RegisteredPostProcess } from "./scene-post-process";
+import type { Text2DAppearOperation } from "./text2d-appear-runtime";
 
 
 /** A compiled script node, as diagnostics locate it. */
@@ -524,7 +525,7 @@ export interface ScriptHostServices {
   updateIllumination?(target: unknown): void;
   paint2D?(component: ActorComponent, operation: string, args: Record<string, unknown>): boolean;
   uiControlFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): boolean;
-  text2DAppear?(component: ActorComponent, operation: "triggerAppear" | "play" | "playReverse"): void;
+  text2DAppear?(component: ActorComponent, operation: Text2DAppearOperation): void;
   text2DAppearProgress?(component: ActorComponent): number;
   /** A MeshComponent's Inside Frustum (`InsideFrustumWatches.read`); false where nothing renders. */
   insideFrustum?(component: ActorComponent): boolean;

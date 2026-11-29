@@ -294,6 +294,13 @@ export class SceneLayerOverlay {
           return slotId === undefined ? [] : [{ ...entry, slotId, transform: transforms.get(key) }];
         }) });
       }
+      // A Fill slot resized a text box, control or panel: send those visuals again with their laid-out size.
+      for (const actor of this.layout.takeResized()) {
+        if (actor.destroyed) continue;
+        for (const component of actor.components) if (!component.destroyed && isUIControl2DClass(component.classId)) this.deps.uiControls.refresh(component);
+        const slotId = this.host.slot(actor);
+        if (slotId !== undefined) this.deps.render.emitMeshAssignment(actor, slotId);
+      }
       // After layout: virtualization may have spawned or retired panel content.
       this.postProcessPanels.sync();
     } finally { this.applyingLayouts = false; }

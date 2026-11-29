@@ -4,7 +4,7 @@
  * `scene-loader.ts` re-exports the public names.
  */
 import {
-  isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, overlayPanelDestFromScale, parseCableProperties,
+  isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, overlayPanelDest, parseCableProperties,
   POST_PROCESSING_PANEL_CLASS_ID,
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseReflectionProbeProperties, parseSkyboxFaces, parseSkyboxSize, parseSpringArmProperties, parseText2DProperties,
@@ -122,7 +122,8 @@ function componentVisualKind(
     return `${component.classId === "2DJoystickComponent" ? "2djoystick" : "2dpainter"}:${JSON.stringify(structural)}`;
   }
   if (component.classId === "2DPanelComponent") {
-    const dest = overlayPanelDestFromScale(
+    const dest = overlayPanelDest(
+      component.properties,
       actor?.transform.scale[0] ?? 1,
       actor?.transform.scale[1] ?? 1,
     );

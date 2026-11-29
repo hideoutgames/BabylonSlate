@@ -265,6 +265,18 @@ function asset(header: {
 }
 
 describe("projectAddComponentItems", () => {
+  it("adds an Actor Component Code asset as a bound Code Component and as its own component class, and an Actor one not at all", () => {
+    const items = projectAddComponentItems([
+      asset({ guid: "spin", name: "Spinner", type: "Code", parentClass: "ActorComponent", path: "assets/Spinner.code.hasset" }),
+      asset({ guid: "door", name: "Door", type: "Code", parentClass: "Actor", path: "assets/Door.code.hasset" }),
+    ]);
+    expect(items).toEqual([
+      { id: "asset-spin", classId: "CodeComponent", label: "Spinner", description: "Code Component", category: "Project", properties: { codeGuid: "spin" } },
+      { id: "class-Spinner", classId: "Spinner", ancestry: ["Spinner", "ActorComponent", "Object"], label: "Spinner", description: "Actor Component", category: "Project", properties: {} },
+    ]);
+    expect(ADDABLE_COMPONENT_CLASSES.find((entry) => entry.id === "CodeComponent")).toMatchObject({ label: "Code", category: "Scripting" });
+  });
+
   it("binds a Model asset onto MeshComponent.assetGuid", () => {
     const items = projectAddComponentItems([
       asset({ guid: "hero", name: "Hero", type: "Model" }),

@@ -6,7 +6,7 @@ A Class defines a kind of object: its parent class, variables, functions, events
 
 1. In the **Content Browser**, choose **New Asset > Class**.
 2. Enter a **Name**.
-3. Pick a **Parent Class**. Engine classes are listed first; your own classes appear under the class they inherit from.
+3. Pick a **Parent Class**. Engine classes are listed first; your own classes appear under the class they inherit from, [Code](../assets/code.md) assets included: a Class that extends a Code asset inherits its functions and variables, and **Call Parent Event** runs its lifecycle methods ([Classes in Code](code.md#extend-it-with-a-graph-class)).
 4. Choose **Create**, then double-tap the new asset to open it.
 
 ## Parent classes
@@ -59,7 +59,9 @@ Select several entries in the **Class** window to drag, copy or delete them toge
 | Two-finger tap an entry | The same range select, on touch. |
 | Hold or right-click an entry | Open its menu. An entry that is not selected becomes the only selection; on a selected entry the menu acts on the whole selection. |
 
-In the menu, **Deselect** takes an entry out of a selection. After you hold an unselected entry, **Select** adds it to what was selected before, which is how you build a selection on touch. The graph follows the entry you chose last, as it does for a single entry. **Rename**, **Get** and **Set** work on one entry at a time; **Delete** removes every selected entry as one undoable change.
+In the menu, **Deselect** takes an entry out of a selection. After you hold an unselected entry, **Select** adds it to what was selected before, which is how you build a selection on touch. The graph follows the entry you chose last, as it does for a single entry. **Rename**, **Get**, **Set**, **Call Event** and **Bind Event** work on one entry at a time; **Delete** removes every selected entry as one undoable change.
+
+**Delete a member that is in use.** When a node in this class, a child class or another asset uses a member you delete, a **Delete** dialog first says how many references there are and lists the assets that hold them. Choose **Delete** to go ahead or **Cancel** to keep it. Deleting removes this class's own nodes for the member (calls of a function whose parent declares one of the same name move to the parent's instead); references in other assets stay and **Compiler Results** reports them. References inside a function you delete in the same action do not count. Nothing is asked when nothing uses the member. If some assets cannot be checked, the dialog asks anyway and says that references could not be checked. Every delete, asked or not, can be undone. The same check runs when you delete a component in the **Components** window, from its menu or with <kbd>Delete</kbd>.
 
 **Drag to the graph.** Drag any selected entry onto a graph to add a node for every selected entry, stacked down from where you drop, as one undoable change. Variables ask **Get** or **Set** once for all of them, and [Event Dispatchers](event-dispatchers.md#add-its-nodes) ask which of their nodes to add. Entries that cannot be dropped, such as native events and Script Interfaces, are skipped and a notice names them.
 

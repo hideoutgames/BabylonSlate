@@ -9,6 +9,11 @@ import {
   TRANSFORM,
 } from "@haptic/scripting";
 import { selfActorPin, selfPin, subject } from "./self-pin";
+import { pinDefaultClassId } from "./selector-typed-output";
+
+/** The component Class picked on the Class pin, or Actor Component; Out is typed as it. */
+const pickedComponentClass = (properties: Record<string, unknown>) =>
+  pinDefaultClassId(properties, "classId", "ActorComponent");
 
 export const componentNodes: NodeDefinition[] = [
   {
@@ -16,9 +21,9 @@ export const componentNodes: NodeDefinition[] = [
     title: "Get First Component Of Type",
     category: "component",
     pure: true,
-    pins: () => [
+    pins: (properties) => [
       pin("classId", "Class", "in", classRef("ActorComponent")),
-      pin("out", "Out", "out", objectRef("ActorComponent")),
+      pin("out", "Out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => ({
       out: `ctx.getFirstComponentOfType(${ctx.input("classId")})`,
@@ -29,9 +34,9 @@ export const componentNodes: NodeDefinition[] = [
     title: "Get All Components Of Type",
     category: "component",
     pure: true,
-    pins: () => [
+    pins: (properties) => [
       pin("classId", "Class", "in", classRef("ActorComponent")),
-      pin("out", "Out", "out", arrayOf(objectRef("ActorComponent"))),
+      pin("out", "Out", "out", arrayOf(objectRef(pickedComponentClass(properties)))),
     ],
     codegen: (ctx) => ({
       out: `ctx.getAllComponentsOfType(${ctx.input("classId")})`,
@@ -42,10 +47,10 @@ export const componentNodes: NodeDefinition[] = [
     title: "Get Component",
     category: "component",
     pure: true,
-    pins: () => [
+    pins: (properties) => [
       selfActorPin("actor"),
       pin("classId", "classId", "in", classRef("ActorComponent")),
-      pin("out", "out", "out", objectRef("ActorComponent")),
+      pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => ({
       out: `ctx.getComponent(${ctx.input("actor")}, ${ctx.input("classId")})`,
@@ -98,13 +103,13 @@ export const componentNodes: NodeDefinition[] = [
     id: "component.add",
     title: "Add Component",
     category: "component",
-    pins: () => [
+    pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       selfActorPin("actor"),
       pin("classId", "classId", "in", classRef("ActorComponent")),
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
-      pin("out", "out", "out", objectRef("ActorComponent")),
+      pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => {
       const out = ctx.output("out");

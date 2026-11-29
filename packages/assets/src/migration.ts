@@ -131,6 +131,7 @@ export const RELEASED_VERSIONS = {
   Texture: 1,
   RenderTarget: 1,
   RenderTargetTexture: 1,
+  Code: 1,
   Project: 1,
 } as const satisfies Record<VersionedAssetType, number>;
 

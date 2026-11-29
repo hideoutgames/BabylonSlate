@@ -86,6 +86,14 @@ const TAGS: Array<{
     description: "[img=<guid>]",
   },
   {
+    id: "tag:pause",
+    name: "pause",
+    label: "Pause",
+    kind: "void",
+    group: "Reveal",
+    description: "[pause=0.5]",
+  },
+  {
     id: "tag:shake",
     name: "shake",
     label: "Shake",

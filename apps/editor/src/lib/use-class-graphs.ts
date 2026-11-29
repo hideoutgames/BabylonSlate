@@ -1,11 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { SerializedGraph } from "@haptic/core";
 import { useRegistryState } from "../context/document-context";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { collectClassHeaderGraphs, withEngineClassGraphs, withOpenClassGraphs } from "./logic-graph-document";
 import { useOpenDocumentsOfKinds } from "./use-open-documents-of-kinds";
+import { createSceneLayerScriptGraphsSelector, type SceneLayerScriptGraphs } from "./scene-layer-script-graphs";
 
-const CLASS_KINDS = ["graph"] as const;
+// Code tabs too: a graph child reads an open Code parent's unsaved members as it does an open Class's.
+const CLASS_KINDS = ["graph", "code"] as const;
 
 /** Closed Class header graphs by class id, parsed again only when the registry changes. */
 export function useClassHeaderGraphs(): Readonly<Record<string, SerializedGraph>> {
@@ -38,4 +40,21 @@ export function useClassGraphs(): Readonly<Record<string, SerializedGraph>> {
 export function useClassGraphsWithEngineBases(): Readonly<Record<string, SerializedGraph>> {
   const graphs = useClassGraphs();
   return useMemo(() => withEngineClassGraphs(graphs), [graphs]);
+}
+
+const SCENE_LAYER_KINDS = ["scene-layer"] as const;
+
+/**
+ * The SceneLayerScripts' members as class graphs keyed by `SceneLayer:<guid>`,
+ * with each layer's name, for the graph editor's Add Node rows and member
+ * symbols. The identity holds while no layer's members or name change.
+ */
+export function useSceneLayerScriptGraphs(): SceneLayerScriptGraphs {
+  const { assetRegistry, registryEpoch } = useRegistryState();
+  const layerDocuments = useOpenDocumentsOfKinds(SCENE_LAYER_KINDS);
+  const [select] = useState(createSceneLayerScriptGraphsSelector);
+  return useMemo(() => {
+    void registryEpoch;
+    return select(assetRegistry?.list() ?? [], layerDocuments);
+  }, [assetRegistry, layerDocuments, registryEpoch, select]);
 }

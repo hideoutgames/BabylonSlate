@@ -1,7 +1,7 @@
 import type { SaveGameConfiguration } from "@haptic/core";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
-import { areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
   exportGame,
@@ -393,6 +393,8 @@ export async function collectAndExportGame(
     parentClassId?: string | null;
   }> = [];
   const animDocs: Array<{ guid: string; name: string; document: unknown }> = [];
+  /** Code assets, compiled from their payload into the same script entries as graph Classes. */
+  const codeDocs: Array<{ guid: string; path: string; name: string; content: unknown; parentClassId?: string | null }> = [];
   /** SceneScripts and SceneLayerScripts, compiled as their owner's `Scene:` / `SceneLayer:` class. */
   const embeddedDocs: Array<{ guid: string; content: SerializedGraph; classId: string; className: string; parentClassId: string }> = [];
   const exportAssets: ExportAssetBytes[] = [];
@@ -430,6 +432,10 @@ export async function collectAndExportGame(
     if (isAnimGraphAssetType(asset.type)) {
       const payload = params.payloadByGuid?.(guid) ?? null;
       if (payload) animDocs.push({ guid, name: asset.name, document: payload });
+    }
+    if (asset.type === CODE_ASSET_TYPE) {
+      const payload = params.payloadByGuid?.(guid) ?? null;
+      if (payload) codeDocs.push({ guid, path: asset.path ?? asset.name, name: asset.name, content: payload, parentClassId: asset.parentClass });
     }
     if (asset.type === "Scene" || asset.type === "SceneLayer") {
       const document = asset.type === "Scene" ? params.sceneByGuid(guid) : params.payloadByGuid?.(guid);
@@ -646,6 +652,27 @@ export async function collectAndExportGame(
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
+  }
+  if (codeDocs.length) {
+    // Code ships as the JavaScript compiled here: its types are stripped now, so the player never transpiles,
+    // and a Code asset whose source has an error fails the export instead of shipping without it.
+    const { compileCodeDocuments } = await import("./code-compiler");
+    const { classIdForGraphPath } = await import("./script-compiler");
+    const code = await compileCodeDocuments(codeDocs, {
+      parentOf: params.parentOf,
+      codeClassIds: new Set(params.assets.filter((asset) => asset.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path ?? asset.name))),
+    });
+    const failed = code.diagnostics.find((diagnostic) => diagnostic.severity === "error");
+    if (failed) {
+      const name = codeDocs.find((doc) => doc.path === failed.assetGuid)?.name ?? failed.assetGuid;
+      return { ok: false, error: `${name}: ${failed.message}` };
+    }
+    // Exported scripts are keyed by guid, as the pack is.
+    const guidByPath = new Map(codeDocs.map((doc) => [doc.path, doc.guid]));
+    scripts.push(...code.bundles.map((bundle) => {
+      const guid = guidByPath.get(bundle.assetGuid) ?? bundle.assetGuid;
+      return { ...bundle, assetGuid: guid, anchors: bundle.anchors.map((anchor) => ({ ...anchor, assetGuid: guid })) };
+    }));
   }
   // A package (and Preview Build) carries what this check allows; the exported player has no gate of its own.
   const trustGated = trustGateFindings(scripts, (guid) => params.assets.find((asset) => asset.guid === guid)?.name);

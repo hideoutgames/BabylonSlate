@@ -131,6 +131,8 @@ function gridColors(element: Element): AtlasGridColors {
     background: read("--background", "#0a0a0a"),
     primary: read("--primary", "#3b82f6"),
     selected: read("--graph-state-selected", "#f59e0b"),
+    physics: read("--trace-physics", "#22c55e"),
+    light: read("--warning", "#f59e0b"),
   };
 }
 
@@ -138,7 +140,7 @@ const HATCH_TILE = 11;
 /** The hatch's repeating tile, drawn once. */
 let hatchTile: HTMLCanvasElement | null = null;
 
-/** The Full collision hatch: diagonal stripes in atlas pixels, so they scale with the atlas. */
+/** The full-cell collision hatch: diagonal stripes in atlas pixels, so they scale with the atlas. */
 function hatchPattern(ctx: CanvasRenderingContext2D, scale: number, x: number, y: number): CanvasPattern | null {
   if (typeof document === "undefined" || typeof ctx.createPattern !== "function") return null;
   if (!hatchTile) {

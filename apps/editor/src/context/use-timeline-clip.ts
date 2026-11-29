@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { createContext, useCallback, useContext, useMemo } from "react";
 import type { SerializedScene, SerializedTimelineClip } from "@haptic/core";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "./document-context";
@@ -56,7 +57,7 @@ export function useTimelinePropertyContext(): Omit<TimelinePropertyContext, "cla
     void registryEpoch;
     const assets = assetRegistry?.list() ?? [];
     const names = new Map<string, string>();
-    for (const asset of assets) if (asset.header.type === "Class" && asset.path) names.set(classIdForGraphPath(asset.path), asset.header.name);
+    for (const asset of assets) if (isClassAssetType(asset.header.type) && asset.path) names.set(classIdForGraphPath(asset.path), asset.header.name);
     return {
       graphs,
       parentOf: registryClassParentLookup(assetRegistry),

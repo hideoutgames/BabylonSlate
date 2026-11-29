@@ -2,6 +2,7 @@ import {
   actorPropertyReferences,
   assetFolderOfPath,
   classIdForAssetPath,
+  isClassAssetType,
   classIdsFromVariableMembers,
   assetVariableGuidsFromGraph,
   areaEmissionTextureGuids,
@@ -122,7 +123,7 @@ function isSubsystemClassAsset(
   asset: ExportIndexedAsset,
   hierarchy: SubsystemClassHierarchy,
 ): boolean {
-  const parentClass = asset.type === "Class" ? asset.parentClass?.trim() : "";
+  const parentClass = isClassAssetType(asset.type) ? asset.parentClass?.trim() : "";
   return (
     !!parentClass && subsystemBaseClassIdOf(hierarchy, parentClass) !== null
   );
@@ -133,7 +134,7 @@ function isSubsystemClassAsset(
  * compiles and lists it. A header without a storage path has none.
  */
 function classIdOf(asset: ExportIndexedAsset): string | undefined {
-  return asset.type === "Class" && asset.path ? classIdForAssetPath(asset.path) : undefined;
+  return isClassAssetType(asset.type) && asset.path ? classIdForAssetPath(asset.path) : undefined;
 }
 
 type ClosureIndex = {
@@ -192,7 +193,7 @@ function rootsFromIndex(input: ExportRootInput, { sortedAssets, byGuid, byClassI
   for (const asset of sortedAssets) if (isSubsystemClassAsset(asset, hierarchy)) startup(asset.guid);
   // Commands are discoverable from catalog metadata, but their resources
   // remain deferred until the command runs.
-  for (const asset of sortedAssets) if (asset.consoleCommand || (asset.type === "Class" && asset.parentClass && hierarchy.ancestry(asset.parentClass).includes("DebugCommand"))) startupRefs.push(asset.guid);
+  for (const asset of sortedAssets) if (asset.consoleCommand || (isClassAssetType(asset.type) && asset.parentClass && hierarchy.ancestry(asset.parentClass).includes("DebugCommand"))) startupRefs.push(asset.guid);
   // Rich Text names its custom Appear Modes and Letter Effects by Class id, in a list entry or a text tag, and its
   // Decorators by the tag their Get Tag returns when scripts load; a custom easing curve is named by Class id
   // (`class:<ClassId>`) wherever a curve is stored, and is baked when scripts load. So they load at startup.
@@ -292,7 +293,7 @@ function walkClosure(
     while (pending.length) {
       const asset = index.byGuid.get(pending.pop()!)!;
       const refs = new Set<string>(asset.dependencies);
-      const parentClass = asset.type === "Class" ? asset.parentClass?.trim() : "";
+      const parentClass = isClassAssetType(asset.type) ? asset.parentClass?.trim() : "";
       if (parentClass) refs.add(parentClass);
       expand(asset, refs);
       reached.add(asset.guid);

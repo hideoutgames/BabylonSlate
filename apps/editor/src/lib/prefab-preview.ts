@@ -534,6 +534,9 @@ export function previewSceneFor(
       ...components.map((component) =>
         createActor(component.id, component.classId, {
           parentId: component.parentId ?? null,
+          // A stand-in is placed by its parent stand-in as the component is by its parent component.
+          layoutSlot: component.properties.layoutSlot as SerializedScene["actors"][number]["layoutSlot"],
+          layoutPadding: component.properties.layoutPadding as SerializedScene["actors"][number]["layoutPadding"],
           transform: previewTransformFor(components, component),
           components: component.classId === "DeformerComponent" ? [] : [previewVisualComponent(components, component),
             ...(deformersByTarget.has(component.id) ? [{

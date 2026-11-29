@@ -16,7 +16,7 @@ Runs when a letter of a 2D Rich Text starts appearing.
 
 ## Notes
 
-- Runs once for each letter, in text order, at the moment it starts appearing: **Time Between Characters** times its Index into the reveal.
+- Runs once for each letter, in text order, at the moment it starts appearing: **Time Between Characters** times its Index into the reveal, plus every `[pause]` before it.
 - Spaces and line breaks are not letters. Inline images are.
 - Runs only while the text reveals forwards, from **Play On Start**, **Trigger Appear** or **Play**. **Play Reverse** never runs it.
 - A reveal that continues from part-way runs it only for the letters that start at or after that point. **Trigger Appear** starts over.

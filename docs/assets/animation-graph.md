@@ -32,7 +32,7 @@ Pose and frame wires are thick and connect only to pins of their own type. The o
 
 The panels show:
 
-- **Variables**: the graph's variables and its states. **Add Variable** and **Add State** add rows; the entry state shows an **Entry** badge. Tap a state to select it on the State Machine, which comes forward.
+- **Variables**: the graph's variables and its states. **Add Variable** and **Add State** add rows; the entry state shows an **Entry** badge. Removing a variable that a Get or Set Variable node in the graph uses asks you to confirm first. Tap a state to select it on the State Machine, which comes forward.
 - **Inspector**: follows the canvas you last used. On the State Machine, it shows settings for the selected state or transition, or the graph's own settings (3D: **Skeleton**) when nothing is selected. With several states selected, it shows the **Clip** and **Playback** settings they all have, with **Mixed Values** where they differ. An edit changes every selected state, and typing a sum such as `Mixed Values+4` in **Speed** changes each from its own value ([multi-selection](../start/editor-tour.md#scene-panels)). Names, the entry state and transitions are edited one state at a time. A state's outgoing transitions are listed under **Transitions**, one card each; collapse a card to see only its blend time and direction. In a state graph, a transition rule or the **Animation Object**, it shows the selected node's settings, such as a player's **Animation** and **Loop**.
 - **Compiler Results**: errors and warnings.
 

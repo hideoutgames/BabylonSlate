@@ -1,5 +1,6 @@
 import { InlineRenameInput, SelectableText } from "@haptic/editor-kit";
 import { CardTitle } from "@haptic/ui/components/card";
+import { UnsavedMarker } from "./unsaved-marker";
 
 /**
  * A grid tile's name row: the title, or its inline rename field in the same
@@ -10,10 +11,13 @@ export function ContentBrowserTileName({
   renameValue = name,
   editing,
   onRenameDone,
+  unsaved = false,
   "aria-label": label,
   "data-testid": testId,
 }: {
   name: string;
+  /** Shows the unsaved "*" after the name. */
+  unsaved?: boolean;
   /** The field's starting text, when it differs from the shown name. */
   renameValue?: string;
   editing: boolean;
@@ -36,8 +40,9 @@ export function ContentBrowserTileName({
     );
   }
   return (
-    <CardTitle className="h-5 truncate text-xs leading-5 font-medium">
-      <SelectableText>{name}</SelectableText>
+    <CardTitle className="flex h-5 min-w-0 gap-0.5 text-xs leading-5 font-medium">
+      <SelectableText className="min-w-0 truncate">{name}</SelectableText>
+      {unsaved ? <UnsavedMarker /> : null}
     </CardTitle>
   );
 }

@@ -15,6 +15,7 @@ import { isFolderTreeRoot, type ContentBrowserTreeRow } from "../lib/content-bro
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
 import type { ContentBrowserChangeStatuses, ContentBrowserTileLock } from "./content-browser-grid-tiles";
 import { LockBadge, StatusMarker } from "./source-control-markers";
+import { UnsavedMarker } from "./unsaved-marker";
 
 /** True for a press on empty tree space: below the rows or beside them, not on a row. */
 function isEmptyTreeTarget(target: EventTarget | null): boolean {
@@ -39,6 +40,8 @@ interface ContentBrowserFolderNavigationProps {
   locks: Readonly<Record<string, ContentBrowserTileLock>>;
   /** Integrated mode's added and modified assets, as the tiles show them. */
   changes: ContentBrowserChangeStatuses;
+  /** Asset paths whose rows show the unsaved "*", as the tiles do. */
+  unsavedPaths: ReadonlySet<string>;
   treeSelectedId: string;
   treeSelectedIds: string[];
   onSelect: NonNullable<TreeViewProps["onSelect"]>;
@@ -67,6 +70,7 @@ export function ContentBrowserFolderNavigation({
   typeVisualFor,
   locks,
   changes,
+  unsavedPaths,
   treeSelectedId,
   treeSelectedIds,
   onSelect,
@@ -100,6 +104,8 @@ export function ContentBrowserFolderNavigation({
             ) : asset ? (
               <TypeVisualIcon visual={typeVisualFor(asset)} />
             ) : undefined,
+          // Folders are never marked.
+          ...(asset && unsavedPaths.has(asset.path) ? { labelSuffix: <UnsavedMarker /> } : {}),
           // Part of the row's name, as on its tile: Forest Modified, Rock Locked By Bob.
           ...(change || lock
             ? {
@@ -113,7 +119,7 @@ export function ContentBrowserFolderNavigation({
             : {}),
         };
       }),
-    [assetsByGuid, browserRoots, browserRows, changes, locks, pluginRootIcons, rootPrefixes, typeVisualFor],
+    [assetsByGuid, browserRoots, browserRows, changes, locks, pluginRootIcons, rootPrefixes, typeVisualFor, unsavedPaths],
   );
 
   const emptyMenuItems = useMemo(

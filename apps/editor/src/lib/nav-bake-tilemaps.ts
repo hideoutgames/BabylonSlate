@@ -1,5 +1,6 @@
 import {
-  tilemapCollisionChains,
+  collision2DGeometryOutline,
+  tilemapPhysicsShapes,
   tilemapTilesetGuids,
   type TilemapPayload,
   type TilesetPayload,
@@ -79,7 +80,9 @@ export function navBakeTilemapChains(
       if (!map || tilemapTilesetGuids(map).length === 0) continue;
       let local = mapChains.get(guid);
       if (!local) {
-        local = tilemapCollisionChains(map, tilesets, map.tileWidth / ppu, map.tileHeight / ppu);
+        // Only what blocks physics walls the bake; Light Only tiles stay walkable.
+        local = tilemapPhysicsShapes(map, tilesets, map.tileWidth / ppu, map.tileHeight / ppu)
+          .map(({ geometry }) => collision2DGeometryOutline(geometry));
         mapChains.set(guid, local);
       }
       const world = componentWorld(actor, component);

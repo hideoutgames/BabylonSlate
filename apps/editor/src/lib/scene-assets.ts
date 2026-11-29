@@ -3,6 +3,7 @@
  * items it lists, how search, filters and sort narrow them, how a pick
  * changes the multi-selection and where several dropped items land.
  */
+import { isClassAssetType } from "@haptic/core";
 import {
   rangeSelectTreeIds,
   walkAncestry,
@@ -168,10 +169,10 @@ export function sceneAssetItems(options: {
     else if (assetType === "Sprite") kind = "sprite";
     else if (assetType === "Tilemap") kind = "tilemap";
     else if (assetType === "Prefab") kind = overlay ? null : "prefab";
-    else if (assetType === "Class") {
+    else if (isClassAssetType(assetType)) {
       const classId = item.kind.classId ?? classIdFromClassAsset({
         path,
-        header: { type: "Class", name: item.kind.name },
+        header: { type: assetType, name: item.kind.name },
       });
       const ancestry = walkAncestry(classId, parentOf);
       if (overlay) kind = ancestry.includes("SceneLayerActor") ? "layer-actor" : null;

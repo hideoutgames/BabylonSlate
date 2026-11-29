@@ -799,6 +799,23 @@ describe("BehaviourTreeEditor", () => {
     expect(breakpoints.list().map((entry) => [entry.nodeId, entry.enabled])).toEqual([["root", false], ["task", false]]);
   });
 
+  it("ends a tree node's menu with Refresh Node, which redraws the node from the tree without a change", () => {
+    const { container } = renderTree();
+    const commits = () => store.applyAssetDocumentChange.mock.calls.filter((call) => call[0] === DOC_ID).length;
+    const before = commits();
+    fireEvent.contextMenu(screen.getByTestId("bt-node-task"));
+    const rows = [...screen.getByTestId("context-menu-panel").querySelectorAll('[data-testid], .context-menu-separator')];
+    expect(rows.at(-2)?.classList.contains("context-menu-separator")).toBe(true);
+    // Its label, then its key, as the breakpoint items show theirs.
+    expect(rows.at(-1)?.textContent).toMatch(/^Refresh Node/);
+    expect(rows.at(-1)?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+R");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Refresh Node" }));
+    expect(screen.queryByTestId("context-menu-panel")).toBeNull();
+    expect(container.querySelector('.react-flow__node[data-id="task"]')).not.toBeNull();
+    // The tree's canvas is drawn from the tree itself, so there is nothing to rewrite.
+    expect(commits()).toBe(before);
+  });
+
   it("wraps the selected node from the long-press menu", () => {
     renderTree();
     fireEvent.contextMenu(screen.getByTestId("bt-node-task"));

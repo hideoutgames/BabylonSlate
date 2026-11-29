@@ -58,7 +58,7 @@ test("a breakpoint set from a node's menu stops a Simulation, opens the node and
 
   await page.locator('[data-testid="document-tab"][data-document-kind="graph"]').getByTestId("document-tab-select").click();
   await expect(printNode(page)).toBeVisible({ timeout: 15_000 });
-  await printNode(page).locator("[data-node-role]").click({ button: "right" });
+  await printNode(page).locator("[data-node-title]").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Add Breakpoint" }).click();
   await expect(printNode(page).locator('[data-breakpoint="enabled"]')).toHaveCount(1);
 
@@ -84,7 +84,7 @@ test("a breakpoint set from a node's menu stops a Simulation, opens the node and
   await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveText("main");
 
   // Switched off while the Simulation runs, it no longer stops it.
-  await printNode(page).locator("[data-node-role]").click({ button: "right" });
+  await printNode(page).locator("[data-node-title]").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Disable Breakpoint" }).click();
   await expect(printNode(page).locator('[data-breakpoint="disabled"]')).toHaveCount(1);
   await page.getByTestId("simulation-pause").click();
@@ -121,9 +121,9 @@ test("a breakpoint's condition and hit count decide which run stops a Simulation
   await page.locator('[data-testid="document-tab"][data-document-kind="graph"]').getByTestId("document-tab-select").click();
   const countNode = graphPanel(page).locator('.react-flow__node[data-id="count"]');
   await expect(countNode).toBeVisible({ timeout: 15_000 });
-  await countNode.locator("[data-node-role]").click({ button: "right" });
+  await countNode.locator("[data-node-title]").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Add Breakpoint" }).click();
-  await countNode.locator("[data-node-role]").click({ button: "right" });
+  await countNode.locator("[data-node-title]").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit Breakpoint…" }).click();
 
   // Counter ≥ 2, second time: the runs counting 2 and 3 meet it, so the fourth tick stops.

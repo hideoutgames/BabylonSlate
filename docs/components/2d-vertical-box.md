@@ -16,15 +16,15 @@ The box arranges its actor's child actors and any components attached beneath it
 | Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 4. |
 | Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | Space between children, in layer units. |
-| Horizontal Alignment | Start, Center, End or Stretch. Places children across the box; Stretch makes them as wide as the box. |
+| Horizontal Alignment | Start, Center, End or Stretch. The alignment of children whose own is not set: it places them across the box, and Stretch makes them Fill. |
 | Vertical Alignment | Start, Center or End places the whole stack inside the box. |
 | Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the box edge and its children, in layer units. |
 
 ## Notes
 
 - Scene Layers only.
-- The box sets its children's positions, so moving a child by hand has no lasting effect. Reorder children in the Outliner instead.
-- A child box set to Fill height shares the leftover height with other Fill children, divided by Fill Weight.
+- The box sets its children's positions; reorder them in the Outliner. Each child actor keeps its own size and has its own alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- A child set to Fill height (a box's mode, or a Fill alignment along the stack) shares the leftover height with other Fill children, divided by Fill Weight.
 - Hidden children take no space.
 - Boxes can be nested. Animate the size with [Tween Layout Size](../scripting/class/tween-layout-size.md) when the mode is Fixed.
 
@@ -33,4 +33,3 @@ The box arranges its actor's child actors and any components attached beneath it
 - [Scene Layers](../scenes/scene-layers.md)
 - [2D Horizontal Box](2d-horizontal-box.md)
 - [2D Spacer](2d-spacer.md)
-- [2D Padding](2d-padding.md)

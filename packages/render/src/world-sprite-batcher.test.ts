@@ -75,7 +75,7 @@ function makeSpritePayload(textureGuid: string, width = 64, height = 64, pivot =
     textureGuid,
     pixelsPerUnit: 100,
     pivot,
-    collision: { x: 0, y: 0, width: 1, height: 1 },
+    collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
     width,
     height,
   };
@@ -314,8 +314,8 @@ describe("WorldSpriteBatcher", () => {
       source: "sheet",
       sheet: { ...createDefaultSpriteAnimationSheet(), textureGuid: "tex-a", cellWidth: 32, cellHeight: 32 },
       frames: [
-        { textureGuid: "tex-a", cell: 1, durationMs: 100, pivot: { x: 0.5, y: 1 }, collision: { x: 0, y: 0, width: 1, height: 1 }, width: 32, height: 32, uv: { u0: 0, v0: 0.5, u1: 0.5, v1: 1 } },
-        { textureGuid: "tex-a", cell: 2, durationMs: 100, pivot: { x: 0.5, y: 1 }, collision: { x: 0, y: 0, width: 1, height: 1 }, width: 64, height: 32, uv: { u0: 0.5, v0: 0.5, u1: 1, v1: 1 } },
+        { textureGuid: "tex-a", cell: 1, durationMs: 100, pivot: { x: 0.5, y: 1 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 32, height: 32, uv: { u0: 0, v0: 0.5, u1: 0.5, v1: 1 } },
+        { textureGuid: "tex-a", cell: 2, durationMs: 100, pivot: { x: 0.5, y: 1 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 64, height: 32, uv: { u0: 0.5, v0: 0.5, u1: 1, v1: 1 } },
       ],
     };
     binding.spriteAnimations = new Map([["anim-run", sheetAnim]]);

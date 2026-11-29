@@ -57,7 +57,7 @@ function image(seed: number, width = 16, height = 16): Uint8Array {
 }
 
 function sprite(textureGuid: string, pivot = { x: 0.5, y: 0 }): SpritePayload {
-  return { textureGuid, pixelsPerUnit: 20, pivot, collision: { x: 0, y: 0, width: 1, height: 1 }, width: 16, height: 16 };
+  return { textureGuid, pixelsPerUnit: 20, pivot, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 16, height: 16 };
 }
 
 interface Placed { slotId: number; x: number; y: number; z?: number; sx?: number }
@@ -119,7 +119,7 @@ export async function runWorldSpriteBatchingProof(batching: boolean): Promise<{
       ["sprite-a", sprite("tex-a")], ["sprite-b", sprite("tex-b")], ["sprite-c", sprite("tex-c")], ["sprite-sheet", sprite("tex-sheet")],
     ]);
     const cell = (index: number) => ({
-      textureGuid: "tex-sheet", cell: index, durationMs: 100, pivot: { x: 0.5, y: 0 }, collision: { x: 0, y: 0, width: 1, height: 1 },
+      textureGuid: "tex-sheet", cell: index, durationMs: 100, pivot: { x: 0.5, y: 0 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 16, height: 16, uv: { u0: index * 0.5, v0: 0, u1: index * 0.5 + 0.5, v1: 1 },
     });
     const walk: SpriteAnimationPayload = {

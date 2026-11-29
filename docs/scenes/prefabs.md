@@ -14,7 +14,7 @@ Haptic has two kinds:
 1. In the **Content Browser**, choose **New Asset > World > Prefab**. A new Prefab holds one Box mesh, or nothing if the open Scene is 2D.
 2. Double-tap it. The editor shows the **Prefab** viewport, the **Components** list and the **Inspector**.
 3. Tap **+** in **Components** to add a part. It attaches to the selected component, or to **Prefab Root** when that is selected; the button's tooltip and the menu title name the target. Drag a component onto another to attach it.
-4. Open a row's **…** menu, or right-click or long-press the row, for **Add Child Component**, **Rename** and **Delete**. Press Delete to remove the selected components. Use the search field to find a component by name.
+4. Open a row's **…** menu, or right-click or long-press the row, for **Add Child Component**, **Rename** and **Delete**. Press Delete to remove the selected components. Use the search field to find a component by name. In an Actor Class, deleting a component that a graph of the Class or of a child Class uses asks you to confirm first. That includes **Get Component Ref**, **Get Component** and **Get First Component Of Type** on Self when the component is the last one of the class they ask for.
 5. Select a component to edit its transform and settings in the **Inspector**, or move it with the gizmo in the viewport.
 
 Prefab assets do not accept your scripted Actor Component Classes; use an Actor Class for those.
@@ -35,8 +35,9 @@ Open a scene, tap **+** in the **Outliner** and find the Prefab or Class under *
 
 ## How copies stay in sync
 
-- Editing a prefab updates every placed copy in the open scene straight away, as an undoable scene edit.
-- Other scenes update the next time you open them. The scene is then marked as changed; save it to keep the update.
+- Editing a prefab updates every placed copy in the open scene and in every open Scene Layer straight away, as an undoable edit of that scene or layer. Undo and Redo in the prefab, changing a Class's **Parent Class**, and closing a prefab without saving (its copies return to the saved prefab) update them the same way.
+- Other scenes and Scene Layers update the next time you open them. The scene or layer is then marked as changed; save it to keep the update.
+- **Play** and exported games always use the copies as the prefab is now, even in scenes and layers you have not opened since the prefab changed. Play uses your unsaved prefab edits; an export uses the saved prefab.
 - Changing a component's setting on a placed copy makes that setting an override. Later prefab edits no longer change it. Use the field's reset button to return to the prefab's value.
 - Components you add to a placed copy stay on that copy. Components you remove from a copy stay removed, even if the prefab still has them.
 - A copy's name, position, rotation, scale, parent and folder always belong to the copy.

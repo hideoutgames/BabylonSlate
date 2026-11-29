@@ -37,7 +37,8 @@ import { resolvePreviewStartupGuid, type PlaySceneLoad } from "../services/play-
 import type { PlaySessionResult } from "../services/play-session";
 import { prepareSaveGameConfiguration } from "../services/save-game-configuration";
 import type { DocumentActions } from "./document-context-types";
-import { dirtyDocumentLabels, type PlayRequestInputs, type PlayUnsavedPrompt } from "./play-context-hooks";
+import { type PlayRequestInputs, type PlayUnsavedPrompt } from "./play-context-hooks";
+import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 
 /**
  * The Play session state Preview Build shares with `PlayProvider`. Every
@@ -255,6 +256,7 @@ export function usePreviewBuild({
     const {
       assetRegistry,
       dirtyDocuments,
+      unsavedAssets,
       projectDirty,
       projectDocument,
       openPlaySceneGuid,
@@ -273,10 +275,12 @@ export function usePreviewBuild({
       return;
     }
     setPreviewPreparationError(null);
-    const needsSave = dirtyDocuments.length > 0 || projectDirty;
+    // Never-saved new assets count too: Preview Build plays saved files only.
+    const dirtyNames = unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty });
+    const needsSave = dirtyNames.length > 0;
     if (needsSave && !saveConfirmed) {
       setUnsavedPrompt({
-        dirtyNames: dirtyDocumentLabels(dirtyDocuments, projectDirty),
+        dirtyNames,
         previewBuild: true,
       });
       return;

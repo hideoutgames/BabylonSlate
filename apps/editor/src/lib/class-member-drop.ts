@@ -67,6 +67,8 @@ export type ClassMemberDropRow = {
 export type GraphDropPoint = {
   containsClientPoint(clientX: number, clientY: number): boolean;
   clientToFlow(clientX: number, clientY: number): { x: number; y: number };
+  /** A free spot in the middle of the visible canvas, or null while it is not laid out. */
+  freeViewPosition?(size?: { width: number; height: number }): { x: number; y: number } | null;
 };
 
 type ClassMemberDropResult =

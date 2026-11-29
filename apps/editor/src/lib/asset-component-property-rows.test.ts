@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
-import { animationGraphPropertyRows, particlePropertyRows } from "./asset-component-property-rows";
-import type { ComponentPropertyContext } from "./component-property-row-helpers";
+import { animationGraphPropertyRows, codeComponentPropertyRows, particlePropertyRows } from "./asset-component-property-rows";
+import { pickRequestAssets, pickRequestTakes, type AssetPickRequest, type ComponentPropertyContext } from "./component-property-row-helpers";
 
 const context: ComponentPropertyContext = {
   sortingLayers: ["Default"],
@@ -60,5 +60,41 @@ describe("Animation Graph component rows", () => {
     expect(status("knight-graph", "crate")).toMatch(/Skeleton differs/);
     // A 2D graph has no Skeleton to compare.
     expect(status("robot-graph", "crate")).toBeUndefined();
+  });
+});
+
+describe("Code Component rows", () => {
+  // Spin is an Actor Component class, Door an Actor class; Spin was reparented under Door later in `moved`.
+  const ancestries: Record<string, string[]> = {
+    spin: ["Spin", "ActorComponent", "Object"],
+    door: ["Door", "Actor", "Object"],
+    moved: ["Moved", "Door", "Actor", "Object"],
+  };
+  const codeContext = (onPickAsset: (request: AssetPickRequest) => void): ComponentPropertyContext => ({
+    ...context,
+    assetLabel: (guid) => (guid ? guid[0]!.toUpperCase() + guid.slice(1) : undefined),
+    assetType: () => "Code",
+    classAncestry: (guid) => ancestries[guid] ?? [],
+    onPickAsset,
+  });
+  const codeRow = (codeGuid: string | null, onPick: (request: AssetPickRequest) => void = () => {}) => {
+    const component = { id: "code", classId: "CodeComponent", properties: { codeGuid } } as SerializedComponent;
+    return codeComponentPropertyRows("actor", component, vi.fn(), codeContext(onPick))[0] as Extract<PropertyRow, { kind: "asset" }>;
+  };
+
+  it("offer only Code assets whose class is an Actor Component in the picker", () => {
+    let request: AssetPickRequest | null = null;
+    codeRow(null, (next) => { request = next; }).onPick!();
+    const offered = pickRequestAssets(request, [{ guid: "spin" }, { guid: "door" }, { guid: "moved" }]);
+    expect(offered.map((asset) => asset.guid)).toEqual(["spin"]);
+    expect(pickRequestTakes(request, "door")).toBe(false);
+    expect(pickRequestTakes(request, null)).toBe(true);
+  });
+
+  it("flag a binding whose class stopped being an Actor Component, and keep it", () => {
+    expect(codeRow("spin").error).toBeUndefined();
+    const row = codeRow("moved");
+    expect(row.value).toBe("moved");
+    expect(row.error).toBe("Moved is not an Actor Component class, so it does not run on a Code Component.");
   });
 });

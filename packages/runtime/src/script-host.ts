@@ -13,6 +13,7 @@ import {
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
 import { INPUT_EVENT } from "@haptic/scripting";
 import { isInfiniteLoopError } from "@haptic/debugger";
+import { CodeClassTable } from "./code-classes";
 import { loadCompiledModule } from "./module-loader";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import { createScriptContextClass, type PooledScriptContext, type ScriptContextConstructor, type ScriptContextHost } from "./script-context-factory";
@@ -156,6 +157,8 @@ export class ScriptHost {
   private readonly contextPool: PooledScriptContext[] = [];
   /** Locals of latent frames that are waiting: roots for object lifetime. */
   readonly latentFrames = new LatentFrameRoots();
+  /** The loaded Code assets' classes and their instances. */
+  private readonly code: CodeClassTable;
 
   constructor(services: ScriptHostServices) {
     this.services = services;
@@ -177,8 +180,9 @@ export class ScriptHost {
       writeComponentVariable: (component: ActorComponent, name: string, value: unknown) =>
         this.writeComponentVariable(component, name, value),
     };
+    this.code = new CodeClassTable({ ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId] });
     this.hostMembers = createHostMembers({
-      ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints,
+      ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
       intervalTickDeltaSeconds: () => this.intervalTickDeltaSeconds,
     });
     this.contextHost = {
@@ -298,6 +302,7 @@ export class ScriptHost {
     if (generation !== this.sourceGeneration) throw new Error("Script preparation was superseded or disposed.");
     this.byClassId.clear();
     for (const [classId, entries] of prepared) this.byClassId.set(classId, entries);
+    this.code.replace([...prepared.values()].flat());
     this.clearLineageCaches();
     const retained = new Set(scripts.map((script) => script.assetGuid));
     for (const key of this.orphanFlowStates.keys()) if (!retained.has(key.split("\0", 1)[0]!)) this.orphanFlowStates.delete(key);
@@ -306,6 +311,7 @@ export class ScriptHost {
   dispose(): void {
     ++this.sourceGeneration;
     this.byClassId.clear();
+    this.code.clear();
     this.clearLineageCaches();
     this.orphanFlowStates.clear();
     this.textChangeDispatches.clear();
@@ -693,6 +699,15 @@ export class ScriptHost {
   /** Runs component event `event` on `component`'s owner, as that component's event. */
   fireComponentEvent(component: ActorComponent, event: string, args: Record<string, unknown>): void {
     this.fireComponentOwnerEvent(component, event, args);
+  }
+
+  /** The class id of the loaded Code asset `assetGuid` (a Code Component's asset), or null. */
+  codeClassIdForAsset(assetGuid: string): string | null {
+    if (!assetGuid) return null;
+    for (const [classId, loaded] of this.byClassId) {
+      if (loaded.some((entry) => entry.script.code !== undefined && entry.script.assetGuid === assetGuid)) return classId;
+    }
+    return null;
   }
 
   hasClass(classId: string): boolean {

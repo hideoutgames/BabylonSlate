@@ -1,6 +1,7 @@
 import {
   BoxIcon,
   FilmIcon,
+  FileCodeIcon,
   GitBranchIcon,
   Grid3x3Icon,
   ImageIcon,
@@ -25,7 +26,9 @@ import {
   type ImportResult,
   type IndexedAsset,
 } from "@haptic/assets";
-import { createDataTreeAsset } from "@haptic/core";
+import { CLASS_ASSET_TYPES, CODE_ASSET_TYPE, createDataTreeAsset, isClassAssetType } from "@haptic/core";
+
+const CLASS_TYPES: ReadonlySet<string> = new Set(CLASS_ASSET_TYPES);
 import {
   buildMaterialInstanceAssetResult,
   buildSheetSpriteAnimationAssetResult,
@@ -88,6 +91,7 @@ export type ContentBrowserCreateItem = {
     | "create-actor"
     | "create-particle-system"
     | "create-child-class"
+    | "create-child-code"
     | "create-data-definition"
     | "create-data-tree"
     | "create-linked-save-game"
@@ -147,15 +151,15 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
   const freeName = (folder: string, type: CreatableAssetType, base: string, registry: AssetRegistry): string => {
     const assets = registry.list();
     const paths = assets.map((asset) => asset.path);
-    if (type === "Class") {
+    if (isClassAssetType(type)) {
       // Class ids are file stems shared by the whole project.
-      const classIds = assets.filter((asset) => asset.header.type === "Class").map((asset) => classIdFromClassAsset(asset));
+      const classIds = assets.filter((asset) => isClassAssetType(asset.header.type)).map((asset) => classIdFromClassAsset(asset));
       return uniqueNewAssetName({ type, preferred: base, folderPath: folder, existingPaths: paths, classIds });
     }
     return derivedAssetNameFor(base, (candidate) => isNewAssetNameTaken(paths, folder, type, candidate));
   };
 
-  /** Writes a built document asset beside `source`. */
+  /** Creates a built document asset beside `source`, unsaved until Save All. */
   const writeBeside = async (
     registry: AssetRegistry,
     source: IndexedAsset,
@@ -166,10 +170,10 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     const { folder, browse } = besideFolder(source);
     const name = freeName(folder, type, base, registry);
     const fileName = newAssetFileName(type, name);
-    return registry.createAsset(browse.rootId, browse.relative ? `${browse.relative}/${fileName}` : fileName, build(newAssetGuid(), name));
+    return registry.createAsset(browse.rootId, browse.relative ? `${browse.relative}/${fileName}` : fileName, build(newAssetGuid(), name), { pending: true });
   };
 
-  /** Writes beside `source` through New Asset's path (Class parent checks, Data validation). */
+  /** Creates beside `source` through New Asset's path (Class parent checks, Data validation), unsaved until Save All. */
   const createProjectAssetBeside = (
     registry: AssetRegistry,
     source: IndexedAsset,
@@ -180,6 +184,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     const { folder, browse } = besideFolder(source);
     return createProjectAsset({
       registry,
+      pending: true,
       rootId: browse.rootId,
       folderRelative: browse.relative,
       type,
@@ -371,12 +376,26 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
       label: "Create Child Class",
       icon: <GitBranchIcon />,
       onSelect: () => run(async (registry) => {
-        const parent = targets("Class")[0];
+        const parent = targets(CLASS_TYPES)[0];
         if (!parent) return [];
         return [await createProjectAssetBeside(registry, parent, "Class", `${parent.header.name}_Child`, {
           parentClass: classIdFromClassAsset(parent),
           classParentOf,
           parentGraphs: classGraphs(registry),
+        })];
+      }),
+    },
+    {
+      id: "create-child-code",
+      label: "Create Child Code",
+      icon: <FileCodeIcon />,
+      onSelect: () => run(async (registry) => {
+        const parent = targets(CODE_ASSET_TYPE)[0];
+        if (!parent) return [];
+        // A Class Name is an identifier, so the child's is too.
+        return [await createProjectAssetBeside(registry, parent, "Code", `${parent.header.name}Child`, {
+          parentClass: classIdFromClassAsset(parent),
+          classParentOf,
         })];
       }),
     },

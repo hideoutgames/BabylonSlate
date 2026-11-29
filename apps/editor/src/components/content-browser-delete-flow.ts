@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import {
   useCallback,
   useEffect,
@@ -177,7 +178,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     assets: allAssets,
   }), [allAssets, deleteTarget]);
   const deletingClassGuids = useMemo(() => new Set(referenceAssets
-    .filter((asset) => deletingGuids.has(asset.header.guid) && asset.header.type === "Class")
+    .filter((asset) => deletingGuids.has(asset.header.guid) && isClassAssetType(asset.header.type))
     .map((asset) => asset.header.guid)), [deletingGuids, referenceAssets]);
   const deleteInboundRefs = useMemo(() => {
     if (!deleteTarget || !assetRegistry) return [];
@@ -359,7 +360,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
           }
           // Stored Class references and parentClass use the compile id, not the display name.
           const removedClassNames = new Set(allAssets
-            .filter((asset) => removedGuids.has(asset.header.guid) && asset.header.type === "Class")
+            .filter((asset) => removedGuids.has(asset.header.guid) && isClassAssetType(asset.header.type))
             .map(classIdFromClassAsset));
           await repairAfterAssetDelete(removedGuids, removedClassNames, (name) =>
             reportProgress(`Updating References: ${name}`), removedFolders,

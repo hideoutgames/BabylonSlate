@@ -1,8 +1,12 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { actorTickStride, createDefaultRenderTargetCaptureProperties, resolveActorDefaults, type SerializedComponent, type Transform } from "@haptic/core";
+import {
+  actorTickStride, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY,
+  createDefaultRenderTargetCaptureProperties, resolveActorDefaults, type SerializedComponent, type Transform,
+} from "@haptic/core";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import {
   attachSerializedComponents,
+  hydrateClassVariableValue,
   isLockedEngineClassId,
   type Actor,
   type ActorComponent,
@@ -106,6 +110,7 @@ export class ActorRealization {
   /** World `componentHooksFor`: script hooks plus the component runtimes' creation and teardown. */
   componentHooks(classId: string): LifecycleHooks<ActorComponent> | undefined {
     if (!this.host.world().classRegistry.isA(classId, "ActorComponent")) return undefined;
+    if (classId === CODE_COMPONENT_CLASS_ID) return this.codeComponentHooks();
     return {
       onCreation: (self) => {
         this.host.movement().initialize(self);
@@ -122,6 +127,45 @@ export class ActorRealization {
         this.admission.runDestroyed(self, () => this.host.scripts().hooksFor(classId)?.onDestroyed?.(self));
         this.host.dynamicMeshes().remove(self);
         this.host.textAppear().remove(self);
+      },
+    };
+  }
+
+  /**
+   * A Code Component runs the class of its Code asset as if it were the component's own class: on
+   * creation it resolves the asset to that class (`CODE_COMPONENT_CLASS_PROPERTY`), takes the class's
+   * variable defaults where its own authored values leave them unset, and from then on the class's
+   * script hooks run with the component as `self`. With no asset, or one that did not compile, it does nothing.
+   */
+  private codeComponentHooks(): LifecycleHooks<ActorComponent> {
+    const scripts = () => this.host.scripts();
+    const bound = (self: ActorComponent): string | null => {
+      const classId = self.getVariable(CODE_COMPONENT_CLASS_PROPERTY);
+      return typeof classId === "string" && classId ? classId : null;
+    };
+    return {
+      onCreation: (self) => {
+        const classId = scripts().codeClassIdForAsset(String(self.getVariable(CODE_COMPONENT_CODE_PROPERTY) ?? ""));
+        if (!classId) return;
+        self.setVariable(CODE_COMPONENT_CLASS_PROPERTY, classId);
+        for (const variable of this.host.world().classRegistry.inheritedVariables(classId)) {
+          if (self.variables.has(variable.name)) continue;
+          const value = hydrateClassVariableValue(variable);
+          if (value !== undefined) self.setVariable(variable.name, value);
+        }
+        this.admission.runCreation(self, () => scripts().hooksFor(classId)?.onCreation?.(self));
+      },
+      onTick: (self, ctx) => {
+        const classId = bound(self);
+        if (classId) this.admission.guardTick(scripts().hooksFor(classId), self, ctx);
+      },
+      ticks: (self) => {
+        const classId = bound(self);
+        return classId !== null && scripts().classTicks(classId);
+      },
+      onDestroyed: (self) => {
+        const classId = bound(self);
+        if (classId) this.admission.runDestroyed(self, () => scripts().hooksFor(classId)?.onDestroyed?.(self));
       },
     };
   }

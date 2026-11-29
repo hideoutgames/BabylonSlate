@@ -724,6 +724,8 @@ function initializeEngine(
   };
   /** `presentationStats.held` by why the frame was held (`RenderDiagnostics.presentation.heldReasons`). */
   const heldFrames = new HeldFrameReasons();
+  /** Frame failures already reported (`renderLoop`), so a failure that repeats every frame is said once. */
+  const reportedFrameFailures = new Set<string>();
   /** `presentationStats.attempted` when the current view step began. */
   let attemptedAtStep = 0;
   /** `samplePresentedImage` callers waiting for the next presented frame. */
@@ -851,6 +853,8 @@ function initializeEngine(
     return (worldLoading || runtimeScalability?.canPresent !== false) && !rttPresent?.isPresenting() && ((loadingFrame ?? hasLoadingFrame()) || (hasReadyContent() &&
       (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now) : scheduler.shouldRender(now))));
   };
+  /** Whether this view's canvas had a layout box at its last admission. */
+  let laidOut = true;
   const releaseViewAdmission = registeredView ? admitRegisteredViewFrames(engine, registeredView, () =>
     {
       if (disposed || contextLost) return false;
@@ -873,6 +877,16 @@ function initializeEngine(
       // (the water scene copy is off at that size) and compiles the variants it then draws. Direct
       // presentation does not count such a view either.
       const noLayout = !locked && !viewCanvasHasLayoutBox(canvas);
+      if (noLayout) laidOut = false;
+      else if (!laidOut) {
+        // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
+        // the cameras and ask for a fresh frame now, before it draws, not when a resize observer reports back.
+        laidOut = true;
+        if (!locked) {
+          resize();
+          scheduler.invalidate("camera");
+        }
+      }
       if (!noLayout && (engine.getRenderWidth(true) !== size.width || engine.getRenderHeight(true) !== size.height))
         engine.setSize(size.width, size.height);
       admittedSnapshot = prepareSnapshot();
@@ -2030,8 +2044,9 @@ function initializeEngine(
           if (canvas.style) canvas.style.imageRendering = next ? "pixelated" : "";
           resize();
         }
-        const css = cssCanvasPixelSize(canvas);
-        return { height: Math.max(1, Math.floor(css.height / viewLevel())), pixelRatio: 1 / viewLevel() };
+        // Hidden, the view has no height yet: its next resize gives the camera one.
+        const height = viewCanvasHasLayoutBox(canvas) ? Math.max(1, Math.floor(canvas.clientHeight / viewLevel())) : null;
+        return { height, pixelRatio: 1 / viewLevel() };
       },
     }));
     editorToolsRef.current = editor;
@@ -2044,6 +2059,10 @@ function initializeEngine(
     if (registeredView && !registeredViewIsEnabled(registeredView)) {
       return;
     }
+    // A canvas with no layout box (a hidden dock tab) measures 1×1: sizing the shared Engine to that would take the
+    // view on screen with it, and fitting the cameras to it would leave a 2D camera's stored ortho bounds at aspect 1.
+    // The resize guard resizes again once the canvas is shown.
+    if ((registeredView || presentRtt) && !viewCanvasHasLayoutBox(canvas)) return;
     scheduler.noteActivity();
     lockedViewSize = null;
     syncPlayOutput();
@@ -2823,7 +2842,20 @@ function initializeEngine(
       }
     } catch (error) {
       frameReportFeed.cancel(`Frame capture failed: ${String(error)}`);
-      if (!pendingPresentations.size) throw error;
+      if (!pendingPresentations.size) {
+        // Thrown out of this render callback, the error would end Babylon's frame before it queues the next one:
+        // the shared Engine's loop, and every view on it, would stop for good. Hold the frame instead (the view keeps
+        // its last image) and retry on the next; say so once per distinct failure, not every frame.
+        const reason = `Frame failed: ${error instanceof Error ? error.message : String(error)}`;
+        presentationStats.held += 1;
+        heldFrames.count(reason);
+        if (!reportedFrameFailures.has(reason)) {
+          reportedFrameFailures.add(reason);
+          console.error(`[render] A frame failed and was held; the view keeps its last image and retries.`, error);
+        }
+        scheduler.noteActivity();
+        return;
+      }
       cancelPresentation(error instanceof Error ? error : new Error(String(error)));
       return;
     } finally {

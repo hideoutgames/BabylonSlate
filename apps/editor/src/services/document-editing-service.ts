@@ -60,12 +60,15 @@ export type RecoveryReplayOutcome =
   | { outcome: "changed"; documents: string[] }
   | { outcome: "aborted" };
 
-/** Scene instance sync scope; omit both lists to sync every Class and Prefab. */
+/**
+ * Instance sync scope. Omit both template lists to sync every Class and
+ * Prefab; omit `documentIds` to sync every open world Scene and Scene Layer.
+ * `quiet` (a document just opened or reloaded) names the documents it patches.
+ */
 export type PrefabSyncOptions = {
   classIds?: readonly string[];
   prefabGuids?: readonly string[];
-  quiet?: boolean;
-};
+} & ({ quiet?: false; documentIds?: readonly string[] } | { quiet: true; documentIds: readonly string[] });
 
 export interface DocumentEditingServiceOptions {
   documents: DocumentService;
@@ -346,14 +349,18 @@ export class DocumentEditingService {
   }
 
   /**
-   * Bring the open Scene's Class and Prefab instances up to date. `quiet`
-   * (scene open) patches the content without a command and drops its history.
+   * Bring the Class and Prefab instances of every open world Scene and Scene
+   * Layer up to date, each through a scene command as an edit would (dirty,
+   * undoable in that document). `quiet` (a document just opened or reloaded)
+   * patches its content without a command and drops its history.
    */
   async syncPrefabInstances(options?: PrefabSyncOptions): Promise<void> {
     if (this.documents.getAuthoringLock().readOnly) return;
     const open = [...this.documents.getState().openDocuments.values()];
-    const sceneDoc = open.find((entry) => entry.ref.kind === "scene");
-    if (!sceneDoc?.content) return;
+    const wanted = options?.documentIds ? new Set(options.documentIds) : null;
+    const sceneDocs = open.filter((entry) =>
+      isSceneWorkspaceKind(entry.ref.kind) && entry.content && (!wanted || wanted.has(entry.id)));
+    if (sceneDocs.length === 0) return;
     const assets = this.project.registry?.list() ?? [];
     const graphs = collectClassGraphsForPalette({
       assets,
@@ -377,29 +384,65 @@ export class DocumentEditingService {
             assetTemplates[key] ? [[key, assetTemplates[key]] as const] : []))
         : assetTemplates),
     };
-    const scene = sceneDoc.content as SerializedScene;
-    const next = syncSceneActorsFromPrefabs(scene, templates);
-    if (next === scene) return;
-    if (options?.quiet) {
-      // The open-time sync rewrites instances without a command, so history
-      // recorded before it (such as history kept from a closed tab) no longer
-      // fits the content and must not replay onto it.
-      this.editSession.dropDocument(sceneDoc.id);
-      const path = sceneDoc.ref.path;
-      if (this.isApplyBlocked(path) || this.isInReadOnlyRoot(path)) {
-        // Save never writes a read-only or locked Scene, so it stays clean.
-        this.documents.patchLoadedContent(sceneDoc.id, next);
-      } else {
-        // The file still holds the old instances, so the Scene is dirty
-        // until Save writes them, and source control locks it like an edit.
-        this.documents.updateScene(sceneDoc.id, next, "compare");
-        this.options.scheduleDebouncedSave();
-        void afterMutatingApply(this.sourceControl, path);
+    for (const sceneDoc of sceneDocs) {
+      // Read again per document: an earlier document's apply can run edit observers.
+      const scene = this.documents.getState().openDocuments.get(sceneDoc.id)?.content as SerializedScene | null | undefined;
+      if (!scene) continue;
+      const next = syncSceneActorsFromPrefabs(scene, templates);
+      if (next === scene) continue;
+      if (options?.quiet) {
+        this.patchSyncedInstancesQuietly(sceneDoc.id, sceneDoc.ref.path, next);
+        continue;
       }
-      this.options.bump();
-      return;
+      await this.applySceneChange(sceneDoc.id, next, { prefabSync: true });
     }
-    await this.applySceneChange(sceneDoc.id, next, { prefabSync: true });
+  }
+
+  /**
+   * Instances synced in a document just opened or reloaded: written without a
+   * command, so history recorded before (such as history kept from a closed
+   * tab) no longer fits the content and must not replay onto it.
+   */
+  private patchSyncedInstancesQuietly(id: string, path: string, next: SerializedScene): void {
+    this.editSession.dropDocument(id);
+    if (this.isApplyBlocked(path) || this.isInReadOnlyRoot(path)) {
+      // Save never writes a read-only or locked document, so it stays clean.
+      this.documents.patchLoadedContent(id, next);
+    } else {
+      // The file still holds the old instances, so the document is dirty
+      // until Save writes them, and source control locks it like an edit.
+      this.documents.updateScene(id, next, "compare");
+      this.options.scheduleDebouncedSave();
+      void afterMutatingApply(this.sourceControl, path);
+    }
+    this.options.bump();
+  }
+
+  /**
+   * Resync instances after Class or Prefab documents changed without an edit
+   * of their own: a Class reparented, a tab closed with its edits discarded,
+   * a file reloaded from disk. Other kinds are ignored.
+   */
+  async syncPrefabsForSources(refs: ReadonlyArray<{ kind: string; path: string }>): Promise<void> {
+    for (const ref of refs) {
+      if (ref.kind === "graph") await this.syncPrefabsForClassPath(ref.path);
+      else if (ref.kind === "prefab") await this.syncPrefabsForPrefabPath(ref.path);
+    }
+  }
+
+  /**
+   * Open documents were replaced by their files (a change outside the editor,
+   * a pull, Discard Changes): reloaded Scenes and Scene Layers sync as when
+   * opened, then the other open ones follow reloaded Classes and Prefabs.
+   */
+  async syncAfterReload(ids: readonly string[]): Promise<void> {
+    const reloaded = ids.flatMap((id) => {
+      const doc = this.documents.getDocument(id);
+      return doc ? [doc] : [];
+    });
+    const scenes = reloaded.filter((doc) => isSceneWorkspaceKind(doc.ref.kind)).map((doc) => doc.id);
+    if (scenes.length > 0) await this.syncPrefabInstances({ quiet: true, documentIds: scenes });
+    await this.syncPrefabsForSources(reloaded.map((doc) => doc.ref));
   }
 
   /**

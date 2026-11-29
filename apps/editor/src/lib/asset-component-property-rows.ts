@@ -1,4 +1,6 @@
 import {
+  CODE_ASSET_TYPE,
+  CODE_COMPONENT_CODE_PROPERTY,
   ANIMATION_TICK_MODE_LABELS,
   ANIMATION_TICK_MODE_PROPERTY,
   ANIMATION_TICK_MODES,
@@ -10,6 +12,7 @@ import {
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { normalizeModelPayload } from "@haptic/assets";
+import { variableDefaultPropertyRows } from "./graph-inspector";
 import {
   asNumber,
   assetRow,
@@ -131,6 +134,46 @@ export function animationGraphPropertyRows(
     },
     ...genericRows(actorId, component, update, new Set(["graphGuid", ANIMATION_TICK_MODE_PROPERTY])),
   ];
+}
+
+/**
+ * A Code Component's Code asset (an Actor Component class) and one row per variable of that class,
+ * which sets the component's own value; Reset returns it to the class's value.
+ */
+export function codeComponentPropertyRows(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
+): PropertyRow[] {
+  // Only a Code asset whose class is an Actor Component runs on a Code Component.
+  const runsOnComponent = (entry: string) => context.classAncestry?.(entry).includes("ActorComponent") ?? true;
+  const codeRow = assetRow(actorId, component, CODE_COMPONENT_CODE_PROPERTY, "Code", [CODE_ASSET_TYPE], update, context, "Pick Code",
+    undefined, undefined, runsOnComponent);
+  const guid = componentPropertyGuid(component, CODE_COMPONENT_CODE_PROPERTY);
+  const header = guid ? context.assetPayload?.(guid) : undefined;
+  // A binding that stopped being an Actor Component class (its Parent changed) stays, flagged.
+  const rows: PropertyRow[] = [
+    guid && context.classAncestry && context.classAncestry(guid).length > 0 && !runsOnComponent(guid)
+      ? { ...codeRow, error: `${context.assetLabel(guid) ?? "This Code asset"} is not an Actor Component class, so it does not run on a Code Component.` }
+      : codeRow,
+  ];
+  const variables = Array.isArray(header?.variables) ? header.variables as Array<{ name?: unknown; typeId?: unknown }> : [];
+  const defaults = header?.variableDefaults && typeof header.variableDefaults === "object" ? header.variableDefaults as Record<string, unknown> : {};
+  for (const variable of variables) {
+    if (typeof variable.name !== "string" || typeof variable.typeId !== "string") continue;
+    const name = variable.name;
+    const initial = defaults[name];
+    const current = Object.hasOwn(component.properties, name) ? component.properties[name] : initial;
+    const built = variableDefaultPropertyRows(variable.typeId, current, (next) => update(name, next), { label: name, pinId: name });
+    const resets = variableDefaultPropertyRows(variable.typeId, initial, () => undefined, { label: name, pinId: name });
+    built.forEach((row, index) => rows.push({
+      ...row,
+      id: rowId(actorId, component.id, `${name}${index ? `-${index}` : ""}`),
+      ...(resets[index] && "value" in resets[index]! ? { defaultValue: resets[index]!.value } : {}),
+    } as PropertyRow));
+  }
+  return rows;
 }
 
 export function behaviourTreePropertyRows(

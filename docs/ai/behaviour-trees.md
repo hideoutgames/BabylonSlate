@@ -6,7 +6,7 @@ A Behaviour Tree decides what an actor does next, and its Blackboard holds the v
 
 1. In the **Content Browser**, choose **New Asset > AI > Blackboard**. Open it, tap **Add Key** for each value the AI needs, and set each key's **Name**, **Type** and default value. Integer, Float and Vector keys can also have a **Unit**, such as **Seconds**, shown after their values.
 2. Choose **New Asset > AI > Behaviour Tree** and open it. A new tree starts with a **Selector** root, one **Sequence** and a **Succeed** task.
-3. In the tree's **Blackboard** window, pick the Blackboard asset. Its keys are listed there for reference; edit them in the Blackboard asset.
+3. In the tree's **Blackboard** window, pick the Blackboard asset. Its keys are listed there for reference; edit them in the Blackboard asset. **Delete Key** on a key that a tree's node, decorator or service names first lists those trees, with how many times; choose **Delete** or **Cancel**.
 
 The tree editor has four windows: **Graph**, **Blackboard**, the **Inspector** for the selected node, and **Compiler Results**.
 
@@ -14,7 +14,7 @@ The tree editor has four windows: **Graph**, **Blackboard**, the **Inspector** f
 
 - Select a composite, then use **Add Node** in the Graph toolbar. The new node becomes its last child.
 - Children run from left to right. Drag a node sideways to change its place; the number on each node shows its order.
-- Long-press a node for **Add Decorator**, **Wrap In Sequence**, **Duplicate** and **Delete**. The root cannot be duplicated or deleted.
+- Long-press a node for **Add Decorator**, **Wrap In Sequence**, **Duplicate**, **Delete** and **Refresh Node**, which draws the node again from the tree. The root cannot be duplicated or deleted.
 - **Duplicate** on a node that is part of a selection copies every selected node with its children, each next to its original. A selected node under another selected node goes along with that copy.
 - **Format** in the Graph toolbar lays the tree out top-down: each parent centred above its children, children left to right in the order they run, subtrees packed close. With nothing selected, or the root selected, it lays out the whole tree; otherwise the branches under the selected nodes. The **Format Graph** shortcut always lays out the whole tree. The order the tree runs in never changes, nodes that are not part of the laid-out branches stay where they are, and one **Undo** reverts it.
 - Select a node to edit its settings in the **Inspector**, where **Add Decorator** and **Add Service** attach extra rows to it.

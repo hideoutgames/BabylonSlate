@@ -12,6 +12,7 @@ import {
   type FolderNode,
   type IndexedAsset,
 } from "@haptic/assets";
+import { isClassAssetType } from "@haptic/core";
 import type { useDocumentActions } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
 import {
@@ -26,7 +27,8 @@ import {
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
 import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 import { classIdForGraphPath } from "../services/script-compiler";
-import { createExtensionAsset, createProjectAsset } from "../lib/create-project-asset";
+import { createExtensionAsset, createProjectAsset, isNewClassParentAllowed } from "../lib/create-project-asset";
+import { isCodeClassName } from "../lib/code-source";
 import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
 import type {
@@ -127,7 +129,10 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       return "An asset with this name already exists in the folder.";
     }
     if (newExtensionType) return null;
-    const fileName = newAssetType === "Class" ? newAssetFileName("Class", newAssetName) : "";
+    if (newAssetType === "Code" && newAssetName.trim() && !isCodeClassName(newAssetName.trim())) {
+      return "A Class Name starts with a letter or _ and holds only letters, digits and _.";
+    }
+    const fileName = isClassAssetType(newAssetType) ? newAssetFileName(newAssetType, newAssetName) : "";
     return fileName
       ? classIdConflict(referenceAssets, joinAssetFolderPath(newAssetFolder, fileName))
       : null;
@@ -143,11 +148,13 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     setNewAssetType(type);
     setNewExtensionType(null);
     setNewAssetName("");
+    // A Code asset extends only engine bases with a Code lifecycle and other Code assets.
+    if (type === "Code") setNewAssetParent((parent) => isNewClassParentAllowed(parent, allAssets, "Code") ? parent : "Actor");
     setNewTimelineAsset(allAssets.find((asset) => asset.header.type === "Timeline")?.header.guid ?? null);
     setNewSkeleton(null);
     setNewAssetFolder(selectedFolderPath);
     setNewAssetOpen(true);
-  }, [busy, selectedFolderPath, selectedRootWritable, setNewAssetOpen, setNewAssetType]);
+  }, [allAssets, busy, selectedFolderPath, selectedRootWritable, setNewAssetOpen, setNewAssetType]);
   const openNewExtensionAssetDialog = useCallback((type: ExtensionAssetTypeDescriptor) => {
     if (busy || !selectedRootWritable) return;
     setNewExtensionType(type);
@@ -167,6 +174,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       if (newExtensionType) {
         const created = await createExtensionAsset({
           registry: assetRegistry,
+          pending: true,
           rootId: destination.rootId,
           folderRelative: destination.relative,
           type: newExtensionType,
@@ -188,19 +196,22 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       if (type === "TimelineClip2D" || type === "TimelineClip3D") {
         timelineAsset = newTimelineAsset ?? (await createProjectAsset({
           registry: assetRegistry,
+          pending: true,
           rootId: destination.rootId,
           folderRelative: destination.relative,
           type: "Timeline",
           name: `${name} Timeline`,
         })).header.guid;
       }
+      // New assets stay unsaved, in memory, until Save All.
       const created = await createProjectAsset({
         registry: assetRegistry,
+        pending: true,
         rootId: destination.rootId,
         folderRelative: destination.relative,
         type,
         name,
-        parentClass: type === "Class" ? newAssetParent : null,
+        parentClass: isClassAssetType(type) ? newAssetParent : null,
         waterMaterial: type === "Material" && newWaterStarter ? true : undefined,
         defaultDefinitionGuid: newDataDefinition,
         typeSchemas: type === "DataDefinition" || type === "DataTree" ? typeSchemasFromGraphAssets(newDataTypes) : undefined,
@@ -228,7 +239,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       // The mounted registry indexed the asset on write; a remount would
       // rescan every root while the new tile waits.
       noteAssetsCreated();
-      if (type === "Scene" || type === "DataDefinition" || type === "DataTree" || type === "TimelineClip2D" || type === "TimelineClip3D") {
+      if (type === "Scene" || type === "Code" || type === "DataDefinition" || type === "DataTree" || type === "TimelineClip2D" || type === "TimelineClip3D") {
         await openOrFocusDocument(created);
       }
     } catch (error) {
@@ -301,7 +312,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     onSkeletonGuidChange: setNewSkeleton,
     skeletonAssets: allAssets.filter((asset) => asset.header.type === "Skeleton").map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: "Skeleton" })),
     onParentClassChange: setNewAssetParent,
-    classAssets: allAssets.filter((asset) => asset.header.type === "Class"),
+    classAssets: allAssets.filter((asset) => isClassAssetType(asset.header.type)),
     takenNameError: newAssetTakenError,
     destinationFolder: newAssetFolder,
     onDestinationFolderChange: setNewAssetFolder,

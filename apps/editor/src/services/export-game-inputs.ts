@@ -1,8 +1,10 @@
 import {
   documentKindForAssetType,
   isTimelineClipAssetType,
+  normalizePrefab,
   normalizeTimelineClipAsset,
   stripTimelineClipAssetEditorData,
+  type SerializedActor,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
@@ -40,11 +42,15 @@ import {
 } from "@haptic/assets";
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation/chunk";
 import { AudioReverbBakeUnsavedError } from "../lib/audio-reverb-bake";
+import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
+import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 
 const JSON_TYPES = new Set<string>([
   "InputAction", "InputAxis", "SaveGame",
   "Scene",
   "Class",
+  // Shipped as a catalog entry (`EXPORT_ASSET_FORMS`); its compiled script is its sidecar.
+  "Code",
   "AnimationGraph3D",
   "AnimationGraph2D",
   "BlendSpace",
@@ -99,7 +105,7 @@ export const EXPORT_DATA_CATALOG_TYPES = new Set<string>([
 
 /** Asset types whose JSON document is loaded directly without heavy binary chunks. */
 export function isLightweightExportJsonType(type: string): boolean {
-  return JSON_TYPES.has(type) || type === "Class";
+  return JSON_TYPES.has(type);
 }
 
 /** Runs `work` across `items` with at most `concurrency` promises in flight. */
@@ -199,7 +205,63 @@ export type LoadedExportDocuments = {
   audioReverbByGuid: (guid: string) => Uint8Array | null;
   /** Raw binary Landscape (`HPLD`) and Foliage (`HPFG`) chunks owned by a Scene. */
   componentChunksByGuid: (guid: string) => ReadonlyArray<{ chunkId: string; bytes: Uint8Array; sha256?: string }>;
+  /** Scenes and Scene Layers whose saved instances `syncExportedInstances` changed: their header dependencies may miss some. */
+  instancesSyncedGuids: ReadonlySet<string>;
 };
+
+/**
+ * Brings the Class and Prefab instances of the loaded Scenes and Scene Layers up to their saved templates, as
+ * the editor syncs an open document: Classes from the loaded Class documents (every Class an instance names is
+ * a dependency of its document, so it is loaded), Prefab assets from their saved headers. A changed document's
+ * payload and packed bytes are replaced. Returns the guids that changed.
+ */
+function syncExportedInstances(options: {
+  assets: readonly IndexedAsset[];
+  scenes: Map<string, SerializedScene>;
+  graphs: ReadonlyMap<string, SerializedGraph>;
+  payloads: Map<string, unknown>;
+  bytes: Map<string, Uint8Array>;
+  sha256s: Map<string, string>;
+}): Set<string> {
+  const byGuid = new Map(options.assets.map((asset) => [asset.header.guid, asset]));
+  const owners: Array<{ guid: string; type: string; document: { actors: SerializedActor[] } }> = [];
+  for (const [guid, payload] of options.payloads) {
+    const type = byGuid.get(guid)?.header.type;
+    if ((type !== "Scene" && type !== "SceneLayer") || !options.bytes.has(guid)) continue;
+    const actors = (payload as { actors?: unknown }).actors;
+    // Anything else is left as stored, for the player's loader to normalize.
+    if (!Array.isArray(actors) || !actors.every((actor) => {
+      const row = actor as { classId?: unknown; components?: unknown } | null;
+      return typeof row?.classId === "string" && Array.isArray(row.components);
+    })) continue;
+    owners.push({ guid, type, document: payload as { actors: SerializedActor[] } });
+  }
+  const synced = new Set<string>();
+  if (owners.length === 0) return synced;
+  const classGraphs: Record<string, SerializedGraph> = {};
+  for (const [guid, graph] of options.graphs) {
+    const asset = byGuid.get(guid);
+    if (asset) classGraphs[classIdFromClassAsset(asset)] = graph;
+  }
+  const templates = instanceTemplatesForDocuments(owners.map(({ document }) => document), {
+    classGraphs,
+    parentOf: classParentLookup(options.assets),
+    prefabComponents: (guid) => {
+      const header = byGuid.get(guid)?.header;
+      return header?.type === "Prefab" ? normalizePrefab(header.payload).components : undefined;
+    },
+  });
+  for (const { guid, type, document } of owners) {
+    const next = syncSceneActorsFromPrefabs(document, templates);
+    if (next === document) continue;
+    options.payloads.set(guid, next);
+    if (type === "Scene") options.scenes.set(guid, next as unknown as SerializedScene);
+    options.bytes.set(guid, encoder.encode(JSON.stringify(next)));
+    options.sha256s.delete(guid);
+    synced.add(guid);
+  }
+  return synced;
+}
 
 /** Audio clip chunks: the clip importer allocates only `source` and `source:N`. */
 function isAudioClipChunkId(id: string): boolean {
@@ -423,7 +485,6 @@ export async function loadExportDocuments(
     if (
       kind &&
       (JSON_TYPES.has(asset.header.type) ||
-        asset.header.type === "Class" ||
         asset.header.type === "Texture" ||
         selection)
     ) {
@@ -525,7 +586,9 @@ export async function loadExportDocuments(
       }
     }
   });
+  const instancesSyncedGuids = syncExportedInstances({ assets: skeletonPool, scenes, graphs, payloads, bytes, sha256s });
   return {
+    instancesSyncedGuids,
     sceneByGuid: (guid) => scenes.get(guid) ?? null,
     graphByGuid: (guid) => graphs.get(guid) ?? null,
     payloadByGuid: (guid) => payloads.get(guid) ?? null,

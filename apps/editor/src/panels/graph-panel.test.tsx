@@ -30,6 +30,9 @@ import {
   unmountDocumentProvider,
 } from "../testing/real-document-provider";
 import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
+import { WatchStoreContext } from "../context/watch-store-context";
+import { WatchStore } from "../services/watch-store";
+import { EditorReadOnlyContext } from "@haptic/editor-kit";
 import { GraphPanel } from "./graph-panel";
 
 // jsdom has no PointerEvent; the palette's Base UI checkbox dispatches one on click.
@@ -483,6 +486,158 @@ describe("Graph panel", () => {
       expect(stored.edges.map((edge) => [edge.source, edge.targetHandle])).toEqual([["second", "item0"]]);
     });
     expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("rebuilds a node's stale saved pins from Refresh Node as one graph change, and commits nothing for a healthy one", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Refresh Node", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const stringPin = (id: string, direction: "in" | "out") => ({ id, name: id, kind: "data", direction, type: { kind: "string" } });
+    // Concat keeps its saved pins on every hydration; these lack its `b` input.
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [{
+        id: "concat",
+        type: "string.concat",
+        position: { x: 0, y: 0 },
+        data: { "default:a": "Hello", __pins: [stringPin("a", "in"), stringPin("out", "out")] },
+      }],
+      edges: [],
+    }));
+    const node = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="concat"]');
+    await waitFor(() => expect(node()?.querySelector('[data-pin-id="a"]')).toBeTruthy());
+    expect(node()!.querySelector('[data-pin-id="b"]')).toBeNull();
+
+    const change = vi.spyOn(actions, "applyGraphChange");
+    const refresh = async () => {
+      fireEvent.contextMenu(node()!.firstElementChild!);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Refresh Node" }));
+    };
+    await refresh();
+    await waitFor(() => {
+      const stored = openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((entry) => entry.id === "concat");
+      expect((stored?.data.__pins as Array<{ id: string }>).map((entry) => entry.id)).toEqual(["a", "b", "out"]);
+      expect(stored?.data["default:a"]).toBe("Hello");
+    });
+    expect(change).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(node()!.querySelector('[data-pin-id="b"]')).toBeTruthy());
+
+    await refresh();
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("offers Watch Pin in the menu of a pin the node menu can watch, in step with it (read-only: %s)", async (readOnly) => {
+    const watches = new WatchStore();
+    render(
+      <DocumentProvider>
+        <WatchStoreContext.Provider value={watches}>
+          <EditorReadOnlyContext.Provider value={readOnly}>
+            <MainClassGraph />
+          </EditorReadOnlyContext.Provider>
+        </WatchStoreContext.Provider>
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Watch Pin", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        { id: "concat", type: "string.concat", position: { x: 0, y: 0 }, data: {} },
+        { id: "log", type: "debug.log", position: { x: 400, y: 0 }, data: {} },
+        { id: "quiet", type: "debug.log", position: { x: 400, y: 300 }, data: {} },
+      ],
+      edges: [{ id: "w", source: "concat", sourceHandle: "out", target: "log", targetHandle: "message" }],
+    }));
+    const handle = (nodeId: string, pinId: string) =>
+      document.querySelector(`.react-flow__handle[data-nodeid="${nodeId}"][data-handleid="${pinId}"]`);
+    await waitFor(() => expect(handle("quiet", "message")).toBeTruthy());
+    const rows = () => [...screen.getByTestId("context-menu-panel").querySelectorAll("[data-testid], .context-menu-separator")]
+      .map((row) => row.classList.contains("context-menu-separator") ? "|" : row.getAttribute("data-testid"));
+    const close = () => fireEvent.keyDown(screen.getByTestId("context-menu-panel"), { key: "Escape" });
+    const pinWatchItem = (nodeId: string, pinId: string) => {
+      fireEvent.contextMenu(handle(nodeId, pinId)!);
+      return screen.queryByTestId("graph-pin-watch");
+    };
+
+    // A wired output: last, after the pin's other items.
+    expect(pinWatchItem("concat", "out")?.getAttribute("aria-checked")).toBe("false");
+    expect(rows()).toEqual(readOnly
+      ? ["context-menu-item-pin-type", "|", "graph-pin-watch"]
+      : ["context-menu-item-pin-type", "|", "context-menu-item-break-pin-links", "|", "graph-pin-watch"]);
+    fireEvent.click(screen.getByTestId("graph-pin-watch"));
+    expect(watches.list().map((entry) => entry.kind === "pin" && [entry.nodeId, entry.pinId, entry.direction])).toEqual([["concat", "out", "out"]]);
+
+    // The node menu's submenu shows it watched, and a watch added there shows on the pin.
+    if (screen.queryByTestId("context-menu-panel")) close();
+    fireEvent.contextMenu(document.querySelector('.react-flow__node[data-id="log"]')!.firstElementChild!);
+    fireEvent.click(await screen.findByTestId("context-menu-item-watch-pin"));
+    fireEvent.click(await screen.findByTestId("context-menu-item-watch-in-message"));
+    if (screen.queryByTestId("context-menu-panel")) close();
+    expect(pinWatchItem("log", "message")?.getAttribute("aria-checked")).toBe("true");
+    close();
+    fireEvent.contextMenu(document.querySelector('.react-flow__node[data-id="concat"]')!.firstElementChild!);
+    fireEvent.click(await screen.findByTestId("context-menu-item-watch-pin"));
+    expect((await screen.findByTestId("context-menu-item-watch-out-out")).getAttribute("aria-checked")).toBe("true");
+    close();
+
+    // Not watchable: an exec pin, an unwired input, an input of a pure node.
+    for (const [nodeId, pinId] of [["log", "execIn"], ["quiet", "message"], ["concat", "a"]] as const) {
+      expect(pinWatchItem(nodeId, pinId)).toBeNull();
+      close();
+    }
+  });
+
+  it("shows a Watch Pin toggle at once in the open pin menu and the node menu's submenu, and toggles it back", async () => {
+    const watches = new WatchStore();
+    render(
+      <DocumentProvider>
+        <WatchStoreContext.Provider value={watches}>
+          <MainClassGraph />
+        </WatchStoreContext.Provider>
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Watch Toggle", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [{ id: "concat", type: "string.concat", position: { x: 0, y: 0 }, data: {} }],
+      edges: [],
+    }));
+    const handle = () => document.querySelector('.react-flow__handle[data-nodeid="concat"][data-handleid="out"]');
+    await waitFor(() => expect(handle()).toBeTruthy());
+
+    // The pin menu stays open on a toggle, so it shows the new state, and the next click undoes it.
+    fireEvent.contextMenu(handle()!);
+    const toggle = () => screen.getByTestId("graph-pin-watch");
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle());
+    expect(watches.list()).toHaveLength(1);
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle());
+    expect(watches.list()).toHaveLength(0);
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    fireEvent.keyDown(screen.getByTestId("context-menu-panel"), { key: "Escape" });
+
+    // The same in the node menu's submenu.
+    fireEvent.contextMenu(document.querySelector('.react-flow__node[data-id="concat"]')!.firstElementChild!);
+    fireEvent.click(await screen.findByTestId("context-menu-item-watch-pin"));
+    const row = () => screen.getByTestId("context-menu-item-watch-out-out");
+    fireEvent.click(row());
+    expect(watches.list()).toHaveLength(1);
+    expect(row().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(row());
+    expect(watches.list()).toHaveLength(0);
+    expect(row().getAttribute("aria-checked")).toBe("false");
   });
 
   it("selects its function when the empty canvas of a function tab is clicked", async () => {

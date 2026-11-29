@@ -42,6 +42,17 @@ Storage port, platform adapters, app-owned libraries, Engine Settings storage, s
 - `withReadScope` gives a scan a bounded native directory-lookup cache (Android): ≤ 8,192 listing entries per scope, ≤ 8 scopes per plugin, cleared around every mutation. Not a snapshot.
 - Mobile startup restores external folder ids without contacting the provider; recents reopen by stable id and never recreate missing folders.
 
+## Pending writes
+
+Unsaved new assets live in a `PendingWriteStorage` ([`pending-write-storage.ts`](../../../packages/vfs/src/pending-write-storage.ts)) over the project storage, implementing the `PendingWrites` port of [`storage-port.ts`](../../../packages/core/src/storage-port.ts). Readers never special-case them.
+
+- **Wiring:** `ProjectService` builds raw storage → internal admission guard → overlay; the overlay is `ProjectService.storage` (registry, saves, search, thumbnails, export, Play sources, extension asset APIs, blob sweep's referenced set) and `AssetRegistryOptions.pendingWrites`. `storagePort` and `withExclusiveWrites` get the guarded disk storage without the overlay: source control, Publish's summary and other outside views see only files on disk.
+- **Reads:** `readBinary`/`readText`/`readBinaryRange`/`exists`/`stat`/`readdir` (and `withReadScope` readers) answer pending paths from memory first; `readdir` merges pending files and folders only they imply. Each pending write gets a fresh `pending:<n>` revision, never an inner one, so revision-keyed caches reread; a flushed file reports the disk revision.
+- **Writes:** `stage(path, bytes)` holds a file; `writeBinary`/`writeText` to a pending path replace its bytes in memory; other writes and every `mkdir` go through. `remove` of a pending file drops it; of a folder removes the disk folder and drops pending files under it. `discard(paths?)` drops (a folder path drops its descendants). Binding or releasing a project folder drops everything.
+- **Flush:** `flush(paths?)` writes each pending file (creating parents) through the guarded inner storage and stops holding it; a failed write stays pending and is returned in `failed`; a file rewritten during its write stays pending with the newer bytes. `subscribe` fires when the pending set changes (not on byte updates).
+- **Workers** never hold project storage: the game worker, decoders, diff and thumbnail work receive bytes the main thread read through the overlay, and the OPFS storage worker sits below it.
+- Crash or reload loses pending files by design (no journal for them).
+
 ## App-owned libraries and derived data
 
 - `LIBRARY_FOLDERS` ([`library-folders.ts`](../../../packages/vfs/src/library-folders.ts)) is exactly `__haptic_templates__`, `__haptic_engine_plugins__`, `__haptic_engine_extensions__`; renderer and Electron main share it. Electron binds each to `userData/libraries/<folder>` over `library:*` IPC (file operations only: no picker, open, list or release channels) and refuses any other scope.

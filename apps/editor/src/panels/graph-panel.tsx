@@ -35,8 +35,9 @@ import { GraphPinDefaultHostContext } from "../context/graph-pin-defaults-provid
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { usePlay } from "../context/play-context";
 import { useBreakpointStore } from "../context/breakpoints-context";
-import { watchablePins, watchPinMenuItems } from "../lib/watch-menu";
+import { watchablePins, watchPinMenuItems, watchPinToggleItem, type WatchablePin } from "../lib/watch-menu";
 import { useWatchStore } from "../context/watch-store-context";
+import type { PinWatch } from "../services/watch-store";
 import { conditionPins } from "../lib/breakpoint-settings";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
@@ -73,11 +74,14 @@ import {
   ScriptPaletteCache,
   scriptPaletteInjectorKey,
   scriptPaletteNodes,
+  scriptClassesRelated,
   scriptPinCompatibility,
   scriptReroutePaletteNode,
   validateSerializedGraph,
   defaultNodeRegistry,
 } from "../services/graph-validation";
+import type { HydrateGraphOptions } from "../services/graph-node-refresh";
+import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
 import { mathExpressionMenuItems } from "../lib/math-expression-menu";
 import { classIdForGraphPath, functionGraphExportName } from "../services/script-compiler";
@@ -188,6 +192,7 @@ export function GraphPanel(
     materialDomains,
     dataAssets,
     timelineAssets,
+    sceneLayerNames,
   } = useGraphPanelCatalogs();
   const graphContent = useMemo(
     () => serializedGraphFromDocument(doc?.ref.kind ?? "", doc?.content),
@@ -258,6 +263,7 @@ export function GraphPanel(
     () => scriptPinCompatibility(hierarchy),
     [hierarchy],
   );
+  const classesRelated = useMemo(() => scriptClassesRelated(hierarchy), [hierarchy]);
   const pinTypeNames = useMemo(() => {
     const names: Record<string, string> = {};
     for (const [guid, schema] of Object.entries(typeSchemas.structs)) {
@@ -266,8 +272,40 @@ export function GraphPanel(
     for (const [guid, schema] of Object.entries(typeSchemas.enums)) {
       names[guid] = schema.name;
     }
+    // A Scene's, Scene Layer's or Timeline Asset's Class reads as its asset's name in a pin menu's type header.
+    for (const scene of sceneDocuments) names[sceneAssetClassId(scene.guid)] = scene.name;
+    for (const asset of timelineAssets ?? []) names[asset.classId] = asset.name;
+    Object.assign(names, sceneLayerNames);
     return names;
-  }, [typeSchemas]);
+  }, [sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas]);
+  const hydrateOptions = useMemo((): HydrateGraphOptions => ({
+    parentOf,
+    inputAssets,
+    dataAssets,
+    structs: typeSchemas.structs,
+    dataDefinitions: typeSchemas.dataDefinitions,
+    enums: typeSchemas.enums,
+    classId,
+    otherClassGraphs,
+    functionGraphs: graphContent?.functionGraphs,
+    functionId: activeFunctionId ?? undefined,
+    scriptInterfaces,
+  }), [
+    activeFunctionId,
+    classId,
+    dataAssets,
+    graphContent?.functionGraphs,
+    inputAssets,
+    otherClassGraphs,
+    parentOf,
+    scriptInterfaces,
+    typeSchemas,
+  ]);
+  // A Scene script's owned Get nodes and Timeline Clip nodes follow the Scene and the Timeline Assets.
+  const refreshOwnedNodes = useCallback((visible: SerializedGraph) => {
+    const owned = ownedActors ? refreshOwnedGetNodes(visible, ownedActors, ownedTimelineClips) : visible;
+    return refreshTimelineClipNodes(owned, timelineAssets);
+  }, [ownedActors, ownedTimelineClips, timelineAssets]);
   const graph = useMemo(() => {
     const slice =
       activeFunctionId && graphContent?.functionGraphs?.[activeFunctionId]
@@ -281,45 +319,31 @@ export function GraphPanel(
           components: graphContent?.components,
         }
       : graphContent;
-    const owned = visible && ownedActors ? refreshOwnedGetNodes(visible, ownedActors, ownedTimelineClips) : visible;
     return hydrateSerializedGraphForEditor(
-      (owned ? refreshTimelineClipNodes(owned, timelineAssets) : owned) ??
+      (visible ? refreshOwnedNodes(visible) : visible) ??
         createDefaultLogicGraphSerialized(defaultNodeRegistry(), {
           parentClass,
           parentOf,
           assetType: indexed?.header.type,
         }),
       defaultNodeRegistry(),
-      {
-        parentOf,
-        inputAssets,
-        dataAssets,
-        structs: typeSchemas.structs,
-        dataDefinitions: typeSchemas.dataDefinitions,
-        enums: typeSchemas.enums,
-        classId,
-        otherClassGraphs,
-        functionGraphs: graphContent?.functionGraphs,
-        functionId: activeFunctionId ?? undefined,
-        scriptInterfaces,
-      },
+      hydrateOptions,
     );
   }, [
     activeFunctionId,
-    classId,
     graphContent,
+    hydrateOptions,
     indexed?.header.type,
-    otherClassGraphs,
-    ownedActors,
-    ownedTimelineClips,
     parentClass,
     parentOf,
-    scriptInterfaces,
-    typeSchemas,
-    inputAssets,
-    dataAssets,
-    timelineAssets,
+    refreshOwnedNodes,
   ]);
+  // Refresh Node: the nodes rebuilt by the pipeline above, forced past the pins they were saved with.
+  const refreshNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), hydrateOptions, refreshOwnedNodes),
+    [hydrateOptions, refreshOwnedNodes],
+  );
 
   const assetGuid = doc?.ref.path ?? documentId;
 
@@ -808,6 +832,14 @@ export function GraphPanel(
     const paletteNode = scriptReroutePaletteNode(defaultNodeRegistry());
     return paletteNode ? { paletteNode } : undefined;
   }, []);
+  // The watch a node menu's Watch Pin submenu and a pin menu's Watch Pin add for one pin.
+  const pinWatch = useCallback(
+    (nodeId: string, pin: WatchablePin): PinWatch => ({
+      kind: "pin", assetGuid: watchAsset ?? "", graphId: runGraphId, nodeId, pinId: pin.id, direction: pin.direction,
+      label: { ...breakpointLabel(nodeId), className: classId ?? watchAsset ?? "", pinName: pin.name },
+    }),
+    [breakpointLabel, classId, runGraphId, watchAsset],
+  );
   // The canvas commit, for node menu actions that replace nodes (declared below the menu).
   const commitConversionRef = useRef<((next: SerializedGraph) => void) | null>(null);
   const contextMenuItemsForNode = useCallback(
@@ -850,16 +882,13 @@ export function GraphPanel(
       }
       if (watchStore && watchAsset) {
         const pins = watchablePins(node?.data, (pinId) => isInputWired({ nodes, edges }, nodeId, pinId));
-        items.push(...watchPinMenuItems(watchStore, pins, (pin) => ({
-          kind: "pin", assetGuid: watchAsset, graphId: runGraphId, nodeId, pinId: pin.id, direction: pin.direction,
-          label: { ...breakpointLabel(nodeId), className: classId ?? watchAsset, pinName: pin.name },
-        })));
+        items.push(...watchPinMenuItems(watchStore, pins, (pin) => pinWatch(nodeId, pin)));
       }
       // The canvas adds the breakpoint items for the whole selection.
       return withExtensions(items);
     },
-    [activeFunctionId, breakpointLabel, classId, doc, documentActions, documentId, graphContent, nodeExtensionItems, renameChord,
-      renameEvent, runGraphId, selectedNodeIds, watchAsset, watchStore],
+    [activeFunctionId, doc, documentActions, documentId, graphContent, nodeExtensionItems, pinWatch, renameChord,
+      renameEvent, selectedNodeIds, watchAsset, watchStore],
   );
 
   // In a function graph, a wire dropped on the Input or Output node's body adds a pin of its type.
@@ -946,7 +975,21 @@ export function GraphPanel(
   }, [activeFunctionId, classId, dataAssets, doc, documentActions, documentId, graph, graphContent]);
   commitConversionRef.current = commitCanvasGraph;
   // Add Pin, Convert to <Type> wires and the pin menu, each one change through the canvas's commit.
-  const pinActions = useScriptGraphPinActions({ graph, commit: commitCanvasGraph, hierarchy });
+  const pinActions = useScriptGraphPinActions({ graph, commit: commitCanvasGraph, hierarchy, refreshNodes });
+  // A pin's menu: the pin actions (none on a read-only canvas), then Watch Pin for a pin the node
+  // menu's submenu lists, under the same conditions, so it stays while a Simulation locks the graph.
+  const pinActionItems = pinActions.contextMenuItemsForPin;
+  const contextMenuItemsForPin = useCallback((nodeId: string, pinId: string): NestedMenuItem[] => {
+    const actions = pinActionItems?.(nodeId, pinId) ?? [];
+    if (!watchStore || !watchAsset) return actions;
+    const { nodes, edges } = latestGraph.current;
+    const node = nodes.find((candidate) => candidate.id === nodeId);
+    const pins = watchablePins(node?.data, (id) => isInputWired({ nodes, edges }, nodeId, id));
+    const watch = watchPinToggleItem(watchStore, pins, pinId, (pin) => pinWatch(nodeId, pin));
+    return actions.length > 0 && watch.length > 0
+      ? [...actions, { type: "separator", id: "watch-pin-separator" }, ...watch]
+      : [...actions, ...watch];
+  }, [pinActionItems, pinWatch, watchAsset, watchStore]);
 
   const showLibraryEmpty = functionLibraryShowsEventGraphEmpty({
     parentClass,
@@ -989,6 +1032,7 @@ export function GraphPanel(
             paletteNodes={paletteNodes}
             onPaletteOpenChange={setPaletteOpen}
             pinCompatibility={pinCompatibility}
+            classesRelated={classesRelated}
             pinConversion={pinActions.pinConversion}
             pinDrop={pinDrop}
             onAddPin={pinActions.onAddPin}
@@ -1006,7 +1050,8 @@ export function GraphPanel(
             // An empty click in a function's tab selects the function itself.
             onEmptyCanvasClick={functionMember ? () => setSelectedMemberId(functionMember.id) : undefined}
             contextMenuItemsForNode={contextMenuItemsForNode}
-            contextMenuItemsForPin={pinActions.contextMenuItemsForPin}
+            contextMenuItemsForPin={contextMenuItemsForPin}
+            onRefreshNodes={pinActions.onRefreshNodes}
             preparePaste={preparePaste}
             preparePaletteNode={preparePaletteNode}
             onPaletteNodeAdded={onPaletteNodeAdded}
