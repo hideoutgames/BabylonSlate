@@ -34,6 +34,7 @@ const DIAGNOSTIC_FIELDS = Object.keys({
   relatedNodeId: true,
   bodyLine: true,
   bodyColumn: true,
+  bodyLength: true,
   actorId: true,
   componentId: true,
 } satisfies Record<keyof Diagnostic, true>) as (keyof Diagnostic)[];

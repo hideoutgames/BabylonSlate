@@ -301,7 +301,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     // Read once per run by instrumented scripts; breakpoints change between runs.
     get breakpoints() { return breakpoints(); },
     formatValue: (value) => formatValue(value),
-    codeInvoke: (ctx, method, args, returnKey) => host.code.invoke(ctx, method, args, returnKey),
+    codeInvoke: (ctx, method, args, call) => host.code.invoke(ctx, method, args, call),
     codeTick: (ctx, interval) => host.code.tick(ctx, interval),
     checkInfiniteLoop: (location) => {
       try {

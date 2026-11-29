@@ -1,0 +1,239 @@
+/**
+ * The events and overridable functions each engine base gives the classes that extend it, and how the engine calls
+ * each one. One table: the graph editor's native events for a base (`engineClassEvents`) and a Code class's members
+ * (`codeBaseMembersFor`: New Asset's template, validation, completion, the compiled entry points and the runtime's
+ * base classes) all read it.
+ */
+import { ClassRegistry } from "./class-registry";
+import { isCreatableObjectChain } from "./creatable-objects";
+import {
+  END_EVENT, INIT_EVENT, TICK_EVENT, engineNativeEventsFor, engineScriptApiFor,
+  type EngineOverridableFunction, type EngineScriptEvent, type EngineScriptPin,
+} from "./engine-script-api";
+
+const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };
+
+/** Begin Play, Tick and Destroyed: every Actor and component (and Scene and Scene Layer scripts). */
+export const ACTOR_LIFECYCLE_EVENTS: readonly EngineScriptEvent[] = [
+  { name: "Begin Play", eventType: "flow.event.beginPlay", exportName: "onBeginPlay" },
+  TICK_EVENT,
+  { name: "Destroyed", eventType: "flow.event.destroyed", exportName: "onDestroyed" },
+];
+
+/** A Behaviour Tree task's events: the engine reads its result from Finish Execute (a Code method's return). */
+export const BT_TASK_EVENTS: readonly EngineScriptEvent[] = [
+  { name: "On Activate", eventType: "bt.event.activate", exportName: "onActivate" },
+  { name: "On Tick", eventType: "bt.event.tick", exportName: "onBtTick", params: [DELTA_SECONDS] },
+  { name: "On Abort", eventType: "bt.event.abort", exportName: "onAbort" },
+];
+/** A Behaviour Tree decorator's condition: Return Condition (a Code method's return). */
+export const BT_DECORATOR_EVENTS: readonly EngineScriptEvent[] = [
+  { name: "On Evaluate", eventType: "bt.event.evaluate", exportName: "onEvaluate" },
+];
+/** A Behaviour Tree service's tick while its node is active. */
+export const BT_SERVICE_EVENTS: readonly EngineScriptEvent[] = [BT_TASK_EVENTS[1]!];
+
+/** An Editor Utility Object's events, which the editor's utility host fires. */
+export const EDITOR_UTILITY_EVENTS: readonly EngineScriptEvent[] = [
+  { name: "On Editor Begin Play", eventType: "flow.event.editorBeginPlay", exportName: "onEditorBeginPlay" },
+  { name: "On Editor Startup", eventType: "flow.event.editorStartup", exportName: "onEditorStartup" },
+  { name: "On Scene Open", eventType: "flow.event.sceneOpen", exportName: "onSceneOpen" },
+  { name: "On Scene Saved", eventType: "flow.event.sceneSaved", exportName: "onSceneSaved" },
+  { name: "On Editor Shutdown", eventType: "flow.event.editorShutdown", exportName: "onEditorShutdown" },
+];
+
+/** A Debug Command's run, with the command's arguments (its parameters are the class's own). */
+export const COMMAND_RUN_EVENT: EngineScriptEvent = { name: "On Command Run", eventType: "flow.event.commandRun", exportName: "onCommandRun" };
+
+/**
+ * The native events of a class whose ancestry (class first) is `chain`, before what a graph adds (Scene and Scene
+ * Layer scripts, the Tickable Object interface): editor utility, Behaviour Tree and library bases have only their
+ * own; Actors and components Begin Play, Tick and Destroyed; then the events the engine catalog declares for the
+ * lineage (`engineNativeEventsFor`), On Init for an Object `Create Object` makes, and a Debug Command's run.
+ */
+export function engineClassEvents(chain: readonly string[]): readonly EngineScriptEvent[] {
+  if (chain.includes("EditorUtilityObject")) return EDITOR_UTILITY_EVENTS;
+  if (chain.includes("BTTask")) return BT_TASK_EVENTS;
+  if (chain.includes("BTDecorator")) return BT_DECORATOR_EVENTS;
+  if (chain.includes("BTService")) return BT_SERVICE_EVENTS;
+  if (chain.includes("BTComposite") || chain.includes("FunctionLibrary") || chain.includes("EditorFunctionLibrary")) return [];
+  const events: EngineScriptEvent[] = [];
+  if (chain.includes("Actor") || chain.includes("ActorComponent")) events.push(...ACTOR_LIFECYCLE_EVENTS);
+  for (const event of engineNativeEventsFor(chain)) {
+    if (!events.some((entry) => entry.eventType === event.eventType)) events.push(event);
+  }
+  if (isCreatableObjectChain(chain) && !events.some((entry) => entry.eventType === INIT_EVENT.eventType)) events.push(INIT_EVENT);
+  if (chain.includes("DebugCommand")) events.push(COMMAND_RUN_EVENT);
+  return events;
+}
+
+/** The functions the nearest engine base in `chain` that declares any lets its Classes override. */
+export function engineClassOverridableFunctions(chain: readonly string[]): readonly EngineOverridableFunction[] {
+  for (const classId of chain) {
+    const functions = engineScriptApiFor(classId)?.overridableFunctions;
+    if (functions?.length) return functions;
+  }
+  return [];
+}
+
+/** How a Code method's parameter gets its value: `ctx.args[key]`, or the call's delta seconds. */
+export type CodeBaseMemberArg = { kind: "arg"; key: string } | { kind: "deltaSeconds" };
+
+export interface CodeBaseMemberParam {
+  /** The parameter's name in the generated method. */
+  name: string;
+  /** Its TypeScript annotation (types are stripped, never checked). */
+  type: string;
+  source: CodeBaseMemberArg;
+}
+
+/**
+ * What the runtime does with the method's result: `output` returns `{ [output]: result }` (an overridable
+ * function's output pin); `btStatus` finishes a Behaviour Tree task with `"success"` or `"failure"`; `btCondition`
+ * sets a decorator's condition; `commandOutput` reports a string as the Debug Command's output.
+ */
+export type CodeBaseMemberResult = { kind: "output"; output: string } | { kind: "btStatus" } | { kind: "btCondition" } | { kind: "commandOutput" };
+
+export interface CodeBaseMember {
+  /** The method name a Code class defines it as (`beginPlay`, `evaluate`, `getKeys`). */
+  name: string;
+  kind: "event" | "function";
+  /** The member's name as the editor shows it (`Begin Play`, `Get Keys`). */
+  title: string;
+  params: readonly CodeBaseMemberParam[];
+  /** The TypeScript return annotation, when the engine reads a result. */
+  returns?: string;
+  result?: CodeBaseMemberResult;
+  /** The export the runtime calls (an event's `exportName`, a function's Class export name). */
+  entry: string;
+  /** The event node type, for events. */
+  eventType?: string;
+  /** The base class's implementation: what `super.<name>()` returns (the engine's behaviour with no override). */
+  fallback?: { input: number } | { value: unknown };
+  description?: string;
+  /** Whether New Asset's template writes it: a base's lifecycle where it has one, else every member. */
+  template: boolean;
+}
+
+/** One engine base's members, as every Code reader takes them. */
+export interface CodeBaseMembers {
+  classId: string;
+  members: readonly CodeBaseMember[];
+}
+
+/** Events a Code class writes under another name than the event's export (`onBtTick` → `tick`, `onCommandRun` → `run`). */
+const METHOD_NAMES: Readonly<Record<string, string>> = {
+  "bt.event.tick": "tick",
+  "flow.event.commandRun": "run",
+};
+
+/** The lifecycle events: where a base has any, its template holds just these. */
+const LIFECYCLE_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "flow.event.beginPlay", INIT_EVENT.eventType, TICK_EVENT.eventType, "flow.event.destroyed", END_EVENT.eventType,
+]);
+
+const BT_STATUS = `"success" | "failure" | "running"`;
+
+/** Results the engine reads from an event (Finish Execute, Return Condition, a command's output), by event type. */
+const EVENT_RESULTS: Readonly<Record<string, Pick<CodeBaseMember, "returns" | "result" | "fallback">>> = {
+  "bt.event.activate": { returns: BT_STATUS, result: { kind: "btStatus" }, fallback: { value: "running" } },
+  "bt.event.tick": { returns: BT_STATUS, result: { kind: "btStatus" }, fallback: { value: "running" } },
+  "bt.event.evaluate": { returns: "boolean", result: { kind: "btCondition" }, fallback: { value: true } },
+  "flow.event.commandRun": { result: { kind: "commandOutput" } },
+};
+
+const TS_SCALARS: Readonly<Record<string, string>> = {
+  float: "number", int: "number", bool: "boolean", string: "string", name: "string",
+  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", color: "Color", rotator: "Rotator", transform: "Transform",
+};
+
+/** The TypeScript annotation a Code method writes for a pin. */
+export function codeTypeForPin(pin: Pick<EngineScriptPin, "typeId" | "typeClassId" | "container">): string {
+  let type = TS_SCALARS[pin.typeId];
+  if (!type) {
+    const named = (pin.typeClassId ?? "").replace(/^engine:/, "");
+    if (/^[A-Za-z_$][\w$]*$/.test(named)) type = named;
+    else if (pin.typeId === "object") type = named.endsWith("Component") ? "ActorComponent" : "object";
+    else type = "unknown";
+  }
+  return pin.container === "array" ? `${type}[]` : type;
+}
+
+/** `Get Keys` → `getKeys`, `Alpha` → `alpha`. */
+function camelName(name: string): string {
+  const words = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return words.map((word, index) => index === 0 ? word.charAt(0).toLowerCase() + word.slice(1) : word.charAt(0).toUpperCase() + word.slice(1)).join("");
+}
+
+/** A Class function's export name (`jsIdent` of its name), as compiled graphs and the engine call it. */
+function functionExportName(name: string): string {
+  const cleaned = name.replace(/[^A-Za-z0-9_$]/g, "_");
+  return /^[A-Za-z_$]/.test(cleaned) ? cleaned : `_${cleaned}`;
+}
+
+function eventMember(event: EngineScriptEvent, template: boolean): CodeBaseMember {
+  const name = METHOD_NAMES[event.eventType] ?? camelName(event.exportName.replace(/^on(?=[A-Z])/, ""));
+  return {
+    name,
+    kind: "event",
+    title: event.name,
+    params: (event.params ?? []).map((pin) => ({
+      name: pin.name,
+      type: codeTypeForPin(pin),
+      source: pin.name === DELTA_SECONDS.name && (event.eventType === TICK_EVENT.eventType || event.eventType === "bt.event.tick")
+        ? { kind: "deltaSeconds" as const }
+        : { kind: "arg" as const, key: pin.name },
+    })),
+    entry: event.exportName,
+    eventType: event.eventType,
+    ...EVENT_RESULTS[event.eventType],
+    template,
+  };
+}
+
+function functionMember(fn: EngineOverridableFunction): CodeBaseMember {
+  const inputs = fn.pins.filter((pin) => pin.direction === "in" && pin.typeId !== "exec");
+  const output = fn.pins.find((pin) => pin.direction === "out" && pin.typeId !== "exec");
+  const fallback = fn.fallback && "input" in fn.fallback ? { input: inputs.findIndex((pin) => pin.name === (fn.fallback as { input: string }).input) } : fn.fallback;
+  return {
+    name: camelName(fn.name),
+    kind: "function",
+    title: fn.name,
+    params: inputs.map((pin) => ({ name: camelName(pin.name), type: codeTypeForPin(pin), source: { kind: "arg" as const, key: pin.name } })),
+    ...(output ? { returns: codeTypeForPin(output), result: { kind: "output" as const, output: output.name } } : {}),
+    entry: functionExportName(fn.name),
+    ...(fallback ? { fallback } : {}),
+    ...(fn.description ? { description: fn.description } : {}),
+    template: true,
+  };
+}
+
+let engineClasses: ClassRegistry | null = null;
+
+/** An engine class's ancestry, class first (`BTTask`, `Object`), from the engine's own class registry. */
+export function engineClassAncestry(classId: string): string[] {
+  engineClasses ??= new ClassRegistry();
+  return engineClasses.ancestry(classId);
+}
+
+const membersByClass = new Map<string, CodeBaseMembers>();
+
+/**
+ * The members a class gets from engine base `classId` (its nearest engine ancestor, intermediate bases included):
+ * one per native event and one per overridable function, in that order. Empty for a base with neither
+ * (Function Libraries, Behaviour Tree composites).
+ */
+export function codeBaseMembersFor(classId: string): CodeBaseMembers {
+  const cached = membersByClass.get(classId);
+  if (cached) return cached;
+  const chain = engineClassAncestry(classId);
+  const events = engineClassEvents(chain);
+  const hasLifecycle = events.some((event) => LIFECYCLE_EVENT_TYPES.has(event.eventType));
+  const members = [
+    ...events.map((event) => eventMember(event, !hasLifecycle || LIFECYCLE_EVENT_TYPES.has(event.eventType))),
+    ...engineClassOverridableFunctions(chain).map(functionMember),
+  ];
+  const entry: CodeBaseMembers = { classId, members };
+  membersByClass.set(classId, entry);
+  return entry;
+}

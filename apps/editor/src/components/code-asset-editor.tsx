@@ -16,13 +16,17 @@ import { useDocumentActions, useOpenDocument, useRegistryState } from "../contex
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalValidation } from "../context/validation-context";
 import { asRecord } from "../lib/as-record";
+import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { codeFieldType } from "../lib/code-compile";
 import { codeCompletionSource } from "../lib/code-completions";
+import { codeEngineMembersFor } from "../lib/code-members";
+import type { CodeAncestorMethod, CodeParentMembers } from "../lib/code-override-completions";
 import { CODE_EXTENDS_PARENT, replaceSourceRange, type CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { defaultNodeRegistry } from "../services/graph-validation";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { KeyboardAwareEditorArea } from "./keyboard-aware-editor-area";
 import { LazyCodeBodyEditor } from "./lazy-code-editors";
@@ -63,15 +67,39 @@ function useCodeDocument() {
   return { documentId, code, path, parentClass, assets, asset, commit, reparent: reparentClassDocument };
 }
 
+type RegistryAssets = ReturnType<typeof useCodeDocument>["assets"];
+
+/** The public methods a saved Code asset's header lists (`CodeHeaderMeta.codeMethods`). */
+function headerCodeMethods(asset: RegistryAssets[number] | undefined): CodeAncestorMethod[] {
+  const methods = (asset?.header.payload as { codeMethods?: unknown } | undefined)?.codeMethods;
+  return Array.isArray(methods) ? methods.filter((method): method is CodeAncestorMethod =>
+    typeof method === "object" && method !== null && typeof (method as CodeAncestorMethod).name === "string" && Array.isArray((method as CodeAncestorMethod).params)) : [];
+}
+
+/** The class's parents' members, as override and `super.` completion offer them: the engine base's, then its Code ancestors'. */
+function codeParentMembers(parentClass: string, assets: RegistryAssets): CodeParentMembers {
+  const parentOf = classParentLookup(assets);
+  const byClassId = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
+  const ancestorMethods = walkAncestry(parentClass, parentOf).flatMap((id) => headerCodeMethods(byClassId.get(id)));
+  return { members: codeEngineMembersFor(parentClass, parentOf), ancestorMethods };
+}
+
+/** An event member's description: its node's tooltip. */
+function describeMember(member: { eventType?: string }): string | undefined {
+  return member.eventType ? defaultNodeRegistry().get(member.eventType)?.description : undefined;
+}
+
 /** The source's analysis and its diagnostics against its Parent, as Play reports them. */
-function useCodeDiagnostics(source: string, path: string, parentClass: string, payload: CodeAssetPayload, assets: ReturnType<typeof useCodeDocument>["assets"]) {
+function useCodeDiagnostics(source: string, path: string, parentClass: string, payload: CodeAssetPayload, assets: RegistryAssets) {
   const tools = useCodeTools();
   return useMemo(() => {
     if (!tools || !path) return { analysis: null as CodeSourceAnalysis | null, diagnostics: [] as Diagnostic[] };
-    const codeClassIds = new Set(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => classIdFromClassAsset(entry)));
+    const codeAssets = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
     const { diagnostics } = compileCodeDocumentsWith(tools, [{ path, content: { ...payload, source }, parentClassId: parentClass }], {
       parentOf: classParentLookup(assets),
-      codeClassIds,
+      codeClassIds: new Set(codeAssets.keys()),
+      // Code ancestors are not compiled with the tab; their saved headers list their methods.
+      headerMethods: (classId) => headerCodeMethods(codeAssets.get(classId)).map((method) => method.name),
     });
     return { analysis: tools.analyze(source, parentClass), diagnostics };
   }, [assets, parentClass, path, payload, source, tools]);
@@ -104,7 +132,12 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     setDiagnostics?.(diagnostics);
   }, [diagnostics, setDiagnostics]);
-  const completions = useMemo(() => codeCompletionSource(analysis), [analysis]);
+  const parents = useMemo(() => codeParentMembers(parentClass, assets), [assets, parentClass]);
+  const completions = useMemo(() => codeCompletionSource(analysis, parents, describeMember), [analysis, parents]);
+  // Problems that name one token are underlined there too.
+  const marks = useMemo(() => diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
+    ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" as const : "error" as const }]
+    : []), [diagnostics]);
   // A Session Report or Compiler Results row for this asset opens it at the row's line.
   const focusLine = validation?.focusDiagnostic?.bodyLine;
   useEffect(() => {
@@ -121,6 +154,7 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
           onChange={setDraft}
           bodyLine={jumpLine}
           completionSource={completions}
+          marks={marks}
         />
         {diagnostics.length > 0 ? (
           <div role="status" className="flex max-h-24 shrink-0 flex-col overflow-y-auto border-t bg-muted/40 py-0.5" data-testid="code-problems">
@@ -254,8 +288,8 @@ export function CodeInspectorPanel(_props: IDockviewPanelProps) {
     if (next === parentClass) return;
     const error = await reparent(documentId, next);
     setParentError(error);
-    // The source's `extends` follows the Parent; its lifecycle methods stay, and any the new
-    // Parent never runs are reported in the Code window.
+    // The source's `extends` follows the Parent and nothing else changes: methods the new Parent never
+    // calls, and `super` calls it cannot answer, are reported in the Code window.
     if (!error && analysis?.extendsRange) {
       commit({ ...code, source: replaceSourceRange(code.source, analysis.extendsRange, next) }, "parent");
     }

@@ -1,0 +1,112 @@
+/**
+ * Override completion in a Code tab. At member position in the class body (not inside a method), the members of
+ * the class's parents it does not define yet: the engine base's events and overridable functions, and its Code
+ * ancestors' public methods. Accepting one writes the whole method (its signature and a body calling `super`, which
+ * returns the parent's result where there is one), indented like the line, with the caret on the body's first line.
+ * After `super.` inside a method, the parents' methods by name.
+ */
+import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import { ensureSyntaxTree, getIndentUnit, syntaxTree } from "@codemirror/language";
+import type { EditorState, TransactionSpec } from "@codemirror/state";
+import type { CodeBaseMember } from "@haptic/object-model";
+import type { CodeMethod } from "./code-source";
+import { codeMemberSignature, codeMemberStub } from "./code-members";
+
+/** A Code ancestor's public method, as its saved header lists it (`CodeHeaderMeta.codeMethods`). */
+export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation">;
+
+/** What a Code tab knows about its class's parents. */
+export interface CodeParentMembers {
+  /** The engine base's members (`codeBaseMembersFor`). */
+  members: readonly CodeBaseMember[];
+  /** Its Code ancestors' public methods, nearest first. */
+  ancestorMethods: readonly CodeAncestorMethod[];
+}
+
+type StubMember = Pick<CodeBaseMember, "name" | "params" | "returns"> & { description?: string };
+
+/** An ancestor method in the shape a stub is written from: its own parameters and return annotation. */
+function ancestorStub(method: CodeAncestorMethod): StubMember {
+  const returns = method.returnAnnotation.replace(/\s+/g, "");
+  return {
+    name: method.name,
+    params: method.params.map((param) => ({ name: param.name, type: param.annotation || "unknown", source: { kind: "arg" as const, key: param.name } })),
+    ...(returns && !/^(?:void|undefined|never)$/.test(returns) ? { returns: method.returnAnnotation } : {}),
+  };
+}
+
+/** The parents' members, engine ones first, each name once. */
+function parentStubs(parents: CodeParentMembers): StubMember[] {
+  const stubs = new Map<string, StubMember>();
+  for (const member of parents.members) stubs.set(member.name, member);
+  for (const method of parents.ancestorMethods) if (!stubs.has(method.name)) stubs.set(method.name, ancestorStub(method));
+  return [...stubs.values()];
+}
+
+/** Nodes inside which the caret is in a method, a value or a comment, never at member position. */
+const NOT_MEMBER_POSITION = new Set([
+  "Block", "ParamList", "ArgList", "ArrowFunction", "FunctionExpression", "ObjectExpression", "ArrayExpression",
+  "TemplateString", "String", "LineComment", "BlockComment", "TypeAnnotation",
+]);
+
+/** Whether `pos` is where a class member starts: directly in a class body, at the start of its line. */
+export function isClassMemberPosition(state: EditorState, pos: number, wordFrom = pos): boolean {
+  const line = state.doc.lineAt(wordFrom);
+  if (state.doc.sliceString(line.from, wordFrom).trim() !== "") return false;
+  const tree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
+  for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, -1); node; node = node.parent) {
+    if (NOT_MEMBER_POSITION.has(node.name)) return false;
+    if (node.name === "ClassBody") return true;
+  }
+  return false;
+}
+
+/**
+ * The edit accepting override `member` makes when `from`–`to` holds what was typed of its name: the whole method,
+ * its later lines indented as the line it starts on, the caret at the end of the body's first line.
+ */
+export function codeOverrideInsertion(state: EditorState, from: number, to: number, member: StubMember): TransactionSpec {
+  const line = state.doc.lineAt(from);
+  const indent = /^\s*/.exec(line.text)![0];
+  const unit = " ".repeat(getIndentUnit(state));
+  // The first line starts where the name was typed; the line already has its indent.
+  const text = codeMemberStub(member, indent, unit).slice(indent.length);
+  const bodyLineEnd = text.indexOf("\n", text.indexOf("\n") + 1);
+  return { changes: { from, to, insert: text }, selection: { anchor: from + bodyLineEnd } };
+}
+
+function overrideOption(member: StubMember): Completion {
+  return {
+    label: member.name,
+    type: "method",
+    detail: codeMemberSignature(member),
+    ...(member.description ? { info: member.description } : {}),
+    boost: 20,
+    apply: (view, _completion, from, to) => view.dispatch(codeOverrideInsertion(view.state, from, to, member)),
+  };
+}
+
+/**
+ * Override and `super.` completions, or null where neither applies (the caller's other completions then run).
+ * `defined` are the class's own method names; `describe` gives an event member's description from its node.
+ */
+export function codeOverrideCompletions(
+  context: CompletionContext,
+  parents: CodeParentMembers,
+  defined: ReadonlySet<string>,
+  describe?: (member: CodeBaseMember) => string | undefined,
+): CompletionResult | null {
+  const superMember = context.matchBefore(/super\.[\w$]*$/);
+  if (superMember) {
+    const options = parentStubs(parents).map((member): Completion => ({ label: member.name, type: "method", detail: codeMemberSignature(member) }));
+    return { from: superMember.from + "super.".length, options, validFor: /^[\w$]*$/ };
+  }
+  const word = context.matchBefore(/[\w$]+$/);
+  if (!word && !context.explicit) return null;
+  const from = word?.from ?? context.pos;
+  if (!isClassMemberPosition(context.state, context.pos, from)) return null;
+  const options = parentStubs(parents)
+    .filter((member) => !defined.has(member.name))
+    .map((member) => overrideOption({ ...member, description: member.description ?? describe?.(member as CodeBaseMember) }));
+  return options.length > 0 ? { from, options, validFor: /^[\w$]*$/ } : null;
+}

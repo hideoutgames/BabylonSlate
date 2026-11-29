@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
-import { Annotation, Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Prec, Text, type Extension } from "@codemirror/state";
 import { useEditorReadOnly } from "@haptic/editor-kit";
-import { EditorView, keymap, lineNumbers, tooltips, type Command, type KeyBinding } from "@codemirror/view";
+import { Decoration, EditorView, keymap, lineNumbers, tooltips, type Command, type DecorationSet, type KeyBinding } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
 import { syntaxHighlighting, bracketMatching } from "@codemirror/language";
@@ -33,7 +33,27 @@ export type JsBodyEditorProps = {
    * asset's `this.` and `this.ctx.` members. Returning null falls back to the default ones.
    */
   completionSource?: (context: CompletionContext) => CompletionResult | null;
+  /** Problems to underline: `length` characters from a 1-based line and column (a Code asset's diagnostics). */
+  marks?: readonly CodeEditorMark[];
 };
+
+export type CodeEditorMark = { line: number; column: number; length: number; severity: "error" | "warning" };
+
+const ERROR_MARK = Decoration.mark({ class: "cm-haptic-problem cm-haptic-problem-error" });
+const WARNING_MARK = Decoration.mark({ class: "cm-haptic-problem cm-haptic-problem-warning" });
+
+/** The underlines of `marks` in `doc`; a mark past the document's end is left out. */
+function problemDecorations(doc: EditorState["doc"], marks: readonly CodeEditorMark[]): DecorationSet {
+  const ranges = marks.flatMap((mark) => {
+    if (mark.line < 1 || mark.line > doc.lines || mark.length < 1) return [];
+    const line = doc.line(mark.line);
+    const from = Math.min(line.to, line.from + mark.column - 1);
+    const to = Math.min(line.to, from + mark.length);
+    return to > from ? [(mark.severity === "warning" ? WARNING_MARK : ERROR_MARK).range(from, to)] : [];
+  }).sort((a, b) => a.from - b.from);
+  return Decoration.set(ranges);
+}
+
 const externalValueSync = Annotation.define<boolean>();
 
 /**
@@ -103,7 +123,7 @@ const ACCESSORY = [
  * Touch-friendly code body editor (CodeMirror 6). Screens render it through
  * `LazyCodeBodyEditor`, so CodeMirror loads only when a code body is shown.
  */
-export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
+export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource, marks }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const readOnlyRef = useRef(readOnly);
@@ -120,6 +140,9 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
   const keybinds = useKeybindings();
   const keybindsApplied = useRef(keybinds);
   const completionKeysCompartment = useRef(new Compartment());
+  const marksCompartment = useRef(new Compartment());
+  const marksRef = useRef(marks);
+  marksRef.current = marks;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -142,6 +165,7 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         (language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }).language).data.of({ autocomplete: (context: CompletionContext) => completionSourceRef.current?.(context) ?? codeCompletions(context, language, namesRef.current) }),
         EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : language === "typescript" ? "TypeScript Function Body" : "JavaScript Function Body") }),
         completionKeysCompartment.current.of(completionKeys(keybindsApplied.current)),
+        marksCompartment.current.of(EditorView.decorations.of(problemDecorations(Text.of(value.split("\n")), marksRef.current ?? []))),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !update.transactions.every((transaction) => transaction.annotation(externalValueSync))) {
@@ -164,6 +188,9 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
           ".cm-tooltip": { backgroundColor: "var(--popover)", color: "var(--popover-foreground)", border: "1px solid var(--border)" },
           ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--accent)", color: "var(--accent-foreground)" },
           ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--accent)" },
+          ".cm-haptic-problem": { textDecoration: "underline wavy", textUnderlineOffset: "3px", textDecorationSkipInk: "none" },
+          ".cm-haptic-problem-error": { textDecorationColor: "var(--destructive)" },
+          ".cm-haptic-problem-warning": { textDecorationColor: "var(--warning)" },
         }),
       ],
     });
@@ -206,6 +233,13 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
       });
     }
   }, [value]);
+
+  // Underlines follow the problems: a new list replaces them, against the document as it is now.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: marksCompartment.current.reconfigure(EditorView.decorations.of(problemDecorations(view.state.doc, marks ?? []))) });
+  }, [marks]);
 
   useEffect(() => {
     const view = viewRef.current;

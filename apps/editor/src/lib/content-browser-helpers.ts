@@ -22,7 +22,6 @@ import {
 } from "@haptic/editor-kit";
 import { classIdForGraphPath } from "../services/script-compiler";
 import {
-  CODE_ENGINE_BASE_CLASSES,
   ENGINE_BASE_CLASSES,
   classIdFromClassAsset,
   classParentLookup,
@@ -37,7 +36,6 @@ import { shownCompressionState } from "./texture-encode-state";
 // Boot-path consumers import these from `class-asset-lookup` directly; other
 // importers use them through this module.
 export {
-  CODE_ENGINE_BASE_CLASSES,
   classDocumentShowsPrefab,
   classIdFromClassAsset,
   classParentLookup,
@@ -236,11 +234,11 @@ export function buildParentClassTreeRows(
 
 /**
  * The parents New Asset offers a class of `type`: a Class extends an engine base, a Class or a
- * Code asset; a Code asset extends an engine base with a Code lifecycle or another Code asset.
+ * Code asset; a Code asset extends an engine base (every one a Class can) or another Code asset.
  */
 export function parentClassPickerScope(type: string): { projectTypes: readonly string[]; engineBases: readonly string[] } {
   return type === "Code"
-    ? { projectTypes: ["Code"], engineBases: CODE_ENGINE_BASE_CLASSES }
+    ? { projectTypes: ["Code"], engineBases: ENGINE_BASE_CLASSES }
     : { projectTypes: CLASS_ASSET_TYPES, engineBases: ENGINE_BASE_CLASSES };
 }
 
