@@ -16,6 +16,7 @@ import {
   buildParentClassTreeRows,
   isContentBrowserEmptyGridDoubleClickTarget,
   buildNewAssetResult,
+  creatableAssetTypeLabel,
   openSceneViewportMode,
   classDocumentShowsPrefab,
   contentBrowserSelectionMoves,
@@ -1499,6 +1500,16 @@ describe("content-browser-helpers", () => {
     expect(newAssetFileName("SkyboxCreator", "Day")).toBe(
       "Day.skyboxcreator.hasset",
     );
+  });
+
+  it("offers Global Event in Scripting after Script Interface, as a .globalevent.hasset named after the asset", () => {
+    const scripting = CREATABLE_ASSET_TYPE_GROUPS.find((group) => group.id === "scripting");
+    expect(scripting?.types).toEqual(["Enum", "Structure", "ScriptInterface", "GlobalEvent", "SaveGame"]);
+    expect(creatableAssetTypeLabel("GlobalEvent")).toBe("Global Event");
+    expect(newAssetFileName("GlobalEvent", "Score Changed")).toBe("Score_Changed.globalevent.hasset");
+    const result = buildNewAssetResult({ type: "GlobalEvent", name: "Score Changed", guid: "ge-score", parentClass: null });
+    expect([result.type, result.payload]).toEqual(["GlobalEvent", { name: "Score Changed", fields: [] }]);
+    expect(JSON.parse(new TextDecoder().decode(result.chunks[0]!.data))).toEqual({ name: "Score Changed", fields: [] });
   });
 
   it("groups every creatable type exactly once", () => {

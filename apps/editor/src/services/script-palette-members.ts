@@ -83,6 +83,7 @@ import {
   type CustomEventRow,
 } from "./graph-class-symbols";
 import type { InputPaletteAsset } from "./graph-node-refresh";
+import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 
 export type ScriptPaletteOptions = ClassEventOptions & {
   saveGameDefinition?: SaveGameDefinition;
@@ -101,6 +102,8 @@ export type ScriptPaletteOptions = ClassEventOptions & {
     name: string;
     methods: Array<{ name: string; pins?: GraphClassMemberPin[] }>;
   }>;
+  /** The project's Global Events: each gets a Call Global <Name> row, and an Add Global <Name> row where events go. */
+  globalEvents?: readonly GlobalEventCatalogEntry[];
   structures?: readonly GraphStructureEntry[];
   dataDefinitions?: readonly GraphStructureEntry[];
   enums?: readonly GraphEnumEntry[];

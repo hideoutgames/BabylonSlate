@@ -4,6 +4,8 @@ import {
   normalizeCurveAssetPayload,
   normalizeGlobalParameterCollection,
   GLOBAL_PARAMETER_COLLECTION_ASSET_TYPE,
+  GLOBAL_EVENT_ASSET_TYPE,
+  normalizeGlobalEventPayload,
   normalizeDataDefinitionAsset,
   normalizeDataTreeAsset,
   isTimelineClipAssetType,
@@ -62,6 +64,8 @@ export function headerMetaForSave(
   if (curveKind) return { ...normalizeCurveAssetPayload(curveKind, content) };
   // Pin dropdowns and the Play catalog read a collection's parameters without loading it.
   if (type === GLOBAL_PARAMETER_COLLECTION_ASSET_TYPE) return { ...normalizeGlobalParameterCollection(content) };
+  // Add Node, hydration and Play read a Global Event's name and fields without loading it.
+  if (type === GLOBAL_EVENT_ASSET_TYPE) return { ...normalizeGlobalEventPayload(content) };
   if (type === "Timeline") return { ...normalizeTimelineAsset(content) };
   // A clip asset lists its one clip as Scene headers list theirs; the index names it after the asset.
   if (isTimelineClipAssetType(type)) return timelineClipAssetSummaries(normalizeTimelineClipAsset(content), "");

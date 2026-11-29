@@ -49,7 +49,8 @@ interface AnimGraphRuntimeHost {
   hasRenderSlot(actor: Actor): boolean;
   /** A Behaviour Tree Play Animation task owns this slot's animation state. */
   playAnimationOwns(slotId: number): boolean;
-  scripts(): Pick<ScriptHost, "invokeAnimEvent" | "invokeAnimRule" | "invokeAnimPose"> & Partial<Pick<ScriptHost, "hasAnimEvent" | "hasClass">>;
+  scripts(): Pick<ScriptHost, "invokeAnimEvent" | "invokeAnimRule" | "invokeAnimPose"> &
+    Partial<Pick<ScriptHost, "hasAnimEvent" | "hasClass" | "registerGlobalEventReceiver" | "forgetGlobalEventReceiver">>;
   setSpriteClip(actor: Actor, clip: SpriteClip | null): void;
   /** The session's node breakpoints, the State Machine's included. */
   breakpoints(): ScriptBreakpoints;
@@ -169,6 +170,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly initializedGraphByComponent = new Map<string, string>();
   /** The graph guid of each component the current tick visited. */
   private readonly liveGraphByComponent = new Map<string, string>();
+  /** Each initialized Animation Object's Global Event registration key, by component guid. */
+  private readonly globalEventKeys = new Map<string, object>();
   private readonly pendingJumpByComponent = new Map<string, string>();
   /** Accumulated dt for `whenVisible` components skipped while off-screen, flushed on re-entry. */
   private readonly deferredDtByComponent = new Map<string, number>();
@@ -357,6 +360,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     this.clipCatalog.clear();
     this.evalByComponent.clear();
     this.initializedGraphByComponent.clear();
+    for (const evalKey of [...this.globalEventKeys.keys()]) this.forgetGlobalEvents(evalKey);
     this.liveGraphByComponent.clear();
     this.pendingJumpByComponent.clear();
     this.deferredDtByComponent.clear();
@@ -381,7 +385,35 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       this.hadSpriteClip.delete(component.guid);
       this.graphByComponent.delete(component.guid);
       this.initializedGraphByComponent.delete(component.guid);
+      this.forgetGlobalEvents(component.guid);
     }
+  }
+
+  /**
+   * From its initialization until its component goes or runs another graph, a graph's Animation Object receives the
+   * Global Events its graph has event nodes for, with the actor as Self and the component's variables, like its
+   * Update Animation.
+   */
+  private registerGlobalEvents(evalKey: string, component: ActorComponent, actor: Actor, guid: string, objectClassId: string): void {
+    const scripts = this.host.scripts();
+    if (!scripts.registerGlobalEventReceiver) return;
+    this.forgetGlobalEvents(evalKey);
+    const key = {};
+    this.globalEventKeys.set(evalKey, key);
+    scripts.registerGlobalEventReceiver({
+      key,
+      classId: objectClassId,
+      self: actor,
+      extras: () => ({ variableStore: component, animFacts: this.evalByComponent.get(evalKey)?.facts }),
+      alive: () => !component.destroyed && this.initializedGraphByComponent.get(evalKey) === guid,
+    });
+  }
+
+  private forgetGlobalEvents(evalKey: string): void {
+    const key = this.globalEventKeys.get(evalKey);
+    if (!key) return;
+    this.globalEventKeys.delete(evalKey);
+    this.host.scripts().forgetGlobalEventReceiver?.(key);
   }
 
   /** Per-component evaluation, initialization and pending jumps recorded with each trace frame. */
@@ -669,7 +701,10 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     // Deleting the visited entry keeps Map iteration valid, so prune in place.
     // A component the walk missed, or reached with another graph, initializes again when it next runs.
     for (const [evalKey, graphGuid] of this.initializedGraphByComponent) {
-      if (live.get(evalKey) !== graphGuid) this.initializedGraphByComponent.delete(evalKey);
+      if (live.get(evalKey) !== graphGuid) {
+        this.initializedGraphByComponent.delete(evalKey);
+        this.forgetGlobalEvents(evalKey);
+      }
     }
     if (this.slotRequestsByComponent.size > 0) {
       for (const evalKey of this.slotRequestsByComponent.keys()) {
@@ -851,6 +886,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
             );
           }
           this.initializedGraphByComponent.set(evalKey, guid);
+          this.registerGlobalEvents(evalKey, component, actor, guid, objectClassId);
         }
         if (hasUpdateEvent) {
           scripts.invokeAnimEvent(

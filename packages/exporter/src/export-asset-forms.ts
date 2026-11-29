@@ -64,6 +64,7 @@ export const EXPORT_ASSET_FORMS = {
   RenderTarget: "json",
   RenderTargetTexture: "json",
   Code: "catalog",
+  GlobalEvent: "catalog",
 } as const satisfies Record<AssetType, "json" | "bytes" | "catalog" | "omit">;
 
 export type ExportAssetForm = (typeof EXPORT_ASSET_FORMS)[AssetType];

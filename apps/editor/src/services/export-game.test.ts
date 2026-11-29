@@ -24,6 +24,7 @@ import { syncExtensionNodes } from "./extension-nodes";
 import type { TrustGateFinding } from "./trust-gate";
 import { AudioReverbBakeUnsavedError } from "../lib/audio-reverb-bake";
 import { loadFixtureExportDocuments } from "../testing/export-document-fixtures";
+import { CURRENT_PAYLOAD, CURRENT_RECEIVER, runStaleGlobalEventScripts, STALE_CALLER, STALE_DELIVERY, STALE_GLOBAL_EVENT_GUID, STALE_RECEIVER } from "../testing/global-event-stale-fixture";
 import type { ExportIndexedAsset, ExportArtifact } from "@haptic/exporter";
 // Collect the real compiler with the suite so cold transforms are not timed as export work.
 import "./script-compiler";
@@ -773,6 +774,32 @@ describe("collectAndExportGame", () => {
     expect(
       result.value.manifest.assets.some((entry) => entry.guid === "class-game"),
     ).toBe(true);
+  });
+
+  it("ships Global Event nodes that dispatch from the compiled sidecars, compiled against the event's fields at export", async () => {
+    // Hero and Fan were saved before Ping's fields were renamed, moved, retyped, removed and added; Bonus after.
+    const scene = { ...createDefaultScene(), actors: [] };
+    const graphs: Record<string, SerializedGraph> = { "class-hero": STALE_CALLER, "class-fan": STALE_RECEIVER, "class-bonus": CURRENT_RECEIVER };
+    const result = await collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-main",
+      alwaysPackageFolders: ["assets"],
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main" }),
+        asset({ guid: "class-hero", type: "Class", name: "Hero", parentClass: "Actor" }),
+        asset({ guid: "class-fan", type: "Class", name: "Fan", parentClass: "Actor" }),
+        asset({ guid: "class-bonus", type: "Class", name: "Bonus", parentClass: "Actor" }),
+        { ...asset({ guid: STALE_GLOBAL_EVENT_GUID, type: "GlobalEvent", name: "Ping" }), path: "assets/Ping.globalevent.hasset" },
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: () => "Actor",
+      sceneByGuid: (guid) => guid === "scene-main" ? scene : null,
+      graphByGuid: (guid) => graphs[guid] ?? null,
+      payloadByGuid: (guid) => guid === STALE_GLOBAL_EVENT_GUID ? CURRENT_PAYLOAD : null,
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : graphs[guid] ?? CURRENT_PAYLOAD)),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    if (!isOk(result)) throw new Error(result.error);
+    expect(await runStaleGlobalEventScripts(compiledScripts(result.value))).toEqual(STALE_DELIVERY);
   });
 
   it("compiles a Class under its file-path class id and requires the Game Instance by that id", async () => {

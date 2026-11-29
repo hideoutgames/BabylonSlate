@@ -19,6 +19,7 @@ export type DockviewDocumentKind =
   | "timeline-clip-2d"
   | "timeline-clip-3d"
   | "script-interface"
+  | "global-event"
   | "sprite"
   | "sprite-animation"
   | "tileset"
@@ -76,6 +77,7 @@ const DOCKVIEW_KINDS = new Set<DockviewDocumentKind>([
   "timeline-clip-2d",
   "timeline-clip-3d",
   "script-interface",
+  "global-event",
   "sprite",
   "sprite-animation",
   "tileset",
@@ -169,6 +171,7 @@ const DOCK_PRIMARY_PANEL: Record<DockviewDocumentKind, string> = {
   "timeline-clip-2d": "timeline-clip-viewport",
   "timeline-clip-3d": "timeline-clip-viewport",
   "script-interface": "script-interface-preview",
+  "global-event": "global-event-graph",
   sprite: "sprite-preview",
   "sprite-animation": "sprite-animation-preview",
   tileset: "tileset-preview",
@@ -611,6 +614,17 @@ const SCRIPT_INTERFACE_WINDOWS: DockWindowDefinition[] = [
       direction: "right",
       initialWidth: 280,
     },
+  },
+];
+
+/** A Global Event: its event node (read-only) and the Inspector that edits its Name and Fields. */
+const GLOBAL_EVENT_WINDOWS: DockWindowDefinition[] = [
+  { id: "global-event-graph", component: "global-event-graph", title: "Graph" },
+  {
+    id: "global-event-details",
+    component: "global-event-details",
+    title: "Inspector",
+    defaultPosition: { referencePanelId: "global-event-graph", direction: "right", initialWidth: 320 },
   },
 ];
 
@@ -1291,6 +1305,7 @@ export function listDockWindows(
   if (kind === "script-interface") {
     return SCRIPT_INTERFACE_WINDOWS;
   }
+  if (kind === "global-event") return GLOBAL_EVENT_WINDOWS;
   if (kind === "sprite") return SPRITE_WINDOWS;
   if (kind === "model") return MODEL_WINDOWS;
   if (kind === "skeleton") {

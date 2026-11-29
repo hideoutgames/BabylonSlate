@@ -711,6 +711,7 @@ export function DocumentWorkspace() {
           doc.ref.kind === "vector-curve" ||
           doc.ref.kind === "color-curve" ||
           doc.ref.kind === "global-parameter-collection" ||
+          doc.ref.kind === "global-event" ||
           doc.ref.kind === "timeline" ||
           doc.ref.kind === "timeline-clip-2d" ||
           doc.ref.kind === "timeline-clip-3d" ||

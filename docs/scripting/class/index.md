@@ -118,6 +118,13 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Unbind All Events From Event Dispatcher](unbind-all-events-from-event-dispatcher.md) | Removes every event bound to an Event Dispatcher. |
 | [Unbind Event From Event Dispatcher](unbind-event-from-event-dispatcher.md) | Removes an event from an Event Dispatcher. |
 
+## Global Events
+
+| Node | Description |
+| --- | --- |
+| [Call Global Event](call-global-event.md) | Runs a Global Event on every object that receives it, in the order they began, then continues. |
+| [Global Event](global-event.md) | Runs when any graph calls this Global Event. |
+
 ## Interface
 
 | Node | Description |

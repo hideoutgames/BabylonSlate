@@ -6,6 +6,7 @@ import { DocumentService } from "./document-service";
 import { createPlayContentService } from "./play-content-service";
 import { GraphScriptCompileCache } from "./script-compiler";
 import type { ProjectService } from "./project-service";
+import { CURRENT_PAYLOAD, CURRENT_RECEIVER, runStaleGlobalEventScripts, STALE_CALLER, STALE_DELIVERY, STALE_GLOBAL_EVENT_GUID, STALE_RECEIVER } from "../testing/global-event-stale-fixture";
 
 /** A loaded document, as read back from its JSON file. */
 function fromDisk<T>(value: T): T {
@@ -68,6 +69,33 @@ describe("createPlayContentService", () => {
 
     documents.updateGraph(id, logGraph("edited"));
     expect(playContent.graphSignature(undefined)).not.toBe(compiled[0]);
+  });
+
+  it("makes the compiled signature stale when a Global Event's fields change, as a graph using it compiles differently", async () => {
+    const score = { name: "Score", fields: [{ id: "f-points", name: "Points", typeId: "int" }] };
+    const { documents, playContent, open } = createPlayContent([
+      { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: logGraph("saved") },
+      { guid: "ge-score", type: "GlobalEvent", name: "Score", path: "Score.globalevent.hasset", content: score, header: score },
+    ]);
+    await open({ kind: "graph", path: "Hero.hasset", label: "Hero" });
+    const id = await open({ kind: "global-event", path: "Score.globalevent.hasset", label: "Score" });
+    const compiledSignature = await playContent.compileOpenGraphs(undefined);
+    expect(playContent.graphSignature(undefined)).toBe(compiledSignature);
+
+    documents.updateAssetDocument(id, { ...score, fields: [{ id: "f-points", name: "Points", typeId: "float" }] });
+    expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
+  });
+
+  it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {
+    const { playContent } = createPlayContent([
+      { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: STALE_CALLER },
+      { guid: "fan", type: "Class", name: "Fan", path: "Fan.hasset", content: STALE_RECEIVER },
+      { guid: "bonus", type: "Class", name: "Bonus", path: "Bonus.hasset", content: CURRENT_RECEIVER },
+      { guid: STALE_GLOBAL_EVENT_GUID, type: "GlobalEvent", name: "Ping", path: "Ping.globalevent.hasset", content: CURRENT_PAYLOAD, header: CURRENT_PAYLOAD },
+    ]);
+    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    expect(diagnostics.filter((diagnostic) => diagnostic.severity !== "warning").map((diagnostic) => diagnostic.code)).toEqual([]);
+    expect(await runStaleGlobalEventScripts(bundles)).toEqual(STALE_DELIVERY);
   });
 
   it("leaves a Class edit made while a whole-project compile loads closed Classes uncompiled", async () => {

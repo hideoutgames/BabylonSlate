@@ -1068,7 +1068,7 @@ function computePlayText2DFontStacks(host: PlayAssetSourceHost, preparedFamilies
 export const SCRIPT_ASSET_TYPES: ReadonlySet<string> = new Set(["Class", "Code", "AnimationGraph3D", "AnimationGraph2D"]);
 /** Assets that may embed a script (SceneScript, SceneLayerScript). */
 export const EMBEDDED_SCRIPT_OWNER_TYPES: ReadonlySet<string> = new Set(["Scene", "SceneLayer"]);
-const COMPILE_INPUT_TYPES = new Set([...SCRIPT_ASSET_TYPES, "InputAction", "InputAxis", "DataDefinition", "DataTree", "Enum", "Structure", "ScriptInterface"]);
+const COMPILE_INPUT_TYPES = new Set([...SCRIPT_ASSET_TYPES, "InputAction", "InputAxis", "DataDefinition", "DataTree", "Enum", "Structure", "ScriptInterface", "GlobalEvent"]);
 /**
  * Assets the Play compile reads project-wide, beyond its closure: class lineage and palette, the typed
  * catalogs, Material domains, and the Timelines with their clip assets.

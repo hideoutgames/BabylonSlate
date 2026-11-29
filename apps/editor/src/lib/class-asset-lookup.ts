@@ -75,6 +75,7 @@ const ASSET_FILE_SUFFIX: Partial<Record<CreatableAssetType, string>> = {
   DataTree: ".datatree.hasset",
   FloatCurve: ".floatcurve.hasset",
   GlobalParameterCollection: ".globalparams.hasset",
+  GlobalEvent: ".globalevent.hasset",
   Timeline: ".timeline.hasset",
   TimelineClip2D: ".timelineclip2d.hasset",
   TimelineClip3D: ".timelineclip3d.hasset",

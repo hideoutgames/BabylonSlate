@@ -275,6 +275,7 @@ export const CREATABLE_ASSET_TYPES = [
   "TimelineClip2D",
   "TimelineClip3D",
   "ScriptInterface",
+  "GlobalEvent",
   "AudioMixer",
   "AudioChannel",
   "SoundAttenuation",
@@ -307,7 +308,7 @@ export const CREATABLE_ASSET_TYPE_GROUPS: readonly CreatableAssetTypeGroup[] = [
   {
     id: "scripting",
     label: "Scripting",
-    types: ["Enum", "Structure", "ScriptInterface", "SaveGame"],
+    types: ["Enum", "Structure", "ScriptInterface", "GlobalEvent", "SaveGame"],
   },
   {
     id: "2d",
@@ -375,6 +376,7 @@ const CREATABLE_ASSET_TYPE_DESCRIPTIONS: Record<CreatableAssetType, string> = {
   TimelineClip2D: "A Timeline Clip in its own file that animates 2D stand-ins, which each instance binds to overlay actors or components.",
   TimelineClip3D: "A Timeline Clip in its own file that animates 3D stand-ins, which each instance binds to actors or components.",
   ScriptInterface: "A contract of methods that classes can implement.",
+  GlobalEvent: "An event with typed fields that any graph can call, and every listening object in the game receives.",
   AudioMixer: "Global and per-channel default volumes for Play.",
   AudioChannel: "A routing bus with an optional parent and reverb send.",
   SoundAttenuation: "Distance falloff that opts Audio into 3D playback.",
