@@ -11,7 +11,7 @@ import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import { DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isSceneLayerAnchorActor, resolveOverlayLayout, type OverlayLayoutOptions } from "@haptic/core";
 import { setNodeRenderTransform } from "./render-transform";
-import { overlayLayoutTextOf } from "./text2d-layout-fonts";
+import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
@@ -986,7 +986,7 @@ export class EditorSceneSync {
 
   /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */
   overlayLayoutOptions(): OverlayLayoutOptions {
-    return { pixelsPerUnit: this.assets?.pixelsPerUnit, textureSize: (guid) => this.assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(this.assets) };
+    return editorOverlayLayoutOptions(this.assets);
   }
 
   meshForActor(actorId: string): Mesh | null {

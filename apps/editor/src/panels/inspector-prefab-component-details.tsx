@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { normalizeModelPayload } from "@haptic/assets";
 import {
   componentHasTransform,
+  createActor,
   identitySerializedTransform,
   isClassAssetType,
   isFocusTargetClass,
@@ -12,6 +13,7 @@ import {
   parseText3DProperties,
   parseUIControl2DProperties,
   type CollisionPreset,
+  type SerializedActor,
   type SerializedComponent,
   type SerializedTransform,
   type ViewportMode,
@@ -34,7 +36,8 @@ import { saveGameVariableNames } from "../lib/save-game-property-rows";
 import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
-import { slottedComponentTransformRows } from "../lib/overlay-slot-property-rows";
+import { componentLayoutAxes, slottedComponentTransformRows, type ComponentLaidOut } from "../lib/overlay-slot-property-rows";
+import { usePrefabOverlayLaidOut, type OverlayLaidOut } from "../lib/overlay-laid-out";
 import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
@@ -96,6 +99,7 @@ interface PrefabDetailsSharedProps {
 function usePrefabRowContext(props: PrefabDetailsSharedProps): {
   context: Omit<ComponentPropertyContext, "onPickAsset">;
   materialDomains: Record<string, string>;
+  laidOut: OverlayLaidOut | null;
 } {
   const {
     actorClassId, components, sceneLayerClasses, sortingLayers, collisionLayers, collisionPresets, physicsWorld,
@@ -114,8 +118,11 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
     void registryEpoch;
     return materialDomainsFromAssets(assetRegistry?.list() ?? [], materialDocuments);
   }, [assetRegistry, materialDocuments, registryEpoch]);
+  // The stand-ins the Prefab preview lays out, for the sizes Fill and Size To Content decide.
+  const laidOut = usePrefabOverlayLaidOut(components);
   return {
     materialDomains,
+    laidOut,
     context: {
       sortingLayers,
       collisionLayers,
@@ -139,6 +146,11 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
       physicsWorld,
       areaEmissionStatus,
       actorComponents: (targetId) => targetId === PREFAB_ROOT_ID ? components : [],
+      // A component slots under its parent component (the Prefab root itself is never slotted); its stand-in holds its size.
+      componentLayoutAxes: laidOut
+        ? (_targetId, component) => componentLayoutAxes(
+          prefabLayoutOwner(components), component, () => undefined, prefabComponentLaidOut(laidOut))
+        : undefined,
       actorVariableNames: () => saveGameVariableNames(actorClassId, classGraphs, parentOf),
       componentVariableNames: (classId) => saveGameVariableNames(classId, classGraphs, parentOf),
       sceneLayerClasses: sceneLayerClasses,
@@ -146,6 +158,20 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
       focusTargets: components.filter((entry) => isFocusTargetClass(entry.classId)).map((entry, index) => ({ value: entry.id, label: `${humanizePropertyLabel(entry.classId.replace(/Component$/, ""))} ${index + 1}` })),
     },
   };
+}
+
+/** The Prefab Root holding `components`, as `componentLayoutAxes` reads it: never slotted itself. */
+const prefabLayoutOwner = (components: readonly SerializedComponent[]): SerializedActor =>
+  createActor(PREFAB_ROOT_ID, PREFAB_ROOT_ID, { components: [...components] });
+
+/** A Prefab's laid-out sizes by component (its stand-in actor), as the Scene Inspector's are by actor and component. */
+function prefabComponentLaidOut(laidOut: OverlayLaidOut): OverlayLaidOut {
+  return { ...laidOut, size: (_actorId, componentId) => componentId ? laidOut.size(componentId) : undefined };
+}
+
+/** What the Prefab preview's layout made of one component (its stand-in actor). */
+function componentLaidOut(laidOut: OverlayLaidOut | null, componentId: string): ComponentLaidOut | undefined {
+  return laidOut ? { size: laidOut.size(componentId), scale: laidOut.scale(componentId) } : undefined;
 }
 
 /** Coupled properties an asset pick writes with the asset: a Font without an MSDF pair stores Bitmap in the same edit. */
@@ -219,7 +245,7 @@ export function PrefabComponentDetails({
   // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
   const inherited = shared.inheritedComponents?.get(component.id);
   const linkedScale = useLinkedScale();
-  const { context, materialDomains } = usePrefabRowContext(shared);
+  const { context, materialDomains, laidOut } = usePrefabRowContext(shared);
   const [assetPick, setAssetPick] = useState<AssetPickRequest | null>(null);
   const particleParameters = useParticleSystemParameters(particleSystemGuidsOf({ components: [component] }));
   const parameterRows = component.classId === "ParticleComponent"
@@ -240,7 +266,7 @@ export function PrefabComponentDetails({
           component.transform ?? identitySerializedTransform(),
           onUpdateTransform,
           { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform },
-        ), component, components)}
+        ), component, components, componentLaidOut(laidOut, component.id))}
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
@@ -356,7 +382,7 @@ export function PrefabComponentsDetails({
 }) {
   const { actorClassId, viewportMode, pickerAssets } = shared;
   const linkedScale = useLinkedScale();
-  const { context, materialDomains } = usePrefabRowContext(shared);
+  const { context, materialDomains, laidOut } = usePrefabRowContext(shared);
   const [assetPick, setAssetPick] = useState<AssetPickRequest | null>(null);
   const particleParameters = useParticleSystemParameters(particleSystemGuidsOf({ components: selected }));
   const keys = new Map<PropertyRow, string>();
@@ -374,7 +400,7 @@ export function PrefabComponentsDetails({
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
         { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform },
-      ), component, shared.components));
+      ), component, shared.components, componentLaidOut(laidOut, component.id)));
   const rows = merge((component, update) => applyPrefabPropertyDefaults(
     componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }),
     shared.inheritedComponents?.get(component.id)));

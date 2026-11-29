@@ -15,6 +15,7 @@ import {
 import {
   createEngine,
   EDITOR_CANVAS_COLOR_SCHEME,
+  editorOverlayLayoutOptions,
   applyViewportJoystickSteer,
   syncEditorPlayState,
   syncSceneRenderTransforms,
@@ -214,6 +215,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     viewportShadingMode,
     setFrameActorHandler,
     collisionsVisible,
+    setOverlayLayoutOptions,
   } = useSceneEditing();
   const {
     flySpeed,
@@ -499,7 +501,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         handle.setMaterialDocuments(materials.documents, materials.functions);
         await handle.registerFonts(fontFaceEntries);
         if (cancelled || engineRef.current !== handle) return;
-        handle.setMeshAssets({
+        const assets = {
           resourceCache: handle.resourceCache,
           spritePayloads: sprites,
           tilemaps: tileContent.tilemaps,
@@ -520,7 +522,10 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           modelPayloads,
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
           sortingLayers: projectDocument?.settings.twoD.sortingLayers,
-        });
+        };
+        handle.setMeshAssets(assets);
+        // Fonts are registered: the Inspector lays the stand-ins out with what the preview now installs.
+        setOverlayLayoutOptions(editorOverlayLayoutOptions(assets));
         await handle.whenEditorModelsReady();
         if (cancelled || engineRef.current !== handle) return;
         setDropReady({ handle, loadKey: dropLoadKey });
@@ -562,6 +567,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     collectPlayMaterialLibrary,
     projectDocument?.settings.twoD.pixelsPerUnit,
     projectDocument?.settings.twoD.sortingLayers,
+    setOverlayLayoutOptions,
   ]);
 
   useEffect(() => {

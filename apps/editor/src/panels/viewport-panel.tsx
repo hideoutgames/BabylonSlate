@@ -103,6 +103,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     joystickEnabled,
     setFrameActorHandler,
     setViewportDropApi,
+    setOverlayLayoutOptions,
   } = useSceneEditing();
   const {
     flySpeed,
@@ -531,6 +532,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
 
   useViewportSceneLoad({
     scene,
+    setOverlayLayoutOptions,
     editorScene: shownScene,
     scenePath: doc?.ref.path,
     requestedRenderSettingsKey,
