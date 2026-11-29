@@ -63,7 +63,6 @@ export class PhysicsWorldSync {
   private readonly eligibilityRevision: (() => number) | undefined;
   private readonly contactReportingRevision: (() => number) | undefined;
   private readonly observedLayerId: string | null | undefined;
-  private readonly skipEmptySteps: boolean;
   private readonly actorsOf: ((world: World) => readonly Actor[]) | undefined;
   private readonly observesContacts: ((actor: Actor) => boolean) | undefined;
   /** Contact reporting last asked of the backend per actor guid; absent means the default, reporting. */
@@ -308,11 +307,6 @@ export class PhysicsWorldSync {
       /** Runtime boot only: authored constraints wait for the native replacement. */
       deferUnsupportedConstraints?: boolean;
       /**
-       * Skip the native step and readback while the world holds no actor body.
-       * Only for worlds whose backend has no other users (Scene Layer worlds).
-       */
-      skipEmptySteps?: boolean;
-      /**
        * The actors this world can simulate, in World order, read afresh at each use. Omitted: the World's actors
        * that own a physics component class. `actorFilter` still decides eligibility; this only spares a world that
        * admits few actors (a Scene Layer's) from walking the rest of the World each tick.
@@ -340,7 +334,6 @@ export class PhysicsWorldSync {
   ) {
     this.backend = backend;
     this.observesContacts = options?.observesContacts;
-    this.skipEmptySteps = options?.skipEmptySteps ?? false;
     this.actorsOf = options?.actorsOf;
     this.hasCustomFilter = options?.actorFilter !== undefined;
     this.actorFilter = options?.actorFilter ?? (() => true);
@@ -1379,12 +1372,14 @@ export class PhysicsWorldSync {
    * hook may run scripts that change poses, parents or physics membership, so
    * readback then recomposes and revalidates the whole world. Only a hook that
    * returns `false` promises it ran no scripts and moved only its own bodies
-   * (Movement motors), which keeps the chain-only readback.
+   * (Movement motors), which keeps the chain-only readback. While the backend is `idle` (no body of any user,
+   * ragdoll bones included, and none created or destroyed since its last step) water, the native step and readback
+   * are skipped: they would change nothing.
    */
   step(dt: number, world: World, time = 0, gravity = 9.81, beforeStep?: () => unknown): void {
     this.syncFromWorld(world);
     const recompose = beforeStep !== undefined && beforeStep() !== false;
-    if (this.skipEmptySteps && this.bodyByActor.size === 0 && this.characterByActor.size === 0) {
+    if (this.backend.idle) {
       if (this.forcedReadback.size) this.forcedReadback.clear();
       return;
     }
