@@ -30,7 +30,7 @@ Double-tap the asset to open it. The tab is the code editor itself: it has no wi
 
 - Edits apply when you pause typing, when you leave the editor and when you save; each is one Undo step.
 - Problems in the source show in a list under the code, with their line and column; tap one to go to its line. An error stops the class running in **Play**; a warning does not.
-- The code is colored by kind: keywords, declarations, strings, numbers, comments, types, functions, properties and operators each have their own color, and `Engine`, its categories and `Math` read as namespaces. Brackets next to the cursor and their partners are outlined. The colors follow the editor [theme](../editor/settings.md#theme).
+- The code is colored like JetBrains Rider's default schemes: Rider Dark on dark themes and Rider Light on light ones. Keywords, strings, escapes, numbers, comments, types, functions and properties each have a color; `Engine`, its categories and `Math` take the type color. The bracket next to the cursor and its partner are highlighted. Change the colors in the **Code** group of the editor [theme](../editor/settings.md#theme).
 - Typing a name suggests `Engine` and `Math` along with the keywords and names in the code; after `Engine.` come its categories.
 - In the desktop app, **Open in External Editor** at the top right of the tab opens the `.ts` file in your computer's default editor for it; the asset's context menu in the **Content Browser** has it too. See [Edit in an external editor](../scripting/code.md#edit-in-an-external-editor).
 
