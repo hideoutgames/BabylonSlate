@@ -97,6 +97,7 @@ import {
 import { useDocumentDockLayouts } from "./use-document-dock-layouts";
 import { useRefState } from "./use-ref-state";
 import { useAssetThumbnails } from "./use-asset-thumbnails";
+import { useCodeIdeFiles } from "./use-code-ide-files";
 import { useExternalChanges } from "./use-external-changes";
 import { useSourceControlSync } from "./use-source-control-sync";
 import { useProjectList } from "./use-project-list";
@@ -386,11 +387,17 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (registryEpoch !== rereadEpochRef.current) sourceControlSync.noteSaved();
   }, [registryEpoch, sourceControlSync]);
+  // `haptic.d.ts` and a missing `tsconfig.json` follow the project's Code assets, for external code editors.
+  useCodeIdeFiles(projectService, registryEpoch);
   /** Every editor save ends here: the change snapshot is recaptured and Integrated status runs once the burst settles. */
   const afterEditorSave = useCallback(async () => {
     await captureMtimeSnapshot();
     sourceControlSync.noteSaved();
   }, [captureMtimeSnapshot, sourceControlSync]);
+  /** A save kept a Code document whose `.ts` changed on disk unsaved: the rescan offers Reload or Keep Edits. */
+  const onCodeSourceConflict = useCallback(() => {
+    void runForegroundRescanRef.current();
+  }, [runForegroundRescanRef]);
   // Effects after the own-write snapshot update, before the journal flush on hide.
   const { sourceControlState, syncInputFor, actions: sourceControlActions } = useSourceControlSync({
     sourceControlRef,
@@ -519,6 +526,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sourceControlRef,
     bump,
     recoveryPendingRef,
+    onCodeSourceConflict,
   });
   resumeAfterRecoveryRef.current = resumeAfterRecovery;
 

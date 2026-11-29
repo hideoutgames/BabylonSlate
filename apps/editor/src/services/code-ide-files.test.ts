@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from "vitest";
+import { MemoryStorageAdapter } from "@haptic/vfs";
+import { AssetRegistry, decodeProjectZip, exportProjectZip, projectContentRoot, type ImportResult } from "@haptic/assets";
+import { HAPTIC_DTS_FILE, IDE_TSCONFIG_FILE, ideTsconfig } from "../lib/code-ide-types";
+import { codeIdeFilesKey, syncCodeIdeFiles } from "./code-ide-files";
+
+const encoder = new TextEncoder();
+
+function code(guid: string, name: string, parentClass = "Actor"): ImportResult {
+  const document = { source: `export default class ${name} extends ${parentClass} {}\n`, tickEnabled: true, tickInterval: 0, defaults: {} };
+  return {
+    guid, type: "Code", name, version: 1, dependencies: [], parentClass, payload: {},
+    chunks: [{ id: "document", kind: "document", mime: "application/json", data: encoder.encode(JSON.stringify(document)) }],
+  };
+}
+
+async function project() {
+  const storage = new MemoryStorageAdapter("documents");
+  await storage.openDocumentsProject("ide.hproject");
+  await storage.mkdir("assets", true);
+  const registry = new AssetRegistry(storage);
+  await registry.mountRoot(projectContentRoot());
+  return { storage, registry };
+}
+
+describe("syncCodeIdeFiles", () => {
+  it("writes haptic.d.ts and a tsconfig.json when they are missing, and nothing while they are current", async () => {
+    const { storage, registry } = await project();
+    await registry.createAsset("project", "Code/Mover.code.hasset", code("mover", "Mover"));
+
+    expect(await syncCodeIdeFiles(storage, registry.list())).toEqual([HAPTIC_DTS_FILE, IDE_TSCONFIG_FILE]);
+    expect(await storage.readText(IDE_TSCONFIG_FILE)).toBe(ideTsconfig());
+    expect(await storage.readText(HAPTIC_DTS_FILE)).toContain('declare const Mover: typeof import("./assets/Code/Mover").default;');
+
+    const writes = vi.spyOn(storage, "writeText");
+    expect(await syncCodeIdeFiles(storage, registry.list())).toEqual([]);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("follows the Code assets as they are created, renamed and deleted", async () => {
+    const { storage, registry } = await project();
+    await registry.createAsset("project", "Code/Mover.code.hasset", code("mover", "Mover"));
+    await syncCodeIdeFiles(storage, registry.list());
+    const declared = async () => [...(await storage.readText(HAPTIC_DTS_FILE)).matchAll(/^declare const (\w+): typeof import\("([^"]+)"\)/gm)]
+      .map((match) => `${match[1]} ${match[2]}`);
+
+    await registry.createAsset("project", "Code/Walker.code.hasset", code("walker", "Walker", "Mover"));
+    expect(await syncCodeIdeFiles(storage, registry.list())).toEqual([HAPTIC_DTS_FILE]);
+    expect(await declared()).toEqual(["Mover ./assets/Code/Mover", "Walker ./assets/Code/Walker"]);
+
+    await registry.renameAsset("walker", "Runner");
+    await syncCodeIdeFiles(storage, registry.list());
+    expect(await declared()).toEqual(["Mover ./assets/Code/Mover", "Runner ./assets/Code/Runner"]);
+
+    await registry.deleteAsset("mover");
+    await syncCodeIdeFiles(storage, registry.list());
+    expect(await declared()).toEqual(["Runner ./assets/Code/Runner"]);
+  });
+
+  it("never touches a tsconfig.json the project has", async () => {
+    const { storage, registry } = await project();
+    await storage.writeText(IDE_TSCONFIG_FILE, '{ "compilerOptions": { "strict": true } }\n');
+    expect(await syncCodeIdeFiles(storage, registry.list())).toEqual([HAPTIC_DTS_FILE]);
+    expect(await storage.readText(IDE_TSCONFIG_FILE)).toBe('{ "compilerOptions": { "strict": true } }\n');
+  });
+
+  it("writes plain project files: in the project ZIP, never assets the game exports", async () => {
+    const { storage, registry } = await project();
+    await registry.createAsset("project", "Code/Mover.code.hasset", code("mover", "Mover"));
+    await syncCodeIdeFiles(storage, registry.list());
+
+    const rescanned = new AssetRegistry(storage);
+    await rescanned.mountRoot(projectContentRoot());
+    // Export and Play pack registry assets only.
+    expect(rescanned.list().map((asset) => asset.path)).toEqual(["assets/Code/Mover.code.hasset"]);
+    const zipped = decodeProjectZip(await exportProjectZip(storage)).map((file) => file.path);
+    expect(zipped).toEqual(expect.arrayContaining([HAPTIC_DTS_FILE, IDE_TSCONFIG_FILE, "assets/Code/Mover.ts"]));
+  });
+
+  it("keys a regeneration on the Code assets' paths only", async () => {
+    const { registry } = await project();
+    await registry.createAsset("project", "Code/Mover.code.hasset", code("mover", "Mover"));
+    const before = codeIdeFilesKey(registry.list());
+    await registry.createAsset("project", "Other/Notes.hasset", { guid: "m", type: "Material", name: "Notes", version: 1, dependencies: [], payload: {}, chunks: [] });
+    expect(codeIdeFilesKey(registry.list())).toBe(before);
+    await registry.renameAsset("mover", "Walker");
+    expect(codeIdeFilesKey(registry.list())).toBe("assets/Code/Walker.code.hasset");
+  });
+});
