@@ -107,6 +107,7 @@ import {
 } from "../services/graph-validation";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
+import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
 import { useBreakpointStore } from "../context/breakpoints-context";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
@@ -860,7 +861,13 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       );
     });
   }, [commit, dataAssets, latestDoc, openTransition, ruleGraph]);
-  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy });
+  // Refresh Node rebuilds the rule's nodes as the hydration above builds them.
+  const refreshRuleNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
+    [dataAssets, typeCatalog.schemas],
+  );
+  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes });
 
   if (openTransition && ruleGraph) {
     return (
@@ -904,6 +911,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             onAddPin={rulePinActions.onAddPin}
             pinConversion={rulePinActions.pinConversion}
             contextMenuItemsForPin={rulePinActions.contextMenuItemsForPin}
+            onRefreshNodes={rulePinActions.onRefreshNodes}
             onChange={commitRuleGraph}
           />
         </div>
@@ -1089,7 +1097,13 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
       commit(patchStateGraph(latestDoc(), stateId, persistPoseGraph(graph)));
     });
   }, [commit, dataAssets, latestDoc, poseGraph, stateId]);
-  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy });
+  // Refresh Node rebuilds the state graph's nodes as the hydration above builds them.
+  const refreshPoseNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
+    [dataAssets, typeCatalog.schemas],
+  );
+  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes });
   return (
     <PanelFrame className="flex-1">
       <div className="flex h-full min-h-0 flex-col" data-testid="anim-pose-graph" data-state-id={stateId} onPointerDownCapture={claimCanvas}>
@@ -1111,6 +1125,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             onAddPin={posePinActions.onAddPin}
             pinConversion={posePinActions.pinConversion}
             contextMenuItemsForPin={posePinActions.contextMenuItemsForPin}
+            onRefreshNodes={posePinActions.onRefreshNodes}
             onChange={commitPoseGraph}
           />
         ) : null}

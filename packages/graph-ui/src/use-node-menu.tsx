@@ -3,12 +3,13 @@ import { ContextMenuOverlay, useContextMenu } from "@haptic/editor-kit";
 import { useGraphEditorContext } from "./graph-editor-context";
 
 /** Set on a pin's cell (or its hit area) while that pin's menu is open; graph-editor.css draws its highlight. */
-const PIN_MENU_OPEN_ATTRIBUTE = "data-pin-menu-open";
+export const PIN_MENU_OPEN_ATTRIBUTE = "data-pin-menu-open";
 
 /**
  * Right-click and long-press menu of a script-style node or a state. The items are built
  * when the menu opens, for the element the gesture began on: a pin's glyph or name opens
- * that pin's menu when it has items, anything else the node's (after the selection rule).
+ * that pin's menu (always: it has at least its type header), anything else the node's
+ * (after the selection rule).
  * While a pin's menu is open its cell carries `data-pin-menu-open`, set and removed here
  * without rendering anything.
  */

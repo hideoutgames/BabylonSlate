@@ -293,10 +293,10 @@ describe("node context menu", () => {
     expect(selectedIds(container)).toEqual(["log-c"]);
     const entries = [...screen.getByTestId("context-menu-panel").querySelectorAll('[data-testid^="context-menu-item-"]')];
     expect(entries.map((entry) => entry.getAttribute("data-testid"))).toEqual(
-      ["rename-event", "copy", "paste", "duplicate", "delete", "break-links"].map((id) => `context-menu-item-${id}`),
+      ["rename-event", "copy", "paste", "duplicate", "delete", "break-links", "refresh-node"].map((id) => `context-menu-item-${id}`),
     );
     // Each label may be followed by its shortcut's keycaps.
-    ["Rename Event", "Copy", "Paste", "Duplicate", "Delete", "Break Links"].forEach((label, index) => {
+    ["Rename Event", "Copy", "Paste", "Duplicate", "Delete", "Break Links", "Refresh Node"].forEach((label, index) => {
       expect(entries[index]!.textContent).toMatch(new RegExp(`^${label}`));
     });
     expect(item("copy")!.disabled).toBe(false);
@@ -381,10 +381,51 @@ describe("node context menu", () => {
     fireEvent.contextMenu(nodeBody(container, "log-a"));
     expect(item("delete")).not.toBeNull();
     for (const id of ["copy", "paste", "duplicate", "break-links"]) expect(item(id)).toBeNull();
+    // Refresh Node is the canvas's own: hiding the toolbar's Break Links keeps it.
+    expect(item("refresh-node")).not.toBeNull();
     fireEvent.click(screen.getByTestId("context-menu-backdrop"));
     rerender(<GraphEditor initialGraph={wiredGraph()} readOnly />);
     fireEvent.contextMenu(nodeBody(container, "log-a"));
     expect(item("delete")).toBeNull();
+    expect(item("refresh-node")).toBeNull();
+  });
+});
+
+describe("Refresh Node", () => {
+  const item = (id: string) => screen.queryByTestId(`context-menu-item-${id}`) as HTMLButtonElement | null;
+
+  it("asks the host to refresh the node it opened on, or the selection it opened on, and changes no graph", () => {
+    const onRefreshNodes = vi.fn();
+    const onChange = vi.fn();
+    const { container } = render(
+      <GraphEditor initialGraph={wiredGraph()} onRefreshNodes={onRefreshNodes} onChange={onChange} />,
+    );
+    selectNodes(container, "log-a", "log-b");
+    fireEvent.contextMenu(nodeBody(container, "log-d"));
+    fireEvent.click(item("refresh-node")!);
+    expect(onRefreshNodes.mock.calls).toEqual([[["log-d"]]]);
+    selectNodes(container, "log-b");
+    expect(selectedIds(container).sort()).toEqual(["log-b", "log-d"]);
+    fireEvent.contextMenu(nodeBody(container, "log-b"));
+    fireEvent.click(item("refresh-node")!);
+    expect(onRefreshNodes.mock.calls[1]![0].sort()).toEqual(["log-b", "log-d"]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("rebuilds the node from the host's graph, so pins it stopped showing render again", () => {
+    const graph = wiredGraph();
+    const { container } = render(<GraphEditor initialGraph={graph} />);
+    const handles = () => [...nodeEl(container, "log-d").querySelectorAll(".react-flow__handle")].map((handle) => handle.getAttribute("data-handleid"));
+    expect(handles()).toEqual(["execIn", "execOut"]);
+    // The host's node gained a pin without a new graph object: the canvas still shows the old pins.
+    const pins = graph.nodes[3]!.data.__pins as SerializedPin[];
+    graph.nodes[3]!.data.__pins = [...pins, { id: "extra", name: "extra", kind: "exec", direction: "out", type: { kind: "exec" } }];
+    fireEvent.contextMenu(nodeBody(container, "log-c"));
+    fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+    expect(handles()).toEqual(["execIn", "execOut"]);
+    fireEvent.contextMenu(nodeBody(container, "log-d"));
+    fireEvent.click(item("refresh-node")!);
+    expect(handles()).toEqual(["execIn", "execOut", "extra"]);
   });
 });
 
