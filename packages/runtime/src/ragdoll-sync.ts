@@ -3,7 +3,7 @@ import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { RagdollPhysics, type Vec3 } from "@haptic/physics";
 import { composeActorWorldTransforms } from "./actor-world-transform";
-import { actorLocalPhysicsTransform, type PhysicsWorldSync } from "./physics-sync";
+import { actorLocalPhysicsTransform, type PhysicsPoseTracker, type PhysicsWorldSync } from "./physics-sync";
 import { sameDescriptor } from "./physics-preparation";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { componentOwners } from "./world-component-index";
@@ -13,6 +13,8 @@ type CapturedPose = Extract<ControlMessage, { type: "ragdollPoseCaptured" }>;
 interface RagdollHost {
   world: World;
   physics: () => PhysicsWorldSync;
+  /** Display interpolation: told before each step writes a ragdoll's root pose to its actor. */
+  interpolation?: PhysicsPoseTracker;
   slot: (actor: Actor) => number | undefined;
   eligible: (actor: Actor) => boolean;
   deferNative: boolean;
@@ -160,8 +162,9 @@ export class RagdollWorldSync implements RuntimeSubsystem {
       if (!root) continue;
       const position = { x: root.position.x + state.offset.x, y: root.position.y + state.offset.y, z: root.position.z + state.offset.z };
       const local = actorLocalPhysicsTransform({ position, rotation: state.rotation }, state.actor, transforms);
-      Object.assign(state.actor.transform.position, local.position);
-      Object.assign(state.actor.transform.rotation, local.rotation);
+      // The simulated root's pose is physics' write, blended for display like a body's.
+      this.host.interpolation?.track(state.actor);
+      state.actor.writeTransformPoseFromPhysics(local.position, local.rotation);
       transforms.set(state.actor.guid, { position, rotation: state.rotation, scale: transforms.get(state.actor.guid)!.scale });
       this.host.emit({ type: "setRagdollPose", slotId: state.slotId, requestId: state.requestId, bones });
     }

@@ -50,7 +50,7 @@ React UI ── edit commands ──▶ DocumentEditingService / DocumentService
    │  Play: PlayContentService collects the open scene, assets and compiled scripts
    ▼
 bridge host (game-worker-host.ts) ── control msgs + one frame signal per presented frame (with its input) ──▶ game worker
-                                                         (driver, once per frame: input → scripts → 0–4 fixed physics steps → publish)
+                                                         (driver, once per frame: input → scripts → 0–4 fixed physics steps → physics display blend → publish)
    ◀── pose snapshots (SAB or transferable)  +  ordered commands (spawn, assignMesh, playSound, print, …)  +  frameDone
    ▼
 render: snapshot apply + command handlers on the Play Scene of the shared Engine ──▶ registerView canvas
