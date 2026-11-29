@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { animGraphScriptClassId, createDefaultAnimGraph } from "@haptic/anim-graph";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultSceneSettings } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createDefaultSceneSettings } from "@haptic/core";
 import { Actor } from "@haptic/object-model";
 import { globalEventEntryName, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -372,6 +372,105 @@ describe("Global Event nodes in Play", () => {
   });
 });
 
+/**
+ * A receiver whose Global Ping logs `heard <Points>` (then destroys itself when `selfDestruct`), whose Begin Play logs
+ * `begun` and whose On Actor Destroyed logs `destroyed`, all under `classId`.
+ */
+function lifecycleReceiver(classId: string, selfDestruct = false): CompiledScript {
+  const nodes = [
+    pingNode("ping", "event"),
+    graphNode(registry, "heard", "string.format", { "default:format": "heard {points}" }),
+    logNode("log-heard", classId),
+    graphNode(registry, "begin", "flow.event.beginPlay"),
+    graphNode(registry, "log-begun", "debug.log", { category: classId, "default:message": "begun" }),
+    graphNode(registry, "destroyed", "flow.event.destroyed"),
+    graphNode(registry, "log-destroyed", "debug.log", { category: classId, "default:message": "destroyed" }),
+    ...(selfDestruct ? [graphNode(registry, "destroy", "actor.destroy")] : []),
+  ];
+  return compileClassScript({
+    registry,
+    classId,
+    graph: graph(nodes, [
+      wire("ping", "execOut", "log-heard", "execIn"),
+      wire("ping", "Points", "heard", "arg:points"),
+      wire("heard", "out", "log-heard", "message"),
+      ...(selfDestruct ? [wire("log-heard", "execOut", "destroy", "execIn")] : []),
+      wire("begin", "execOut", "log-begun", "execIn"),
+      wire("destroyed", "execOut", "log-destroyed", "execIn"),
+    ]),
+  });
+}
+
+/** Begin Play calls Global Ping with Points `points`. */
+function beginPlayCaller(classId: string, points: number, parentClassId = "Actor"): CompiledScript {
+  return compileClassScript({
+    registry,
+    classId,
+    parentClassId,
+    graph: graph([
+      graphNode(registry, "begin", "flow.event.beginPlay"),
+      pingNode("call", "call", { "default:Points": points }),
+    ], [wire("begin", "execOut", "call", "execIn")]),
+  });
+}
+
+function lines(commands: readonly CommandMessage[], categories: readonly string[]): string[] {
+  return commands.flatMap((command) =>
+    command.type === "log" && categories.includes(command.category) ? [`${command.category}: ${command.message}`] : []);
+}
+
+describe("when Global Event receivers register", () => {
+  it("registers every object a Scene load realizes before its first Begin Play, so the Scene script's Begin Play reaches its actors", async () => {
+    const scenario = await startGraphScenario({
+      scripts: [beginPlayCaller("Scene:scenario-scene", 3, "Scene"), lifecycleReceiver("Alpha"), lifecycleReceiver("Beta")],
+      actors: [createActor("alpha", "Alpha", { classId: "Alpha" }), createActor("beta", "Beta", { classId: "Beta" })],
+    });
+    scenario.stop();
+    // Each receiver may hear it before its own Begin Play, which still runs once afterwards.
+    expect(lines(scenario.commands, ["Alpha", "Beta"]).filter((line) => !line.endsWith("destroyed"))).toEqual([
+      "Alpha: heard 3", "Beta: heard 3", "Alpha: begun", "Beta: begun",
+    ]);
+  });
+
+  it("reaches an actor later in begin order from an earlier actor's Begin Play", async () => {
+    const scenario = await startGraphScenario({
+      scripts: [beginPlayCaller("Caller", 5), lifecycleReceiver("Alpha")],
+      actors: [createActor("caller", "Caller", { classId: "Caller" }), createActor("alpha", "Alpha", { classId: "Alpha" })],
+    });
+    scenario.stop();
+    expect(lines(scenario.commands, ["Alpha"]).filter((line) => !line.endsWith("destroyed"))).toEqual(["Alpha: heard 5", "Alpha: begun"]);
+  });
+
+  it("keeps the lifecycle of a receiver that destroys itself before it began: Destroy Actor waits for the step's end, so Begin Play and On Destroyed each run once", async () => {
+    const scenario = await startGraphScenario({
+      scripts: [beginPlayCaller("Caller", 5), lifecycleReceiver("Alpha", true)],
+      actors: [createActor("caller", "Caller", { classId: "Caller" }), createActor("alpha", "Alpha", { classId: "Alpha" })],
+    });
+    await scenario.tick(2);
+    const alpha = scenario.runtime.getWorld().findActor("alpha");
+    scenario.stop();
+    expect(lines(scenario.commands, ["Alpha"])).toEqual(["Alpha: heard 5", "Alpha: begun", "Alpha: destroyed"]);
+    expect(alpha).toBeUndefined();
+  });
+
+  it("registers a spawned actor before its own Begin Play, so a call there reaches it", async () => {
+    const scenario = await startGraphScenario({ scripts: [beginPlayCaller("Spawned", 8), lifecycleReceiver("Alpha")], actors: [] });
+    const spawned = compileClassScript({
+      registry,
+      classId: "Spawned",
+      graph: graph([
+        graphNode(registry, "begin", "flow.event.beginPlay"),
+        pingNode("call", "call", { "default:Points": 8 }),
+        ...receiverNodes("self", "Spawned").nodes,
+      ], [wire("begin", "execOut", "call", "execIn"), ...receiverNodes("self", "Spawned").edges]),
+    });
+    await scenario.runtime.loadScripts([spawned, lifecycleReceiver("Alpha")]);
+    scenario.runtime.spawnScriptedActor({ classId: "Spawned" });
+    scenario.stop();
+    expect(lines(scenario.commands, ["Spawned"])[0]).toBe("Spawned: 8");
+  });
+});
+
 /** Event Tick calls Global Ping with Points 7. */
 function tickCaller(classId: string): CompiledScript {
   return compileClassScript({
@@ -391,6 +490,55 @@ function pointsReceiver(category: string): LogicGraph {
     wire("ping", "Points", "log", "message"),
   ]);
 }
+
+describe("Global Events between the main Scene and a Scene Layer", () => {
+  it("reach a Scene Layer script from an Actor Class in the main Scene, and an Actor Class from the Scene Layer script", async () => {
+    const pong = (id: string, kind: "call" | "event", properties: Record<string, unknown> = {}) =>
+      pingNode(id, kind, { globalEventGuid: PONG, globalEventName: "Pong", ...properties });
+    /** Event Tick calls `call` with Points `points`; `receive` logs Points under `category`. */
+    const ticker = (classId: string, parentClassId: string, call: typeof pingNode, points: number, receive: typeof pingNode, category: string) =>
+      compileClassScript({
+        registry, classId, parentClassId,
+        graph: graph([
+          graphNode(registry, "tick", "flow.event.tick"),
+          call("call", "call", { "default:Points": points }),
+          receive("heard", "event"),
+          logNode("log", category),
+        ], [
+          wire("tick", "execOut", "call", "execIn"),
+          wire("heard", "execOut", "log", "execIn"),
+          wire("heard", "Points", "log", "message"),
+        ]),
+      });
+    const commands: CommandMessage[] = [];
+    const scene = createDefaultScene();
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      preferSoftwarePhysics: true,
+      playSceneGuid: "main",
+      playScene: {
+        ...scene,
+        actors: [createActor("fan", "Fan", { classId: "Fan" })],
+        settings: { ...scene.settings, sceneLayers: [{ assetGuid: "hud", zOrder: 0, enabled: true }] },
+      },
+      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), name: "HUD", script: { nodes: [], edges: [] } } },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([
+        ticker("Fan", "Actor", pingNode, 1, pong, "Fan heard Pong"),
+        ticker("SceneLayer:hud", "SceneLayer", pong, 2, pingNode, "Layer heard Ping"),
+      ]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      for (let tick = 0; tick < 4; tick++) runtime.tick();
+      expect(new Set(lines(commands, ["Fan heard Pong", "Layer heard Ping"]))).toEqual(new Set(["Fan heard Pong: 2", "Layer heard Ping: 1"]));
+      expect(runtime.getWorld().getSceneLayers().map((layer) => layer.classId)).toEqual(["SceneLayer:hud"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
 
 describe("Global Event receivers that run as another object", () => {
   it("reach an Animation Graph's Animation Object once it initialized, with its actor as Self", async () => {

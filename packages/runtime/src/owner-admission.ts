@@ -33,7 +33,10 @@ interface OwnerAdmissionHost {
   releaseAssets(ownerGuid: string): void;
   /** A destroyed owner's script state goes: its dispatcher bindings and flow state (`ScriptHost.releaseObject`). */
   releaseScriptState(owner: EngineObject): void;
-  /** An owner's script became active: it receives Global Events from now on (`ScriptHost.activateGlobalEvents`). */
+  /**
+   * An owner entered the world (its creation hook fired) and its scripts are active: it receives Global Events from
+   * now on (`ScriptHost.activateGlobalEvents`), also before its own Begin Play or On Init has run.
+   */
   activateScriptState(owner: EngineObject): void;
   reportError(error: unknown): void;
 }
@@ -141,22 +144,22 @@ export class OwnerAdmission {
     else this.run(owner, action);
   }
 
-  /** An owner's authored creation (Begin Play, On Init), once it may run. */
+  /**
+   * An owner's authored creation (Begin Play, On Init), once it may run. The owner's scripts are active from this
+   * call, which the world makes as the owner enters it: it receives Global Events at once, so every owner a load
+   * realizes together (a Scene, a streamed Scene, a Scene Layer, an actor with its components) registers before the
+   * first Begin Play of that load, which waits for the load in `run`.
+   */
   runCreation(owner: EngineObject, create: () => void): void {
+    if (!owner.destroyed) this.host.activateScriptState(owner);
     // Restored actors already contain checkpoint values. Begin Play must not
     // overwrite them; the Game Instance's and GameSubsystems' On Game Loaded
     // runs after restoration.
-    if (this.host.saveBoundaryActive()) {
-      this.created.add(owner);
-      this.host.activateScriptState(owner);
-      return;
-    }
+    if (this.host.saveBoundaryActive()) { this.created.add(owner); return; }
     this.run(owner, () => {
       // Spawned before a SceneSubsystem existed: it hears about it now.
       if (owner instanceof Actor) this.host.world().notifyActorEnteringPlay(owner);
       this.created.add(owner);
-      // Before its Begin Play, so a Global Event it calls there reaches it too.
-      this.host.activateScriptState(owner);
       this.guard(create);
     });
   }

@@ -40,3 +40,15 @@ it("releases a destroyed owner's script state whether or not its On Destroyed ra
     "assets:restored", "script state:restored",
   ]);
 });
+
+it("activates an owner's scripts as it enters the world, before its creation waits, and releases them if it is destroyed before it began", () => {
+  const { owners, order, world } = admission({ active: false });
+  const waiting = new Actor({ classId: "Hero", guid: "waiting" });
+  // Not in the World yet: its Begin Play waits, but its scripts are active.
+  owners.runCreation(waiting, () => order.push("begin:waiting"));
+  expect(order).toEqual(["active:waiting"]);
+  owners.runDestroyed(waiting, () => order.push("on destroyed:waiting"));
+  world.spawnActorNow(waiting);
+  owners.flush();
+  expect(order).toEqual(["active:waiting", "assets:waiting", "script state:waiting"]);
+});
