@@ -86,8 +86,6 @@ export class AnimGraphPreviewSession {
     guid: string;
     inputs: Pick<NonNullable<Parameters<typeof evaluateAnimGraph>[3]>, "decideTransition" | "poseData">;
   } | null = null;
-  private lastRunNodes: readonly string[] | null = null;
-  private lastRunEdge: string | undefined = undefined;
   private readonly variableStore: VariableStore = {
     getVariable: (name) => this.values[name],
     setVariable: (name, value) => {
@@ -201,16 +199,6 @@ export class AnimGraphPreviewSession {
     const edge = previous && previous.stateId !== state.stateId
       ? animTransitionEdgeId(doc.stateMachine.transitions, previous.stateId, state.stateId)
       : undefined;
-    if (
-      this.lastRunEdge === edge &&
-      this.lastRunNodes !== null &&
-      this.lastRunNodes.length === nodes.length &&
-      this.lastRunNodes.every((id, index) => id === nodes[index])
-    ) {
-      return;
-    }
-    this.lastRunNodes = nodes;
-    this.lastRunEdge = edge;
     const run: GraphRunEvent = { nodes, edges: edge ? [edge] : [] };
     for (const listener of this.runListeners) listener(run);
   }
@@ -223,8 +211,6 @@ export class AnimGraphPreviewSession {
 
   /** Starts over in the entry state, keeping Preview Values. */
   restart(): void {
-    this.lastRunNodes = null;
-    this.lastRunEdge = undefined;
     this.snapshot = { ...this.snapshot, state: null };
     this.tick(0);
   }
@@ -259,10 +245,6 @@ export class AnimGraphPreviewSession {
   /** The Preview window is open: its clock runs the session and the canvas lights what it plays. */
   setActive(active: boolean): void {
     if (this.snapshot.active === active) return;
-    if (!active) {
-      this.lastRunNodes = null;
-      this.lastRunEdge = undefined;
-    }
     this.publish({ active });
   }
 
@@ -270,8 +252,6 @@ export class AnimGraphPreviewSession {
     this.hostGeneration += 1;
     this.host = null;
     this.cachedCallbacks = null;
-    this.lastRunNodes = null;
-    this.lastRunEdge = undefined;
     this.listeners.clear();
     this.runListeners.clear();
     this.holdListeners.clear();
