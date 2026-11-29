@@ -28,9 +28,15 @@ export function formatNumericDisplay(value: number, precision = 2): string {
 /** What a field shows for a multi-selection whose values differ; in a numeric expression it stands for each item's own value. */
 export const MIXED_VALUES_LABEL = "Mixed Values";
 
-/** `Mixed Values` (any case, spacing optional) or `Mixed` at `index`; the length matched, or 0. */
+/**
+ * The short mixed mark a narrow field shows instead of `Mixed Values` (an em dash, as a mixed Margin side reads); in an
+ * expression it stands for each item's own value too.
+ */
+export const MIXED_VALUES_MARK = "\u2014";
+
+/** `Mixed Values` (any case, spacing optional), `Mixed` or the mixed mark at `index`; the length matched, or 0. */
 function mixedTokenLength(source: string, index: number): number {
-  const match = /^mixed(?:\s*values)?/i.exec(source.slice(index));
+  const match = /^(?:mixed(?:\s*values)?|\u2014)/i.exec(source.slice(index));
   return match ? match[0].length : 0;
 }
 

@@ -26,6 +26,11 @@ export interface NumericDragFieldProps {
    * `*2` doubles each, a plain number sets them all.
    */
   itemValues?: readonly number[];
+  /**
+   * What a mixed field shows (its text with `itemValues`, else its placeholder): `Mixed Values` by default, or the
+   * short `MIXED_VALUES_MARK` where that phrase cannot fit. Either stands for each item's own value in an expression.
+   */
+  mixedLabel?: string;
   /** Per-item values for every live change of a mixed field with `itemValues`; replaces `onChange` there. */
   onItemsChange?: (values: number[]) => void;
   /** Per-item end of a scrub or typed edit (see `onDragEnd`). */
@@ -72,6 +77,7 @@ export function NumericDragField({
   value,
   mixed = false,
   itemValues,
+  mixedLabel = MIXED_VALUES_LABEL,
   onItemsChange,
   onItemsEnd,
   sensitivity = 0.01,
@@ -260,8 +266,8 @@ export function NumericDragField({
           aria-describedby={error || notice ? errorId : undefined}
           data-testid={testId}
           disabled={disabled}
-          value={draft ?? (perItem ? MIXED_VALUES_LABEL : mixed ? "" : withNumberUnit(formatNumericDisplay(value, precision), unit))}
-          placeholder={mixed && !perItem ? MIXED_VALUES_LABEL : undefined}
+          value={draft ?? (perItem ? mixedLabel : mixed ? "" : withNumberUnit(formatNumericDisplay(value, precision), unit))}
+          placeholder={mixed && !perItem ? mixedLabel : undefined}
           onChange={(event) => {
             const raw = event.target.value;
             if (draft === null) {
