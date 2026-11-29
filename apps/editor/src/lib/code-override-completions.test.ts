@@ -15,7 +15,7 @@ async function complete(text: string, parents: CodeParentMembers, explicit = fal
   const doc = text.replace(CARET, "");
   const state = EditorState.create({ doc, extensions: [javascript({ typescript: true })] });
   const tools = await loadCodeTools();
-  const result = codeCompletionSource(tools.analyze(doc, "Actor"), parents)(new CompletionContext(state, pos, explicit));
+  const result = await codeCompletionSource(tools.analyze(doc, "Actor"), parents)(new CompletionContext(state, pos, explicit));
   return { state, result };
 }
 

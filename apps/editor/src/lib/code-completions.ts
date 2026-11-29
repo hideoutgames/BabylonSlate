@@ -1,7 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { CodeBaseMember } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
-import { codeOverrideCompletions, type CodeParentMembers } from "./code-override-completions";
+import type { CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
 
 /** What every Code class has from its base class (`CodeClassTable`'s root class). */
@@ -50,14 +50,19 @@ export function codeCompletionSource(
   describe?: (member: CodeBaseMember) => string | undefined,
 ) {
   const defined = new Set((analysis?.methods ?? []).map((method) => method.name));
-  return (context: CompletionContext): CompletionResult | null => {
+  return (context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
     const ctxMember = context.matchBefore(/this\.ctx\.[\w$]*$/);
     if (ctxMember) {
       const from = ctxMember.from + "this.ctx.".length;
       return { from, options: scriptContextMemberNames().map((label) => ({ label, type: "method" })), validFor: /^[\w$]*$/ };
     }
     const ownMember = context.matchBefore(/this\.[\w$]*$/);
-    if (!ownMember) return parents ? codeOverrideCompletions(context, parents, defined, describe) : null;
+    if (!ownMember) {
+      if (!parents) return null;
+      // Reads the syntax tree, so it loads with the code editor rather than with the Editor route.
+      return import("./code-override-completions").then((module) =>
+        context.aborted ? null : module.codeOverrideCompletions(context, parents, defined, describe));
+    }
     const own: Completion[] = [
       ...(analysis?.fields ?? []).map((field): Completion => ({ label: field.name, type: "property", boost: 10 })),
       ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10 })),

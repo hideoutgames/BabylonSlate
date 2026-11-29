@@ -32,7 +32,7 @@ export type JsBodyEditorProps = {
    * Completions in place of the default ones (`names` plus the document's declarations): a Code
    * asset's `this.` and `this.ctx.` members. Returning null falls back to the default ones.
    */
-  completionSource?: (context: CompletionContext) => CompletionResult | null;
+  completionSource?: (context: CompletionContext) => CompletionResult | null | Promise<CompletionResult | null>;
   /** Problems to underline: `length` characters from a 1-based line and column (a Code asset's diagnostics). */
   marks?: readonly CodeEditorMark[];
 };
