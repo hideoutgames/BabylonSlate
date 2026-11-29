@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createActor,
   createDefaultScene,
-  createMeshComponent,
   identitySerializedTransform,
   type SerializedGraph,
 } from "../packages/core/src/index";
+import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
@@ -26,6 +26,8 @@ const CLASS_GRAPH = {
     node("print", "debug.print", { "default:key": "tick", "default:duration": 0.1 }, 420, 0),
   ],
   edges: [{ id: "tick.execOut>print.execIn", source: "tick", sourceHandle: "execOut", target: "print", targetHandle: "execIn" }],
+  // Main keeps its own box mesh, as editing its graph in the editor does.
+  components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
 const graphPanel = (page: Page) => page.getByTestId("graph-panel");
@@ -52,7 +54,7 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
     createActor("hero", "Hero", {
       classId: "main",
       transform: identitySerializedTransform(),
-      components: [createMeshComponent("hero-mesh", "box")],
+      components: placedInstanceRows(CLASS_GRAPH.components!),
     }),
   ];
   await setPreviewScene(page, scene);

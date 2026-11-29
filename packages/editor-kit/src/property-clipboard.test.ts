@@ -10,6 +10,10 @@ const alignment = (extra: Partial<Extract<PropertyRow, { kind: "alignment" }>> =
   options: [{ value: "left", label: "Left", glyph: "start" }, { value: "center", label: "Center", glyph: "center" }, { value: "right", label: "Right", glyph: "end" }],
   ...extra,
 });
+const anchorGrid = (): PropertyRow => ({
+  ...base, kind: "anchor-grid", value: "center", onChange: () => {},
+  options: [{ value: "topLeft", label: "Top Left" }, { value: "center", label: "Center" }, { value: "bottomRight", label: "Bottom Right" }],
+});
 const margin = (extra: Partial<Extract<PropertyRow, { kind: "margin" }>> = {}): PropertyRow =>
   ({ ...base, kind: "margin", value: [0, 0, 0, 0], onChange: () => {}, ...extra });
 const asset = (extra: Partial<Extract<PropertyRow, { kind: "asset" }>> = {}): PropertyRow =>
@@ -47,6 +51,10 @@ describe("property clipboard", () => {
     ["an unset alignment, which unsets", alignment(), { kind: "alignment", value: null }, null],
     ["an alignment the row lacks", alignment(), { kind: "alignment", value: "fill" }, undefined],
     ["an enum option into an alignment of the same choices", alignment(), { kind: "enum", value: "center" }, "center"],
+    ["an anchor point the grid has", anchorGrid(), { kind: "anchor-grid", value: "topLeft" }, "topLeft"],
+    ["an enum option into an anchor grid of the same points", anchorGrid(), { kind: "enum", value: "bottomRight" }, "bottomRight"],
+    ["an anchor point the grid lacks", anchorGrid(), { kind: "anchor-grid", value: "topRight" }, undefined],
+    ["an anchor point into an enum of the same points", { ...base, kind: "enum", value: "center", options: [{ value: "center", label: "Center" }, { value: "topLeft", label: "Top Left" }], onChange: () => {} }, { kind: "anchor-grid", value: "topLeft" }, "topLeft"],
     ["a margin, clamped to the row's range", margin({ min: 0, max: 1 }), { kind: "margin", value: [-1, 0.5, 2, 1] }, [0, 0.5, 1, 1]],
     ["a vector into a margin", margin(), { kind: "vector3", value: [1, 2, 3, 4] }, undefined],
   ])("pastes %s", (_name, row, entry, expected) => {

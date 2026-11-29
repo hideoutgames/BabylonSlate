@@ -212,13 +212,18 @@ describe("Tween script targets", () => {
     const panel = component("2DPanelComponent");
     const moved = ctx.tweenProperty(actor, "renderTransform.translation", "vec2", { x: 0, y: 0 }, { x: 4, y: -2 }, 2, "linear");
     const turned = ctx.tweenProperty(panel, "renderTransform.rotation", "float", 0, 90, 2, "linear");
+    // A layout box component, which draws nothing itself, takes one too: it turns what it holds.
+    const box = component("2DVerticalBoxComponent");
+    const grown = ctx.tweenProperty(box, "renderTransform.scale", "vec2", { x: 1, y: 1 }, { x: 2, y: 3 }, 2, "linear");
     tweens.advance(1);
     expect(actor.getVariable("renderTransform")).toEqual(renderTransformOf({ translation: [2, -1] }));
     expect(panel.getVariable("renderTransform")).toEqual(renderTransformOf({ rotation: 45 }));
+    expect(box.getVariable("renderTransform")).toEqual(renderTransformOf({ scale: [1.5, 2] }));
     expect(noteRenderTransform).toHaveBeenCalledWith(actor);
     expect(noteRenderTransform).toHaveBeenCalledWith(panel);
+    expect(noteRenderTransform).toHaveBeenCalledWith(box);
     tweens.advance(1);
-    expect(await moved).toBe(true); expect(await turned).toBe(true);
+    expect(await moved).toBe(true); expect(await turned).toBe(true); expect(await grown).toBe(true);
     // A rotation tween takes a Float, a translation a Vector2.
     expect(await ctx.tweenProperty(actor, "renderTransform.rotation", "vec2", { x: 0, y: 0 }, { x: 1, y: 1 }, 1, "linear")).toBe(false);
     ctx.setRenderTransformValue(panel, "pivot", { x: 0, y: 1 });

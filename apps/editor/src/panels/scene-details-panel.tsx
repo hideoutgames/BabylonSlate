@@ -94,7 +94,8 @@ import {
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
-import { keepSlottedPosition, overlayContainerPropertyRows, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
+import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
+import { useOverlayLaidOut } from "../lib/overlay-laid-out";
 import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
@@ -355,6 +356,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     for (const entry of sceneActors ?? []) if (!byId.has(entry.id)) byId.set(entry.id, entry);
     return byId;
   }, [sceneActors]);
+  // What Scene Layer layout makes of the current document, for the sizes Fill and Size To Content decide. Only a
+  // Scene Layer's component rows read the actors for it, so a world Scene's stay memoized across actor edits.
+  const laidOut = useOverlayLaidOut(overlay ? sceneActors : null);
+  const layoutActorsById = overlay ? actorsById : null;
   const actorId = selectedActorIds[0] ?? null;
   const actor = actorId ? (actorsById.get(actorId) ?? null) : null;
   // The primary actor first; stabilized element-by-element so unrelated actor edits keep the same array.
@@ -620,6 +625,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       materialDomain: (guid) => materialDomains[guid],
       areaEmissionStatus,
       actorLabel: (targetId) => actorDisplayNames.get(targetId),
+      componentLayoutAxes: layoutActorsById
+        ? (targetId, component) => {
+            const target = layoutActorsById.get(targetId);
+            return target ? componentLayoutAxes(target, component, (id) => layoutActorsById.get(id), laidOut) : null;
+          }
+        : undefined,
       actorComponents: (targetId) =>
         ownersById.get(targetId)?.components
           ?? cableTargetComponents.get(targetId)
@@ -766,6 +777,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   }, [
     selectedComponentOwners,
     hasScene,
+    layoutActorsById,
+    laidOut,
     sortingLayers,
     collisionLayers,
     collisionPresets,
@@ -957,7 +970,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         actor.transform,
         (transform) => updateActor((entry) => ({ ...entry, transform })),
         { scaleLink: linkedScale.link(scaleLinkKey.actor(actor.id)) },
-      ), overlay ? spatialActors : [], sceneActorById);
+      ), overlay ? spatialActors : [], sceneActorById, laidOut);
   const transformRows: PropertyRow[] = [
     {
       kind: "text",

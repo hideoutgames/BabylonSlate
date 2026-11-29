@@ -55,7 +55,7 @@ import { CurveValueField } from "./curve-value-field";
 import type { CurveEditorKind, CurveEditorValue } from "./curve-editor-model";
 import type { RangeFieldKind, RangeFieldValue } from "./range-values";
 import { GradientField, type GradientStop } from "./gradient-field";
-import { AlignmentControl, type AlignmentAxis, type AlignmentOption } from "./alignment-control";
+import { AlignmentControl, AnchorGridControl, type AlignmentAxis, type AlignmentOption, type AnchorGridOption } from "./alignment-control";
 import { MarginField } from "./margin-field";
 import type { MarginValue } from "./margin-values";
 import { editVectorAxis } from "./linked-axes";
@@ -215,6 +215,15 @@ export type PropertyRow =
       defaultValue?: string | null;
       /** A picked option; Reset and Paste may send `null` to unset it. */
       onChange: (value: string | null) => void;
+    })
+  | (PropertyRowBase & {
+      /** A nine-point anchor or pivot as a 3 × 3 grid (`AnchorGridControl`). */
+      kind: "anchor-grid";
+      /** Nine points, row by row from the top-left. */
+      options: readonly AnchorGridOption[];
+      value: string;
+      defaultValue?: string;
+      onChange: (value: string) => void;
     })
   | (PropertyRowBase & {
       /** Four sides in one field (`MarginField`), Left, Top, Right, Bottom. */
@@ -446,6 +455,9 @@ function resetRow(row: PropertyRow): void {
     case "alignment":
       row.onChange(row.defaultValue ?? null);
       break;
+    case "anchor-grid":
+      row.onChange(row.defaultValue!);
+      break;
     case "margin":
       row.onChange(row.defaultValue!);
       row.onCommit?.(row.defaultValue!);
@@ -492,6 +504,7 @@ function rowHasLabelTarget(row: PropertyRow): boolean {
     case "info":
     case "vector3":
     case "alignment":
+    case "anchor-grid":
     case "flags":
     case "collision-responses":
     case "range":
@@ -821,6 +834,19 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           options={row.options}
           value={row.value}
           inheritedValue={row.inheritedValue}
+          mixed={row.mixed}
+          disabled={row.disabled}
+          onChange={row.onChange}
+          aria-label={name}
+          data-testid={`property-${row.id}`}
+        />
+      );
+    case "anchor-grid":
+      return (
+        <AnchorGridControl
+          id={`property-${row.id}`}
+          options={row.options}
+          value={row.value}
           mixed={row.mixed}
           disabled={row.disabled}
           onChange={row.onChange}

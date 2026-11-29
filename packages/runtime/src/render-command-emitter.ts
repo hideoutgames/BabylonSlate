@@ -274,7 +274,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     this.host.emit({ type: "setComponentTransforms", slotId, parts: renderables.map(component => ({
       componentId: component.guid, parentId: nearestVisualParentId(component, components, ids),
       transform: { position: { ...component.transform.position }, rotation: { ...component.transform.rotation }, scale: { ...component.transform.scale } },
-      parentTransforms: dynamicMeshParentTransforms(component, components, ids),
+      ...nonVisualParents(component, components, ids),
     })) });
   }
 
@@ -356,7 +356,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
               ...(component.classId === "DynamicRuntimeMeshComponent" ? { dynamicMesh: this.host.dynamicMeshes().assign(component) } : {}),
               ...(component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" ? { light: lightAssignPayload(component) } : {}),
               ...(component.classId === "CameraComponent" ? { camera: this.cameraAssignPayload(component) } : {}),
-              parentTransforms: dynamicMeshParentTransforms(component, componentsByGuid, renderableIds),
+              ...nonVisualParents(component, componentsByGuid, renderableIds),
             };
           })
         : undefined;
@@ -953,8 +953,13 @@ function springArmAssignPayload(
   });
 }
 
-function dynamicMeshParentTransforms(component: ActorComponent, components: ReadonlyMap<string, ActorComponent>, renderableIds: ReadonlySet<string>): Transform[] {
+/**
+ * The poses of the nonvisual components between `component` and its nearest visual parent, nearest first, and their
+ * ids (sent only when there is one): the renderer gives each its own node, which carries a layout box's render transform.
+ */
+function nonVisualParents(component: ActorComponent, components: ReadonlyMap<string, ActorComponent>, renderableIds: ReadonlySet<string>): { parentTransforms: Transform[]; parentIds?: string[] } {
   const transforms: Transform[] = [];
+  const ids: string[] = [];
   const visited = new Set<string>([component.guid]);
   let parentId = component.parentId;
   while (parentId && !visited.has(parentId) && !renderableIds.has(parentId)) {
@@ -962,9 +967,10 @@ function dynamicMeshParentTransforms(component: ActorComponent, components: Read
     const parent = components.get(parentId);
     if (!parent || parent.destroyed) break;
     transforms.push({ position: { ...parent.transform.position }, rotation: { ...parent.transform.rotation }, scale: { ...parent.transform.scale } });
+    ids.push(parent.guid);
     parentId = parent.parentId;
   }
-  return transforms;
+  return ids.length ? { parentTransforms: transforms, parentIds: ids } : { parentTransforms: transforms };
 }
 
 function nearestVisualParentId(

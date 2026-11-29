@@ -8,8 +8,10 @@ import {
   normalizeMaterialInstanceOverrides,
   springArmChildOffset,
   normalizeOverlayLayoutBlocks,
+  normalizeRenderTransform,
   wouldCreateComponentCycle,
   type PhysicsWorldKind,
+  type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
   type SerializedTransform,
@@ -515,7 +517,7 @@ export function previewSceneFor(
     },
     actors: [
       prefabRootPreviewActor(),
-      ...components.map((component) =>
+      ...components.map((component) => withStandInRenderTransform(component,
         createActor(component.id, component.classId, {
           parentId: component.parentId ?? null,
           // A stand-in is placed by its parent stand-in as the component is by its parent component.
@@ -529,7 +531,27 @@ export function previewSceneFor(
             }] : []),
           ],
         }),
-      ),
+      )),
     ],
+  };
+}
+
+/**
+ * A stand-in draws its component's render transform as its actor's: a stand-in holds only that component, so the
+ * pivot rectangle is the same, and the child stand-ins (the component's child components) then follow it, as in a
+ * placed instance a component's transform carries the components attached beneath it (a layout box's included).
+ */
+function withStandInRenderTransform(component: SerializedComponent, standIn: SerializedActor): SerializedActor {
+  const renderTransform = normalizeRenderTransform(component.properties.renderTransform);
+  if (!renderTransform) return standIn;
+  return {
+    ...standIn,
+    renderTransform,
+    components: standIn.components.map((entry) => {
+      if (entry.id !== component.id) return entry;
+      const properties = { ...entry.properties };
+      delete properties.renderTransform;
+      return { ...entry, properties };
+    }),
   };
 }

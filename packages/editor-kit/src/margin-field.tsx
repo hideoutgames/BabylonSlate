@@ -4,9 +4,10 @@ import { Button } from "@haptic/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
 import { NumericDragField } from "./numeric-drag-field";
-import { MIXED_VALUES_LABEL } from "./numeric-expression";
+import { MIXED_VALUES_MARK } from "./numeric-expression";
 import { SelectAllInput } from "./select-all-input";
 import {
+  applyMarginEntry,
   clampMargin,
   formatMarginValue,
   MARGIN_SIDES,
@@ -51,7 +52,9 @@ const sessionExpanded = new Map<string, boolean>();
 /**
  * Four sides in one input (`0.15, 0, 0, 0.13`) with a chevron that opens a number field per side beneath it. The
  * combined text follows FMargin's rules (`parseMarginInput`): one value sets all four, two set Left/Right then
- * Top/Bottom, four are Left, Top, Right, Bottom; anything else is rejected and the value stays.
+ * Top/Bottom, four are Left, Top, Right, Bottom; anything else is rejected and the value stays. A multi-selection
+ * shows each side it shares and the mixed mark on each it does not (`0.15, —, 0, —`); a four-value entry keeps every
+ * item's own value on a side left (or typed) as the mark.
  */
 export function MarginField({
   id,
@@ -88,9 +91,18 @@ export function MarginField({
   const submit = (text: string): boolean => {
     const parsed = parseMarginInput(text);
     if (!parsed) return false;
-    const next = clampMargin(parsed, min, max);
+    const same = (a: MarginValue, b: MarginValue) => a.every((side, index) => side === b[index]);
+    if (items && parsed.includes(null)) {
+      // A kept side stays each item's own; only the sides given change, on every item.
+      const next = items.map((item) => clampMargin(applyMarginEntry(parsed, item), min, max));
+      if (next.every((item, index) => same(item, items[index]!))) return true;
+      onItemValuesChange!(next);
+      onItemValuesCommit?.(next);
+      return true;
+    }
+    const next = clampMargin(applyMarginEntry(parsed, value), min, max);
     // Retyping the shown value is no edit.
-    if (!mixed && next.every((side, index) => side === value[index])) return true;
+    if (!mixed && same(next, value)) return true;
     onChange(next);
     onCommit?.(next);
     return true;
@@ -126,6 +138,8 @@ export function MarginField({
         aria-label={`${name} ${label}`}
         value={value[index]!}
         mixed={sideMixed}
+        // A side field is too narrow for Mixed Values: it shows the combined field's mark (and takes it in sums).
+        mixedLabel={MIXED_VALUES_MARK}
         itemValues={sideMixed ? sideItems : undefined}
         onItemsChange={sideMixed && items ? (values) => onItemValuesChange!(items.map((item, at) => withMarginSide(item, index, values[at]!))) : undefined}
         onItemsEnd={sideMixed && items ? (values) => onItemValuesCommit?.(items.map((item, at) => withMarginSide(item, index, values[at]!))) : undefined}
@@ -161,8 +175,7 @@ export function MarginField({
           aria-label={name}
           aria-invalid={invalid || undefined}
           disabled={disabled}
-          value={draft ?? (mixed ? "" : formatMarginValue(value, precision))}
-          placeholder={mixed ? MIXED_VALUES_LABEL : undefined}
+          value={draft ?? formatMarginValue(value, precision, mixedSides)}
           onChange={(event) => {
             finishedRef.current = false;
             setDraft(event.target.value);
@@ -202,7 +215,8 @@ export function MarginField({
           id={sidesId}
           role="group"
           aria-label={`${name} Sides`}
-          className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 pr-7 pointer-coarse:pr-[var(--touch-target)]"
+          // The control column's full width: a narrow fixed label column, then each side's field to the row's right edge.
+          className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1"
         >
           {MARGIN_SIDES.flatMap((_, index) => side(index))}
         </div>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import {
@@ -7,6 +9,8 @@ import {
   applySceneToBabylonScene,
   editorComponentMeshName,
   editorMeshName,
+  renderLayoutWorldMatrix,
+  syncSceneRenderTransforms,
 } from "@haptic/render";
 import { createTestEngine } from "@haptic/render/test-engine";
 // The renderer draws lit surfaces on the light block, as a shipped Engine does.
@@ -19,6 +23,7 @@ import {
   createSceneStreamingActor,
   createSkyboxComponent,
   identitySerializedTransform,
+  renderTransformOf,
   type SerializedComponent,
 } from "@haptic/core";
 import {
@@ -514,5 +519,64 @@ describe("Prefab preview of slotted components", () => {
     standIn.forEach((value, index) => expect(value).toBeCloseTo(placed[index]!));
     // Right / Top in the 4 × 2 panel, at the text's own 1 × 0.5: scale 1 and the corner less the margins.
     expect([standIn[0], standIn[5], standIn[12], standIn[13]].map((value) => Number(value!.toFixed(6)))).toEqual([1, 1, 1.25, 0.65]);
+  });
+});
+
+describe("Prefab preview of render-transformed components", () => {
+  const at = (x: number, y: number, scale: [number, number, number]) => ({ position: [x, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale });
+  /** Each component's drawn world matrix: its stand-in's in the Prefab preview, its own visual's in a placed instance. */
+  const drawn = (components: SerializedComponent[], ids: readonly string[]) => {
+    const read = (document: ReturnType<typeof createDefaultScene>, visual: (sync: EditorSceneSync, scene: Scene, id: string) => AbstractMesh) => {
+      const { engine, scene } = createTestEngine();
+      try {
+        const sync = new EditorSceneSync(scene);
+        sync.apply(document);
+        syncSceneRenderTransforms(scene);
+        return ids.map((id) => {
+          const mesh = visual(sync, scene, id);
+          return { drawn: Array.from(mesh.computeWorldMatrix(true).m), laidOut: Array.from(renderLayoutWorldMatrix(mesh).m) };
+        });
+      } finally { scene.dispose(); engine.dispose(); }
+    };
+    const instance = createDefaultScene("2d");
+    instance.actors = [createActor("placed", "Placed", { classId: "SceneLayerActor", components })];
+    return {
+      // A stand-in's own visual (its root, or the visual under an origin root).
+      preview: read(previewSceneFor(components, "2d"), (sync, _scene, id) => sync.visualMeshesForActor(id)[0]!),
+      placed: read(instance, (_sync, scene, id) => scene.getMeshByName(editorComponentMeshName("placed", id))!),
+    };
+  };
+  const same = (actual: number[], expected: number[]) => actual.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 5));
+
+  it("draws stand-ins in a layout box with the box's render transform, as the placed instance draws its components", () => {
+    const components: SerializedComponent[] = [
+      { id: "box", classId: "2DVerticalBoxComponent", parentId: null, transform: identitySerializedTransform(),
+        properties: { width: 4, height: 3, renderTransform: renderTransformOf({ rotation: 30, scale: [1.2, 1.2], pivot: [0, 0] }) } },
+      { id: "a", classId: "2DMaterialComponent", parentId: "box", transform: at(0, 0, [1, 1, 1]), properties: {} },
+      { id: "b", classId: "2DMaterialComponent", parentId: "box", transform: at(0, 0, [1, 1, 1]), properties: { renderTransform: renderTransformOf({ rotation: -15 }) } },
+    ];
+    const { preview, placed } = drawn(components, ["a", "b"]);
+    for (const [index, entry] of preview.entries()) {
+      same(entry.drawn, placed[index]!.drawn);
+      same(entry.laidOut, placed[index]!.laidOut);
+      // Turned, not where it is laid out.
+      expect(entry.drawn[12]).not.toBeCloseTo(entry.laidOut[12]!, 3);
+    }
+  });
+
+  it("draws stand-ins under a visual component with its render transform, as the placed instance draws its components", () => {
+    const components: SerializedComponent[] = [
+      { id: "panel", classId: "2DPanelComponent", parentId: null, transform: at(1, 0, [6, 4, 1]),
+        properties: { renderTransform: renderTransformOf({ rotation: 25, shear: [10, 0], pivot: [0, 1] }) } },
+      { id: "inner", classId: "2DMaterialComponent", parentId: "panel", transform: at(0, 0, [1, 1, 1]),
+        properties: { layoutSlot: { horizontalAlignment: "left", verticalAlignment: "top" } } },
+    ];
+    const { preview, placed } = drawn(components, ["panel", "inner"]);
+    for (const [index, entry] of preview.entries()) {
+      same(entry.drawn, placed[index]!.drawn);
+      same(entry.laidOut, placed[index]!.laidOut);
+    }
+    // The child follows the panel's transform.
+    expect(preview[1]!.drawn[12]).not.toBeCloseTo(preview[1]!.laidOut[12]!, 3);
   });
 });

@@ -90,6 +90,42 @@ export function rememberPlayVisualAncestors(root: Mesh, chains: Map<string, Tran
   playVisualAncestors.set(root, chains);
 }
 
+/** The component an attachment node (a nonvisual ancestor of a visual, such as a layout box) stands for. */
+const attachmentComponentIds = new WeakMap<TransformNode, string>();
+/** Moves whenever a root's attachment nodes or what they stand for change. */
+const attachmentRevisions = new WeakMap<Mesh, number>();
+
+/** Record that `node`, an attachment of `root`'s visuals, stands for the component `componentId`. */
+export function notePlayVisualAttachment(root: Mesh, node: TransformNode, componentId: string | undefined): void {
+  if (componentId === undefined) {
+    if (!attachmentComponentIds.has(node)) return;
+    attachmentComponentIds.delete(node);
+  } else {
+    if (attachmentComponentIds.get(node) === componentId) return;
+    attachmentComponentIds.set(node, componentId);
+  }
+  attachmentRevisions.set(root, (attachmentRevisions.get(root) ?? 0) + 1);
+}
+
+/** A number that changes whenever `root`'s attachment nodes change (`playVisualAttachmentsOf`). */
+export function playVisualAttachmentRevision(root: Mesh): number {
+  return attachmentRevisions.get(root) ?? 0;
+}
+
+/** Per nonvisual component (a layout box), the attachment nodes standing for it under `root`'s visuals: one per chain. */
+export function playVisualAttachmentsOf(root: Mesh): Map<string, TransformNode[]> {
+  const nodes = new Map<string, TransformNode[]>();
+  for (const chain of playVisualAncestors.get(root)?.values() ?? []) {
+    for (const node of chain) {
+      const componentId = attachmentComponentIds.get(node);
+      if (componentId === undefined || node.isDisposed()) continue;
+      const list = nodes.get(componentId);
+      if (list) list.push(node); else nodes.set(componentId, [node]);
+    }
+  }
+  return nodes;
+}
+
 /** The mesh each component of the visual `root` draws with, by component id. */
 export function playVisualComponentsOf(root: Mesh): ReadonlyMap<string, Mesh> | undefined {
   return playVisualComponents.get(root);
@@ -158,13 +194,16 @@ function updateVisualComponentPoses(root: Mesh, poses: Iterable<ComponentPose>):
     for (let index = 0; index < transforms.length; index++) {
       const ancestor = ancestors[index] ?? new TransformNode(`${mesh.name}-attachment`, mesh.getScene());
       ancestors[index] = ancestor;
+      notePlayVisualAttachment(root, ancestor, pose.parentIds?.[index]);
       writeComponentPose(ancestor, transforms[index]!);
       attachment.parent = ancestor;
       attachment = ancestor;
     }
     attachment.parent = parent;
     // Detach the retained chain before retiring obsolete ancestors.
-    for (const obsolete of ancestors.splice(transforms.length)) obsolete.dispose(true);
+    const obsolete = ancestors.splice(transforms.length);
+    if (obsolete.length) attachmentRevisions.set(root, playVisualAttachmentRevision(root) + 1);
+    for (const node of obsolete) node.dispose(true);
     mesh.computeWorldMatrix(true);
     batchedSpriteOf(mesh)?.markTransformDirty();
   }

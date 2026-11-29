@@ -2,10 +2,10 @@ import { expect, test } from "@playwright/test";
 import {
   createActor,
   createDefaultScene,
-  createMeshComponent,
   identitySerializedTransform,
   type SerializedGraph,
 } from "../packages/core/src/index";
+import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
@@ -22,6 +22,8 @@ const node = (id: string, type: string, data: Record<string, unknown> = {}, x = 
 const TICK_GRAPH = {
   nodes: [node("tick", "flow.event.tick"), node("count", "flow.doN", { "default:n": 100_000 }, 320)],
   edges: [{ id: "tick.execOut>count.execIn", source: "tick", sourceHandle: "execOut", target: "count", targetHandle: "execIn" }],
+  // Main keeps its own box mesh, as editing its graph in the editor does.
+  components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
 test("the Profiler's Scripts view lists what each Class ran and opens an entry's graph at its node", async ({ page }) => {
@@ -34,7 +36,7 @@ test("the Profiler's Scripts view lists what each Class ran and opens an entry's
   scene.actors = [
     ...scene.actors.filter((actor) => actor.classId !== "main"),
     ...["hero", "sidekick"].map((id) => createActor(id, id, { classId: "main", transform: identitySerializedTransform(),
-      components: [createMeshComponent(`${id}-mesh`, "box")] })),
+      components: placedInstanceRows(TICK_GRAPH.components!) })),
   ];
   await setPreviewScene(page, scene);
   await clickPlayAndWaitForOverlay(page);

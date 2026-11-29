@@ -4,9 +4,11 @@ import {
   renderEffectsAssetGuids,
   resolveRenderEffectsSettings,
   type EnvironmentLightingSettings,
+  type OverlayLayoutOptions,
   type SerializedScene,
 } from "@haptic/core";
 import {
+  editorOverlayLayoutOptions,
   engineAdapterInfo,
   type EngineHandle,
   type EditorSceneLoadOptions,
@@ -81,6 +83,8 @@ export type ViewportDropReady = {
 
 export interface ViewportSceneLoadDeps {
   scene: SerializedScene | null;
+  /** Receives the layout inputs of each installed asset set, for the Inspector's laid-out sizes. */
+  setOverlayLayoutOptions: (options: OverlayLayoutOptions) => void;
   /** `scene` as the viewport realizes it, with Scene Streaming labels. */
   editorScene: SerializedScene | null;
   /** The document's path, which names the scene's asset GUID. */
@@ -143,6 +147,7 @@ function sameSceneAssetReferences(
 
 export function useViewportSceneLoad({
   scene,
+  setOverlayLayoutOptions,
   editorScene,
   scenePath,
   requestedRenderSettingsKey,
@@ -538,6 +543,8 @@ export function useViewportSceneLoad({
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
           sortingLayers: projectDocument?.settings.twoD.sortingLayers,
         };
+        // Fonts are registered: the Inspector lays the document out with what the viewport now installs.
+        setOverlayLayoutOptions(editorOverlayLayoutOptions(assets));
         if (blocking) {
           collected = {
             signal: controller.signal,
@@ -715,6 +722,7 @@ export function useViewportSceneLoad({
     collectPlayModelPayloads,
     collectPlayMaterialLibrary,
     getOpenDocuments,
+    setOverlayLayoutOptions,
     projectDocument?.settings.twoD.pixelsPerUnit,
     projectDocument?.settings.twoD.sortingLayers,
     projectDocument?.settings.fonts.defaultFontGuid,
