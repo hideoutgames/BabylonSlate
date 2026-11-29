@@ -130,7 +130,7 @@ function guideSidebar(): SidebarItem[] {
       "game-instance",
       "scene-scripts",
       "editor-scripting",
-      "javascript",
+      "typescript",
     ]),
     section("Graphics", "graphics", [
       "lighting",

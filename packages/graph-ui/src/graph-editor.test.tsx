@@ -5534,7 +5534,7 @@ describe("GraphEditor", () => {
             node("native", "flow.event.beginPlay", 0, { title: "Event Begin Play" }),
             node("custom", "flow.event.custom", 200, { title: "Event On Hit" }),
             node("delay", "timers.delay", 400, { title: "Delay", __category: "timers", __latent: true }),
-            node("async", "debug.executeJavaScript", 600, { title: "Execute JavaScript", __category: "debug", async: true }),
+            node("async", "debug.executeScript", 600, { title: "Execute Script", __category: "debug", async: true }),
             node("iface", "interface.call", 800, { title: "Call Interface Hit", __category: "interface" }),
             node("entry", "flow.function.input", 1000, { title: "Fire", __category: "flow", __pure: true, __interface: true }),
             node("call", "flow.event.call", 1200, { title: "Call Jump", __category: "flow" }),
@@ -5554,7 +5554,7 @@ describe("GraphEditor", () => {
     expect(titleIcon("entry")).toBe("Interface Function");
     expect(titleIcon("call")).toBe("Call Event");
     expect(titleIcon("add")).toBe("Pure Function");
-    // An async Execute JavaScript waits like a latent call but keeps the Debug header colour.
+    // An async Execute Script waits like a latent call but keeps the Debug header colour.
     expect(container.querySelector('[data-id="async"] [data-node-role]')?.getAttribute("data-node-role")).toBe("debug");
     // The title-bar icon is the only one: no corner marker repeats it.
     for (const id of ["native", "delay", "iface"]) {

@@ -196,7 +196,7 @@ describe("TextEditorWorkspace with the on-screen keyboard", () => {
     vi.stubGlobal("visualViewport", viewport);
     vi.stubGlobal("innerHeight", 844);
     upsertTextEditorSession(session({
-      id: `${SOURCE}#node:js:body`, mode: "javascript", title: "Function Body", value: "return 1;",
+      id: `${SOURCE}#node:js:body`, mode: "typescript", title: "Function Body", value: "return 1;",
       binding: { source: BINDING.source, field: { kind: "graph-node", property: "body", location: { graph: "logic" }, functionId: null, nodeId: "js" } },
     }));
     render(<TextEditorWorkspace sessionId={`${SOURCE}#node:js:body`} active />);

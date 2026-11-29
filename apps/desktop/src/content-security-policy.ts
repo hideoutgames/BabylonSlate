@@ -54,7 +54,7 @@ export function editorContentSecurityPolicy(inlineScripts: readonly string[]): s
  * editor) and an exported desktop game at `app://game` (never embedded). Both
  * run compiled scripts with `new Function` and compile WebAssembly; texture
  * and mesh decoders start workers from blob URLs, and loaded assets are shown
- * through blob URLs. Games are online: scripts (Execute JavaScript) may reach
+ * through blob URLs. Games are online: scripts (Execute Script) may reach
  * any HTTPS or secure WebSocket host, never plain HTTP or WS. Scripts, frames,
  * images, media and fonts still come only from the game itself, as no engine
  * feature loads them from the network.

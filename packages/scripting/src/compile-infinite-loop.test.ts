@@ -35,12 +35,12 @@ function registry(): NodeRegistry {
       pin("execOut", "then", "out", EXEC),
     ],
     codegen: (ctx) => {
-      ctx.hoist(`function execJs_n(ctx) {
+      ctx.hoist(`function execScript_n(ctx) {
   while (true) {
     x++;
   }
 }`);
-      ctx.emit(`execJs_n(ctx);`);
+      ctx.emit(`execScript_n(ctx);`);
     },
   });
   return nodes;
@@ -122,7 +122,7 @@ describe("compileGraph instrumentInfiniteLoops", () => {
     expect(locations[1]).toBe(locations[0]);
   });
 
-  it("rewrites hoisted ExecuteJavaScript loop bodies when instrumenting", () => {
+  it("rewrites hoisted ExecuteScript loop bodies when instrumenting", () => {
     const graph: LogicGraph = {
       id: "g",
       kind: "event",

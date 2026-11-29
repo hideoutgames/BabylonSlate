@@ -27,22 +27,22 @@ import { Input } from "@haptic/ui/components/input";
 import { Button } from "@haptic/ui/components/button";
 import { useRegistryState } from "../context/document-context";
 import { GraphDataLiteralDefaults } from "../components/graph-data-literal-editor";
-import { LazyJsBodyEditor } from "../components/lazy-code-editors";
+import { LazyTypeScriptBodyEditor } from "../components/lazy-code-editors";
 import { useTextEditorTab } from "../lib/use-text-editor-tab";
 import type { GraphLocation } from "../lib/graph-location";
 import type { TextField } from "../services/text-editor-bindings";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
 import { subclassClassEntries } from "../lib/component-property-rows";
-import { executeJavaScriptNameError } from "@haptic/scripting-nodes";
+import { executeScriptNameError } from "@haptic/scripting-nodes";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
 import {
   commandParameterRows,
   commandParametersFromRows,
   flowSwitchCaseListValues,
   isFlowSwitchTypeId,
-  javaScriptPinRows,
+  executeScriptPinRows,
   patchFlowSwitchCases,
-  javaScriptPinsFromRows,
+  executeScriptPinsFromRows,
 } from "../lib/graph-inspector";
 import { canRenameCustomEvent, patchClassMember } from "../lib/class-members";
 import { filterInspectorPinPickerAssets } from "../lib/content-browser-helpers";
@@ -101,12 +101,12 @@ export interface GraphNodeDetailsProps {
   graphLocation: GraphLocation;
   /** The graph's host class id, so a function signature edit reaches only its own Calls. */
   classId?: string;
-  /** The focused diagnostic's line in an Execute JavaScript body. */
+  /** The focused diagnostic's line in an Execute Script body. */
   focusBodyLine?: number;
   catalogs: InspectorCatalogs;
   persistGraph: (next: SerializedGraph) => void;
-  selectedJsPin: string | null;
-  selectJsPin: Dispatch<SetStateAction<string | null>>;
+  selectedScriptPin: string | null;
+  selectScriptPin: Dispatch<SetStateAction<string | null>>;
   /** Rename Event: the selected custom event's inline header rename in the Event Graph. */
   onRenameEvent: (nodeId: string) => void;
   classPinPick: ClassPinPick | null;
@@ -123,8 +123,8 @@ export interface GraphNodeDetailsProps {
   animClipGraph?: AnimClipPickGraph | null;
 }
 
-/** An Execute JavaScript node's Function Body: CodeMirror inline, or full size in its own tab. */
-function ExecuteJavaScriptBodyField({ field, value, bodyLine, names }: {
+/** An Execute Script node's Function Body: CodeMirror inline, or full size in its own tab. */
+function ExecuteScriptBodyField({ field, value, bodyLine, names }: {
   /** Where the body lives: the inline field and its Text Editor tab both write through it. */
   field: TextField;
   value: string;
@@ -134,7 +134,7 @@ function ExecuteJavaScriptBodyField({ field, value, bodyLine, names }: {
   const { openInTab, commit: onChange } = useTextEditorTab({
     field,
     title: "Function Body",
-    mode: "javascript",
+    mode: "typescript",
     value,
     names,
   });
@@ -144,7 +144,7 @@ function ExecuteJavaScriptBodyField({ field, value, bodyLine, names }: {
         value={value}
         onChange={onChange}
         onOpenInTab={openInTab}
-        renderEditor={(draft, setDraft) => <LazyJsBodyEditor compact value={draft} onChange={setDraft} bodyLine={bodyLine} names={names} />}
+        renderEditor={(draft, setDraft) => <LazyTypeScriptBodyEditor compact value={draft} onChange={setDraft} bodyLine={bodyLine} names={names} />}
       />
     </Field>
   );
@@ -166,8 +166,8 @@ export function GraphNodeDetails({
   focusBodyLine,
   catalogs,
   persistGraph,
-  selectedJsPin,
-  selectJsPin,
+  selectedScriptPin,
+  selectScriptPin,
   onRenameEvent,
   classPinPick,
   setClassPinPick,
@@ -206,7 +206,7 @@ export function GraphNodeDetails({
     return { bones, cachedPoses: cachedPoses ?? [] };
   }, [animClipGraph, assetRegistry, cachedPoses, registryEpoch, skeletonGuid]);
 
-  const isExecJs = selectedNode.type === "debug.executeJavaScript";
+  const isExecScript = selectedNode.type === "debug.executeScript";
   const isCommandRun = selectedNode.type === "flow.event.commandRun";
   const isCustomEvent = selectedNode.type === "flow.event.custom";
   const inputs = Array.isArray(selectedNode.data.inputs)
@@ -216,8 +216,8 @@ export function GraphNodeDetails({
     ? (selectedNode.data.outputs as Array<{ name: string; type?: unknown }>)
     : [];
   // Inputs and outputs share one generated function scope.
-  const jsNameError = isExecJs
-    ? executeJavaScriptNameError([...inputs, ...outputs].map((pin) => pin.name))
+  const scriptNameError = isExecScript
+    ? executeScriptNameError([...inputs, ...outputs].map((pin) => pin.name))
     : undefined;
   const commandParams = Array.isArray(selectedNode.data.parameters)
     ? (selectedNode.data.parameters as Array<{
@@ -367,13 +367,13 @@ export function GraphNodeDetails({
             onChange={persistGraph}
           />
         ) : null}
-        {isExecJs ? (
+        {isExecScript ? (
           <>
             <PinListEditor
               title="Inputs"
-              rows={javaScriptPinRows(inputs, "in")}
+              rows={executeScriptPinRows(inputs, "in")}
               showContainer showOptional={false} showDefault={false}
-              selectedId={selectedJsPin} onSelect={selectJsPin}
+              selectedId={selectedScriptPin} onSelect={selectScriptPin}
               classEntries={objectClassEntries}
               typeAssets={typeAssets}
               types={CLASS_PIN_PICKER_TYPES}
@@ -381,14 +381,14 @@ export function GraphNodeDetails({
               itemLabel="Input"
               testIdPrefix="js-input"
               onChange={(rows) =>
-                updateNodeData({ inputs: javaScriptPinsFromRows(rows) })
+                updateNodeData({ inputs: executeScriptPinsFromRows(rows) })
               }
             />
             <PinListEditor
               title="Outputs"
-              rows={javaScriptPinRows(outputs, "out")}
+              rows={executeScriptPinRows(outputs, "out")}
               showContainer showOptional={false} showDefault={false}
-              selectedId={selectedJsPin} onSelect={selectJsPin}
+              selectedId={selectedScriptPin} onSelect={selectScriptPin}
               classEntries={objectClassEntries}
               typeAssets={typeAssets}
               types={CLASS_PIN_PICKER_TYPES}
@@ -396,13 +396,13 @@ export function GraphNodeDetails({
               itemLabel="Output"
               testIdPrefix="js-output"
               onChange={(rows) =>
-                updateNodeData({ outputs: javaScriptPinsFromRows(rows) })
+                updateNodeData({ outputs: executeScriptPinsFromRows(rows) })
               }
             />
-            {jsNameError ? (
-              <FieldError data-testid="js-name-error">{jsNameError}</FieldError>
+            {scriptNameError ? (
+              <FieldError data-testid="script-name-error">{scriptNameError}</FieldError>
             ) : null}
-            <ExecuteJavaScriptBodyField
+            <ExecuteScriptBodyField
               key={selectedNode.id}
               field={{ kind: "graph-node", property: "body", location: graphLocation, functionId: activeFunctionId, nodeId: selectedNode.id }}
               value={String(selectedNode.data.body ?? "")}

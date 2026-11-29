@@ -43,6 +43,7 @@ import {
   type OwnedTimelineClipEntry,
 } from "../lib/owned-actor-gets";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
+import { typeScriptStripperFor } from "../lib/typescript-strip";
 import { timelineGraphDiagnostics, timelineScriptAssets, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
 import {
   downsampleTextureToRawRgba,
@@ -280,7 +281,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * the caller records as compiled. Play still runs `collectPlayPreviewScripts`
    * for its closure and reuses each graph whose compile key matches.
    */
-  const compileOpenGraphs = (tags: ProjectDocument["settings"]["tags"] | undefined): string => {
+  const compileOpenGraphs = async (tags: ProjectDocument["settings"]["tags"] | undefined): Promise<string> => {
     const assets = projectService.registry?.list() ?? [];
     const openDocuments = documentService.getOpenDocumentsOrdered();
     const graphs = openDocuments
@@ -303,6 +304,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const typeSchemas = collectGraphTypeSchemas();
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
+    const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     compileGraphDocuments(graphs, {
       ...EDITOR_PLAY_COMPILE,
       inputAssets,
@@ -312,8 +314,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       structs: typeSchemas.structs,
       dataDefinitions: typeSchemas.dataDefinitions,
       tagRegistry: tags,
+      transformScriptBody,
     });
-    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, dataAssets, ...typeSchemas, tagRegistry: tags });
+    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
     return graphCompileSignature(
       [...graphs, ...openAnimGraphSignatureSlices(openDocuments)],
       inputAssets,
@@ -484,7 +487,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       registeredClassIds: registered,
     });
     const typeSchemas = collectGraphTypeSchemas();
+    const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
     return compileGraphDocuments(selected, {
+      transformScriptBody,
       inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       cache: compileCache,
@@ -517,6 +522,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }
     const parentOf = registryClassParentLookup(projectService.registry);
     const assets = projectService.registry?.list() ?? [];
+    // Loaded only when a body needs it; the same transform validates and compiles every document.
+    const transformScriptBody = await typeScriptStripperFor([
+      documents.map((doc) => doc.content),
+      animDocuments.map((doc) => doc.document),
+    ]);
     // Every document validates and compiles against the same catalogs: build each once.
     const inputAssets = inputAssetCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
@@ -595,6 +605,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         parentOf,
         otherClassGraphs: classGraphs,
         subsystemClasses,
+        transformScriptBody,
       });
       validationCache.set(doc.content, { key: cacheKey, diagnostics: computed });
       return [...computed];
@@ -622,6 +633,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
         instrumentExecutionTrace: compileOptions?.traceExecution,
         cache: compileCache,
+        transformScriptBody,
       }),
       ...compileAnimGraphScripts(animDocuments, {
         cache: compileCache,
@@ -630,6 +642,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         dataAssets,
         ...typeSchemas,
         tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
+        transformScriptBody,
       }),
     ];
     // `openDocuments` are the tabs the compile read, so an edit made while it loaded files stays uncompiled.

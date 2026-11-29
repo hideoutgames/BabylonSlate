@@ -2,7 +2,7 @@ import type { TrustGateKind } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 
 /**
- * Trust-gated nodes of one kind and display name (`Execute JavaScript`, `Open URL`, an Extension
+ * Trust-gated nodes of one kind and display name (`Execute Script`, `Open URL`, an Extension
  * node's title) and the assets holding them. Keyed by both, so an Extension node titled like a
  * built-in node stays its own finding.
  */
@@ -12,14 +12,14 @@ export interface TrustGateFinding {
   assets: string[];
 }
 
-const KIND_ORDER: readonly TrustGateKind[] = ["executeJavaScript", "openUrl", "extension"];
+const KIND_ORDER: readonly TrustGateKind[] = ["executeScript", "openUrl", "extension"];
 
 /** The key a finding merges under: its kind and title together. */
 export function trustGateFindingKey(finding: Pick<TrustGateFinding, "kind" | "title">): string {
   return `${finding.kind}\n${finding.title}`;
 }
 
-/** Orders findings: Execute JavaScript, then Open URL, then Extension nodes, each by title. */
+/** Orders findings: Execute Script, then Open URL, then Extension nodes, each by title. */
 export function compareTrustGateFindings(a: Pick<TrustGateFinding, "kind" | "title">, b: Pick<TrustGateFinding, "kind" | "title">): number {
   return KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.title.localeCompare(b.title);
 }

@@ -42,13 +42,13 @@ describe("execution cycles", () => {
   it("re-evaluates branches and impure output feedback without growing the call stack", () => {
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
       node("entry", "flow.entry"),
-      node("step", "debug.executeJavaScript", {
+      node("step", "debug.executeScript", {
         inputs: [{ name: "previous", type: INT }],
         outputs: [{ name: "count", type: INT }, { name: "again", type: BOOL }],
         body: "count = previous + 1; again = count < 20000; ctx.count = count;",
       }),
       node("branch", "flow.branch"),
-      node("done", "debug.executeJavaScript", { body: "ctx.finished = true;" }),
+      node("done", "debug.executeScript", { body: "ctx.finished = true;" }),
     ], edges: [
       edge("entry", "execOut", "step", "execIn"),
       edge("step", "out_count", "step", "in_previous"),
@@ -69,11 +69,11 @@ describe("execution cycles", () => {
     const wait = kind === "delay"
       ? node("wait", "timers.delay", { "default:duration": 0.25 })
       : kind === "javascript"
-        ? node("wait", "debug.executeJavaScript", { async: true, body: "await ctx.delay(0.25);" })
+        ? node("wait", "debug.executeScript", { async: true, body: "await ctx.delay(0.25);" })
         : node("wait", "functions.call", { classId: "Waiter", functionName: "Wait", implicitSelf: true });
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
       node("entry", "flow.entry"), node("repeat", "flow.doN", { "default:n": 3 }), wait,
-      node("record", "debug.executeJavaScript", {
+      node("record", "debug.executeScript", {
         inputs: [{ name: "counter", type: INT }], body: "ctx.values.push(counter);",
       }),
     ], edges: [
@@ -110,7 +110,7 @@ describe("execution cycles", () => {
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
       node("entry", "flow.entry"), node("sequence", "flow.sequence", { count: 3 }),
       node("gate", "flow.gate"),
-      node("record", "debug.executeJavaScript", { body: "ctx.count++;" }),
+      node("record", "debug.executeScript", { body: "ctx.count++;" }),
       node("switch", "flow.switchInt", { cases: [1], "default:value": 1 }),
     ], edges: [
       edge("entry", "execOut", "sequence", "execIn"),
@@ -129,11 +129,11 @@ describe("execution cycles", () => {
   it("Break exits its structured loop even when reached inside an execution cycle", () => {
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
       node("entry", "flow.entry"), node("loop", "flow.forLoopWithBreak", { "default:firstIndex": 0, "default:lastIndex": 9 }),
-      node("step", "debug.executeJavaScript", {
+      node("step", "debug.executeScript", {
         outputs: [{ name: "again", type: BOOL }], body: "ctx.count++; again = ctx.count < 3;",
       }),
       node("branch", "flow.branch"), node("break", "flow.break"),
-      node("done", "debug.executeJavaScript", { body: "ctx.completed++;" }),
+      node("done", "debug.executeScript", { body: "ctx.completed++;" }),
     ], edges: [
       edge("entry", "execOut", "loop", "execIn"),
       edge("loop", "loopBody", "step", "execIn"),

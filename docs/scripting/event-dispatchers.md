@@ -52,7 +52,7 @@ To bind a function, or an event of another object, use [Create Event](class/crea
 
 A delegate pin is a square. While it is unconnected it is dark red inside a light red border; once connected the colours swap, light red inside a dark red border.
 
-**Delegate** is also a type you can pick for variables, local variables, function inputs and outputs, custom event outputs, Event Dispatcher inputs, Script Interface pins and Execute JavaScript pins. After picking it, choose its **Signature**: an Event Dispatcher whose inputs it takes, or **No Inputs**. A function can then take a listener as an input and bind it itself. See [Pin Types](pin-types.md).
+**Delegate** is also a type you can pick for variables, local variables, function inputs and outputs, custom event outputs, Event Dispatcher inputs, Script Interface pins and Execute Script pins. After picking it, choose its **Signature**: an Event Dispatcher whose inputs it takes, or **No Inputs**. A function can then take a listener as an input and bind it itself. See [Pin Types](pin-types.md).
 
 ## How a Call runs
 

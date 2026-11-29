@@ -372,10 +372,10 @@ describe("Haptic project browser", () => {
   it.each([
     ["Include", true],
     ["Create Without", false],
-  ] as const)("asks once about Engine Plugins with Execute JavaScript while creating, and %s answers %s", async (button, include) => {
+  ] as const)("asks once about Engine Plugins with Execute Script while creating, and %s answers %s", async (button, include) => {
     const answers: boolean[] = [];
     const onCreateEmpty = vi.fn<ComponentProps<typeof Homepage>["onCreateEmpty"]>(async (_name, options) => {
-      answers.push(await options!.reviewExecuteJavaScript!([
+      answers.push(await options!.reviewExecuteScript!([
         { pluginGuid: "a", displayName: "Combat Pack", assets: [
           { guid: "hero", name: "Hero", type: "Class", path: "combat-pack/assets/Hero.class.hasset", nodes: [{ nodeId: "js", body: "1" }] },
         ] },
@@ -388,15 +388,15 @@ describe("Haptic project browser", () => {
     createDialog();
     fireEvent.change(screen.getByTestId("create-project-name"), { target: { value: "Orbit" } });
     fireEvent.click(screen.getByTestId("create-project-submit"));
-    const dialog = await screen.findByTestId("execute-javascript-import-dialog");
-    expect(dialog.textContent).toContain("Include Execute JavaScript?");
+    const dialog = await screen.findByTestId("execute-script-import-dialog");
+    expect(dialog.textContent).toContain("Include Execute Script?");
     // A starter is created from scratch, so it starts trusted and Include makes this code playable at once.
     expect(dialog.textContent).toContain("The new project is trusted on this computer, so this code runs when you press Play.");
-    expect([...screen.getByTestId("execute-javascript-import-list").querySelectorAll("li")].map((row) => row.textContent))
+    expect([...screen.getByTestId("execute-script-import-list").querySelectorAll("li")].map((row) => row.textContent))
       .toEqual(["Hero (Class) in Combat Pack1 node", "Net (Class) in Net Pack2 nodes"]);
     fireEvent.click(screen.getByRole("button", { name: button }));
     await waitFor(() => expect(answers).toEqual([include]));
-    await waitFor(() => expect(screen.queryByTestId("execute-javascript-import-dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("execute-script-import-dialog")).toBeNull());
     expect(onCreateEmpty).toHaveBeenCalledTimes(1);
   });
 
@@ -442,9 +442,9 @@ describe("Haptic project browser", () => {
     );
   });
 
-  it("says a template project's included Execute JavaScript waits for trust", async () => {
+  it("says a template project's included Execute Script waits for trust", async () => {
     const onCreateFromTemplate = vi.fn<ComponentProps<typeof Homepage>["onCreateFromTemplate"]>(async (_id, _name, options) => {
-      await options!.reviewExecuteJavaScript!([{ pluginGuid: "a", displayName: "Combat Pack", assets: [
+      await options!.reviewExecuteScript!([{ pluginGuid: "a", displayName: "Combat Pack", assets: [
         { guid: "hero", name: "Hero", type: "Class", nodes: [{ nodeId: "js", body: "1" }] },
       ] }]);
     });
@@ -453,7 +453,7 @@ describe("Haptic project browser", () => {
     fireEvent.click(screen.getByTestId("create-project-template:arena"));
     fireEvent.change(screen.getByTestId("create-project-name"), { target: { value: "My Arena" } });
     fireEvent.click(screen.getByTestId("create-project-submit"));
-    const dialog = await screen.findByTestId("execute-javascript-import-dialog");
+    const dialog = await screen.findByTestId("execute-script-import-dialog");
     expect(dialog.textContent).toContain("A project made from a template is not trusted, so this code runs only once you trust the project.");
     expect(dialog.textContent).not.toContain("The new project is trusted");
     fireEvent.click(screen.getByRole("button", { name: "Create Without" }));
