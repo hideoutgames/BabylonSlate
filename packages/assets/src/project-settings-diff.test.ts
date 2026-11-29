@@ -80,12 +80,12 @@ describe("diffProjectVersions", () => {
   it("shows a changed setting under its dialog category and label, with its value as the dialog shows it", () => {
     const result = diff(
       manifest({ settings: { autoSave: true, render: { mode: "pbr", effects: { volumetricLighting: { density: 0.003 } } }, sourceControl: { lockOnEdit: "ask" } } }),
-      manifest({ settings: { autoSave: false, autoSaveIntervalMs: 30_000, render: { mode: "cel", effects: { volumetricLighting: { density: 0.0045 } } }, sourceControl: { lockOnEdit: "always" } } }),
+      manifest({ settings: { autoSave: false, autoSaveIntervalMs: 300_000, render: { mode: "cel", effects: { volumetricLighting: { density: 0.0045 } } }, sourceControl: { lockOnEdit: "always" } } }),
     );
     expect(result.status).toBe("changed");
     expect(changes(result)).toEqual([
       ["general", "Auto-Save", "On", "Off"],
-      ["general", "Auto-Save Interval (Seconds)", "120", "30"],
+      ["general", "Auto-Save Interval (Minutes)", "2", "5"],
       ["sourceControl", "Lock On Edit", "Ask", "Always"],
       ["rendering", "Render Mode", "PBR", "CEL"],
       ["rendering", "Scene-Wide Fog Density", "0.003", "0.0045"],

@@ -15,6 +15,7 @@ import { AssetRegistry, createDefaultPluginSettings, createExtensionSettings, en
 import { extensionAssetTypes } from "../lib/extension-asset-types";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import { createThumbnailVersionStore, TREE_ROW_HEIGHT, type ThumbnailVersionStore } from "@haptic/editor-kit";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { ContentBrowserWorkspace } from "./content-browser-workspace";
 import { KeybindProvider } from "../context/keybind-context";
 import { subscribeModelThumbnailJobs, type ModelThumbnailJob } from "../lib/model-thumbnail-queue";
@@ -2223,5 +2224,48 @@ describe("ContentBrowserWorkspace creating assets", () => {
     expect(await screen.findByTestId("tree-rename-assets/NewFolder_1")).toBeTruthy();
     expect(registry.folderTree("project").children.map((folder) => folder.path).sort()).toEqual(["assets/NewFolder", "assets/NewFolder_1"]);
     expect(screen.queryByTestId("content-browser-name-dialog")).toBeNull();
+  });
+
+  it("holds the on-screen keyboard from a touch tap on New Folder until the new rename field takes focus", async () => {
+    // iOS raises the keyboard only for a focus inside the tap; the field mounts after the write.
+    const proxy = () => document.querySelector("input[data-soft-keyboard-proxy]");
+    const touchTap = (element: Element) => {
+      dispatchPointerEvent(element, "pointerdown", { pointerType: "touch" });
+      fireEvent.click(element);
+    };
+    const originalMatchMedia = window.matchMedia;
+    await mountProject();
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(any-pointer: coarse)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+      touchTap(screen.getByTestId("search-item-folder"));
+      // Focused synchronously inside the tap, before the folder is written.
+      expect(proxy()).not.toBeNull();
+      expect(document.activeElement).toBe(proxy());
+      const field = await screen.findByTestId("content-folder-rename-assets/NewFolder") as HTMLInputElement;
+      expect(document.activeElement).toBe(field);
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, "NewFolder".length]);
+      expect(proxy()).toBeNull();
+      fireEvent.keyDown(field, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByTestId("content-folder-rename-assets/NewFolder")).toBeNull());
+
+      fireEvent.contextMenu(screen.getByTestId("content-browser-folder-tree"));
+      touchTap(screen.getByTestId("context-menu-item-new-folder"));
+      expect(document.activeElement).toBe(proxy());
+      const treeField = await screen.findByTestId("tree-rename-assets/NewFolder_1");
+      expect(document.activeElement).toBe(treeField);
+      expect(proxy()).toBeNull();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

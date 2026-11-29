@@ -77,6 +77,9 @@ import {
   publishViewportRenderDiagnostics,
 } from "./viewport-test-host";
 
+/** Twice the Hold Time: viewport touch gestures such as the 2D hold-then-drag marquee begin with a stationary hold. */
+const VIEWPORT_MENU_HOLD_SCALE = 2;
+
 export function ViewportPanel(_props: IDockviewPanelProps) {
   void _props;
   const dropViewportId = useId();
@@ -194,6 +197,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     };
   }, []));
   const { menu, closeMenu, bind } = useContextMenu({
+    holdScale: VIEWPORT_MENU_HOLD_SCALE,
     items: [
       {
         id: "reload-scene",

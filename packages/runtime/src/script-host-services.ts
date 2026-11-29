@@ -527,6 +527,8 @@ export interface ScriptHostServices {
   uiControlFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): boolean;
   text2DAppear?(component: ActorComponent, operation: Text2DAppearOperation): void;
   text2DAppearProgress?(component: ActorComponent): number;
+  /** A MeshComponent's Inside Frustum (`InsideFrustumWatches.read`); false where nothing renders. */
+  insideFrustum?(component: ActorComponent): boolean;
   refreshComponent?(component: ActorComponent, propertyName?: string): void;
   dynamicMeshFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;
   movementFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;

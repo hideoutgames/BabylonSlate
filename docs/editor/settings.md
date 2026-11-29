@@ -83,10 +83,13 @@ Compact Mode changes only sizes. Touch gestures, such as holding to open a menu 
 **Touch And Input**
 
 - **Touch Target Size** (default 1×): enlarges the buttons, rows and pins you tap in the touch layout (see [Compact Mode](#compact-mode)), from 1× to 2×. Graph pins use it with a mouse too.
-- **Hold Time** (default 500 ms): how long to hold before a menu opens, from 300 to 1500 ms. Holding to drag, such as reordering a tree row or drawing a selection rectangle in a graph, starts at half of it. Tab headers keep the device's own hold to drag.
+- **Hold Time** (default 500 ms): how long to hold before a menu opens, from 300 to 1500 ms. The viewport's menu waits twice as long. Holding to drag, such as reordering a tree row or drawing a selection rectangle in a graph, starts at half of it. Tab headers keep the device's own hold to drag.
 - **Double-Tap Time** (default 350 ms): the longest gap between two taps that still counts as a double-tap, from 200 to 1000 ms. Double-clicking with a mouse follows the device's own setting.
 - **Number Snap Strength** (default **Normal**): how long dragging a number field pauses on round values, such as 0.1, 0.25, 1, 10 and 100. **Off**, **Light**, **Normal** or **Strong**.
 - **Viewport Zoom Buttons** (default off): adds **Zoom In** and **Zoom Out** buttons to the bottom-right corner of viewports and asset previews, so you can zoom without a pinch or a mouse wheel: the Scene, Scene Layer, Prefab and Timeline Clip viewports, and the Material, Model, Animation, Animation Graph, Blend Space, Skeleton, Water, Texture, Sprite and Skybox Creator previews. Tap a button to zoom one step, or hold it to keep zooming. With **Reduce Motion** on, each tap jumps straight to the next step.
+- **Auto-Correct** (default on): turn it off to stop the on-screen keyboard correcting words, capitalising the first letter and suggesting spellings while you type in the editor's text fields, such as names, search fields and text assets. On leaves each field as the device normally behaves. Off also hides spell-check underlines with a hardware keyboard. It applies to the editor only, not to text fields in your game. Name fields that you rename in place and the code editor already have these turned off.
+
+  How well this works depends on the keyboard: on iPhone and iPad it turns off auto-correction, auto-capitalisation and spelling suggestions. On Android, keyboards treat it as a request, and some, such as Gboard, may still show suggestions. Whether the predictive text bar above the keyboard shows is up to the device's keyboard settings.
 
 **Graph Pins**
 
@@ -126,7 +129,7 @@ Scalability belongs to the device, not to the project: a fast desktop and a phon
 
 | Group | Page | Covers |
 | --- | --- | --- |
-| Project | General | Auto-Save and its interval, **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile On Save, infinite loop detection, Garbage Collection Interval, Editor Utility Objects |
+| Project | General | **Auto-Save** (on by default) and **Auto-Save Interval** (1 to 60 minutes, default 2; see [Auto-save](undo-and-saving.md#auto-save)), **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile On Save, infinite loop detection, Garbage Collection Interval, Editor Utility Objects |
 | Project | Source Control | Mode (Off, Integrated or Manual), repository, branch (the Default Branch in Integrated mode), Publish Project, whether Haptic syncs this desktop folder (Git App) and Git LFS file locking (Lock On Edit, Release Locks After Push). Desktop and mobile apps only. |
 | Project | Export | What a game package includes, its App Identity (with the project version and build number) and App Icon, and Export Project |
 | Gameplay | Game | Startup Scene, Game Instance, 2D pixels per unit and sorting layers |

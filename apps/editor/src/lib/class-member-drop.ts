@@ -6,12 +6,14 @@ import type {
 import { NODE_PLACEMENT_GAP, estimateGraphNodeSize } from "@haptic/graph-ui";
 import {
   addCallEventNode,
+  addOwnedActorGetNode,
   addCallFunctionNode,
   addDispatcherNodes,
   addVariableAccessNode,
   isObjectInstanceVariableType,
   type DispatcherDropAction,
   type GraphSpawnOptions,
+  type OwnedActorGetTarget,
   type VariableAccessKind,
 } from "./class-member-nodes";
 import type { ClassBlueprintMemberKind } from "./class-member-sections";
@@ -58,6 +60,8 @@ export type ClassMemberDropRow = {
   typeId?: string;
   typeClassId?: string;
   componentId?: string;
+  /** A Scene Actors row: drops as Get <Actor>, never as a Set. */
+  sceneActor?: OwnedActorGetTarget;
 };
 
 export type GraphDropPoint = {
@@ -176,7 +180,14 @@ function placeClassMemberDrop(options: {
       idFactory: options.idFactory,
     };
     let height: number;
-    if (row.kind === "variable") {
+    if (row.sceneActor) {
+      if ((options.access ?? "get") === "set") {
+        skipped.push(row.name);
+        continue;
+      }
+      graph = addOwnedActorGetNode(graph, row.sceneActor, spawn);
+      height = dropNodeHeight("get", undefined);
+    } else if (row.kind === "variable") {
       const binding = dropVariableBinding(graph, row);
       const access = options.access ?? "get";
       if (!variableAccessAllowed(binding, access)) {
@@ -263,10 +274,11 @@ export function resolveClassMemberDrop(options: {
       memberIds: droppable.map((row) => row.id),
       position,
       skipped,
-      variables: droppable.some((row) => row.kind === "variable"),
+      variables: droppable.some((row) => row.kind === "variable" && !row.sceneActor),
     };
   }
-  if (droppable.some((row) => row.kind === "variable")) {
+  // Scene Actors rows are Get only, so they alone need no Get / Set choice.
+  if (droppable.some((row) => row.kind === "variable" && !row.sceneActor)) {
     return {
       kind: "choose-access",
       memberIds: droppable.map((row) => row.id),

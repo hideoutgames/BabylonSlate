@@ -1,8 +1,7 @@
 import type { SaveGameConfiguration } from "@haptic/core";
-import { subsystemBaseClassIdOf } from "@haptic/object-model";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
-import { CODE_ASSET_TYPE, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, classIdForAssetPath, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
   exportGame,
@@ -401,7 +400,6 @@ export async function collectAndExportGame(
   /** SceneScripts and SceneLayerScripts, compiled as their owner's `Scene:` / `SceneLayer:` class. */
   const embeddedDocs: Array<{ guid: string; content: SerializedGraph; classId: string; className: string; parentClassId: string }> = [];
   const exportAssets: ExportAssetBytes[] = [];
-  const subsystemHierarchy = { ancestry(classId: string) { const result: string[] = []; const seen = new Set<string>(); let current: string | null | undefined = classId; while (current && !seen.has(current)) { seen.add(current); result.push(current); current = params.parentOf(current); } return result; } };
   const requiredEmissions = new Set<string>();
   for (const guid of closure.value.guids) {
     const asset = params.assets.find((entry) => entry.guid === guid);
@@ -485,7 +483,7 @@ export async function collectAndExportGame(
         classReferences: asset.classReferences,
         requiredClassReferences: asset.requiredClassReferences,
         consoleCommand: asset.consoleCommand,
-        startupRequired: asset.type === "InputAction" || asset.type === "InputAxis" || asset.guid === params.audioMixerGuid || (asset.type === "Class" && !!asset.path && !!params.gameInstanceClass && classIdForAssetPath(asset.path) === params.gameInstanceClass) || (asset.type === "Class" && !!asset.parentClass && subsystemBaseClassIdOf(subsystemHierarchy, asset.parentClass) !== null),
+        startupRequired: closure.value.startupGuids.has(guid),
         type: asset.type,
         sceneGuid: packSceneGuidForAsset(
           guid,

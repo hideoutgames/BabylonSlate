@@ -239,6 +239,13 @@ export function AccessibilitySettingsFields({
           checked={settings.viewportZoomButtons}
           onChange={(viewportZoomButtons) => void onChange({ viewportZoomButtons })}
         />
+        <SwitchField
+          id="setting-auto-correct"
+          label="Auto-Correct"
+          hint="When off, the on-screen keyboard does not correct, capitalise or suggest spellings in the editor's text fields."
+          checked={settings.textAutoCorrect}
+          onChange={(textAutoCorrect) => void onChange({ textAutoCorrect })}
+        />
       </SettingsSection>
 
       <SettingsSection id="graphPins" title="Graph Pins">

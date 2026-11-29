@@ -528,6 +528,24 @@ describe("DocumentProvider actions and route", () => {
     }
   });
 
+  it("applies a Game Instance Defaults edit to a Class as one undoable change", async () => {
+    const actions = await openProject();
+    const classDocId = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const classGraph = () => documents().openDocuments.find((doc) => doc.id === classDocId)!.content as SerializedGraph;
+    let applied = false;
+    await act(async () => {
+      applied = await actions.applyGraphChange(classDocId, { ...classGraph(), gameInstanceDefaults: { tickOnPause: true } });
+    });
+    expect(applied).toBe(true);
+    expect(classGraph().gameInstanceDefaults).toEqual({ tickOnPause: true });
+    expect(documents().dirtyDocuments.some((doc) => doc.id === classDocId)).toBe(true);
+    act(() => actions.undoActiveDocument());
+    expect(classGraph().gameInstanceDefaults).toBeUndefined();
+    act(() => actions.redoActiveDocument());
+    expect(classGraph().gameInstanceDefaults).toEqual({ tickOnPause: true });
+  });
+
   it("stamps Prefab overrides against a Class edited after an earlier Scene edit", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
@@ -2623,29 +2641,110 @@ describe("DocumentProvider unsaved new assets", () => {
     expect(documents().dirtyDocuments).toEqual([]);
   });
 
-  it("leaves never-saved assets and their edits to Save All when Auto-Save runs", async () => {
-    const { actions, stats, statsId, disk } = await withUnsavedDefinition();
-    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
-    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+  /**
+   * The asset is created with fake timers on, after a Save All that drops any
+   * interval opening the project started, so its creation starts the interval.
+   */
+  async function withAutoSavedDefinition(before?: (actions: DocumentActions) => void) {
+    const actions = await openProject();
+    await act(() => actions.saveAll());
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    before?.(actions);
+    const stats = await act(() => createProjectAsset({ registry: documents().assetRegistry!, pending: true, rootId: "project", folderRelative: "", type: "DataDefinition", name: "Stats" }));
+    act(() => actions.noteAssetsCreated());
+    const disk = new OpfsStorageAdapter();
+    await disk.openDocumentsProject("Stable");
+    return { actions, stats, statsId: documentId({ kind: "data-definition", path: stats.path }), disk };
+  }
+
+  /** Lets a started auto-save's own timers and storage I/O run until it settles. */
+  async function settleAutoSave() {
+    for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state === "saving"; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+        await new Promise((resolve) => setImmediate(resolve));
+      });
+    }
+  }
+
+  it("auto-saves a never-saved asset two minutes after it is created, writing its open edits once", async () => {
     try {
+      const { actions, stats, statsId, disk } = await withAutoSavedDefinition();
+      await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
       await addHpField(actions, statsId);
-      await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 1)));
-      await act(() => vi.advanceTimersByTimeAsync(120_000));
-      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state !== "saved"; i++) {
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(100);
-          await new Promise((resolve) => setImmediate(resolve));
-        });
+      const writes = vi.spyOn(OpfsStorageAdapter.prototype, "writeBinary");
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(119_000));
+        expect(documents().autoSaveStatus).toBeNull();
+        expect(await disk.exists(stats.path)).toBe(false);
+        await act(() => vi.advanceTimersByTimeAsync(1_000));
+        await settleAutoSave();
+        expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+        // The document is saved into memory first, then the file is written once, with it.
+        expect(writes.mock.calls.filter(([path]) => path === stats.path)).toHaveLength(1);
+      } finally {
+        writes.mockRestore();
       }
+      const saved = await decodeAssetDocument(await disk.readBinary(stats.path));
+      expect((saved.payload as { fields?: { name: string }[] }).fields?.map((field) => field.name)).toEqual(["HP"]);
+      expect(documents().unsavedAssets).toEqual([]);
+      expect(documents().dirtyDocuments).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
-    expect(documents().autoSaveStatus).toEqual({ state: "saved" });
-    // The saved Scene was written; the new asset was not, and its edits stay unsaved.
-    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([statsId]);
-    expect(documents().unsavedAssets.map((asset) => asset.path)).toEqual([stats.path]);
-    expect(await disk.exists(stats.path)).toBe(false);
+  });
+
+  it("writes no new asset with Auto-Save off, and starts a new interval when it is turned on or the interval changes", async () => {
+    try {
+      const { actions, stats, disk } = await withAutoSavedDefinition((actions) => actions.updateProjectSettings({ autoSave: false }));
+      await act(() => vi.advanceTimersByTimeAsync(600_000));
+      expect(documents().autoSaveStatus).toBeNull();
+      expect(await disk.exists(stats.path)).toBe(false);
+
+      act(() => actions.updateProjectSettings({ autoSave: true }));
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      // A five-minute interval replaces the two-minute one that had a minute left.
+      act(() => actions.updateProjectSettings({ autoSaveIntervalMs: 300_000 }));
+      await act(() => vi.advanceTimersByTimeAsync(299_000));
+      expect(documents().autoSaveStatus).toBeNull();
+      expect(await disk.exists(stats.path)).toBe(false);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      await settleAutoSave();
+      expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+      expect(readHassetHeader(await disk.readBinary(stats.path)).guid).toBe(stats.header.guid);
+      expect(documents().unsavedAssets).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a new asset unsaved when Auto-Save cannot write it, without a prompt, and writes it on the next auto-save", async () => {
+    try {
+      const { stats, disk } = await withAutoSavedDefinition();
+      const write = OpfsStorageAdapter.prototype.writeBinary;
+      const refuse = vi.spyOn(OpfsStorageAdapter.prototype, "writeBinary").mockImplementation(function(this: OpfsStorageAdapter, path, data) {
+        return path === stats.path ? Promise.reject(new Error("Disk refused the file.")) : write.call(this, path, data);
+      });
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(120_000));
+        await settleAutoSave();
+      } finally {
+        refuse.mockRestore();
+      }
+      expect(documents().autoSaveStatus).toMatchObject({ state: "error" });
+      expect(documents().saveFailed).toBeNull();
+      expect(documents().unsavedAssets.map((asset) => asset.path)).toEqual([stats.path]);
+      expect(await disk.exists(stats.path)).toBe(false);
+
+      // Nothing else changed: the failed write alone starts the next interval.
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      await settleAutoSave();
+      expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+      expect(documents().unsavedAssets).toEqual([]);
+      expect(readHassetHeader(await disk.readBinary(stats.path)).guid).toBe(stats.header.guid);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists a never-saved asset as unsaved work when the project closes, and Discard drops it from the catalog", async () => {

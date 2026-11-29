@@ -341,19 +341,27 @@ describe("project schema", () => {
     expect(defaults.compileOnSave).toBe(true);
     expect(defaults.autoSave).toBe(true);
     expect(defaults.autoSaveIntervalMs).toBe(120_000);
-    expect(
-      normalizeProjectSettings({ compileOnSave: false, autoSaveIntervalMs: 5000 })
-        .compileOnSave,
-    ).toBe(false);
-    expect(
-      normalizeProjectSettings({ autoSaveIntervalMs: 0 }).autoSaveIntervalMs,
-    ).toBe(120_000);
+    expect(normalizeProjectSettings({ compileOnSave: false }).compileOnSave).toBe(false);
     // Off is kept, with the interval it returns to when turned on again.
-    expect(normalizeProjectSettings({ autoSave: false, autoSaveIntervalMs: 5000 })).toMatchObject({
+    expect(normalizeProjectSettings({ autoSave: false, autoSaveIntervalMs: 300_000 })).toMatchObject({
       autoSave: false,
-      autoSaveIntervalMs: 5000,
+      autoSaveIntervalMs: 300_000,
     });
     expect(normalizeProjectSettings({ autoSave: "no" } as unknown as Partial<ProjectSettings>).autoSave).toBe(true);
+  });
+
+  it.each([
+    [0, 120_000],
+    [-60_000, 120_000],
+    [Number.NaN, 120_000],
+    ["5" as unknown as number, 120_000],
+    [5_000, 60_000],
+    [60_000, 60_000],
+    [150_000, 180_000],
+    [3_600_000, 3_600_000],
+    [7_200_000, 3_600_000],
+  ])("keeps the Auto-Save Interval to whole minutes from 1 to 60 (%s ms → %s ms)", (stored, expected) => {
+    expect(normalizeProjectSettings({ autoSaveIntervalMs: stored }).autoSaveIntervalMs).toBe(expected);
   });
 
   it("normalizes a missing startup scene guid to null and keeps a stored guid", () => {

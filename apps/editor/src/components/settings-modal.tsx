@@ -19,6 +19,7 @@ import {
   type AssetCreateOptions,
 } from "@haptic/editor-kit";
 import {
+  AUTO_SAVE_INTERVAL_MINUTES,
   MAX_COLLISION_LAYERS,
   normalizeRenderEffectsSettings,
   pixelatedUpscaling,
@@ -264,7 +265,8 @@ export function SettingsModal({
     return available.flatMap((category) => {
       const matches = settingFields.filter((field) =>
         field.categoryId === category.id &&
-        words.every((word) => `${category.label} ${field.sectionTitle ?? ""} ${field.label}`.toLowerCase().includes(word)),
+        // Hyphens are optional: "autosave" finds Auto-Save.
+        words.every((word) => `${category.label} ${field.sectionTitle ?? ""} ${field.label}`.toLowerCase().replace(/-/g, "").includes(word.replace(/-/g, ""))),
       );
       if (matches.length) return matches;
       return words.every((word) => matchesSearch(category.label, category.keywords, word))
@@ -435,21 +437,20 @@ export function SettingsModal({
             </Field>
               <Field className="settings-field settings-field-dependent" data-disabled={!projectDocument.settings.autoSave || undefined}>
               <FieldLabel htmlFor="settings-autosave-interval">
-                  Auto-Save Interval (Seconds)
+                  Auto-Save Interval
               </FieldLabel>
               <NumberField
                 id="settings-autosave-interval"
-                min={1}
+                min={AUTO_SAVE_INTERVAL_MINUTES.min}
+                max={AUTO_SAVE_INTERVAL_MINUTES.max}
+                integer
+                unit="min"
                 rejectOutOfRange
                 disabled={!projectDocument.settings.autoSave}
                 className="min-h-[var(--chrome-row,28px)]"
-                value={Math.round(
-                  projectDocument.settings.autoSaveIntervalMs / 1000,
-                )}
-                onChange={(seconds) => {
-                  updateProjectSettings({
-                    autoSaveIntervalMs: Math.round(seconds * 1000),
-                  });
+                value={Math.round(projectDocument.settings.autoSaveIntervalMs / 60_000)}
+                onChange={(minutes) => {
+                  updateProjectSettings({ autoSaveIntervalMs: Math.round(minutes) * 60_000 });
                 }}
                 data-testid="settings-autosave-interval"
               />

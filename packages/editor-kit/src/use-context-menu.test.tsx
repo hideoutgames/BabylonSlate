@@ -15,13 +15,16 @@ import { dispatchPointerEvent } from "./test-support/pointer-events";
 function TestHost({
   items,
   enabled = true,
+  holdScale,
 }: {
   items: ContextMenuItem[];
   enabled?: boolean;
+  holdScale?: number;
 }) {
   const { menu, closeMenu, bind, openMenuAt } = useContextMenu({
     items,
     enabled,
+    holdScale,
   });
   return (
     <div data-testid="target" {...bind}>
@@ -193,6 +196,36 @@ describe("useContextMenu", () => {
     } finally {
       setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 350 });
     }
+  });
+
+  it("scales the Hold Time by holdScale for a stationary touch hold", async () => {
+    vi.useFakeTimers();
+    setGestureTiming({ holdMs: 600, doubleTapMs: 350 });
+    try {
+      const utils = render(<TestHost items={[{ id: "a", label: "Action", onSelect: vi.fn() }]} holdScale={2} />);
+      const state = () => utils.getByTestId("state").textContent;
+      dispatchPointerEvent(utils.getByTestId("target"), "pointerdown", ORIGIN);
+      await advancePastLongPress(600);
+      expect(state()).toBe("closed");
+      await advancePastLongPress(599);
+      expect(state()).toBe("closed");
+      await advancePastLongPress(1);
+      expect(state()).toBe("open");
+    } finally {
+      setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 350 });
+    }
+  });
+
+  it("still cancels a scaled hold when the finger moves past tolerance, as a hold-then-drag marquee does", async () => {
+    vi.useFakeTimers();
+    const utils = render(<TestHost items={[{ id: "a", label: "Action", onSelect: vi.fn() }]} holdScale={2} />);
+    const target = utils.getByTestId("target");
+    dispatchPointerEvent(target, "pointerdown", ORIGIN);
+    // The marquee arms during the hold, then the drag starts.
+    await advancePastLongPress(CONTEXT_MENU_LONG_PRESS_MS + 100);
+    dispatchPointerEvent(target, "pointermove", { clientX: ORIGIN.clientX + CONTEXT_MENU_MOVE_TOLERANCE_PX + 1, clientY: ORIGIN.clientY });
+    await advancePastLongPress(CONTEXT_MENU_LONG_PRESS_MS * 2);
+    expect(utils.getByTestId("state").textContent).toBe("closed");
   });
 
   it("keeps a held menu open through its retargeted release click and closes on the next backdrop tap", async () => {

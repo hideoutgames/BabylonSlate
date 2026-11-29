@@ -63,6 +63,43 @@ function isEmbeddedSceneScriptHost(options?: ClassEventOptions): boolean {
   return parent === "Scene" || parent === "SceneLayer";
 }
 
+/** The Variables folder of a Scene Script or Scene Layer Script that lists the actors its owner places. */
+export const SCENE_ACTORS_FOLDER_LABEL = "Scene Actors";
+/**
+ * The folder's collapse key (tree row `section-scene-actors`). User category
+ * keys are `<section>|<path>`, so no category can take it.
+ */
+export const SCENE_ACTORS_FOLDER_KEY = "scene-actors";
+
+/** A read-only Scene Actors row: a reference to one placed actor, typed as its Class. */
+export type SceneActorRow = {
+  /** Tree row id; never a Class member id. */
+  id: string;
+  actorId: string;
+  name: string;
+  classId: string;
+  readOnly: true;
+};
+
+/**
+ * One row per actor the script's Scene or Scene Layer places (`ownedActorsOfScene`,
+ * Outliner order), or none for any other Class. They are not variables: they
+ * drop as Get <Actor> and are never saved, renamed, retyped or deleted.
+ */
+export function sceneActorRows(
+  options: Pick<ClassEventOptions, "parentClass"> | undefined,
+  actors: ReadonlyArray<{ id: string; name: string; classId: string }> | undefined,
+): SceneActorRow[] {
+  if (!isEmbeddedSceneScriptHost(options) || !actors) return [];
+  return actors.map((actor) => ({
+    id: `scene-actor:${actor.id}`,
+    actorId: actor.id,
+    name: actor.name,
+    classId: actor.classId,
+    readOnly: true,
+  }));
+}
+
 export function blueprintSectionsForClass(
   options?: ClassEventOptions & { activeFunctionId?: string | null },
 ): BlueprintSection[] {

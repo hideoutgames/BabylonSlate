@@ -57,6 +57,12 @@ export type HeaderReachabilityInput = ExportRootInput & {
 export type ExportReachability = {
   guids: string[];
   bySceneGuid: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * The reached roots every session loads when the game starts, with no Scene naming them: Input assets, subsystem
+   * Classes, the Classes named only by a string (`NAMED_BY_STRING_CLASS_BASES`), the Game Instance Class, the audio
+   * mixer and the render assets. An export marks them `startupRequired`.
+   */
+  startupGuids: ReadonlySet<string>;
 };
 
 export type ExportAssetBytes = {
