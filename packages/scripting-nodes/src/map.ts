@@ -9,7 +9,7 @@ import {
   type PinType,
   defaultValueLiteral,
 } from "@haptic/scripting";
-import { hoistCowHelpers } from "./cow-helpers";
+import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
 
 const K: PinType = { kind: "resolvingWildcard", group: "K" };
@@ -208,7 +208,7 @@ export const mapNodes: NodeDefinition[] = [
         : hoistedCall(ctx, "__map_or", "v, d", "(v !== __MAP_MISS ? v : d)", [result, fallback]);
       return {
         found: `((${result}) !== __MAP_MISS)`,
-        out,
+        out: shareIfContainerType(ctx, outputPinType(ctx, "out"), out),
       };
     },
   },
