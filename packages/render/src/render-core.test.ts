@@ -353,6 +353,31 @@ describe("render scheduler: Play frame cap paced on the display", () => {
     for (const hz of [60, 120, 144]) expect(new Set(gameFrameGaps(0, hz))).toEqual(new Set([1]));
   });
 
+  it("runs and draws every animation frame with a cap at or above the display rate, as with no cap", () => {
+    for (const cap of [0, 60, 1000]) {
+      const scheduler = new RenderScheduler();
+      scheduler.setFrameCap(cap);
+      scheduler.setAlwaysRender(true);
+      const vsync = 1000 / 60;
+      let now = 0;
+      for (let index = 0; index < 30; index++, now += vsync) {
+        scheduler.noteDisplayFrame(now);
+        scheduler.noteGameFrame(now);
+        scheduler.noteRendered(now);
+      }
+      // A long frame, then a callback 5 ms after it: the display allows a frame, so the cap does too.
+      now += 2 * vsync;
+      scheduler.noteDisplayFrame(now);
+      scheduler.noteGameFrame(now);
+      scheduler.noteRendered(now);
+      now += 5;
+      scheduler.noteDisplayFrame(now);
+      expect(scheduler.displayRefreshIntervalMs).toBeCloseTo(vsync, 9);
+      expect(scheduler.shouldRunGameFrame(now), `cap ${cap}`).toBe(true);
+      expect(scheduler.shouldRender(now), `cap ${cap}`).toBe(true);
+    }
+  });
+
   it("leaves a view that notes no display frames (an editor viewport) on the cap's own interval", () => {
     // 60 on 144 Hz without a measurement alternates two and three vsyncs, as the Viewport Frame Cap always has.
     expect(new Set(gameFrameGaps(60, 144, { notesDisplay: false }))).toEqual(new Set([2, 3]));

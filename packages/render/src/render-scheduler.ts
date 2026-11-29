@@ -322,12 +322,16 @@ export class RenderScheduler {
   /**
    * The slot after a frame that ran at `now` for slot `next`. Paced on refresh intervals, one paced interval after the
    * vsync it ran on: a slot then always sits on a vsync, half a refresh from the callbacks around it, so timestamp
-   * jitter (whole-millisecond timers) cannot tip a frame onto a neighbouring vsync. Otherwise the slot keeps its
+   * jitter (whole-millisecond timers) cannot tip a frame onto a neighbouring vsync; a cap at or above the display rate
+   * (one refresh per frame) leaves the next animation frame due whenever it comes. Otherwise the slot keeps its
    * cadence when a callback is slightly late, and rebases after a long suspension instead of catching up.
    */
   private nextSlot(next: number | null, now: number): number {
     const minDelta = this.frameIntervalMs();
-    if (this.display.intervalMs > 0 && Number.isFinite(this.frameCap)) return now + minDelta;
+    const refresh = this.display.intervalMs;
+    // A cap at or above the display rate runs once per refresh, like no cap: every animation frame is due, so a
+    // callback that comes early after a late one (a long frame) is not held to a refresh after it.
+    if (refresh > 0 && Number.isFinite(this.frameCap)) return minDelta <= refresh ? now : now + minDelta;
     const tolerance = this.slotTolerance(minDelta);
     return next !== null && now - next < minDelta - tolerance ? next + minDelta : now + minDelta;
   }
