@@ -5,6 +5,8 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
+import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { waterFootprint, waterRiverCentreline, type WaterBodyProperties } from "@haptic/core";
 import { sceneWaterQualityDeviceClamp, sceneWaterQualityRevision } from "./render-settings";
@@ -370,8 +372,36 @@ export function syncGlobalIndices(s: Surface): void {
   if (empty && was) return;
   if (first === s.indexRows[0] && last === s.indexRows[1]) return;
   s.indexRows[0] = first; s.indexRows[1] = last;
-  const xs = s.gridX, zs = s.gridZ;
-  s.mesh.setIndices(thinnedGridIndices(xs, zs, s.indexRows), s.base.length / 3, true);
+  rewriteIndices(s.mesh, thinnedGridIndices(s.gridX, s.gridZ, s.indexRows));
+}
+
+/**
+ * Gives a mesh of one global SubMesh other triangles over the same vertices, keeping its index buffer and its SubMesh.
+ * `Geometry.setIndices` would release the buffer and make another, mark the SubMeshes' attributes dirty and make a new
+ * SubMesh (`_createGlobalSubMesh(true)`), so every pass drawing it (the scene view's, the depth and reflection passes,
+ * a capture) would process its defines and ask for its Effect again; `updateIndices` makes a new SubMesh too when the
+ * count changes. So: the CPU copy (picking, bounds, the wireframe's lines) takes the new array, the buffer (made
+ * updatable with the grid) is rewritten in place (WebGL's `bufferData` takes any length; the vertex array objects keep the same buffer object), and
+ * the SubMesh draws the new count. The vertex range, and so every bound, is unchanged; the bit width stays right, as
+ * every triangle set keeps the grid's last vertex.
+ */
+function rewriteIndices(mesh: Mesh, indices: number[]): void {
+  const geometry = mesh.geometry, buffer = geometry?.getIndexBuffer();
+  const subMesh = mesh.subMeshes?.length === 1 ? mesh.subMeshes[0] : undefined;
+  if (!geometry || !buffer || !subMesh || !subMesh.IsGlobal) {
+    mesh.setIndices(indices, mesh.getTotalVertices(), true);
+    return;
+  }
+  const engine = mesh.getEngine();
+  geometry._indices = indices;
+  engine.updateDynamicIndexBuffer(buffer, indices, 0);
+  subMesh.indexCount = indices.length;
+  // The wireframe's lines were built from the previous triangles.
+  const lines = subMesh as unknown as { _linesIndexBuffer: DataBuffer | null };
+  if (lines._linesIndexBuffer) {
+    engine._releaseBuffer(lines._linesIndexBuffer);
+    lines._linesIndexBuffer = null;
+  }
 }
 
 /**
