@@ -31,6 +31,8 @@ export interface UseContextMenuOptions {
   enabled?: boolean;
   /** Fixed hold; unset follows the Hold Time setting (`holdDelayMs`). */
   longPressMs?: number;
+  /** Multiplies the Hold Time setting for this surface's touch/pen hold (default 1); `longPressMs` overrides it. */
+  holdScale?: number;
 }
 
 export interface ContextMenuGestureBind {
@@ -59,6 +61,8 @@ export interface UseContextMenuGestureOptions {
   enabled?: boolean;
   /** Fixed hold; unset follows the Hold Time setting (`holdDelayMs`). */
   longPressMs?: number;
+  /** Multiplies the Hold Time setting for this surface's touch/pen hold (default 1); `longPressMs` overrides it. */
+  holdScale?: number;
   /** Consume the click that follows a menu request, so a button bound to it does not also run its action. */
   suppressClickAfterHold?: boolean;
   /**
@@ -132,6 +136,7 @@ export function useContextMenuGesture(
     onMenu,
     enabled = true,
     longPressMs,
+    holdScale = 1,
     suppressClickAfterHold = false,
     exclusive = false,
   } = options;
@@ -300,7 +305,7 @@ export function useContextMenuGesture(
       const timerId = setTimeout(() => {
         clearPress();
         requestMenu(clientX, clientY);
-      }, longPressMs ?? holdDelayMs());
+      }, longPressMs ?? holdDelayMs() * holdScale);
       pressRef.current = {
         pointerId,
         startX: clientX,
@@ -318,7 +323,7 @@ export function useContextMenuGesture(
         },
       };
     },
-    [beginRightPress, clearPress, enabled, exclusive, longPressMs, requestMenu],
+    [beginRightPress, clearPress, enabled, exclusive, holdScale, longPressMs, requestMenu],
   );
 
   const onPointerMove = useCallback(
@@ -379,6 +384,7 @@ export function useContextMenu(
     items,
     enabled = true,
     longPressMs,
+    holdScale,
   } = options;
   const itemsRef = useRef(items);
   useLayoutEffect(() => {
@@ -399,7 +405,7 @@ export function useContextMenu(
     [enabled],
   );
 
-  const gesture = useContextMenuGesture({ enabled, longPressMs, onMenu: openAt });
+  const gesture = useContextMenuGesture({ enabled, longPressMs, holdScale, onMenu: openAt });
 
   useEffect(() => {
     if (!enabled) return;

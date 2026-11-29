@@ -5,7 +5,7 @@ import {
   createMeshComponent,
   createTimelineClip,
 } from "@haptic/core";
-import { MoveNodeCommand, SetGraphActorDefaultsCommand, SetGraphFunctionGraphsCommand, SetGraphOverlayDesignCommand } from "./commands/graph";
+import { MoveNodeCommand, SetGraphActorDefaultsCommand, SetGraphFunctionGraphsCommand, SetGraphGameInstanceDefaultsCommand, SetGraphOverlayDesignCommand } from "./commands/graph";
 import {
   AddActorCommand,
   AddComponentCommand,
@@ -150,6 +150,12 @@ describe("journal", () => {
     const revived = reviveCommand(commandToJournalPayload(new SetGraphActorDefaultsCommand(undefined, actorDefaults)));
     expect(revived).toBeInstanceOf(SetGraphActorDefaultsCommand);
     expect((revived!.apply({ nodes: [], edges: [] }) as { actorDefaults?: unknown }).actorDefaults).toEqual(actorDefaults);
+  });
+
+  it("round-trips SetGraphGameInstanceDefaultsCommand through the journal", () => {
+    const revived = reviveCommand(commandToJournalPayload(new SetGraphGameInstanceDefaultsCommand(undefined, { tickOnPause: true })));
+    expect(revived).toBeInstanceOf(SetGraphGameInstanceDefaultsCommand);
+    expect((revived!.apply({ nodes: [], edges: [] }) as { gameInstanceDefaults?: unknown }).gameInstanceDefaults).toEqual({ tickOnPause: true });
   });
 
   it("round-trips SetGraphOverlayDesignCommand through the journal", () => {

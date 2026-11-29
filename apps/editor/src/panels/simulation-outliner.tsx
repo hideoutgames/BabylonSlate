@@ -38,14 +38,19 @@ export function SimulationOutliner({ store, panel }: { store: SimulationInspecti
     for (const key of byId.keys()) if (!seen.has(key) && query) visit(key, 0);
     return result;
   }, [byId, collapsed, search]);
-  return <PanelFrame title="Simulation Outliner" data-testid="simulation-outliner">
-    <div className="p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Objects" /></div>
-    {state.identityError ? <p role="status" className="px-2 text-xs text-destructive">{state.identityError}</p> : null}
-    <TreeView nodes={nodes} selectedId={state.selected ? runtimeIdentityKey(state.selected) : null}
-      onSelect={key => { const row = byId.get(key); if (row) store.select(row.identity); }}
-      onToggleExpanded={key => setCollapsed(previous => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next; })}
-      emptyLabel={state.connected ? "No Runtime Objects" : "Preparing Simulation…"} />
-    {state.moreIdentities && !state.identitiesLimited ? <Button size="sm" variant="outline" className="m-2" onClick={store.loadMoreIdentities}>Load More Objects</Button> : null}
-    {state.identitiesLimited ? <p className="p-2 text-xs text-muted-foreground">Runtime tree reached its 4,096 object or 512 KiB display limit.</p> : null}
+  // One scroller: the tree scrolls its own rows, so the frame's body only lays them out.
+  return <PanelFrame data-testid="simulation-outliner">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Objects" /></div>
+      {state.identityError ? <p role="status" className="shrink-0 px-2 text-xs text-destructive">{state.identityError}</p> : null}
+      <div className="min-h-0 flex-1">
+        <TreeView nodes={nodes} selectedId={state.selected ? runtimeIdentityKey(state.selected) : null}
+          onSelect={key => { const row = byId.get(key); if (row) store.select(row.identity); }}
+          onToggleExpanded={key => setCollapsed(previous => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next; })}
+          emptyLabel={state.connected ? "No Runtime Objects" : "Preparing Simulation…"} />
+      </div>
+      {state.moreIdentities && !state.identitiesLimited ? <Button size="sm" variant="outline" className="m-2 shrink-0" onClick={store.loadMoreIdentities}>Load More Objects</Button> : null}
+      {state.identitiesLimited ? <p className="shrink-0 p-2 text-xs text-muted-foreground">Runtime tree reached its 4,096 object or 512 KiB display limit.</p> : null}
+    </div>
   </PanelFrame>;
 }

@@ -185,7 +185,8 @@ function DocumentShell({
       className={active ? "flex min-h-0 flex-1 flex-col outline-none" : "hidden"}
       data-testid={testId}
     >
-      <DocumentLockBanner path={path} sourceControl={sourceControl} authoringReason={authoringLock.readOnly ? authoringLock.reason : null} />
+      {/* An authoring lock (Simulation, a pull) outranks source control: offer no Edit Anyway under it. */}
+      {authoringLock.readOnly ? null : <DocumentLockBanner path={path} sourceControl={sourceControl} />}
       <EditorReadOnlyContext.Provider value={authoringLock.readOnly}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           {children}

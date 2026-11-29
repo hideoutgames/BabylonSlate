@@ -21,10 +21,12 @@ Text fields keep the system's own selection, copy and paste menus.
 | Tap | Select an actor. | Select an actor. |
 | One-finger drag | Look around from the camera position. With **Pivot Around Center** on, orbit instead. | Pan the view. |
 | Hold, then drag | — | Draw a selection rectangle. |
+| Hold still about a second | Open the viewport menu (**Reload Scene**, **Frame Selection**). | Open the viewport menu. |
 | Pinch | Zoom toward the view centre. | Zoom around your fingers. |
 | Three-finger drag | Fly: drag sideways to strafe, up and down to move forward and back. | Pan the view. |
 
 - Hold Ctrl, Command or Shift while tapping to add to the selection.
+- The viewport menu waits twice your **Hold Time**, so holding before a drag does not open it.
 - **Drag Select** in the viewport toolbar turns the next one-finger drag into a selection rectangle, in 2D and 3D.
 - Turn on **Joystick** in the viewport's settings menu for an on-screen stick that moves the camera.
 - If pinching is hard for you, turn on **Viewport Zoom Buttons** in **Engine Settings > Accessibility** for **Zoom In** and **Zoom Out** buttons in the corner of viewports and asset previews.
