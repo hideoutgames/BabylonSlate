@@ -24,6 +24,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 - The [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing) passes run afterwards over every layer, the panel's result included, as they do without panels.
 - Taps and clicks reach the content where it shows: inside the rectangle, as if the Material were not there.
 - Part of the panel off screen: only the part on screen is drawn. All of it off screen: nothing of it is drawn.
+- A [Render Transform](../scenes/scene-layers.md#render-transform) on the panel's actor, or on an actor above it, transforms the processed picture as one: the content draws into the image untransformed, and the result is drawn moved, turned, scaled and slanted, so the effect covers the transformed rectangle with the content. Whether it is on screen follows where it is drawn. Taps and clicks still reach the content inside the untransformed rectangle.
 
 ## Notes
 

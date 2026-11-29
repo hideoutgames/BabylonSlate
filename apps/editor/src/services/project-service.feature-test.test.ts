@@ -5,6 +5,7 @@ import {
   componentRenderTransformOf,
   isIdentityRenderTransform,
   isOverlaySlotBoxClass,
+  overlayActorRootBox,
   resolvedOverlayActorSlot,
   overlaySlotParent,
   PLAY_FRAME_CAP_DISPLAY,
@@ -328,14 +329,16 @@ describe("FeatureTest starter", () => {
     expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true, weighted: true, sizedToContent: true, revealed: true, limited: true });
   });
 
-  it("draws an actor's Render Transform over its child, a component's own, and tweens one from a Class", async () => {
+  it("draws an actor's Render Transform over its child, a component's own, a layout box's over what it places, and tweens one from a Class", async () => {
     const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
-    const shown = { carried: false, component: false, tweened: false };
+    const shown = { carried: false, component: false, box: false, tweened: false };
     for (const layer of layers) {
       for (const actor of layer.actors) {
         if (actor.renderTransform && !isIdentityRenderTransform(actor.renderTransform) &&
           layer.actors.some((child) => child.parentId === actor.id)) shown.carried = true;
         if (actor.components.some((component) => !isIdentityRenderTransform(componentRenderTransformOf(component)))) shown.component = true;
+        const box = overlayActorRootBox(actor);
+        if (box && !isIdentityRenderTransform(componentRenderTransformOf(box)) && layer.actors.some((child) => child.parentId === actor.id)) shown.box = true;
       }
     }
     for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Class")) {
@@ -343,7 +346,7 @@ describe("FeatureTest starter", () => {
       if (graph.nodes.some((node) => node.type.startsWith("tween.renderTransform")) &&
         graph.nodes.some((node) => node.type === "scene-layer.getRenderTransform")) shown.tweened = true;
     }
-    expect(shown).toEqual({ carried: true, component: true, tweened: true });
+    expect(shown).toEqual({ carried: true, component: true, box: true, tweened: true });
   });
 
   it("opens every scene without rewriting its Class and Prefab instances", async () => {
