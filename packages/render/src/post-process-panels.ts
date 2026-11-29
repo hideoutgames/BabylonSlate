@@ -1,4 +1,4 @@
-import { renderLayoutWorldMatrix } from "./render-transform";
+import { renderActorEffectToRef, renderLayoutWorldMatrix } from "./render-transform";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -9,6 +9,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 import type { Scene } from "@babylonjs/core/scene";
+import type { DeepImmutable } from "@babylonjs/core/types";
 import type { SceneLayerPostProcessPanelPayload } from "@haptic/bridge";
 import type { MaterialParameterValue, ScenePostProcessEntry } from "@haptic/core";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
@@ -55,6 +56,13 @@ type PanelState = {
   rect: PostProcessPanelRect | null;
   /** What its view draws this frame. */
   objects: AbstractMesh[];
+  /**
+   * This frame's world-space affine of the render transforms the panel actor draws with (its own actor transform,
+   * the boxes it follows and its ancestors'; drawn = laid-out · effect), or null when they change nothing. The view
+   * takes it out of its content and the result quad puts it back, so the processed picture is transformed once.
+   */
+  effect: Matrix | null;
+  effectStorage: Matrix;
 };
 
 type PanelGpuView = {
@@ -69,6 +77,8 @@ type PanelGpuView = {
   presented: boolean;
   /** The view threw: its panel draws as a plain container until the panel list changes. */
   failed: boolean;
+  /** Its camera's projection holds a panel effect's inverse (frozen until the next frame frames it). */
+  skewed: boolean;
 };
 
 const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const;
@@ -84,36 +94,73 @@ const scratchPosition = new Vector3();
 /** Quads drawing panel results; a Desired layer's content bounds leave them out. */
 const resultQuads = new WeakSet<AbstractMesh>();
 const scratchPanelWorld = new Matrix();
+const scratchToPixels = new Matrix();
+const scratchDrawnWorld = new Matrix();
+const scratchFromPixels = new Matrix();
+const scratchEffectInverse = new Matrix();
+const scratchPreimage = new Matrix();
+const scratchSkew = new Matrix();
+const scratchQuadTrs = new Matrix();
+const scratchQuadPivot = new Matrix();
 
 /** Whether `mesh` draws a Post Processing Panel's result rather than layer content. */
 export function isPostProcessPanelResult(mesh: AbstractMesh): boolean {
   return resultQuads.has(mesh);
 }
 
+type PixelBounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+/** The output-pixel bounds (bottom-up) of `points` (world space, z 0 in the panel's frame) mapped by `world` then `toPixels`. */
+function pixelBounds(world: DeepImmutable<Matrix>, toPixels: Matrix,points: readonly (readonly [number, number])[]): PixelBounds {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const [x, y] of points) {
+    Vector3.TransformCoordinatesToRef(scratchCorner.set(x, y, 0), world, scratchCorner);
+    Vector3.TransformCoordinatesToRef(scratchCorner, toPixels, scratchProjected);
+    bounds.minX = Math.min(bounds.minX, scratchProjected.x); bounds.maxX = Math.max(bounds.maxX, scratchProjected.x);
+    bounds.minY = Math.min(bounds.minY, scratchProjected.y); bounds.maxY = Math.max(bounds.maxY, scratchProjected.y);
+  }
+  return bounds;
+}
+
 /**
  * Where a panel (its actor's centred unit square, sized by the actor's scale as a 2D Panel is) lands in the layer's
- * output: the pixels its projected corners cover, rounded outward and clamped to the output. Null when nothing of it
- * is on screen.
+ * output: the pixels its laid-out projected corners cover, rounded outward and clamped to the output. Null when
+ * nothing of it is on screen.
+ *
+ * With `effect`, the world-space affine of the render transforms the panel and its content draw with (drawn =
+ * laid-out · `effect`), the rectangle is still the laid-out one (its result quad is drawn with `effect`), but what
+ * is on screen is the transformed quad: null when that misses the output, and the rectangle is clamped to the part
+ * whose transformed image can reach the output (the output's preimage under `effect`) rather than to the output.
  */
-export function postProcessPanelRect(root: AbstractMesh, camera: Camera, width: number, height: number): PostProcessPanelRect | null {
+export function postProcessPanelRect(root: AbstractMesh, camera: Camera, width: number, height: number, effect?: Matrix | null): PostProcessPanelRect | null {
   // Moved since the last frame drew it: a pose read before the frame recomputes it.
   root.computeWorldMatrix(true);
-  // The laid-out square: a render transform moves what the panel's content draws, never the panel's rectangle.
+  // The laid-out square: a render transform moves what the panel draws as one picture, never the panel's rectangle.
   const world = renderLayoutWorldMatrix(root, scratchPanelWorld);
+  // World to output pixels, bottom-up: the view-projection, then NDC to pixels.
   camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchViewProjection);
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const [x, y] of corners) {
-    Vector3.TransformCoordinatesToRef(scratchCorner.set(x, y, 0), world, scratchCorner);
-    Vector3.TransformCoordinatesToRef(scratchCorner, scratchViewProjection, scratchProjected);
-    const px = (scratchProjected.x + 1) / 2 * width;
-    const py = (scratchProjected.y + 1) / 2 * height;
-    minX = Math.min(minX, px); maxX = Math.max(maxX, px);
-    minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+  Matrix.FromValuesToRef(width / 2, 0, 0, 0, 0, height / 2, 0, 0, 0, 0, 1, 0, width / 2, height / 2, 0, 1, scratchToPixels);
+  scratchViewProjection.multiplyToRef(scratchToPixels, scratchToPixels);
+  const laidOut = pixelBounds(world, scratchToPixels, corners);
+  if (!Number.isFinite(laidOut.minX + laidOut.minY + laidOut.maxX + laidOut.maxY)) return null;
+  let clamp: PixelBounds = { minX: 0, minY: 0, maxX: width, maxY: height };
+  if (effect) {
+    // A transform that collapses the panel draws nothing of it.
+    const m = effect.m;
+    if (!(Math.abs(m[0]! * m[5]! - m[1]! * m[4]!) > 1e-12)) return null;
+    world.multiplyToRef(effect, scratchDrawnWorld);
+    const drawn = pixelBounds(scratchDrawnWorld, scratchToPixels, corners);
+    if (!(drawn.maxX > 0 && drawn.minX < width && drawn.maxY > 0 && drawn.minY < height)) return null;
+    // Output pixels back to laid-out pixels: toPixels⁻¹ · effect⁻¹ · toPixels.
+    scratchToPixels.invertToRef(scratchFromPixels);
+    effect.invertToRef(scratchEffectInverse);
+    scratchFromPixels.multiplyToRef(scratchEffectInverse, scratchPreimage);
+    scratchPreimage.multiplyToRef(scratchToPixels, scratchPreimage);
+    clamp = pixelBounds(Matrix.IdentityReadOnly, scratchPreimage, [[0, 0], [width, 0], [width, height], [0, height]]);
   }
-  if (!Number.isFinite(minX + minY + maxX + maxY)) return null;
   // A hair of float error at an exact pixel edge must not grow the target by a pixel.
-  const x0 = Math.max(0, Math.floor(minX + 1e-4)), y0 = Math.max(0, Math.floor(minY + 1e-4));
-  const x1 = Math.min(width, Math.ceil(maxX - 1e-4)), y1 = Math.min(height, Math.ceil(maxY - 1e-4));
+  const x0 = Math.max(Math.floor(clamp.minX), Math.floor(laidOut.minX + 1e-4)), y0 = Math.max(Math.floor(clamp.minY), Math.floor(laidOut.minY + 1e-4));
+  const x1 = Math.min(Math.ceil(clamp.maxX), Math.ceil(laidOut.maxX - 1e-4)), y1 = Math.min(Math.ceil(clamp.maxY), Math.ceil(laidOut.maxY - 1e-4));
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
 }
 
@@ -177,7 +224,7 @@ export class ScenePostProcessPanels {
         continue;
       }
       if (previous) this.dropView(previous);
-      next.set(spec.slotId, { spec, values, view: null, rect: null, objects: [] });
+      next.set(spec.slotId, { spec, values, view: null, rect: null, objects: [], effect: null, effectStorage: new Matrix() });
     }
     for (const [slotId, panel] of this.panels) if (!next.has(slotId)) this.dropView(panel);
     this.panels.clear();
@@ -213,7 +260,9 @@ export class ScenePostProcessPanels {
     }
     for (const panel of this.order) {
       const root = this.options.slotRoot(panel.spec.slotId);
-      panel.rect = root && !root.isDisposed() ? postProcessPanelRect(root, layerCamera, outputWidth, outputHeight) : null;
+      const live = !!root && !root.isDisposed();
+      panel.effect = live && renderActorEffectToRef(root, panel.effectStorage) ? panel.effectStorage : null;
+      panel.rect = live ? postProcessPanelRect(root, layerCamera, outputWidth, outputHeight, panel.effect) : null;
       panel.objects = [];
       if (!panel.rect || !root) {
         // Off screen: its view keeps its target for when it returns.
@@ -222,7 +271,7 @@ export class ScenePostProcessPanels {
       }
       if (panel.view && !panel.view.failed && (panel.view.width !== panel.rect.width || panel.view.height !== panel.rect.height)) this.dropView(panel);
       if (!panel.view) panel.view = this.createView(panel);
-      if (!panel.view.failed) this.frame(panel.view, panel.rect, root, layerCamera, outputWidth, outputHeight);
+      if (!panel.view.failed) this.frame(panel.view, panel.rect, root, layerCamera, outputWidth, outputHeight, panel.effect);
     }
     const presented = (panel: PanelState) => !!panel.rect && !!panel.view?.presented && !panel.view.failed;
     /** The panel whose result draws `panel`'s quad: the nearest presented panel holding it. */
@@ -369,14 +418,19 @@ export class ScenePostProcessPanels {
       console.warn(`[render] Post Processing Panel ${panel.spec.slotId} draws its content plainly: ${String(error)}`);
       renderer = { render: () => false, setParameter: () => {}, retire: () => Promise.resolve() };
     }
-    return { width, height, camera, output, quad, objectList, renderer, presented: false, failed };
+    return { width, height, camera, output, quad, objectList, renderer, presented: false, failed, skewed: false };
   }
 
   /**
    * Points the view's camera at the panel's pixels of the layer camera's view (same pose, an orthographic window of
    * those pixels) and puts the quad over the same pixels at the panel's depth.
+   *
+   * With an `effect` (the render transforms the panel actor draws with), the view's projection is
+   * `V⁻¹ · effect⁻¹ · V · P`: its content, drawn with the effect, lands where it is laid out, on the panel's untransformed
+   * pixels (its own transforms inside the panel still apply), and the quad's pivot `TRS · effect · TRS⁻¹` draws the
+   * processed picture with the effect, exactly, once. Without one both are as they would be without render transforms.
    */
-  private frame(view: PanelGpuView, rect: PostProcessPanelRect, root: AbstractMesh, layer: TargetCamera, width: number, height: number): void {
+  private frame(view: PanelGpuView, rect: PostProcessPanelRect, root: AbstractMesh, layer: TargetCamera, width: number, height: number, effect: Matrix | null): void {
     const camera = view.camera;
     // The layer camera's pose exactly, so both cameras share one view matrix.
     camera.position.copyFrom(layer.position);
@@ -405,6 +459,29 @@ export class ScenePostProcessPanels {
     if (!quad.rotationQuaternion!.equals(scratchRotation)) quad.rotationQuaternion!.copyFrom(scratchRotation);
     scratchScale.set(rect.width * spanX, rect.height * spanY, 1);
     if (!quad.scaling.equals(scratchScale)) quad.scaling.copyFrom(scratchScale);
+    if (effect) {
+      camera.unfreezeProjectionMatrix();
+      const projection = camera.getProjectionMatrix(true);
+      viewMatrix.invertToRef(scratchSkew);
+      effect.invertToRef(scratchEffectInverse);
+      scratchSkew.multiplyToRef(scratchEffectInverse, scratchSkew);
+      scratchSkew.multiplyToRef(viewMatrix, scratchSkew);
+      scratchSkew.multiplyToRef(projection, projection);
+      camera.freezeProjectionMatrix();
+      view.skewed = true;
+      Matrix.ComposeToRef(quad.scaling, quad.rotationQuaternion!, quad.position, scratchQuadTrs);
+      scratchQuadTrs.invertToRef(scratchQuadPivot);
+      scratchQuadTrs.multiplyToRef(effect, scratchQuadTrs);
+      scratchQuadTrs.multiplyToRef(scratchQuadPivot, scratchQuadPivot);
+    } else {
+      if (view.skewed) {
+        camera.unfreezeProjectionMatrix();
+        camera.getProjectionMatrix(true);
+        view.skewed = false;
+      }
+      scratchQuadPivot.copyFrom(Matrix.IdentityReadOnly);
+    }
+    if (!quad.getPivotMatrix().equalsWithEpsilon(scratchQuadPivot, 1e-9)) quad.setPivotMatrix(scratchQuadPivot, false);
   }
 
   private dropView(panel: PanelState): void {
