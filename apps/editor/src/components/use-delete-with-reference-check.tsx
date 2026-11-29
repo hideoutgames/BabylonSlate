@@ -22,7 +22,8 @@ export type DeleteWithReferenceCheck = {
 
 /**
  * Deletes through a reference check: scans the project for references to the
- * targets and, only when there are some, asks first in a `DeleteReferencesDialog`.
+ * targets and, unless every candidate was read and none references them, asks
+ * first in a `DeleteReferencesDialog` (a scan that fails asks in its could-not-check state).
  * A request made while a scan runs is ignored; one whose panel unmounts is dropped.
  * Render `dialog` once in the calling panel.
  */
@@ -44,8 +45,9 @@ export function useDeleteWithReferenceCheck(): {
       request.perform();
       return;
     }
-    const decide = (result: MemberReferenceResult) => {
-      if (result.total === 0) {
+    // An unknown answer is treated as "may be referenced": only a full scan that found nothing deletes at once.
+    const decide = (result: MemberReferenceResult | null) => {
+      if (result && result.total === 0 && result.unchecked === 0) {
         request.perform();
         return;
       }
@@ -58,22 +60,28 @@ export function useDeleteWithReferenceCheck(): {
       });
     };
     const controller = new AbortController();
-    const assets = assetRegistry?.list?.() ?? [];
-    const scanned = scanMemberReferences({
-      owner: {
-        ...request.owner,
-        name: request.owner.name ??
-          assetRegistry?.getByPath?.(request.owner.path)?.header.name ??
-          (stripAssetFileSuffix(request.owner.path.split("/").at(-1) ?? "") || request.owner.path),
-      },
-      targets: request.targets,
-      registry: assetRegistry,
-      openDocuments: getOpenDocuments(),
-      parentOf: classParentLookup(assets),
-      deletedFunctionIds: request.deletedFunctionIds,
-      includeAllScripts: request.includeAllScripts,
-      signal: controller.signal,
-    });
+    let scanned: ReturnType<typeof scanMemberReferences>;
+    try {
+      const assets = assetRegistry?.list?.() ?? [];
+      scanned = scanMemberReferences({
+        owner: {
+          ...request.owner,
+          name: request.owner.name ??
+            assetRegistry?.getByPath?.(request.owner.path)?.header.name ??
+            (stripAssetFileSuffix(request.owner.path.split("/").at(-1) ?? "") || request.owner.path),
+        },
+        targets: request.targets,
+        registry: assetRegistry,
+        openDocuments: getOpenDocuments(),
+        parentOf: classParentLookup(assets),
+        deletedFunctionIds: request.deletedFunctionIds,
+        includeAllScripts: request.includeAllScripts,
+        signal: controller.signal,
+      });
+    } catch {
+      decide(null);
+      return;
+    }
     if (!(scanned instanceof Promise)) {
       decide(scanned);
       return;
@@ -93,8 +101,7 @@ export function useDeleteWithReferenceCheck(): {
       () => {
         if (controller.signal.aborted) return;
         settle();
-        // A scan that fails outright does not block the delete, which stays undoable.
-        request.perform();
+        decide(null);
       },
     );
   }, [assetRegistry, getOpenDocuments]);

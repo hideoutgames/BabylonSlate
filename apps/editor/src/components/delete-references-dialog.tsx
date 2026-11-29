@@ -21,7 +21,8 @@ export type DeleteReferencesRequest = {
   plural?: boolean;
   /** The delete also removes the nodes in this asset that use it, as Class members do. */
   removesOwnReferences?: boolean;
-  result: MemberReferenceResult;
+  /** What the scan found; null when it could not finish, so the targets may be referenced. */
+  result: MemberReferenceResult | null;
 };
 
 function count(value: number, one: string, many: string): string {
@@ -31,11 +32,18 @@ function count(value: number, one: string, many: string): string {
 /** What the delete does to the references it found. */
 function deleteReferencesDescription(request: DeleteReferencesRequest): string {
   const { result, label, plural, removesOwnReferences } = request;
+  const it = plural ? "them" : "it";
+  const name = plural ? "these members" : label;
+  if (!result) {
+    return `References to ${name} could not be checked. Deleting ${it} may leave references broken.`;
+  }
+  if (result.total === 0) {
+    return `Some assets could not be checked, so ${name} may still be referenced. Deleting ${it} may leave references broken.`;
+  }
   const subject = plural ? "These members are" : `${label} is`;
   const found = `${subject} referenced ${count(result.total, "time", "times")} in ${count(result.byAsset.length, "asset", "assets")}.`;
   const own = result.byAsset.some((entry) => entry.isThisAsset);
   const other = result.byAsset.some((entry) => !entry.isThisAsset);
-  const it = plural ? "them" : "it";
   if (removesOwnReferences && own && other) {
     return `${found} Deleting ${it} removes those nodes in this asset and leaves the references in other assets broken.`;
   }
@@ -45,8 +53,10 @@ function deleteReferencesDescription(request: DeleteReferencesRequest): string {
 
 /**
  * Confirms an undoable delete of something other things reference: the count,
- * the referencing assets, **Cancel** (focused) and **Delete**. Open while
- * `request` is set; Escape and an outside press cancel.
+ * the referencing assets, **Cancel** (focused) and **Delete**. When the scan
+ * failed, or found nothing but could not read every asset, it says references
+ * could not be checked and lists nothing. Open while `request` is set; Escape
+ * and an outside press cancel.
  */
 export function DeleteReferencesDialog({
   request,
@@ -76,7 +86,7 @@ export function DeleteReferencesDialog({
               {deleteReferencesDescription(request)}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <ul
+          {request.result && request.result.byAsset.length > 0 ? <ul
             className="flex max-h-40 min-w-0 flex-col divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm"
             aria-label="Referencing Assets"
             data-testid="delete-references-list"
@@ -94,8 +104,8 @@ export function DeleteReferencesDialog({
                 <Badge variant="outline" className="tabular-nums">{entry.count}</Badge>
               </li>
             ))}
-          </ul>
-          {request.result.unchecked > 0 ? (
+          </ul> : null}
+          {request.result && request.result.total > 0 && request.result.unchecked > 0 ? (
             <p className="text-xs text-muted-foreground" data-testid="delete-references-unchecked">
               Some assets could not be checked.
             </p>
