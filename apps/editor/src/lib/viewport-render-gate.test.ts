@@ -314,7 +314,7 @@ describe("attachViewportRenderGate", () => {
 });
 
 describe("applyLiveEngineSettings", () => {
-  it("inherits project quality until local overrides are explicitly enabled, and restores inheritance", () => {
+  it("inherits Scalability until local overrides are explicitly enabled, and restores inheritance", () => {
     const handle = { setLocalQualityOverrides: vi.fn(), scaling: { setSettingsLevel: vi.fn() }, setTextureBudget: vi.fn() };
     const settings = { hardwareScalingLevel: 2, textureByteCeiling: 1024 * 1024 * 1024 };
     applyLiveEngineSettings(handle, settings);

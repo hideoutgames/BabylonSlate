@@ -131,19 +131,23 @@ export const SHADOW_SETTINGS_SEARCH_TEXT = [
   ...fields.map(({ label, hint }) => (hint ? `${label} ${hint}` : label)),
 ].join(" ");
 
+/**
+ * This device's Shadows (Engine Settings → Scalability), or, with `overrides`, a Scene's overrides of them (Scene
+ * Inspector). `device` is this device's Shadows, which a Scene row shows behind its override.
+ */
 export function ShadowSettingsFields({
-  project,
+  device,
   overrides,
   onChange,
   hideTitle = false,
 }: {
-  project?: ShadowSettings;
+  device?: ShadowSettings;
   overrides?: ShadowOverrides;
   onChange: (value: ShadowOverrides) => void;
   hideTitle?: boolean;
 }) {
   const scene = overrides !== undefined;
-  const defaults = normalizeShadowSettings(project);
+  const defaults = normalizeShadowSettings(device);
   const effective = resolveShadowSettings(defaults, overrides);
   const patch = (
     key: keyof ShadowSettings,
@@ -159,7 +163,7 @@ export function ShadowSettingsFields({
   };
   return (
     <FieldSet
-      data-testid={scene ? "scene-shadow-settings" : "project-shadow-settings"}
+      data-testid={scene ? "scene-shadow-settings" : "device-shadow-settings"}
     >
       <FieldLegend className={hideTitle ? "sr-only" : undefined}>
         Shadows
@@ -169,19 +173,19 @@ export function ShadowSettingsFields({
           if (key !== "enabled" && !effective.enabled) return null;
           if (key === "maxLocalLights" && effective.localLightMode !== "manual")
             return null;
-          const id = `${scene ? "scene" : "project"}-shadow-${key}`;
+          const id = `${scene ? "scene" : "device"}-shadow-${key}`;
           const overridden = scene && Object.hasOwn(overrides, key);
           const choices = options[key];
           const limits =
             key in SHADOW_LIMITS
               ? SHADOW_LIMITS[key as keyof typeof SHADOW_LIMITS]
               : [0, 2048];
-          // Live state stays visible: the project value behind a scene row, as its control shows it, and the current Auto budget.
-          const projectValue = defaults[key];
-          const shown = choices ? choices[String(projectValue)] ?? String(projectValue)
-            : typeof projectValue === "boolean" ? (projectValue ? "On" : "Off") : String(projectValue);
+          // Live state stays visible: this device's value behind a scene row, as its control shows it, and the current Auto budget.
+          const deviceValue = defaults[key];
+          const shown = choices ? choices[String(deviceValue)] ?? String(deviceValue)
+            : typeof deviceValue === "boolean" ? (deviceValue ? "On" : "Off") : String(deviceValue);
           const status = [
-            scene ? `${overridden ? "Scene Override · Project" : "Project Setting"}: ${shown}.` : "",
+            scene ? `${overridden ? "Scene Override · Device" : "Device Setting"}: ${shown}.` : "",
             key === "localLightMode" && effective.localLightMode === "auto"
               ? `Current Auto Budget: ${SHADOW_CAPACITY_PROFILES[effective.profile].autoLocalLights} local shadow lights.`
               : "",
@@ -208,7 +212,7 @@ export function ShadowSettingsFields({
                       onChange(next);
                     }}
                   >
-                    {overridden ? "Reset To Project" : "Override"}
+                    {overridden ? "Reset To Device" : "Override"}
                   </Button>
                 ) : null}
               </div>

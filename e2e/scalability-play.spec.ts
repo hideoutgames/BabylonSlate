@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { PROJECT_FILE, normalizeRenderProjectSettings, type ProjectDocument, type SerializedGraph } from "../packages/core/src/index";
+import { PROJECT_FILE, normalizeRenderingQuality, normalizeRenderProjectSettings, normalizeShadowSettings, type ProjectDocument, type SerializedGraph } from "../packages/core/src/index";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -33,7 +33,7 @@ test("saved Class scalability graphs compile and run with confirmed events in ed
   page.on("pageerror", (error) => errors.push(error.message));
   const files = await minimalProjectFiles();
   const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!)) as ProjectDocument;
-  project.settings.render = normalizeRenderProjectSettings({ mode: "cel", shadows: { enabled: false }, quality: { resolution: { scale: 0.8 }, postprocessing: { antiAliasing: "fxaa" } }, customResolution: true, width: 480, height: 270, blackBars: true });
+  project.settings.render = normalizeRenderProjectSettings({ mode: "cel", customResolution: true, width: 480, height: 270, blackBars: true });
   project.settings.playFrameCap = 30;
   files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
   const version = createDefaultMigrationRegistry().currentVersion("Class");
@@ -89,7 +89,11 @@ test("saved Class scalability graphs compile and run with confirmed events in ed
     for (const [link, [source, sourceHandle, target, targetHandle]] of links.entries()) observer.edges.push({ id: `${id}-color-${link}`, source: source!, sourceHandle: sourceHandle!, target: target!, targetHandle: targetHandle! });
   }
   files.set("assets/SettingsObserver.class.hasset", await encodeAssetDocument({ guid: "30000000-0000-4000-8000-000000000001", type: "Class", name: "SettingsObserver", version, payload: observer as unknown as Record<string, unknown> }, { parentClass: "GameSubsystem" }));
-  await openMinimalTestProject(page, files);
+  // This device's Scalability, which Play starts from: no shadows, a 0.8 Resolution Scale and FXAA.
+  await openMinimalTestProject(page, files, { scalability: {
+    quality: normalizeRenderingQuality({ resolution: { scale: 0.8 }, postprocessing: { antiAliasing: "fxaa" } }),
+    shadows: normalizeShadowSettings({ enabled: false }),
+  } });
   await showOverlayButtons(page, ["console"]);
   await openMainScene(page);
   const editorSize = await page.getByTestId("viewport-canvas").evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height]);

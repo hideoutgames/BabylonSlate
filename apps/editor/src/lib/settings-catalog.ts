@@ -113,6 +113,12 @@ export const ENGINE_CATEGORIES: Array<
     keywords: "frame cap camera preview frame rate fps hardware scaling post processing occlusion culling camera speed fly",
   },
   {
+    id: "scalability",
+    label: "Scalability",
+    keywords:
+      "quality preset overall low medium high ultra device resolution scale textures anisotropy lod bias budget geometry auto lod distance occlusion culling mirror reflections water shading refraction fft post processing anti-aliasing msaa fxaa ambient occlusion volumetric lighting local light budget shadows shadow distance cascades map size filter pcf pcss contact hardening screen-space bias",
+  },
+  {
     id: "assets",
     label: "Assets",
     keywords:
@@ -172,6 +178,7 @@ export const ENGINE_GROUPS: CatalogCategoryGroup[] = [
       "undo",
       "debugger",
       "viewport",
+      "scalability",
       "graph",
       "assets",
       "thumbnails",

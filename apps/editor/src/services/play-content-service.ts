@@ -70,6 +70,7 @@ import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
+import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import {
   collectClassGraphsForPalette,
   collectGraphTypeAssets,
@@ -286,6 +287,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tags,
       collectDataGraphAssets(assets, openDocuments),
       collectGraphTypeSchemas(assets, openDocuments),
+      collectGlobalEventCatalog(assets, openDocuments),
     );
   };
 
@@ -322,10 +324,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const typeSchemas = collectGraphTypeSchemas();
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
+    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
     const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     compileGraphDocuments(graphs, {
       ...EDITOR_PLAY_COMPILE,
       inputAssets,
+      globalEvents,
       dataAssets,
       cache: compileCache,
       enums: typeSchemas.enums,
@@ -334,7 +338,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tagRegistry: tags,
       transformScriptBody,
     });
-    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
+    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, globalEvents, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
     // Open Code assets are read and checked too, so Play reuses their analysis.
     const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
     await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
@@ -346,6 +350,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tags,
       dataAssets,
       typeSchemas,
+      globalEvents,
     );
   };
 
@@ -601,6 +606,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     ]);
     // Every document validates and compiles against the same catalogs: build each once.
     const inputAssets = inputAssetCatalog(assets, openDocuments);
+    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
     const materialDomains = materialDomainsFromAssets(assets, openDocuments);
     const hierarchy = classHierarchyFromParentOf(parentOf);
@@ -643,6 +649,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       members: memberSymbols,
       knownClassIds: [...knownClassIds].sort(),
       inputAssets,
+      globalEvents,
       dataAssets,
       enums: typeSchemas.enums,
       structs: typeSchemas.structs,
@@ -669,6 +676,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         members: memberSymbols,
         knownClassIds,
         inputAssets,
+        globalEvents,
         dataAssets,
         enums: typeSchemas.enums,
         structs: typeSchemas.structs,
@@ -698,6 +706,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const bundles = [
       ...compileGraphDocuments(documents, {
         inputAssets,
+        globalEvents,
         dataAssets,
         enums: typeSchemas.enums,
         structs: typeSchemas.structs,
@@ -711,6 +720,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         cache: compileCache,
         instrumentExecutionTrace: compileOptions?.traceExecution,
         inputAssets,
+        globalEvents,
         dataAssets,
         ...typeSchemas,
         tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,

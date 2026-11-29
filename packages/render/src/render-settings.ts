@@ -17,7 +17,7 @@ import {
   type CelShadingOverrides,
   type CelShadingSettings,
   type RenderMode,
-  type RenderProjectSettings,
+  type RenderSettings,
   normalizeEnvironmentLightingSettings,
   resolveEnvironmentLightingSettings,
   type EnvironmentLightingSettings,
@@ -47,7 +47,7 @@ import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { clampWaterQualityToDevice, type WaterQualityDeviceClamp } from "./water-quality-device";
 
 export type RenderShadingSettings = Partial<
-  Pick<RenderProjectSettings, "mode" | "cel" | "shadows" | "quality" | "environmentLighting" | "effects" | "water" | "customResolution" | "upscaling">
+  Pick<RenderSettings, "mode" | "cel" | "shadows" | "quality" | "environmentLighting" | "effects" | "water" | "customResolution" | "upscaling">
 >;
 type SceneRendering = {
   mode: RenderMode;
@@ -140,7 +140,7 @@ type SceneRendering = {
   maxSamples: number;
 };
 const scenes = new WeakMap<Scene, SceneRendering>();
-/** Scenes whose project quality resolves through another Scene (SceneLayers follow the world). */
+/** Scenes whose quality resolves through another Scene (SceneLayers follow the world). */
 const settingsOwners = new WeakMap<Scene, Scene>();
 let waterRevisions = 0;
 
@@ -488,13 +488,13 @@ export function bumpSceneWaterRevision(scene: Scene): void {
   for (const follower of state.followers) markSceneReadinessDirty(follower, "renderSettings");
 }
 
-/** The Scene whose project quality `scene` renders with: itself unless it follows another. */
+/** The Scene whose quality `scene` renders with: itself unless it follows another. */
 export function renderSettingsOwner(scene: Scene): Scene {
   return settingsOwners.get(scene) ?? scene;
 }
 
 /**
- * Resolve `scene`'s project quality (Water) through `owner`, as SceneLayers do
+ * Resolve `scene`'s quality (Water) through `owner`, as SceneLayers do
  * through the world view. Only the owner receives settings.
  */
 export function followSceneRenderSettings(scene: Scene, owner: Scene): void {
@@ -597,7 +597,7 @@ export function resolveSceneRenderingQuality(scene: Scene): EffectiveRenderingQu
     cached.session === session) return cached.quality;
   const overrides = mergeRenderingQualityOverrides(local, session);
   const resolved = resolveRenderingQuality(project, shadowOverrides, overrides);
-  // A Scene given no project quality (an editor view or asset preview without the project's settings) has no tier to
+  // A Scene given no quality (an editor view or asset preview without render settings) has no tier to
   // take a Resolution Scale from: it draws at full resolution unless an override sets a scale.
   const quality = project.quality || overrides.resolution?.scale !== undefined ? resolved
     : { ...resolved, resolution: { ...resolved.resolution, scale: 1 } };

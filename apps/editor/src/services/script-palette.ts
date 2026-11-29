@@ -16,8 +16,17 @@ import {
   type NodeRegistry,
 } from "@haptic/scripting";
 import { animEventNodeTitle } from "../lib/anim-graph-events";
+import { globalEventNodePins } from "../lib/global-event-catalog";
 import { ANIM_POSE_USE_CACHED_TYPE, cachedPoseNodeTitle } from "@haptic/anim-graph";
-import { sceneAssetClassId } from "@haptic/object-model";
+import {
+  CUSTOM_EASING_CURVE_CLASS_ID,
+  RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
+  RICH_TEXT_2D_DECORATOR_CLASS_ID,
+  RICH_TEXT_2D_LETTER_CLASS_ID,
+  RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
+  sceneAssetClassId,
+} from "@haptic/object-model";
+import { GLOBAL_EVENT_NODE_TYPE_IDS, globalEventNodeTitle } from "@haptic/scripting-nodes";
 import type { PaletteNode, SerializedPin } from "@haptic/graph-ui";
 import { classLineageIncludesAny, isScriptCatalogNodeAllowed, nativeEventStubs } from "../lib/class-members";
 import { newCustomEventName } from "../lib/custom-event-names";
@@ -312,6 +321,7 @@ export function scriptPaletteInjectorKey(
     other,
     functionLibraries: options?.functionLibraries ?? [],
     scriptInterfaces: options?.scriptInterfaces ?? [],
+    globalEvents: options?.globalEvents ?? [],
     subsystemClasses: options?.subsystemClasses ?? [],
     ownedActors: options?.ownedActors ?? [],
     ownedTimelineClips: options?.ownedTimelineClips ?? [],
@@ -487,6 +497,74 @@ function cachedPoseUsePaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptP
   });
 }
 
+/**
+ * Classes whose graphs never run as a live receiver: they have no instance between calls (Function Library, Debug
+ * Command, Rich Text and easing bases, which run on bare instances), or run only while the tree evaluates them
+ * (Behaviour Tree Decorators, Services and Composites). They may call a Global Event but not receive one.
+ */
+const GLOBAL_EVENT_NON_RECEIVER_BASES = [
+  "FunctionLibrary",
+  "DebugCommand",
+  "BTDecorator",
+  "BTService",
+  "BTComposite",
+  RICH_TEXT_2D_LETTER_CLASS_ID,
+  RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
+  RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
+  RICH_TEXT_2D_DECORATOR_CLASS_ID,
+  CUSTOM_EASING_CURVE_CLASS_ID,
+] as const;
+
+/** Whether this graph may hold a Global Event's event node: an event graph whose object lives while the game runs. */
+export function graphReceivesGlobalEvents(options?: ScriptPaletteOptions): boolean {
+  if (options?.activeFunctionId) return false;
+  if (options?.animationGraphHost && options.animationGraphHost !== "object") return false;
+  return !classLineageIncludesAny(GLOBAL_EVENT_NON_RECEIVER_BASES, options);
+}
+
+/**
+ * Call Global <Name> and Add Global <Name> per Global Event. The call goes wherever exec nodes do; the event only
+ * where `graphReceivesGlobalEvents`. Editor-only graphs (Editor Utility Objects, Editor Function Libraries) get
+ * neither: no game runs there to deliver one.
+ */
+function globalEventPaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPaletteOptions): PaletteNode[] {
+  if (isEditorGraphHost(options ?? {}) || isPureAnimGraphHost(options?.animationGraphHost)) return [];
+  const callDef = nodeRegistry.get(GLOBAL_EVENT_NODE_TYPE_IDS.call);
+  const eventDef = nodeRegistry.get(GLOBAL_EVENT_NODE_TYPE_IDS.event);
+  if (!callDef || !eventDef) return [];
+  const receives = graphReceivesGlobalEvents(options);
+  return (options?.globalEvents ?? []).flatMap((entry) => {
+    const pins = globalEventNodePins(entry.fields);
+    const callTitle = globalEventNodeTitle("call", entry.name);
+    const eventTitle = globalEventNodeTitle("event", entry.name);
+    const base = { globalEventGuid: entry.guid, globalEventName: entry.name, pins };
+    const rows: PaletteNode[] = [{
+      id: `${callDef.id}:${entry.guid}`,
+      nodeType: callDef.id,
+      title: callTitle,
+      description: callDef.description,
+      category: callDef.category,
+      searchAliases: ["global event", entry.name],
+      pins: callDef.pins(base),
+      defaultData: { ...base, title: callTitle },
+    }];
+    if (receives) {
+      rows.push({
+        id: `${eventDef.id}:${entry.guid}`,
+        nodeType: eventDef.id,
+        title: `Add Global ${entry.name}`,
+        nodeTitle: eventTitle,
+        description: eventDef.description,
+        category: eventDef.category,
+        searchAliases: ["global event", entry.name],
+        pins: eventDef.pins(base),
+        defaultData: { ...base, title: eventTitle },
+      });
+    }
+    return rows;
+  });
+}
+
 function inputEventPaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPaletteOptions): PaletteNode[] {
   if (options?.activeFunctionId || options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick")) return [];
   return (options?.inputAssets ?? []).flatMap((asset) => {
@@ -567,6 +645,7 @@ function scriptPaletteInjectorNodes(
       ...dispatcherPaletteNodes(nodeRegistry, options),
       ...callFunctionPaletteNodes(nodeRegistry, options),
       ...callInterfacePaletteNodes(nodeRegistry, options),
+      ...globalEventPaletteNodes(nodeRegistry, options),
       ...variableAccessPaletteNodes(nodeRegistry, options),
       ...castPaletteNodes(nodeRegistry, options),
       ...subsystemGetPaletteNodes(nodeRegistry, options),

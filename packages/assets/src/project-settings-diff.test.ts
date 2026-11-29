@@ -95,6 +95,15 @@ describe("diffProjectVersions", () => {
     expect(groups.find((group) => group.id === "audio")?.status).toBe("unchanged");
   });
 
+  it("shows no Scalability or Shadows, which belong to the device, even in a file that still stores them", () => {
+    const stored = manifest({ settings: { render: { quality: { resolution: { scale: 0.5 } }, shadows: { enabled: false, distance: 12 } } } });
+    const result = diff(manifest(), stored);
+    expect(result.status).toBe("unchanged");
+    expect(changes(result)).toEqual([]);
+    const ids = PROJECT_SETTING_ROWS.map((spec) => (spec.kind === "value" ? spec.id : spec.key));
+    expect(ids.filter((id) => /^(quality\.|render\.quality|render\.shadows)/.test(id))).toEqual([]);
+  });
+
   it("shows the project's name, version and appearance, an absent appearance as the default one", () => {
     const result = diff(
       manifest(),
@@ -243,7 +252,7 @@ describe("diffProjectVersions", () => {
       } else leaves.push(path);
     };
     walk(normalizeProjectSettings(undefined), "");
-    expect(leaves.length).toBeGreaterThan(150);
+    expect(leaves.length).toBeGreaterThan(100);
     expect(leaves.filter((leaf) => !covered.some((key) => leaf === key || leaf.startsWith(`${key}.`)))).toEqual([]);
   });
 });

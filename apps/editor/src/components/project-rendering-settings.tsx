@@ -30,11 +30,12 @@ export function ProjectRenderingSettings({
   };
   return (
     <FieldGroup>
-      {RENDERING_SETTINGS_SECTIONS.filter((section) => section.available?.(render) !== false).map((section) => (
-        <SettingsSection key={section.id} id={section.id} title={section.title}>
-          {section.project(context)}
-        </SettingsSection>
-      ))}
+      {RENDERING_SETTINGS_SECTIONS.flatMap(({ id, title, available, project }) =>
+        project && available?.(render) !== false ? [
+          <SettingsSection key={id} id={id} title={title}>
+            {project(context)}
+          </SettingsSection>,
+        ] : [])}
     </FieldGroup>
   );
 }

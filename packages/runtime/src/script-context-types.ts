@@ -626,6 +626,12 @@ export interface ScriptContext {
    */
   callDispatcher(owner: unknown, name: string, values: readonly unknown[]): void;
   /**
+   * Call Global <Name>: runs Global Event `guid` on every object whose script has its event node, in the order
+   * they became active, each with `args` (the event's fields by name), in the caller's frame. No target: the
+   * caller receives it too when it listens. Latent work in a receiver does not hold the caller.
+   */
+  callGlobalEvent(guid: string, args: Record<string, unknown>): void;
+  /**
    * Run a compiled entry point on a specific classId (Call Parent Event).
    * Uses `self` as the receiver so parent graphs see the child instance.
    */

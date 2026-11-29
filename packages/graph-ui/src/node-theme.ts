@@ -127,6 +127,9 @@ export function nodeVisualRole(input: NodeVisualInput): NodeVisualRole {
   if (nodeType === "flow.event.call") {
     return "function";
   }
+  // A Global Event's event node is an event; its call node is a function call, like Call Custom Event.
+  if (nodeType === "globalEvent.event") return "event";
+  if (nodeType === "globalEvent.call") return "function";
   if (nodeType.startsWith("anim.pose.") || nodeType.startsWith("anim.frame.")) return "anim-pose";
   if (nodeType.startsWith("anim.control.")) return "anim-control";
   if (
@@ -177,6 +180,8 @@ export type NodeKind =
   | "latent"
   | "interface"
   | "dispatcher"
+  /** A Global Event's event and call nodes. */
+  | "global-event"
   | "call-event"
   | "call-parent"
   | "flow"
@@ -292,6 +297,7 @@ export function nodeKind(input: NodeKindInput): NodeKind {
   if (anim) return anim;
   if (nodeType === "interface.call" || input.interface === true) return "interface";
   if (nodeType.startsWith("flow.dispatcher.") || nodeType === "flow.delegate.create") return "dispatcher";
+  if (nodeType === "globalEvent.event" || nodeType === "globalEvent.call") return "global-event";
   if (nodeType === "flow.event.call") return "call-event";
   if (nodeType === "flow.event.callParent") return "call-parent";
   if (INPUT_EVENT_TYPE_IDS.has(nodeType) || isTouchEventNodeType(nodeType)) return "input-event";

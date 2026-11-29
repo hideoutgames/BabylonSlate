@@ -1,5 +1,5 @@
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalTicks, normalizePlayFrameCap, normalizeRenderProjectSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalTicks, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -442,7 +442,7 @@ export async function exportGame(
     reverbDecayScale: clampAudioScale(options.reverbDecayScale, 1),
     reverbDampingScale: clampAudioScale(options.reverbDampingScale, 1),
     bundleDebugger: options.bundleDebugger,
-    render: normalizeRenderProjectSettings(options.renderSettings),
+    render: normalizeRenderSettings(options.renderSettings),
     playFrameCap: normalizePlayFrameCap(options.playFrameCap),
     garbageCollectionIntervalTicks: normalizeGarbageCollectionIntervalTicks(options.garbageCollectionIntervalTicks),
     touchMinTargetPx:
@@ -551,7 +551,7 @@ export function parseGameManifest(source: string): GameManifest {
   const collisionPresets = normalizeCollisionPresets(parsed.collisionPresets);
   return {
     ...parsed,
-    render: normalizeRenderProjectSettings(parsed.render),
+    render: normalizeRenderSettings(parsed.render),
     focusNavigation: normalizeFocusNavigationSettings(parsed.focusNavigation),
     sceneLayerPostProcessStack: normalizeSceneLayerPostProcessStack(parsed.sceneLayerPostProcessStack),
     playFrameCap: normalizePlayFrameCap(parsed.playFrameCap),

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  createActor, createDefaultScene, createDefaultSceneLayer, normalizeRenderProjectSettings, MAIN_CLASS_FILE, MAIN_SCENE_FILE, PROJECT_FILE,
-  type ProjectDocument, type SerializedComponent,
+  createActor, createDefaultScene, createDefaultSceneLayer, normalizeRenderingQuality, normalizeShadowSettings, MAIN_CLASS_FILE, MAIN_SCENE_FILE,
+  type SerializedComponent,
 } from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
@@ -72,9 +72,6 @@ test("a Scene Layer keeps its device-pixel size and sharpness at the Low and Hig
   page.on("pageerror", (error) => errors.push(error.message));
   const files = await minimalProjectFiles();
   const versions = createDefaultMigrationRegistry();
-  const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!)) as ProjectDocument;
-  project.settings.render = normalizeRenderProjectSettings({ shadows: { enabled: false } });
-  files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
   const layerGuid = "00000000-0000-4000-8000-000000000041";
   const materialGuid = "00000000-0000-4000-8000-000000000042";
   const classGuid = "00000000-0000-4000-8000-000000000002";
@@ -106,7 +103,11 @@ test("a Scene Layer keeps its device-pixel size and sharpness at the Low and Hig
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
     guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown>,
   }, { dependencies: [layerGuid] }));
-  await openMinimalTestProject(page, files);
+  // This device draws no shadows (Engine Settings → Scalability).
+  await openMinimalTestProject(page, files, { scalability: {
+    quality: normalizeRenderingQuality({ ...normalizeRenderingQuality(undefined), resolution: { scale: 1 } }),
+    shadows: normalizeShadowSettings({ enabled: false }),
+  } });
   await showOverlayButtons(page, ["console"]);
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);

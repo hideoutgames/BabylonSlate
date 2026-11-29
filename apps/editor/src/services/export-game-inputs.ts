@@ -75,6 +75,7 @@ const JSON_TYPES = new Set<string>([
   "ColorCurve",
   "GlobalParameterCollection",
   "ScriptInterface",
+  "GlobalEvent",
   "AudioMixer",
   "AudioChannel",
   "SoundAttenuation",

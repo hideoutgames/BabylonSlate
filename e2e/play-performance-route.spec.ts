@@ -12,7 +12,8 @@ import {
   distribution,
   graphicsAdapter,
   playPerformanceRoom,
-  projectFilesWithQuality,
+  performanceProjectFiles,
+  scalabilityAt,
 } from "./play-performance-fixture";
 
 /**
@@ -119,7 +120,7 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
   test.setTimeout(WARMUP_MS + SAMPLE_MS * SAMPLES + 300_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await openMinimalTestProject(page, await projectFilesWithQuality(QUALITY));
+  await openMinimalTestProject(page, await performanceProjectFiles(), { scalability: scalabilityAt(QUALITY) });
   await openMainScene(page);
   const setupStarted = Date.now();
   await setPreviewScene(page, playPerformanceRoom(), 120_000);

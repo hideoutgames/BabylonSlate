@@ -36,6 +36,7 @@ const ASSET_FILE_SUFFIXES = [
   ".datatree.hasset",
   ".floatcurve.hasset",
   ".globalparams.hasset",
+  ".globalevent.hasset",
   ".timeline.hasset",
   ".timelineclip2d.hasset",
   ".timelineclip3d.hasset",

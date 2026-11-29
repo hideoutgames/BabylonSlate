@@ -1,7 +1,7 @@
 import type { SaveGameConfiguration } from "@haptic/core";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
-import { CODE_ASSET_TYPE, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
   exportGame,
@@ -32,6 +32,7 @@ import {
   type ExportPreset,
   type PluginEnableOverride,
   type RenderProjectSettings,
+  type RenderSettings,
   type SceneLayerPostProcessEntry,
   isErr,
   isOk,
@@ -143,7 +144,8 @@ export type CollectExportGameParams = {
   audioReverbByGuid?: (guid: string) => Uint8Array | null;
   /** Raw binary Landscape (`HPLD`) and Foliage (`HPFG`) chunks owned by a Scene. */
   componentChunksByGuid?: (guid: string) => ReadonlyArray<{ chunkId: string; bytes: Uint8Array; sha256?: string }>;
-  renderSettings: RenderProjectSettings;
+  /** The project's rendering settings with the packaging device's Scalability: the game's starting values. */
+  renderSettings: RenderSettings;
   defaultFontGuid?: string | null;
   /** Project Global Fallback, written to game.json for the player's font stacks. */
   globalFallback?: string;
@@ -605,6 +607,13 @@ export async function collectAndExportGame(
     if (!isInputAssetType(asset.type) || !closure.value.guids.includes(asset.guid)) return [];
     return [{ ...normalizeInputAssetPayload(asset.type, params.payloadByGuid?.(asset.guid)), guid: asset.guid, name: asset.name, type: asset.type }];
   });
+  // Global Event nodes compile against their asset's fields; the game itself never reads the asset.
+  const globalEvents = params.assets.flatMap((asset) => {
+    const stored = asset.type === GLOBAL_EVENT_ASSET_TYPE ? params.payloadByGuid?.(asset.guid) : undefined;
+    if (stored === undefined) return [];
+    const payload = normalizeGlobalEventPayload(stored, asset.name);
+    return [{ guid: asset.guid, name: payload.name, fields: payload.fields }];
+  });
   const dataCatalog: DataAssetCatalogEntry[] = params.assets.flatMap((asset) => {
     const type = asset.type;
     if (type !== "DataDefinition" && type !== "DataTree" && type !== "Structure" && type !== "Enum") return [];
@@ -635,6 +644,7 @@ export async function collectAndExportGame(
       transformScriptBody,
       stripDevelopmentOnly: !bundleDebugger,
       inputAssets,
+      globalEvents,
       dataAssets,
       ...typeSchemas,
       tagRegistry: params.tagRegistry,

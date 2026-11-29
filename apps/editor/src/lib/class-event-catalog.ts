@@ -20,7 +20,7 @@ import {
   engineClassEvents,
   engineNativeEventsFor,
 } from "@haptic/object-model";
-import { OWNED_ACTOR_GET_NODE_ID, OWNED_COMPONENT_GET_NODE_ID, OWNED_TIMELINE_CLIP_GET_NODE_ID, SUBSYSTEM_GET_NODE_ID, TIMELINE_CREATE_CLIP_NODE_ID, TIMELINE_GET_CLIP_NODE_ID, isTimelineProxyPickerNode, isDispatcherNodeType } from "@haptic/scripting-nodes";
+import { OWNED_ACTOR_GET_NODE_ID, OWNED_COMPONENT_GET_NODE_ID, OWNED_TIMELINE_CLIP_GET_NODE_ID, SUBSYSTEM_GET_NODE_ID, TIMELINE_CREATE_CLIP_NODE_ID, TIMELINE_GET_CLIP_NODE_ID, isTimelineProxyPickerNode, isDispatcherNodeType, isGlobalEventNodeType } from "@haptic/scripting-nodes";
 
 export const NATIVE_CLASS_EVENT_TYPES: readonly string[] = ACTOR_LIFECYCLE_EVENTS.map((event) => event.eventType);
 
@@ -375,6 +375,10 @@ export function isScriptCatalogNodeAllowed(
     return false;
   }
   if (nodeId === "interface.call") {
+    return false;
+  }
+  // One Call Global <Name> and one Add Global <Name> row per Global Event asset are injected instead.
+  if (isGlobalEventNodeType(nodeId)) {
     return false;
   }
   if (
