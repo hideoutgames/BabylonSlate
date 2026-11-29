@@ -113,7 +113,7 @@ export function AlignmentControl({
         disabled={disabled}
         onValueChange={(next) => {
           // Pressing the chosen option again keeps it: exactly one is always chosen.
-          const picked = next.find((entry) => entry !== value);
+          const picked = next.find((entry) => !pressed.includes(entry));
           if (typeof picked === "string") onChange(picked);
         }}
         aria-label={ariaLabel}

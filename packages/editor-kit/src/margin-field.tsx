@@ -163,7 +163,10 @@ export function MarginField({
           disabled={disabled}
           value={draft ?? (mixed ? "" : formatMarginValue(value, precision))}
           placeholder={mixed ? MIXED_VALUES_LABEL : undefined}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            finishedRef.current = false;
+            setDraft(event.target.value);
+          }}
           onKeyDown={onKeyDown}
           onBlur={() => {
             // Leaving commits a valid entry; a rejected one gives the field its value back.
