@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE,
+  createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE, renderTransformOf,
   type SerializedActor, type SerializedComponent,
 } from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -266,4 +266,120 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
   await canvas.screenshot({ path: testInfo.outputPath("scene-layer-post-process-panel.png") });
   await page.getByTestId("play-overlay-close").click();
   expect(errors).toEqual([]);
+});
+
+const TINT_GUID = "00000000-0000-4000-8000-000000000066";
+const WHITE_GUID = "00000000-0000-4000-8000-000000000067";
+const TURNED_LAYER_GUID = "00000000-0000-4000-8000-000000000068";
+const UPRIGHT_LAYER_GUID = "00000000-0000-4000-8000-000000000069";
+const UPRIGHT_SCENE_GUID = "00000000-0000-4000-8000-00000000006a";
+
+test.describe("a Post Processing Panel under a Render Transform", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test("tints the turned rectangle as one picture with its content, not the upright one", async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const files = await minimalProjectFiles();
+    const versions = createDefaultMigrationRegistry();
+    const white = createDefaultMaterialDocument("White", "ui");
+    white.nodes[0]!.properties.value = [1, 1, 1];
+    files.set("assets/White.material.hasset", await encodeAssetDocument({
+      guid: WHITE_GUID, type: "Material", name: "White", version: versions.currentVersion("Material"), payload: white as unknown as Record<string, unknown>,
+    }));
+    // A strong colour pass: colour times (1, 0.15, 0.15), alpha kept.
+    const tint = createDefaultMaterialDocument("Tint", "postProcess");
+    tint.nodes.push(
+      { id: "tint", type: "param.vec4", position: { x: 0, y: 0 }, properties: { name: "Tint", value: [1, 0.15, 0.15, 1] } },
+      { id: "multiply", type: "math.multiply", position: { x: 0, y: 0 }, properties: {} },
+    );
+    tint.edges = tint.edges.filter((entry) => entry.id !== "e-scene-output");
+    tint.edges.push(
+      { id: "color", sourceNodeId: "sceneColor", sourcePinId: "color", targetNodeId: "multiply", targetPinId: "a" },
+      { id: "tint", sourceNodeId: "tint", sourcePinId: "out", targetNodeId: "multiply", targetPinId: "b" },
+      { id: "out", sourceNodeId: "multiply", sourcePinId: "out", targetNodeId: "output", targetPinId: "color" },
+    );
+    files.set("assets/Tint.material.hasset", await encodeAssetDocument({
+      guid: TINT_GUID, type: "Material", name: "Tint", version: versions.currentVersion("Material"), payload: tint as unknown as Record<string, unknown>,
+    }));
+    // An 8 × 6 panel at the centre of a 32 × 18 canvas, filled by a white child it places; one layer turns it 30°.
+    const layer = async (guid: string, name: string, rotation: number) => {
+      const document = createDefaultSceneLayer();
+      document.settings.canvas = { ...document.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+      document.actors = [
+        { ...createActor("panel", "Panel", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] },
+          components: [{ id: "pp", classId: "2DPostProcessingPanelComponent", properties: { enabled: true, materialGuid: TINT_GUID } }] }),
+        ...(rotation ? { renderTransform: renderTransformOf({ rotation }) } : {}) },
+        createActor("fill", "Fill", { classId: "SceneLayerActor", parentId: "panel",
+          layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill", marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0 },
+          components: [{ id: "white", classId: "2DMaterialComponent", properties: { materialGuid: WHITE_GUID } }] }),
+      ];
+      files.set(`assets/${name}.scenelayer.hasset`, await encodeAssetDocument({
+        guid, type: "SceneLayer", name, version: versions.currentVersion("SceneLayer"), payload: document as unknown as Record<string, unknown>,
+      }, { dependencies: [TINT_GUID, WHITE_GUID] }));
+    };
+    await layer(TURNED_LAYER_GUID, "Turned", 30);
+    await layer(UPRIGHT_LAYER_GUID, "Upright", 0);
+    const scene = async (guid: string, file: string, name: string, layerGuid: string) => {
+      const document = createDefaultScene();
+      document.actors = document.actors.filter((actor) => actor.id === document.settings.defaultCameraActorId);
+      // A dark blue world, so the tint and the world never look alike.
+      document.settings.environmentColor = [0, 0, 0.3];
+      document.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 1, enabled: true }];
+      files.set(file, await encodeAssetDocument({
+        guid, type: "Scene", name, version: versions.currentVersion("Scene"), payload: document as unknown as Record<string, unknown>,
+      }, { dependencies: [layerGuid] }));
+    };
+    await scene(PLAIN_SCENE_GUID, MAIN_SCENE_FILE, "Main", TURNED_LAYER_GUID);
+    await scene(UPRIGHT_SCENE_GUID, "assets/Upright.scene.hasset", "Upright", UPRIGHT_LAYER_GUID);
+
+    await openMinimalTestProject(page, files);
+    await showOverlayButtons(page, ["console"]);
+    await openMainScene(page);
+    await clickPlayAndWaitForOverlay(page);
+    const canvas = page.getByTestId("play-canvas");
+    /** The mean RGB around a point in layer units (Fit To Screen: the 32 × 18 canvas widened to the frame's aspect). */
+    const at = async (name: string, [x, y]: readonly [number, number]) => {
+      const size = await page.evaluate((key) => {
+        const image = (globalThis as unknown as FrameHost).__panelFrames[key]!;
+        return { width: image.width, height: image.height };
+      }, name);
+      const aspect = size.width / size.height;
+      const spanX = aspect >= 32 / 18 ? 18 * aspect : 32, spanY = aspect >= 32 / 18 ? 18 : 32 / aspect;
+      return sample(page, name, 0.5 + x / spanX, 0.5 - y / spanY);
+    };
+    const tinted = (rgb: number[]) => rgb[0]! > 170 && rgb[1]! < 110 && rgb[2]! < 110;
+    const world = (rgb: number[]) => rgb[0]! < 40 && rgb[1]! < 40;
+    // Inside the turned panel only (near its top-right corner), inside the upright one only, and the centre.
+    const TURNED_ONLY = [1.78, 3.92] as const, UPRIGHT_ONLY = [3.7, 2.7] as const, CENTRE = [0, 0] as const;
+    const shots = process.env.HAPTIC_E2E_SHOTS;
+    const shot = (name: string) => shots ? `${shots}/${name}.png` : testInfo.outputPath(`${name}.png`);
+
+    await expect.poll(async () => {
+      await capture(page, "turned");
+      return tinted(await at("turned", CENTRE)) && tinted(await at("turned", TURNED_ONLY));
+    }, { timeout: 60_000, intervals: [250] }).toBe(true);
+    await settledFrame(page, "turned");
+    // The tint covers the turned rectangle, as its content does, and leaves the upright one's corner alone.
+    expect(tinted(await at("turned", TURNED_ONLY))).toBe(true);
+    expect(world(await at("turned", UPRIGHT_ONLY))).toBe(true);
+    await canvas.screenshot({ path: shot("pp-panel-rotated-play") });
+
+    await page.getByTestId("play-console-open").click();
+    await page.getByTestId("debug-console-input").fill(`changescene ${UPRIGHT_SCENE_GUID}`);
+    await page.getByTestId("debug-console-submit").click();
+    await page.getByTestId("debug-console").getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 60_000 });
+    await expect.poll(async () => {
+      await capture(page, "upright");
+      return tinted(await at("upright", UPRIGHT_ONLY));
+    }, { timeout: 60_000, intervals: [250] }).toBe(true);
+    await settledFrame(page, "upright");
+    expect(tinted(await at("upright", CENTRE))).toBe(true);
+    expect(world(await at("upright", TURNED_ONLY))).toBe(true);
+    await canvas.screenshot({ path: shot("pp-panel-upright-play") });
+    await page.getByTestId("play-overlay-close").click();
+    expect(errors).toEqual([]);
+  });
 });

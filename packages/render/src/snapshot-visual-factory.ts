@@ -90,6 +90,7 @@ import {
 } from "./snapshot-illumination";
 import { attachPlaySpringArms } from "./snapshot-spring-arms";
 import {
+  notePlayVisualAttachment,
   rememberPlayVisualAncestors,
   rememberPlayVisualComponents,
   restoreComponentPoses,
@@ -266,9 +267,10 @@ export function createPlayVisual(
       let attachment: TransformNode = child;
       const ancestors: TransformNode[] = [];
       chains.set(part.componentId, ancestors);
-      for (const transform of part.parentTransforms ?? []) {
+      for (const [index, transform] of (part.parentTransforms ?? []).entries()) {
         const ancestor = new TransformNode(`${child.name}-attachment`, scene);
         ancestors.push(ancestor);
+        notePlayVisualAttachment(root, ancestor, part.parentIds?.[index]);
         ancestor.position.copyFromFloats(transform.position.x, transform.position.y, transform.position.z);
         ancestor.rotationQuaternion = new Quaternion(transform.rotation.x, transform.rotation.y, transform.rotation.z, transform.rotation.w);
         ancestor.scaling.copyFromFloats(transform.scale.x, transform.scale.y, transform.scale.z);

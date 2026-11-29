@@ -37,11 +37,32 @@ import {
  */
 export interface NodeRenderTransformSpec {
   component?: RenderTransform2D | null;
+  /** The component transform's rectangle in the node's unit space, for a node that draws none (a layout box's). */
+  componentRect?: RenderTransformRect;
   actor?: RenderTransform2D | null;
+  /**
+   * A component whose render transform turns its whole actor (a Post Processing Panel's: it transforms the panel's
+   * picture), about its own rectangle in its own laid-out frame; applied first in the actor part, as a component's
+   * transform comes before its actor's.
+   */
+  wholeActorComponent?: RenderTransformBoxFollow | null;
+  /**
+   * Layout boxes of the parent actor this actor root is placed in, innermost first: each turns the actor about the
+   * box's rectangle as if it were the box's child, after its own actor transform and before what it `inherit`s.
+   */
+  boxes?: readonly RenderTransformBoxFollow[];
   /** Flat Play roots: the parent actor root whose actor render transform this node also draws with. */
   inherit?: TransformNode | null;
   /** The meshes the actor render transform's pivot rectangle bounds (default: the node's own drawn rectangle). */
   actorRectSources?: () => readonly AbstractMesh[];
+}
+
+/** A layout box an actor root follows (`NodeRenderTransformSpec.boxes`). */
+export interface RenderTransformBoxFollow {
+  transform: RenderTransform2D;
+  /** The box's laid-out world matrix, written to `out` (its rectangle is `rect` in its unit space); null when unknown. */
+  frame(out: Matrix): Matrix | null;
+  rect: RenderTransformRect;
 }
 
 interface NodeState {
@@ -68,6 +89,11 @@ const scratchInverse = new Matrix();
 const scratchFrame = new Matrix();
 const scratchPart = new Matrix();
 const scratchPivot = new Matrix();
+const scratchBoxFrame = new Matrix();
+const scratchBoxPivot = new Matrix();
+const scratchBoxInverse = new Matrix();
+const scratchBoxPart = new Matrix();
+const scratchEffect = new Matrix();
 const scratchQuaternion = new Quaternion();
 const scratchCorner = new Vector3();
 const scratchPoint = new Vector3();
@@ -120,6 +146,15 @@ export function renderLayoutWorldMatrix(node: TransformNode, out: Matrix = new M
   return out;
 }
 
+/** The laid-out world of the node's TRS frame (`TRS · parent`, without its own pivot): what child actors and boxes are posed in. */
+export function renderLayoutFrameWorld(node: TransformNode, out: Matrix = new Matrix()): Matrix {
+  trsToRef(node, out);
+  const parent = node.parent;
+  if (isTransformNode(parent)) out.multiplyToRef(renderLayoutWorldMatrix(parent), out);
+  else if (parent) out.multiplyToRef(parent.getWorldMatrix(), out);
+  return out;
+}
+
 /** World-axis bounds of the mesh's local box at its laid-out pose (its world bounds when nothing transforms it). */
 export function renderLayoutWorldBounds(mesh: AbstractMesh): { minX: number; minY: number; maxX: number; maxY: number; minZ: number; maxZ: number } {
   const box = mesh.getBoundingInfo().boundingBox;
@@ -165,7 +200,9 @@ function sceneStateOf(scene: Scene): SceneState {
 
 function hasSpec(spec: NodeRenderTransformSpec): boolean {
   return !!(spec.component && !isIdentityRenderTransform(spec.component)) ||
-    !!(spec.actor && !isIdentityRenderTransform(spec.actor)) || !!spec.inherit;
+    !!(spec.actor && !isIdentityRenderTransform(spec.actor)) || !!spec.inherit ||
+    !!spec.boxes?.some((box) => !isIdentityRenderTransform(box.transform)) ||
+    !!(spec.wholeActorComponent && !isIdentityRenderTransform(spec.wholeActorComponent.transform));
 }
 
 /**
@@ -204,6 +241,36 @@ export function setNodeRenderTransform(node: TransformNode, spec: NodeRenderTran
 /** The spec a node draws with, if any. */
 export function nodeRenderTransformSpec(node: TransformNode): NodeRenderTransformSpec | null {
   return states.get(node)?.spec ?? null;
+}
+
+/**
+ * What the actor-level render transforms a node draws with (its own actor part, the boxes it follows, what it
+ * inherits and what its Babylon ancestors draw with) do in world space: the affine `E` with drawn = laid-out · `E`
+ * (row vectors) for everything its child actors and component visuals draw beneath its own component transform.
+ * Written to `out`, synced for the current pose; false (and identity) when they change nothing.
+ */
+export function renderActorEffectToRef(node: TransformNode, out: Matrix): boolean {
+  out.copyFrom(Matrix.IdentityReadOnly);
+  if (!hasRenderTransform(node)) return false;
+  const state = states.get(node);
+  if (state) syncNodeRenderTransform(node, ++sceneStateOf(node.getScene()).stamp);
+  // E = F⁻¹ · actor part · TRS · D(parent), with F = TRS · L(parent) the TRS frame's laid-out world.
+  const parent = node.parent;
+  trsToRef(node, scratchTrs);
+  const frame = scratchEffect.copyFrom(scratchTrs);
+  if (isTransformNode(parent)) frame.multiplyToRef(renderLayoutWorldMatrix(parent), frame);
+  else if (parent) frame.multiplyToRef(parent.getWorldMatrix(), frame);
+  if (state) state.actorPart.multiplyToRef(scratchTrs, out);
+  else out.copyFrom(scratchTrs);
+  if (isTransformNode(parent)) out.multiplyToRef(parent.computeWorldMatrix(), out);
+  else if (parent) out.multiplyToRef(parent.getWorldMatrix(), out);
+  frame.invertToRef(scratchInverse);
+  scratchInverse.multiplyToRef(out, out);
+  if (out.equalsWithEpsilon(Matrix.IdentityReadOnly, 1e-9)) {
+    out.copyFrom(Matrix.IdentityReadOnly);
+    return false;
+  }
+  return true;
 }
 
 /** Recompute every render-transformed node of the Scene (its frames' before-render step; tests call it directly). */
@@ -293,6 +360,25 @@ function writePivot(node: TransformNode, pivot: Matrix): void {
   }
 }
 
+/**
+ * A framed transform (a box the actor is placed in, a whole-actor component) moved into the TRS frame `trsWorld`:
+ * `F(n) · F(b)⁻¹ · U(b) · F(b) · F(n)⁻¹`, its transform about its rectangle in its laid-out frame `F(b)`, so the node
+ * draws as a Babylon child of that frame's node would. False when it changes nothing.
+ */
+function framePartToRef(follow: RenderTransformBoxFollow, trsWorld: Matrix, out: Matrix): boolean {
+  if (isIdentityRenderTransform(follow.transform)) return false;
+  const frame = follow.frame(scratchBoxFrame);
+  if (!frame) return false;
+  unitPivotToRef(follow.transform, frame, follow.rect, scratchBoxPivot);
+  frame.invertToRef(scratchBoxInverse);
+  trsWorld.multiplyToRef(scratchBoxInverse, out);
+  out.multiplyToRef(scratchBoxPivot, out);
+  out.multiplyToRef(frame, out);
+  trsWorld.invertToRef(scratchBoxInverse);
+  out.multiplyToRef(scratchBoxInverse, out);
+  return true;
+}
+
 function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   const state = states.get(node)!;
   if (state.stamp === stamp) return state.actorPart;
@@ -304,12 +390,18 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   const trsWorld = scratchTrs.clone();
   if (isTransformNode(parent)) trsWorld.multiplyToRef(renderLayoutWorldMatrix(parent), trsWorld);
   else if (parent) trsWorld.multiplyToRef(parent.getWorldMatrix(), trsWorld);
-  // Actor part: own actor transform, then what a flat root inherits.
+  // Actor part: a whole-actor component's transform, the own actor transform, the boxes it is placed in, then what a
+  // flat root inherits.
   const actorPart = state.actorPart;
   actorPart.copyFrom(Matrix.IdentityReadOnly);
+  if (spec.wholeActorComponent && framePartToRef(spec.wholeActorComponent, trsWorld, scratchBoxPart)) actorPart.copyFrom(scratchBoxPart);
   if (spec.actor && !isIdentityRenderTransform(spec.actor)) {
     const sources = spec.actorRectSources?.() ?? [node];
-    unitPivotToRef(spec.actor, trsWorld, rectIn(trsWorld, sources.length ? sources : [node]), actorPart);
+    unitPivotToRef(spec.actor, trsWorld, rectIn(trsWorld, sources.length ? sources : [node]), scratchBoxPart);
+    actorPart.multiplyToRef(scratchBoxPart, actorPart);
+  }
+  for (const box of spec.boxes ?? []) {
+    if (framePartToRef(box, trsWorld, scratchBoxPart)) actorPart.multiplyToRef(scratchBoxPart, actorPart);
   }
   const inherit = spec.inherit && !spec.inherit.isDisposed() && states.has(spec.inherit) ? spec.inherit : null;
   if (inherit) {
@@ -332,7 +424,7 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   scratchPivot.copyFrom(Matrix.IdentityReadOnly);
   if (spec.component && !isIdentityRenderTransform(spec.component)) {
     const visualWorld = state.base.multiply(trsWorld);
-    unitPivotToRef(spec.component, visualWorld, rectIn(visualWorld, [node]), scratchPivot);
+    unitPivotToRef(spec.component, visualWorld, spec.componentRect ?? rectIn(visualWorld, [node]), scratchPivot);
   }
   scratchPivot.multiplyToRef(state.base, scratchPivot);
   scratchPivot.multiplyToRef(actorPart, scratchPivot);
