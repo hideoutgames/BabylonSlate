@@ -38,7 +38,7 @@ A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overl
 
 | Pair | Result |
 | --- | --- |
-| Two solid colliders | They block each other. [Event On Hit](../scripting/class/event-on-hit.md) runs on both actors for every physics step they touch. |
+| Two solid colliders | They block each other. [Event On Hit](../scripting/class/event-on-hit.md) runs on both actors for every physics step they touch, so a frame that runs several steps can run it several times, and a frame that runs none does not run it. |
 | At least one collider with **Is Trigger** on | They pass through. [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md) runs when they start overlapping and [Event On End Overlap](../scripting/class/event-on-end-overlap.md) when they separate. No hit is reported. |
 
 To handle these events, add **Event On Hit**, **Event On Begin Overlap** or **Event On End Overlap** to the actor's Class graph. On Hit gives you the other actor, the contact location and the normal.

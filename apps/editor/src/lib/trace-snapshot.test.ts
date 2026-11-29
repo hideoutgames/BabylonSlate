@@ -12,6 +12,8 @@ import type { TraceFrame } from "@haptic/debugger";
 
 const frame: TraceFrame = {
   tickIndex: 99,
+  deltaSeconds: 1 / 60,
+  physicsSteps: 1,
   timeDilation: 1,
   scriptMs: 1,
   physicsMs: 2,

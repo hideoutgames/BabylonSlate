@@ -83,7 +83,7 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     embeddedScriptHooks: () => rt.scriptRuntime.embeddedScriptHooks(),
     startWorld: () => {
       rt.tilemapAnimationTimeMs = 0;
-      if (rt.hasAnimatedTiles) rt.emit({ type: "tilemapAnimationTime", elapsedMs: 0 });
+      if (rt.hasAnimatedTiles) rt.emit({ type: "tilemapAnimationTime", elapsedMs: 0, frameId: 0 });
       rt.loopGuard.reset();
       rt.world.start();
     },
@@ -210,7 +210,6 @@ export function createSimulation(rt: RuntimeComposition, options: RuntimeDriverO
     setPauseReason: (reason, paused) => rt.setPauseReason(reason, paused),
     resetInputState: () => rt.resetInputState(),
     flushInspectorRequests: () => rt.inspector.flushQueued(),
-    flushDeferredSnapshot: () => rt.snapshots.flushDeferred(),
     emit: (command) => rt.emit(command),
   });
 }

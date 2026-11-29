@@ -19,6 +19,7 @@ import {
   type SpritePayload,
 } from "@haptic/assets";
 import {
+  FrameDeltaSmoother,
   TransferablePingPong,
   dynamicMeshTransferables,
   type BridgeHostMessage,
@@ -89,7 +90,14 @@ let sharedSnapshotsActive = false;
 const snapshotNotifyMessage: Extract<BridgeWorkerMessage, { channel: "snapshotNotify" }> = {
   channel: "snapshotNotify",
   generation: 0,
+  frameId: 0,
 };
+// Frame pacing (`load.frameSource`). Host: the page's `frame` signals run the frames, each answered with `frameDone`.
+// Self: the worker scheduler runs them, with smoothed deltas. Either way frames run only once Play has booted.
+let hostFrames = false;
+let framesRunning = false;
+const frameDoneMessage: Extract<BridgeWorkerMessage, { channel: "frameDone" }> = { channel: "frameDone", serial: 0, frameId: 0 };
+const selfFrameDeltas = new FrameDeltaSmoother();
 // A layout whose transfer buffers could not be allocated yet; poses wait for it.
 let unpostedLayout: Extract<CommandMessage, { type: "snapshotLayout" }> | null = null;
 let stopConsoleCapture: (() => void) | null = null;
@@ -344,7 +352,7 @@ function handleControl(msg: ControlMessage): void {
         return;
       }
       void rt.requestSessionBoundary(msg).then(result => {
-        if (runtime === rt && result.success && !result.paused && msg.action.kind === "pause") scheduler.resetClock();
+        if (runtime === rt && result.success && !result.paused && msg.action.kind === "pause") resetSelfClock();
         if (runtime === rt && result.success && msg.action.kind === "step" && sharedSnapshotsActive) publishSnapshot(true);
         onCommand({ type: "sessionBoundaryResult", ...result });
       });
@@ -373,6 +381,8 @@ function handleControl(msg: ControlMessage): void {
         else onCommand({ type: "log", message, severity, category: "console", frameId: 0 });
       });
       scheduler.stop();
+      framesRunning = false;
+      hostFrames = msg.frameSource === "host";
       if (runtime) {
         runtime.stop();
         runtime = null;
@@ -501,9 +511,14 @@ function handleControl(msg: ControlMessage): void {
       void pauseGate.beginPlay((onStarted) => boot.play(rt, () => {
         if (runtime !== rt || generation !== bootGeneration) return;
         onStarted();
-        scheduler.start();
+        framesRunning = true;
+        if (!hostFrames) {
+          selfFrameDeltas.reset();
+          scheduler.start();
+        }
       })).catch((error: unknown) => {
         if (runtime !== rt || generation !== bootGeneration) return;
+        framesRunning = false;
         scheduler.stop();
         sceneSnapshots.reset();
         rt.reportError(error);
@@ -526,6 +541,7 @@ function handleControl(msg: ControlMessage): void {
       boot.reset();
       pauseGate.reset();
       sceneSnapshots.reset();
+      framesRunning = false;
       scheduler.stop();
       ensureRuntime().stop();
       sceneSources.dispose();
@@ -653,6 +669,7 @@ function publishSnapshot(forceNotify = false): boolean {
     postedSerial = serial;
     if (forceNotify || afterPose.length > 0) {
       snapshotNotifyMessage.generation = installedGeneration;
+      snapshotNotifyMessage.frameId = rt.frameId;
       post(snapshotNotifyMessage);
       releaseAfterPose();
     }
@@ -687,28 +704,55 @@ function publishNewSnapshot(): void {
   if (rt && (rt !== postedRuntime || rt.snapshotSerial !== postedSerial)) publishSnapshot();
 }
 
-function pump(elapsed: number): void {
-  const rt = runtime;
-  if (!rt) return;
+/** One game frame: the delta and the epoch time it stands for (`SnapshotHeader.poseTimeMs`), then its pose. */
+function runFrame(rt: RuntimeDriver, deltaSeconds: number, frameTimeMs: number): void {
   try {
-    rt.advance(elapsed);
+    rt.frame(deltaSeconds, { frameTimeMs });
     if (!sceneSnapshots.flush()) publishNewSnapshot();
   } finally {
     flushCommands();
   }
 }
 
+/** `self` frames: one per scheduler callback, with the measured delta smoothed to whole refresh intervals. */
+function pump(elapsed: number, nowMs: number): void {
+  const rt = runtime;
+  if (!rt || !framesRunning) return;
+  runFrame(rt, selfFrameDeltas.next(elapsed * 1000) / 1000, performance.timeOrigin + nowMs);
+}
+
+function resetSelfClock(): void {
+  scheduler.resetClock();
+  selfFrameDeltas.reset();
+}
+
 const scheduler = createWorkerScheduler(self, pump);
+
+/**
+ * A `host` frame signal: its input, then one frame unless Play has not booted (or this worker paces itself), then
+ * `frameDone` after the frame's commands and pose. The answer goes on every path, a throwing frame included, or the
+ * host would wait for it until its watchdog.
+ */
+function handleFrame(msg: Extract<BridgeHostMessage, { channel: "frame" }>): void {
+  const rt = runtime;
+  try {
+    // Before `load` there is no runtime to take it: a pre-load World would be thrown away with the input.
+    if (msg.input) rt?.pushInputBuffer(msg.input);
+    if (rt && framesRunning && hostFrames) runFrame(rt, msg.deltaSeconds, msg.frameTimeMs);
+  } finally {
+    frameDoneMessage.serial = msg.serial;
+    frameDoneMessage.frameId = rt?.frameId ?? 0;
+    post(frameDoneMessage);
+  }
+}
 
 function handleHostMessage(msg: BridgeHostMessage): void {
   if (msg.channel === "control") {
     handleControl(msg.payload);
     return;
   }
-  if (msg.channel === "input") {
-    // Do not ensureRuntime() here: a pre-load dummy World would eat the
-    // first stick samples and then be thrown away on `load`.
-    runtime?.pushInputBuffer(msg.payload as ArrayBuffer);
+  if (msg.channel === "frame") {
+    handleFrame(msg);
     return;
   }
   if (msg.channel === "recycleSnapshot") {

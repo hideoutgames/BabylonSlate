@@ -188,6 +188,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       Object.assign(target.transform.position, position);
       Object.assign(target.transform.rotation, rotatorToQuat(rotator));
       services.teleportActor?.(target, { velocity: resetVelocity === true ? "reset" : "preserve" });
+      services.notePoseJump?.(target);
     },
     getActorTags: (actor) => normalizeTagContainer(asActor(actor)?.getVariable(ACTOR_TAGS_PROPERTY)),
     setActorTags: (actor, tags) => {

@@ -54,6 +54,9 @@ export class RenderScheduler {
   private frameCap = Number.POSITIVE_INFINITY;
   private lastRenderAt: number | null = null;
   private nextRenderAt: number | null = null;
+  /** The game-frame cadence (`shouldRunGameFrame`): its last tick and when the next is due. */
+  private lastGameFrameAt: number | null = null;
+  private nextGameFrameAt: number | null = null;
   /** When the last frame ended and how long it took, for ready owners' yield under a load. */
   private lastFrameEndedAt: number | null = null;
   private lastFrameMs = 0;
@@ -141,6 +144,7 @@ export class RenderScheduler {
     if (value !== this.documentVisible) {
       this.forgetHeldThread();
       this.activityPending = true;
+      this.lastGameFrameAt = this.nextGameFrameAt = null;
     }
     this.documentVisible = value;
   }
@@ -188,6 +192,8 @@ export class RenderScheduler {
     if (cap !== this.frameCap) {
       this.nextRenderAt =
         this.lastRenderAt === null ? null : this.lastRenderAt + 1000 / cap;
+      this.nextGameFrameAt =
+        this.lastGameFrameAt === null ? null : this.lastGameFrameAt + 1000 / cap;
     }
     this.frameCap = cap;
   }
@@ -232,6 +238,29 @@ export class RenderScheduler {
       if (now + minDelta / 4 < this.lastRenderAt + 2 * minDelta) return false;
     }
     return true;
+  }
+
+  /**
+   * Whether Play's game frame is due at `now` (the frame clock): the game-frame cadence runs at the frame cap while the
+   * page is visible, apart from draw admission, so a Play view that is paused, obstructed, held or not shown keeps its
+   * game running at the cap. A hidden page runs none; its first tick after showing again rebases the cadence.
+   */
+  shouldRunGameFrame(now: number = nowMs()): boolean {
+    if (!this.documentVisible) return false;
+    if (this.nextGameFrameAt === null) return true;
+    const tolerance = Math.min(1, (1000 / this.frameCap) * 0.05);
+    return now + tolerance >= this.nextGameFrameAt;
+  }
+
+  /** A game frame ran at `now`: the next is due one cap interval on, rebased after a long gap as draws are. */
+  noteGameFrame(now: number = nowMs()): void {
+    const minDelta = 1000 / this.frameCap;
+    const tolerance = Math.min(1, minDelta * 0.05);
+    this.nextGameFrameAt =
+      this.nextGameFrameAt !== null && now - this.nextGameFrameAt < minDelta - tolerance
+        ? this.nextGameFrameAt + minDelta
+        : now + minDelta;
+    this.lastGameFrameAt = now;
   }
 
   /** Whether the view is drawing at half its frame cap: Half Rate When Idle is on and it has been idle long enough. */

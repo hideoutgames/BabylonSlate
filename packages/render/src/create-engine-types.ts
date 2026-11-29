@@ -18,6 +18,7 @@ import type { PresentedImageSample } from "./presented-image";
 import type { WebGlCallTotals } from "./webgl-call-timer";
 import type { RenderPerformanceSample } from "./render-performance";
 import type { Scene } from "@babylonjs/core/scene";
+import type { GameFrameSource } from "@haptic/bridge";
 import type {
   AudioProjectSettings,
   PhysicsWorldKind,
@@ -103,8 +104,19 @@ export interface EngineHandle {
   loadSceneAsync: (sceneData: SerializedScene, options: EditorSceneLoadOptions) => Promise<void>;
   /** Push a worker snapshot and invalidate the viewport. */
   pushSnapshot: (buffer: Float32Array) => void;
-  /** Poll an attached shared-memory snapshot pair immediately (e.g. on paused Step / realized barrier). */
-  notifySharedSnapshot?: () => void;
+  /**
+   * The worker published a shared-memory snapshot outside a frame (a paused Step, a realized barrier): poses up to
+   * frame `frameId` may now be read, and the pair is polled at once.
+   */
+  notifySharedSnapshot?: (frameId: number) => void;
+  /** The worker answered a frame (`frameDone`): shared-memory poses up to frame `frameId` may now be read. */
+  releaseSnapshotFrame: (frameId: number) => void;
+  /**
+   * Play: drive `source` from this view's game-frame cadence (the frame cap on the frame clock, apart from draw
+   * admission): each tick calls `beforeSample`, samples the snapshot, then `afterSample`, before the frame draws. A
+   * paired frame shows the newest pose as it is. Null detaches it.
+   */
+  attachGameFrames: (source: GameFrameSource | null) => void;
   /** Apply a structural command (spawn/assignMesh) from the game worker. */
   applyCommand: (command: CommandMessage) => void;
   prepareRuntimeMaterialEdit: (request: RuntimeMaterialPreparationRequest) => Promise<void>;

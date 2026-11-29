@@ -23,4 +23,4 @@ Limits how many frames per second the game presents.
 ## Notes
 
 - Must be greater than 0, otherwise **Result** reports a failure.
-- Only presentation is limited. The fixed simulation step does not change.
+- The game runs one frame of logic for each frame it presents, so the cap also limits how often [**Event Tick**](event-tick.md) runs. The physics step does not change.

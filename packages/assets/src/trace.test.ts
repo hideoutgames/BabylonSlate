@@ -19,11 +19,12 @@ describe("trace documents", () => {
   it("round-trips a TracePayload through the .hasset container", async () => {
     const payload = {
       seed: 9,
-      dt: 1 / 60,
       retention: { byteBudget: 1024, droppedFrames: 1, complete: false, stopReason: "oversized-frame" },
       frames: [
         {
           tickIndex: 1,
+          deltaSeconds: 1 / 60,
+          physicsSteps: 1,
           scriptMs: 1.5,
           physicsMs: 0.4,
           logs: [{ severity: "log", category: "game", message: "tick" }],
@@ -49,10 +50,11 @@ describe("trace documents", () => {
     await storage.openDocumentsProject("traces-root");
     const payload = {
       seed: 3,
-      dt: 1 / 60,
       frames: [
         {
           tickIndex: 1,
+          deltaSeconds: 1 / 60,
+          physicsSteps: 1,
           scriptMs: 2,
           physicsMs: 1,
           logs: [],
@@ -83,7 +85,7 @@ describe("trace documents", () => {
     const storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("traces-root");
     expect(await listTraceDocuments(storage, "project")).toEqual([]);
-    const document = { name: "session", guid: "trace", payload: { seed: 1, dt: 1 / 60, frames: [] } };
+    const document = { name: "session", guid: "trace", payload: { seed: 1, frames: [] } };
     for (const name of ["session-1000", "session-3000", "session-2000"]) await writeTraceDocument(storage, "project", name, document);
     await storage.writeText(`${tracesDir("project")}/notes.txt`, "not a trace");
     const traces = await listTraceDocuments(storage, "project");
@@ -97,7 +99,7 @@ describe("trace documents", () => {
   it("keeps the newest traces and any in use, deleting the rest", async () => {
     const storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("traces-root");
-    const document = { name: "session", guid: "trace", payload: { seed: 1, dt: 1 / 60, frames: [] } };
+    const document = { name: "session", guid: "trace", payload: { seed: 1, frames: [] } };
     for (const time of [1000, 2000, 3000, 4000, 5000]) await writeTraceDocument(storage, "project", `session-${time}`, document);
     const open = tracePath("project", "session-1000");
     const removed = await pruneTraceDocuments(storage, "project", 2, new Set([open]));
