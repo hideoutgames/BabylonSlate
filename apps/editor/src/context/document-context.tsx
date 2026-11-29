@@ -12,6 +12,7 @@ import { DocumentOpenErrorDialog } from "../components/document-open-error-dialo
 import type {
   DocumentRef,
   ProjectDocument,
+  SerializedGraph,
 } from "@haptic/core";
 import { CODE_ASSET_TYPE, normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
 import {
@@ -59,6 +60,8 @@ import {
   graphsNeedCompile as compileSignatureIsStale,
 } from "../services/script-compiler";
 import { tryReparentUserClass } from "../lib/reparent-class";
+import { classParentLookup } from "../lib/class-asset-lookup";
+import { prefabAncestors, rehomeOrphanedOverrides } from "../lib/prefab-component-views";
 import { ProjectSaveState } from "../lib/project-save-state";
 import { refusingLockedScenes } from "../lib/locked-writes";
 import {
@@ -585,6 +588,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     setDocumentOpenError,
     closeDocumentsForPathsRef,
   });
+  const syncAllPrefabInstances = useCallback(() => editing.syncPrefabInstances(), [editing]);
   const { actions: fileOperationActions } = useAssetFileOperations({
     documentService,
     projectService,
@@ -604,6 +608,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     cancelDebouncedSave,
     scheduleDebouncedSave,
     saveProjectNow,
+    syncPrefabInstances: syncAllPrefabInstances,
   });
   // Effects after the deferred auto-save, before the open Texture Usage effect.
   const { actions: lifecycleActions, create: createLifecycle } = useProjectLifecycle({
@@ -815,7 +820,22 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         // The parent is a file operation like a rename: it goes to disk now with
         // the saved document, while the tab's unsaved edits stay unsaved.
         const saved = await projectService.loadDocument(doc.ref.kind, doc.ref.path);
-        await projectService.saveDocument(doc.ref.kind, doc.ref.path, saved, { parentClass: newParentId });
+        // Overrides of rows only the old parent had become this Class's own rows, on disk and in the tab.
+        const ancestors = doc.ref.kind === "graph"
+          ? prefabAncestors(classId, (id) => (id === classId ? newParentId : classParentLookup(assets)(id)), assets, documentService.getOpenDocumentsOrdered())
+          : [];
+        const rehome = (graph: SerializedGraph): SerializedGraph => {
+          if (!Array.isArray(graph.components)) return graph;
+          const components = rehomeOrphanedOverrides(graph.components, ancestors);
+          return components === graph.components ? graph : { ...graph, components: [...components] };
+        };
+        const savedGraph = doc.ref.kind === "graph" ? rehome(saved as SerializedGraph) : saved;
+        await projectService.saveDocument(doc.ref.kind, doc.ref.path, savedGraph, { parentClass: newParentId });
+        if (doc.ref.kind === "graph") {
+          const current = documentService.getState().openDocuments.get(id)?.content as SerializedGraph | undefined;
+          const next = current ? rehome(current) : undefined;
+          if (current && next !== current) documentService.applyFileRewrite(id, next!);
+        }
       } catch (error) {
         return error instanceof Error ? error.message : String(error);
       }
@@ -869,6 +889,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         runForegroundRescan: () => runForegroundRescanRef.current(),
         applyGraphChange,
         applySceneChange,
+        applyAssetDocumentChange,
       });
     });
     return () => {

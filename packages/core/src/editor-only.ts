@@ -150,6 +150,8 @@ export type ClassHeaderComponent = {
     scale: [number, number, number];
   };
   materialInstance?: MaterialInstanceOverrides;
+  /** A subclass's override of an inherited row: the fields it owns (`SerializedComponent.overrideKeys`). */
+  overrideKeys?: string[];
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -176,6 +178,7 @@ export function classHeaderComponentRow(value: unknown): ClassHeaderComponent | 
   if (isPlainObject(value.transform)) row.transform = value.transform as ClassHeaderComponent["transform"];
   const materialInstance = normalizeMaterialInstanceOverrides(value.materialInstance);
   if (materialInstance) row.materialInstance = materialInstance;
+  if (Array.isArray(value.overrideKeys)) row.overrideKeys = value.overrideKeys.filter((key): key is string => typeof key === "string");
   return row;
 }
 
@@ -189,6 +192,7 @@ export function classGraphComponentFromHeaderRow(row: ClassHeaderComponent): Ser
     parentId: row.parentId ?? null,
     ...(row.transform ? { transform: row.transform } : {}),
     ...(row.materialInstance ? { materialInstance: row.materialInstance } : {}),
+    ...(row.overrideKeys ? { overrideKeys: [...row.overrideKeys] } : {}),
   };
 }
 
@@ -204,6 +208,12 @@ export type ClassHeaderMeta = {
   events: ClassHeaderEvent[];
   interfaces: ClassHeaderInterface[];
   components: ClassHeaderComponent[];
+  /**
+   * Whether the Class has ever authored its Prefab components (its graph stores a `components` list, even an empty
+   * one). A closed Class whose components were all removed is then an empty template rather than one that never
+   * authored any, which places as the starter Box.
+   */
+  componentsAuthored?: true;
   /** Event Dispatchers; absent when the Class declares none, so older headers stay byte-identical. */
   dispatchers?: ClassHeaderDispatcher[];
 };
@@ -349,6 +359,7 @@ export function classHeaderMeta(graph: {
     events,
     interfaces,
     components,
+    ...(Array.isArray(graph.components) ? { componentsAuthored: true as const } : {}),
     ...(dispatchers.length > 0 ? { dispatchers } : {}),
   };
 }

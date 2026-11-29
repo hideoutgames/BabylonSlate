@@ -205,7 +205,7 @@ export async function prepareAssetThumbnailInput(
     if (!current() || !content) return null;
     const local = Array.isArray(content.components)
       ? content.components as SerializedComponent[]
-      : ancestors.some((entry) => entry.components.length > 0)
+      : ancestors.length > 0
         ? []
         : prefabComponentsFromGraph(null, overlay ? "2d" : "3d");
     const components = mergePrefabComponents(ancestors, local);

@@ -503,7 +503,8 @@ export function classGraphFromHeaderPayload(
     nodes: [],
     edges: [],
     members,
-    ...(components.length > 0 ? { components } : {}),
+    // A Class that authored components keeps its list, even an empty one: it is an empty template, not a new Class.
+    ...(components.length > 0 || payload?.componentsAuthored === true ? { components } : {}),
   };
 }
 

@@ -42,7 +42,7 @@ import {
 import {
   NO_PREFAB_ANCESTORS as NO_ANCESTORS,
   prefabAncestors,
-  stripInheritance,
+  authoredPrefabComponentsFromViews,
   type PrefabAncestor,
 } from "../lib/prefab-component-views";
 import {
@@ -58,6 +58,11 @@ const CLASS_KINDS = ["graph"] as const;
 
 interface PrefabEditingContextValue {
   components: PrefabComponentView[];
+  /**
+   * Each inherited row as the parents give it, by id: what a Class's override of that row departs from, so the
+   * Inspector's Reset restores it and drops the override. Empty for a Prefab asset.
+   */
+  inheritedComponents: ReadonlyMap<string, SerializedComponent>;
   selectedId: string | null;
   selectedIds: string[];
   setSelectedId: (id: string | null) => void;
@@ -286,12 +291,11 @@ export function PrefabEditingProvider({
         batchViewsRef.current = views;
         return;
       }
-      // Persist owned components and inherited overrides (full merged snapshot
-      // minus pure-parent-only rows that were never touched stays via merge).
-      // Store every view so child documents round-trip transforms for inherited.
-      persistLocal(stripInheritance(views));
+      // Persist owned components and the fields this Class overrides on
+      // inherited ones; inherited rows it leaves alone keep following its parents.
+      persistLocal(authoredPrefabComponentsFromViews(views, prefab ? NO_ANCESTORS : ancestors));
     },
-    [persistLocal],
+    [ancestors, persistLocal, prefab],
   );
 
   const batchComponentEdits = useCallback(
@@ -309,9 +313,9 @@ export function PrefabEditingProvider({
       }
       const next = batchViewsRef.current;
       batchViewsRef.current = null;
-      if (next !== components) persistLocal(stripInheritance(next));
+      if (next !== components) persistLocal(authoredPrefabComponentsFromViews(next, prefab ? NO_ANCESTORS : ancestors));
     },
-    [components, persistLocal],
+    [ancestors, components, persistLocal, prefab],
   );
 
   const addComponent = useCallback(
@@ -539,9 +543,15 @@ export function PrefabEditingProvider({
     [components, upsertLocalFromViews],
   );
 
+  const inheritedComponents = useMemo(
+    () => new Map(prefab ? [] : mergePrefabComponents(ancestors, []).map((row) => [row.id, row] as const)),
+    [ancestors, prefab],
+  );
+
   const value = useMemo(
     () => ({
       components,
+      inheritedComponents,
       selectedId,
       selectedIds,
       setSelectedId,
@@ -563,6 +573,7 @@ export function PrefabEditingProvider({
       addComponent,
       applyPivotTransform,
       components,
+      inheritedComponents,
       removeSelected,
       reparentComponent,
       selectedId,

@@ -205,6 +205,12 @@ export async function clearDeletedAssetReferences(
     onProgress?: (path: string) => Promise<void>;
     /** Why a referrer must not be rewritten (someone else's lock); it is reported, not written. */
     refuse?: (path: string) => string | null;
+    /**
+     * Deleted Classes whose lineage authored Prefab components. A child that falls back to Object from one of them
+     * and never authored its own keeps an empty component list, so its instances drop the deleted lineage's rows
+     * rather than keeping them as a Class that never had components would.
+     */
+    authoredParents?: ReadonlySet<string>;
   } = {},
 ): Promise<Array<{ path: string; error: unknown }>> {
   const registry = host.registry();
@@ -276,6 +282,9 @@ export async function clearDeletedAssetReferences(
     const parentChanged =
       nextParent !== undefined &&
       nextParent !== (asset.header.parentClass ?? null);
+    const leftAuthoredLineage = parentChanged && options.authoredParents?.has(asset.header.parentClass ?? "") === true &&
+      !Array.isArray((walked.value as { components?: unknown }).components);
+    if (leftAuthoredLineage) walked.value = { ...walked.value, components: [] };
     if (!walked.changed && !parentChanged) continue;
     const refusal = options.refuse?.(asset.path);
     if (refusal) {

@@ -611,7 +611,8 @@ function componentTarget(options: ClassMemberPasteOptions): {
   const authored = options.graph.components;
   const parentOf = options.eventOptions?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
   const overlay = walkAncestry(options.eventOptions?.parentClass ?? null, parentOf).includes("SceneLayerActor");
-  const local = Array.isArray(authored) ? authored : inherited.length > 0 ? [] : defaultPrefabComponents(overlay ? "2d" : "3d");
+  const lineageAuthored = (options.ancestors ?? []).some((ancestor) => Array.isArray(ancestor.graph.components));
+  const local = Array.isArray(authored) ? authored : lineageAuthored ? [] : defaultPrefabComponents(overlay ? "2d" : "3d");
   return {
     local,
     components: [...inherited, ...local],

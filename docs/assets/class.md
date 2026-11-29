@@ -28,6 +28,8 @@ Double-tap a Class to open it.
 - **Compiler Results**: errors and warnings for this class.
 - **Prefab** and **Components**: for classes that descend from Actor. Build the actor's components here. A Class whose components you have not edited places as a Box mesh in a 3D Scene, and as an empty actor in a 2D Scene or a Scene Layer. A Scene Layer Actor Class starts with no components, and its Prefab has a **Frame** menu ([Scene Layers](../scenes/scene-layers.md#create-and-edit-a-layer)).
 
+A child Class lists the components it inherits with its own. Changing an inherited component's setting makes that setting the child's own; every setting you leave alone keeps following the parent, so a parent's later edits reach the child, its own children and every placed actor of them, however many levels down. In the **Inspector**, a setting you changed shows **Reset**, which brings back the parent's value. If the parent Classes remove all their components, the child and its placed actors lose them too; components you added to a placed actor stay. Changing the **Parent Class** keeps any inherited component you had changed as the child's own, and drops the rest.
+
 Classes that do not descend from Actor, such as Actor Component and Function Library classes, open without **Prefab** and **Components**.
 
 ## Settings

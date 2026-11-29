@@ -38,6 +38,7 @@ import { slottedComponentTransformRows } from "../lib/overlay-slot-property-rows
 import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
+  applyPrefabPropertyDefaults,
   componentPropertyRows,
   type AssetPickRequest,
   type ComponentPropertyContext,
@@ -87,6 +88,8 @@ interface PrefabDetailsSharedProps {
   fontHasMsdfJson?: (guid: string | null | undefined) => boolean;
   fontHasMsdfPng?: (guid: string | null | undefined) => boolean;
   fontPixelSize?: (guid: string | null | undefined) => number;
+  /** Inherited rows as the parent Classes give them: Reset on an overridden field restores the parent's value. */
+  inheritedComponents?: ReadonlyMap<string, SerializedComponent>;
 }
 
 /** The row context every prefab component's Details share, and the Material domains the asset picker filters by. */
@@ -213,6 +216,8 @@ export function PrefabComponentDetails({
   onUpdateTransform: (transform: SerializedTransform) => void;
 }) {
   const { actorClassId, viewportMode, parentOf, pickerAssets, components } = shared;
+  // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
+  const inherited = shared.inheritedComponents?.get(component.id);
   const linkedScale = useLinkedScale();
   const { context, materialDomains } = usePrefabRowContext(shared);
   const [assetPick, setAssetPick] = useState<AssetPickRequest | null>(null);
@@ -234,7 +239,7 @@ export function PrefabComponentDetails({
           viewportMode,
           component.transform ?? identitySerializedTransform(),
           onUpdateTransform,
-          { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)) },
+          { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform },
         ), component, components)}
         data-testid="prefab-component-transform-grid"
       />}
@@ -259,7 +264,7 @@ export function PrefabComponentDetails({
           />
         ) : null}
         <PropertyGrid
-          rows={componentPropertyRows(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick })}
+          rows={applyPrefabPropertyDefaults(componentPropertyRows(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick }), inherited)}
         />
         {parameterRows.length ? (
           <PropertyGrid title="Parameters" rows={parameterRows} data-testid={`particle-parameters-grid-${component.id}`} />
@@ -368,10 +373,11 @@ export function PrefabComponentsDetails({
         viewportMode,
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
-        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)) },
+        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform },
       ), component, shared.components));
-  const rows = merge((component, update) =>
-    componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }));
+  const rows = merge((component, update) => applyPrefabPropertyDefaults(
+    componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }),
+    shared.inheritedComponents?.get(component.id)));
   const renderTransformRows = selected.every((component) => hasComponentRenderTransform(component.classId))
     ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update))
     : [];

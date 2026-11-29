@@ -2,8 +2,9 @@ import type { IndexedAsset } from "@haptic/assets";
 import type { SerializedComponent } from "@haptic/core";
 import type { OpenDocument } from "../services/document-service";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { overriddenComponentFields } from "./component-overrides";
 import { collectClassGraphsForPalette } from "./logic-graph-document";
-import type { PrefabComponentView } from "./prefab-preview";
+import { mergePrefabComponents, type PrefabComponentView } from "./prefab-preview";
 
 export type PrefabAncestor = {
   classId: string;
@@ -12,7 +13,53 @@ export type PrefabAncestor = {
 
 export const NO_PREFAB_ANCESTORS: readonly PrefabAncestor[] = [];
 
-/** Every component view as a stored component: owned rows and inherited overrides alike. */
+/**
+ * The components a Class stores for its Prefab's `views` (its merged rows as
+ * the Prefab editor shows them): its own rows whole, and for each row it
+ * inherits from `ancestors` only the fields it sets differently, as an
+ * override row (`overrideKeys`). An inherited row it leaves as inherited is
+ * not stored, so later edits of the ancestors keep reaching it and its
+ * subclasses and instances. A Prefab asset has no ancestors and stores every
+ * row whole.
+ */
+export function authoredPrefabComponentsFromViews(
+  views: readonly PrefabComponentView[],
+  ancestors: readonly PrefabAncestor[],
+): SerializedComponent[] {
+  const rows = stripInheritance(views);
+  if (ancestors.length === 0) return rows;
+  const inherited = new Map(mergePrefabComponents(ancestors, []).map((row) => [row.id, row]));
+  return rows.flatMap((row, index) => {
+    const base = views[index]!.inheritedFrom ? inherited.get(row.id) : undefined;
+    if (!base) return [row];
+    const keys = overriddenComponentFields(row, base);
+    return keys.size > 0 ? [{ ...row, overrideKeys: [...keys] }] : [];
+  });
+}
+
+/**
+ * A Class's stored components after a reparent to `ancestors`: an override of a row the new lineage does not have
+ * becomes the Class's own row (it stores every field, so it keeps what it showed), while rows it only inherited were
+ * never stored and simply leave with the old parent. Returns `components` itself when nothing changes.
+ */
+export function rehomeOrphanedOverrides(
+  components: readonly SerializedComponent[],
+  ancestors: readonly PrefabAncestor[],
+): readonly SerializedComponent[] {
+  if (!components.some((row) => row.overrideKeys !== undefined)) return components;
+  const inherited = new Set(mergePrefabComponents(ancestors, []).map((row) => row.id));
+  let changed = false;
+  const next = components.map((row) => {
+    if (row.overrideKeys === undefined || inherited.has(row.id)) return row;
+    changed = true;
+    const { overrideKeys: _keys, ...own } = row;
+    void _keys;
+    return own;
+  });
+  return changed ? next : components;
+}
+
+/** Every component view as a stored component, whole: owned rows and inherited ones alike. */
 export function stripInheritance(
   components: readonly PrefabComponentView[],
 ): SerializedComponent[] {
@@ -62,7 +109,8 @@ export function prefabAncestors(
   const ancestors: PrefabAncestor[] = [];
   for (const id of chain.reverse()) {
     const components = graphs[id]?.components;
-    if (components?.length) ancestors.push({ classId: id, components });
+    // An ancestor that authored components, even none now, makes the lineage's Prefab its own: no starter Box.
+    if (Array.isArray(components)) ancestors.push({ classId: id, components });
   }
   return ancestors.length > 0 ? ancestors : NO_PREFAB_ANCESTORS;
 }

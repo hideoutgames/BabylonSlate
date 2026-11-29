@@ -1378,6 +1378,8 @@ export class ProjectService {
       onProgress?: (path: string) => Promise<void>;
       /** Why a referrer must not be rewritten (someone else's lock); it is returned, not written. */
       refuse?: (path: string) => string | null;
+      /** Deleted Classes whose lineage authored Prefab components (see `clearDeletedAssetReferences`). */
+      authoredParents?: ReadonlySet<string>;
     } = {},
   ): Promise<Array<{ path: string; error: unknown }>> {
     return clearDeletedAssetReferences(this.referenceRepairHost(), deletedGuids, options);

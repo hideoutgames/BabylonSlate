@@ -323,6 +323,13 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       if (spec.type === "texture" || spec.kind === "texture") add(spec.textureAssetGuid ?? spec.value ?? spec.textureGuid, needed);
     }
   };
+  // A Scene Layer Actor Switcher creates the entry it switches to at once, so every entry's Class loads with its owner.
+  const switcherEntries = (properties: Row): void => {
+    for (const entry of values(properties.sceneLayerActors)) {
+      addClass(typeof entry === "string" ? entry : row(entry).classId);
+      instanceProperties(row(entry).classId, row(row(entry).defaults));
+    }
+  };
   const components = (entries: unknown): void => {
     for (const component of rows(entries)) {
       addClass(component.classId);
@@ -336,6 +343,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         for (const field of COMPONENT_ASSET_FIELDS[current] ?? []) add(properties[field]);
         current = classMap.get(current)?.parentClassId;
       }
+      // A Virtualized List or Grid creates its item Class as it lays out, so it loads with its owner.
+      if (lineage.has("2DVirtualizedListComponent") || lineage.has("2DVirtualizedGridComponent")) addClass(properties.itemClassId);
       materialParameters(properties.materialParameters);
       materialParameters(properties.parameterOverrides);
       // Scene-owned private values follow only the current assignment. Stale
@@ -536,10 +545,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       // Prefab components are baked into the actor, so the Prefab is editor-only.
       add(actor.prefabGuid, false);
       instanceProperties(actor.classId, row(actor.properties));
-      for (const entry of values(row(actor.properties).sceneLayerActors)) {
-        addClass(typeof entry === "string" ? entry : row(entry).classId, false);
-        instanceProperties(row(entry).classId, row(row(entry).defaults));
-      }
+      switcherEntries(row(actor.properties));
       components(actor.components);
     }
     // A clip's Timeline Asset ships with the game but loads nothing: the clip is in this document.
@@ -553,6 +559,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     for (const proxy of rows(payload.proxies)) addClass(proxy.classId, false);
   } else if (assetType === "Class") {
     addClass(context.parentClass);
+    // A Scene Layer Actor Switcher Class's own entries, from its Actor Defaults.
+    switcherEntries(row(row(payload.actorDefaults).properties));
     components(payload.components);
     graph(payload);
     addMany(areaEmissionTextureGuids(payload), false);

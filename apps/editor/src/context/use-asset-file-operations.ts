@@ -44,6 +44,11 @@ export interface AssetFileOperationDeps {
   cancelDebouncedSave: () => void;
   scheduleDebouncedSave: () => void;
   saveProjectNow: (next: ProjectDocument) => Promise<void>;
+  /**
+   * Brings the instances of every open Scene and Scene Layer up to their templates: a deleted Class
+   * changes its subclasses' lineage, and a deleted Prefab leaves its instances unlinked.
+   */
+  syncPrefabInstances: () => Promise<void>;
 }
 
 /**
@@ -71,6 +76,7 @@ export function useAssetFileOperations({
   cancelDebouncedSave,
   scheduleDebouncedSave,
   saveProjectNow,
+  syncPrefabInstances,
 }: AssetFileOperationDeps) {
   /**
    * The one rename path: the tab, its undo history, crash-journal lines, Focus
@@ -260,11 +266,17 @@ export function useAssetFileOperations({
       deletedClassNames: ReadonlySet<string> = new Set(),
       onProgress?: (currentName: string) => Promise<void>,
       deletedFolders: readonly string[] = [],
+      authoredParents: ReadonlySet<string> = new Set(),
     ) => {
       const schemas = collectGraphTypeSchemas();
       const definitionFields = (guid: string) => schemas.structs?.[guid]?.fields;
+      // Open Classes that fall back to Object from a deleted Class with authored components, read before the repair.
+      const leavingAuthoredLineage = new Set((projectService.registry?.list() ?? [])
+        .filter((asset) => asset.header.type === "Class" && authoredParents.has(asset.header.parentClass ?? ""))
+        .map((asset) => asset.path));
       const unrepaired = await projectService.clearDeletedAssetReferences(deletedGuids, {
         deletedClassNames,
+        authoredParents,
         onProgress,
         // A referrer someone else has locked keeps its reference and is reported with the others.
         refuse: (path) => lockedWriteRefusal(sourceControlRef.current, path),
@@ -278,12 +290,19 @@ export function useAssetFileOperations({
           deletedClassNames,
           definitionFields,
         );
+        if (doc.ref.kind === "graph" && leavingAuthoredLineage.has(doc.ref.path) &&
+          !Array.isArray((walked.value as { components?: unknown }).components)) {
+          documentService.applyFileRewrite(doc.id, { ...(walked.value as object), components: [] } as typeof doc.content);
+          continue;
+        }
         if (!walked.changed) continue;
         documentService.applyFileRewrite(doc.id, walked.value);
       }
       const current = projectDocumentRef.current;
       await onProgress?.("Refreshing Assets");
       await projectService.remountRegistry();
+      // The subclasses of a deleted Class now inherit from Object: their open instances drop its rows.
+      if (deletedClassNames.size > 0) await syncPrefabInstances();
       const paths = projectService.registry?.listDocumentPaths({
         rootId: "project",
       });
@@ -327,6 +346,7 @@ export function useAssetFileOperations({
       setProjectDocument,
       projectDocumentRef,
       sourceControlRef,
+      syncPrefabInstances,
     ],
   );
 
