@@ -1,4 +1,4 @@
-import { normalizeOverlayLayoutPadding, normalizeOverlayLayoutSlot, type OverlayLayoutPadding, type OverlayLayoutSlot } from "./overlay-slot";
+import { normalizeOverlayLayoutBlocks, type OverlayLayoutContainer, type OverlayLayoutSize, type OverlayLayoutSlot } from "./overlay-slot";
 import { normalizeRenderTransform, type RenderTransform2D } from "./render-transform";
 import { normalizeCelShadingOverrides } from "./cel-shading";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
@@ -114,10 +114,12 @@ export interface SerializedActor {
    * ignores folders entirely.
    */
   folderId: string | null;
-  /** Scene Layer slot data, read when the actor's parent is a slot parent (`overlaySlotParent`); omitted at defaults. */
+  /** Scene Layer slot data, read when the actor's parent is a slot parent (`overlaySlotParent`); omitted when it stores none. */
   layoutSlot?: OverlayLayoutSlot;
-  /** Scene Layer padding for this actor's slotted children; omitted at 0. */
-  layoutPadding?: OverlayLayoutPadding;
+  /** Scene Layer container settings for this actor's slotted children (Padding, Size To Content); omitted at defaults. */
+  layoutContainer?: OverlayLayoutContainer;
+  /** Scene Layer Min and Max Width and Height; omitted without limits. */
+  layoutSize?: OverlayLayoutSize;
   /** Scene Layer Render Transform: what the actor and its descendants draw, never its layout or hit area; omitted at defaults. */
   renderTransform?: RenderTransform2D;
 }
@@ -527,10 +529,9 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
   };
 }
 
-function layoutBlocks(source: { layoutSlot?: unknown; layoutPadding?: unknown; renderTransform?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutPadding" | "renderTransform"> {
-  const layoutSlot = normalizeOverlayLayoutSlot(source.layoutSlot), layoutPadding = normalizeOverlayLayoutPadding(source.layoutPadding);
+function layoutBlocks(source: { layoutSlot?: unknown; layoutContainer?: unknown; layoutSize?: unknown; renderTransform?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutContainer" | "layoutSize" | "renderTransform"> {
   const renderTransform = normalizeRenderTransform(source.renderTransform);
-  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutPadding ? { layoutPadding } : {}), ...(renderTransform ? { renderTransform } : {}) };
+  return { ...normalizeOverlayLayoutBlocks(source), ...(renderTransform ? { renderTransform } : {}) };
 }
 
 /**

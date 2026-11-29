@@ -1,9 +1,14 @@
 import type { SceneLayerCanvasDesign } from "@haptic/core";
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
+import {
+  createActor, createDefaultScene, createDefaultSceneLayer, measureText2DFontMetricsTable, overlayLayoutKey, resolveOverlayLayout,
+  text2DGlyphRequests, text2DLayoutFontCatalog, type SerializedActor, type Text2DFontSource, type Text2DLayoutFonts,
+} from "@haptic/core";
+import { scriptLayoutBlock, setScriptLayoutBlock } from "./scene-layer-layout-script";
 import type { CommandMessage } from "@haptic/bridge";
 import { actorWorldTransform } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
+import type { SceneLayers } from "./scene-layers";
 
 /** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
@@ -240,7 +245,7 @@ describe("SceneLayer layout runtime", () => {
       document.settings.canvas = customCanvas(extent, extent);
       document.actors = [createActor(id, id, { classId: "SceneLayerActor", components: [
         { id: `${id}-safe`, classId: "2DSafeAreaComponent", properties: { width: 10, height: 10 } },
-        { id: `${id}-content`, classId: "2DMaterialComponent", parentId: `${id}-safe`, properties: { widthMode: "fill", heightMode: "fill" } },
+        { id: `${id}-content`, classId: "2DMaterialComponent", parentId: `${id}-safe`, properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } },
       ] })];
       return document;
     };
@@ -291,5 +296,221 @@ describe("SceneLayer layout runtime", () => {
       runtime.removeSceneLayer(liveLayer.guid);
       expect(runtime.getWorld().findActor(menu.guid)).toBeUndefined();
     } finally { runtime.stop(); }
+  });
+});
+
+describe("Scene Layer slots in Play", () => {
+  /** A Size To Content panel holding a content-sized column: a title, a weighted Fill row of two buttons, a sized button. */
+  function flexLayer(label = "A longer label") {
+    const layer = createDefaultSceneLayer();
+    const padding = { paddingLeft: 0.1, paddingTop: 0.1, paddingRight: 0.1, paddingBottom: 0.1 };
+    const text = (id: string, parentId: string, value: string, classId = "2DTextComponent", extra: Record<string, unknown> = {}) =>
+      createActor(id, id, { classId: "SceneLayerActor", parentId, components: [{ id: "text", classId, properties: { text: value, size: 32, wrapWidth: 0, wrapHeight: 0, ...extra } }] });
+    const panel = (id: string, parentId: string | null, extra: Partial<SerializedActor> = {}) =>
+      createActor(id, id, { classId: "SceneLayerActor", parentId, layoutContainer: { ...padding, sizeToContent: true }, ...extra, components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] });
+    layer.actors = [
+      panel("panel", null, { transform: { position: [1, 2, 0], rotation: [0, 0, 0, 1], scale: [9, 9, 1] } }),
+      createActor("column", "column", { classId: "SceneLayerActor", parentId: "panel", components: [{ id: "box", classId: "2DVerticalBoxComponent", properties: { widthMode: "content", heightMode: "content", gap: 0.1 } }] }),
+      text("title", "column", "Title"),
+      createActor("row", "row", { classId: "SceneLayerActor", parentId: "column", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { widthMode: "content", heightMode: "content", gap: 0.1 } }] }),
+      panel("one", "row", { layoutSlot: { size: "fill" } }), text("one-label", "one", "One"),
+      panel("two", "row", { layoutSlot: { size: "fill", fillWeight: 2 } }), text("two-label", "two", "Two"),
+      panel("button", "column", { layoutSlot: { horizontalAlignment: "center" } }), text("label", "button", label),
+      panel("typing", "column", { layoutSlot: { horizontalAlignment: "center" } }), text("reveal", "typing", "Typing out", "2DRichTextComponent", { appearModes: ["fade"], appearStart: "play", appearInterval: 0.05, appearSizeToRevealed: true }),
+    ];
+    return layer;
+  }
+  function play(layer: ReturnType<typeof createDefaultSceneLayer>, options: { text2dLayoutFonts?: Text2DLayoutFonts; text2dLayoutFontsPending?: boolean } = {}) {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command), ...options });
+    runtime.realizePlayWorld();
+    const liveLayer = runtime.createSceneLayer("hud")!;
+    runtime.start(); runtime.tick();
+    const layouts = () => commands.filter((command): command is Extract<CommandMessage, { type: "sceneLayerLayout" }> => command.type === "sceneLayerLayout");
+    const rect = (actorId: string, componentId: string) =>
+      layouts().flatMap(command => command.entries).filter(entry => entry.actorId === `${liveLayer.guid}:${actorId}` && entry.componentId === componentId).at(-1)!.rect;
+    const glyphRequests = () => commands.filter((command): command is Extract<CommandMessage, { type: "requestText2DGlyphs" }> => command.type === "requestText2DGlyphs");
+    /** The live layer's readiness, which its host and its layout fonts acknowledge. */
+    const ready = () => (runtime as unknown as { layers: SceneLayers }).layers.get(liveLayer.guid)?.ready === true;
+    return { runtime, liveLayer, world: runtime.getWorld(), rect, published: () => layouts().length, glyphRequests, ready };
+  }
+
+  /** A host's canvas, as a font source: every glyph 0.5 em wide, a snowman 2 em. */
+  const hostCanvas: Text2DFontSource = {
+    glyph: (_stack, ch) => ({ width: ch === "☃" ? 200 : 50, ascent: 80, descent: 20 }),
+    pixelGlyph: () => null,
+    pixelLine: () => null,
+  };
+  /** The layout fonts that host measured at load: the base characters of the default face, which hold no snowman. */
+  function hostFonts(): Text2DLayoutFonts {
+    return {
+      fontCssStack: "Body", fontCssStackByGuid: {}, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {},
+      table: measureText2DFontMetricsTable(hostCanvas, text2DGlyphRequests([{ stack: "Body", pixelSize: 0 }])),
+    };
+  }
+  /** A Size To Content panel around one label. */
+  function labelLayer(text: string) {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("panel", "panel", { classId: "SceneLayerActor", layoutContainer: { paddingLeft: 0.1, paddingTop: 0.1, paddingRight: 0.1, paddingBottom: 0.1, sizeToContent: true },
+        components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("label", "label", { classId: "SceneLayerActor", parentId: "panel", components: [{ id: "text", classId: "2DTextComponent", properties: { text, size: 40, wrapWidth: 0, wrapHeight: 0 } }] }),
+    ];
+    return layer;
+  }
+
+  it("asks its host once for a glyph its layout fonts lack, then lays out once more exactly as the host measures it", () => {
+    const layer = labelLayer("Hi");
+    const session = play(layer, { text2dLayoutFonts: hostFonts() });
+    try {
+      const label = session.world.findActor(`${session.liveLayer.guid}:label`)!.components[0]!;
+      label.setVariable("text", "Hi ☃");
+      session.runtime.tick();
+      // The snowman is estimated for this layout, and asked for once.
+      const estimated = session.rect("label", "text").width;
+      expect(session.glyphRequests()).toHaveLength(1);
+      expect(session.glyphRequests()[0]!.requests).toEqual([{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }]);
+      for (let tick = 0; tick < 3; tick++) session.runtime.tick();
+      expect(session.glyphRequests()).toHaveLength(1);
+      // The host answers with what it measured: one layout more, matching the editor laying the same text out.
+      const published = session.published();
+      session.runtime.addText2DGlyphs(measureText2DFontMetricsTable(hostCanvas, session.glyphRequests()[0]!.requests));
+      session.runtime.tick();
+      expect(session.published()).toBe(published + 1);
+      layer.actors[1]!.components[0]!.properties.text = "Hi ☃";
+      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100, text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
+      expect(session.rect("label", "text")).toEqual(editor.get(overlayLayoutKey("label", "text"))!.rect);
+      expect(session.rect("panel", "surface")).toEqual(editor.get(overlayLayoutKey("panel", "surface"))!.rect);
+      expect(session.rect("label", "text").width).toBeGreaterThan(estimated);
+      // Nothing more to ask or lay out; writing the same glyph again asks nothing either.
+      for (let tick = 0; tick < 3; tick++) session.runtime.tick();
+      expect(session.published()).toBe(published + 1);
+      label.setVariable("text", "☃");
+      session.runtime.tick();
+      expect(session.glyphRequests()).toHaveLength(1);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("holds a layer's readiness until a host that measures the layout fonts after the load sends them", () => {
+    const layer = labelLayer("Hi ☃");
+    const session = play(layer, { text2dLayoutFontsPending: true });
+    try {
+      for (let tick = 0; tick < 3; tick++) session.runtime.tick();
+      expect(session.ready()).toBe(false);
+      session.runtime.addText2DLayoutFonts(hostFonts());
+      session.runtime.addText2DGlyphs(measureText2DFontMetricsTable(hostCanvas, [{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }]));
+      expect(session.ready()).toBe(true);
+      // The first layout after it is the host's measure, not an estimate.
+      session.runtime.tick();
+      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100, text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
+      expect(session.rect("label", "text")).toEqual(editor.get(overlayLayoutKey("label", "text"))!.rect);
+      expect(session.glyphRequests()).toHaveLength(0);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("readies a held layer when its host measures no layout fonts", () => {
+    const session = play(labelLayer("Hi"), { text2dLayoutFontsPending: true });
+    try {
+      session.runtime.tick();
+      expect(session.ready()).toBe(false);
+      session.runtime.addText2DLayoutFonts(null);
+      expect(session.ready()).toBe(true);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("sends every panel component of an actor to the renderer sliced for its own drawn size", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("owner", "owner", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] }, components: [
+      { id: "back", classId: "2DPanelComponent", properties: {} },
+      { id: "inset", classId: "2DPanelComponent", parentId: "back", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5, marginRight: 0.5 } } },
+    ] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      runtime.createSceneLayer("hud");
+      runtime.start(); runtime.tick();
+      const assignment = commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && !!command.parts).at(-1)!;
+      const dest = (componentId: string) => assignment.parts!.find(part => part.componentId === componentId)?.overlayPanel;
+      expect(dest("back")).toMatchObject({ destWidth: 4, destHeight: 2 });
+      expect(dest("inset")).toMatchObject({ destWidth: 3, destHeight: 1 });
+    } finally { runtime.stop(); }
+  });
+
+  it("lays a layer out in Play exactly as the editor does", () => {
+    const layer = flexLayer();
+    const session = play(layer);
+    try {
+      // The editor lays the authored document out, with every reveal whole; the typing text is still revealing in Play.
+      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 }).entries;
+      for (const [actorId, componentId] of [["title", "text"], ["one", "surface"], ["two", "surface"], ["button", "surface"], ["label", "text"]] as const) {
+        expect(session.rect(actorId, componentId)).toEqual(editor.get(overlayLayoutKey(actorId, componentId))!.rect);
+      }
+    } finally { session.runtime.stop(); }
+  });
+
+  it("grows and shrinks a Size To Content button as a script sets its text", () => {
+    const session = play(flexLayer("Go"));
+    try {
+      const label = session.world.findActor(`${session.liveLayer.guid}:label`)!.components[0]!;
+      const width = () => session.rect("button", "surface").width;
+      const short = width();
+      label.setVariable("text", "A much longer label");
+      session.runtime.tick();
+      const long = width();
+      expect(long).toBeGreaterThan(short);
+      // Its parents grow with it: the column and the panel around it.
+      expect(session.rect("panel", "surface").width).toBeCloseTo(Math.max(long, session.rect("row", "box").width) + 0.2);
+      label.setVariable("text", "Go");
+      session.runtime.tick();
+      expect(width()).toBe(short);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("lays out again as a Size To Revealed text reveals, only on ticks that start a character, until it is whole", () => {
+    const session = play(flexLayer());
+    try {
+      const widths: number[] = [];
+      let published = session.published(), ticks = 0, layoutsWhileRevealing = 0;
+      for (; ticks < 60; ticks++) {
+        session.runtime.tick();
+        if (session.published() > published) layoutsWhileRevealing++;
+        published = session.published();
+        widths.push(session.rect("typing", "surface").width);
+      }
+      // "Typing out": ten characters, one every 0.05 s, three ticks each: far fewer layouts than ticks.
+      expect(layoutsWhileRevealing).toBeGreaterThan(3);
+      expect(layoutsWhileRevealing).toBeLessThan(15);
+      expect(widths.every((width, index) => index === 0 || width >= widths[index - 1]!)).toBe(true);
+      const whole = resolveOverlayLayout(flexLayer().actors, { pixelsPerUnit: 100 }).entries.get(overlayLayoutKey("typing", "surface"))!.rect.width;
+      expect(widths.at(-1)).toBeCloseTo(whole);
+      expect(widths[0]).toBeLessThan(whole);
+      // Steady once whole: nothing lays out again.
+      for (let tick = 0; tick < 5; tick++) session.runtime.tick();
+      expect(session.published()).toBe(published);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("lays out again after a script writes a slot or a size limit, and not after an unrelated write", () => {
+    const session = play(flexLayer());
+    try {
+      for (let tick = 0; tick < 60; tick++) session.runtime.tick();
+      const button = session.world.findActor(`${session.liveLayer.guid}:button`)!, title = session.world.findActor(`${session.liveLayer.guid}:title`)!;
+      const write = (owner: { setVariable(name: string, value: unknown): void }, name: string, value: unknown) => owner.setVariable(name, value);
+      const before = session.published(), width = session.rect("title", "text").width;
+      button.setVariable("score", 10);
+      session.runtime.tick();
+      expect(session.published()).toBe(before);
+      // The title fills the column's width by default; Left gives it its own.
+      setScriptLayoutBlock(title, "slot", { horizontalAlignment: "left" }, write);
+      session.runtime.tick();
+      expect(session.published()).toBe(before + 1);
+      expect(session.rect("title", "text").width).toBeLessThan(width);
+      expect(scriptLayoutBlock(session.world, title, "slot")).toMatchObject({ horizontalAlignment: "left", verticalAlignment: "fill", size: "auto" });
+      setScriptLayoutBlock(button, "size", { maxWidth: 0.5 }, write);
+      session.runtime.tick();
+      expect(session.rect("button", "surface").width).toBe(0.5);
+      expect(scriptLayoutBlock(session.world, button, "size")).toMatchObject({ maxWidth: 0.5, minWidth: -1 });
+    } finally { session.runtime.stop(); }
   });
 });

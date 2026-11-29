@@ -11,6 +11,7 @@ import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import { DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isSceneLayerAnchorActor, resolveOverlayLayout, type OverlayLayoutOptions } from "@haptic/core";
 import { setNodeRenderTransform } from "./render-transform";
+import { overlayLayoutTextOf } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
@@ -457,7 +458,7 @@ export class EditorSceneSync {
     if (!previous || previous.actors.length !== sceneData.actors.length) return false;
     if (this.applyingScene || this.pendingApply || !this.materialsRefreshable || this.assetsNeedRebuild ||
       this.pendingVisuals.size > 0 || this.pendingTextureLoads.size > 0 || this.modelLoadsInFlight.size > 0) return false;
-    const layoutOptions = { pixelsPerUnit: this.assets?.pixelsPerUnit, textureSize: (guid: string) => this.assets?.texturePixelSizes?.get(guid) };
+    const layoutOptions = this.overlayLayoutOptions();
     if (resolveOverlayLayout(sceneData.actors, layoutOptions).actors !== sceneData.actors) return false;
     const actorIndex = new SceneActorIndex(sceneData.actors);
     const assets = this.meshAssetsForScene(sceneData);
@@ -594,7 +595,7 @@ export class EditorSceneSync {
   }
 
   private *applySteps(sceneData: SerializedScene, rebuild = false): Generator<number, void, unknown> {
-    const layout = resolveOverlayLayout(sceneData.actors, { pixelsPerUnit: this.assets?.pixelsPerUnit, textureSize: guid => this.assets?.texturePixelSizes?.get(guid) });
+    const layout = resolveOverlayLayout(sceneData.actors, this.overlayLayoutOptions());
     sceneData = { ...sceneData, actors: layout.actors };
     // One lazily built lookup answers the per-actor visual rules (streaming
     // labels, 2D buttons) instead of each actor scanning the Scene's actors.
@@ -985,7 +986,7 @@ export class EditorSceneSync {
 
   /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */
   overlayLayoutOptions(): OverlayLayoutOptions {
-    return { pixelsPerUnit: this.assets?.pixelsPerUnit, textureSize: (guid) => this.assets?.texturePixelSizes?.get(guid) };
+    return { pixelsPerUnit: this.assets?.pixelsPerUnit, textureSize: (guid) => this.assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(this.assets) };
   }
 
   meshForActor(actorId: string): Mesh | null {

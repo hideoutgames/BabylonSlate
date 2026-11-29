@@ -57,25 +57,25 @@ describe("syncActorComponentsFromPrefab", () => {
     expect(replayJournalLines([line], new Map([["scene", before]])).documents.get("scene")).toStrictEqual(stamped);
   });
 
-  it("propagates a component's slot data and padding from the Class and keeps an instance's own slot as an override", () => {
+  it("propagates a component's slot data and container settings from the Class and keeps an instance's own slot as an override", () => {
     const text = (slot?: Record<string, unknown>) => ({ id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
       properties: { text: "Go", ...(slot ? { layoutSlot: slot } : {}) } });
     const hit = (padding?: Record<string, unknown>) => ({ id: "hit", classId: "2DButtonComponent", parentId: null, transform: identitySerializedTransform(),
-      properties: padding ? { layoutPadding: padding } : {} });
-    const right = { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.1, marginTop: 0, marginBottom: 0 };
+      properties: padding ? { layoutContainer: padding } : {} });
+    const right = { horizontalAlignment: "right", marginRight: 0.1 };
     const before = { ...createDefaultScene(), actors: [createActor("button", "Button", { classId: "Hero", components: instantiatePrefabComponents([hit(), text()], "button") })] };
-    const updated = [hit({ left: 0.2, right: 0, top: 0, bottom: 0 }), text(right)];
+    const updated = [hit({ paddingLeft: 0.2, sizeToContent: true }), text(right)];
     const synced = syncSceneActorsFromPrefabs(before, { Hero: updated });
     const [button, label] = synced.actors[0]!.components;
-    expect(button!.properties.layoutPadding).toEqual({ left: 0.2, right: 0, top: 0, bottom: 0 });
+    expect(button!.properties.layoutContainer).toEqual({ paddingLeft: 0.2, sizeToContent: true });
     expect(label!.properties.layoutSlot).toEqual(right);
     const edited = structuredClone(synced);
-    edited.actors[0]!.components[1]!.properties.layoutSlot = { verticalAlignment: "top", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 };
+    edited.actors[0]!.components[1]!.properties.layoutSlot = { verticalAlignment: "top" };
     const stamped = stampUserComponentOverrides(synced, edited, { Hero: updated });
     expect(stamped.actors[0]!.components[1]!.overrideKeys).toEqual(["layoutSlot"]);
     const resynced = syncSceneActorsFromPrefabs(stamped, { Hero: [hit(), text({ ...right, marginRight: 0.5 })] });
     expect(resynced.actors[0]!.components[1]!.properties.layoutSlot).toEqual(edited.actors[0]!.components[1]!.properties.layoutSlot);
-    expect(resynced.actors[0]!.components[0]!.properties.layoutPadding).toBeUndefined();
+    expect(resynced.actors[0]!.components[0]!.properties.layoutContainer).toBeUndefined();
   });
 
   it("keeps private material state through prefab changes, undo and reset", () => {

@@ -26,7 +26,8 @@ The Inspector also shows a preview of the source with the margins marked as dash
 - Resize the panel with the box around the actor in the viewport. The panel is unlit.
 - The component has **Opacity** and **Tint** variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Add a [2D Button](2d-button.md) to the same actor to make the panel clickable.
-- Child actors keep their own size when the panel is resized; their alignment, margins and the panel's padding place them ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Child actors keep their own size when the panel is resized; their alignment, margins and the panel's Padding place them. Turn on **Size To Content** in its Container rows and the panel takes the size of its children instead ([Elements inside elements](../scenes/scene-layers.md#size-size-limits-and-size-to-content)).
+- Every 2D Panel slices its nine parts for the size it draws, also a second panel on the same actor.
 
 ## Related
 

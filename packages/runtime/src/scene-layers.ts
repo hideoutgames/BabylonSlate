@@ -49,6 +49,8 @@ interface SceneLayersHost {
   frameId(): number;
   /** Play boot loading holds a presented layer until it finishes. */
   bootLoading(): boolean;
+  /** The host has yet to send the 2D Text layout fonts it measures after the load: a presented layer waits for them. */
+  textFontsPending(): boolean;
   cooperativeLoading(): CooperativeSceneLoadingOptions | null;
   /** The host acknowledges model readiness itself (`notifyReady`). */
   deferModelsReady(): boolean;
@@ -175,7 +177,7 @@ export class SceneLayers implements RuntimeSubsystem {
     return true;
   }
 
-  /** Play boot loading finished: layers presented meanwhile become ready. */
+  /** Play boot loading finished, or the layout fonts arrived: layers presented meanwhile become ready. */
   readyPresented(): void {
     for (const load of [...this.loads.values()]) {
       if (load.presented && !load.ready) this.notifyReady(load.layer.guid, load.loadId);
@@ -305,7 +307,7 @@ export class SceneLayers implements RuntimeSubsystem {
     if (this.host.stopped() || !load || load.loadId !== layerLoadId || !load.realized || load.ready ||
       this.host.world().findSceneLayer(layerId) !== load.layer) return;
     load.presented = true;
-    if (this.host.bootLoading()) return;
+    if (this.host.bootLoading() || this.host.textFontsPending()) return;
     load.ready = true;
     this._readinessRevision++;
     this.readinessWaiters.get(layerId)?.resolve();

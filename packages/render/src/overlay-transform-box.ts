@@ -589,9 +589,10 @@ function stemPoints(length: number): Vector3[] {
 /**
  * What an attached box offers. `"edit"` is every gesture: move, the eight resize handles and rotate. `"outline"` draws
  * only the frame: a slotted Scene Layer element is placed and sized by its parent, so its box shows that it is
- * selected and takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else).
+ * selected and takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else). `"move"`
+ * offers move and rotate but no resize handle: a free element sized to its content takes its size from its children.
  */
-export type OverlayBoxGestures = "edit" | "outline";
+export type OverlayBoxGestures = "edit" | "move" | "outline";
 
 export interface OverlayTransformBoxOptions {
   scheduler?: Pick<RenderScheduler, "invalidate">;
@@ -863,11 +864,12 @@ export function createOverlayTransformBox(
       gestures = mesh ? nextGestures ?? "edit" : "edit";
       // An outline is the frame alone: no handles, no rotate knob and no pickable interior, so the
       // viewport's own tap, pan and marquee handle pointers over it.
-      const edit = gestures === "edit";
+      // `"move"` keeps the interior and rotate knob but no resize handle (a free element sized to its content).
+      const edit = gestures === "edit", moves = gestures !== "outline";
       for (const handle of handles.values()) handle.setEnabled(edit);
-      stem.setEnabled(edit);
-      knob.setEnabled(edit);
-      interior.setEnabled(edit);
+      stem.setEnabled(moves);
+      knob.setEnabled(moves);
+      interior.setEnabled(moves);
       layout();
     },
     attachedMesh: () => attached,

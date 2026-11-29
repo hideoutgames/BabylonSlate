@@ -1,5 +1,7 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import {
+  normalizeOverlayLayoutContainer,
+  overlayActorSizesToContent,
   overlaySlotParent,
   overlaySlotParentComponent,
   resolveOverlayLayout,
@@ -11,9 +13,14 @@ import type { OverlayBoxGestures } from "./overlay-transform-box";
 
 type ActorLookup = (id: string) => SerializedActor | undefined;
 
-/** What the 2D box offers: only the selection outline for a slotted actor, which its slot places and sizes. */
+/**
+ * What the 2D box offers: only the selection outline for a slotted actor, which its slot places and sizes; move and
+ * rotate without resize handles for a free actor sized to its content, whose children size it; every gesture otherwise.
+ */
 export function overlaySlotGestures(actor: SerializedActor | undefined, lookup: ActorLookup): OverlayBoxGestures {
-  return actor && overlaySlotParent(actor, lookup) ? "outline" : "edit";
+  if (!actor) return "edit";
+  if (overlaySlotParent(actor, lookup)) return "outline";
+  return normalizeOverlayLayoutContainer(actor.layoutContainer)?.sizeToContent === true && overlayActorSizesToContent(actor) ? "move" : "edit";
 }
 
 /**

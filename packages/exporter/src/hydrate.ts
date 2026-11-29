@@ -1,4 +1,5 @@
-import type { CameraShakeCatalogEntry, CurveAssetCatalogEntry, DataAssetCatalogEntry, GlobalParameterCatalog, TimelineClipAssetCatalogEntry } from "@haptic/core";
+import type { CameraShakeCatalogEntry, CurveAssetCatalogEntry, DataAssetCatalogEntry, GlobalParameterCatalog, Text2DLayoutFonts, TimelineClipAssetCatalogEntry } from "@haptic/core";
+import { mergeText2DLayoutFonts } from "@haptic/core";
 import { CAMERA_SHAKE_ASSET_TYPE, CURVE_ASSET_TYPES, GLOBAL_PARAMETER_COLLECTION_ASSET_TYPE, normalizeCameraShakePayload, curveKindForAssetType, normalizeGlobalParameterCollection, isTimelineClipAssetType, normalizeCurveAssetPayload, timelineClipAssetCatalogEntry } from "@haptic/core";
 import { isAnimGraphAssetType, normalizeWaterDefinition, type WaterDefinition } from "@haptic/core";
 import { normalizeRenderTargetPayload, normalizeRenderTargetTexturePayload, type RenderTargetPayload, type RenderTargetTexturePayload } from "@haptic/core";
@@ -558,6 +559,13 @@ export function packedBootControls(
 }
 
 /** Replace the runtime's source union after acquisition or release, including empty collections. */
+/** The union of measured layout fonts (later stacks win), or undefined for none. */
+export function unionText2DLayoutFonts(entries: Iterable<Text2DLayoutFonts>): Text2DLayoutFonts | undefined {
+  let union: Text2DLayoutFonts | undefined;
+  for (const fonts of entries) union = union ? mergeText2DLayoutFonts(union, fonts) : structuredClone(fonts);
+  return union;
+}
+
 export function packedSourceControls(game: GameSourceContent, content = packedContentFromGame(game)): ControlMessage[] {
   const controls: ControlMessage[] = [{ type: "loadScripts", scripts: [...game.scripts], spawn: [], replace: true }, {
     type: "loadSceneContent", assetGuids: [...game.payloads.keys(), ...(game.decodedPayloads?.keys() ?? [])],
@@ -575,6 +583,8 @@ export function packedSourceControls(game: GameSourceContent, content = packedCo
   }, ...packedPlayControls(content).filter(control => control.type !== "loadNavMesh")];
   if (!controls.some(control => control.type === "loadWater")) controls.push({ type: "loadWater", waters: [] });
   if (!controls.some(control => control.type === "loadModels")) controls.push({ type: "loadModels", models: [], complexMeshes: [] });
+  const fonts = unionText2DLayoutFonts(game.text2dLayoutFonts?.values() ?? []);
+  if (fonts) controls.push({ type: "loadText2DLayoutFonts", fonts });
   if (!controls.some(control => control.type === "loadSprites")) controls.push({ type: "loadSprites", sprites: [], spriteAnimations: [] });
   if (!controls.some(control => control.type === "loadTilemaps")) controls.push({ type: "loadTilemaps", tilemaps: [], tilesets: [] });
   return controls;

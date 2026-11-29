@@ -172,7 +172,7 @@ describe("unchanged layer detection", () => {
     const layout = new SceneLayerLayout();
     const actor = world.createActor({ guid: "screen", classId: "SceneLayerActor", sceneLayerId: "layer" });
     actor.attachComponent(world.createComponent({ guid: "safe", classId: "2DSafeAreaComponent", variables: { width: 10, height: 10 } }));
-    actor.attachComponent(world.createComponent({ guid: "content", classId: "2DMaterialComponent", parentId: "safe", variables: { widthMode: "fill", heightMode: "fill" } }));
+    actor.attachComponent(world.createComponent({ guid: "content", classId: "2DMaterialComponent", parentId: "safe", variables: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } }));
     world.spawnActorNow(actor);
     const update = (ppu: number, insets: { left?: number; top?: number }) => layout.update("layer", world.getActors(), ppu, {}, insets);
     const content = () => layout.entries("layer").get("screen/content")?.rect;

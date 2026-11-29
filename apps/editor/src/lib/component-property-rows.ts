@@ -1,4 +1,4 @@
-import { componentPaddingPropertyRows, componentSlotPropertyRows } from "./overlay-slot-property-rows";
+import { componentPaddingPropertyRows, componentSizeLimitPropertyRows, componentSlotPropertyRows } from "./overlay-slot-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
@@ -187,11 +187,13 @@ export function componentPropertyRows(
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
-  // A component placed by its parent component shows its Slot rows first; a slot parent without a box its Padding rows.
+  // A component placed by its parent component shows its Slot rows first; a slot parent without a box its Container rows.
   const siblings = context.actorComponents?.(actorId) ?? [component];
+  const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
   return [
-    ...componentSlotPropertyRows(actorId, component, siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component], update),
+    ...componentSlotPropertyRows(actorId, component, family, update),
     ...builderFor(component.classId)(actorId, component, update, context),
+    ...componentSizeLimitPropertyRows(actorId, component, family, update),
     ...componentPaddingPropertyRows(actorId, component, update),
   ];
 }
