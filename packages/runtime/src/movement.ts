@@ -7,7 +7,10 @@ import type { PhysicsWorldSync } from "./physics-sync";
 
 type MovementState = {
   input: Vec3;
+  /** Add Movement Input since the last latch. */
   addedInput: Vec3;
+  /** `input` + `addedInput` as the frame's physics phase latched them: every physics step of that frame steers by it. */
+  frameInput: Vec3;
   velocity: Vec3;
   grounded: boolean;
   moving: boolean;
@@ -16,8 +19,10 @@ type MovementState = {
   jumpRequested: boolean;
   /** A script wrote `velocity` since the last step; a steered Rigid Body takes it instead of its own. */
   velocityWritten: boolean;
-  /** Root motion's horizontal velocity for the next step, which stands in for steering. */
+  /** Root motion's horizontal velocity since the last latch. */
   rootMotion: { x: number; z: number } | null;
+  /** The latched root motion, which stands in for steering in every physics step of the frame. */
+  frameRootMotion: { x: number; z: number } | null;
   unavailable: boolean;
   placement: Placement;
 };
@@ -26,6 +31,15 @@ type MovementState = {
 type Placement = { actor: Actor | null; revision: number; listed: boolean; ahead: readonly ActorComponent[] };
 
 const NO_MOTORS: readonly ActorComponent[] = [];
+
+/** `MovementWorldSync.latchFrameInput` for one motor; in place, so the per-frame latch allocates nothing. */
+function latchState(state: MovementState): void {
+  const latched = state.frameInput, input = state.input, added = state.addedInput;
+  latched.x = input.x + added.x; latched.y = 0; latched.z = input.z + added.z;
+  added.x = 0; added.y = 0; added.z = 0;
+  state.frameRootMotion = state.rootMotion;
+  state.rootMotion = null;
+}
 
 interface MovementHost {
   world: World;
@@ -57,7 +71,11 @@ function publishValue(component: ActorComponent, name: string, value: number | b
   if (!Object.is(component.getVariable(name), value)) component.setVariable(name, value);
 }
 
-/** Fixed-tick intent, velocity and transitions; physics owns collision resolution. */
+/**
+ * Intent, velocity and transitions; physics owns collision resolution. Scripts give input once per frame and the
+ * frame's physics phase latches it (`latchFrameInput`); the fixed physics steps then each steer by the latched value,
+ * so a character covers the same distance at any frame rate.
+ */
 export class MovementWorldSync {
   private readonly states = new Map<ActorComponent, MovementState>();
   /** Each motor's settings, re-parsed only when one of its variables is written; physics collider sync reads the same parse. */
@@ -66,6 +84,16 @@ export class MovementWorldSync {
   private scripted = false;
 
   constructor(host: MovementHost) { this.host = host; }
+
+  /**
+   * Once per frame, before its physics steps: each motor's set input plus the input added since the last latch
+   * becomes the input every step of this frame steers by, and the added input starts again from zero. A frame that
+   * runs no step still latches, so the next step steers by the newest frame's intent, never a sum over frames. Root
+   * motion latches the same way. A jump stays a request until a step takes it.
+   */
+  latchFrameInput(): void {
+    this.states.forEach(latchState);
+  }
 
   initialize(component: ActorComponent): void {
     if (component.classId === "MovementComponent") this.state(component);
@@ -76,8 +104,9 @@ export class MovementWorldSync {
   private state(component: ActorComponent): MovementState {
     let state = this.states.get(component);
     if (!state) {
-      state = { input: zero(), addedInput: zero(), velocity: zero(), grounded: false,
-        moving: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null, unavailable: false,
+      state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
+        moving: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
+        frameRootMotion: null, unavailable: false,
         placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS } };
       this.states.set(component, state);
       this.publish(component, state);
@@ -116,7 +145,8 @@ export class MovementWorldSync {
         state.jumpRemaining = this.settings.get(component).jumpBufferTime;
         break;
       case "stopMovementImmediately":
-        state.input = zero(); state.addedInput = zero(); state.velocity = zero();
+        state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
+        state.rootMotion = null; state.frameRootMotion = null;
         state.jumpRequested = false; state.jumpRemaining = 0;
         state.velocityWritten = true;
         break;
@@ -193,7 +223,7 @@ export class MovementWorldSync {
       if (component.classId !== "MovementComponent" || anyLive(state.placement.ahead, actor)) continue;
       const props = this.settings.get(component);
       if (!props.enabled) {
-        state.input = zero(); state.addedInput = zero(); state.velocity = zero();
+        state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
         state.jumpRequested = false; state.jumpRemaining = 0;
         this.transitions(component, state, state.grounded, false);
         continue;
@@ -235,10 +265,9 @@ export class MovementWorldSync {
     const is2D = physics.getBackend().kind === "2d";
     state.velocityWritten = false;
     this.steer(state, state.velocity, props, is2D, state.grounded, dt);
-    if (state.rootMotion) {
-      state.velocity.x = state.rootMotion.x;
-      state.velocity.z = is2D ? 0 : state.rootMotion.z;
-      state.rootMotion = null;
+    if (state.frameRootMotion) {
+      state.velocity.x = state.frameRootMotion.x;
+      state.velocity.z = is2D ? 0 : state.frameRootMotion.z;
     }
 
     let jumped = false;
@@ -286,10 +315,9 @@ export class MovementWorldSync {
     let supported = ground !== null && read.x * ground.x + read.y * ground.y + read.z * ground.z <= LEAVING_GROUND_SPEED;
     const target = { ...read };
     this.steer(state, target, props, is2D, supported, dt);
-    if (state.rootMotion) {
-      target.x = state.rootMotion.x;
-      target.z = is2D ? 0 : state.rootMotion.z;
-      state.rootMotion = null;
+    if (state.frameRootMotion) {
+      target.x = state.frameRootMotion.x;
+      target.z = is2D ? 0 : state.frameRootMotion.z;
     }
 
     let jumped = false, vertical = written;
@@ -313,11 +341,13 @@ export class MovementWorldSync {
     this.transitions(component, state, supported, moving, jumped);
   }
 
-  /** Moves the horizontal part of `velocity` toward the input: Acceleration with input, Braking without, scaled by Air Control off the ground. */
+  /**
+   * Moves the horizontal part of `velocity` toward the frame's latched input: Acceleration with input, Braking
+   * without, scaled by Air Control off the ground.
+   */
   private steer(state: MovementState, velocity: Vec3, props: MovementProperties, is2D: boolean, grounded: boolean, dt: number): void {
-    let x = state.input.x + state.addedInput.x;
-    let z = is2D ? 0 : state.input.z + state.addedInput.z;
-    state.addedInput = zero();
+    let x = state.frameInput.x;
+    let z = is2D ? 0 : state.frameInput.z;
     const strength = Math.hypot(x, z);
     if (strength > 1) { x /= strength; z /= strength; }
     const hasInput = strength > 1e-6;

@@ -7,11 +7,11 @@
 import type { AssetRegistry } from "@haptic/assets";
 import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { CUSTOM_EASING_CURVE_CLASS_ID, GAME_SUBSYSTEM_CLASS_ID, SUBSYSTEM_CLASS_ID, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_DECORATOR_CLASS_ID, RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, SCENE_SUBSYSTEM_CLASS_ID, documentClassParentOf, isLockedEngineClassId } from "@haptic/object-model";
+import { CUSTOM_EASING_CURVE_CLASS_ID, GAME_SUBSYSTEM_CLASS_ID, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_DECORATOR_CLASS_ID, RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, SCENE_SUBSYSTEM_CLASS_ID, documentClassParentOf, isLockedEngineClassId } from "@haptic/object-model";
 import { classIdForGraphPath } from "../services/script-compiler";
 import type { CreatableAssetType } from "./content-browser-helpers";
 
-/** Engine base classes available when authoring a new Class asset. */
+/** Engine base classes a new Class or Code asset can extend. */
 export const ENGINE_BASE_CLASSES = [
   "Object",
   "Actor",
@@ -36,18 +36,6 @@ export const ENGINE_BASE_CLASSES = [
   RICH_TEXT_2D_DECORATOR_CLASS_ID,
   CUSTOM_EASING_CURVE_CLASS_ID,
 ] as const;
-
-/**
- * Engine bases a Code asset may extend: those whose lifecycle is Begin Play / Tick / Destroyed
- * (Actors and components) or On Init / Tick / On End (Object, Game Instance, subsystems), the
- * methods a Code class defines. Bases driven by other events or engine functions (libraries, Debug
- * Command, editor utilities, Behaviour Tree nodes, Rich Text and easing classes) are Class-only.
- */
-export const CODE_ENGINE_BASE_CLASSES: readonly string[] = ENGINE_BASE_CLASSES.filter((id) => {
-  if (id === "Object") return true;
-  const ancestry = walkAncestry(id, (ancestor) => engineParentOf(ancestor) ?? null);
-  return ["Actor", "ActorComponent", "GameInstance", SUBSYSTEM_CLASS_ID].some((base) => ancestry.includes(base));
-});
 
 export type ClassAssetRef = {
   path?: string;

@@ -198,7 +198,7 @@ function rootsFromIndex(input: ExportRootInput, { sortedAssets, byGuid, byClassI
   // Decorators by the tag their Get Tag returns when scripts load; a custom easing curve is named by Class id
   // (`class:<ClassId>`) wherever a curve is stored, and is baked when scripts load. So they load at startup.
   for (const asset of sortedAssets) {
-    if (asset.type !== "Class" || !asset.parentClass) continue;
+    if (!isClassAssetType(asset.type) || !asset.parentClass) continue;
     const ancestry = hierarchy.ancestry(asset.parentClass);
     if (NAMED_BY_STRING_CLASS_BASES.some((base) => ancestry.includes(base))) startup(asset.guid);
   }

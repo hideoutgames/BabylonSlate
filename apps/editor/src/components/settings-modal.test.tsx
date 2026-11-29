@@ -323,8 +323,30 @@ it("hides unrelated settings when search has no matching section", () => {
   fireEvent.change(screen.getByTestId("settings-modal-search"), {
     target: { value: "autosave" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Autosave Interval/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Auto-Save Interval/ }));
   expect(screen.getByTestId("settings-autosave-interval")).toBeTruthy();
+});
+
+it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows by %s", (query) => {
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+  fireEvent.change(screen.getByTestId("settings-modal-search"), { target: { value: query } });
+  expect(screen.getByRole("button", { name: /^Auto-Save\b(?! Interval)/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Auto-Save Interval/ })).toBeTruthy();
+});
+
+it("shows the Auto-Save Interval in whole minutes, from 1 to 60, and saves it in milliseconds", () => {
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+  const field = screen.getByRole("textbox", { name: "Auto-Save Interval" }) as HTMLInputElement;
+  expect(field.value).toBe("2 min");
+  fireEvent.change(field, { target: { value: "5" } });
+  fireEvent.blur(field);
+  expect(updateProjectSettings).toHaveBeenLastCalledWith({ autoSaveIntervalMs: 300_000 });
+  updateProjectSettings.mockClear();
+  for (const outOfRange of ["0", "61"]) {
+    fireEvent.change(field, { target: { value: outOfRange } });
+    fireEvent.blur(field);
+  }
+  expect(updateProjectSettings).not.toHaveBeenCalled();
 });
 
 it.each([true, false])("offers the Auto-Save switch, with its interval usable only while it is on (on: %s)", (autoSave) => {

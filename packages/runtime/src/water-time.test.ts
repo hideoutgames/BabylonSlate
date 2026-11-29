@@ -59,6 +59,31 @@ describe("Water simulation time", () => {
     } finally { runtime.stop(); }
   });
 
+  it("sends the frame's water time on every frame, also on frames that run no physics step", async () => {
+    const sent: Array<{ seconds: number; frameId: number }> = [];
+    const runtime = await waterRuntime(0.1, (command) => { if (command.type === "waterTime") sent.push(command); });
+    const sea = runtime.getWorld().findActor("sea")!;
+    const snapshot = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
+    try {
+      runtime.executeConsoleCommand("snapshot start");
+      // Frames of 0.03 s with a 0.1 s physics step: most frames run no step.
+      for (let frame = 0; frame < 8; frame++) {
+        runtime.frame(0.03);
+        // Each frame's water time is paired with the snapshot frame it publishes.
+        expect(runtime.copySnapshot(snapshot)).toBe(true);
+        expect(sent.at(-1)?.frameId).toBe(readSnapshotHeader(snapshot).frameId);
+      }
+      runtime.executeConsoleCommand("snapshot stop");
+      expect(runtime.stopTrace()!.frames.map((frame) => frame.physicsSteps)).toEqual([0, 0, 0, 1, 0, 0, 1, 0]);
+      // The water moves on every frame: the time each frame starts at.
+      expect(sent.map((entry) => entry.seconds)).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map((frame) => expect.closeTo(frame * 0.03, 12)));
+      // Script queries sample the frame clock; the physics steps evaluated the water at their own step times.
+      runtime.invokeScriptEvent("Hero", "Update", sea);
+      expect(sea.getVariable("height")).toBeCloseTo(waveHeightAt(0.24), 9);
+      expect(runtime.getPhysicsSync()!.water.sample(probe).height).toBeCloseTo(waveHeightAt(0.1), 9);
+    } finally { runtime.stop(); }
+  });
+
   it("publishes the render clock in a 2D project, whose physics step evaluates no water, and nothing without water", () => {
     // A 2D world has no buoyancy, so its step never samples the water; Play still draws Global Water at this clock.
     const run = (actors: SerializedActor[]) => {

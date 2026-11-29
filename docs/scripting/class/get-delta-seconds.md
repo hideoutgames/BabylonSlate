@@ -4,17 +4,21 @@ node: time.getDeltaSeconds
 
 # Get Delta Seconds
 
-Returns the length of the current simulation step in seconds, scaled by time dilation.
+Returns the length of the current frame in seconds, scaled by time dilation.
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Delta Seconds | Float | Seconds the current step covers, the same value [**Event Tick**](event-tick.md) gives. |
+| Delta Seconds | Float | Seconds the current frame covers, the same value [**Event Tick**](event-tick.md) gives. |
 
 ## Notes
 
-- Works in any event or function, so you can scale movement by the step without wiring the value from **Event Tick**.
-- Time dilation applies: at a dilation of 0.5 it returns half the fixed step.
+- Works in any event or function, so you can scale movement by the frame without wiring the value from **Event Tick**.
+- The value follows the frame rate: about 0.0167 at 60 frames a second, 0.0083 at 120. It is never more than four physics steps (about 0.067), however long a frame takes.
+- Haptic measures the display's refresh rate and rounds each frame's time to whole refresh intervals, so on a steady display every frame returns exactly the same value, even where the browser's timers are coarse. What the rounding leaves over is added to later frames, so game time keeps pace with real time.
+- The first frame after the game starts, resumes, or comes back from a hidden tab or the background returns 0.
+- Time dilation applies: at a dilation of 0.5 it returns half the frame's time.
+- In [**Event On Hit**](event-on-hit.md) and the overlap events it returns the frame's value, not the length of the physics step that found the contact.
 - Inside **Event Tick** of an actor with a [**Tick Interval**](event-tick.md#tick-interval), it returns that tick's **Delta Seconds**: the time since the actor's previous tick.
 - Returns 0 in Editor Utility Objects, which do not run a simulation.

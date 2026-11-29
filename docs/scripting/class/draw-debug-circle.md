@@ -15,7 +15,7 @@ Draws a circle outline at a world position.
 | Radius | Float | Circle radius in world units. |
 | Rotation | Rotator | Orientation in degrees (pitch, yaw, roll). |
 | Color | Color | Line colour. Alpha is ignored. Defaults to white. |
-| Duration | Float | Seconds the shape stays visible. 0 shows it for one simulation tick, so call the node every tick to keep it on screen. |
+| Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 
 ## Outputs
 

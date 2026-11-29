@@ -14,7 +14,6 @@ import {
   applySnapshotTick,
   isPublishedSnapshot,
   markSnapshotDirtyRow,
-  playInputStampTick,
   readSnapshotHeader,
   snapshotTickIndex,
   writeActorSlot,
@@ -114,15 +113,6 @@ describe("snapshot layout", () => {
       physicsMs: 2,
     });
     expect(applySnapshotTick(4, published)).toBe(12);
-  });
-
-  it("stamps Play input from the in-process World tick when present", () => {
-    expect(playInputStampTick(3, 99)).toBe(3);
-  });
-
-  it("stamps worker Play input from the last snapshot tick instead of a wall-clock index", () => {
-    expect(playInputStampTick(undefined, 0)).toBe(0);
-    expect(playInputStampTick(undefined, 12)).toBe(12);
   });
 
   it("treats only magic+version headers as published snapshots", () => {

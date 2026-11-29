@@ -45,8 +45,8 @@ it("dispatches a commands batch in order exactly as the same commands sent one b
   expect(FakeWorker.events).toEqual(alone);
 });
 
-it("hands back each snapshot and sends each input in one reused envelope, moving that frame's own buffer", () => {
-  // The break: an envelope and a transfer list made for every snapshot handed back and every input pushed, each frame.
+it("hands back each snapshot and sends each frame signal in one reused envelope, moving that frame's own input", () => {
+  // The break: an envelope and a transfer list made for every snapshot handed back and every frame signal, each frame.
   // A post clones and detaches before it returns, so the reuse is safe only if each post carries its own buffer.
   const host = createPlayerWorkerHost();
   const lengths: number[] = [];
@@ -55,7 +55,7 @@ it("hands back each snapshot and sends each input in one reused envelope, moving
   const carried: Array<{ channel: string; payload: unknown; moved: Transferable[] }> = [];
   const post = worker.postMessage.bind(worker);
   vi.spyOn(worker, "postMessage").mockImplementation((message, transfer = []) => {
-    carried.push({ channel: message.channel, payload: "payload" in message ? message.payload : undefined, moved: [...transfer] });
+    carried.push({ channel: message.channel, payload: "payload" in message ? message.payload : message.channel === "frame" ? message.input : undefined, moved: [...transfer] });
     post(message, transfer);
   });
   worker.receive({ channel: "command", payload: layout });
@@ -80,16 +80,32 @@ it("hands back each snapshot and sends each input in one reused envelope, moving
 
   carried.length = 0;
   worker.posted.length = 0;
-  host.pushInput([]);
-  host.pushInput([]);
-  expect(carried.map((entry) => entry.channel)).toEqual(["input", "input"]);
-  expect(carried[0]!.payload).not.toBe(carried[1]!.payload);
-  for (const entry of carried) {
-    expect(entry.moved).toHaveLength(1);
-    expect(entry.moved[0]).toBe(entry.payload);
-  }
-  expect(worker.posted[0]!.message).toBe(worker.posted[1]!.message);
+  const inputs = [new ArrayBuffer(4), new ArrayBuffer(8)];
+  host.postFrame({ serial: 1, frameTimeMs: 10, deltaSeconds: 0, input: inputs[0]! });
+  host.postFrame({ serial: 2, frameTimeMs: 20, deltaSeconds: 0.01, input: inputs[1]! });
+  host.postFrame({ serial: 3, frameTimeMs: 30, deltaSeconds: 0.01, input: null });
+  expect(carried.map((entry) => entry.channel)).toEqual(["frame", "frame", "frame"]);
+  inputs.forEach((buffer, index) => {
+    expect(carried[index]!.payload).toBe(buffer);
+    expect(carried[index]!.moved).toEqual([buffer]);
+  });
+  expect(carried[2]).toMatchObject({ payload: null, moved: [] });
+  expect(worker.posted[0]!.message).toBe(worker.posted[2]!.message);
   expect(worker.posted[0]!.transfer).toBe(worker.posted[1]!.transfer);
+});
+
+it("reports each frame answer, and each shared pose notice of the installed layout, with its frame", () => {
+  const host = createPlayerWorkerHost();
+  const done: Array<[number, number]> = [];
+  const notified: number[] = [];
+  host.onFrameDone((serial, frameId) => done.push([serial, frameId]));
+  host.onSnapshotNotify!((frameId) => notified.push(frameId));
+  FakeWorker.instance.receive({ channel: "command", payload: layout });
+  FakeWorker.instance.receive({ channel: "frameDone", serial: 7, frameId: 40 });
+  FakeWorker.instance.receive({ channel: "snapshotNotify", generation: 2, frameId: 41 });
+  FakeWorker.instance.receive({ channel: "snapshotNotify", generation: 3, frameId: 42 });
+  expect(done).toEqual([[7, 40]]);
+  expect(notified).toEqual([42]);
 });
 
 it("hands the rest of a batch to nobody once a command's handler terminates the host", () => {

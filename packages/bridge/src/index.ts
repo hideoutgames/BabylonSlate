@@ -13,16 +13,17 @@ export {
 } from "./layout";
 export {
   SNAPSHOT_FLAG_OVERLAY,
+  SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_FLAG_VISIBLE,
   applySnapshotTick,
   isPublishedSnapshot,
   markSnapshotDirtyRow,
-  playInputStampTick,
   readActorSlotInto,
   readSnapshotHeader,
   snapshotActiveFloatCount,
   snapshotDirtyView,
   snapshotFrameId,
+  snapshotPoseTime,
   snapshotTickIndex,
   writeActorSlot,
   writeSnapshotDirtyMeta,
@@ -38,6 +39,17 @@ export {
   type SharedSnapshotBuffers,
 } from "./seq-lock";
 export { TransferablePingPong } from "./transferable";
+export {
+  FRAME_WATCHDOG_MS,
+  FrameCredit,
+  FrameDeltaSmoother,
+  HostFrameDriver,
+  createFrameSignalPoster,
+  type FrameSignal,
+  type GameFrameSource,
+  type HostFrameDriverOptions,
+  type HostFrameTarget,
+} from "./frame-signal";
 export {
   type BridgeHostMessage,
   type BridgeWorkerMessage,

@@ -105,6 +105,8 @@ When none of the built-in easing curves has the shape you want, script your own:
 2. In the Class, tap **+** next to **Functions** and choose **Evaluate**.
 3. Build the curve in **Evaluate**. It receives **Alpha**, from 0 to 1, and returns the curve's **Value** there. For example, multiply **Alpha** by itself for a curve that starts slowly and speeds up.
 
+A curve can also be written as a [Code](code.md#what-each-parent-gives-you) asset whose `evaluate(alpha: number): number` returns the value.
+
 The curve is then listed after the built-in curves, as its Class name followed by **(Custom)**, wherever you choose an easing curve:
 
 - **Curve** on Tween nodes and on [Ease](class/ease.md), and **Blend Function** on [Possess Camera With Blend](class/possess-camera-with-blend.md).

@@ -36,7 +36,7 @@ const DOUBLE_TAP_DISTANCE_PX = 32;
 const SWIPE_MIN_DISTANCE_PX = 48;
 /** Longest press-to-lift time of a swipe; a slower move is a drag. */
 const SWIPE_MAX_SECONDS = 0.5;
-/** Summed tick lengths drift (30 × 1/60 is just under 0.5); thresholds allow for it. */
+/** Summed frame deltas drift (30 × 1/60 is just under 0.5); thresholds allow for it. */
 const TIME_EPSILON = 1e-6;
 
 interface ContactGesture {

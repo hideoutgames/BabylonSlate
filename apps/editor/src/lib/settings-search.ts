@@ -30,8 +30,8 @@ function category(categoryId: string, sections: readonly SearchSection[]): Setti
 export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ...category("general", [
     ["project", "Project", [
-      ["Autosave", "settings-autosave"],
-      ["Autosave Interval", "settings-autosave-interval"],
+      ["Auto-Save", "settings-autosave"],
+      ["Auto-Save Interval", "settings-autosave-interval"],
     ]],
     ["storage", "Storage", [["Clean Unused Project Storage", "clean-unused-project-storage"]]],
     ["scripting", "Scripting", [

@@ -170,7 +170,8 @@ export async function selectContentBrowserAssetsFolder(
  * Create an authored asset from the Content Browser New Asset dialog.
  * `parentClass` picks the Class or Code parent (default Object for a Class, Actor for Code).
  *
- * A new asset stays unsaved until Save All. When nothing else was unsaved
+ * A new asset stays unsaved until Save All or Auto-Save (2 minutes after
+ * it was created, longer than a spec's next steps). When nothing else was unsaved
  * before it (Save All disabled), the helper saves it, so specs get a file on
  * disk as they would from an import; a spec with unsaved edits of its own
  * keeps them, and the new asset, unsaved. `save: false` always leaves the new

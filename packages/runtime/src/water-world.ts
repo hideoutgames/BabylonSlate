@@ -131,15 +131,16 @@ class WaterState {
 }
 
 /**
- * The session's simulated water time: it advances by each tick's captured (dilated) step, so waves, drift,
- * buoyancy and script queries slow down with time dilation and stop while paused. Advanced once per World tick,
- * alongside the World clock, whether or not the main Scene steps. A run of ticks with the same step is computed as
- * `start + ticks × step`, so an undilated session reproduces the former `tickIndex × dt` clock exactly.
+ * A simulated water time: it advances by each interval it is given (dilated), so waves, drift, buoyancy and script
+ * queries slow down with time dilation and stop while paused. The runtime keeps two: the frame clock, advanced by
+ * each frame's game delta (script queries, Play water rendering), and the physics clock, advanced by each fixed
+ * physics step (water and buoyancy in the step). A run of intervals of the same length is computed as
+ * `start + count × step`, so fixed steps reproduce a `stepIndex × step` clock exactly.
  */
 export class WaterClock {
-  /** Water time at the start of the current tick: the physics step (and buoyancy) evaluates the water here. */
+  /** Water time at the start of the current interval: a physics step (and buoyancy) evaluates the water here. */
   stepTime = 0;
-  /** Water time including the current tick (after it, between ticks): script queries sample here. */
+  /** Water time including the current interval (after it, between frames): script queries sample here. */
   time = 0;
   private start = 0;
   private ticks = 0;

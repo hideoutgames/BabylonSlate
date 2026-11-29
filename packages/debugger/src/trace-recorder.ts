@@ -79,8 +79,15 @@ export type TraceAnimGraphState = {
 export type TraceFrame = {
   tickIndex: number;
   /**
-   * Time dilation this tick's step used (step = undilated `dt` × dilation).
-   * A change made during a tick appears on the next frame.
+   * The frame's real delta in seconds, after the frame clamp and before time dilation; the frame's Delta Seconds is
+   * this × `timeDilation`. Replay runs each frame with it.
+   */
+  deltaSeconds: number;
+  /** Fixed physics steps the frame ran; replay forces the same count. */
+  physicsSteps: number;
+  /**
+   * Time dilation this frame used (Delta Seconds = `deltaSeconds` × dilation; each physics step = the fixed step ×
+   * dilation). A change made during a frame appears on the next frame.
    */
   timeDilation: number;
   scriptMs: number;
@@ -111,7 +118,6 @@ export type TraceRetention = {
 
 export type TracePayload = {
   seed: number;
-  dt: number;
   frames: TraceFrame[];
   retention: TraceRetention;
 };
@@ -189,7 +195,7 @@ export class TraceRecorder {
   }
 
   /** Returns false and keeps the current recording when one is already running. */
-  start(meta: { seed: number; dt: number }): boolean {
+  start(meta: { seed: number }): boolean {
     if (this.recording) return false;
     const retention: TraceRetention = {
       byteBudget: this.byteBudget,
@@ -208,7 +214,7 @@ export class TraceRecorder {
     if (headerBytes > this.byteBudget)
       throw new RangeError("Trace data budget cannot hold recording metadata.");
     this.recording = true;
-    this.payload = { seed: meta.seed, dt: meta.dt, frames: [], retention };
+    this.payload = { seed: meta.seed, frames: [], retention };
     this.frameBytes = [];
     this.head = 0;
     this.headerBytes = headerBytes;

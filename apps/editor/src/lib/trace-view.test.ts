@@ -9,11 +9,12 @@ import {
 
 const payload: TracePayload = {
   seed: 1,
-  dt: 1 / 60,
   retention: { byteBudget: 1024, droppedFrames: 0, complete: true, stopReason: "requested" },
   frames: [
     {
       tickIndex: 1,
+      deltaSeconds: 1 / 60,
+      physicsSteps: 1,
       timeDilation: 1,
       scriptMs: 1,
       physicsMs: 0.5,
@@ -22,6 +23,8 @@ const payload: TracePayload = {
     },
     {
       tickIndex: 2,
+      deltaSeconds: 1 / 120,
+      physicsSteps: 0,
       timeDilation: 1,
       scriptMs: 2,
       physicsMs: 1,
@@ -37,7 +40,7 @@ describe("trace view helpers", () => {
     expect(asTracePayload({ name: "nope" })).toBeNull();
   });
 
-  it("requires valid retention metadata and per-frame time dilation", () => {
+  it("requires valid retention metadata and each frame's delta, physics steps and time dilation", () => {
     const retention = {
       byteBudget: 1024,
       droppedFrames: 1,
@@ -48,6 +51,8 @@ describe("trace view helpers", () => {
     expect(asTracePayload({ ...payload, retention: null })).toBeNull();
     expect(asTracePayload({ ...payload, retention: undefined })).toBeNull();
     expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, timeDilation: undefined }] })).toBeNull();
+    expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, deltaSeconds: undefined }] })).toBeNull();
+    expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, physicsSteps: 0.5 }] })).toBeNull();
     for (const invalid of [
       { byteBudget: -1 },
       { droppedFrames: 0.5 },
