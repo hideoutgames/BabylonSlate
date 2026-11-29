@@ -45,6 +45,10 @@ import { ReflectedContent } from "./reflected-content";
 import { shadowAtlasDrawCounts, type AtlasCascadedShadowGenerator } from "./shadow-atlas";
 import { HAPTIC_SHADOW_VIEW_VEC4S, hapticLightBuffer, hapticShadowViews, writeHapticLights } from "./haptic-lights";
 import type { AtlasShadow } from "./shadow-atlas";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
+import { compileMaterialPlan } from "./material-compiler";
+import { ResourceCache } from "./resource-cache";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -1747,5 +1751,115 @@ describe("lattice casters", () => {
     sun.settleTiles();
     expect(sun.tiles()).toBe(0);
     expect(sun.listed(late)).toEqual([false, true]);
+  });
+});
+
+describe("cutout casters", () => {
+  afterEach(() => verifyRenderChangeJournal(false));
+
+  const node = (id: string, type: string, properties: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, properties });
+  /** A Masked Surface whose Alpha Clip is `source`'s `pin`, with the nodes the source reads wired as `edges` say. */
+  function cutoutDocument(source: MaterialDocument["nodes"][number], pin: string, extra: MaterialDocument["nodes"] = [], edges: MaterialDocument["edges"] = []): MaterialDocument {
+    const document = createDefaultMaterialDocument();
+    document.blendMode = "masked";
+    document.nodes.push(source, ...extra);
+    document.edges.push(...edges, { id: "to-clip", sourceNodeId: source.id, sourcePinId: pin, targetNodeId: "output", targetPinId: "alphaClip" });
+    return document;
+  }
+  /** Cut by a float parameter. */
+  const byParameter = () => cutoutDocument(node("cut", "param.float", { name: "Cut", value: [0.7] }), "out");
+  /** Cut by the alpha of a Texture Parameter's texture. */
+  const byTextureParameter = () => cutoutDocument(node("sample", "texture.sample"), "a", [node("mask", "param.texture", { name: "Mask", textureGuid: "a" })],
+    [{ id: "mask-sample", sourceNodeId: "mask", sourcePinId: "out", targetNodeId: "sample", targetPinId: "texture" }]);
+  /** Cut by the game's clock. */
+  const byTime = () => cutoutDocument(node("time", "input.time"), "time");
+
+  /**
+   * The sun fixture's near caster drawn with a compiled cutout, its depth program ready and the map settled. `textures`
+   * are what the Material's texture guids resolve to.
+   */
+  async function cutoutSun(document: MaterialDocument, makeTextures: (scene: Scene) => Record<string, Texture> = () => ({})) {
+    const sun = await cascadedTiles();
+    const textures = makeTextures(sun.scene);
+    const lowered = lowerMaterialDocument(document);
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const compiled = compileMaterialPlan(lowered.plan, { scene: sun.scene, name: "cutout", resolveTexture: (guid) => textures[guid] ?? null });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    expect(await compiled.ready).toEqual([]);
+    expect(compiled.material.shadowDepthWrapper).not.toBeNull();
+    sun.near.material = compiled.material;
+    await compiled.material.forceCompilationAsync(sun.near);
+    await depthReady(sun, sun.near);
+    return { ...sun, compiled, textures };
+  }
+  /** A texture an asset's bytes made, whose texels never change while it lives. */
+  const assetTexture = (scene: Scene, guid: string) => new ResourceCache().acquireTexture(guid, scene.getEngine(), new Uint8Array([1, 2, 3])).resource as Texture;
+
+  it("renders a static cutout's cascades once after its first draw, and keeps one cut by Time drawing each frame", async () => {
+    const still = await cutoutSun(byParameter());
+    still.settleTiles();
+    expect([still.tiles(), still.tiles(), still.tiles()]).toEqual([0, 0, 0]);
+    const animated = await cutoutSun(byTime());
+    // The near caster reaches both cascades: each frame clears and draws both tiles.
+    expect([animated.tiles(), animated.tiles(), animated.tiles()]).toEqual([2, 2, 2]);
+  });
+
+  it("redraws once for a changed parameter or alpha cutoff, and not for a write of the value it already has", async () => {
+    const sun = await cutoutSun(byParameter());
+    sun.settleTiles();
+    expect(sun.compiled.setParameter("Cut", { kind: "float", value: 0.2 })).toBe(true);
+    expect([sun.tiles(), sun.tiles(), sun.tiles()]).toEqual([2, 0, 0]);
+    // A script writing the value every tick changes nothing.
+    sun.compiled.setParameter("Cut", { kind: "float", value: 0.2 });
+    expect(sun.tiles()).toBe(0);
+    expect(sun.compiled.resetParameter("Cut")).toBe(true);
+    expect([sun.tiles(), sun.tiles()]).toEqual([2, 0]);
+    // A new Alpha Cutoff is another plan, so another Material: the caster's Material change redraws, then caches.
+    const document = byParameter();
+    document.alphaCutoff = 0.25;
+    const lowered = lowerMaterialDocument(document);
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const recut = compileMaterialPlan(lowered.plan, { scene: sun.scene, name: "recut" });
+    if (!recut.ok) throw new Error(JSON.stringify(recut.diagnostics));
+    await recut.ready;
+    sun.near.material = recut.material;
+    await recut.material.forceCompilationAsync(sun.near);
+    await depthReady(sun, sun.near);
+    sun.settleTiles();
+    expect(sun.tiles()).toBe(0);
+  });
+
+  it("redraws once for another opacity texture, again when one still loading arrives, and keeps a capture's texture drawing", async () => {
+    const sun = await cutoutSun(byTextureParameter(), (scene) => ({
+      a: assetTexture(scene, "a"), b: assetTexture(scene, "b"), loading: assetTexture(scene, "loading"),
+      // A capture's texels change in place, which nothing announces.
+      capture: new Texture(null, scene),
+    }));
+    sun.settleTiles();
+    expect(sun.compiled.setParameter("Mask", { kind: "texture", textureAssetGuid: "b" })).toBe(true);
+    expect([sun.tiles(), sun.tiles(), sun.tiles()]).toEqual([2, 0, 0]);
+    const loading = sun.textures.loading!;
+    const loaded = vi.spyOn(loading, "isReady").mockReturnValue(false);
+    expect(sun.compiled.setParameter("Mask", { kind: "texture", textureAssetGuid: "loading" })).toBe(true);
+    // Its depth program waits for the texture, so the map draws on without the caster until it arrives.
+    expect([sun.tiles(), sun.tiles(), sun.tiles()]).toEqual([2, 2, 2]);
+    loaded.mockReturnValue(true);
+    loading.onLoadObservable.notifyObservers(loading);
+    expect(sun.tiles()).toBe(2);
+    sun.settleTiles();
+    expect(sun.tiles()).toBe(0);
+    expect(sun.compiled.setParameter("Mask", { kind: "texture", textureAssetGuid: "capture" })).toBe(true);
+    await depthReady(sun, sun.near);
+    expect([sun.tiles(), sun.tiles(), sun.tiles()]).toEqual([2, 2, 2]);
+  });
+
+  it("vouches for a static cutout as safe but never as plain depth, which the retained casters would draw", async () => {
+    const sun = await cutoutSun(byParameter());
+    const refresh = new ShadowMapRefresh();
+    const plain = MeshBuilder.CreateBox("plain", {}, sun.scene);
+    plain.material = sun.material;
+    refresh.syncCasters(sun.scene, new Set<AbstractMesh>([sun.near, plain]));
+    expect([refresh.casterState(sun.near), refresh.casterState(plain)].map((state) => [state!.safe, state!.cutout])).toEqual([[true, true], [true, false]]);
+    refresh.dispose();
   });
 });

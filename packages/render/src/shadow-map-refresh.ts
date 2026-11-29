@@ -16,7 +16,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { AtlasCascadedShadowGenerator, shadowTileSize } from "./shadow-atlas";
 import { isShadowDistanceCulled } from "./shadow-caster-list";
 import { castsIntoCascade } from "./shadow-caster-size";
-import { canCacheShadowMaterial, canCacheShadowMaterialFor, canCacheShadowMesh } from "./shadow-material-policy";
+import { canCacheShadowMaterial, canCacheShadowMaterialFor, canCacheShadowMesh, isStaticShadowCutout, writeCutoutShadowState } from "./shadow-material-policy";
 import { hasRevisionTrackedCableGeometry } from "./cable-mesh";
 import { hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { hasRevisionTrackedLandscapeGeometry } from "./landscape-mesh";
@@ -170,6 +170,11 @@ type Caster = {
   revision: number;
   /** Its mesh and Material draw what its static geometry holds, so a tracked state change is the only way its shadow changes. */
   safe: boolean;
+  /**
+   * Its Material is a static cutout (`isStaticShadowCutout`): when `safe`, its shadow is still cut by its Material's
+   * own depth variant, never the plain depth of its geometry (`RetainedShadowCasters` leaves it to Babylon's path).
+   */
+  cutout: boolean;
   /** Visible content whose shadow can change without a tracked state change: shown, and not `safe`. */
   unsafe: boolean;
   /** Its geometry draws within its bounds (twice its radius when it deforms): `safeMesh`, its thin instances aside. */
@@ -479,7 +484,7 @@ export class ShadowMapRefresh {
    * What the last walk found of a caster: a revision that moves with anything its shadow depends on, and whether its
    * mesh and Material draw what its static geometry holds (`safe`), shown or hidden. Undefined before its first walk.
    */
-  casterState(mesh: AbstractMesh): { readonly revision: number; readonly safe: boolean; readonly shown: boolean; readonly world: Matrix | null } | undefined {
+  casterState(mesh: AbstractMesh): { readonly revision: number; readonly safe: boolean; readonly cutout: boolean; readonly shown: boolean; readonly world: Matrix | null } | undefined {
     return this.casters.get(mesh);
   }
 
@@ -776,6 +781,7 @@ export class ShadowMapRefresh {
         transformRevision: 0,
         revision: 0,
         safe: false,
+        cutout: false,
         unsafe: false,
         bounded: false,
         shown: false,
@@ -931,6 +937,8 @@ export class ShadowMapRefresh {
     record.shown = enabled && mesh.isVisible && !distanceCulled;
     const visible = record.shown && mesh.visibility > 0;
     record.safe = safeMesh && safeMaterial;
+    // Fixed for a Material (registered when it compiled), so the snapshot's Material value covers it.
+    record.cutout = isStaticShadowCutout(material);
     record.unsafe = visible && !record.safe;
     // Babylon's bounds leave thin instances out unless refreshed for them.
     record.bounded = safeMesh && !shared.thin;
@@ -998,6 +1006,8 @@ export class ShadowMapRefresh {
     state.value(material.pointSize);
     state.value(material.shadowDepthWrapper);
     state.value(material.metadata?.boundsPadding);
+    // A static cutout's silhouette: its parameters, depth Material and the textures that cut it.
+    writeCutoutShadowState(material, state);
     this.read(shared, walk);
     return shared;
   }

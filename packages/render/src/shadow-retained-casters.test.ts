@@ -189,9 +189,12 @@ describe("RetainedShadowCasters", () => {
     const cagedSource = box("caged source");
     setLatticeBinding(cagedSource, cage);
     const cagedInstance = vouch(cagedSource.createInstance("caged instance"));
-    const meshes = [unvouched, unsafe, thin, levels, updatable, smooth, wire, points, empty, caged, cagedInstance];
+    // A static cutout is safe, but its Material's own depth variant cuts its shadow: plain depth would fill the holes.
+    const cutout = box("cutout");
+    vouched.set(cutout, { revision: 0, safe: true, cutout: true });
+    const meshes = [unvouched, unsafe, thin, levels, updatable, smooth, wire, points, empty, caged, cagedInstance, cutout];
     expect(pass(meshes).taken).toEqual(meshes.map(() => false));
-    expect(vouched.size).toBe(11);
+    expect(vouched.size).toBe(12);
     setLatticeBinding(caged);
     setLatticeBinding(cagedSource);
     expect(uploads).toEqual([]);
