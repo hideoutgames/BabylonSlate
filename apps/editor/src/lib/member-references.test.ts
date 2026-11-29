@@ -1,0 +1,268 @@
+import { describe, expect, it } from "vitest";
+import {
+  countMemberReferences,
+  type MemberReferenceDocument,
+  type MemberReferenceTarget,
+} from "./member-references";
+
+type Node = { id: string; type: string; position: { x: number; y: number }; data: Record<string, unknown> };
+const node = (id: string, type: string, data: Record<string, unknown>): Node => ({ id, type, position: { x: 0, y: 0 }, data });
+
+/** Hero (the owner): Health, Jump (with a local Tmp), Heal, On Died and On Hit. */
+const hero: MemberReferenceDocument = {
+  assetGuid: "hero",
+  assetName: "Hero",
+  isThisAsset: true,
+  selfClassId: "Hero",
+  content: {
+    members: [
+      { id: "var-health", kind: "variable", name: "Health" },
+      { id: "var-mana", kind: "variable", name: "Mana" },
+      { id: "fn-jump", kind: "function", name: "Jump" },
+      { id: "fn-heal", kind: "function", name: "Heal" },
+      { id: "var-tmp", kind: "variable", name: "Tmp", functionId: "fn-jump" },
+      { id: "disp-died", kind: "dispatcher", name: "On Died" },
+      { id: "evt-hit", kind: "event", name: "On Hit" },
+    ],
+    nodes: [
+      node("get-health", "variables.get", { variableId: "var-health", variableName: "Health", classId: "Hero" }),
+      node("get-mana", "variables.get", { variableId: "var-mana", variableName: "Mana" }),
+      node("call-jump", "functions.call", { functionName: "Jump" }),
+      node("call-jumper", "functions.call", { functionName: "Jumper" }),
+      node("call-died", "flow.dispatcher.call", { name: "On Died", implicitSelf: true }),
+      node("bind-other", "flow.dispatcher.bind", { name: "On Died Twice", implicitSelf: true }),
+      node("evt-hit", "flow.event.custom", { name: "On Hit" }),
+      node("call-hit", "flow.event.call", { name: "On Hit" }),
+    ],
+    edges: [],
+    functionGraphs: {
+      "fn-jump": {
+        nodes: [
+          node("recurse", "functions.call", { functionName: "Jump" }),
+          node("get-tmp", "variables.get", { variableId: "var-tmp", scope: "local", functionId: "fn-jump" }),
+          node("jump-health", "variables.get", { variableId: "var-health" }),
+        ],
+        edges: [],
+      },
+      "fn-heal": {
+        nodes: [node("set-health", "variables.set", { variableId: "var-health" })],
+        edges: [],
+      },
+    },
+  },
+};
+
+/** Another Class that reaches Hero's members through a Hero reference. */
+const enemy: MemberReferenceDocument = {
+  assetGuid: "enemy",
+  assetName: "Enemy",
+  isThisAsset: false,
+  selfClassId: "Enemy",
+  content: {
+    members: [{ id: "enemy-health", kind: "variable", name: "Health" }],
+    nodes: [
+      node("hero-health", "variables.get", { variableId: "var-health", classId: "Hero", implicitSelf: false }),
+      node("hero-jump", "functions.call", { functionName: "Jump", classId: "Hero" }),
+      node("own-jump", "functions.call", { functionName: "Jump" }),
+      node("copy-health", "variables.get", { variableId: "var-health" }),
+    ],
+    edges: [],
+  },
+};
+
+/** A subclass of Hero using inherited members on Self. */
+const boss: MemberReferenceDocument = {
+  assetGuid: "boss",
+  assetName: "Boss",
+  isThisAsset: false,
+  selfClassId: "Boss",
+  content: {
+    members: [],
+    nodes: [
+      node("boss-jump", "functions.call", { functionName: "Jump" }),
+      node("boss-parent-hit", "flow.event.callParent", { eventType: "flow.event.custom", eventName: "On Hit" }),
+      node("boss-died", "flow.dispatcher.bind", { name: "On Died", implicitSelf: true }),
+    ],
+    edges: [],
+  },
+};
+
+/** A subclass that declares its own Jump, which answers its Calls. */
+const ninja: MemberReferenceDocument = {
+  assetGuid: "ninja",
+  assetName: "Ninja",
+  isThisAsset: false,
+  selfClassId: "Ninja",
+  content: {
+    members: [{ id: "ninja-jump", kind: "function", name: "Jump" }],
+    nodes: [node("ninja-call", "functions.call", { functionName: "Jump" })],
+    edges: [],
+  },
+};
+
+const parents: Record<string, string> = { Boss: "Hero", Ninja: "Hero", Hero: "Actor", Enemy: "Actor" };
+const parentOf = (id: string) => parents[id] ?? null;
+const documents = [hero, enemy, boss, ninja];
+
+describe("countMemberReferences for Class members", () => {
+  it.each<[string, MemberReferenceTarget, Array<[string, number]>]>([
+    [
+      "a variable: Event Graph and function graphs here, a bound Get in another Class",
+      { kind: "variable", classId: "Hero", variableId: "var-health" },
+      [["Hero", 3], ["Enemy", 1]],
+    ],
+    [
+      "a function: not its own recursive Call; a subclass's Self Call but not one its own function answers",
+      { kind: "function", classId: "Hero", functionId: "fn-jump", name: "Jump" },
+      [["Hero", 1], ["Boss", 1], ["Enemy", 1]],
+    ],
+    [
+      "a Local Variable: only inside its function",
+      { kind: "variable", classId: "Hero", variableId: "var-tmp", functionId: "fn-jump" },
+      [["Hero", 1]],
+    ],
+    [
+      "a custom event: its Call nodes and a subclass's Call Parent, not the event itself",
+      { kind: "event", classId: "Hero", name: "On Hit" },
+      [["Hero", 1], ["Boss", 1]],
+    ],
+    [
+      "an Event Dispatcher: here and in a subclass, not a dispatcher with a longer name",
+      { kind: "dispatcher", classId: "Hero", name: "On Died" },
+      [["Hero", 1], ["Boss", 1]],
+    ],
+  ])("counts %s", (_label, target, expected) => {
+    const result = countMemberReferences([target], documents, { parentOf });
+    expect(result.byAsset.map((entry) => [entry.assetName, entry.count])).toEqual(expected);
+    expect(result.total).toBe(expected.reduce((sum, [, count]) => sum + count, 0));
+  });
+
+  it("returns nothing for a member no node names", () => {
+    expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-unused" }], documents, { parentOf }))
+      .toEqual({ total: 0, byAsset: [], unchecked: 0 });
+  });
+
+  it("skips function graphs deleted in the same action", () => {
+    const result = countMemberReferences(
+      [{ kind: "variable", classId: "Hero", variableId: "var-health" }],
+      [hero],
+      { parentOf, deletedFunctionIds: new Set(["fn-heal", "fn-jump"]) },
+    );
+    expect(result.byAsset).toEqual([{ assetGuid: "hero", assetName: "Hero", count: 1, isThisAsset: true }]);
+  });
+
+  it("counts a node once when several deleted members share it, and carries unchecked assets", () => {
+    const result = countMemberReferences(
+      [
+        { kind: "dispatcher", classId: "Hero", name: "On Died" },
+        { kind: "dispatcher", classId: "Hero", name: "On Died" },
+      ],
+      [hero],
+      { parentOf, unchecked: 2 },
+    );
+    expect(result).toEqual({ total: 1, byAsset: [{ assetGuid: "hero", assetName: "Hero", count: 1, isThisAsset: true }], unchecked: 2 });
+  });
+});
+
+const doc = (assetName: string, content: unknown, isThisAsset = false): MemberReferenceDocument => ({
+  assetGuid: assetName.toLowerCase(),
+  assetName,
+  isThisAsset,
+  content,
+});
+
+describe("countMemberReferences for other kinds", () => {
+  const structUser = doc("Struct User", {
+    nodes: [
+      node("make", "struct.make", { structGuid: "s1" }),
+      node("break", "struct.break", { structGuid: "s1" }),
+      node("make-out", "struct.make", { structGuid: "s1", "default:out__arg": 3 }),
+      node("make-other", "struct.make", { structGuid: "s2" }),
+      node("src", "math.add", {}),
+    ],
+    edges: [
+      { id: "e1", source: "src", target: "make", sourceHandle: "out", targetHandle: "Health" },
+      { id: "e2", source: "break", target: "src", sourceHandle: "Armor", targetHandle: "a" },
+      { id: "e3", source: "src", target: "make-other", sourceHandle: "out", targetHandle: "Speed" },
+    ],
+  });
+  const enumUser = doc("Enum User", {
+    members: [{ id: "v", kind: "variable", name: "Tint", typeId: "enum", typeClassId: "e1", defaultValue: "Blue" }],
+    nodes: [
+      node("make-red", "enum.make", { enumGuid: "e1", value: "Red" }),
+      node("make-red-other", "enum.make", { enumGuid: "e2", value: "Red" }),
+      node("switch", "enum.switch", { enumGuid: "e1" }),
+      node("pin-default", "flow.custom", {
+        __pins: [{ id: "tint", direction: "in", type: { kind: "enumRef", guid: "e1" } }],
+        "default:tint": "Blue",
+      }),
+      node("next", "flow.print", {}),
+    ],
+    edges: [{ id: "e1", source: "switch", target: "next", sourceHandle: "case:Green", targetHandle: "execIn" }],
+  });
+  const interfaceUser = doc("Interface User", {
+    members: [{ id: "f", kind: "function", name: "Interact", implementsInterface: { assetGuid: "i1", methodName: "Interact" } }],
+    nodes: [
+      node("call", "interface.call", { interfaceGuid: "i1", method: "Interact" }),
+      node("call-other", "interface.call", { interfaceGuid: "i1", method: "Inspect" }),
+    ],
+    edges: [],
+  });
+  const tree = doc("Patrol Tree", {
+    rootId: "root",
+    blackboardGuid: "bb1",
+    nodes: [
+      { id: "root", kind: "selector", classId: "bt.selector", children: ["move"], properties: {}, services: [{ id: "s", classId: "x", properties: { key: "Target" } }],
+        decorators: [{ id: "d", classId: "y", abortMode: "none", observedKeys: ["Target"], properties: {} }] },
+      { id: "move", kind: "task", classId: "bt.task.moveToBlackboardKey", children: [], decorators: [], services: [], properties: { key: "Target" } },
+    ],
+  });
+  const otherTree = doc("Other Tree", { rootId: "r", blackboardGuid: "bb2", nodes: [
+    { id: "r", kind: "task", classId: "t", children: [], decorators: [], services: [], properties: { key: "Target" } },
+  ] });
+  const animGraph = doc("Locomotion", {
+    variables: [{ id: "speed", name: "Speed" }],
+    animationObject: { nodes: [node("a", "variables.set", { variableId: "speed" })], edges: [] },
+    stateMachine: {
+      states: [{ id: "idle", stateGraph: { nodes: [node("b", "variables.get", { variableId: "speed" })], edges: [] } }],
+      transitions: [{ id: "t", ruleGraph: { nodes: [node("c", "variables.get", { variableId: "speed" }), node("d", "variables.get", { variableId: "jumping" })], edges: [] } }],
+    },
+  }, true);
+  const scene = doc("Level", {
+    script: {
+      nodes: [
+        node("save-get", "saveGame.getField", { fieldId: "coins" }),
+        node("save-set", "saveGame.setField", { fieldId: "lives" }),
+        node("bind-line", "flow.dispatcher.bind", { name: "On Line", classId: "TimelineClip:level:clip-1" }),
+        node("bind-line-other", "flow.dispatcher.bind", { name: "On Line", classId: "TimelineClip:level:clip-2" }),
+        node("comp", "variables.get", { componentId: "mesh-1", classId: "Hero" }),
+        node("comp-event", "flow.event.componentHit", { componentId: "mesh-1" }),
+      ],
+      edges: [],
+    },
+  });
+  const ownComponents = { ...scene, isThisAsset: true, selfClassId: "Hero", assetName: "Hero" };
+
+  it.each<[string, MemberReferenceTarget, MemberReferenceDocument[], number]>([
+    ["a wired Make field", { kind: "structField", structGuid: "s1", fieldName: "Health" }, [structUser], 1],
+    ["a wired Break field", { kind: "structField", structGuid: "s1", fieldName: "Armor" }, [structUser], 1],
+    ["a field named like a fixed pin, by its default", { kind: "structField", structGuid: "s1", fieldName: "out" }, [structUser], 1],
+    ["an unwired field of that Structure", { kind: "structField", structGuid: "s1", fieldName: "Speed" }, [structUser], 0],
+    ["an Enum value on Make Enum", { kind: "enumMember", enumGuid: "e1", memberName: "Red" }, [enumUser], 1],
+    ["a wired Switch case", { kind: "enumMember", enumGuid: "e1", memberName: "Green" }, [enumUser], 1],
+    ["a pin default and a variable default", { kind: "enumMember", enumGuid: "e1", memberName: "Blue" }, [enumUser], 2],
+    ["Interface Calls and implementations", { kind: "interfaceMethod", interfaceGuid: "i1", methodName: "Interact" }, [interfaceUser], 2],
+    ["a key in node, decorator and service fields of trees on that Blackboard", { kind: "blackboardKey", blackboardGuid: "bb1", keyName: "Target" }, [tree, otherTree], 3],
+    ["an Animation Graph variable in its Animation Object, state and rule graphs", { kind: "animVariable", variableId: "speed" }, [animGraph], 3],
+    ["a Save Game field by id", { kind: "saveField", fieldId: "coins" }, [scene], 1],
+    ["a Custom Event Track's dispatcher on that clip only", { kind: "timelineTrack", clipId: "clip-1", name: "On Line" }, [scene], 1],
+    ["a component's Get and event nodes", { kind: "component", classId: "Hero", componentId: "mesh-1" }, [ownComponents], 2],
+  ])("counts %s", (_label, target, docs, expected) => {
+    expect(countMemberReferences([target], docs).total).toBe(expected);
+  });
+
+  it("keeps an Animation Graph variable's references to its own graph", () => {
+    const elsewhere = { ...animGraph, isThisAsset: false };
+    expect(countMemberReferences([{ kind: "animVariable", variableId: "speed" }], [elsewhere]).total).toBe(0);
+  });
+});

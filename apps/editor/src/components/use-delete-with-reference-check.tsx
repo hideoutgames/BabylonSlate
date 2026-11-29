@@ -1,3 +1,4 @@
+import { stripAssetFileSuffix } from "@haptic/assets";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { classParentLookup } from "../lib/class-asset-lookup";
@@ -63,7 +64,7 @@ export function useDeleteWithReferenceCheck(): {
         ...request.owner,
         name: request.owner.name ??
           assetRegistry?.getByPath?.(request.owner.path)?.header.name ??
-          request.owner.path.split("/").at(-1)?.replace(/\.hasset$/, "") ?? request.owner.path,
+          (stripAssetFileSuffix(request.owner.path.split("/").at(-1) ?? "") || request.owner.path),
       },
       targets: request.targets,
       registry: assetRegistry,
