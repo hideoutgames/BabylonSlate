@@ -83,7 +83,7 @@ A Ground shape placed from **Place Actors** does not stop anything until you giv
 ## Drive physics from scripts
 
 - [Add Impulse](../scripting/class/add-impulse.md) pushes a dynamic body. **Strength** defaults to 1.
-- [Add Force](../scripting/class/add-force.md) and [Add Torque](../scripting/class/add-torque.md) push and twist a dynamic body for the **Delta Seconds** you give them; call them every frame from **Event Tick** for a steady push.
+- [Add Force](../scripting/class/add-force.md) and [Add Torque](../scripting/class/add-torque.md) push and twist a dynamic body for one frame; call them every frame for a steady push.
 - [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before every physics step with the step's length. Put forces that depend on a body's position or speed there (springs, hover, drag, vehicles), so they act once per step on the body where the step starts and behave the same at any frame rate. Keep input, cameras, materials and the user interface in **Event Tick**.
 - [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md) and [Set Physics Angular Velocity In Degrees](../scripting/class/set-physics-angular-velocity-in-degrees.md) set how fast a body moves and spins; their **Get** nodes read it.
 - [Set Motion Type](../scripting/class/set-motion-type.md) switches a body between Dynamic, Kinematic and Static, for example to start or stop simulating it.

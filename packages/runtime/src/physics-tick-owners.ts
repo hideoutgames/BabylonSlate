@@ -25,7 +25,7 @@ export function canOwnPhysicsTick(owner: EngineObject): boolean {
 /**
  * The objects whose Class implements Event Physics Tick, in dispatch order: actors and their components by the actor's
  * spawn order (the actor first, then its components as they registered), then Scene scripts, then Scene Layer
- * scripts, so a step's events run in the order Event Tick runs them. Only these are visited per physics step, so a
+ * scripts, the same way in every run. Only these are visited per physics step, so a
  * Class without the event costs nothing there. Owners registered while a dispatch runs (an actor spawned by one of
  * the events) wait for the next step; removed ones are skipped and dropped once the dispatch ends. Nothing allocates
  * per step.

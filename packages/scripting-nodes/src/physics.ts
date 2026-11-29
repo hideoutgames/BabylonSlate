@@ -375,7 +375,7 @@ export const physicsNodes: NodeDefinition[] = [
     id: "physics.addForce",
     title: "Add Force",
     category: "physics",
-    description: "Pushes Target's Rigid Body for this frame: an impulse of Force times the frame's Delta Seconds, so calling it every frame accelerates the body steadily.",
+    description: "Pushes Target's Rigid Body for this frame, or for this physics step in Event Physics Tick: an impulse of Force times Get Delta Seconds, so calling it every frame accelerates the body steadily.",
     pins: () => [...execPins(), selfActorPin("target", "Target"), pin("force", "Force", "in", VEC3)],
     codegen: (ctx) => {
       ctx.emit(`ctx.addForce(${ctx.input("target")}, ${ctx.input("force")}, ctx.getDeltaSeconds());`);
@@ -385,7 +385,7 @@ export const physicsNodes: NodeDefinition[] = [
     id: "physics.addTorque",
     title: "Add Torque",
     category: "physics",
-    description: "Twists Target's Rigid Body for this frame about its center of mass: Torque is a world axis whose length is the strength, applied for the frame's Delta Seconds.",
+    description: "Twists Target's Rigid Body for this frame (or physics step, in Event Physics Tick) about its center of mass: Torque is a world axis whose length is the strength, applied for Get Delta Seconds.",
     pins: () => [...execPins(), selfActorPin("target", "Target"), pin("torque", "Torque", "in", VEC3)],
     codegen: (ctx) => {
       ctx.emit(`ctx.addTorque(${ctx.input("target")}, ${ctx.input("torque")}, ctx.getDeltaSeconds());`);
