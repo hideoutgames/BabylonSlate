@@ -133,7 +133,9 @@ describe("Container and Size Limits rows", () => {
     sized.onChange(true);
     expect(doc.get("panel").layoutContainer).toEqual({ paddingLeft: 0.5, paddingTop: 0.1, paddingRight: 0.2, paddingBottom: 0.3, sizeToContent: true });
     padding.onChange([0, 0, 0, 0]);
-    row(overlayContainerPropertyRows([doc.get("panel")], doc.update(["panel"])), "actor-size-to-content").onChange(false as never);
+    const off = row(overlayContainerPropertyRows([doc.get("panel")], doc.update(["panel"])), "actor-size-to-content");
+    if (off.kind !== "boolean") throw new Error("expected a boolean row");
+    off.onChange(false);
     expect(doc.get("panel")).not.toHaveProperty("layoutContainer");
   });
 
