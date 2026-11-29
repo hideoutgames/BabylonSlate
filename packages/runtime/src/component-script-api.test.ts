@@ -257,6 +257,7 @@ describe("component script API", () => {
         { id: "body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
         { id: "trigger", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 1, y: 1 } }, isTrigger: true } },
       ] }),
+      createActor("wall", "Wall", { components: [{ id: "volume", classId: "BlockingVolumeComponent", properties: {} }] }),
     ]);
     scene.settings.physicsWorld = "2d";
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, physicsWorld: "2d",
@@ -266,8 +267,10 @@ describe("component script API", () => {
       runtime.start();
       runtime.tick();
       const sent = commands.filter((command): command is Extract<CommandMessage, { type: "setOccluders2D" }> => command.type === "setOccluders2D");
-      expect(sent).toHaveLength(1);
-      expect(sent[0]!.shapes).toEqual([{ closed: true, points: [-1, -0.5, 1, -0.5, 1, 0.5, -1, 0.5] }]);
+      expect(sent.filter((command) => command.shapes.length)).toHaveLength(1);
+      expect(sent.find((command) => command.shapes.length)!.shapes).toEqual([{ closed: true, points: [-1, -0.5, 1, -0.5, 1, 0.5, -1, 0.5] }]);
+      // A Blocking Volume casts its published box in its body's frame once physics has built it.
+      expect(sent.find((command) => command.bodyShapes?.length)!.bodyShapes).toEqual([{ closed: true, points: [-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5] }]);
     } finally { runtime.stop(); }
   });
   it("sends a Sprite's Light Only shapes with no body, and none for a Physics Only Collider or Sprite shape", () => {

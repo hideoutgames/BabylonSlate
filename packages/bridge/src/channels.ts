@@ -688,7 +688,13 @@ export type CommandMessage =
   | { type: "setAreaLights"; slotId: number; lights: import("@haptic/core").AreaRectLightBinding[] }
   | { type: "setLights2D"; slotId: number; lights: import("@haptic/core").Light2DBinding[] }
   /** An actor's 2D light shadow casters (its light-blocking Collider, Sprite and tile shapes) in its own frame before its world scale, which the renderer applies with its pose; empty clears them. */
-  | { type: "setOccluders2D"; slotId: number; shapes: Array<{ closed: boolean; points: number[] }> }
+  | {
+      type: "setOccluders2D";
+      slotId: number;
+      shapes: Array<{ closed: boolean; points: number[] }>;
+      /** Casters already in the body's frame and scale (Movement's capsule, a Blocking Volume): posed, never scaled. */
+      bodyShapes?: Array<{ closed: boolean; points: number[] }>;
+    }
   | {
       type: "snapshotLayout";
       capacity: number;

@@ -250,19 +250,24 @@ export class SpriteTileColliders {
   /**
    * The actor's 2D light shadow casters, in its own frame before its world scale (the renderer applies its world
    * pose): each solid Collider's outline that blocks light, the light shapes of its Sprite's current frame and of
-   * its Tilemap's Blocks Light layers. None of it needs a body. While `collisionOn` is false (Set Actor Enable
-   * Collision) only Light Only shapes cast. `colliders2D` is false in a 3D world, whose Collider shapes are 3D.
+   * its Tilemap's Blocks Light layers. A Sprite's Light Only shapes cast on their own; its Physics And Light shapes
+   * cast only while a non-trigger Sprite Collision Collider makes them collide. None of it needs a body. While
+   * `collisionOn` is false (Set Actor Enable Collision) only Light Only shapes cast. `colliders2D` is false in a 3D
+   * world, whose Collider shapes are 3D.
    */
   lightOutlines(actor: Actor, collisionOn: boolean, colliders2D: boolean): Occluder2DShape[] {
     const outlines: Occluder2DShape[] = [];
     const casts = (blocks: Parameters<typeof collision2DBlocksLight>[0]) =>
       blocks === "light" || (collisionOn && collision2DBlocksLight(blocks));
+    let spriteCollider = false;
     for (const component of actor.components) {
       if (component.destroyed || component.owner !== actor) continue;
       if (component.classId === "ColliderComponent" && colliders2D) {
         let collider: ReturnType<typeof parseColliderProperties>;
         try { collider = this.host.ordinaryCollider(component); } catch { continue; }
-        if (collider.isTrigger || collider.shape.kind === "sprite" || !casts(collider.blocks)) continue;
+        if (collider.isTrigger) continue;
+        if (collider.shape.kind === "sprite") { spriteCollider = true; continue; }
+        if (!casts(collider.blocks)) continue;
         const outline = colliderShapeOutline2D(collider.shape);
         if (outline) outlines.push(...transformOutlines2D([outline], component.transform));
       }
@@ -270,7 +275,7 @@ export class SpriteTileColliders {
     const sprite = ownComponent(actor, "SpriteComponent");
     const shown = sprite ? this.shownSprite(actor, sprite) : null;
     if (sprite && shown) {
-      const shapes = shown.collision.filter((shape) => casts(shape.blocks));
+      const shapes = shown.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && casts(shape.blocks)));
       outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, shown.frame), sprite.transform));
     }
     const tilemap = ownComponent(actor, "TilemapComponent");

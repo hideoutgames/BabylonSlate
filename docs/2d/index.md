@@ -95,7 +95,12 @@ Each shape has **Blocks**:
 | Physics Only | Collides | Casts nothing |
 | Light Only | Never collides, and no trace or overlap finds it | Casts |
 
-A shape that blocks light casts on its own: a Light Only shape needs no Collider or Rigid Body, and works in a scene of either physics world. A Sprite's shapes block physics through a [Collider](../components/collider.md) with the **Sprite Collision** shape; a Tilemap's through its layers.
+When a shape casts a 2D light shadow:
+
+- **Light Only** shapes cast on their own: they need no Collider or Rigid Body, and work in a scene of either physics world.
+- A Sprite's (or frame's) **Physics And Light** shapes cast only while they collide: the actor needs a non-trigger [Collider](../components/collider.md) with the **Sprite Collision** shape, and its collision must be on. A Sprite with no such Collider casts nothing but its Light Only shapes.
+- A tile's shapes cast on Tilemap layers with **Blocks Light** on; whether the layer's **Collision** is on does not matter.
+- **Physics Only** shapes never cast.
 
 ### Edit shapes
 

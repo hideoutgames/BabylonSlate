@@ -846,6 +846,8 @@ describe("PhysicsWorldSync 2D light casters", () => {
     const world = createWorld();
     const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
     actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
+    // Sprite Collision makes the Physics And Light half collide, so it also casts; no body is needed for light.
+    actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
     world.spawnActorNow(actor);
     const sprite = createDefaultSpritePayload();
     sprite.width = 200;
@@ -862,6 +864,44 @@ describe("PhysicsWorldSync 2D light casters", () => {
     expect(sync.lightOutlines(hero)).toEqual([{ closed: true, points: [0, -0.5, 1, -0.5, 1, 0.5, 0, 0.5] }]);
     sync.setActorCollisionEnabled(hero, true);
     expect(sync.lightOutlines(hero)).toHaveLength(2);
+    sync.dispose();
+  });
+
+  it("casts a Sprite's Physics And Light shapes only through a non-trigger Sprite Collision Collider", () => {
+    // The default Sprite: one full Physics And Light box. With no Collider it casts nothing.
+    const bare = setup([box("physicsAndLight")]);
+    expect(bare.sync.lightOutlines(bare.hero)).toEqual([]);
+    bare.sync.dispose();
+    const withCollider = setup([box("physicsAndLight")], (world, actor) => {
+      actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
+    });
+    expect(withCollider.sync.lightOutlines(withCollider.hero)).toEqual([{ closed: true, points: [-1, -0.5, 1, -0.5, 1, 0.5, -1, 0.5] }]);
+    withCollider.sync.dispose();
+    const trigger = setup([box("physicsAndLight")], (world, actor) => {
+      actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" }, isTrigger: true } }));
+    });
+    expect(trigger.sync.lightOutlines(trigger.hero)).toEqual([]);
+    trigger.sync.dispose();
+  });
+
+  it("casts the published Movement capsule and Blocking Volume box in the body's frame, as before", () => {
+    const world = createWorld();
+    const mover = world.createActor({ classId: "Actor", guid: "mover", transform: identityTransform() });
+    mover.attachComponent(world.createComponent({ classId: "MovementComponent", guid: "move" }));
+    world.spawnActorNow(mover);
+    const wall = world.createActor({ classId: "Actor", guid: "wall", transform: { ...identityTransform(), scale: { x: 4, y: 2, z: 1 } } });
+    wall.attachComponent(world.createComponent({ classId: "BlockingVolumeComponent", guid: "volume" }));
+    world.spawnActorNow(wall);
+    const sync = new PhysicsWorldSync(createSoftwarePhysicsBackend("2d", { x: 0, y: 0, z: 0 }));
+    sync.syncFromWorld(world);
+    const capsule = sync.bodyLightOutlines(world.findActor("mover")!);
+    expect(capsule).toHaveLength(1);
+    const ys = capsule[0]!.points.filter((_, index) => index % 2 === 1);
+    // The default capsule is 1.8 tall.
+    expect(Math.round((Math.max(...ys) - Math.min(...ys)) * 1000) / 1000).toBe(1.8);
+    expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([{ closed: true, points: [-2, -1, 2, -1, 2, 1, -2, 1] }]);
+    sync.setActorCollisionEnabled(world.findActor("wall")!, false);
+    expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([]);
     sync.dispose();
   });
 

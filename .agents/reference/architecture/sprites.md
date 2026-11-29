@@ -56,7 +56,7 @@ The quad is `width` / `height` over `pixelsPerUnit` (`spriteWorldSize`), offset 
 - Play loads sprite payloads from scene `SpriteComponent.assetGuid` (the asset need not be open). Play `assignMesh` with `meshKind: "sprite"` builds the same quad as the editor.
 - For a Sprite Animation clip, `applySpriteAnimationAssetFrame` binds the resolved frame's Texture, sets the quad UVs to the cell's `uv` (or the whole Texture), resizes the quad from pixels / `pixelsPerUnit` and re-offsets the pivot.
 - A `ColliderComponent` with shape `{ kind: "sprite" }` (Sprite Collision) takes every physics-blocking shape of the current frame (flipped by Flip Frame), one Rapier collider each (`collectSpriteCollider`, ids `mesh-collider:[actor, component, "sprite:<i>"]`), republished when the shown frame object or its flips change (`pushSpriteDescriptor`). Leaving a sprite clip returns to the Sprite's shapes. Other shapes stay as authored; there is no implicit box override.
-- The shown frame's light-blocking shapes cast with no Collider or body (`SpriteTileColliders.lightOutlines`); the driver re-sends the actor's casters when `spriteLightKey` (frame object and flips) changes.
+- The shown frame's Light Only shapes cast with no Collider or body; its Physics And Light shapes cast only while the actor has a non-trigger Sprite Collision Collider (and collision on), so a decorative Sprite casts nothing by default (`SpriteTileColliders.lightOutlines`, mirrored by `authoredOccluders2D`). The driver re-sends the actor's casters when `spriteLightKey` (frame object and flips) changes.
 - Trace frames record each actor's Sprite Animation clip; restore reapplies it (or clears it).
 - 2D projection golden: a sprite at world +X renders right of origin (left-handed, camera at −Z).
 

@@ -70,7 +70,7 @@ Select the frame, then tap **Add Event** under **Events** in the **Inspector**. 
 
 - A Sprite Animation plays only from an [Animation Graph](animation-graph.md). Set a state's **Clip Kind** to **Sprite** and **Clip Asset** to the Sprite Animation.
 - The actor also needs a [Sprite component](../components/sprite.md). It shows the component's Sprite until the graph plays its first frame.
-- While the clip plays, a **Sprite Collision** [Collider](../components/collider.md) follows each frame's shapes, and the frame's light-blocking shapes cast its 2D shadows. Flip Frame mirrors them.
+- While the clip plays, a **Sprite Collision** [Collider](../components/collider.md) follows each frame's shapes. The frame's Light Only shapes cast its 2D shadows, and its Physics And Light shapes too while that Collider makes them collide. Flip Frame mirrors them.
 
 ## Related
 

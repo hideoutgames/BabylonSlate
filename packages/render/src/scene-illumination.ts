@@ -642,6 +642,12 @@ export function syncAuthoredAreaLightsFromMeshes(scene: Scene, meshForActor: (ac
   }
 }
 
+/** Components that make or shape an actor's 2D physics casters (its Colliders, Blocking Volume and Movement capsule). */
+const BODY_CASTER_CLASSES = new Set([
+  "ColliderComponent", "BlockingVolumeComponent", "MovementComponent", "RigidBodyComponent",
+  "NavAgentComponent", "RagdollComponent", "WaterBuoyancyComponent",
+]);
+
 /**
  * Keeps the actor's 2D shadow casters in a 2D-lit Scene (no other Scene pays for them), rebuilt only when its
  * Collider, Sprite or Tilemap components or their assets change; its world (scale included) poses them. Colliders
@@ -652,7 +658,8 @@ function syncAuthoredOccluders(scene: Scene, state: AuthoredState, sceneData: Se
   if (!scene2DLighting(scene)) return;
   const colliders2D = sceneData.settings.physicsWorld === "2d";
   const casters = actor.components.filter((component) =>
-    (colliders2D && component.classId === "ColliderComponent") || component.classId === "SpriteComponent" || component.classId === "TilemapComponent");
+    (colliders2D && BODY_CASTER_CLASSES.has(component.classId)) ||
+    component.classId === "SpriteComponent" || component.classId === "TilemapComponent");
   if (!casters.length) return;
   // An actor whose attachment is missing has no world pose; its lights report that, and it casts nothing.
   let world: Matrix;
@@ -665,11 +672,16 @@ function syncAuthoredOccluders(scene: Scene, state: AuthoredState, sceneData: Se
       : component.classId === "SpriteComponent" ? assets?.spritePayloads?.get(guid(component.properties.assetGuid)) : undefined),
     assets?.tilesets, assets?.pixelsPerUnit,
   ];
-  const source = JSON.stringify([casters, colliders2D]);
+  // A Blocking Volume's box follows the world scale and a Movement capsule stays upright, so both read the pose.
+  const m = world.m;
+  const pose = { scale: { x: Math.hypot(m[0]!, m[1]!), y: Math.hypot(m[4]!, m[5]!) }, angle: Math.atan2(m[1]!, m[0]!) };
+  const bodyPosed = colliders2D && actor.components.some((component) => component.classId === "BlockingVolumeComponent" || component.classId === "MovementComponent");
+  const source = JSON.stringify([casters, colliders2D, bodyPosed ? pose : null]);
   let entry = state.occluders2D.get(actor.id);
   if (!entry) { entry = { group: new Occluder2DGroup(scene), source: "", assets: [] }; state.occluders2D.set(actor.id, entry); }
   if (entry.source !== source || entry.assets.length !== used.length || entry.assets.some((asset, index) => asset !== used[index])) {
-    entry.group.update(authoredOccluders2D(actor, assets, colliders2D));
+    const built = authoredOccluders2D(actor, assets, colliders2D, pose);
+    entry.group.update(built.shapes, built.bodyShapes);
     entry.source = source;
     entry.assets = used;
   }

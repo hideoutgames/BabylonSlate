@@ -100,17 +100,22 @@ export class Occluder2DGroup {
   private readonly remove: () => void;
   private signature = "";
   private local: Occluder2DRecord["shapes"] = [];
+  private body: Occluder2DRecord["shapes"] = [];
   /** The world's 2D linear part the record's outlines were baked with. */
   private readonly linear = [1, 0, 0, 1];
 
   constructor(scene: Scene) { this.remove = add2DOccluder(scene, this.record); }
 
-  /** Applies the actor's outlines; returns whether they changed. */
-  update(shapes: Occluder2DRecord["shapes"]): boolean {
-    const signature = JSON.stringify(shapes);
+  /**
+   * Applies the actor's outlines, and `bodyShapes` already in its body's frame and scale (posed, never scaled);
+   * returns whether they changed.
+   */
+  update(shapes: Occluder2DRecord["shapes"], bodyShapes: Occluder2DRecord["shapes"] = []): boolean {
+    const signature = JSON.stringify([shapes, bodyShapes]);
     if (signature === this.signature) return false;
     this.signature = signature;
     this.local = shapes;
+    this.body = bodyShapes;
     this.bake();
     return true;
   }
@@ -130,7 +135,7 @@ export class Occluder2DGroup {
     const [a, b, c, d] = this.linear as [number, number, number, number];
     const angle = Math.atan2(b, a);
     const cos = Math.cos(-angle), sin = Math.sin(-angle);
-    setOccluderShapes(this.record, this.local.map((shape) => {
+    setOccluderShapes(this.record, [...this.local.map((shape) => {
       const points = new Array<number>(shape.points.length);
       for (let index = 0; index < shape.points.length; index += 2) {
         const x = shape.points[index]!, y = shape.points[index + 1]!;
@@ -140,7 +145,7 @@ export class Occluder2DGroup {
         points[index + 1] = wx * sin + wy * cos;
       }
       return { closed: shape.closed, points };
-    }));
+    }), ...this.body]);
   }
 
   dispose(): void { this.remove(); }

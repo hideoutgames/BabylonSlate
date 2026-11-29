@@ -191,10 +191,11 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
 
   /**
    * The outlines a main-Scene actor casts 2D light shadows with, in its own frame before its world scale
-   * (`PhysicsWorldSync.lightOutlines`): its Colliders' (2D world only), its Sprite's and its Tilemap's light shapes.
+   * (`PhysicsWorldSync.lightOutlines`): its Colliders' (2D world only), its Sprite's and its Tilemap's light shapes;
+   * and, in its body's frame, its Movement capsule and Blocking Volume (`bodyLightOutlines`).
    */
-  occluders2D(actor: Actor): Occluder2DShape[] {
-    return this.mainSync.lightOutlines(actor);
+  occluders2D(actor: Actor): { shapes: Occluder2DShape[]; bodyShapes: Occluder2DShape[] } {
+    return { shapes: this.mainSync.lightOutlines(actor), bodyShapes: this.mainSync.bodyLightOutlines(actor) };
   }
 
   /** A token that changes when the actor's shown sprite frame, and so its sprite light casters, may change. */

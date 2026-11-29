@@ -28,7 +28,7 @@ Double-tap a Sprite to open it.
 
 - Sprites sample their Texture with nearest-neighbour filtering, so pixel art stays sharp.
 - A [Collider](../components/collider.md) with the **Sprite Collision** shape collides with every shape that blocks physics, placed by the pivot.
-- Shapes that block light cast 2D light shadows with no Collider.
+- Light Only shapes cast 2D light shadows with no Collider. Physics And Light shapes cast only on an actor with a Sprite Collision Collider.
 - A Sprite always shows its whole Texture. Re-importing the Texture at another size resizes the sprite.
 
 ## Related

@@ -1,4 +1,5 @@
 import { WaterWorld } from "./water-world";
+import { componentColliderPhysicsId } from "./physics-collider-id";
 import type { CollisionFilter, CollisionPreset, MovementProperties, Transform } from "@haptic/core";
 import {
   multiplyQuat,
@@ -6,6 +7,8 @@ import {
   rotateQuatVec,
   type ColliderDesc,
   type Occluder2DShape,
+  colliderShapeOutline2D,
+  transformOutlines2D,
   type LineTraceOptions,
   type MotionType,
   type PhysicsBackend,
@@ -419,6 +422,30 @@ export class PhysicsWorldSync {
    */
   lightOutlines(actor: Actor): Occluder2DShape[] {
     return this.colliders.tiles.lightOutlines(actor, !this.collisionOff.has(actor.guid), this.backend.kind === "2d");
+  }
+
+  /**
+   * The 2D light casters only the actor's body has, in its body's frame with sizes already scaled (as the body's
+   * colliders are): Movement's capsule and a Blocking Volume's box. 2D only; none while its collision is off.
+   */
+  bodyLightOutlines(actor: Actor): Occluder2DShape[] {
+    const colliders = this.backend.kind === "2d" && !this.collisionOff.has(actor.guid) ? this.colliders.publishedColliders(actor) : undefined;
+    if (!colliders) return [];
+    const outlines: Occluder2DShape[] = [];
+    for (const component of actor.components) {
+      if (component.destroyed || component.owner !== actor) continue;
+      if (component.classId !== "MovementComponent" && component.classId !== "BlockingVolumeComponent") continue;
+      const collider = colliders.get(componentColliderPhysicsId(actor.guid, component.guid));
+      if (!collider || collider.isTrigger) continue;
+      const outline = colliderShapeOutline2D(collider.shape);
+      if (!outline) continue;
+      outlines.push(...transformOutlines2D([outline], {
+        position: collider.translation ?? { x: 0, y: 0, z: 0 },
+        rotation: collider.rotation ?? { x: 0, y: 0, z: 0, w: 1 },
+        scale: { x: 1, y: 1, z: 1 },
+      }));
+    }
+    return outlines;
   }
 
   /** A token that changes when the actor's shown sprite frame, and so its sprite light casters, may change. */

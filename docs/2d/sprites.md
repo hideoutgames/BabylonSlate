@@ -50,7 +50,7 @@ Switch states from scripts with [Jump To State](../scripting/class/jump-to-state
 A Sprite's collision is a list of shapes over its image; a new Sprite has one box over the whole image. See [Collision shapes](index.md#collision-shapes).
 
 - To collide, give the actor a [Rigid Body](../components/rigid-body.md) and a [Collider](../components/collider.md) with the **Sprite Collision** shape. It takes every shape that blocks physics, placed by the Sprite's pivot. While a Sprite Animation plays, it follows each frame's shapes.
-- Shapes that block light cast 2D light shadows by themselves, Collider or not.
+- Light Only shapes cast 2D light shadows by themselves, with no Collider. Physics And Light shapes cast only while the Sprite Collision Collider makes them collide, so a decorative Sprite with its default box casts nothing.
 
 ## Things to know
 
