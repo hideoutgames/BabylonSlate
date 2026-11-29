@@ -39,3 +39,4 @@ In **Add Node**, choose **Call Interface** followed by the method name. This pla
 
 - Changing a method's pins updates every Call Interface node and removes wires to pins that no longer exist. An implementing function whose pins no longer match reports an error in **Compiler Results**.
 - Use interfaces when unrelated classes share a behaviour. When the classes share a parent, an **Overridable** function on the parent is simpler; see [Functions](functions.md#override-a-parent-function).
+- To tell every interested object about something without naming any of them, use a [Global Event](../assets/global-event.md) instead; see [which one to use](event-dispatchers.md#global-events-event-dispatchers-and-script-interfaces).

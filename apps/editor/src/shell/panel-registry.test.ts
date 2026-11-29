@@ -22,6 +22,7 @@ const KINDS = Object.keys({
   "color-curve": true,
   "global-parameter-collection": true,
   "script-interface": true,
+  "global-event": true,
   sprite: true,
   "sprite-animation": true,
   tileset: true,

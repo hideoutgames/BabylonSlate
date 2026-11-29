@@ -137,6 +137,8 @@ export function compileGraphDocument(
     /** Simulation compiles report what runs for the instance the graph debugger follows. */
     instrumentExecutionTrace?: boolean;
     inputAssets?: HydrateGraphOptions["inputAssets"];
+    /** The project's Global Events: their nodes compile with the asset's current fields. */
+    globalEvents?: HydrateGraphOptions["globalEvents"];
     dataAssets?: HydrateGraphOptions["dataAssets"];
     enums?: HydrateGraphOptions["enums"];
     structs?: HydrateGraphOptions["structs"];
@@ -153,6 +155,7 @@ export function compileGraphDocument(
   const serialized = isLogicGraphPayload(content) ? null : content;
   const typeOptions: HydrateGraphOptions = {
     inputAssets: options.inputAssets,
+    globalEvents: options.globalEvents,
     dataAssets: options.dataAssets,
     enums: options.enums,
     structs: options.structs,
@@ -514,6 +517,8 @@ export function graphCompileSignature(
   tagRegistry?: TagRegistry,
   dataAssets?: HydrateGraphOptions["dataAssets"],
   typeSchemas?: Pick<HydrateGraphOptions, "enums" | "structs" | "dataDefinitions">,
+  /** The project's Global Events: a graph using one compiles differently once its fields change. */
+  globalEvents?: HydrateGraphOptions["globalEvents"],
 ): string {
   const payload = [...documents]
     .map((doc) => ({
@@ -526,9 +531,9 @@ export function graphCompileSignature(
   const nodes = extensionNodesFingerprint();
   const extensionNodes = nodes === "[]" ? {} : { extensionNodes: fnv1a(nodes) };
   return JSON.stringify(
-    inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined
+    inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined && globalEvents === undefined
       ? (nodes === "[]" ? payload : { graphs: payload, ...extensionNodes })
-      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, ...extensionNodes },
+      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, ...extensionNodes },
   );
 }
 
@@ -551,6 +556,7 @@ export type GraphCompileCacheOptions = {
   /** Editor Simulation only; release compiles ignore it. Part of the cache key. */
   instrumentExecutionTrace?: boolean;
   inputAssets?: HydrateGraphOptions["inputAssets"];
+  globalEvents?: HydrateGraphOptions["globalEvents"];
   dataAssets?: HydrateGraphOptions["dataAssets"];
   enums?: HydrateGraphOptions["enums"];
   structs?: HydrateGraphOptions["structs"];
@@ -572,6 +578,11 @@ function typeSchemasFingerprint(
   return fnv1a(
     JSON.stringify({ enums: enums ?? null, structs: structs ?? null, dataDefinitions: dataDefinitions ?? null }),
   );
+}
+
+/** A project without Global Events adds nothing to a cache key; otherwise their catalog as a fingerprint, never embedded. */
+function globalEventsFingerprint(globalEvents: GraphCompileCacheOptions["globalEvents"]): string | undefined {
+  return globalEvents && globalEvents.length > 0 ? fnv1a(JSON.stringify(globalEvents)) : undefined;
 }
 
 function graphDocumentCompileCacheKey(
@@ -619,6 +630,7 @@ function graphDocumentCompileCacheKey(
       typeSchemasFingerprint(options.enums, options.structs, options.dataDefinitions),
     latent: latentCallFingerprint(doc.content, options.latentFunctions, options.parentOf),
     inputAssets: options.inputAssets ?? [],
+    globalEvents: globalEventsFingerprint(options.globalEvents),
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
     stripsTypeScript: options.transformScriptBody !== undefined,
@@ -761,6 +773,7 @@ function compileGraphDocumentCached(
       stripDevelopmentOnly: options.stripDevelopmentOnly,
       instrumentExecutionTrace: options.instrumentExecutionTrace,
       inputAssets: options.inputAssets,
+      globalEvents: options.globalEvents,
       dataAssets: options.dataAssets,
       enums: options.enums,
       structs: options.structs,
@@ -973,6 +986,7 @@ function animGraphCompileCacheKey(
     types: options.typesFingerprint,
     dataAssets: options.dataFingerprint,
     inputAssets: options.inputAssets,
+    globalEvents: globalEventsFingerprint(options.globalEvents),
     stripsTypeScript: options.transformScriptBody !== undefined,
     document,
   });

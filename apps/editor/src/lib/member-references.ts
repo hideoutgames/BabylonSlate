@@ -12,7 +12,7 @@
 import { formatEventMemberName } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
-import { enumSwitchCasePinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
+import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 
 export type MemberReferenceTarget =
   /** A Class variable; `functionId` marks a function's Local Variable, used only inside that function. */
@@ -32,6 +32,8 @@ export type MemberReferenceTarget =
   | { kind: "structField"; structGuid: string; fieldName: string }
   | { kind: "enumMember"; enumGuid: string; memberName: string }
   | { kind: "interfaceMethod"; interfaceGuid: string; methodName: string }
+  /** A Global Event field: its pin on the asset's nodes, wired or (on a Call) holding a value. */
+  | { kind: "globalEventField"; globalEventGuid: string; fieldId: string }
   /** An Animation Graph variable, read only inside its own graph. */
   | { kind: "animVariable"; variableId: string }
   | { kind: "blackboardKey"; blackboardGuid: string; keyName: string }
@@ -300,6 +302,13 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     case "interfaceMethod":
       return node.type === "interface.call" && node.data.interfaceGuid === target.interfaceGuid &&
         node.data.method === target.methodName;
+    case "globalEventField": {
+      if (node.data.globalEventGuid !== target.globalEventGuid) return false;
+      const pinId = globalEventFieldPinId(target.fieldId);
+      if (node.type === "globalEvent.event") return edgeTouches(ctx.slice, node.id, pinId, "source");
+      if (node.type === "globalEvent.call") return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
+      return false;
+    }
     case "animVariable":
       return VARIABLE_ACCESS_TYPES.has(node.type) && node.data.variableId === target.variableId;
     case "blackboardKey":

@@ -76,6 +76,7 @@ import {
   NetworkIcon,
   PaintbrushIcon,
   PersonStandingIcon,
+  MegaphoneIcon,
   PlugIcon,
   ProjectorIcon,
   RectangleHorizontalIcon,
@@ -488,6 +489,7 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   ColorCurveObject: CURVE_GLYPH,
   TimelineClip: FilmIcon,
   ScriptInterface: PlugIcon,
+  GlobalEvent: MegaphoneIcon,
   PluginSettings: PUZZLE_GLYPH,
 };
 
@@ -546,6 +548,7 @@ const FAMILY_BY_ASSET_TYPE: Record<string, AssetVisualFamily> = {
   ColorCurve: "struct",
   GlobalParameterCollection: "struct",
   ScriptInterface: "class",
+  GlobalEvent: "class",
   PluginSettings: "scriptType",
 };
 

@@ -73,7 +73,7 @@ const SCRIPT_GRAPH_FIXTURES: Record<string, Fixture> = {
 /** Types whose documents hold no script graph: data, media, and Material, Particle and other non-script graphs. */
 const NO_SCRIPT_GRAPH = [
   "Animation", "Audio", "AudioChannel", "AudioMixer", "BehaviourTree", "Blackboard", "BlendSpace", "CameraShake",
-  "ColorCurve", "DataDefinition", "DataTree", "Enum", "FloatCurve", "Font", "GlobalParameterCollection", "InputAction",
+  "ColorCurve", "DataDefinition", "DataTree", "Enum", "FloatCurve", "Font", "GlobalEvent", "GlobalParameterCollection", "InputAction",
   "InputAxis", "Material", "MaterialFunction", "MaterialInstance", "Model", "ParticleEmitter", "ParticleGraph",
   "ParticleSystem", "PluginSettings", "Prefab", "RenderTarget", "RenderTargetTexture", "SaveGame", "ScriptInterface",
   "Skeleton", "SkyboxCreator", "SoundAttenuation", "Sprite", "SpriteAnimation", "SpriteBlendSpace", "Structure",

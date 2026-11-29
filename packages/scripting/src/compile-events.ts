@@ -16,6 +16,29 @@ export const ANIM_NOTIFY_EVENT = "onAnimNotify";
 
 export const ANIM_NOTIFY_EVENT_TYPE = "anim.event.notify";
 
+/** Catalog id of a Global Event's event node (`Global <Name>`), an entry point of every graph that receives it. */
+export const GLOBAL_EVENT_EVENT_TYPE = "globalEvent.event";
+
+/** Catalog id of a Global Event's call node (`Call Global <Name>`). */
+export const GLOBAL_EVENT_CALL_TYPE = "globalEvent.call";
+
+/** Prefix of every Global Event's entry event name. */
+export const GLOBAL_EVENT_ENTRY_PREFIX = "onGlobalEvent_";
+
+/**
+ * The entry event (and export) a Global Event's event node compiles to, unique per asset guid: the
+ * guid reaches generated code only through `jsIdent`, so it is a plain identifier whatever it holds.
+ */
+export function globalEventEntryName(guid: string): string {
+  return `${GLOBAL_EVENT_ENTRY_PREFIX}${jsIdent(guid.trim())}`;
+}
+
+/** The Global Event asset guid a node names (`globalEventGuid`), trimmed; empty when unset. */
+export function globalEventGuidOf(properties: Record<string, unknown>): string {
+  const value = properties.globalEventGuid;
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export const EVENT_BY_TYPE_ID: Record<string, ScriptEventName> = {
   "flow.event.beginPlay": "onBeginPlay",
   "flow.event.scalabilityChanged": "onScalabilityChanged",
@@ -112,7 +135,7 @@ export function isTouchEventNodeType(typeId: string): boolean {
  * Graph holds these; a function runs from its own entry node.
  */
 export function isEventEntryNodeType(typeId: string): boolean {
-  return typeId === "flow.event.custom" || Object.hasOwn(EVENT_BY_TYPE_ID, typeId);
+  return typeId === "flow.event.custom" || typeId === GLOBAL_EVENT_EVENT_TYPE || Object.hasOwn(EVENT_BY_TYPE_ID, typeId);
 }
 
 /** Custom events use the member name; catalog events use EVENT_BY_TYPE_ID. */
@@ -122,6 +145,10 @@ export function eventNameForEntry(
   if (entry.typeId === "flow.event.custom") {
     const raw = entry.properties.name;
     return typeof raw === "string" && raw.length > 0 ? jsIdent(raw) : undefined;
+  }
+  if (entry.typeId === GLOBAL_EVENT_EVENT_TYPE) {
+    const guid = globalEventGuidOf(entry.properties);
+    return guid ? globalEventEntryName(guid) : undefined;
   }
   return EVENT_BY_TYPE_ID[entry.typeId];
 }
