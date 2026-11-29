@@ -226,6 +226,22 @@ export {
 } from "./curve-editor-model";
 export { RangeField, type RangeFieldProps } from "./range-field";
 export {
+  AlignmentControl,
+  type AlignmentAxis,
+  type AlignmentControlProps,
+  type AlignmentGlyph,
+  type AlignmentOption,
+} from "./alignment-control";
+export { MarginField, type MarginFieldProps } from "./margin-field";
+export {
+  clampMargin,
+  formatMarginValue,
+  MARGIN_SIDES,
+  parseMarginInput,
+  withMarginSide,
+  type MarginValue,
+} from "./margin-values";
+export {
   formatRangeSummary,
   normalizeRangeFieldValue,
   type RangeFieldKind,

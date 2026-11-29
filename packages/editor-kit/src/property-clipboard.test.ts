@@ -5,6 +5,13 @@ import type { PropertyRow } from "./property-grid";
 const base = { id: "row", label: "Row" };
 const number = (extra: Partial<Extract<PropertyRow, { kind: "number" }>> = {}): PropertyRow =>
   ({ ...base, kind: "number", value: 1, onChange: () => {}, ...extra });
+const alignment = (extra: Partial<Extract<PropertyRow, { kind: "alignment" }>> = {}): PropertyRow => ({
+  ...base, kind: "alignment", axis: "horizontal", value: "left", onChange: () => {},
+  options: [{ value: "left", label: "Left", glyph: "start" }, { value: "center", label: "Center", glyph: "center" }, { value: "right", label: "Right", glyph: "end" }],
+  ...extra,
+});
+const margin = (extra: Partial<Extract<PropertyRow, { kind: "margin" }>> = {}): PropertyRow =>
+  ({ ...base, kind: "margin", value: [0, 0, 0, 0], onChange: () => {}, ...extra });
 const asset = (extra: Partial<Extract<PropertyRow, { kind: "asset" }>> = {}): PropertyRow =>
   ({ ...base, kind: "asset", value: null, onPick: () => {}, onChange: () => {}, ...extra });
 
@@ -36,6 +43,12 @@ describe("property clipboard", () => {
     ["a range of the same kind", { ...base, kind: "value-range", rangeKind: "float", value: { Min: 0, Max: 1 }, onChange: () => {} } as PropertyRow, { kind: "value-range", value: { Min: 2, Max: 3 }, variant: "float" }, { Min: 2, Max: 3 }],
     ["a range of another kind", { ...base, kind: "value-range", rangeKind: "float", value: { Min: 0, Max: 1 }, onChange: () => {} } as PropertyRow, { kind: "value-range", value: { Min: [0, 0, 0], Max: [1, 1, 1] }, variant: "vec3" }, undefined],
     ["anything into a disabled row", number({ disabled: true }), { kind: "number", value: 4 }, undefined],
+    ["an alignment the row offers", alignment(), { kind: "alignment", value: "right" }, "right"],
+    ["an unset alignment, which unsets", alignment(), { kind: "alignment", value: null }, null],
+    ["an alignment the row lacks", alignment(), { kind: "alignment", value: "fill" }, undefined],
+    ["an enum option into an alignment of the same choices", alignment(), { kind: "enum", value: "center" }, "center"],
+    ["a margin, clamped to the row's range", margin({ min: 0, max: 1 }), { kind: "margin", value: [-1, 0.5, 2, 1] }, [0, 0.5, 1, 1]],
+    ["a vector into a margin", margin(), { kind: "vector3", value: [1, 2, 3, 4] }, undefined],
   ])("pastes %s", (_name, row, entry, expected) => {
     expect(pastedPropertyValue(row, entry)).toEqual(expected);
   });
@@ -44,6 +57,7 @@ describe("property clipboard", () => {
     expect(canCopyPropertyRow(number())).toBe(true);
     expect(canCopyPropertyRow(number({ mixed: true }))).toBe(false);
     expect(canCopyPropertyRow({ ...base, kind: "vector3", value: [0, 0, 0], mixedAxes: [false, true, false], onChange: () => {} })).toBe(false);
+    expect(canCopyPropertyRow(margin({ mixedSides: [false, false, true, false] }))).toBe(false);
   });
 
   it("pastes the copied value as one finished edit, with its own copy each time", () => {

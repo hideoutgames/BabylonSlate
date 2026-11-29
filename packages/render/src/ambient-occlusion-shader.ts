@@ -186,6 +186,44 @@ ${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
 }
 
 /**
+ * Ambient Occlusion's blur at `reduced` detail (`reducedOcclusion`): one depth-aware 3 × 3 pass at occlusion resolution
+ * in place of the two separable ones, nine colour and nine depth fetches instead of eighteen of each. `aoBlurStep` is
+ * the tap spacing on each axis (1.5 texels, so the bilinear taps reach as far as the separable pair's inner taps). Like
+ * the separable pass it is unrolled with constant spatial weights (a Gaussian of σ one tap), its centre tap at weight 1
+ * without a depth read, and a tap across a depth edge is rejected as there.
+ */
+export function ambientOcclusionSquareBlurShader(): string {
+  const { v2, v4, f, uv, u, decl, field, texture, sample, output, main } = syntax();
+  const header = `varying vec2 vUV;
+${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
+`;
+  const taps = [-1, 0, 1]
+    .flatMap((j) => [-1, 0, 1].map((i) => [i, j] as const))
+    .filter(([i, j]) => i !== 0 || j !== 0)
+    .map(([i, j]) => {
+      const spatial = Math.exp(-(i * i + j * j) / 2).toFixed(7);
+      return `{
+  ${decl(v2, "tap", `${uv} + ${u("aoBlurStep")} * ${v2}(${i.toFixed(1)}, ${j.toFixed(1)})`)}
+  ${decl(f, "tapDepth", `abs(${sample("depthSampler", "tap")}.r)`)}
+  ${decl(f, "weight", `${spatial} / (1.0 + abs(tapDepth - centerDepth) * invCenter)`)}
+  total += ${sample("textureSampler", "tap")}.r * weight;
+  weights += weight;
+}`;
+    })
+    .join("\n");
+  const body = `
+${decl(f, "centerDepth", `abs(${sample("depthSampler", uv)}.r)`)}
+${decl(f, "invCenter", "50.0 / max(centerDepth, 0.1)")}
+${decl(f, "total", `${sample("textureSampler", uv)}.r`)}
+${decl(f, "weights", "1.0")}
+${taps}
+${decl(f, "visibility", "total / max(weights, 0.000001)")}
+${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
+`;
+  return header + main(body);
+}
+
+/**
  * Separable depth-aware blur at occlusion resolution. `aoBlurStep` is one
  * occlusion texel along the blur axis; taps across a depth edge are rejected.
  */

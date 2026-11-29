@@ -10,12 +10,12 @@ import {
   SCENE_LAYER_PANEL_SOURCES,
   type SerializedComponent,
 } from "@haptic/core";
-import type { PropertyRow } from "@haptic/editor-kit";
+import type { MarginValue, PropertyRow } from "@haptic/editor-kit";
 import {
   assetRow,
   genericRows,
+  marginRow,
   rowId,
-  sliderRow,
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
@@ -161,6 +161,8 @@ export function postProcessingPanelPropertyRows(
   ];
 }
 
+const NINE_SLICE_MARGIN_KEYS = ["marginLeft", "marginTop", "marginRight", "marginBottom"] as const;
+
 export function panel2DPropertyRows(
   actorId: string,
   component: SerializedComponent,
@@ -194,53 +196,16 @@ export function panel2DPropertyRows(
       "None",
       parsed.source === "material" ? "ui" : undefined,
     ),
-    sliderRow(
+    // Nine-slice borders as fractions of the source, each side 0 to 1.
+    marginRow(
       actorId,
       component.id,
-      "marginLeft",
-      "Margin Left",
-      parsed.marginLeft,
-      0,
-      1,
+      "margin",
+      "Margin",
+      NINE_SLICE_MARGIN_KEYS,
+      NINE_SLICE_MARGIN_KEYS.map((key) => parsed[key]) as MarginValue,
       update,
-      0.01,
-      0,
-    ),
-    sliderRow(
-      actorId,
-      component.id,
-      "marginRight",
-      "Margin Right",
-      parsed.marginRight,
-      0,
-      1,
-      update,
-      0.01,
-      0,
-    ),
-    sliderRow(
-      actorId,
-      component.id,
-      "marginTop",
-      "Margin Top",
-      parsed.marginTop,
-      0,
-      1,
-      update,
-      0.01,
-      0,
-    ),
-    sliderRow(
-      actorId,
-      component.id,
-      "marginBottom",
-      "Margin Bottom",
-      parsed.marginBottom,
-      0,
-      1,
-      update,
-      0.01,
-      0,
+      { min: 0, max: 1, defaultValue: [0, 0, 0, 0] },
     ),
     {
       kind: "enum",

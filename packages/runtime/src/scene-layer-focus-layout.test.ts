@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { ClassRegistry, World } from "@haptic/object-model";
-import { overlayLayoutKey } from "@haptic/core";
+import { identityTransform, overlayLayoutKey } from "@haptic/core";
 import { SceneLayerLayout } from "./scene-layer-layout";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
@@ -9,14 +9,15 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
   const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
   const layer = world.createSceneLayer({ assetGuid: "menu", zOrder: 0 });
   const actor = world.createActor({ guid: "menu", classId: "SceneLayerActor", sceneLayerId: layer.guid });
-  const attach = (id: string, classId: string, parentId: string | null, properties: Record<string, unknown>) => {
-    const component = world.createComponent({ guid: id, classId, parentId, variables: properties });
+  const attach = (id: string, classId: string, parentId: string | null, properties: Record<string, unknown>, transform?: ReturnType<typeof identityTransform>) => {
+    const component = world.createComponent({ guid: id, classId, parentId, variables: properties, transform });
     actor.attachComponent(component); return component;
   };
   const outer = attach("outer", "2DScrollBoxComponent", null, { width: 4, height: 4 });
   const inner = attach("inner", "2DScrollBoxComponent", "outer", { width: 4, height: 8 });
   attach("list", "2DVerticalBoxComponent", "inner", { width: 4, heightMode: "content" });
-  const buttons = Array.from({ length: 6 }, (_, index) => attach(`item-${index}`, "2DButtonComponent", "list", { width: 4, widthMode: "fixed", height: 2, heightMode: "fixed" }));
+  // A Button is scale-sized: its scale XY is its 4 x 2 size in the list.
+  const buttons = Array.from({ length: 6 }, (_, index) => attach(`item-${index}`, "2DButtonComponent", "list", {}, { ...identityTransform(), scale: { x: 4, y: 2, z: 1 } }));
   world.spawnActorNow(actor);
   const layout = new SceneLayerLayout();
   layout.update(layer.guid, world.getActors(), 100);

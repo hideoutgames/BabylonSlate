@@ -12,12 +12,10 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Fill takes a share of the space left in the parent. Default Fixed. |
+| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
 | Width, Height | Size of the window in layer units. Shown when the mode is Fixed. Default 4. |
-| Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | Space between items, across and down, in layer units. |
-| Horizontal Alignment, Vertical Alignment | No effect. Items sit in the grid cells. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the window edge and the items, in layer units. |
+| Padding | Space between the window edge and the items, in layer units. |
 | Scroll Axis | Vertical. A grid scrolls only up and down. |
 | Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
 | Item Class | The **SceneLayerActor** Class to create for each item. None by default. |

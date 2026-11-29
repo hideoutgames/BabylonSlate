@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Actor, ActorComponent } from "@haptic/object-model";
-import { identityTransform, setCustomEasingCurves } from "@haptic/core";
+import { identityTransform, renderTransformOf, setCustomEasingCurves } from "@haptic/core";
 import { compileGraph, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { ScriptHost, type ScriptHostServices } from "./script-host";
@@ -9,19 +9,19 @@ import { TweenRuntime } from "./tween-runtime";
 function harness() {
   const tweens = new TweenRuntime();
   const actor = new Actor({ classId: "Actor", guid: "owner" });
-  const refresh = vi.fn(), teleport = vi.fn();
+  const refresh = vi.fn(), teleport = vi.fn(), noteRenderTransform = vi.fn();
   const actors = new Map([[actor.guid, actor]]);
   const services: ScriptHostServices = {
     log: () => {}, print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
     delay: async () => {}, reportError: error => { throw error; }, tween: request => tweens.start(request),
-    refreshComponent: refresh, teleportActor: teleport, findActor: id => actors.get(id),
+    refreshComponent: refresh, teleportActor: teleport, findActor: id => actors.get(id), noteRenderTransform,
   };
   const host = new ScriptHost(services);
   const ctx = host.createContext(actor, 0.5, 1);
   const component = (classId: string, variables: Record<string, unknown> = {}) => {
     const object = new ActorComponent({ classId, variables }); actor.attachComponent(object); return object;
   };
-  return { actor, actors, component, tweens, ctx, refresh, teleport };
+  return { actor, actors, component, tweens, ctx, refresh, teleport, noteRenderTransform };
 }
 
 describe("Tween script targets", () => {
@@ -204,5 +204,34 @@ describe("Tween script targets", () => {
     expect(ancestor.transform.position.x + actor.transform.position.x + child.transform.position.x).toBeCloseTo(200);
     expect(ancestor.transform.position.x + actor.transform.position.x + child.transform.position.x + mesh.transform.position.x).toBeCloseTo(400);
     expect(await Promise.all(pending)).toEqual([true, true, true, true]);
+  });
+
+  it("tweens and sets a Scene Layer actor's and component's render transform, noting each write, and ignores world actors", async () => {
+    const { ctx, actor, component, tweens, noteRenderTransform } = harness();
+    actor.sceneLayerId = "hud";
+    const panel = component("2DPanelComponent");
+    const moved = ctx.tweenProperty(actor, "renderTransform.translation", "vec2", { x: 0, y: 0 }, { x: 4, y: -2 }, 2, "linear");
+    const turned = ctx.tweenProperty(panel, "renderTransform.rotation", "float", 0, 90, 2, "linear");
+    tweens.advance(1);
+    expect(actor.getVariable("renderTransform")).toEqual(renderTransformOf({ translation: [2, -1] }));
+    expect(panel.getVariable("renderTransform")).toEqual(renderTransformOf({ rotation: 45 }));
+    expect(noteRenderTransform).toHaveBeenCalledWith(actor);
+    expect(noteRenderTransform).toHaveBeenCalledWith(panel);
+    tweens.advance(1);
+    expect(await moved).toBe(true); expect(await turned).toBe(true);
+    // A rotation tween takes a Float, a translation a Vector2.
+    expect(await ctx.tweenProperty(actor, "renderTransform.rotation", "vec2", { x: 0, y: 0 }, { x: 1, y: 1 }, 1, "linear")).toBe(false);
+    ctx.setRenderTransformValue(panel, "pivot", { x: 0, y: 1 });
+    ctx.setRenderTransform(actor, { x: 1, y: 0 }, 30, { x: 2, y: 2 }, { x: 10, y: 0 }, { x: 0.5, y: 0.5 });
+    expect(ctx.getRenderTransform(actor)).toEqual({ translation: { x: 1, y: 0 }, rotation: 30, scale: { x: 2, y: 2 }, shear: { x: 10, y: 0 }, pivot: { x: 0.5, y: 0.5 } });
+    expect(ctx.getRenderTransform(panel).pivot).toEqual({ x: 0, y: 1 });
+    // Back to defaults: the block is cleared.
+    ctx.setRenderTransform(actor, { x: 0, y: 0 }, 0, { x: 1, y: 1 }, { x: 0, y: 0 }, { x: 0.5, y: 0.5 });
+    expect(actor.getVariable("renderTransform")).toBeUndefined();
+    noteRenderTransform.mockClear();
+    const world = new Actor({ classId: "Actor", guid: "world" });
+    ctx.setRenderTransformValue(world, "rotation", 10);
+    expect(world.getVariable("renderTransform")).toBeUndefined();
+    expect(noteRenderTransform).not.toHaveBeenCalled();
   });
 });

@@ -66,6 +66,8 @@ export type LoadedGame = {
   scripts: ScriptBundleEntry[];
   scenes: Map<string, SerializedScene>;
   sceneLayers: Map<string, SerializedSceneLayer>;
+  /** 2D Text layout fonts measured from the loaded Fonts (`GameSourceContent.text2dLayoutFonts`). */
+  text2dLayoutFonts?: Map<string, import("@haptic/core").Text2DLayoutFonts>;
   /**
    * Installed sources (`installTextureSource`, `installAssetBytes`): each Blob is the only copy of its bytes, made
    * once per load with the catalog revision as its identity, so nothing hashes or holds them again.

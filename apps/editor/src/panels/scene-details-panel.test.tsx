@@ -1580,7 +1580,7 @@ describe("SceneDetailsPanel authoring", () => {
     harness.selectedActorIds = ["hud"];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("panel-nine-slice-preview")).toBeTruthy();
-    expect(screen.getByTestId("property-hud-panel-marginLeft")).toBeTruthy();
+    expect(screen.getByTestId("property-hud-panel-margin")).toBeTruthy();
     expect(screen.queryByTestId("panel-nine-slice-overlay")).toBeNull();
   });
 

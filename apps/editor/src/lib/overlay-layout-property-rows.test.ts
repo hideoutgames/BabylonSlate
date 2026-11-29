@@ -30,3 +30,24 @@ it("authors virtual item classes and safe-area edges through typed rows", () => 
   left.onChange(false);
   expect(safe.properties.safeLeft).toBe(false);
 });
+
+it("sizes a box by its own Width and Height or its content, never Fill, and edits its padding and safe-area insets with one Margin row each", () => {
+  const box: SerializedComponent = { id: "box", classId: "2DVerticalBoxComponent", properties: { paddingLeft: 0.1 } };
+  const writes: Array<[string, unknown, Readonly<Record<string, unknown>> | undefined]> = [];
+  const rows = overlayLayoutPropertyRows("actor", box, (key, value, alsoSet) => { writes.push([key, value, alsoSet]); });
+  // Fill, Fill Weight and the children's alignment are each child's slot's, not the box's.
+  expect(rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Gap", "Padding"]);
+  const mode = rows.find(row => row.id === "actor-box-widthMode");
+  if (mode?.kind !== "enum") throw new Error("Missing mode row");
+  expect(mode.options.map(option => option.value)).toEqual(["fixed", "content"]);
+  const padding = rows.find(row => row.id === "actor-box-padding");
+  expect(rows.filter(row => row.label.startsWith("Padding")).map(row => row.label)).toEqual(["Padding"]);
+  if (padding?.kind !== "margin") throw new Error("Missing padding row");
+  expect(padding.value).toEqual([0.1, 0, 0, 0]);
+  // Only the sides that changed are written, in one update.
+  padding.onChange([0.1, 0.2, 0, 0.4]);
+  expect(writes).toEqual([["paddingTop", 0.2, { paddingBottom: 0.4 }]]);
+  const safe: SerializedComponent = { id: "safe", classId: "2DSafeAreaComponent", properties: defaultPropertiesFor("2DSafeAreaComponent") };
+  const inset = overlayLayoutPropertyRows("actor", safe, () => {}).find(row => row.label === "Inset");
+  expect(inset).toMatchObject({ kind: "margin", id: "actor-safe-inset", min: 0 });
+});

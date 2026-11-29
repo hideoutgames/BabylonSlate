@@ -33,6 +33,7 @@ import { uiControl2DMesh } from "./ui-controls2d-mesh";
 import { BitmapAllocationLimitError } from "./text2d-bitmap";
 import { text2DBitmapBytes, text2DRedraw, type Text2DRedraw } from "./text2d-mesh";
 import { SPRING_ARM_MESH_KIND } from "./spring-arm";
+import { sceneShadowController } from "./shadow-controller";
 import {
   partsNeedOrigin,
   type AssignMeshCommand,
@@ -56,6 +57,7 @@ import {
 } from "./snapshot-materials";
 import {
   actorIlluminationOf,
+  applyPlayLightProperties,
   applyPlayShadows,
   hasActorIllumination,
   refreshPlayActiveCamera,
@@ -402,7 +404,7 @@ function reuseIlluminationHelpers(assign: AssignMeshContext): boolean {
       const part = helper.componentId ? parts.get(helper.componentId) : undefined;
       if (helper.light && part?.light) {
         helper.lightProperties = part.light;
-        applyAuthoredLightProperties(helper.light, part.light);
+        applyPlayLightProperties(helper.light, part.light);
       }
       if (helper.camera && part?.camera) {
         applyAuthoredCameraProperties(helper.camera, part.camera);
@@ -413,7 +415,9 @@ function reuseIlluminationHelpers(assign: AssignMeshContext): boolean {
     if (selectedCamera) binding.cameras.set(command.slotId, selectedCamera);
     stampOverlayPick(existingRoot, command);
     applyPlayVisualSorting(existingRoot, command.slotId, binding);
-    applyPlayShadows(scene);
+    // A part whose Cast or Receive Shadows changed waits for a sync; anything else is the frame's own shadow work.
+    const shadows = sceneShadowController(scene);
+    if (shadows.hasPendingParticipation()) shadows.requestSync();
     refreshPlayActiveCamera(scene, binding);
     return true;
   }
@@ -425,8 +429,7 @@ function updateLightInPlace(assign: AssignMeshContext): boolean {
   const { scene, binding, command, componentHelpers } = assign;
   const existingLight = binding.lights.get(command.slotId);
   if (existingLight && command.light && !componentHelpers) {
-    applyAuthoredLightProperties(existingLight, command.light);
-    applyPlayShadows(scene);
+    applyPlayLightProperties(existingLight, command.light);
     refreshPlayActiveCamera(scene, binding);
     return true;
   }

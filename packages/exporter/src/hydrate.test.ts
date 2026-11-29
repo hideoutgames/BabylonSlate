@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_COLLISION_PRESETS, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings } from "@haptic/core";
+import { DEFAULT_COLLISION_PRESETS, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings, type Text2DLayoutFonts } from "@haptic/core";
 import { createDefaultSpriteAnimationPayload, getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
 import { createDefaultMaterialDocument, createDefaultMaterialInstanceDocument } from "@haptic/shader-graph";
 import { packedContentFromGame, packedSourceControls } from "./hydrate";
@@ -136,6 +136,27 @@ describe("packedContentFromGame", () => {
     expect(content.timelineClipAssets[0]!.payload).not.toHaveProperty("editorPreview");
     const load = packedSourceControls(game, content).find((control) => control.type === "loadSceneContent");
     expect(load).toMatchObject({ timelineClipAssets: [{ guid: "swing" }] });
+  });
+
+  it("sends the union of the 2D Text layout fonts its loads measured, later stacks first, so the game lays text out as they draw", () => {
+    const game = sources([], {});
+    expect(packedSourceControls(game).some((control) => control.type === "loadText2DLayoutFonts")).toBe(false);
+    const glyph = (width: number): [number, number, number] => [width, 70, 20];
+    game.text2dLayoutFonts = new Map<string, Text2DLayoutFonts>([
+      ["boot", { fontCssStack: "\"Body\", sans-serif", fontCssStackByGuid: { body: "\"Body\", sans-serif" }, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {},
+        table: { glyphs: { "\"Body\", sans-serif": [{ a: glyph(50) }, {}, {}, {}] }, pixel: {} } }],
+      ["later", { fontCssStack: "\"Body\", sans-serif", fontCssStackByGuid: { title: "\"Title\", serif" }, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: { title: { size: 32, scaleW: 64, scaleH: 64, glyphs: [65, 0, 0, 10, 12, 0, 0, 11] } },
+        table: { glyphs: { "\"Body\", sans-serif": [{ a: glyph(99), b: glyph(40) }, {}, {}, {}], "\"Title\", serif": [{ a: glyph(60) }, {}, {}, {}] }, pixel: {} } }],
+    ]);
+    const control = packedSourceControls(game).find((entry) => entry.type === "loadText2DLayoutFonts");
+    if (control?.type !== "loadText2DLayoutFonts" || !control.fonts) throw new Error("expected the layout fonts control");
+    // Each Font's stack and atlas, and every face's glyphs: a glyph measured first keeps its first measure.
+    expect(control.fonts.fontCssStackByGuid).toEqual({ body: "\"Body\", sans-serif", title: "\"Title\", serif" });
+    expect(control.fonts.msdf.title).toMatchObject({ size: 32 });
+    expect(control.fonts.table.glyphs["\"Body\", sans-serif"]![0]).toEqual({ a: glyph(50), b: glyph(40) });
+    expect(control.fonts.table.glyphs["\"Title\", serif"]![0]).toEqual({ a: glyph(60) });
+    // The measured loads are left as they were.
+    expect(game.text2dLayoutFonts!.get("boot")!.table.glyphs["\"Body\", sans-serif"]![0]).toEqual({ a: glyph(50) });
   });
 });
 

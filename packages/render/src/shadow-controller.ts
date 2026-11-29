@@ -576,6 +576,29 @@ export class SceneShadowController {
   requestsShadow(light: Light): boolean {
     return this.entries.get(light)?.requested ?? false;
   }
+  /** The authored Shadow Priority admission ranks `light` by (`register`); 0 for a light never registered. */
+  shadowPriority(light: Light): number {
+    return this.entries.get(light)?.priority ?? 0;
+  }
+  /** Whether a mesh waits for a sync to apply its shadow participation (`setParticipation`, or a mesh just added). */
+  hasPendingParticipation(): boolean {
+    return this.pending.size > 0;
+  }
+  /** A sync was asked for (`requestSync`) and none has run since. */
+  private syncRequested = false;
+  /**
+   * Asks for one admission sync once the current task's work is done (a microtask), so a shadow input changed outside a
+   * sync (a light's request, priority, enabled state or range; a mesh's participation) is admitted before the next
+   * frame's readiness probe and render. Requests coalesce and any sync meets them: a batch of commands costs at most one
+   * sync, and none when a sync ran after the last request. The caster walk stays the frame's (`refreshShadowMaps`).
+   */
+  requestSync(): void {
+    if (this.syncRequested) return;
+    this.syncRequested = true;
+    queueMicrotask(() => {
+      if (this.syncRequested) this.sync("admission");
+    });
+  }
   limits(): string[] {
     const limits = new Set<string>();
     for (const entry of this.entries.values())
@@ -652,6 +675,7 @@ export class SceneShadowController {
    */
   sync(mode: "full" | "admission" = "full"): boolean {
     const scene = this.scene;
+    this.syncRequested = false;
     if (scene.isDisposed) return false;
     syncDirectionalLightPolicy(scene);
     // Babylon pushes a mesh synchronously but notifies it on a later task, and
@@ -1118,6 +1142,16 @@ function reaches(generator: ShadowGenerator, mesh: AbstractMesh): boolean {
 /** Internal renderer lookup; observing a scene never installs a second owner. */
 export function findSceneShadowController(scene: Scene): SceneShadowController | undefined {
   return controllers.get(scene);
+}
+
+/**
+ * The caster walks (`ShadowMapRefresh.syncCasters`) `scene`'s shadow controller has run, and the casters they held,
+ * summed; zero without a controller, and none is made. Test tooling reads it around Engine frames to tell the frame's
+ * own walk from walks outside it.
+ */
+export function shadowCasterWalks(scene: Scene): { walks: number; casters: number } {
+  const journal = controllers.get(scene)?.journalDiagnostics();
+  return { walks: journal?.walks ?? 0, casters: journal?.casters ?? 0 };
 }
 
 /** Per-light rows for a read path; a Scene without an owner lists every light unsupported. */

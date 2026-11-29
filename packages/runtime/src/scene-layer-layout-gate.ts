@@ -1,6 +1,6 @@
-import type { OverlaySafeAreaInsets, SerializedActor, Transform, VirtualizedItem } from "@haptic/core";
+import type { OverlayLayoutBlocks, OverlaySafeAreaInsets, SerializedActor, Transform, VirtualizedItem } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
-import { actorLayoutName, actorLayoutPadding, actorLayoutParentId, actorLayoutSlot, actorLayoutVisible, sameActorVirtualItem, sameLayoutBlock, sameLayoutProperties } from "./scene-layer-layout-inputs";
+import { actorLayoutName, actorLayoutParentId, actorLayoutVisible, sameActorLayoutBlocks, sameActorVirtualItem, sameLayoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 type Owner = Actor | ActorComponent;
 type TextureSizes = Readonly<Record<string, { width: number; height: number }>>;
@@ -34,9 +34,8 @@ interface Recorded {
   actorNames: string[];
   actorParentIds: Array<string | null>;
   actorVisible: boolean[];
-  /** Per listed actor of the layer: its slot data and padding as the layout read them. */
-  actorSlots: Array<SerializedActor["layoutSlot"]>;
-  actorPaddings: Array<SerializedActor["layoutPadding"]>;
+  /** Per listed actor of the layer: its layout blocks (slot, container, size limits) as the layout read them. */
+  actorBlocks: Array<OverlayLayoutBlocks | undefined>;
   actorItems: Array<VirtualizedItem | undefined>;
   /** The owners derived from that list (an owner actor, then its live components). */
   owners: readonly Owner[];
@@ -53,6 +52,8 @@ interface Recorded {
   textureGuids: string[];
   textureWidths: unknown[];
   textureHeights: unknown[];
+  /** The text inputs' revision (drawn texts, revealed counts, layout fonts) the layout read. */
+  textRevision: number | undefined;
 }
 
 /**
@@ -72,9 +73,10 @@ export class SceneLayerLayoutGate {
   private readonly layers = new Map<string, Recorded>();
 
   unchanged(layerId: string, actors: readonly Actor[], owners: readonly Owner[] | undefined, pixelsPerUnit: number,
-    texturePixelSizes: TextureSizes, safeAreaInsets: Partial<OverlaySafeAreaInsets>): boolean {
+    texturePixelSizes: TextureSizes, safeAreaInsets: Partial<OverlaySafeAreaInsets>, text?: SceneLayerTextInputs): boolean {
     const recorded = this.layers.get(layerId);
     if (!recorded || owners === undefined || recorded.owners !== owners || recorded.actors.length !== actors.length) return false;
+    if (recorded.textRevision !== text?.revision) return false;
     if (!same(recorded.pixelsPerUnit, pixelsPerUnit)) return false;
     const safe = recorded.safeArea;
     if (!same(safe[0], safeAreaInsets.left) || !same(safe[1], safeAreaInsets.right) || !same(safe[2], safeAreaInsets.top) || !same(safe[3], safeAreaInsets.bottom)) return false;
@@ -94,8 +96,7 @@ export class SceneLayerLayoutGate {
         // Every listed actor of the layer feeds the virtual item map, not only the live ones.
         if (!sameActorVirtualItem(actor, recorded.actorItems[index])) return false;
         if (role === 2 && (actorLayoutName(actor) !== recorded.actorNames[index] || actorLayoutParentId(actor) !== recorded.actorParentIds[index] ||
-          actorLayoutVisible(actor) !== recorded.actorVisible[index] || !sameLayoutBlock(actorLayoutSlot(actor), recorded.actorSlots[index]) ||
-          !sameLayoutBlock(actorLayoutPadding(actor), recorded.actorPaddings[index]))) return false;
+          actorLayoutVisible(actor) !== recorded.actorVisible[index] || !sameActorLayoutBlocks(actor, recorded.actorBlocks[index]))) return false;
         recorded.actorRevisions[index] = actor.variablesRevision;
       }
       if (role === 1) continue;
@@ -114,7 +115,7 @@ export class SceneLayerLayoutGate {
         }
         if (component.variablesRevision !== revisions[cursor]) {
           const read = properties[cursor];
-          if (!read || !sameLayoutProperties(component, read)) return false;
+          if (!read || !sameLayoutProperties(component, read, text)) return false;
           revisions[cursor] = component.variablesRevision;
         }
         cursor++;
@@ -129,17 +130,18 @@ export class SceneLayerLayoutGate {
    */
   record(layerId: string, actors: readonly Actor[], owners: readonly Owner[], pixelsPerUnit: number,
     texturePixelSizes: TextureSizes, safeAreaInsets: Partial<OverlaySafeAreaInsets>,
-    source: readonly SerializedActor[], virtualItems: Readonly<Record<string, VirtualizedItem>>): void {
+    source: readonly SerializedActor[], virtualItems: Readonly<Record<string, VirtualizedItem>>, text?: SceneLayerTextInputs): void {
     const previous = this.layers.get(layerId);
     const poses = previous?.poses.length === owners.length * POSE_LENGTH ? previous.poses : new Float64Array(owners.length * POSE_LENGTH);
     const recorded: Recorded = previous ?? {
-      actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisible: [], actorSlots: [], actorPaddings: [], actorItems: [],
+      actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisible: [], actorBlocks: [], actorItems: [],
       owners, revisions: [], transformRevisions: [], parentIds: [], properties: [], poses,
-      pixelsPerUnit, safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [],
+      pixelsPerUnit, safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [], textRevision: undefined,
     };
+    recorded.textRevision = text?.revision;
     recorded.actors.length = recorded.roles.length = recorded.actorRevisions.length = actors.length;
     recorded.actorNames.length = recorded.actorParentIds.length = recorded.actorVisible.length = recorded.actorItems.length = actors.length;
-    recorded.actorSlots.length = recorded.actorPaddings.length = actors.length;
+    recorded.actorBlocks.length = actors.length;
     recorded.properties.length = owners.length;
     let entries = 0, slot = 0;
     for (let index = 0; index < actors.length; index++) {
@@ -154,8 +156,7 @@ export class SceneLayerLayoutGate {
       recorded.actorNames[index] = entry.name;
       recorded.actorParentIds[index] = entry.parentId;
       recorded.actorVisible[index] = entry.visible;
-      recorded.actorSlots[index] = entry.layoutSlot;
-      recorded.actorPaddings[index] = entry.layoutPadding;
+      recorded.actorBlocks[index] = { layoutSlot: entry.layoutSlot, layoutContainer: entry.layoutContainer, layoutSize: entry.layoutSize };
       // The actor's own owner slot holds no component variables.
       recorded.properties[slot++] = undefined;
       for (const component of entry.components) recorded.properties[slot++] = component.properties;

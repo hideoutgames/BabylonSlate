@@ -1,0 +1,25 @@
+---
+node: scene-layer.getLayoutContainer
+---
+
+# Get Layout Container
+
+Returns the padding a Scene Layer actor or 2D component keeps around its children and whether it sizes itself to them.
+
+## Inputs
+
+| Pin | Type | Description |
+| --- | --- | --- |
+| Target | Object Reference | A Scene Layer actor or a 2D component. Left unconnected the pin shows **Self** and uses the object running the graph. |
+
+## Outputs
+
+| Pin | Type |
+| --- | --- |
+| Padding | Vector4 |
+| Size To Content | Boolean |
+
+## Notes
+
+- **Padding** is Left (x), Top (y), Right (z) and Bottom (w), in layer units. On a layout box it is the box's own Padding.
+- **Size To Content** applies to panels, buttons, textures, materials and Post Processing Panels. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).

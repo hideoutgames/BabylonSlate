@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ThumbnailCaptureResult } from "@haptic/render";
-import { enqueueModelThumbnailJobs, requestProjectThumbnails, type ModelThumbnailJob } from "../lib/model-thumbnail-queue";
+import { enqueueModelThumbnailJobs, modelThumbnailsBusy, requestProjectThumbnails, type ModelThumbnailJob } from "../lib/model-thumbnail-queue";
 import { holdBlockingSceneLoad } from "../lib/blocking-scene-loads";
 import { setEditorQuiet } from "../lib/editor-quiet";
 import { ModelThumbnailCaptureHost } from "./model-thumbnail-capture-host";
@@ -281,6 +281,29 @@ describe("ModelThumbnailCaptureHost", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(writeAssetThumbnail).not.toHaveBeenCalled();
     expect(scopes[0]!.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("reports work from a queued capture until the queue drains, and none once the host closes", async () => {
+    // The fly-through route waits for this before it flies: a capture on the shared Engine would land in its frames.
+    let finish!: (capture: ThumbnailCaptureResult) => void;
+    captureAssetThumbnailPng.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    assets.set("asset", { path: "assets/preview.hasset", header: { type: "Material", payload: {} } });
+    const view = render(<ModelThumbnailCaptureHost />);
+    expect(modelThumbnailsBusy()).toBe(false);
+    const job = { guid: "asset", path: "assets/preview.hasset", type: "Material" as const, payload: {}, projectGuid };
+    enqueueModelThumbnailJobs([{ ...job, cacheKey: "old" }]);
+    expect(modelThumbnailsBusy()).toBe(true);
+    await waitFor(() => expect(captureAssetThumbnailPng).toHaveBeenCalledOnce());
+    expect(modelThumbnailsBusy()).toBe(true);
+    finish(captured([1]));
+    await waitFor(() => expect(writeAssetThumbnail).toHaveBeenCalledOnce());
+    await waitFor(() => expect(modelThumbnailsBusy()).toBe(false));
+    // A capture still running when the host closes is cancelled, and leaves no work behind.
+    captureAssetThumbnailPng.mockImplementationOnce(() => new Promise(() => {}));
+    enqueueModelThumbnailJobs([{ ...job, cacheKey: "new" }]);
+    await waitFor(() => expect(captureAssetThumbnailPng).toHaveBeenCalledTimes(2));
+    view.unmount();
+    expect(modelThumbnailsBusy()).toBe(false);
   });
 
   it("replaces queued saves with the newest revision without overlapping captures", async () => {

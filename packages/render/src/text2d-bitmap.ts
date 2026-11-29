@@ -1,4 +1,4 @@
-import type { RichTextStyle } from "@haptic/core";
+import { TEXT2D_REFERENCE_SIZE, text2DBitmapGlyphCell, text2DPixelGlyphCell, text2DPixelScaleOf, text2DSoftwareGlyphCell, type RichTextStyle, type Text2DFontSource, type Text2DRawGlyph, type Text2DRawPixelGlyph, type Text2DRawPixelLine } from "@haptic/core";
 import {
   ASCII_BITMAP_COLS,
   ASCII_BITMAP_ROWS,
@@ -148,8 +148,39 @@ let unidentifiedCells = 0;
 /** Drops every cached glyph: a font face loaded or left the document, so glyphs may now draw differently. */
 export function forgetRasterizedGlyphs(): void {
   cachedGlyphs.clear();
+  rawGlyphs.clear();
   cachedGlyphBytes = 0;
   glyphGeneration += 1;
+}
+
+/**
+ * Raw reference measures (`measureRawBitmapGlyph`, the pixel-font ones): every cell is scaled from them, so they are
+ * kept beside the glyph cache, emptied with it, and never crowd its cells out.
+ */
+const RAW_GLYPH_ENTRIES = 16384;
+const rawGlyphs = new Map<string, unknown>();
+function rememberedRaw<T>(key: string, make: () => T | null): T | null {
+  watchGlyphHost();
+  if (rawGlyphs.has(key)) return rawGlyphs.get(key) as T;
+  const value = make();
+  if (value === null) return null;
+  if (rawGlyphs.size >= RAW_GLYPH_ENTRIES) rawGlyphs.delete(rawGlyphs.keys().next().value!);
+  rawGlyphs.set(key, value);
+  return value;
+}
+
+/** A new document (or none) empties the caches, and its font set empties them whenever a face loads. */
+function watchGlyphHost(): void {
+  const host = typeof document === "undefined" ? undefined : document;
+  if (host === cachedGlyphHost) return;
+  forgetRasterizedGlyphs();
+  cachedGlyphHost = host;
+  // Faces a stylesheet or a canvas draw loads report here; the font registry reports its own.
+  const fonts = (host as { fonts?: { addEventListener?: (type: string, listener: () => void) => void } } | undefined)?.fonts;
+  if (fonts && typeof fonts.addEventListener === "function" && !watchedFontSets.has(fonts)) {
+    watchedFontSets.add(fonts);
+    fonts.addEventListener("loadingdone", forgetRasterizedGlyphs);
+  }
 }
 
 /**
@@ -167,17 +198,7 @@ export function glyphCellIdentity(cell: BitmapGlyphCell): string {
 
 /** The cached value for `key`, or `make()`'s, kept unless null and while the cache has room, the oldest going first. */
 function rememberedGlyph<T>(key: string, make: () => T, bytesOf?: (value: NonNullable<T>) => number): T {
-  const host = typeof document === "undefined" ? undefined : document;
-  if (host !== cachedGlyphHost) {
-    forgetRasterizedGlyphs();
-    cachedGlyphHost = host;
-    // Faces a stylesheet or a canvas draw loads report here; the font registry reports its own.
-    const fonts = (host as { fonts?: { addEventListener?: (type: string, listener: () => void) => void } } | undefined)?.fonts;
-    if (fonts && typeof fonts.addEventListener === "function" && !watchedFontSets.has(fonts)) {
-      watchedFontSets.add(fonts);
-      fonts.addEventListener("loadingdone", forgetRasterizedGlyphs);
-    }
-  }
+  watchGlyphHost();
   const hit = cachedGlyphs.get(key);
   if (hit) {
     // Most recently used last.
@@ -207,7 +228,7 @@ function glyphDrawingKey(ch: string, style: RichTextStyle, stack: string): strin
   return `${bitmapGlyphKey(ch, style, stack)}|${style.size}|${style.outline}`;
 }
 
-function cssFontForText2D(style: RichTextStyle, stack: string): string {
+function cssFontForText2D(style: Pick<RichTextStyle, "bold" | "italic" | "size">, stack: string): string {
   const italic = style.italic ? "italic" : "normal";
   const weight = style.bold ? "700" : "400";
   const size = Math.max(1, Math.round(style.size));
@@ -240,7 +261,12 @@ function channel(color: [number, number, number], index: number): number {
   return Math.max(0, Math.min(255, Math.round(color[index]! * 255)));
 }
 
-function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: number): BitmapGlyphCell["inkBounds"] | null {
+/**
+ * A cell's ink bounds about its centre, or null when the canvas painted no letter: nothing, nearly the whole cell, or a
+ * solid block filling the cell inside its `pad` (a canvas that draws boxes for text). A solid glyph that leaves part of
+ * that box empty is a letter: a bold "I" or "l", a "|" or a "." stays the face's own glyph.
+ */
+function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: number, pad = 0): BitmapGlyphCell["inkBounds"] | null {
   const total = width * height;
   if (total <= 0) return null;
   let opaque = 0;
@@ -262,8 +288,8 @@ function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: nu
   const bboxW = maxX - minX + 1;
   const bboxH = maxY - minY + 1;
   const solid = opaque >= bboxW * bboxH * 0.95;
-  const thin = bboxW < width * 0.45 || bboxH < height * 0.45;
-  return solid && !thin ? null : { top: height / 2 - minY, bottom: height / 2 - maxY - 1 };
+  const filling = bboxW >= Math.max(1, width - pad * 2) * 0.95 && bboxH >= Math.max(1, height - pad * 2) * 0.95;
+  return solid && filling ? null : { top: height / 2 - minY, bottom: height / 2 - maxY - 1 };
 }
 
 function nextPowerOfTwo(value: number): number {
@@ -275,28 +301,65 @@ function nextPowerOfTwo(value: number): number {
   return size;
 }
 
-function softwareGlyphSize(style: RichTextStyle) {
-  const scale = Math.max(1, Math.round(style.size / ASCII_BITMAP_ROWS));
-  const outlinePx = Math.max(0, Math.round(style.outline));
-  return {
-    width: ASCII_BITMAP_COLS * scale + (style.bold ? scale : 0) + outlinePx * 2 + 2,
-    height: ASCII_BITMAP_ROWS * scale + outlinePx * 2 + 2,
-    scale,
-    outlinePx,
-  };
+const softwareGlyphSize = (style: RichTextStyle) => text2DSoftwareGlyphCell(style);
+
+/**
+ * A bitmap glyph's cell: scaled from its measure at the reference size (`text2DBitmapGlyphCell`), never measured at its
+ * own size, so the layout core computes from the same raw numbers (in the editor, or from Play's table in the game
+ * worker) is the one drawn. The glyph is drawn at its own size inside it; the cell's padding takes up the difference.
+ */
+function canvasGlyphSize(ch: string, style: RichTextStyle, stack: string, scratch?: BitmapCanvasScratch) {
+  return text2DBitmapGlyphCell(measureRawBitmapGlyph(ch, style.bold, style.italic, stack, scratch) ?? { width: 0, ascent: 0, descent: 0 }, style);
 }
 
-function canvasGlyphSize(ctx: CanvasRenderingContext2D, ch: string, style: RichTextStyle) {
-  const measured = ctx.measureText(ch);
-  const pad = Math.max(2, Math.ceil(style.outline) + 1);
-  const ascent = measured.actualBoundingBoxAscent > 0 ? measured.actualBoundingBoxAscent : style.size * 0.8;
-  const descent = measured.actualBoundingBoxDescent > 0 ? measured.actualBoundingBoxDescent : style.size * 0.25;
-  return {
-    width: Math.max(1, Math.ceil((measured.width || style.size * 0.5) + pad * 2)),
-    height: Math.max(1, Math.ceil(ascent + descent + pad * 2)),
-    pad,
-  };
+/** One bitmap glyph measured at the reference size in `stack`: its advance and its ink above and below the alphabetic top; null without a 2D canvas. */
+export function measureRawBitmapGlyph(ch: string, bold: boolean, italic: boolean, stack: string, scratch?: BitmapCanvasScratch): Text2DRawGlyph | null {
+  return rememberedRaw(`raw|${ch}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}`, () => {
+    const ctx = glyphCanvas(scratch)?.ctx;
+    if (!ctx) return null;
+    ctx.font = cssFontForText2D({ bold, italic, size: TEXT2D_REFERENCE_SIZE }, stack);
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    const measured = ctx.measureText(ch);
+    // The face's line box, not the glyph's ink: every glyph of a face then shares one baseline and one height.
+    return { width: measured.width, ascent: measured.fontBoundingBoxAscent, descent: measured.fontBoundingBoxDescent };
+  });
 }
+
+/** A pixel font's line box at its native size; null without a 2D canvas. */
+export function measureRawPixelLine(stack: string, pixelSize: number, bold: boolean, italic: boolean, scratch?: BitmapCanvasScratch): Text2DRawPixelLine | null {
+  return rememberedRaw(`pxline|${pixelSize}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}`, () => {
+    const ctx = glyphCanvas(scratch)?.ctx;
+    if (!ctx) return null;
+    ctx.font = cssFontForText2D({ bold, italic, size: pixelSize }, stack);
+    ctx.textBaseline = "alphabetic";
+    return pixelLineMetrics(ctx, pixelSize);
+  });
+}
+
+/** A pixel-font glyph at its native size: its whole-pixel advance and ink left and right of the pen; null without a 2D canvas. */
+export function measureRawPixelGlyph(stack: string, pixelSize: number, ch: string, bold: boolean, italic: boolean, scratch?: BitmapCanvasScratch): Text2DRawPixelGlyph | null {
+  return rememberedRaw(`pxraw|${pixelSize}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}|${ch}`, () => {
+    const ctx = glyphCanvas(scratch)?.ctx;
+    if (!ctx) return null;
+    ctx.font = cssFontForText2D({ bold, italic, size: pixelSize }, stack);
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    const measured = ctx.measureText(ch);
+    const advance = Math.max(0, Math.round(measured.width));
+    return { advance, left: Math.max(0, Math.ceil(measured.actualBoundingBoxLeft || 0)), right: Math.max(advance, Math.ceil(measured.actualBoundingBoxRight || 0)) };
+  });
+}
+
+/**
+ * The fonts of this document as layout measures them: the raw measures every 2D Text's cells are scaled from. The
+ * editor lays Scene Layers out with it, and Play measures a table from it for its game worker.
+ */
+export const canvasText2DFontSource: Text2DFontSource = {
+  glyph: (stack, ch, bold, italic) => measureRawBitmapGlyph(ch, bold, italic, stack),
+  pixelGlyph: (stack, pixelSize, ch, bold, italic) => measureRawPixelGlyph(stack, pixelSize, ch, bold, italic),
+  pixelLine: (stack, pixelSize, bold, italic) => measureRawPixelLine(stack, pixelSize, bold, italic),
+};
 
 /**
  * One 2D canvas shared by every measure and raster of a single text build.
@@ -337,14 +400,7 @@ export function measureBitmapGlyph(
 ): BitmapGlyphMeasurement {
   return rememberedGlyph(`measure|${glyphDrawingKey(ch, style, stack)}`, () => {
     const software = softwareGlyphSize(style);
-    let layout: { width: number; height: number } = software;
-    const ctx = glyphCanvas(scratch)?.ctx;
-    if (ctx) {
-      ctx.font = cssFontForText2D(style, stack);
-      ctx.textBaseline = "top";
-      ctx.textAlign = "left";
-      layout = canvasGlyphSize(ctx, ch, style);
-    }
+    const layout: { width: number; height: number } = glyphCanvas(scratch)?.ctx ? canvasGlyphSize(ch, style, stack, scratch) : software;
     return {
       key: bitmapGlyphKey(ch, style, stack),
       width: Math.max(layout.width, software.width),
@@ -436,10 +492,7 @@ function tryCanvasRasterize(
   if (!target) return null;
   const { canvas, ctx } = target;
   const font = cssFontForText2D(style, stack);
-  ctx.font = font;
-  ctx.textBaseline = "top";
-  ctx.textAlign = "left";
-  const { width, height, pad } = canvasGlyphSize(ctx, ch, style);
+  const { width, height, pad, baseline } = canvasGlyphSize(ch, style, stack, scratch);
   checkedCellBytes(width, height, limits);
   if (width > expected.width || height > expected.height) {
     throw new BitmapAllocationLimitError("font metrics changed after allocation preflight.");
@@ -448,10 +501,10 @@ function tryCanvasRasterize(
   canvas.height = height;
   ctx.clearRect(0, 0, width, height);
   ctx.font = font;
-  ctx.textBaseline = "top";
+  ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   const x = pad;
-  const y = pad;
+  const y = baseline;
   if (style.outline > 0) {
     ctx.lineJoin = "round";
     ctx.miterLimit = 2;
@@ -462,7 +515,7 @@ function tryCanvasRasterize(
   ctx.fillStyle = cssRgb(style.color);
   ctx.fillText(ch, x, y);
   const image = ctx.getImageData(0, 0, width, height);
-  const inkBounds = letterShapedBounds(image.data, width, height);
+  const inkBounds = letterShapedBounds(image.data, width, height, pad);
   if (!inkBounds) return null;
   return { key, width, height, pixels: image.data, inkBounds };
 }
@@ -521,28 +574,18 @@ export function pixelGlyphKey(ch: string, style: RichTextStyle, stack: string, p
 }
 
 /** A span's whole-number scale of a pixel font: its size in multiples of the native size, at least 1. */
-export function pixelScaleOf(style: RichTextStyle, pixelSize: number): number {
-  return Math.max(1, Math.round(style.size / Math.max(1, pixelSize)));
-}
+export const pixelScaleOf = (style: RichTextStyle, pixelSize: number): number => text2DPixelScaleOf(style, pixelSize);
 
-function pixelGlyphLayout(ctx: CanvasRenderingContext2D, ch: string, style: RichTextStyle, pixelSize: number): PixelGlyphLayout {
-  const outline = Math.max(0, Math.round(style.outline / pixelScaleOf(style, pixelSize)));
-  const { ascent, descent } = pixelLineMetrics(ctx, pixelSize);
-  const measured = ctx.measureText(ch);
-  const advance = Math.max(0, Math.round(measured.width));
-  const left = Math.max(0, Math.ceil(measured.actualBoundingBoxLeft || 0));
-  const right = Math.max(advance, Math.ceil(measured.actualBoundingBoxRight || 0));
-  const pad = outline + 1;
-  return { width: pad + left + right + pad, height: pad + ascent + descent + pad, originX: pad + left, baseline: pad + ascent, advance, outline };
+function pixelGlyphLayout(ch: string, style: RichTextStyle, stack: string, pixelSize: number, scratch?: BitmapCanvasScratch): PixelGlyphLayout | null {
+  const raw = measureRawPixelGlyph(stack, pixelSize, ch, style.bold, style.italic, scratch);
+  const line = measureRawPixelLine(stack, pixelSize, style.bold, style.italic, scratch);
+  return raw && line ? text2DPixelGlyphCell(raw, line, style, pixelSize) : null;
 }
 
 function pixelCanvas(ch: string, style: RichTextStyle, stack: string, pixelSize: number, scratch?: BitmapCanvasScratch) {
   const target = glyphCanvas(scratch);
-  if (!target) return null;
-  target.ctx.font = cssFontForText2D({ ...style, size: pixelSize }, stack);
-  target.ctx.textBaseline = "alphabetic";
-  target.ctx.textAlign = "left";
-  return { ...target, layout: pixelGlyphLayout(target.ctx, ch, style, pixelSize) };
+  const layout = target ? pixelGlyphLayout(ch, style, stack, pixelSize, scratch) : null;
+  return target && layout ? { ...target, layout } : null;
 }
 
 /** Measure a pixel-font glyph's cell at its native size; null without a 2D canvas. */
@@ -656,9 +699,7 @@ export function rasterizePixelFontLine(
   const target = glyphCanvas(scratch);
   if (!target) return null;
   const { canvas, ctx } = target;
-  const font = cssFontForText2D({
-    bold: false, italic: false, underline: false, color: [1, 1, 1], size: pixelSize, outline: 0, outlineColor: [0, 0, 0],
-  }, stack);
+  const font = cssFontForText2D({ bold: false, italic: false, size: pixelSize }, stack);
   ctx.font = font;
   const { ascent, descent } = pixelLineMetrics(ctx, pixelSize);
   const measured = ctx.measureText(text);

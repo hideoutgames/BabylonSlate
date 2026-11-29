@@ -6,6 +6,7 @@ import {
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
+  type SerializedTransform,
 } from "@haptic/core";
 import { stableStringify } from "@haptic/assets";
 import { cloneTransform, mergePrefabComponents } from "./prefab-preview";
@@ -14,6 +15,7 @@ export const PREFAB_TRANSFORM_OVERRIDE = "transform";
 export const PREFAB_PARENT_OVERRIDE = "parentId";
 const PREFAB_MATERIAL_INSTANCE_OVERRIDE = "materialInstance";
 const PREFAB_NAME_OVERRIDE = "name";
+const IDENTITY_TRANSFORM = identitySerializedTransform();
 
 /** Override keys that name component fields rather than `properties` entries. */
 function isFieldOverride(key: string): boolean {
@@ -91,8 +93,44 @@ export function prefabAssetTemplate(options: {
  * are the same reference, so those skip the serialisation.
  */
 function jsonEqual(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
+  if (left === right || plainDataEqual(left, right)) return true;
   return stableStringify(left) === stableStringify(right);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object") return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Allocation-free walk that proves two values serialise alike: equal
+ * primitives, arrays with equal items, plain objects with the same keys
+ * (absent and undefined alike, as in JSON) holding equal values. False only
+ * means unproven: `jsonEqual` then compares the serialisations, so this is
+ * what keeps an in-sync instance from being serialised twice per sync.
+ */
+function plainDataEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index++) {
+      if (!plainDataEqual(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  if (!isPlainObject(left) || !isPlainObject(right)) return false;
+  let count = 0;
+  for (const key in left) {
+    const value = left[key];
+    if (value === undefined) continue;
+    count += 1;
+    if (!plainDataEqual(value, right[key])) return false;
+  }
+  for (const key in right) {
+    if (right[key] !== undefined) count -= 1;
+  }
+  return count === 0;
 }
 
 function overrideSet(keys: readonly string[] | undefined): Set<string> {
@@ -166,11 +204,10 @@ function nextInstanceComponentId(
 
 function instantiateFromPrefab(
   prefab: SerializedComponent,
-  actorId: string,
-  usedIds: Set<string>,
+  id: string,
 ): SerializedComponent {
   return {
-    id: nextInstanceComponentId(actorId, prefab.classId, usedIds),
+    id,
     classId: prefab.classId,
     ...(prefab.name ? { name: prefab.name } : {}),
     properties: { ...prefab.properties },
@@ -190,33 +227,111 @@ function remapPrefabParentId(
 }
 
 /**
+ * Links an unmarked row to the template row it copies: stamps `sourceId` and
+ * makes an override of every field the row sets to something other than the
+ * template, so what it holds survives and the fields it shares follow later
+ * template edits. Fields the row leaves out (a property key, `name`,
+ * `materialInstance`) follow the template.
+ */
+function adoptTemplateRow(component: SerializedComponent, template: SerializedComponent): SerializedComponent {
+  const keys = new Set<string>();
+  for (const [key, value] of Object.entries(component.properties)) {
+    if (!jsonEqual(value, template.properties[key])) keys.add(key);
+  }
+  if (!jsonEqual(component.transform ?? identitySerializedTransform(), template.transform ?? identitySerializedTransform())) {
+    keys.add(PREFAB_TRANSFORM_OVERRIDE);
+  }
+  // Adopted rows keep their ids, which are the template's, so an unchanged
+  // parent link names the same id on both sides.
+  if ((component.parentId ?? null) !== (template.parentId ?? null)) keys.add(PREFAB_PARENT_OVERRIDE);
+  if (component.name !== undefined && component.name !== template.name) keys.add(PREFAB_NAME_OVERRIDE);
+  if (
+    component.materialInstance !== undefined &&
+    !jsonEqual(normalizeMaterialInstanceOverrides(component.materialInstance), normalizeMaterialInstanceOverrides(template.materialInstance))
+  ) {
+    keys.add(PREFAB_MATERIAL_INSTANCE_OVERRIDE);
+  }
+  expandMeshMaterialOverrides(keys, component);
+  return { ...withoutOverrideKeys(component), sourceId: template.id, ...withOverrideKeys(keys) };
+}
+
+/**
+ * Adopts each unmarked row (no `sourceId`) whose id and class equal a
+ * template row's that is neither suppressed nor already linked: a hand-built
+ * or generated instance that copies its Class rows links to them instead of
+ * gaining a second copy. Other unmarked rows stay instance additions.
+ */
+function adoptUnmarkedTemplateRows(
+  components: readonly SerializedComponent[],
+  templateById: ReadonlyMap<string, SerializedComponent>,
+  suppressed: ReadonlySet<string>,
+): readonly SerializedComponent[] {
+  let linked: Set<string> | undefined;
+  let adopted: SerializedComponent[] | undefined;
+  for (let index = 0; index < components.length; index++) {
+    const component = components[index]!;
+    if (component.sourceId) continue;
+    const template = templateById.get(component.id);
+    if (!template || template.classId !== component.classId || suppressed.has(template.id)) continue;
+    linked ??= new Set(components.flatMap((row) => (row.sourceId ? [row.sourceId] : [])));
+    if (linked.has(template.id)) continue;
+    linked.add(template.id);
+    adopted ??= [...components];
+    adopted[index] = adoptTemplateRow(component, template);
+  }
+  return adopted ?? components;
+}
+
+/**
  * Merge a Class prefab onto one actor's components without wiping instance
- * overrides. Components without a `sourceId` were added to the instance and
- * stay as they are; a template row is never linked to one.
+ * overrides. An unmarked row copying a template row (same id and class) is
+ * adopted as that row (`adoptUnmarkedTemplateRows`); other components without
+ * a `sourceId` were added to the instance and stay as they are.
  */
 export function syncActorComponentsFromPrefab(
   actor: SerializedActor,
   prefabComponents: readonly SerializedComponent[],
 ): SerializedComponent[] {
-  const suppressed = new Set(actor.suppressedComponentSourceIds ?? []);
-  const activePrefabs = prefabComponents.filter((component) => !suppressed.has(component.id));
-  const kept = actor.components.filter((component) => !component.sourceId || !suppressed.has(component.sourceId));
-  const usedIds = new Set(kept.map((component) => component.id));
+  const suppressed: ReadonlySet<string> = actor.suppressedComponentSourceIds?.length
+    ? new Set(actor.suppressedComponentSourceIds)
+    : NO_SUPPRESSED_IDS;
+  const templateById = templateRowsById(prefabComponents);
+  const components = adoptUnmarkedTemplateRows(actor.components, templateById, suppressed);
+  const usedIds = new Set<string>();
   const bySource = new Map<string, SerializedComponent>();
   const extras: SerializedComponent[] = [];
-  for (const component of kept) {
-    if (component.sourceId) {
-      bySource.set(component.sourceId, component);
-    } else {
+  for (const component of components) {
+    if (!component.sourceId) {
+      usedIds.add(component.id);
       extras.push(component);
+    } else if (!suppressed.has(component.sourceId)) {
+      usedIds.add(component.id);
+      bySource.set(component.sourceId, component);
     }
+  }
+
+  // Each active template row's instance id first, so parent links resolve as the rows are built.
+  const activePrefabs = suppressed.size > 0
+    ? prefabComponents.filter((component) => !suppressed.has(component.id))
+    : prefabComponents;
+  const sourceToId = new Map<string, string>();
+  for (const prefab of activePrefabs) {
+    sourceToId.set(prefab.id, bySource.get(prefab.id)?.id ?? nextInstanceComponentId(actor.id, prefab.classId, usedIds));
   }
 
   const synced: SerializedComponent[] = [];
   for (const prefab of activePrefabs) {
     const existing = bySource.get(prefab.id);
     if (!existing) {
-      synced.push(instantiateFromPrefab(prefab, actor.id, usedIds));
+      synced.push({
+        ...instantiateFromPrefab(prefab, sourceToId.get(prefab.id)!),
+        parentId: remapPrefabParentId(prefab.parentId, sourceToId),
+      });
+      continue;
+    }
+    const parentId = remapPrefabParentId(prefab.parentId, sourceToId);
+    if (rowAlreadySynced(existing, prefab, parentId)) {
+      synced.push(existing);
       continue;
     }
     const keys = overrideSet(existing.overrideKeys);
@@ -240,33 +355,47 @@ export function syncActorComponentsFromPrefab(
         : cloneTransform(prefab.transform),
       parentId: keys.has(PREFAB_PARENT_OVERRIDE)
         ? (existing.parentId ?? null)
-        : null,
+        : parentId,
       ...withOverrideKeys(keys),
       materialInstance: normalizeMaterialInstanceOverrides(keys.has(PREFAB_MATERIAL_INSTANCE_OVERRIDE) ? existing.materialInstance : prefab.materialInstance),
     };
     if (!syncedComponent.materialInstance) delete syncedComponent.materialInstance;
     synced.push(syncedComponent);
   }
+  for (const extra of extras) synced.push(extra);
+  return synced;
+}
 
-  const sourceToId = new Map(
-    synced
-      .filter((component) => component.sourceId)
-      .map((component) => [component.sourceId!, component.id]),
-  );
-  return [
-    ...synced.map((component) => {
-      const keys = overrideSet(component.overrideKeys);
-      if (keys.has(PREFAB_PARENT_OVERRIDE)) return component;
-      const prefab = prefabComponents.find(
-        (entry) => entry.id === component.sourceId,
-      );
-      return {
-        ...component,
-        parentId: remapPrefabParentId(prefab?.parentId, sourceToId),
-      };
-    }),
-    ...extras,
-  ];
+const NO_SUPPRESSED_IDS: ReadonlySet<string> = new Set();
+
+function sameTransform(row: SerializedTransform | undefined, template: SerializedTransform | undefined): boolean {
+  if (!row || Object.keys(row).length !== 3) return false;
+  const expected = template ?? IDENTITY_TRANSFORM;
+  return plainDataEqual(row.position, expected.position) && plainDataEqual(row.rotation, expected.rotation) &&
+    plainDataEqual(row.scale, expected.scale);
+}
+
+/**
+ * Whether a sourced row with no overrides already is what sync would build from its template row: then sync keeps
+ * the row itself, so an instance in step with its template is neither rebuilt nor serialised.
+ */
+function rowAlreadySynced(existing: SerializedComponent, prefab: SerializedComponent, parentId: string | null): boolean {
+  return existing.overrideKeys === undefined && existing.materialInstance === undefined && prefab.materialInstance === undefined &&
+    existing.classId === prefab.classId && existing.name === prefab.name && existing.parentId === parentId &&
+    sameTransform(existing.transform, prefab.transform) && plainDataEqual(existing.properties, prefab.properties);
+}
+const templateIndexes = new WeakMap<readonly SerializedComponent[], ReadonlyMap<string, SerializedComponent>>();
+
+/** A template's rows by id (the first row of an id wins), built once per template array: every instance of it reads it. */
+function templateRowsById(template: readonly SerializedComponent[]): ReadonlyMap<string, SerializedComponent> {
+  let index = templateIndexes.get(template);
+  if (!index) {
+    const byId = new Map<string, SerializedComponent>();
+    for (const component of template) if (!byId.has(component.id)) byId.set(component.id, component);
+    templateIndexes.set(template, byId);
+    index = byId;
+  }
+  return index;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 } from "../lib/dirty-trace";
 import { renderProfile, resetRenderProfile, type RenderProfile } from "../lib/render-profile";
 import { shownCompressionState, unfinishedTextureEncodePaths } from "../lib/texture-encode-state";
+import { modelThumbnailsBusy } from "../lib/model-thumbnail-queue";
 import type { DocumentService } from "../services/document-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
@@ -93,6 +94,8 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       ) => Promise<boolean>;
       setActiveSceneContent: (scene: SerializedScene) => Promise<boolean>;
       activeSceneContent: () => SerializedScene | null;
+      /** A copy of the open document of `path` (a Scene Layer tab holds its editor scene), or null when it is not open. */
+      openDocumentContent: (path: string) => unknown;
       guidForPath: (path: string) => string | null;
       readAssetChunk: (path: string, chunkId: string) => Promise<Uint8Array | null>;
       projectStartupSceneGuid: () => string;
@@ -102,7 +105,8 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
         errors: string[];
       };
       activeTilemapTile: (gx: number, gy: number) => number | null;
-      touchAssetOnDisk: (path: string) => Promise<void>;
+      /** Rewrites a project file as a change outside the editor would: with `bytes`, or with its own bytes. */
+      touchAssetOnDisk: (path: string, bytes?: number[]) => Promise<void>;
       runForegroundRescan: () => Promise<void>;
       documentDirtyTrace: () => { kind: string; id: string; via?: string }[];
       clearDocumentDirtyTrace: () => void;
@@ -122,6 +126,8 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       textureAlignment: () => { runs: number; pending: number; requeued: string[] };
       /** Texture paths whose KTX2 encode is still pending or running. */
       pendingTextureEncodes: () => string[];
+      /** Whether a Content Browser thumbnail capture is queued or running on the shared Engine. */
+      thumbnailsBusy: () => boolean;
       textureEncodeState: (path: string) => {
         compressionState: string | null;
         encodeError: string | null;
@@ -307,6 +313,10 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       graph.components = structuredClone(components);
       return applyGraphChange(openGraph.id, graph);
     },
+    openDocumentContent: (path) => {
+      const content = [...documentService.getState().openDocuments.values()].find((entry) => entry.ref.path === path)?.content;
+      return content ? structuredClone(content) : null;
+    },
     activeSceneContent: () => {
       const scene = [...documentService.getState().openDocuments.values()].find(
         (entry) => entry.ref.kind === "scene",
@@ -326,6 +336,7 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
     textureAlignment: () => projectService.textureAlignmentState,
     pendingTextureEncodes: () =>
       unfinishedTextureEncodePaths(projectService.registry?.list() ?? [], projectService.textureEncodingGuids),
+    thumbnailsBusy: modelThumbnailsBusy,
     textureEncodeState: (path: string) => {
       const asset = projectService.registry
         ?.list()
@@ -361,11 +372,14 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       if (!layerId) return null;
       return getTile(map, layerId, gx, gy);
     },
-    touchAssetOnDisk: async (path: string) => {
+    touchAssetOnDisk: async (path: string, bytes?: number[]) => {
       const storage = projectService.storagePort;
+      if (bytes) {
+        await storage.writeBinary(path, new Uint8Array(bytes));
+        return;
+      }
       if (!(await storage.exists(path))) return;
-      const bytes = await storage.readBinary(path);
-      await storage.writeBinary(path, bytes);
+      await storage.writeBinary(path, await storage.readBinary(path));
     },
     runForegroundRescan: () => runForegroundRescan(),
     documentDirtyTrace,

@@ -46,7 +46,7 @@ interface RuntimePropertyWritesHost {
     "emitRenderTargetCapture" | "emitActorOutlines" | "emitActorFogVolumes" | "emitActorDecals" | "emitActorReflectionProbes" | "queueComponentTransforms" | "emitComponentTransforms" |
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
-  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent">;
+  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform">;
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
   ticks(): Pick<TickPipeline, "processing">;
@@ -105,6 +105,11 @@ export class RuntimePropertyWrites {
   refreshComponent(component: ActorComponent, propertyName?: string): void {
     const owner = component.owner;
     if (!owner || owner.destroyed) return;
+    // A render transform is drawn only: the next publish sends it, with no layout, mesh or physics work.
+    if (propertyName === "renderTransform") {
+      this.host.overlay().noteRenderTransform(component);
+      return;
+    }
     // A project component's variables belong to its script: nothing drawn, simulated, heard or laid
     // out reads them, so writing one re-sends nothing. Only its visibility and transform reach the
     // components attached to it.

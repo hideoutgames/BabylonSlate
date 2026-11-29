@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultWaterDefinition, createDefaultScene, createDefaultRenderTargetCaptureProperties, DEFAULT_RENDER_PROJECT_SETTINGS,
-  SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage,
+  SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage, type Text2DFontMetricsTable, type Text2DLayoutFonts,
   normalizeRenderSettings,
 } from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
@@ -520,6 +520,36 @@ describe("player startup and Stop ownership", () => {
     expect(load?.assetCatalog).toEqual([
       { guid: "world", name: "World", type: "Scene", path: "assets/Levels/World.scene.hasset", dependencies: [], requiredDependencies: ["water"] },
     ]);
+  });
+
+  it("holds Scene Layers for the layout fonts it measures after the load, and answers the worker's glyph requests", async () => {
+    const { game, canvas } = await fixture();
+    const fonts: Text2DLayoutFonts = { fontCssStack: "Body", fontCssStackByGuid: {}, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {}, table: { glyphs: { Body: [{ A: [50, 80, 20] }, {}, {}, {}] }, pixel: {} } };
+    let measured!: (value: Text2DLayoutFonts | null) => void;
+    vi.spyOn(rendering, "measureText2DLayoutFonts").mockReturnValue(new Promise((resolve) => { measured = resolve; }));
+    const glyphs: Text2DFontMetricsTable = { glyphs: { Body: [{ "☃": [200, 80, 20] }, {}, {}, {}] }, pixel: {} };
+    vi.spyOn(rendering, "measureText2DGlyphs").mockReturnValue(glyphs);
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    const controls = () => worker.messages.flatMap((message) => message.channel === "control" ? [message.payload] : []);
+    // The load says the fonts are coming, so its layers wait for them; they follow it once measured.
+    expect(controls().find((control) => control.type === "load")).toMatchObject({ text2dLayoutFontsPending: true });
+    expect(controls().some((control) => control.type === "loadText2DLayoutFonts")).toBe(false);
+    measured(fonts);
+    await vi.waitFor(() => expect(controls().filter((control) => control.type === "loadText2DLayoutFonts")).toEqual([{ type: "loadText2DLayoutFonts", fonts }]));
+    const load = controls().findIndex((control) => control.type === "load");
+    expect(controls().findIndex((control) => control.type === "loadText2DLayoutFonts")).toBeGreaterThan(load);
+    worker.command({ channel: "command", payload: { type: "requestText2DGlyphs", requests: [{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }] } });
+    await vi.waitFor(() => expect(controls().filter((control) => control.type === "loadText2DGlyphs")).toEqual([{ type: "loadText2DGlyphs", table: glyphs }]));
+    expect(vi.mocked(rendering.measureText2DGlyphs)).toHaveBeenCalledWith([{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }]);
+  });
+
+  it("releases its held Scene Layers when it measures no layout fonts", async () => {
+    const { game, canvas } = await fixture();
+    vi.spyOn(rendering, "measureText2DLayoutFonts").mockRejectedValue(new Error("no faces"));
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    await vi.waitFor(() => expect(worker.messages.some((message) => message.channel === "control" && message.payload.type === "loadText2DLayoutFonts" && message.payload.fonts === null)).toBe(true));
   });
 
   it("keys the worker Class lookup by class id only", async () => {

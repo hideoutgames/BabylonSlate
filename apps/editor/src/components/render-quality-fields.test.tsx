@@ -203,3 +203,14 @@ it("allows screen-space effects per Post Processing tier and keeps a manual allo
   expect(selected("Post Processing Quality")).toBe("Custom");
   expect(selected("Textures Quality")).toBe("High");
 });
+
+it("shows each Post Processing tier's effect detail and keeps a manual detail Custom", async () => {
+  render(<Fields />);
+  const details = () => [selected("Ambient Occlusion Detail"), selected("Volumetric Detail"), selected("Anti-Aliasing")];
+  expect(details()).toEqual(["Reduced", "Reduced", "MSAA 2x"]);
+  await select("Post Processing Quality", "Ultra");
+  expect(details()).toEqual(["Full", "Full", "MSAA 4x"]);
+  await select("Volumetric Detail", "Reduced");
+  expect(details()).toEqual(["Full", "Reduced", "MSAA 4x"]);
+  expect(selected("Post Processing Quality")).toBe("Custom");
+});

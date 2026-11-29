@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { MaterialDefines } from "@babylonjs/core/Materials/materialDefines";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -1087,17 +1088,51 @@ describe("Water rendering", () => {
         return checked;
       };
       expect(inside()).toBeGreaterThan(0);
-      const rebuilt = vi.spyOn(sea, "setIndices");
+      // What every pass drawing the sea keeps per SubMesh: its defines, processed once.
+      const subMesh = sea.subMeshes[0]!, buffer = sea.geometry!.getIndexBuffer();
+      const defines = new MaterialDefines();
+      defines.markAsProcessed();
+      subMesh.materialDefines = defines;
+      const first = sea.getIndices()!;
+      const created = vi.spyOn(engine, "createIndexBuffer"), uploads = vi.spyOn(engine, "updateDynamicIndexBuffer");
       // A short move keeps the lake on the same grid lines: the index buffer stays as it is.
       camera.position.x += 7.3; camera.position.z += 3.1;
       expect(inside()).toBeGreaterThan(0);
-      expect(rebuilt).not.toHaveBeenCalled();
+      expect(sea.getIndices()).toBe(first);
       // A long one brings other lines into its reach: they are kept whole, once.
       camera.position.x += 37.3; camera.position.z += 150.1;
       expect(inside()).toBeGreaterThan(0);
-      expect(rebuilt).toHaveBeenCalledTimes(1);
+      const second = sea.getIndices()!;
+      expect(second).not.toBe(first);
       updateSceneWater(scene);
-      expect(rebuilt).toHaveBeenCalledTimes(1);
+      expect(sea.getIndices()).toBe(second);
+      // Further on, other lines again, and another number of triangles.
+      camera.position.z += 150;
+      expect(inside()).toBeGreaterThan(0);
+      const indices = sea.getIndices()!;
+      expect(indices.length).not.toBe(second.length);
+      // Each rebuild rewrote the same buffer, drawn by the same SubMesh over the new count, whose defines nothing staled
+      // (the break: `setIndices` made a SubMesh and marked its attributes dirty, so every pass processed its defines and
+      // asked for its Effect again).
+      expect(sea.subMeshes).toEqual([subMesh]);
+      expect(subMesh.materialDefines).toBe(defines);
+      expect(defines.isDirty).toBe(false);
+      expect([subMesh.indexStart, subMesh.indexCount, subMesh.verticesStart, subMesh.verticesCount]).toEqual([0, indices.length, 0, sea.getTotalVertices()]);
+      expect(subMesh.IsGlobal).toBe(true);
+      expect(created).not.toHaveBeenCalled();
+      expect(sea.geometry!.getIndexBuffer()).toBe(buffer);
+      expect(uploads).toHaveBeenCalledTimes(2);
+      expect(uploads.mock.calls[1]![0]).toBe(buffer);
+      expect(Array.from(uploads.mock.calls[1]![1])).toEqual(Array.from(indices));
+      // The triangles are those the same sea and lake, built with the camera already here, draw.
+      const other = new Scene(engine);
+      new FreeCamera("camera", camera.position.clone(), other);
+      const fresh = createWaterMesh(other, "sea", normalizeWaterBody({ resolution: 48 }, "global"), undefined, builtInWaterMaterial(other));
+      const freshLake = createWaterMesh(other, "lake", normalizeWaterBody({ width: 320, length: 360, resolution: 16 }), undefined, builtInWaterMaterial(other));
+      freshLake.position.set(25, 0.2, 320);
+      updateSceneWater(other);
+      expect(Array.from(sea.getIndices()!)).toEqual(Array.from(fresh.getIndices()!));
+      other.dispose();
     } finally { scene.dispose(); engine.dispose(); vi.restoreAllMocks(); }
   });
   /**

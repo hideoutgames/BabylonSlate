@@ -56,6 +56,8 @@ export interface ExternalChangeDeps {
   journalBuffer: JournalBuffer;
   /** Set once the edit pipeline exists; Class and Prefab instances follow reloaded documents. */
   documentsReloadedRef: RefObject<(ids: readonly string[]) => void>;
+  /** Set once the edit pipeline exists; instances follow changed Class and Prefab files that are not open. */
+  filesChangedOnDiskRef: RefObject<(paths: readonly string[]) => void>;
 }
 
 /** Every path a classification found changed, added, deleted or reaching an open document. */
@@ -82,6 +84,7 @@ export function useExternalChanges({
   sourceControlRef,
   journalBuffer,
   documentsReloadedRef,
+  filesChangedOnDiskRef,
 }: ExternalChangeDeps) {
   const [externalChangePrompt, setExternalChangePrompt] =
     useState<ExternalChangeClassification | null>(null);
@@ -219,12 +222,13 @@ export function useExternalChanges({
         openDocs,
       });
       sourceControlRef.current.filesChanged(classifiedPaths(result));
+      filesChangedOnDiskRef.current(result.changedPaths);
       if (result.kind !== "none") {
         setExternalChangePrompt(result);
       }
     }
     next.projectJson = nextProject;
-  }, [bump, documentService, noteRegistryReread, projectService, projectDocumentRef, sourceControlRef]);
+  }, [bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectService, projectDocumentRef, sourceControlRef]);
   useLayoutEffect(() => {
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);
@@ -324,6 +328,7 @@ export function useExternalChanges({
         setProjectDocument(project);
       }
       applyOpenDocuments(reads);
+      filesChangedOnDiskRef.current(result.changedPaths);
       // A document that could not be read keeps its old time, so the next rescan offers it again.
       for (const path of reads.failed) if (path in previous.assets) nextAssets[path] = previous.assets[path] ?? null;
       mtimeSnapshotRef.current = { assets: nextAssets, projectJson: nextProject };
@@ -332,7 +337,7 @@ export function useExternalChanges({
     } finally {
       hold.release();
     }
-  }, [applyOpenDocuments, bump, documentService, noteRegistryReread, projectDocumentRef, projectSaveState, projectService, readOpenDocuments, setProjectDocument, sourceControlRef]);
+  }, [applyOpenDocuments, bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectDocumentRef, projectSaveState, projectService, readOpenDocuments, setProjectDocument, sourceControlRef]);
 
   const dismissExternalChange = useCallback(() => {
     setExternalChangePrompt(null);

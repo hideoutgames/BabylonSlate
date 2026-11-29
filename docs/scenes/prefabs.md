@@ -35,11 +35,12 @@ Open a scene, tap **+** in the **Outliner** and find the Prefab or Class under *
 
 ## How copies stay in sync
 
-- Editing a prefab updates every placed copy in the open scene and in every open Scene Layer straight away, as an undoable edit of that scene or layer. Undo and Redo in the prefab, changing a Class's **Parent Class**, and closing a prefab without saving (its copies return to the saved prefab) update them the same way.
+- Editing a prefab updates every placed copy in the open scene and in every open Scene Layer straight away, as an undoable edit of that scene or layer. Undo and Redo in the prefab, changing a Class's **Parent Class**, closing a prefab without saving (its copies return to the saved prefab) and the prefab's file changing outside the editor update them the same way.
 - Other scenes and Scene Layers update the next time you open them. The scene or layer is then marked as changed; save it to keep the update.
 - **Play** and exported games always use the copies as the prefab is now, even in scenes and layers you have not opened since the prefab changed. Play uses your unsaved prefab edits; an export uses the saved prefab.
 - Changing a component's setting on a placed copy makes that setting an override. Later prefab edits no longer change it. Use the field's reset button to return to the prefab's value.
 - Components you add to a placed copy stay on that copy. Components you remove from a copy stay removed, even if the prefab still has them.
+- A copy written outside the editor, whose components repeat the prefab's components with the same ids and types, is linked to the prefab when you open, play or export it, so nothing is drawn twice. Settings it gives a different value become overrides; the others follow the prefab from then on.
 - A copy's name, position, rotation, scale, parent and folder always belong to the copy.
 
 ## Prefabs in scripts

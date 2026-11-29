@@ -10,6 +10,8 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createTestEngine } from "./test-support/test-engine";
 import { createGizmoHost } from "./gizmo-host";
+import { renderTransformOf } from "@haptic/core";
+import { setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
 import {
   applyOverlayBoxDrag,
   createOverlayTransformBox,
@@ -511,34 +513,88 @@ describe("createOverlayTransformBox", () => {
     layer.dispose();
   });
 
-  it("offers a slotted child no move and no handles on its Fill axis, but still resizes the other and rotates", () => {
+  it("draws only the frame as an outline: nothing to pick, and no gesture starts, until it is attached to edit again", () => {
     const { scene } = createHandle();
     const layer = new UtilityLayerRenderer(scene);
     const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
     const onDragStart = vi.fn(), onDragEnd = vi.fn();
     const box = createOverlayTransformBox(layer, scene, { onDragStart, onDragEnd });
-    box.attachTo(mesh, [], { move: false, resizeX: false, resizeY: true });
+    box.attachTo(mesh, [], "outline");
     const util = layer.utilityLayerScene;
-    const enabled = (id: string) => util.getMeshByName(`overlay-box-handle-${id}`)!.isEnabled(false);
-    expect(["e", "w", "ne", "nw", "se", "sw"].map(enabled)).toEqual([false, false, false, false, false, false]);
-    expect(["n", "s"].map(enabled)).toEqual([true, true]);
-    const interior = dragOf(util.getMeshByName("overlay-box-interior"));
-    interior.onDragStartObservable.notifyObservers(dragAt(0, 0));
-    interior.onDragObservable.notifyObservers(dragAt(2, 3));
-    interior.onDragEndObservable.notifyObservers(dragAt(2, 3));
-    expect([mesh.position.x, mesh.position.y]).toEqual([0, 0]);
+    const parts = ["interior", "rotate", "rotate-stem", ...["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((id) => `handle-${id}`)];
+    // Babylon picks only enabled meshes, so the viewport's hit test misses the outline and its own tap, pan and marquee run.
+    const enabled = () => parts.map((part) => util.getMeshByName(`overlay-box-${part}`)!.isEnabled());
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(true);
+    expect(enabled()).toEqual(parts.map(() => false));
+    for (const part of ["interior", "rotate", "handle-ne"]) {
+      const drag = dragOf(util.getMeshByName(`overlay-box-${part}`));
+      drag.onDragStartObservable.notifyObservers(dragAt(0.5, 0.5));
+      drag.onDragObservable.notifyObservers(dragAt(2, 3));
+      drag.onDragEndObservable.notifyObservers(dragAt(2, 3));
+    }
+    expect([mesh.position.x, mesh.position.y, mesh.scaling.x, mesh.scaling.y]).toEqual([0, 0, 1, 1]);
+    expect(mesh.rotationQuaternion).toBeNull();
+    expect(box.isDragging()).toBe(false);
     expect(onDragStart).not.toHaveBeenCalled();
     expect(onDragEnd).not.toHaveBeenCalled();
-    const north = dragOf(util.getMeshByName("overlay-box-handle-n"));
-    north.onDragStartObservable.notifyObservers(dragAt(0, 0.5));
-    north.onDragObservable.notifyObservers(dragAt(0, 1.5));
-    north.onDragEndObservable.notifyObservers(dragAt(0, 1.5));
-    expect(mesh.scaling.y).toBeCloseTo(2);
-    expect(onDragEnd).toHaveBeenCalledTimes(1);
     box.attachTo(mesh);
-    expect(enabled("e")).toBe(true);
+    expect(enabled()).toEqual(parts.map(() => true));
     box.dispose();
     layer.dispose();
+  });
+
+  it("moves, resizes and rotates a render-transformed actor, and one under a render-transformed parent, as without one", () => {
+    const turned = renderTransformOf({ rotation: 30, translation: [2, 1], scale: [1.5, 0.8], shear: [10, 0] });
+    /** Every gesture on a free actor and on a child of a turned, scaled parent; the poses they write. */
+    const run = (transformed: boolean) => {
+      const { scene } = createHandle();
+      const layer = new UtilityLayerRenderer(scene);
+      const free = MeshBuilder.CreatePlane("free", { size: 1 }, scene);
+      free.position.set(-2, 1, 0);
+      free.scaling.set(2, 1, 1);
+      free.rotationQuaternion = Quaternion.RotationAxis(Vector3.Forward(), 0.3);
+      const parent = MeshBuilder.CreatePlane("parent", { size: 1 }, scene);
+      parent.position.set(3, 0, 0);
+      parent.scaling.set(2, 2, 1);
+      parent.rotationQuaternion = Quaternion.RotationAxis(Vector3.Forward(), 0.4);
+      const child = MeshBuilder.CreatePlane("child", { size: 1 }, scene);
+      child.parent = parent;
+      child.position.set(0.25, 0.1, 0);
+      child.scaling.set(0.5, 0.5, 1);
+      if (transformed) {
+        setNodeRenderTransform(free, { actor: turned });
+        setNodeRenderTransform(parent, { actor: turned });
+        setNodeRenderTransform(child, { actor: turned });
+      }
+      const box = createOverlayTransformBox(layer, scene);
+      const util = layer.utilityLayerScene;
+      const gesture = (part: string, from: [number, number], to: [number, number]) => {
+        const drag = dragOf(util.getMeshByName(`overlay-box-${part}`));
+        drag.onDragStartObservable.notifyObservers(dragAt(...from));
+        drag.onDragObservable.notifyObservers(dragAt(...to));
+        drag.onDragEndObservable.notifyObservers(dragAt(...to));
+        // A frame passes: the render transform follows the new pose.
+        syncSceneRenderTransforms(scene);
+      };
+      const poses: number[][] = [];
+      for (const [mesh, at] of [[free, [-2, 1]], [child, [3.4, 0.6]]] as const) {
+        box.attachTo(mesh);
+        gesture("interior", [at[0], at[1]], [at[0] + 0.7, at[1] - 0.4]);
+        const east = util.getMeshByName("overlay-box-handle-e")!.computeWorldMatrix(true).getTranslation();
+        gesture("handle-e", [east.x, east.y], [east.x + 0.6, east.y + 0.2]);
+        const knob = util.getMeshByName("overlay-box-rotate")!.computeWorldMatrix(true).getTranslation();
+        gesture("rotate", [knob.x, knob.y], [knob.x - 1, knob.y - 0.5]);
+        const q = mesh.rotationQuaternion!;
+        poses.push([mesh.position.x, mesh.position.y, q.z, q.w, mesh.scaling.x, mesh.scaling.y]);
+      }
+      box.dispose();
+      layer.dispose();
+      return poses;
+    };
+    const plain = run(false), transformed = run(true);
+    plain.flat().forEach((value, index) => expect(transformed.flat()[index]).toBeCloseTo(value, 6));
+    // The gestures did change the poses.
+    expect(plain[0]![0]).not.toBeCloseTo(-2, 2);
   });
 
   it("resizes with the east handle without moving Z", () => {

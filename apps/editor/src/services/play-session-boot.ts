@@ -220,6 +220,7 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     renderTargetTextures: Object.fromEntries(options.renderTargetTextures ?? []),
   });
   if (sceneSourcesAvailable) loadControl.sceneCatalog = options.sceneCatalog ?? [];
+  if (options.text2dLayoutFonts) loadControl.text2dLayoutFonts = options.text2dLayoutFonts;
   if (options.classAssetGuids) loadControl.classAssetGuids = options.classAssetGuids;
   if (options.consoleCommands) loadControl.consoleCommands = options.consoleCommands;
   if (options.extensionLibraries?.length) loadControl.extensionLibraries = [...options.extensionLibraries];

@@ -1,6 +1,6 @@
 import {
-  parseText2DProperties, text2DAppearSoundPlan, text2DRevealTimeline, text2DShownLetters,
-  type Text2DAppearSoundPlan, type Text2DProperties, type Text2DShownLetter,
+  parseText2DProperties, text2DAppearSoundPlan, text2DCharacterStarted, text2DRevealTimeline, text2DShownLetters,
+  type Text2DAppearSoundPlan, type Text2DProperties, type Text2DRevealTimeline, type Text2DShownLetter,
 } from "@haptic/core";
 import {
   RICH_TEXT_APPEAR_FINISHED_EVENT, RICH_TEXT_DISAPPEAR_FINISHED_EVENT, RICH_TEXT_LETTER_SHOWN_EVENT,
@@ -55,6 +55,56 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
   private readonly decorators = new RichTextDecorators({
     withTag: (self, values, run) => this.letters.withTag(self, values, run),
   });
+  /** Each Size To Revealed text's reveal timeline, kept while its variables and drawn text stay the same. */
+  private readonly timelines = new WeakMap<ActorComponent, { revision: number; text: unknown; timeline: Text2DRevealTimeline }>();
+  /** The revealed count layout last saw per text (`revealedUnits`), to move `layoutRevision` only when one changes. */
+  private readonly revealedKeys = new WeakMap<ActorComponent, number | undefined>();
+  private layoutRevisionValue = 0;
+
+  /**
+   * Advances whenever what a text draws beyond its variables changes the size layout measures: a Size To Revealed
+   * text's started characters (`revealedUnits`) or a Rich Text's drawn text. Never per frame for a steady reveal key.
+   */
+  get layoutRevision(): number {
+    return this.layoutRevisionValue;
+  }
+
+  /**
+   * How many reveal characters of a Size To Revealed 2D Rich Text have started, while its reveal is not complete: what
+   * its layout measures (`text2DRevealedExtent`). Undefined when the text sizes to its whole text (Size To Revealed or
+   * Appear Modes off, or fully revealed).
+   */
+  revealedUnits(component: ActorComponent): number | undefined {
+    if (component.classId !== "2DRichTextComponent" || component.getVariable("appearSizeToRevealed") !== true) return undefined;
+    const state = this.state(component);
+    if (state.progress >= 1) return undefined;
+    const timeline = this.timeline(component);
+    if (timeline.duration === 0) return undefined;
+    // Starts never decrease along the text, so the started characters are the first ones.
+    let low = 0, high = timeline.count;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (text2DCharacterStarted(state.progress, middle, timeline)) low = middle + 1; else high = middle;
+    }
+    return low;
+  }
+
+  private timeline(component: ActorComponent): Text2DRevealTimeline {
+    const text = this.displayText(component), cached = this.timelines.get(component);
+    if (cached && cached.revision === component.variablesRevision && cached.text === text) return cached.timeline;
+    const timeline = text2DRevealTimeline(this.properties(component));
+    this.timelines.set(component, { revision: component.variablesRevision, text, timeline });
+    return timeline;
+  }
+
+  /** Move `layoutRevision` when `component`'s revealed count changed since layout last could have read it. */
+  private noteRevealed(component: ActorComponent): void {
+    if (component.getVariable("appearSizeToRevealed") !== true && !this.revealedKeys.has(component)) return;
+    const key = this.revealedUnits(component);
+    if (this.revealedKeys.has(component) && this.revealedKeys.get(component) === key) return;
+    this.revealedKeys.set(component, key);
+    this.layoutRevisionValue++;
+  }
 
   bind(host: Text2DAppearHost): void {
     this.host = host;
@@ -113,6 +163,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
       const clock = state.direction === 1 ? state.progress * state.duration : state.sound.clock;
       this.setSound(component, state, clock);
     }
+    this.noteRevealed(component);
   }
 
   execute(component: ActorComponent, operation: Text2DAppearOperation): void {
@@ -127,6 +178,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
       this.stopSound(component, state);
       state.shown = null;
       this.dirty.add(component);
+      this.noteRevealed(component);
       return;
     }
     if (operation === "triggerAppear") state.progress = 0;
@@ -140,6 +192,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
     }
     this.finishInstant(component, state);
     this.dirty.add(component);
+    this.noteRevealed(component);
   }
 
   advance(world: World, deltaSeconds: number, canTick: (actor: Actor) => boolean): void {
@@ -161,6 +214,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
           if (state.shown) this.advanceShown(state, deltaSeconds);
           if (state.progress === target) this.finish(component, state, remaining > 0);
           this.dirty.add(component);
+          this.noteRevealed(component);
         }
         this.letters.advance(component, state.progress, deltaSeconds);
         // After the reveal and the letter poses moved, so handlers read where the text is now.
@@ -211,6 +265,8 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
   private textChanged(component: ActorComponent): void {
     this.idleComponents.delete(component);
     this.letters.invalidate(component);
+    // Layout measures the drawn text.
+    this.layoutRevisionValue++;
   }
 
   private *richTexts(world: World): Iterable<ActorComponent> {

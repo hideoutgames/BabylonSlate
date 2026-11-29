@@ -6,18 +6,16 @@ A box that clips its content to a window and lets the player scroll it.
 
 Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Scroll Box**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Scroll Box**.
 
-Add the content as child actors or child components of the box. Content larger than the window scrolls along the Scroll Axis.
+Add the content as child actors or child components of the box. It stacks them along the Scroll Axis, like a Vertical or Horizontal Box, and content larger than the window scrolls.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Fill takes a share of the space left in the parent. Default Fixed. |
+| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the window in layer units. Shown when the mode is Fixed. Default 4. |
-| Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
-| Gap | No effect on a Scroll Box, because its children share one area. |
-| Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. Default Start. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the window edge and the content, in layer units. |
+| Gap | Space between children along the Scroll Axis, in layer units. |
+| Padding | Space between the window edge and the content, in layer units. |
 | Scroll Axis | Vertical, Horizontal or Both. Default Vertical. |
 | Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
 

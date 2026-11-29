@@ -389,6 +389,10 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 
 Listen-server multiplayer is designed and deferred; nothing is built. Its decisions, scope and order live in [multiplayer-plan.md](multiplayer-plan.md).
 
+## Agents (planned)
+
+Coding agents inside the editor (a pinned Agents tab, agents on the user's computer or a paired one, a built-in on-device agent, per-device connections) are designed and deferred; nothing is built. The decisions, provider and App Store constraints and order live in [agents-plan.md](agents-plan.md).
+
 ## Open work
 
 - Built-in Git ([source-control-plan.md](source-control-plan.md)): the A16 iPad benchmark passed with 3 × 256 MiB LFS objects on the native file transfer. Integrated mode itself (clone, publish, commit, pull, push, branches, history and LFS against real GitHub and GitLab, on iPad, Android and desktop) still needs a hand check on devices.

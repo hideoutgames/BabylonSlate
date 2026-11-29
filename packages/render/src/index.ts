@@ -14,6 +14,7 @@ export { installDirectViewReadSync, setDirectViewPresentationEnabled, syncDirect
 export { applyClipboardWrite, applyOpenUrl } from "./browser-requests";
 export { sceneRenderTargetCaptures, RenderTargetCaptures } from "./render-target-capture";
 export { setSceneRenderSettings } from "./scene-render-mode";
+export { syncSceneRenderTransforms } from "./render-transform";
 export type { RenderShadingSettings } from "./render-settings";
 export { sceneWaterQuality, sceneWaterQualityRevision, sceneWaterQualityDeviceClamp } from "./render-settings";
 export { clampWaterQualityToDevice, type WaterQualityDeviceClamp, type WaterDeviceCapabilities, type WaterDeviceView } from "./water-quality-device";
@@ -92,6 +93,7 @@ export * from "./text3d-mesh";
 export * from "./text2d-layout";
 export * from "./text2d-mesh";
 export * from "./text2d-bitmap";
+export * from "./text2d-layout-fonts";
 export * from "./default-typeface";
 export * from "./default-material";
 export * from "./material-block-registry";
@@ -147,6 +149,7 @@ export { forceOcclusionEveryFrame, verifyKeptOcclusionBuffers } from "./view-occ
 export { estimateTextureMemory } from "./texture-memory-estimate";
 export { formatGlErrorTrace, glErrorTraceActive, glErrorTraceEntries, installGlErrorTrace, type GlErrorTraceEntry } from "./gl-error-trace";
 export { captureShadowDiagnostics, type ShadowDiagnosticOptions, type ShadowDiagnostics } from "./shadow-diagnostics";
+export { shadowCasterWalks } from "./shadow-controller";
 export { createSceneLoadReadiness, waitForSceneLoadingPaint, type SceneLoadIdentity, type SceneLayerLoadIdentity, type SceneLoadPhase, type SceneLoadProgress, type SceneLoadCount } from "./scene-load-readiness";
 export { createSceneStreamingReadiness, type SceneStreamIdentity } from "./scene-streaming-readiness";
 export type { SceneSourceAssets } from "./scene-source-assets";

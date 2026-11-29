@@ -64,7 +64,10 @@ import {
   ANIMATION_TICK_MODE_PROPERTY,
   parseAnimationTickMode,
 } from "@haptic/core";
-import { Actor, type ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
+import { scriptLayoutBlock, setScriptLayoutBlock, type LayoutBlockName } from "./scene-layer-layout-script";
+
+const layoutBlockName = (block: string): LayoutBlockName => block === "container" || block === "size" ? block : "slot";
 import { timelineClipState } from "./timeline-runtime";
 import { createObjectMembers } from "./script-object-members";
 import { createPhysicsMembers } from "./script-physics-members";
@@ -717,6 +720,11 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       host.materials.releaseRetiredPostProcessPreloads();
     },
     getOwningSceneLayer: (target) => services.getOwningSceneLayer?.(target instanceof EngineObject ? target : null) ?? null,
+    getLayoutBlock: (target, block) => scriptLayoutBlock(services.getWorld?.(), target, layoutBlockName(block)),
+    setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
+      if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);
+      else owner.setVariable(name, value);
+    }),
     getScalability: () => services.getScalability?.() ?? null,
     requestScalability: (request) => services.requestScalability?.(request) ?? {
       revision: 0, status: "unsupported", message: "Scalability requires an active Play or player session.",

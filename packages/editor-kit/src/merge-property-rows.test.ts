@@ -74,6 +74,29 @@ describe("mergePropertyRows", () => {
     expect(onChange[1]).toHaveBeenCalledWith(0b1100);
   });
 
+  it("marks each differing margin side, and edits a side on every item while keeping each item's others", () => {
+    const onChange = [vi.fn(), vi.fn()];
+    const margin = (value: [number, number, number, number], index: number): PropertyRow =>
+      ({ kind: "margin", id: "margin", label: "Margin", value, onChange: onChange[index]! });
+    const [merged] = mergePropertyRows([[margin([1, 0, 0, 0], 0)], [margin([2, 0, 0, 0], 1)]], { batch: (apply) => apply() }) as Array<Extract<PropertyRow, { kind: "margin" }>>;
+    expect([merged!.mixed, merged!.mixedSides, merged!.itemValues]).toEqual([true, [true, false, false, false], [[1, 0, 0, 0], [2, 0, 0, 0]]]);
+    merged!.onItemValuesChange!([[1, 5, 0, 0], [2, 5, 0, 0]]);
+    expect([onChange[0]!.mock.lastCall, onChange[1]!.mock.lastCall]).toEqual([[[1, 5, 0, 0]], [[2, 5, 0, 0]]]);
+    merged!.onChange([3, 3, 3, 3]);
+    expect(onChange[1]).toHaveBeenLastCalledWith([3, 3, 3, 3]);
+  });
+
+  it("keeps alignment rows of the same choices, mixed when unset rows inherit different values", () => {
+    const options = [{ value: "left", label: "Left", glyph: "start" as const }, { value: "right", label: "Right", glyph: "end" as const }];
+    const alignment = (value: string | null, inheritedValue: string, onChange = vi.fn()): PropertyRow =>
+      ({ kind: "alignment", id: "align", label: "Align", axis: "horizontal", options, value, inheritedValue, onChange });
+    const merge = (rows: PropertyRow[]) => mergePropertyRows(rows.map((row) => [row]), { batch: (apply) => apply() })[0];
+    expect(merge([alignment(null, "left"), alignment(null, "left")])).toMatchObject({ mixed: false, value: null, inheritedValue: "left" });
+    expect(merge([alignment(null, "left"), alignment(null, "right")])).toMatchObject({ mixed: true });
+    expect(merge([alignment("left", "right"), alignment(null, "left")])).toMatchObject({ mixed: true });
+    expect(mergePropertyRows([[alignment("left", "left")], [{ ...alignment("left", "left"), axis: "vertical" } as PropertyRow]], { batch: (apply) => apply() })).toEqual([]);
+  });
+
   it("reads a mixed fact as Mixed Values and returns one item's rows unchanged", () => {
     const [fact] = mergePropertyRows([
       [{ kind: "info", id: "keys", label: "Keys", value: "2" }],

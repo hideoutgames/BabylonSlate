@@ -283,6 +283,13 @@ export type ControlMessage =
       /** Pixel-Perfect Mode with Nearest Texture Filtering: orthographic cameras are pixel-matched (`pixelMatchedView`). */
       pixelMatchedCameras?: boolean;
       texturePixelSizes?: Record<string, { width: number; height: number }>;
+      /** The 2D Text layout fonts the host measured for this load, so Scene Layer layout measures text as the renderer draws it. */
+      text2dLayoutFonts?: import("@haptic/core").Text2DLayoutFonts;
+      /**
+       * The host measures the layout fonts after this load and sends them in `loadText2DLayoutFonts` (an exported
+       * player, whose Font faces load once it starts): Scene Layers hold readiness until it does.
+       */
+      text2dLayoutFontsPending?: boolean;
       /** Authored scene document. When present, Play instantiates these actors. */
       scene?: SerializedScene;
       seed?: number;
@@ -371,6 +378,19 @@ export type ControlMessage =
   | {
       type: "loadWater";
       waters: Array<{ guid: string; document: unknown }>;
+    }
+  /**
+   * A source acquisition's 2D Text layout fonts, added to those the load carried (`SceneLayerTextLayout.add`); null
+   * when a host that marked the load `text2dLayoutFontsPending` measures none, so its layers stop waiting.
+   */
+  | {
+      type: "loadText2DLayoutFonts";
+      fonts: import("@haptic/core").Text2DLayoutFonts | null;
+    }
+  /** The host's answer to `requestText2DGlyphs`: the glyphs it could measure, merged into the session's table. */
+  | {
+      type: "loadText2DGlyphs";
+      table: import("@haptic/core").Text2DFontMetricsTable;
     }
   | {
       type: "loadTilemaps";
@@ -793,6 +813,19 @@ export type CommandMessage =
       camera?: PlayCameraProperties;
       /** Extra renderable components parented to the actor origin mesh. */
       parts?: Array<{
+        /** A 2D Panel part's own slicing and destination (each panel of an actor slices for its own drawn size). */
+        overlayPanel?: {
+          source: "texture" | "material";
+          textureGuid: string | null;
+          materialGuid: string | null;
+          marginLeft: number;
+          marginRight: number;
+          marginTop: number;
+          marginBottom: number;
+          hitTest?: "ignore" | "block" | "passThrough";
+          destWidth?: number;
+          destHeight?: number;
+        };
         light?: PlayLightProperties;
         camera?: PlayCameraProperties;
         joystick?: import("@haptic/core").Joystick2DProperties;
@@ -953,6 +986,11 @@ export type CommandMessage =
   | { type: "assetPreload"; preloadId: string; ownerId: string; assetGuids: string[]; priority: import("@haptic/core").RuntimeAssetSchedulerPriority }
   | { type: "assetPreloadRelease"; preloadId: string }
   | { type: "assetSourcesReady"; requestId: number; success: boolean; error?: string }
+  /**
+   * Scene Layer text met glyphs, faces or variants its layout fonts lack and estimated them; the host measures them as
+   * its renderer draws and answers with `loadText2DGlyphs`. Each glyph is asked once per session.
+   */
+  | { type: "requestText2DGlyphs"; requests: import("@haptic/core").Text2DGlyphRequest[] }
   /** A Complex Collision Model had no cooked mesh; the host answers with `loadComplexCollision`. */
   | { type: "requestComplexCollision"; assetGuid: string }
   | { type: "sceneStreamRealized"; actorGuid: string; streamLoadId: number; slotIds: number[] }
@@ -1131,6 +1169,18 @@ export type CommandMessage =
       slotId: number;
       componentId: string;
       style: import("@haptic/core").OverlayVisualStyle;
+    }
+  | {
+      /**
+       * A Scene Layer actor slot's whole render transform state, drawn only (never laid out or picked): its actor
+       * transform, the slot whose actor transform it follows (its nearest ancestor with one; Play's actor roots are
+       * flat) and its components' transforms. Every field absent clears the slot.
+       */
+      type: "setRenderTransforms";
+      slotId: number;
+      actor?: import("@haptic/core").RenderTransform2D;
+      inheritSlotId?: number;
+      components?: Array<{ componentId: string; transform: import("@haptic/core").RenderTransform2D }>;
     }
   | {
       type: "tilemapAnimationTime";

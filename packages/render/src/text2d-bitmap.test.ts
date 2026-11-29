@@ -5,6 +5,7 @@ import { createTestEngine } from "./test-support/test-engine";
 import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
 import {
   bitmapGlyphKey,
+  forgetRasterizedGlyphs,
   measureBitmapGlyph,
   planBitmapGlyphAtlas,
   rasterizeBitmapGlyph,
@@ -79,11 +80,18 @@ describe("rasterizeBitmapGlyph", () => {
             lineJoin: "",
             miterLimit: 0,
             lineWidth: 0,
-            measureText() { return {
-              width: width(),
-              actualBoundingBoxAscent: baselineSensitive && this.textBaseline === "top" ? -4 : 16,
-              actualBoundingBoxDescent: baselineSensitive && this.textBaseline === "top" ? 28 : 4,
-            }; },
+            // Metrics follow the font's size as a canvas's do; the fixture's numbers are those of a 32 px font.
+            measureText() {
+              const scale = Number(/([\d.]+)px/.exec(this.font)?.[1] ?? 32) / 32;
+              return {
+                width: width() * scale,
+                actualBoundingBoxAscent: (baselineSensitive && this.textBaseline === "top" ? -4 : 16) * scale,
+                actualBoundingBoxDescent: (baselineSensitive && this.textBaseline === "top" ? 28 : 4) * scale,
+                // The face's line box about the alphabetic baseline, whatever the baseline asked for.
+                fontBoundingBoxAscent: 16 * scale,
+                fontBoundingBoxDescent: 4 * scale,
+              };
+            },
             clearRect() {},
             fillText() {},
             strokeText() {},
@@ -119,8 +127,8 @@ describe("rasterizeBitmapGlyph", () => {
     try {
       withMockCanvas((w, h) => {
         const pixels = new Uint8ClampedArray(w * h * 4);
-        // Numeric alpha fixture: visible rows [6, 18), above the 58 px cell center.
-        for (let y = 6; y < 18; y++) {
+        // Numeric alpha fixture: visible rows [2, 8), above the 24 px cell's center (the face's 16 + 4 px line box and padding).
+        for (let y = 2; y < 8; y++) {
           pixels[(y * w + 3) * 4 + 3] = 255;
         }
         return pixels;
@@ -135,9 +143,9 @@ describe("rasterizeBitmapGlyph", () => {
         const images = mesh.getChildMeshes().filter((child) => child.metadata?.text2dSource === "image");
         const letters = text2DMeshLayout(mesh)!.items.filter((item) => item.kind === "glyph");
         expect(images).toHaveLength(2);
-        // Ink center is 12 px from the top, so it sits 17 px above quad center.
-        expect(images[0]?.position.y).toBeCloseTo(0.17);
-        expect(images[1]?.position.y).toBeCloseTo(0.17);
+        // Ink center is 5 px from the top, so it sits 7 px above quad center.
+        expect(images[0]?.position.y).toBeCloseTo(0.07);
+        expect(images[1]?.position.y).toBeCloseTo(0.07);
         expect(letters).toHaveLength(2);
         expect(letters[0]!.y).toBeCloseTo(0);
         expect(letters[1]!.y).toBeCloseTo(0);
@@ -152,7 +160,10 @@ describe("rasterizeBitmapGlyph", () => {
     let measurements = 0;
     let readbacks = 0;
     withMockCanvas((w, h) => { readbacks += 1; return new Uint8ClampedArray(w * h * 4); }, () => {
-      expect(() => rasterizeBitmapGlyph("A", STYLE, "sans-serif", { maxTextureSize: 64, maxWorkingBytes: 1_000_000 })).toThrow(/allocation limit/i);
+      const preflight = measureBitmapGlyph("A", STYLE);
+      // A face loaded between the preflight and the paint: the glyph measures again, wider than it was allocated.
+      forgetRasterizedGlyphs();
+      expect(() => rasterizeBitmapGlyph("A", STYLE, "sans-serif", { maxTextureSize: 64, maxWorkingBytes: 1_000_000 }, preflight)).toThrow(/allocation limit/i);
       expect(readbacks).toBe(0);
     }, () => ++measurements === 1 ? 16 : 1000);
   });
@@ -169,6 +180,32 @@ describe("rasterizeBitmapGlyph", () => {
       expect(opaque).toBeGreaterThan(0);
       expect(opaque).toBeLessThan(total * 0.9);
     });
+  });
+
+  it("keeps the face's own narrow solid glyphs (a bold I, l, |, .) in every variant, never the 5x7 bitmap", () => {
+    // As Chromium paints a bold sans "I" at 44 px: a solid bar 8 of the 13 inner columns wide and 31 of the 50 inner
+    // rows tall. A narrower glyph or a shorter one ("." or "i") is the same bar, smaller.
+    const bar = (columns: number, rows: number) => (w: number, h: number) => {
+      const data = new Uint8ClampedArray(w * h * 4), pad = 2, top = pad + Math.round((h - pad * 2) * 0.2);
+      for (let y = top; y < top + Math.round((h - pad * 2) * rows); y++) {
+        for (let x = pad; x < pad + Math.max(1, Math.round((w - pad * 2) * columns)); x++) data[(y * w + x) * 4 + 3] = 255;
+      }
+      return data;
+    };
+    const glyphs: Array<[string, number, number]> = [["I", 0.62, 0.62], ["l", 0.54, 0.64], ["i", 0.54, 0.64], ["1", 0.76, 0.62], ["|", 0.46, 0.84], [".", 0.54, 0.14]];
+    for (const [ch, columns, rows] of glyphs) {
+      for (const [bold, italic] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+        withMockCanvas(bar(columns, rows), () => {
+          forgetRasterizedGlyphs();
+          const style = { ...STYLE, size: 44, bold, italic };
+          const cell = rasterizeBitmapGlyph(ch, style);
+          // The face's cell (its 0.28 em advance and line box), with the bar's pixels: not the 5x7 face's 27 × 37 cell.
+          const raw = { width: 28, ascent: 50, descent: 12.5 };
+          expect([cell.width, cell.height], `${ch} bold ${bold} italic ${italic}`).toEqual([Math.ceil(raw.width * 0.44 + 4), Math.ceil((raw.ascent + raw.descent) * 0.44 + 4)]);
+          expect(opaqueCount(cell.pixels)).toBe(opaqueCount(bar(columns, rows)(cell.width, cell.height)));
+        }, () => 28 * 32 / 100);
+      }
+    }
   });
 
   it("falls back to the 5x7 bitmap when canvas paints a solid glyph box with padding", () => {
@@ -225,7 +262,13 @@ describe("rasterized glyphs kept between builds", () => {
         height: 1,
         getContext: () => ({
           font: "", textBaseline: "top", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
-          measureText: () => { counts.measured += 1; return { width: metrics.width, actualBoundingBoxAscent: metrics.ascent, actualBoundingBoxDescent: metrics.descent }; },
+          // The metrics are a 32 px font's, following the size the font asks for as a canvas's do.
+          measureText(this: { font: string }) {
+            counts.measured += 1;
+            const scale = Number(/([\d.]+)px/.exec(this.font)?.[1] ?? 32) / 32;
+            return { width: metrics.width * scale, actualBoundingBoxAscent: metrics.ascent * scale, actualBoundingBoxDescent: metrics.descent * scale,
+              fontBoundingBoxAscent: metrics.ascent * scale, fontBoundingBoxDescent: metrics.descent * scale };
+          },
           clearRect() {},
           fillText() {},
           strokeText() {},
@@ -244,10 +287,10 @@ describe("rasterized glyphs kept between builds", () => {
   it("measures and reads a glyph back from the canvas once, whatever draws it again", () => {
     const { counts } = countingCanvas();
     const first = rasterizeBitmapGlyph("A", STYLE);
-    // Measured for its cell, and again where it is painted.
-    expect(counts).toEqual({ measured: 2, read: 1 });
+    // Measured once, at the reference size its cell is scaled from, both for its cell and where it is painted.
+    expect(counts).toEqual({ measured: 1, read: 1 });
     const again = rasterizeBitmapGlyph("A", STYLE);
-    expect(counts).toEqual({ measured: 2, read: 1 });
+    expect(counts).toEqual({ measured: 1, read: 1 });
     expect(again.pixels).toBe(first.pixels);
     expect([again.width, again.height]).toEqual([20, 24]);
   });
@@ -315,14 +358,15 @@ describe("rasterized glyphs kept between builds", () => {
   });
 
   it("keeps no more than 4096 glyphs", () => {
-    const { counts } = countingCanvas();
-    const measures = (index: number) => { measureBitmapGlyph(String.fromCodePoint(0x4e00 + index), STYLE); return counts.measured; };
-    for (let index = 0; index < 4096; index++) measures(index);
-    expect(measures(0)).toBe(4096);
+    countingCanvas();
+    // A kept glyph answers with the measurement it kept; a dropped one is measured anew.
+    const measure = (index: number) => measureBitmapGlyph(String.fromCodePoint(0x4e00 + index), STYLE);
+    const kept = Array.from({ length: 4096 }, (_, index) => measure(index));
+    expect(measure(0)).toBe(kept[0]);
     // One more drops the glyph measured longest ago, which glyph 0 no longer is.
-    expect(measures(4096)).toBe(4097);
-    expect(measures(0)).toBe(4097);
-    expect(measures(1)).toBe(4098);
+    measure(4096);
+    expect(measure(0)).toBe(kept[0]);
+    expect(measure(1)).not.toBe(kept[1]);
   });
 
   it("keeps the glyphs drawn most recently when they outgrow its 8 MB", () => {

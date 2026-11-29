@@ -3,6 +3,7 @@ import {
   type TweenValueType,
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
+import { RENDER_TRANSFORM_CHANNEL_TYPES, renderTransformTarget, writeRenderTransform, type RenderTransformChannel } from "./render-transform-writes";
 import { unchangedComponentWrite } from "./runtime-property-writes";
 import type { ScriptHostServices } from "./script-host";
 import type { TweenReference } from "./tween-runtime";
@@ -77,6 +78,15 @@ export function propertyTweenReference(
         const vector = value as { x: number; y: number };
         services.setLayerCamera?.(target, channel === "location" ? { x: vector.x, y: vector.y } : { [channel!]: value });
       },
+    };
+  }
+  if (kind === "renderTransform") {
+    const object = renderTransformTarget(target);
+    const expected = RENDER_TRANSFORM_CHANNEL_TYPES[channel as RenderTransformChannel];
+    if (!object || !expected || expected !== type) return null;
+    return {
+      identity: object, property, owner: object, channels: [`variable:renderTransform.${channel}`],
+      set(value) { writeRenderTransform(object, { [channel!]: value }, services); },
     };
   }
   if (!(target instanceof ActorComponent) || propertyTypes[property] !== type) return null;

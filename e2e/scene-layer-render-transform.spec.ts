@@ -1,0 +1,199 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  createActor, createDefaultScene, createDefaultSceneLayer, createText2DComponent, MAIN_CLASS_FILE, MAIN_SCENE_FILE, renderTransformOf,
+  type SerializedComponent,
+} from "../packages/core/src/index.ts";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
+import { openMinimalTestProject } from "./minimal-project";
+import { openAssetFromBrowser, openMainScene } from "./open-test-project";
+import { clickPlayAndWaitForOverlay } from "./play";
+import { SOFTWARE_GL_ARGS } from "./software-gl";
+import { placedInstanceRows } from "./class-instance";
+
+if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
+  test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+test.use({ deviceScaleFactor: 2 });
+
+/** Optional folder for the proof screenshots. */
+const SHOTS = process.env.HAPTIC_E2E_SHOTS ?? "";
+const save = (name: string, buffer: Buffer) => {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  writeFileSync(`${SHOTS}/${name}.png`, buffer);
+};
+
+type PlayHost = { __hapticPlayTest: {
+  sceneLayerHitTargets(): Array<{ layerId: string; mesh: string; x: number; y: number }>;
+  problemLogs(): Array<{ severity: string; message: string }>;
+} };
+const playHost = (page: Page) => ({
+  targets: () => page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest.sceneLayerHitTargets()),
+  clicks: () => page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest.problemLogs()
+    .filter((line) => line.message.includes("Render transform button clicked")).length),
+});
+
+test("a render-transformed button draws moved in the editor and Play while its hit area stays laid out", async ({ page }) => {
+  test.setTimeout(240_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layerGuid = "00000000-0000-4000-8000-000000000071";
+  const whiteGuid = "00000000-0000-4000-8000-000000000072";
+  const blueGuid = "00000000-0000-4000-8000-000000000073";
+  for (const [guid, name, color] of [[whiteGuid, "Button White", [0.95, 0.75, 0.2]], [blueGuid, "Panel Blue", [0.2, 0.4, 0.95]]] as const) {
+    const material = createDefaultMaterialDocument(name, "ui");
+    material.nodes[0]!.properties.value = [...color];
+    files.set(`assets/${name}.material.hasset`, await encodeAssetDocument({ guid, type: "Material", name,
+      version: versions.currentVersion("Material"), payload: material as unknown as Record<string, unknown> }));
+  }
+  // The button Class: a surface, a 2D Button, and On Click logging a warning the test counts.
+  const components: SerializedComponent[] = [
+    { id: "surface", classId: "2DMaterialComponent", properties: { materialGuid: whiteGuid } },
+    { id: "button", classId: "2DButtonComponent", properties: {} },
+  ];
+  const nodes = [
+    { id: "click", type: "flow.event.onClick", position: { x: 0, y: 0 }, data: { __nodeType: "flow.event.onClick", componentId: "button", eventQualifier: "Button" } },
+    { id: "log", type: "debug.log", position: { x: 300, y: 0 }, data: { __nodeType: "debug.log", severity: "warning", "default:message": "Render transform button clicked" } },
+  ];
+  const edges = [{ id: "e:click:log", source: "click", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }];
+  files.set(MAIN_CLASS_FILE, await encodeAssetDocument({
+    guid: "00000000-0000-4000-8000-000000000002", type: "Class", name: "Main", version: versions.currentVersion("Class"),
+    payload: { members: [], components, nodes, edges } as unknown as Record<string, unknown>,
+  }, { parentClass: "SceneLayerActor", dependencies: [whiteGuid] }));
+  const layer = createDefaultSceneLayer();
+  // A Custom 3200 x 1800 px canvas: 32 x 18 layer units.
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+  layer.actors = [
+    { ...createActor("button", "Button", { classId: "main", components: placedInstanceRows(components),
+      transform: { position: [-6, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } }),
+      // Shear 11.31° slants by tan = 0.2.
+      renderTransform: renderTransformOf({ rotation: 15, scale: [1.2, 1.2], shear: [11.31, 0], translation: [3, 1.5] }) },
+    createActor("label", "Label", { classId: "SceneLayerActor", parentId: "button", transform: { position: [0, 0, -0.1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [{ ...createText2DComponent("text"), properties: { ...createText2DComponent("text").properties, text: "Press", size: 48, color: [0.1, 0.1, 0.1] } }] }),
+    createActor("panel", "Panel", { classId: "SceneLayerActor", transform: { position: [7, -3, 0], rotation: [0, 0, 0, 1], scale: [5, 3, 1] },
+      components: [{ id: "p", classId: "2DPanelComponent", properties: { source: "material", materialGuid: blueGuid } }] }),
+  ];
+  files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> },
+  { dependencies: ["00000000-0000-4000-8000-000000000002", whiteGuid, blueGuid] }));
+  const scene = createDefaultScene();
+  scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  scene.settings.environmentColor = [0, 0, 0];
+  scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }, { dependencies: [layerGuid] }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+
+  // Editor: the button draws moved; selected, its box frames its laid-out rectangle and the Inspector shows the group.
+  await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  await workspace.getByTestId("tree-row-actor:button").click();
+  const group = page.getByTestId("actor-render-transform-grid");
+  await expect(group).toBeVisible();
+  await group.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1500);
+  save("rt-editor", await page.screenshot());
+  save("rt-editor-viewport", await page.screenshot({ clip: (await workspace.getByTestId("viewport-canvas").boundingBox())! }));
+
+  // Play: the same picture; a click hits the laid-out rectangle, not the moved drawing.
+  await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
+  await clickPlayAndWaitForOverlay(page);
+  const host = playHost(page);
+  await expect.poll(async () => (await host.targets()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1500);
+  const canvas = page.getByTestId("play-canvas");
+  const box = (await canvas.boundingBox())!;
+  save("rt-play", await page.screenshot({ clip: box }));
+  // Layer units to CSS pixels on the 32 x 18 canvas.
+  const css = (x: number, y: number) => ({ x: box.x + (0.5 + x / 32) * box.width, y: box.y + (0.5 - y / 18) * box.height });
+  const laidOut = css(-6, 0), drawn = css(-3, 1.5);
+  await page.mouse.click(drawn.x, drawn.y);
+  await page.waitForTimeout(500);
+  expect(await host.clicks()).toBe(0);
+  await page.mouse.click(laidOut.x, laidOut.y);
+  await expect.poll(() => host.clicks(), { timeout: 10_000 }).toBe(1);
+  await page.getByTestId("play-overlay-close").click();
+});
+
+type ViewportHost = { __hapticViewportTest: { actorCanvasFraction: (id: string) => { x: number; y: number } | null } };
+
+test("the editor's box moves and resizes a render-transformed actor in its laid-out frame, and a slotted child follows without drift", async ({ page }) => {
+  test.setTimeout(240_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layerGuid = "00000000-0000-4000-8000-000000000081";
+  const quad = (id: string): SerializedComponent => ({ id, classId: "2DMaterialComponent", properties: {} });
+  const at = (x: number, y: number, sx = 1, sy = 1) => ({ position: [x, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [sx, sy, 1] as [number, number, number] });
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+  layer.actors = [
+    createActor("ref-a", "Ref A", { classId: "SceneLayerActor", transform: at(0, 0, 0.2, 0.2), components: [quad("q")] }),
+    createActor("ref-b", "Ref B", { classId: "SceneLayerActor", transform: at(4, 3, 0.2, 0.2), components: [quad("q")] }),
+    { ...createActor("free", "Free", { classId: "SceneLayerActor", transform: at(-4, -2, 6, 3), components: [quad("q")] }),
+      renderTransform: renderTransformOf({ rotation: 30, translation: [2, 0.5] }) },
+    { ...createActor("card", "Card", { classId: "SceneLayerActor", transform: at(3, -3, 4, 2), components: [quad("q")] }),
+      renderTransform: renderTransformOf({ rotation: 20, translation: [1, 0] }) },
+    { ...createActor("badge", "Badge", { classId: "SceneLayerActor", parentId: "card", transform: at(0, 0, 1, 0.5),
+      components: [{ id: "q", classId: "2DMaterialComponent", properties: { tint: [0.9, 0.2, 0.2, 1] } }] }),
+      layoutSlot: { horizontalAlignment: "right", verticalAlignment: "bottom", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 } },
+  ];
+  files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: createDefaultScene() as unknown as Record<string, unknown> }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  const fraction = (id: string) => page.evaluate((actorId) => (globalThis as unknown as ViewportHost).__hapticViewportTest.actorCanvasFraction(actorId), id);
+  await expect.poll(() => fraction("ref-b"), { timeout: 30_000 }).not.toBeNull();
+  const canvas = (await workspace.getByTestId("viewport-canvas").boundingBox())!;
+  const a = (await fraction("ref-a"))!, b = (await fraction("ref-b"))!;
+  // Layer units to CSS pixels, from the two untransformed reference quads.
+  const css = (x: number, y: number) => ({
+    x: canvas.x + (a.x + (b.x - a.x) * x / 4) * canvas.width,
+    y: canvas.y + (a.y + (b.y - a.y) * y / 3) * canvas.height,
+  });
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }, hold?: () => Promise<void>) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await hold?.();
+    await page.mouse.up();
+  };
+  const field = (id: string) => page.getByTestId(id).inputValue().then(Number);
+
+  // Move: grab the free actor's laid-out rectangle (its drawing is turned and moved away) and drag it 2 right, 1 up.
+  await workspace.getByTestId("tree-row-actor:free").click();
+  await page.waitForTimeout(500);
+  save("rt-drag-free-before", await page.screenshot({ clip: canvas }));
+  await drag(css(-4, -2), css(-2, -1));
+  await page.waitForTimeout(800);
+  await expect.poll(() => field("property-actor-position-x")).toBeCloseTo(-2, 1);
+  expect(await field("property-actor-position-y")).toBeCloseTo(-1, 1);
+  expect(await field("property-actor-scale-x")).toBeCloseTo(6, 3);
+  save("rt-drag-free-after", await page.screenshot({ clip: canvas }));
+
+  // Resize: the card's east handle on its laid-out right edge, dragged 2 right; the west edge stays.
+  await workspace.getByTestId("tree-row-actor:card").click();
+  await page.waitForTimeout(500);
+  let held: { x: number; y: number } | null = null;
+  await drag(css(5, -3), css(7, -3), async () => {
+    await page.waitForTimeout(300);
+    held = await fraction("badge");
+    save("rt-resize-held", await page.screenshot({ clip: canvas }));
+  });
+  await expect.poll(() => field("property-actor-scale-x")).toBeCloseTo(6, 1);
+  expect(await field("property-actor-position-x")).toBeCloseTo(4, 1);
+  // The slotted badge keeps its slot (bottom right of the laid-out card) and draws with the card's transform: the
+  // committed document draws it where the drag left it.
+  await page.waitForTimeout(1000);
+  const settled = (await fraction("badge"))!;
+  expect(settled.x).toBeCloseTo(held!.x, 3);
+  expect(settled.y).toBeCloseTo(held!.y, 3);
+  save("rt-resize-after", await page.screenshot({ clip: canvas }));
+});

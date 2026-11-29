@@ -853,9 +853,25 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Clear Scene Layer](clear-scene-layer.md) | Removes every Scene Layer and all of their actors. |
 | [Create Scene Layer](create-scene-layer.md) | Creates a Scene Layer from an asset and waits until it is ready. |
+| [Get Layout Container](get-layout-container.md) | Returns the padding a Scene Layer actor or 2D component keeps around its children and whether it sizes itself to them. |
+| [Get Layout Slot](get-layout-slot.md) | Returns the slot that places a Scene Layer actor or 2D component in its parent. |
 | [Get Owning Scene Layer](get-owning-scene-layer.md) | Returns the Scene Layer an actor belongs to. |
+| [Get Render Transform](get-render-transform.md) | Returns the render transform of a Scene Layer actor or component. |
+| [Get Size Limits](get-size-limits.md) | Returns the smallest and largest size a Scene Layer actor or 2D component may take. |
 | [Register Scene Layer Post-Processing](register-scene-layer-post-processing.md) | Adds a post-process Material to the passes every Scene Layer shares and returns the new pass's Material Object. |
 | [Remove Scene Layer](remove-scene-layer.md) | Removes a Scene Layer and all of its actors. |
+| [Set Container Padding](set-container-padding.md) | Sets the space a Scene Layer actor or 2D component keeps between its edges and its children. |
+| [Set Render Transform](set-render-transform.md) | Sets every value of the render transform of a Scene Layer actor or component. |
+| [Set Render Transform Pivot](set-render-transform-pivot.md) | Sets the render pivot of a Scene Layer actor or component, keeping its other render transform values. |
+| [Set Render Transform Rotation](set-render-transform-rotation.md) | Sets the render rotation of a Scene Layer actor or component, keeping its other render transform values. |
+| [Set Render Transform Scale](set-render-transform-scale.md) | Sets the render scale of a Scene Layer actor or component, keeping its other render transform values. |
+| [Set Render Transform Shear](set-render-transform-shear.md) | Sets the render shear of a Scene Layer actor or component, keeping its other render transform values. |
+| [Set Render Transform Translation](set-render-transform-translation.md) | Sets the render translation of a Scene Layer actor or component, keeping its other render transform values. |
+| [Set Size Limits](set-size-limits.md) | Sets the smallest and largest size a Scene Layer actor or 2D component may take. |
+| [Set Size To Content](set-size-to-content.md) | Turns Size To Content on or off for a Scene Layer panel, button, texture or material. |
+| [Set Slot Alignment](set-slot-alignment.md) | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. |
+| [Set Slot Margin](set-slot-margin.md) | Sets the space a Scene Layer actor or 2D component keeps from the edges of its cell. |
+| [Set Slot Size](set-slot-size.md) | Sets whether a Scene Layer actor or 2D component in a stack takes its own size or a share of the space left. |
 | [Unregister Scene Layer Post-Processing](unregister-scene-layer-post-processing.md) | Removes a post-process Material from the passes every Scene Layer shares. |
 
 ## Rich Text
@@ -1026,6 +1042,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Tween Layer Camera Zoom](tween-layer-camera-zoom.md) | Zooms a Layer Camera from A to B over Duration seconds. |
 | [Tween Layout Size](tween-layout-size.md) | Resizes a 2D layout component from size A to size B over Duration seconds. |
 | [Tween Quaternion](tween-quaternion.md) | Animates a Quaternion variable from A to B along the shortest rotation. |
+| [Tween Render Transform Rotation](tween-render-transform-rotation.md) | Turns the drawing of a Scene Layer actor or component from render rotation A to B over Duration seconds. |
+| [Tween Render Transform Scale](tween-render-transform-scale.md) | Scales the drawing of a Scene Layer actor or component from render scale A to B over Duration seconds. |
+| [Tween Render Transform Shear](tween-render-transform-shear.md) | Slants the drawing of a Scene Layer actor or component from render shear A to B over Duration seconds. |
+| [Tween Render Transform Translation](tween-render-transform-translation.md) | Moves the drawing of a Scene Layer actor or component from render translation A to B over Duration seconds. |
 | [Tween Rotator](tween-rotator.md) | Animates a Rotator variable from A to B by blending pitch, yaw and roll. |
 | [Tween Scroll Offset](tween-scroll-offset.md) | Scrolls a 2D Scroll Box from offset A to offset B over Duration seconds. |
 | [Tween Text Color](tween-text-color.md) | Blends the text colour of a 2D text component from A to B over Duration seconds. |

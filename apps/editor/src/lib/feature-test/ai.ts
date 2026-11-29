@@ -21,6 +21,7 @@ import {
   type Transform,
 } from "@haptic/core";
 import {
+  colliderBakePart,
   mergeNavBakeMeshes,
   parseNavMeshActorSettings,
   parseNavMeshSettings,
@@ -28,8 +29,10 @@ import {
   staticBlockerBakeParts,
   type NavBakeBounds,
   type NavBakeMeshPart,
+  type NavColliderShape,
   type NavMeshGenerateInput,
 } from "@haptic/navigation";
+import { colliderAffectsNavigation, meshAffectsNavigation, parseColliderProperties } from "@haptic/physics";
 import {
   actor,
   comp,
@@ -238,6 +241,24 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
     area: "unwalkable",
   });
 
+  // A kinematic crate is a moving actor, so only its Collider's Affects Navigation Always carves the bake.
+  const crateSize: Vec3 = [1.5, 1.5, 1.5];
+  add(
+    actor("ft-ai-kinematic-crate", "Kinematic Crate", tf(zone.at(6, crateSize[1] / 2, -6)), [
+      meshComp("ft-ai-kinematic-crate-mesh", "box", { materialGuid: materials.surface ?? null }),
+      comp("ft-ai-kinematic-crate-body", "RigidBodyComponent", { motionType: "kinematic" }),
+      comp("ft-ai-kinematic-crate-collider", "ColliderComponent", {
+        shape: { kind: "box", halfExtents: { x: crateSize[0] / 2, y: crateSize[1] / 2, z: crateSize[2] / 2 } },
+        affectsNavigation: "always",
+      }),
+    ]),
+  );
+  caption("ft-ai-kinematic-crate", zone.at(6, crateSize[1] + 0.4, -6), "Kinematic Crate");
+  // A thin rug: its Mesh's Affects Navigation Never keeps the step out of the bake.
+  const rug = meshComp("ft-ai-rug-mesh", "box", { materialGuid: materials.surfaceInstance ?? null });
+  rug.properties.affectsNavigation = "never";
+  add(actor("ft-ai-rug", "Navigation Never Rug", tf(zone.at(-4.5, 0.05, 6), { scale: boxScale([3, 0.1, 2]) }), [rug]));
+
   for (let index = 0; index < GUARD_COUNT; index += 1) {
     const n = index + 1;
     const id = `ft-ai-guard-${n}`;
@@ -291,11 +312,13 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
 
 /**
  * Recast bake input for the arena, or null without a NavMeshComponent: the
- * same triangles the editor 3D collector gathers (primitive MeshComponent
- * world meshes whose AABB meets the bake bounds, then static unwalkable
- * blockers) and the same settings. Crowd agents (NavAgentComponent actors)
- * are left out so guards never carve their own spawn; model meshes are not
- * reproduced, so the arena keeps its Mannequin above the bake bounds.
+ * same triangles the editor 3D collector gathers (world meshes of primitive
+ * MeshComponents that affect navigation whose AABB meets the bake bounds, the
+ * shapes of Colliders that affect navigation, then static unwalkable
+ * blockers) and the same settings. The Nav Agent guards, the kinematic crate
+ * and the Never rug carve nothing with their Meshes, so guards never carve
+ * their own spawn; model meshes are not reproduced, so the arena keeps its
+ * Mannequin above the bake bounds.
  */
 export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerateInput | null {
   if (scene.viewportMode === "2d") return null;
@@ -310,9 +333,10 @@ export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerate
   const actorsById = new Map<string, SerializedActor>(scene.actors.map((entry) => [entry.id, entry] as const));
   const parts: NavBakeMeshPart[] = [];
   for (const owner of scene.actors) {
-    if (owner.components.some((component) => component.classId === "NavAgentComponent")) continue;
     for (const component of owner.components) {
       if (component.classId !== "MeshComponent" || component.properties.assetGuid) continue;
+      // Guards (Nav Agents) and the kinematic crate move, so their Meshes carve nothing; nor does the Never rug.
+      if (!meshAffectsNavigation(owner, component, actorsById)) continue;
       const local = primitiveTriangles(component.properties.meshKind);
       if (!local) continue;
       const positions = transformPositions(local.positions, componentWorldMatrix(actorsById, owner, component));
@@ -321,6 +345,14 @@ export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerate
     }
   }
   if (parts.length === 0) return null;
+  for (const owner of scene.actors) {
+    for (const component of owner.components) {
+      if (component.classId !== "ColliderComponent" || !colliderAffectsNavigation(owner, component, actorsById, "3d")) continue;
+      const shape = parseColliderProperties({ shape: component.properties.shape }, "3d").shape as NavColliderShape;
+      const part = colliderBakePart(owner, component.transform, shape, actorsById, bounds);
+      if (part) parts.push(part);
+    }
+  }
   parts.push(...staticBlockerBakeParts(scene.actors, "3d", bounds));
   return {
     ...mergeNavBakeMeshes(parts),
