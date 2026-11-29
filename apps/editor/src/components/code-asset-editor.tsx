@@ -49,7 +49,11 @@ function useCodeDocument() {
   const doc = useOpenDocument(documentId);
   const code = normalizeCodeAsset(asRecord(doc?.content));
   const path = doc?.ref.path ?? "";
-  const assets = useMemo(() => assetRegistry?.list() ?? [], [assetRegistry, registryEpoch]);
+  // The registry lists its current catalog; the epoch says when that changed.
+  const assets = useMemo(() => {
+    void registryEpoch;
+    return assetRegistry?.list() ?? [];
+  }, [assetRegistry, registryEpoch]);
   const asset = assets.find((entry) => entry.path === path);
   const parentClass = asset?.header.parentClass ?? "Object";
   const commit = useCallback((next: CodeAssetPayload, field?: string) => {
@@ -88,6 +92,7 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   const { analysis, diagnostics } = useCodeDiagnostics(draft, path, parentClass, code, assets);
   const [jumpLine, setJumpLine] = useState<number | undefined>(undefined);
   const validation = useOptionalValidation();
+  const setDiagnostics = validation?.setDiagnostics;
 
   useEffect(() => {
     if (draft === code.source) return;
@@ -96,8 +101,8 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   }, [code.source, draft, flush]);
   // The Code tab's own Compiler Results list: the live problems in its source.
   useEffect(() => {
-    validation?.setDiagnostics(diagnostics);
-  }, [diagnostics, validation?.setDiagnostics]);
+    setDiagnostics?.(diagnostics);
+  }, [diagnostics, setDiagnostics]);
   const completions = useMemo(() => codeCompletionSource(analysis), [analysis]);
   // A Session Report or Compiler Results row for this asset opens it at the row's line.
   const focusLine = validation?.focusDiagnostic?.bodyLine;

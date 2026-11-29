@@ -261,13 +261,18 @@ export class CodeClassTable {
 
   private root(): CodeClass {
     if (this.rootClass) return this.rootClass;
-    const table = this;
+    // What the base class reads from this table; arrows keep the table's own `this`.
+    const table = {
+      constructing: () => this.constructing,
+      className: (self: EngineObject) => this.codeClassNameFor(self),
+      contextFor: (self: EngineObject, className: string) => this.contextFor(self, className),
+    };
     const instances = new WeakMap<object, { self: EngineObject; className: string }>();
     class HapticCodeObject {
       constructor() {
-        const self = table.constructing;
+        const self = table.constructing();
         if (!self) throw new Error("A Code class is created by Haptic for its object; it cannot be constructed with new.");
-        instances.set(this, { self, className: table.codeClassNameFor(self) });
+        instances.set(this, { self, className: table.className(self) });
       }
       /** The engine object this instance runs on: the actor, component, Game Instance or object. */
       get self(): EngineObject {
@@ -303,7 +308,9 @@ export class CodeClassTable {
         this.ctx.destroyActor(self instanceof ActorComponent ? self.owner : self);
       }
       beginPlay(): void {}
-      tick(_deltaSeconds: number): void {}
+      tick(deltaSeconds: number): void {
+        void deltaSeconds;
+      }
       destroyed(): void {}
       init(): void {}
       end(): void {}

@@ -5,9 +5,7 @@ Runs a [Code](../assets/code.md) asset's class on an actor, as a component of th
 ## Add it
 
 - Select an actor, then choose **Add Component > Scripting > Code** and pick the Code asset in **Code**.
-- Or drag a Code asset whose Parent is **Actor Component** onto an actor; **Add Component > Project** lists it as well.
-
-A Code asset that extends Actor Component can also be added as a component class of its own, like a graph Class component: **Add Component > Project** lists both.
+- Or choose the Code asset under **Add Component > Project**: a Code asset whose Parent is **Actor Component** is listed twice there, as a **Code Component** bound to it and as an **Actor Component** of its own class, like a graph Class component. Both run the same code.
 
 ## Settings
 
