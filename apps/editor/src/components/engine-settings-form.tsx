@@ -15,6 +15,7 @@ import { EngineScalabilitySettings } from "./engine-scalability-settings";
 import { LabelHint, NumberField, SelectableText } from "@haptic/editor-kit";
 import { getBuildIdentity } from "../lib/build-identity";
 import {
+  AUTO_SAVE_INTERVAL_MINUTES,
   getHostPlatform,
   MAX_CAMERA_PREVIEW_FRAME_RATE,
   MAX_UNDO_BYTE_BUDGET,
@@ -338,6 +339,7 @@ export function EngineSettingsForm({
       ) : null}
 
       {categoryId === "undo" ? (
+        <>
         <SettingsSection id="history" title="History">
           <Field className="settings-field">
             <FieldLabel htmlFor="setting-undo-length">
@@ -376,6 +378,38 @@ export function EngineSettingsForm({
             />
           </Field>
         </SettingsSection>
+        <SettingsSection id="saving" title="Saving">
+          <Field orientation="horizontal" className="settings-field">
+            <LabelHint hint="Runs Save All on its own in every project on this device.">
+              <FieldLabel htmlFor="setting-autosave">Auto-Save</FieldLabel>
+            </LabelHint>
+            <Switch
+              id="setting-autosave"
+              data-testid="setting-autosave"
+              checked={settings.autoSave}
+              onCheckedChange={(checked) => void onChange({ autoSave: checked === true })}
+            />
+          </Field>
+          <Field className="settings-field settings-field-dependent" data-disabled={!settings.autoSave || undefined}>
+            <LabelHint hint="The wait after your first unsaved change, in every project on this device.">
+              <FieldLabel htmlFor="setting-autosave-interval">Auto-Save Interval</FieldLabel>
+            </LabelHint>
+            <NumberField
+              id="setting-autosave-interval"
+              data-testid="setting-autosave-interval"
+              min={AUTO_SAVE_INTERVAL_MINUTES.min}
+              max={AUTO_SAVE_INTERVAL_MINUTES.max}
+              integer
+              unit="min"
+              rejectOutOfRange
+              disabled={!settings.autoSave}
+              className="min-h-[var(--chrome-row,28px)]"
+              value={settings.autoSaveIntervalMinutes}
+              onChange={(minutes) => void onChange({ autoSaveIntervalMinutes: Math.round(minutes) })}
+            />
+          </Field>
+        </SettingsSection>
+        </>
       ) : null}
 
       {categoryId === "debugger" ? (

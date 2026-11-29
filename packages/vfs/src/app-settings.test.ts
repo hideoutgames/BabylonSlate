@@ -101,6 +101,31 @@ describe("app settings", () => {
     expect(engineSettingsSchema.parse({ collapsedSettingsSections: "shadows" }).collapsedSettingsSections).toEqual([]);
   });
 
+  it("turns Auto-Save on every two minutes by default and keeps the interval to whole minutes from 1 to 60", () => {
+    expect(engineSettingsSchema.parse({})).toMatchObject({ autoSave: true, autoSaveIntervalMinutes: 2 });
+    // Off is kept, with the interval it returns to when turned on again.
+    expect(engineSettingsSchema.parse({ autoSave: false, autoSaveIntervalMinutes: 5 })).toMatchObject({ autoSave: false, autoSaveIntervalMinutes: 5 });
+    expect(engineSettingsSchema.parse({ autoSave: "no" }).autoSave).toBe(true);
+    for (const [stored, expected] of [
+      [0, 2], [-1, 2], [Number.NaN, 2], [Infinity, 2], ["5", 2], [null, 2],
+      [0.2, 1], [1, 1], [2.5, 3], [60, 60], [120, 60],
+    ] as const) {
+      expect(engineSettingsSchema.parse({ autoSaveIntervalMinutes: stored }).autoSaveIntervalMinutes, String(stored)).toBe(expected);
+    }
+  });
+
+  it("keeps Auto-Save through a save and load, and an update leaves the other settings alone", async () => {
+    localStorage.clear();
+    const store = new WebAppSettingsStore();
+    await store.save(engineSettingsSchema.parse({ ...defaultEngineSettings(), undoHistoryLength: 75 }));
+    await store.update((settings) => {
+      settings.autoSave = false;
+      settings.autoSaveIntervalMinutes = 15;
+    });
+    const loaded = await new WebAppSettingsStore().load();
+    expect(loaded).toMatchObject({ autoSave: false, autoSaveIntervalMinutes: 15, undoHistoryLength: 75 });
+  });
+
   it("keeps ten traces by default and between one and fifty", () => {
     expect(engineSettingsSchema.parse({}).tracesKept).toBe(10);
     expect(engineSettingsSchema.parse({ tracesKept: 0 }).tracesKept).toBe(1);

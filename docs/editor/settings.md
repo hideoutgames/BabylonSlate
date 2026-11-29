@@ -8,7 +8,7 @@ Haptic has two kinds of settings: **Engine Settings** belong to the app on this 
 | --- | --- | --- |
 | Applies to | Every project on this device | This project only, on every device |
 | Saved | Immediately | With the project, when you choose **Save All** or auto-save runs |
-| Examples | Shortcuts, Undo limits, viewport camera speed, Scalability | Startup scene, Render Mode, post-processing, collision layers, export options |
+| Examples | Shortcuts, Undo limits, Auto-Save, viewport camera speed, Scalability | Startup scene, Render Mode, post-processing, collision layers, export options |
 
 ## Open settings
 
@@ -30,10 +30,10 @@ Every page groups its settings into sub-categories, such as **Environment Lighti
 
 | Group | Pages |
 | --- | --- |
-| Editor | Undo, Debugger, Viewport, Scalability, Graph, Assets, Thumbnails, Focus, Keybinds, Interface, Accessibility, About |
+| Editor | Undo And Saving, Debugger, Viewport, Scalability, Graph, Assets, Thumbnails, Focus, Keybinds, Interface, Accessibility, About |
 | Projects | Templates, Engine Plugins, Engine Extensions, Source Control, Packaging |
 
-- **Undo**: history limits. See [Undo and Saving](undo-and-saving.md).
+- **Undo And Saving**: history limits, and **Auto-Save** (on by default) with its **Auto-Save Interval** (1 to 60 minutes, default 2) for every project on this device. See [Undo and Saving](undo-and-saving.md#auto-save).
 - **Debugger**: Play debugging defaults and **Debug Mode**. See [Debugging](../debugging/index.md).
 - **Viewport**: **Viewport Frame Cap (FPS)** (default 60), **Half Rate When Idle** (default on: after a second without input, camera motion, edits or loading, editor viewports draw at half the Viewport Frame Cap, so animated materials, water and particles keep moving while the editor stays responsive; the first click, key, scroll or edit returns them to the full rate at once; Play and Preview Build are unchanged), **Camera Preview Frame Rate (FPS)** for the preview of a selected Camera or Render Target Capture (default 30), **Camera Speed**, **Drop Distance**, **Place On Surfaces** with its **Placement Trace Distance** (new actors land on the surface in front of the camera within that many units, default 25), **Stack New 2D Actors** (**Disabled**, **Scenes Only**, **Scene Layers Only** or **Both**: new actors there go one Z-Order above the highest actor that draws; see [Draw order](../2d/index.md#draw-order)), **Occlusion Culling**, which skips objects hidden behind solid shapes in Scene viewports (default on; Play and packaged games follow **Occlusion Culling** in **Scalability**), and **Override Scalability**, which lets the editor preview use its own resolution, texture budget and post-processing instead of Scalability's.
 - **Scalability**: this device's rendering quality. **Quality** holds the presets (**Overall Quality** and one per group: Shadows, Resolution, Textures, Geometry, Water, Post Processing and Lighting) and every group's settings; **Shadows** holds the shadow settings. See [Scalability](#scalability).
@@ -129,7 +129,7 @@ Scalability belongs to the device, not to the project: a fast desktop and a phon
 
 | Group | Page | Covers |
 | --- | --- | --- |
-| Project | General | **Auto-Save** (on by default) and **Auto-Save Interval** (1 to 60 minutes, default 2; see [Auto-save](undo-and-saving.md#auto-save)), **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile On Save, infinite loop detection, **Garbage Collection Interval** (0.1 to 60 seconds of real time, default 1; see [Objects and lifetime](../scripting/object-lifetime.md#collection)), Editor Utility Objects |
+| Project | General | **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile On Save, infinite loop detection, **Garbage Collection Interval** (0.1 to 60 seconds of real time, default 1; see [Objects and lifetime](../scripting/object-lifetime.md#collection)), Editor Utility Objects |
 | Project | Source Control | Mode (Off, Integrated or Manual), repository, branch (the Default Branch in Integrated mode), Publish Project, whether Haptic syncs this desktop folder (Git App) and Git LFS file locking (Lock On Edit, Release Locks After Push). Desktop and mobile apps only. |
 | Project | Export | What a game package includes, its App Identity (with the project version and build number) and App Icon, and Export Project |
 | Gameplay | Game | Startup Scene, Game Instance, 2D pixels per unit and sorting layers |

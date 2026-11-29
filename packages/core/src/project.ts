@@ -213,13 +213,6 @@ export interface ProjectSettings {
    * marking over frames. Range `GARBAGE_COLLECTION_INTERVAL_SECONDS`.
    */
   garbageCollectionIntervalSeconds: number;
-  /**
-   * Editor only: Save All runs on its own (dirty documents and never-saved new
-   * assets), `autoSaveIntervalMs` after the first unsaved change.
-   */
-  autoSave: boolean;
-  /** Wait before Auto-Save runs, whole minutes from 1 to 60 (`AUTO_SAVE_INTERVAL_MINUTES`). */
-  autoSaveIntervalMs: number;
   /** Play overlay letterbox; used when `render.customResolution` is off. */
   playPreview: PlayPreviewProjectSettings;
   /**
@@ -627,15 +620,6 @@ export const DEFAULT_LOOP_COUNT = 1_000_000;
 /** Garbage Collection Interval bounds, in real seconds. */
 export const GARBAGE_COLLECTION_INTERVAL_SECONDS = { min: 0.1, max: 60 } as const;
 export const DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS = 1;
-/** Auto-Save Interval bounds and default, in minutes. */
-export const AUTO_SAVE_INTERVAL_MINUTES = { min: 1, max: 60, default: 2 } as const;
-
-/** A stored interval as whole minutes within bounds; anything else is the default. */
-function normalizeAutoSaveIntervalMs(value: unknown): number {
-  const { min, max } = AUTO_SAVE_INTERVAL_MINUTES;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return AUTO_SAVE_INTERVAL_MINUTES.default * 60_000;
-  return Math.min(max, Math.max(min, Math.round(value / 60_000))) * 60_000;
-}
 const DEFAULT_PLAY_PREVIEW_ASPECT_WIDTH = 16;
 const DEFAULT_PLAY_PREVIEW_ASPECT_HEIGHT = 9;
 
@@ -945,8 +929,6 @@ export function normalizeProjectSettings(
         ? Math.round(settings.loopCount)
         : DEFAULT_LOOP_COUNT,
     garbageCollectionIntervalSeconds: normalizeGarbageCollectionIntervalSeconds(settings?.garbageCollectionIntervalSeconds),
-    autoSave: settings?.autoSave !== false,
-    autoSaveIntervalMs: normalizeAutoSaveIntervalMs(settings?.autoSaveIntervalMs),
     playPreview: normalizePlayPreview(settings?.playPreview),
     twoD: {
       pixelsPerUnit:
