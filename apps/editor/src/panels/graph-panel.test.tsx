@@ -595,6 +595,51 @@ describe("Graph panel", () => {
     }
   });
 
+  it("shows a Watch Pin toggle at once in the open pin menu and the node menu's submenu, and toggles it back", async () => {
+    const watches = new WatchStore();
+    render(
+      <DocumentProvider>
+        <WatchStoreContext.Provider value={watches}>
+          <MainClassGraph />
+        </WatchStoreContext.Provider>
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Watch Toggle", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [{ id: "concat", type: "string.concat", position: { x: 0, y: 0 }, data: {} }],
+      edges: [],
+    }));
+    const handle = () => document.querySelector('.react-flow__handle[data-nodeid="concat"][data-handleid="out"]');
+    await waitFor(() => expect(handle()).toBeTruthy());
+
+    // The pin menu stays open on a toggle, so it shows the new state, and the next click undoes it.
+    fireEvent.contextMenu(handle()!);
+    const toggle = () => screen.getByTestId("graph-pin-watch");
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle());
+    expect(watches.list()).toHaveLength(1);
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle());
+    expect(watches.list()).toHaveLength(0);
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    fireEvent.keyDown(screen.getByTestId("context-menu-panel"), { key: "Escape" });
+
+    // The same in the node menu's submenu.
+    fireEvent.contextMenu(document.querySelector('.react-flow__node[data-id="concat"]')!.firstElementChild!);
+    fireEvent.click(await screen.findByTestId("context-menu-item-watch-pin"));
+    const row = () => screen.getByTestId("context-menu-item-watch-out-out");
+    fireEvent.click(row());
+    expect(watches.list()).toHaveLength(1);
+    expect(row().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(row());
+    expect(watches.list()).toHaveLength(0);
+    expect(row().getAttribute("aria-checked")).toBe("false");
+  });
+
   it("selects its function when the empty canvas of a function tab is clicked", async () => {
     render(
       <DocumentProvider>
