@@ -1,6 +1,6 @@
 import {
   measureText2DFontMetricsTable, packText2DMsdfAtlas, parseText2DMsdfAtlas, resolveText2DFontFace, text2DGlyphRequests,
-  type OverlayLayoutText, type Text2DFontCatalog, type Text2DGlyphRequest, type Text2DLayoutFonts, type Text2DMsdfAtlas,
+  type OverlayLayoutOptions, type OverlayLayoutText, type Text2DFontCatalog, type Text2DGlyphRequest, type Text2DLayoutFonts, type Text2DMsdfAtlas,
   type Text2DFontMetricsTable,
 } from "@haptic/core";
 import { FontRegistry, type FontAssetEntry } from "./font-registry";
@@ -38,6 +38,20 @@ export function text2DFontCatalogOf(assets: Text2DLayoutFontAssets | undefined):
 /** How the editor lays Scene Layer text out: this document's fonts, measured as the renderer measures the glyphs it draws. */
 export function overlayLayoutTextOf(assets: Text2DLayoutFontAssets | undefined): OverlayLayoutText {
   return { fonts: text2DFontCatalogOf(assets), source: canvasText2DFontSource };
+}
+
+/** The asset inputs an editor view lays a Scene Layer out with: its fonts, Texture pixel sizes and Pixels Per Unit. */
+export type EditorOverlayLayoutAssets = Text2DLayoutFontAssets & {
+  pixelsPerUnit?: number;
+  texturePixelSizes?: ReadonlyMap<string, { width: number; height: number }>;
+};
+
+/**
+ * The options an editor view lays a Scene Layer out with (`resolveOverlayLayout`). The viewport's sync and the
+ * Inspector's laid-out sizes both read them, so the two lay a document out identically.
+ */
+export function editorOverlayLayoutOptions(assets: EditorOverlayLayoutAssets | undefined): OverlayLayoutOptions {
+  return { pixelsPerUnit: assets?.pixelsPerUnit, textureSize: (guid) => assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(assets) };
 }
 
 /** Every face the assets' Fonts resolve to (the default included). */

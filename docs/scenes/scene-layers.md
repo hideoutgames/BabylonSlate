@@ -21,7 +21,7 @@ With nothing selected, the **Inspector** shows the layer's settings:
 | Gravity | Gravity for that 2D world. |
 | Canvas Size | How big the design canvas is: **Fullscreen** (the default), **Desired** or **Custom**. See [Canvas size and scaling](#canvas-size-and-scaling). |
 | Custom Size | Shown for **Custom**: the canvas's width (**W**) and height (**H**) in pixels. Default 400 × 300. |
-| Root Pivot | The point of the canvas that sits on the layer's origin (0, 0), and the point of the screen it lines up with in the game. Default **Center**. |
+| Root Pivot | The point of the canvas that sits on the layer's origin (0, 0), and the point of the screen it lines up with in the game. Pick it on the grid of nine points: the corners, the edge centres and the centre. Default **Center**. |
 | Canvas Scaling | **Fit To Screen** (the default) or **True Pixel Size**. See [Canvas size and scaling](#canvas-size-and-scaling). |
 | Camera Location | Where the layer's camera starts, as an offset from the view the canvas gives it. Default 0, 0. |
 | Scene Layer Post-Processing | The project's Scene Layer post-processing, shared by every layer. It is the same list as **Project Settings > Rendering > Scene Layer Post-Processing**: an edit here changes it there too. See [Scene Layer post-processing](#scene-layer-post-processing). |
@@ -55,7 +55,7 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 | Fullscreen | The default. The frame is a Fullscreen Scene Layer canvas, so the actor shows at the size it has on a layer. |
 | Desired | The frame wraps everything the actor draws, including its child components. |
 | Custom | The frame is the size you type in the **W** and **H** fields that appear beside the menu, in pixels. |
-| Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root: one of the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
+| Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root, picked on a grid of nine points: the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
 
 The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
 
@@ -77,7 +77,7 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | Fill Weight | In a Vertical, Horizontal or Scroll Box only: a Fill child's share of that space, against the other Fill children's. Default 1. |
 | Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**: where the child sits across its cell. **Fill** makes it as wide as the cell less its margins. |
 | Vertical Alignment | **Top**, **Center**, **Bottom** or **Fill**. |
-| Margin | Space kept between the child and its cell's edges, in layer units: Left, Top, Right, Bottom. Default 0. |
+| Margin | Space kept between the child and its cell's edges, in layer units: Left, Top, Right, Bottom. Default 0. Type one value for all four sides, two for Left and Right then Top and Bottom, or four. The arrow beside the field shows a field per side. |
 
 | Parent | Cell | Default alignment |
 | --- | --- | --- |
@@ -92,14 +92,16 @@ The **Slot** rows of the **Inspector** depend on the parent:
 
 ### Size, size limits and Size To Content
 
-- A placed panel, button, texture or material shows its **Width** and **Height** in a **Size** group instead of Scale. A Fill alignment or Size To Content sets that size, and the row says so while it cannot be edited.
+- A placed panel, button, texture or material shows its **Width** and **Height** in a **Size** group instead of Scale. Where a Fill alignment or Size To Content sets that size, the row cannot be edited: it shows the size the layout gives the element, in layer units, and says what sets it. It follows every edit that changes the layout, such as a sibling growing. Several selected elements with different laid-out sizes show **Mixed Values**. If the layout sets that size for only some of them, the row still cannot be edited and says **Layout sets the width** (or height).
+- The same goes for an element's own size settings that a Fill slot sets: a 2D Text's **Wrap Width** and **Wrap Height** (in pixels) and a form control's or painter's **Width** and **Height**.
 - **Size Limits** sets **Min Width**, **Max Width**, **Min Height** and **Max Height**, in layer units; leave one empty for no limit. They limit the size the element asks for and the size its parent gives it: Max wins over Fill, and Min wins over Max.
-- An element that places children shows a **Container** group. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height (their fields stay empty, saying what sets them, as they do on an axis a Fill slot sets), so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size. Off by default.
+- An element that places children shows a **Container** group. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height (their fields show that size and say what sets it, as they do on an axis a Fill slot sets; a free one's **Scale** shows the scale it is drawn at), so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size. Off by default.
 - A [2D Rich Text](../components/2d-rich-text.md) with **Size To Revealed** asks for the size of its revealed part while it reveals, so a Size To Content button around it grows as the letters type out.
 
 ### Editing placed elements
 
 - A placed element's **Inspector** shows Slot, Size, Size Limits and Z-Order, and no Position, Rotation or Scale.
+- With several elements selected, a **Margin** or **Padding** field shows each side they share and a dash (**—**) on each side where they differ, such as `0.15, —, 0, —`. Typing four values sets those sides on every element; a side left as the dash (or typed as `-`) keeps each element's own value. One or two values set every side.
 - In the viewport such a child shows only an outline when selected: it has no handles and cannot be dragged, since its parent places and sizes it. Tapping it still selects, and dragging over it pans or, after a hold, selects with a box. With free actors selected too, the box and its handles act on the free ones and the placed ones keep just their outline. **Drop** leaves placed children where they are. While you resize the parent, its children are laid out again at each step.
 - Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again.
 - A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has its Container rows; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.

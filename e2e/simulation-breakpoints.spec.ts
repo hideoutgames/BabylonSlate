@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createActor,
   createDefaultScene,
-  createMeshComponent,
   identitySerializedTransform,
   type SerializedGraph,
 } from "../packages/core/src/index";
+import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
@@ -26,6 +26,8 @@ const CLASS_GRAPH = {
     node("print", "debug.print", { "default:key": "tick", "default:duration": 0.1 }, 420, 0),
   ],
   edges: [{ id: "tick.execOut>print.execIn", source: "tick", sourceHandle: "execOut", target: "print", targetHandle: "execIn" }],
+  // Main keeps its own box mesh, as editing its graph in the editor does.
+  components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
 const graphPanel = (page: Page) => page.getByTestId("graph-panel");
@@ -51,7 +53,7 @@ test("a breakpoint set from a node's menu stops a Simulation, opens the node and
     createActor("hero", "Hero", {
       classId: "main",
       transform: identitySerializedTransform(),
-      components: [createMeshComponent("hero-mesh", "box")],
+      components: placedInstanceRows(CLASS_GRAPH.components!),
     }),
   ];
   await setPreviewScene(page, scene);
@@ -104,6 +106,8 @@ const COUNTER_GRAPH = {
     { id: "tick.execOut>count.execIn", source: "tick", sourceHandle: "execOut", target: "count", targetHandle: "execIn" },
     { id: "count.then>print.execIn", source: "count", sourceHandle: "then", target: "print", targetHandle: "execIn" },
   ],
+  // Main keeps its own box mesh, as editing its graph in the editor does.
+  components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
 test("a breakpoint's condition and hit count decide which run stops a Simulation", async ({ page }) => {
@@ -114,7 +118,7 @@ test("a breakpoint's condition and hit count decide which run stops a Simulation
   const scene = createDefaultScene();
   scene.actors = [
     ...scene.actors.filter((actor) => actor.classId !== "main"),
-    createActor("hero", "Hero", { classId: "main", transform: identitySerializedTransform(), components: [createMeshComponent("hero-mesh", "box")] }),
+    createActor("hero", "Hero", { classId: "main", transform: identitySerializedTransform(), components: placedInstanceRows(COUNTER_GRAPH.components!) }),
   ];
   await setPreviewScene(page, scene);
 

@@ -227,6 +227,9 @@ export {
 export { RangeField, type RangeFieldProps } from "./range-field";
 export {
   AlignmentControl,
+  AnchorGridControl,
+  type AnchorGridControlProps,
+  type AnchorGridOption,
   type AlignmentAxis,
   type AlignmentControlProps,
   type AlignmentGlyph,
@@ -234,11 +237,14 @@ export {
 } from "./alignment-control";
 export { MarginField, type MarginFieldProps } from "./margin-field";
 export {
+  applyMarginEntry,
   clampMargin,
   formatMarginValue,
+  MARGIN_MIXED_SIDE,
   MARGIN_SIDES,
   parseMarginInput,
   withMarginSide,
+  type MarginEntry,
   type MarginValue,
 } from "./margin-values";
 export {

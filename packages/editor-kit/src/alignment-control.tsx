@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import {
   AlignCenterHorizontalIcon,
   AlignCenterVerticalIcon,
@@ -14,6 +14,7 @@ import {
   TextAlignStartIcon,
   type LucideIcon,
 } from "lucide-react";
+import { Toggle } from "@haptic/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
@@ -150,5 +151,120 @@ export function AlignmentControl({
       </ToggleGroup>
       {inherited !== undefined ? <span id={inheritedId} className="sr-only">Inherited</span> : null}
     </>
+  );
+}
+
+export interface AnchorGridOption {
+  value: string;
+  /** Title Case name ("Top Left"): the cell's accessible name and tooltip. */
+  label: string;
+}
+
+export interface AnchorGridControlProps {
+  /** Nine points, row by row from the top-left: Top Left, Top Center, Top Right, Center Left, … Bottom Right. */
+  options: readonly AnchorGridOption[];
+  /** The chosen point; `null` (or a value no cell has) presses none. */
+  value: string | null;
+  /** A multi-selection whose values differ: no cell is pressed. */
+  mixed?: boolean;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  "aria-label": string;
+  id?: string;
+  "data-testid"?: string;
+}
+
+const ANCHOR_GRID_COLUMNS = 3;
+
+/** The cell an arrow, Home or End key moves to from `index` in a 3 × 3 grid; the edges stop, as Unreal's grid does. */
+function anchorGridTarget(index: number, key: string): number | null {
+  const row = Math.floor(index / ANCHOR_GRID_COLUMNS), column = index % ANCHOR_GRID_COLUMNS;
+  const at = (r: number, c: number) => Math.min(2, Math.max(0, r)) * ANCHOR_GRID_COLUMNS + Math.min(2, Math.max(0, c));
+  switch (key) {
+    case "ArrowLeft": return at(row, column - 1);
+    case "ArrowRight": return at(row, column + 1);
+    case "ArrowUp": return at(row - 1, column);
+    case "ArrowDown": return at(row + 1, column);
+    case "Home": return at(row, 0);
+    case "End": return at(row, 2);
+    default: return null;
+  }
+}
+
+/**
+ * Unreal-style nine-point anchor grid: a compact 3 × 3 of toggle cells, each a small mark (the chosen one filled), exactly
+ * one pressed, named and tooltipped by its label. Arrow keys move focus in two dimensions (Home and End along the row);
+ * Enter or Space picks. A mixed selection presses none.
+ */
+export function AnchorGridControl({
+  options,
+  value,
+  mixed = false,
+  disabled = false,
+  onChange,
+  "aria-label": ariaLabel,
+  id,
+  "data-testid": testId,
+}: AnchorGridControlProps) {
+  const cells = useRef<Array<HTMLButtonElement | null>>([]);
+  const [focused, setFocused] = useState<number | null>(null);
+  const chosen = mixed ? -1 : options.findIndex((option) => option.value === value);
+  // One tab stop: the focused cell, else the chosen one, else the centre.
+  const tabStop = focused ?? (chosen >= 0 ? chosen : Math.floor(options.length / 2));
+  return (
+    <div
+      id={id}
+      role="group"
+      aria-label={ariaLabel}
+      aria-disabled={disabled || undefined}
+      data-mixed={mixed || undefined}
+      data-testid={testId}
+      className="grid w-fit shrink-0 grid-cols-3 overflow-hidden rounded-[min(var(--radius-md),10px)] border border-input"
+      onKeyDown={(event) => {
+        const from = cells.current.findIndex((cell) => cell === event.target);
+        const to = from < 0 ? null : anchorGridTarget(from, event.key);
+        if (to === null) return;
+        event.preventDefault();
+        cells.current[to]?.focus();
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null);
+      }}
+    >
+      {options.map((option, index) => {
+        const isChosen = index === chosen;
+        return (
+          <Tooltip key={option.value}>
+            <TooltipTrigger
+              render={
+                <Toggle
+                  ref={(cell: HTMLButtonElement | null) => { cells.current[index] = cell; }}
+                  size="sm"
+                  pressed={isChosen}
+                  disabled={disabled}
+                  tabIndex={index === tabStop ? 0 : -1}
+                  onFocus={() => setFocused(index)}
+                  // Pressing the chosen cell again keeps it: exactly one is always chosen.
+                  onPressedChange={() => { if (!isChosen) onChange(option.value); }}
+                  aria-label={option.label}
+                  className={cn(
+                    "size-5 min-w-0 rounded-none border-0 p-0 hover:bg-muted aria-pressed:bg-accent",
+                    "focus-visible:z-10 focus-visible:ring-inset pointer-coarse:size-[var(--touch-target)]",
+                  )}
+                  data-testid={testId ? `${testId}-${option.value}` : undefined}
+                />
+              }
+            >
+              {/* A plain mark per point; the chosen one is larger and filled with the primary colour. */}
+              <span
+                aria-hidden="true"
+                className="size-1 rounded-[1px] bg-muted-foreground/50 group-aria-pressed/toggle:size-2 group-aria-pressed/toggle:bg-primary"
+              />
+            </TooltipTrigger>
+            <TooltipContent>{option.label}</TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
   );
 }

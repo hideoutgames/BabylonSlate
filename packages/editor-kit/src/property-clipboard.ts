@@ -51,6 +51,8 @@ function propertyRowText(row: PropertyRow): string {
       const value = row.value ?? row.inheritedValue;
       return row.options.find((option) => option.value === value)?.label ?? value ?? "";
     }
+    case "anchor-grid":
+      return row.options.find((option) => option.value === row.value)?.label ?? row.value;
     case "margin":
       return formatMarginValue(row.value);
     case "color":
@@ -109,7 +111,10 @@ export function pastedPropertyValue(row: PropertyRow, entry: PropertyClipboardEn
     case "text":
       return (kind === "text" || kind === "info") && typeof value === "string" ? value : undefined;
     case "enum":
-      return (kind === "enum" || kind === "alignment") && row.options.some((option) => option.value === value && !option.disabled) ? value : undefined;
+      return (kind === "enum" || kind === "alignment" || kind === "anchor-grid") && row.options.some((option) => option.value === value && !option.disabled) ? value : undefined;
+    case "anchor-grid":
+      // Another anchor grid's point, or an enum of the same points.
+      return (kind === "anchor-grid" || kind === "enum") && row.options.some((option) => option.value === value) ? value : undefined;
     case "alignment":
       // An unset alignment pastes as unset; an enum of the same choices pastes its value.
       if (kind === "alignment" && value === null) return null;

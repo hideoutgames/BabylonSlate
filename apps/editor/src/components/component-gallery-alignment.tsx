@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { PanelFrame, PropertyGrid, type AlignmentOption, type MarginValue } from "@haptic/editor-kit";
+import { SCENE_LAYER_ANCHOR_LABELS, SCENE_LAYER_ANCHORS } from "@haptic/core";
+import { PanelFrame, PropertyGrid, type AlignmentOption, type AnchorGridOption, type MarginValue } from "@haptic/editor-kit";
 
 const HORIZONTAL: AlignmentOption[] = [
   { value: "left", label: "Left", glyph: "start" },
@@ -20,13 +21,19 @@ const TEXT: AlignmentOption[] = [
   { value: "justify", label: "Justify", glyph: "justify" },
 ];
 
-/** Gallery: Alignment and Margin rows, with the unset (inherited), mixed and disabled states. */
+const ANCHORS: AnchorGridOption[] = SCENE_LAYER_ANCHORS.map((anchor) => ({ value: anchor, label: SCENE_LAYER_ANCHOR_LABELS[anchor] }));
+
+/** Gallery: Alignment, Anchor and Margin rows, with the unset (inherited), mixed and disabled states. */
 export function GalleryAlignmentAndMargin() {
   const [horizontal, setHorizontal] = useState<string | null>(null);
   const [vertical, setVertical] = useState<string | null>("top");
   const [text, setText] = useState<string | null>("left");
   const [margin, setMargin] = useState<MarginValue>([0.15, 0, 0, 0.13]);
   const [border, setBorder] = useState<MarginValue>([0.25, 0.25, 0.25, 0.25]);
+  const [anchor, setAnchor] = useState("topLeft");
+  // Two selected elements whose Top and Bottom differ: the combined field reads 0.15, —, 0, —.
+  const [paddings, setPaddings] = useState<MarginValue[]>([[0.15, 1, 0, 0.5], [0.15, 2, 0, 0.75]]);
+  const paddingSides = [0, 1, 2, 3].map((side) => paddings.some((item) => item[side] !== paddings[0]![side]));
   return (
     <div className="rounded-lg border border-border">
       <PanelFrame title="Alignment and margin" data-testid="gallery-alignment-margin">
@@ -52,11 +59,15 @@ export function GalleryAlignmentAndMargin() {
               kind: "alignment", id: "gallery-align-disabled", label: "Disabled Alignment", axis: "horizontal",
               options: HORIZONTAL.slice(0, 3), value: "center", disabled: true, onChange: () => {},
             },
+            { kind: "anchor-grid", id: "gallery-anchor", label: "Anchor", options: ANCHORS, value: anchor, defaultValue: "center", onChange: setAnchor },
+            { kind: "anchor-grid", id: "gallery-anchor-mixed", label: "Mixed Anchor", options: ANCHORS, value: "center", mixed: true, onChange: () => {} },
+            { kind: "anchor-grid", id: "gallery-anchor-disabled", label: "Disabled Anchor", options: ANCHORS, value: "bottomRight", disabled: true, onChange: () => {} },
             { kind: "margin", id: "gallery-margin", label: "Margin", value: margin, defaultValue: [0, 0, 0, 0], min: 0, onChange: setMargin },
             { kind: "margin", id: "gallery-margin-border", label: "Nine-Slice Margin", value: border, min: 0, max: 1, onChange: setBorder },
             {
-              kind: "margin", id: "gallery-margin-mixed", label: "Mixed Padding", value: [0, 1, 0, 0], mixed: true,
-              mixedSides: [false, true, false, false], itemValues: [[0, 1, 0, 0], [0, 2, 0, 0]], onChange: () => {}, onItemValuesChange: () => {},
+              kind: "margin", id: "gallery-margin-mixed", label: "Mixed Padding", value: paddings[0]!, min: 0,
+              mixed: paddingSides.some(Boolean), mixedSides: paddingSides, itemValues: paddings,
+              onChange: (value) => setPaddings((items) => items.map(() => value)), onItemValuesChange: setPaddings,
             },
           ]}
         />

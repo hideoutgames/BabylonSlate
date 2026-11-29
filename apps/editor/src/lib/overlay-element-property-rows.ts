@@ -29,7 +29,7 @@ export function anchor2DPropertyRows(
   const current = String(component.properties.anchor ?? "center");
   return [
     {
-      kind: "enum",
+      kind: "anchor-grid",
       id: rowId(actorId, component.id, "anchor"),
       label: "Anchor",
       value: current,

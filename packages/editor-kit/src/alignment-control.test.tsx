@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { AlignmentControl, type AlignmentControlProps, type AlignmentOption } from "./alignment-control";
+import {
+  AlignmentControl, AnchorGridControl, type AlignmentControlProps, type AlignmentOption, type AnchorGridControlProps, type AnchorGridOption,
+} from "./alignment-control";
 
 afterEach(cleanup);
 
@@ -87,5 +89,70 @@ describe("AlignmentControl", () => {
     cleanup();
     renderControl({ options: [...three, { value: "justify", label: "Justify", glyph: "justify" }], variant: "text" });
     expect(screen.getByRole("button", { name: "Justify" })).toBeTruthy();
+  });
+});
+
+const POINTS: AnchorGridOption[] = [
+  ["topLeft", "Top Left"], ["topCenter", "Top Center"], ["topRight", "Top Right"],
+  ["centerLeft", "Center Left"], ["center", "Center"], ["centerRight", "Center Right"],
+  ["bottomLeft", "Bottom Left"], ["bottomCenter", "Bottom Center"], ["bottomRight", "Bottom Right"],
+].map(([value, label]) => ({ value: value!, label: label! }));
+
+describe("AnchorGridControl", () => {
+  function renderGrid(props: Partial<AnchorGridControlProps> = {}) {
+    const onChange = vi.fn();
+    render(<AnchorGridControl options={POINTS} value="topLeft" onChange={onChange} aria-label="Anchor" data-testid="grid" {...props} />);
+    return { onChange, cell: (name: string) => screen.getByRole("button", { name }) };
+  }
+
+  it("names every cell by its point, presses exactly the chosen one and reports a new pick", () => {
+    const { onChange, cell } = renderGrid();
+    expect(screen.getByRole("group", { name: "Anchor" })).toBeTruthy();
+    expect(POINTS.map((point) => pressed(cell(point.label)))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false", "false"]);
+    fireEvent.click(cell("Bottom Right"));
+    expect(onChange).toHaveBeenCalledWith("bottomRight");
+    onChange.mockClear();
+    // Pressing the chosen cell again keeps it.
+    fireEvent.click(cell("Top Left"));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("has one tab stop, on the chosen cell, and moves focus in two dimensions with the arrows, stopping at the edges", () => {
+    const { onChange, cell } = renderGrid({ value: "center" });
+    expect(POINTS.filter((point) => cell(point.label).tabIndex === 0).map((point) => point.label)).toEqual(["Center"]);
+    act(() => cell("Center").focus());
+    const press = (from: string, key: string, to: string) => {
+      act(() => { fireEvent.keyDown(cell(from), { key }); });
+      expect(document.activeElement).toBe(cell(to));
+    };
+    press("Center", "ArrowUp", "Top Center");
+    press("Top Center", "ArrowUp", "Top Center");
+    press("Top Center", "ArrowRight", "Top Right");
+    press("Top Right", "ArrowRight", "Top Right");
+    press("Top Right", "ArrowDown", "Center Right");
+    press("Center Right", "ArrowDown", "Bottom Right");
+    press("Bottom Right", "Home", "Bottom Left");
+    press("Bottom Left", "ArrowLeft", "Bottom Left");
+    press("Bottom Left", "End", "Bottom Right");
+    // Moving focus picks nothing; the focused cell is the tab stop.
+    expect(onChange).not.toHaveBeenCalled();
+    expect(cell("Bottom Right").tabIndex).toBe(0);
+    expect(cell("Center").tabIndex).toBe(-1);
+  });
+
+  it("presses nothing for a mixed selection, starts its tab stop at the centre, and a pick sets them all", () => {
+    const { onChange, cell } = renderGrid({ mixed: true });
+    expect(POINTS.every((point) => pressed(cell(point.label)) === "false")).toBe(true);
+    expect(screen.getByTestId("grid").getAttribute("data-mixed")).not.toBeNull();
+    expect(cell("Center").tabIndex).toBe(0);
+    fireEvent.click(cell("Top Left"));
+    expect(onChange).toHaveBeenCalledWith("topLeft");
+  });
+
+  it("takes no pick while disabled", () => {
+    const { onChange, cell } = renderGrid({ disabled: true });
+    fireEvent.click(cell("Center"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(cell("Center").hasAttribute("disabled") || cell("Center").getAttribute("aria-disabled") === "true").toBe(true);
   });
 });

@@ -46,7 +46,11 @@ export type OverlayLayoutEntry = {
   virtual?: VirtualizedOverlayWindow;
   scrollAncestors: string[]; scroll?: { x: number; y: number; maxX: number; maxY: number; axis: OverlayLayoutProperties["scrollAxis"]; viewport: OverlayLayoutRect; scaleX: number; scaleY: number };
 };
-export type OverlayLayoutResult = { actors: SerializedActor[]; entries: Map<string, OverlayLayoutEntry> };
+export type OverlayLayoutResult = {
+  actors: SerializedActor[]; entries: Map<string, OverlayLayoutEntry>;
+  /** Each laid-out element's drawn width and height in layer units, before rotation, by `overlayLayoutKey`. */
+  sizes: Map<string, readonly [number, number]>;
+};
 /** How texts measure their glyphs: the fonts' faces and the host's raw glyph measurements. Without a source, glyphs take the bundled face's cells, as a host without a 2D canvas draws them. */
 export type OverlayLayoutText = { fonts?: Text2DFontCatalog; source?: Text2DFontSource | null };
 export type OverlayLayoutOptions = {
@@ -176,7 +180,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
   }
   const hasLayout = slotted.size > 0 || containerLayout || source.some(a => a.components.some(c => isOverlayLayoutClass(c.classId)));
-  if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map() };
+  if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map() };
   const anchorActors = new Set(source.filter(isSceneLayerAnchorActor).map(actor => actor.id));
   const actors = source.map(a => ({ ...a, transform: anchorActors.has(a.id) ? identitySerializedTransform() : copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
@@ -480,6 +484,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   }
 
   const entries = new Map<string, OverlayLayoutEntry>();
+  const drawnSizes = new Map<string, readonly [number, number]>();
   const arranged = new Set<string>();
   /** Lay a slotted node out at `world` (centre and rotation from its cell) with `size` (world units). */
   function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean) {
@@ -517,6 +522,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const entry: OverlayLayoutEntry = { actorId: n.actor.id, ...(n.component ? { componentId: n.component.id } : {}), rect, clip, scrollAncestors, realized,
       interactive: realized && visible(n) && (!n.parent || entries.get(n.parent.key)?.interactive !== false) };
     entries.set(n.key, entry);
+    drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx), localSize[1] * Math.abs(world.sy)]);
     if (isBox(n)) { n.component!.properties.layoutResolvedWidth = localSize[0]; n.component!.properties.layoutResolvedHeight = localSize[1]; }
     if (n.classId === "2DPanelComponent") {
       // Every panel slices for the size it draws: its own world scale, whichever actor or component holds it.
@@ -646,5 +652,5 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
   }
-  return { actors: hasLayout ? actors : source as SerializedActor[], entries };
+  return { actors: hasLayout ? actors : source as SerializedActor[], entries, sizes: drawnSizes };
 }

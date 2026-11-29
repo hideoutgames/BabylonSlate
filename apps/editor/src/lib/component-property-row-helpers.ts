@@ -3,6 +3,7 @@ import type { ModelMaterialSlot } from "@haptic/assets";
 import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
 import { materialSlotRowState, type MaterialDomainLookup } from "./material-asset-filters";
+import type { ComponentLayoutAxes } from "./overlay-slot-property-rows";
 
 // Shared rows for the per-family Details builders (*-property-rows.ts) that
 // componentPropertyRows dispatches to by class id. Builders are function
@@ -54,6 +55,11 @@ export type ComponentPropertyContext = {
   onPickAsset: (request: AssetPickRequest) => void;
   actorLabel?: (actorId: string) => string | undefined;
   actorComponents?: (actorId: string) => readonly SerializedComponent[];
+  /**
+   * The axes a Scene Layer slot sizes a component through its own properties, with its laid-out size
+   * (`componentLayoutAxes`): those rows show the laid-out size, disabled. Omitted outside Scene Layer layout.
+   */
+  componentLayoutAxes?: (actorId: string, component: SerializedComponent) => ComponentLayoutAxes | null;
   actorVariableNames?: (actorId: string) => readonly string[];
   componentVariableNames?: (classId: string) => readonly string[];
   onPickActor?: (componentId: string) => void;
