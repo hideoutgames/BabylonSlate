@@ -99,23 +99,17 @@ const DEFAULT_COLORS = {
   "platform-windows": "#3a96dd",
   "platform-android": "#3ddc84",
   "platform-discord": "#5865f2",
-  "code-keyword": "#f072b3",
-  "code-modifier": "#b48df4",
-  "code-self": "#fb817a",
-  "code-literal": "#fb985d",
-  "code-number": "#f2bd68",
-  "code-escape": "#e5dc66",
-  "code-string": "#87d576",
-  "code-regexp": "#54c398",
-  "code-type": "#58d4d0",
-  "code-property": "#a5dbec",
-  "code-function": "#77b5fb",
-  "code-namespace": "#a1a7ff",
-  "code-variable": "#f7dcbe",
-  "code-operator": "#abc0d7",
-  "code-punctuation": "#9c9890",
-  "code-comment": "#8b857c",
-  "code-doc-comment": "#87a08b",
+  // JetBrains Rider's Rider Dark scheme.
+  "code-keyword": "#6c95eb",
+  "code-string": "#c9a26d",
+  "code-escape": "#d688d4",
+  "code-number": "#ed94c0",
+  "code-comment": "#85c46c",
+  "code-type": "#c191ff",
+  "code-function": "#39cc9b",
+  "code-property": "#66c3cc",
+  "code-text": "#bdbdbd",
+  "code-bracket-match": "#3b514d",
 } as const;
 
 export type ThemeColorKey = keyof typeof DEFAULT_COLORS;
@@ -262,22 +256,15 @@ export const THEME_COLOR_GROUPS: ThemeColorGroup[] = [
     label: "Code",
     colors: [
       color("code-keyword", "Keyword"),
-      color("code-modifier", "Declaration Keyword"),
-      color("code-self", "This And Super"),
-      color("code-literal", "Literal"),
-      color("code-number", "Number"),
-      color("code-escape", "Escape"),
       color("code-string", "String"),
-      color("code-regexp", "Regular Expression"),
-      color("code-type", "Type"),
-      color("code-property", "Property"),
-      color("code-function", "Function"),
-      color("code-namespace", "Namespace"),
-      color("code-variable", "Declared Name"),
-      color("code-operator", "Operator"),
-      color("code-punctuation", "Punctuation"),
+      color("code-escape", "Escape"),
+      color("code-number", "Number"),
       color("code-comment", "Comment"),
-      color("code-doc-comment", "Doc Comment"),
+      color("code-type", "Type"),
+      color("code-function", "Function"),
+      color("code-property", "Property"),
+      color("code-text", "Text"),
+      color("code-bracket-match", "Bracket Match"),
     ],
   },
   {
@@ -321,6 +308,46 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** WCAG contrast ratio of two `#rrggbb` colors, 1 to 21. */
+function contrast(a: string, b: string): number {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
+type CodeColorKey = Extract<ThemeColorKey, `code-${string}`>;
+
+/** JetBrains Rider's Rider Light scheme; the dark one is Haptic Dark's own (`DEFAULT_COLORS`). */
+const RIDER_LIGHT_CODE: Record<CodeColorKey, string> = {
+  "code-keyword": "#0f54d6",
+  "code-string": "#8c6c41",
+  "code-escape": "#ab2f6b",
+  "code-number": "#ab2f6b",
+  "code-comment": "#248700",
+  "code-type": "#6b2fba",
+  "code-function": "#00855f",
+  "code-property": "#0093a1",
+  "code-text": "#202020",
+  "code-bracket-match": "#d5f2e5",
+};
+
+/**
+ * Rider's code colors for a theme whose code editor sits on `background`: Rider Light on light themes, Rider Dark
+ * on dark ones. A color below 4.5:1 there (3:1 for comments) moves toward black or white just far enough, in 1% steps.
+ */
+function riderCodeColors(light: boolean, background: string): Record<CodeColorKey, string> {
+  const scheme = light ? RIDER_LIGHT_CODE : (Object.fromEntries(
+    Object.entries(DEFAULT_COLORS).filter(([key]) => key.startsWith("code-")),
+  ) as Record<CodeColorKey, string>);
+  const toward = luminance(background) > 0.18 ? "#000000" : "#ffffff";
+  return Object.fromEntries(Object.entries(scheme).map(([key, value]) => {
+    if (key === "code-bracket-match") return [key, value];
+    const minimum = key === "code-comment" ? 3 : 4.5;
+    let step = 0;
+    while (step < 100 && contrast(mix(value, toward, step / 100), background) < minimum) step += 1;
+    return [key, mix(value, toward, step / 100)];
+  })) as Record<CodeColorKey, string>;
+}
+
 /** Haptic White: light chrome, light graph canvas, dark node titles kept. */
 const HAPTIC_WHITE_COLORS: ThemeColors = {
   ...DEFAULT_COLORS,
@@ -356,23 +383,7 @@ const HAPTIC_WHITE_COLORS: ThemeColors = {
   "graph-state-selected": "#d99a1e",
   "graph-state-entry": "#2f9e5c",
   "pin-exec": "#3a3a3a",
-  "code-keyword": "#8a1255",
-  "code-modifier": "#5b2a9e",
-  "code-self": "#8f2216",
-  "code-literal": "#7f3700",
-  "code-number": "#6b4500",
-  "code-escape": "#525100",
-  "code-string": "#1b570d",
-  "code-regexp": "#005a43",
-  "code-type": "#005763",
-  "code-property": "#264f63",
-  "code-function": "#1d4890",
-  "code-namespace": "#43389a",
-  "code-variable": "#4f3d24",
-  "code-operator": "#3a4350",
-  "code-punctuation": "#45423d",
-  "code-comment": "#57534d",
-  "code-doc-comment": "#3f5544",
+  ...riderCodeColors(true, "#c2c2c2"),
   ...Object.fromEntries(
     THEME_COLOR_KEYS.filter((key) => (key.startsWith("pin-") && key !== "pin-exec") || key.startsWith("asset-")).map(
       (key) => [key, mix(DEFAULT_COLORS[key], "#000000", 0.18)],
@@ -498,23 +509,7 @@ function paletteColors(palette: ThemePalette): ThemeColors {
     "asset-script-type": pin(mix(green, cyan, 0.5)),
     "asset-component": pin(mix(purple, palette.mutedForeground, 0.65)),
     "asset-folder": pin(mix(orange, yellow, 0.5)),
-    "code-keyword": pin(pink),
-    "code-modifier": pin(purple),
-    "code-self": pin(red),
-    "code-literal": pin(orange),
-    "code-number": pin(mix(orange, yellow, 0.5)),
-    "code-escape": pin(yellow),
-    "code-string": pin(green),
-    "code-regexp": pin(mix(green, cyan, 0.5)),
-    "code-type": pin(cyan),
-    "code-property": pin(mix(cyan, palette.foreground, 0.5)),
-    "code-function": pin(blue),
-    "code-namespace": pin(mix(blue, purple, 0.5)),
-    "code-variable": mix(palette.foreground, yellow, 0.15),
-    "code-operator": mix(palette.foreground, palette.mutedForeground, 0.5),
-    "code-punctuation": palette.mutedForeground,
-    "code-comment": palette.mutedForeground,
-    "code-doc-comment": mix(palette.mutedForeground, green, 0.25),
+    ...riderCodeColors(light, palette.background),
     "platform-windows": light ? "#0078d4" : DEFAULT_COLORS["platform-windows"],
     "platform-android": light ? "#1d9e5a" : DEFAULT_COLORS["platform-android"],
   };

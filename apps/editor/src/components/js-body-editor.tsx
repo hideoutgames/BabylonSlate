@@ -180,7 +180,8 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
             height: "100%",
             fontSize: "12px",
             backgroundColor: "var(--background)",
-            color: "var(--foreground)",
+            // Names, operators and punctuation keep the scheme's text colour; GLSL and plain text too.
+            color: "var(--code-text)",
           },
           ".cm-content": {
             caretColor: "var(--foreground)",
@@ -191,13 +192,11 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
           ".cm-tooltip": { backgroundColor: "var(--popover)", color: "var(--popover-foreground)", border: "1px solid var(--border)" },
           ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--accent)", color: "var(--accent-foreground)" },
           ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--accent)" },
-          [`.${SEMANTIC_CLASS.namespace}`]: { color: "var(--code-namespace)" },
-          [`.${SEMANTIC_CLASS.literal}`]: { color: "var(--code-literal)" },
-          [`.${SEMANTIC_CLASS.docComment}`]: { color: "var(--code-doc-comment)", fontStyle: "normal" },
-          [`.${SEMANTIC_CLASS.method}`]: { color: "var(--code-function)", fontWeight: "600" },
+          [`.${SEMANTIC_CLASS.keyword}`]: { color: "var(--code-keyword)" },
           [`.${SEMANTIC_CLASS.type}`]: { color: "var(--code-type)" },
-          // The bracket at the caret and its partner; one with no partner reads as a problem.
-          "& .cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--accent)", outline: "1px solid var(--muted-foreground)", borderRadius: "2px" },
+          [`.${SEMANTIC_CLASS.function}`]: { color: "var(--code-function)" },
+          // The bracket at the caret and its partner, on a tinted background; one with no partner reads as a problem.
+          "& .cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--code-bracket-match)" },
           "& .cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket": { backgroundColor: "transparent", color: "var(--destructive)", outline: "1px solid var(--destructive)", borderRadius: "2px" },
           ".cm-haptic-problem": { textDecoration: "underline wavy", textUnderlineOffset: "3px", textDecorationSkipInk: "none" },
           ".cm-haptic-problem-error": { textDecorationColor: "var(--destructive)" },
