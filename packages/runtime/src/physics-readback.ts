@@ -35,6 +35,8 @@ export interface PhysicsReadbackHost {
   passTransforms(): ActorTransformMap;
   /** Keep the cached pre-step world pose fresh for a stepped body's position and rotation. */
   updatePassBodyPose?(actorId: string, pose: PhysicsTransform): void;
+  /** Told just before a body's pose is written to its actor (display interpolation, `PhysicsInterpolation.track`). */
+  beforePoseWrite?(actor: Actor, actorId: string): void;
 }
 
 /** Writes post-step native body poses back to their actors as actor-local transforms. */
@@ -189,6 +191,7 @@ export class PhysicsReadback {
           ? localPhysicsTransform(transform, this.readbackPose(parent), actor.transform)
           : transform;
     }
+    this.host.beforePoseWrite?.(actor, actorId);
     actor.writeTransformPoseFromPhysics(local.position, local.rotation);
     this.host.updatePassBodyPose?.(actorId, transform);
   };

@@ -99,6 +99,7 @@ import type { ScriptRuntime } from "./script-runtime";
 import type { PhysicsWorldSync } from "./physics-sync";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import type { RagdollWorldSync } from "./ragdoll-sync";
+import { PhysicsInterpolation, type PhysicsPose } from "./physics-interpolation";
 import type { RuntimeConsole } from "./runtime-console";
 import type { ActorRealization, ScriptedActorSpawn } from "./actor-realization";
 import { actorLabel } from "./actor-world-transform";
@@ -296,6 +297,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Voices `emit` started and has not stopped, for trace frames and restore; draws their clip and pitch. */
   readonly voices = new RuntimeVoices(() => this.seed);
   readonly particles = new RuntimeParticles();
+  /** Display blend of physics poses between fixed steps; every physics world reports to it. */
+  readonly physicsInterpolation = new PhysicsInterpolation();
   /** Global Parameter Collection values for this Play session (Set/Get Global Parameter). */
   readonly globalParameters = new RuntimeGlobalParameters((message) => this.reportLog(message, "warning", "Global Parameters"), (command) => this.emit(command));
   readonly particleEffects: RuntimeParticleEffects;
@@ -310,6 +313,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     emit: (command) => this.emit(command),
     settled: () => {
       this.ticks.resetAccumulator();
+      this.physicsInterpolation.settle();
       this.admission.flush();
       this.waits.resumeWaiters();
     },
@@ -551,6 +555,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
     // 5. The World and the subsystems that take it directly.
     this.world = createWorld(this, options, registry);
+    this.physicsInterpolation.observe(this.world);
     this.snapshots = createSnapshots(this, options);
     this.ticks = createTickPipeline(this, options);
     this.dynamicMeshes = createDynamicMeshes(this);
@@ -654,6 +659,11 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   getPhysicsSync(): PhysicsWorldSync | null {
     return this.physics.main;
+  }
+
+  physicsPose(actor: Actor): PhysicsPose | null {
+    const pose: PhysicsPose = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
+    return this.physicsInterpolation.copyTruePose(actor, pose) ? pose : null;
   }
 
   getSceneLayerPhysicsSync(layerGuid: string): PhysicsWorldSync | null {
@@ -1282,6 +1292,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     if (!wasBlockingInput && this.blocksInput()) this.resetInputState();
     if (this.paused === wasPaused) return;
     this.ticks.resetAccumulator();
+    this.physicsInterpolation.settle();
     if (this.paused) return;
     this.ticks.discardNextElapsed();
     this.admission.flush();
