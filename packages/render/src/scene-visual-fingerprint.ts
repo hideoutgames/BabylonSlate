@@ -25,7 +25,8 @@ import {
 
 function withoutRenderTransform(properties: Record<string, unknown>): Record<string, unknown> {
   if (!("renderTransform" in properties)) return properties;
-  const { renderTransform: _renderTransform, ...rest } = properties;
+  const rest = { ...properties };
+  delete rest.renderTransform;
   return rest;
 }
 
