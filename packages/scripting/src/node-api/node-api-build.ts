@@ -18,6 +18,7 @@ import { NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } f
 import type { PinType } from "../types";
 import { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";
 import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./node-api-variants";
+import { NODE_API_HANDWRITTEN } from "./node-api-handwritten";
 
 /** A parameter of a node function: a data input of its node, in pin order. */
 export interface NodeApiParam {
@@ -59,6 +60,10 @@ export interface NodeApiFunction {
    * stripped, its outputs their type defaults. Absent for every other node.
    */
   strippedSource?: string;
+  /** Written by hand (`node-api-handwritten.ts`) rather than compiled from a node; its `id` is no node's. */
+  handWritten?: true;
+  /** Arguments the compiler passes after the listed parameters (where the call is), never written by code. */
+  hiddenParams?: number;
   /** Whether its code holds the project's Tag table (a Tags node): each project compiles its own (`NodeApiOptions.tagRegistry`). */
   projectTags?: true;
 }
@@ -457,6 +462,8 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
     }
     functions.push({ ...describe(def, pins, namespace, name, compiled), ...(def.id.startsWith("tags.") ? { projectTags: true as const } : {}) });
   }
+  // Written by hand, so a session-wide build lists them after the nodes' functions.
+  if (!options.only) functions.push(...NODE_API_HANDWRITTEN);
   return { functions, excluded, latentDriver: latent.driver };
 }
 
@@ -529,6 +536,8 @@ export interface NodeApiManifestFunction {
   async: boolean;
   trust?: TrustGateKind;
   description: string;
+  /** Written by hand rather than generated from a node. */
+  handWritten?: true;
 }
 
 /** The node API's names and signatures, and each excluded node's reason: what completions and the reference page show. */
@@ -547,6 +556,7 @@ export function nodeApiManifest(api: NodeApi): NodeApiManifest {
       async: fn.async,
       ...(fn.trust ? { trust: fn.trust } : {}),
       description: fn.description,
+      ...(fn.handWritten ? { handWritten: true as const } : {}),
     })),
     excluded: api.excluded.map(({ id, reason }) => ({ id, reason })),
   };

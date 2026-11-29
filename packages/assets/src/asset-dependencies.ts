@@ -1,3 +1,4 @@
+import { codeAssetReferenceGuids } from "./code-asset-references";
 import {
   areaEmissionTextureGuids,
   consoleCommandMetadataFromGraph,
@@ -556,8 +557,10 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     graph(payload);
     addMany(areaEmissionTextureGuids(payload), false);
   } else if (assetType === CODE_ASSET_TYPE) {
-    // A Code class extends its parent; its source names no asset, and its defaults are plain values.
+    // A Code class extends its parent, and needs every asset its source loads by a literal Asset Reference
+    // (`Engine.Assets.loadAsset("<path>#<guid>")`), which it resolves without waiting. Its defaults are plain values.
     addClass(context.parentClass);
+    if (typeof payload.source === "string") addMany(codeAssetReferenceGuids(payload.source));
   } else if (assetType === "Prefab") {
     components(payload.components);
     addMany(areaEmissionTextureGuids(payload), false);

@@ -1,7 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import type { NodeApiFunction } from "@haptic/scripting";
-import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, JS_MATH_MEMBERS } from "./code-api";
+import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 
 const MEMBER = /^[\w$]*$/;
 
@@ -68,6 +68,12 @@ function mathCompletions(): Completion[] {
  * from the same build finished then.
  */
 export function codeApiCompletions(context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> {
+  // The type argument of `Engine.Assets.loadAsset<…>`: the asset types it checks.
+  const assetType = context.matchBefore(/(?<![\w$.])Engine\.Assets\.loadAsset<[\w$]*$/);
+  if (assetType) {
+    const from = assetType.from + assetType.text.indexOf("<") + 1;
+    return { from, options: [...LOAD_ASSET_TYPES].sort().map((label) => ({ label, type: "type" })), validFor: MEMBER };
+  }
   const member = context.matchBefore(/(?<![\w$.])Engine\.([A-Za-z_$][\w$]*)\.[\w$]*$/);
   const engine = member ? null : context.matchBefore(/(?<![\w$.])Engine\.[\w$]*$/);
   const mathMember = member || engine ? null : context.matchBefore(/(?<![\w$.])Math\.[\w$]*$/);

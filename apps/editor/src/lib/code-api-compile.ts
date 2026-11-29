@@ -10,9 +10,9 @@
  * (`code-api.ts` in the runtime). Lines never move: the helpers go above the module and every
  * anchor moves down with it, so an error still names the line the user wrote.
  */
-import type { TagRegistry, TrustGatedNode } from "@haptic/core";
-import { nodeApiModule, type NodeApiFunction } from "@haptic/scripting";
-import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS } from "./code-api";
+import { findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
+import { LOAD_ASSET_CALL, nodeApiModule, type NodeApiFunction } from "@haptic/scripting";
+import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 import type { CodeCompileResult } from "./code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
 
@@ -162,6 +162,65 @@ export interface CodeApiCompileOptions {
   stripDevelopmentOnly?: boolean;
   /** The project's Tag table, which the Tags functions compile in. */
   tagRegistry?: TagRegistry;
+  /** The project's asset by guid, so a literal Asset Reference to no asset, or to one of another type, is reported. */
+  assetOf?: (guid: string) => { type: string } | undefined;
+}
+
+
+/** What a `loadAsset` call checks at runtime, and the hidden arguments that carry it. */
+type LoadAssetEdit = { at: number; text: string };
+
+/**
+ * The `Engine.Assets.loadAsset` calls of a source: their problems, and the hidden arguments each gets in the
+ * stripped code (the type argument written at the call, which type stripping removes, and where the call is). The
+ * type argument is read from the authored source by `findCodeCalls` (strings and comments never match) and paired
+ * with the stripped call on the same line, as Sucrase keeps lines.
+ */
+function loadAssetCalls(
+  authored: string,
+  stripped: string,
+  where: (line: number) => string,
+  assetOf: CodeApiCompileOptions["assetOf"],
+): { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } {
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  const edits: LoadAssetEdit[] = [];
+  const written = findCodeCalls(authored, LOAD_ASSET_CALL);
+  const compiled = findCodeCalls(stripped, LOAD_ASSET_CALL);
+  const nth = (calls: typeof written, call: (typeof written)[number]) =>
+    calls.filter((other) => other.line === call.line && other.column <= call.column).length;
+  for (const call of compiled) {
+    const index = nth(compiled, call);
+    const source = written.find((other) => other.line === call.line && nth(written, other) === index);
+    const problem = (code: string, message: string, severity?: "warning") =>
+      diagnostics.push({ code, message, line: call.line, column: source?.column ?? call.column, ...(severity ? { severity } : {}) });
+    const explicit = call.arguments[1]?.literal;
+    const type = source?.typeArgument ?? explicit;
+    if (type !== undefined && !LOAD_ASSET_TYPES.has(type)) {
+      problem("code.asset_type", `${type} is not an asset type: loadAsset takes ${[...LOAD_ASSET_TYPES].sort().join(", ")}.`);
+      continue;
+    }
+    const first = call.arguments[0];
+    if (first?.literal !== undefined) {
+      const reference = parseAssetReference(first.literal);
+      if (!reference) {
+        problem("code.asset_reference", `${JSON.stringify(first.literal)} is not an Asset Reference: use Copy Asset Reference in the Content Browser.`);
+        continue;
+      }
+      const asset = assetOf?.(reference.guid);
+      if (assetOf && !asset) {
+        problem("code.asset_missing", `No asset has the reference ${first.literal}, so loadAsset fails when it runs.`, "warning");
+      } else if (asset && type && (isClassAssetType(asset.type) ? "Class" : asset.type) !== type) {
+        problem("code.asset_type_mismatch", `Expected ${type}, but ${reference.path || reference.guid} is ${isClassAssetType(asset.type) ? "Class" : asset.type}.`);
+      }
+    } else if (first) {
+      problem("code.asset_reference_dynamic", "This asset reference is not a literal, so the asset may be missing from an exported game.", "warning");
+    }
+    // The hidden arguments: the type argument (none written is unchecked) and where the call is.
+    const location = JSON.stringify(where(call.line));
+    if (call.arguments.length === 1) edits.push({ at: call.close, text: `, ${type !== undefined ? JSON.stringify(type) : "undefined"}, ${location}` });
+    else if (call.arguments.length === 2) edits.push({ at: call.close, text: `, ${location}` });
+  }
+  return { diagnostics, edits };
 }
 
 /**
@@ -175,7 +234,7 @@ export function applyCodeApi(
   result: CodeCompileResult,
   analysis: Pick<CodeSourceAnalysis, "stripped">,
   parse: CodeApiParse,
-  options: CodeApiCompileOptions = {},
+  options: CodeApiCompileOptions & { source?: string } = {},
 ): CodeCompileResult {
   const entry = result.entry;
   if (!entry || !/\b(?:Engine|Math)\b/.test(analysis.stripped)) return result;
@@ -196,6 +255,11 @@ export function applyCodeApi(
       });
     }
   }
+  const className = entry.className?.trim() || entry.classId;
+  const loads = refs.engine.some((ref) => `Engine.${ref.key}` === LOAD_ASSET_CALL)
+    ? loadAssetCalls(options.source ?? analysis.stripped, analysis.stripped, (line) => `${className} line ${line}`, options.assetOf)
+    : { diagnostics: [], edits: [] };
+  diagnostics.push(...loads.diagnostics.filter((entry) => entry.severity !== "warning"));
   const math = codeNodeApiMath();
   const engineKeys = new Set(refs.engine.map((ref) => ref.key));
   const used = {
@@ -209,7 +273,7 @@ export function applyCodeApi(
     }
   }
   if (diagnostics.length > 0) return { entry: null, diagnostics: [...result.diagnostics, ...diagnostics] };
-  const warnings: CodeSourceDiagnostic[] = [...refs.dynamic].map(([name, at]) => ({
+  const warnings: CodeSourceDiagnostic[] = [...loads.diagnostics.filter((entry) => entry.severity === "warning"), ...[...refs.dynamic].map(([name, at]): CodeSourceDiagnostic => ({
     code: "code.engine_value",
     severity: "warning",
     message: name === "Engine"
@@ -217,7 +281,7 @@ export function applyCodeApi(
       : "Using Math as a value includes every engine Math function in this class's compiled code.",
     line: at.line,
     column: at.column,
-  }));
+  }))];
   const tags = api.functions.some((fn) => fn.projectTags && (used.engine === "all" || used.engine.has(`${fn.namespace}.${fn.name}`)))
     ? codeNodeApiTagSources(options.tagRegistry)
     : undefined;
@@ -241,7 +305,7 @@ export function applyCodeApi(
     { at: span.argumentStart, text: `${CODE_API_SCOPE}.leave(` },
     { at: span.argumentEnd, text: ")", close: true },
     { at: span.end, text: ")", close: true },
-  ])).split("\n");
+  ]).concat(loads.edits)).split("\n");
   if (rewritten.length !== strippedLines.length) throw new Error("Rewriting awaits moved a line.");
   for (let index = 0; index < strippedLines.length; index++) {
     // `export default` is blanked in the module; the rest of the line is the stripped text.

@@ -7,7 +7,7 @@
  * Tags nodes compile the project's Tag table, so each Tag table gets its own compile of them
  * (`codeNodeApiTagSources`).
  */
-import type { TagRegistry } from "@haptic/core";
+import { ASSET_TYPES, type TagRegistry } from "@haptic/core";
 import { buildNodeApi, nodeApiBuilder, nodeApiMathFunctions, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 
@@ -112,3 +112,6 @@ export function codeNodeApiSignature(fn: Pick<NodeApiFunction, "params" | "retur
   const params = fn.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.type}`).join(", ");
   return `(${params}) => ${fn.async ? `Promise<${fn.returns}>` : fn.returns}`;
 }
+
+/** The type names `Engine.Assets.loadAsset<T>` takes: every asset type, and `Class` for Class and Code assets. */
+export const LOAD_ASSET_TYPES: ReadonlySet<string> = new Set([...ASSET_TYPES, "Class"]);

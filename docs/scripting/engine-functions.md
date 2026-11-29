@@ -108,6 +108,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`unloadAsset`](class/unload-asset.md)`(asset: Asset<Asset>, sessionWide?: Bool)` | `void` | Releases every load handle that includes the Asset and belongs to the calling object (or the session with Session Wide). A handle is released whole, so load assets in separate requests to unload them individually. Assets other owners hold, and on-demand loads by sounds, spawned actors and material assignments, are not affected. |
 | [`getAssetLoadState`](class/get-asset-load-state.md)`(asset: Asset<Asset>)` | `AssetLoadState` | Returns Unloaded, Loading, Loaded or Failed. Loaded includes the runtime preparation of the Asset's resources, and an Asset nothing has loaded reads Unloaded. |
 | [`isAssetLoaded`](class/is-asset-loaded.md)`(asset: Asset<Asset>)` | `Bool` | True when the Asset is Loaded: its resources are prepared and ready to use right now. |
+| `loadAsset(reference: String, type?: String)` | `T` | The asset an Asset Reference names, as asset and class pins take it; with a type, checks the asset is of it. Code only: no node. |
 
 ## Audio
 

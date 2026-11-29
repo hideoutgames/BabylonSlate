@@ -132,7 +132,7 @@ export function compileCodeDocumentsWith(
       ancestors,
       ancestorMethods,
       graphId: codeGraphId(doc.path),
-    }), analysisOf(classId)!, tools.parse, options);
+    }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source });
     diagnostics.push(...result.diagnostics.map((entry) => diagnosticOf(doc.path, entry)));
     if (result.entry) bundles.push(result.entry);
   }

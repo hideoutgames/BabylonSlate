@@ -481,6 +481,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   const codeCompileOptions = (parentOf: (id: string) => string | null): CodeCompileOptions => ({
     parentOf,
     tagRegistry: options.projectDocument()?.settings.tags,
+    assetOf: (guid) => {
+      const asset = projectService.registry?.getByGuid(guid);
+      return asset ? { type: asset.header.type } : undefined;
+    },
     codeClassIds: new Set((projectService.registry?.list() ?? [])
       .filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
   });

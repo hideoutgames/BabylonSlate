@@ -35,7 +35,8 @@ describe("the node API", () => {
   });
 
   it("decides about every node: exposed once or excluded with a reason", () => {
-    const exposed = api.functions.map((fn) => fn.id);
+    // Hand-written functions are no node's.
+    const exposed = api.functions.filter((fn) => !fn.handWritten).map((fn) => fn.id);
     const excluded = api.excluded.map((entry) => entry.id);
     expect(new Set(exposed).size).toBe(exposed.length);
     expect(exposed.filter((id) => excluded.includes(id))).toEqual([]);

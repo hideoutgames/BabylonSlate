@@ -49,6 +49,13 @@ describe("node API completions in a Code tab", () => {
     expect(labels.filter((label) => label === "max")).toHaveLength(1);
   });
 
+  it("list loadAsset with its signature, and the asset types inside its type argument", async () => {
+    expect(option(await complete("Engine.Assets.load"), "loadAsset").detail).toBe("(reference: String, type?: String) => T");
+    const types = await complete("const rock = Engine.Assets.loadAsset<Te");
+    expect(types?.from).toBe("const rock = Engine.Assets.loadAsset<".length);
+    expect(types?.options.map((entry) => entry.label)).toEqual(expect.arrayContaining(["Class", "Texture", "Audio", "Material"]));
+  });
+
   it("leave other members to the rest of the source", async () => {
     expect((await complete("this.Engine."))?.options.some((entry) => entry.label === "Actor")).toBeFalsy();
     expect((await complete("this.ctx."))?.options.some((entry) => entry.label === "delay")).toBe(true);

@@ -71,9 +71,10 @@ export function nodeApiModule(
   const functions = [...new Set([...engineFns, ...mathFns])];
   const constant = new Map(functions.map((fn, index) => [fn, `__hapticFn${index}`]));
   const call = (fn: NodeApiFunction) => {
-    const params = fn.params.map((_, index) => `a${index}`).join(", ");
+    const names = Array.from({ length: fn.params.length + (fn.hiddenParams ?? 0) }, (_, index) => `a${index}`);
+    const params = names.join(", ");
     // A function that never reads the context (pure math) works outside a call too.
-    const args = [fn.usesContext ? "scope.ctx()" : "null", ...fn.params.map((_, index) => `a${index}`)].join(", ");
+    const args = [fn.usesContext ? "scope.ctx()" : "null", ...names].join(", ");
     const body = `${constant.get(fn)}(${args})`;
     return `(${params}) => ${fn.async ? `scope.wait(${body})` : body}`;
   };

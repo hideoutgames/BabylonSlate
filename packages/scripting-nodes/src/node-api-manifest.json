@@ -665,7 +665,8 @@
     {"id":"curveObject.valueAtTimeColor","call":"Engine.Curve.getValueAtTimeColorCurve","params":[{"name":"target","type":"ColorCurveObject","optional":false},{"name":"time","type":"Float","optional":false}],"returns":"Color","async":false,"description":""},
     {"id":"curveObject.timeRangeColor","call":"Engine.Curve.getTimeRangeColorCurve","params":[{"name":"target","type":"ColorCurveObject","optional":false}],"returns":"FloatRange","async":false,"description":""},
     {"id":"curveObject.keyCountColor","call":"Engine.Curve.getKeyCountColorCurve","params":[{"name":"target","type":"ColorCurveObject","optional":false}],"returns":"Int","async":false,"description":""},
-    {"id":"curveObject.curveColor","call":"Engine.Curve.getColorCurve","params":[{"name":"target","type":"ColorCurveObject","optional":false}],"returns":"ColorCurve","async":false,"description":""}
+    {"id":"curveObject.curveColor","call":"Engine.Curve.getColorCurve","params":[{"name":"target","type":"ColorCurveObject","optional":false}],"returns":"ColorCurve","async":false,"description":""},
+    {"id":"handwritten:Engine.Assets.loadAsset","call":"Engine.Assets.loadAsset","params":[{"name":"reference","type":"String","optional":false},{"name":"type","type":"String","optional":true}],"returns":"T","async":false,"description":"The asset an Asset Reference names, as asset and class pins take it; with a type, checks the asset is of it.","handWritten":true}
   ],
   "excluded": [
     {"id":"flow.event.movementStarted","reason":"Flow control and events: use if, switch, loops, await and the class's methods."},

@@ -198,7 +198,7 @@ describe("Code assets", () => {
   it("add node API functions made only of the node registry's code generation, whatever the asset's data says", async () => {
     const tools = await loadCodeTools();
     // `Engine` used as a value carries every node function, so every one is checked.
-    const source = "export default class Door extends Actor {\n  speed = 1;\n  async beginPlay() {\n    const all = Engine;\n    await all.Timers.delay(Math.lerp(0, 1, 0.5));\n  }\n}\n";
+    const source = "export default class Door extends Actor {\n  speed = 1;\n  async beginPlay() {\n    const all = Engine;\n    await all.Timers.delay(Math.lerp(0, 1, 0.5));\n    Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\");\n  }\n}\n";
     const compileAs = (path: string, className: string, data: unknown) => compileCodeDocumentsWith(tools, [{
       path, className, parentClassId: "Actor",
       content: { source, tickEnabled: true, tickInterval: data, defaults: { speed: data, [String(data)]: data } },
@@ -208,6 +208,8 @@ describe("Code assets", () => {
     const module = hostile.bundles[0]!.source;
     expect(module).toContain("function __hapticCodeApi(scope) {");
     expect(injection(module)).toBeNull();
+    // The class name reaches loadAsset's hidden location argument only as a JSON string literal.
+    expect(module).toContain(`, "Texture", ${JSON.stringify(`${HOSTILE} line 6`)})`);
     // The functions' text is the same for any asset: none of its data reaches them.
     const plain = compileAs("assets/Door.code.hasset", "Door", 0).bundles[0]!.source;
     const helpers = (text: string) => text.slice(0, text.indexOf("export function __define("));

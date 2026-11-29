@@ -31,6 +31,20 @@ function asset(
 }
 
 describe("collectExportReachability", () => {
+  it("packs the assets a Code class loads by a literal Asset Reference, as its saved dependencies list them", () => {
+    const source = "export default class Door extends Actor {\n  beginPlay() { Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\"); }\n}\n";
+    const metadata = collectAssetDependencyMetadata("Code", { source }, { parentClass: "Actor" });
+    const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => "Actor",
+      assets: [
+        asset({ guid: "scene", name: "Scene", type: "Scene", dependencies: ["door"] }),
+        asset({ guid: "door", name: "Door", type: "Code", path: "assets/Door.code.hasset", ...metadata }),
+        asset({ guid: "rock", name: "Rock", type: "Texture" }),
+        asset({ guid: "unused", name: "Unused", type: "Texture" }),
+      ],
+      sceneByGuid: () => null, graphByGuid: () => null,
+    });
+    expect(result.ok && result.value.guids).toEqual(["door", "rock", "scene"]);
+  });
   it("includes registered debug commands and their deferred resources without requiring scene references", () => {
     const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null,
       assets: [asset({ guid: "scene", name: "Scene", type: "Scene" }),
