@@ -701,6 +701,15 @@ export class ScriptHost {
     this.fireComponentOwnerEvent(component, event, args);
   }
 
+  /** The class id of the loaded Code asset `assetGuid` (a Code Component's asset), or null. */
+  codeClassIdForAsset(assetGuid: string): string | null {
+    if (!assetGuid) return null;
+    for (const [classId, loaded] of this.byClassId) {
+      if (loaded.some((entry) => entry.script.code !== undefined && entry.script.assetGuid === assetGuid)) return classId;
+    }
+    return null;
+  }
+
   hasClass(classId: string): boolean {
     return (this.byClassId.get(classId)?.length ?? 0) > 0;
   }

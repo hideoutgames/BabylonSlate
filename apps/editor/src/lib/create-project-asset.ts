@@ -4,6 +4,7 @@ import {
   type AssetRegistry,
   type IndexedAsset,
 } from "@haptic/assets";
+import { isClassAssetType } from "@haptic/core";
 import type { DataDefinitionAsset, DataTreeAsset, SerializedGraph, ViewportMode } from "@haptic/core";
 import { validateDataDefinition, validateDataTree, type TypeSchemas } from "@haptic/scripting";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
@@ -15,6 +16,7 @@ import {
   CREATABLE_ASSET_TYPES,
   buildNewAssetResult,
   buildParentClassTreeRows,
+  parentClassPickerScope,
   classIdFromClassAsset,
   classParentLookup,
   defaultParentClassForType,
@@ -91,11 +93,11 @@ export async function createProjectAsset(options: {
   const fileName = newAssetFileName(type, name);
   if (!fileName) throw new Error("Enter a name for the new asset.");
   const parentClass =
-    type === "Class"
+    isClassAssetType(type)
       ? (options.parentClass ?? defaultParentClassForType(type))
       : defaultParentClassForType(type);
   if (
-    type === "Class" &&
+    isClassAssetType(type) &&
     walkAncestry(parentClass, options.classParentOf ?? engineParentOf).length >=
       MAX_CLASS_INHERITANCE_DEPTH
   ) {
@@ -192,7 +194,7 @@ export function uniqueNewAssetName(options: {
   classIds?: Iterable<string>;
 }): string {
   const { type } = options;
-  const isClass = type === "Class";
+  const isClass = isClassAssetType(type);
   const fallback = `New${type}`;
   const requested = options.preferred?.trim() || fallback;
   const name = isClass ? sanitizeClassName(requested) || fallback : requested;
@@ -223,15 +225,17 @@ export function uniqueNewAssetName(options: {
 }
 
 /**
- * New Asset's Class parent rule: an engine base class or project Class, not in
- * the SceneLayer lineage, below the inheritance depth limit.
+ * New Asset's parent rule for a Class (or, with `type` Code, a Code asset): a parent the picker
+ * offers (`parentClassPickerScope`), not in the SceneLayer lineage, below the inheritance depth limit.
  */
 export function isNewClassParentAllowed(
   parentClass: string,
   assets: Parameters<typeof buildParentClassTreeRows>[0],
+  type: string = "Class",
 ): boolean {
   return buildParentClassTreeRows(assets, {
     maxDepth: MAX_CLASS_INHERITANCE_DEPTH,
+    ...parentClassPickerScope(type),
   }).some((row) => row.id === parentClass && row.selectable);
 }
 
@@ -319,21 +323,21 @@ export async function createPickerAsset(options: {
   const { registry, type } = options;
   const assets = registry.list();
   const parentClass =
-    type === "Class"
+    isClassAssetType(type)
       ? options.parentClass?.trim() || defaultParentClassForType(type)
       : options.parentClass;
   if (
-    type === "Class" &&
+    isClassAssetType(type) &&
     parentClass &&
-    !isNewClassParentAllowed(parentClass, assets)
+    !isNewClassParentAllowed(parentClass, assets, type)
   ) {
-    throw new Error(`A new Class cannot be a child of ${parentClass}.`);
+    throw new Error(`A new ${type} asset cannot be a child of ${parentClass}.`);
   }
   const folder = pickerCreateFolder(options.ownerPath, registry.listRoots());
   const classIds =
-    type === "Class"
+    isClassAssetType(type)
       ? assets
-          .filter((asset) => asset.header.type === "Class")
+          .filter((asset) => isClassAssetType(asset.header.type))
           .map((asset) => classIdFromClassAsset(asset))
       : undefined;
   const name = uniqueNewAssetName({

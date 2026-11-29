@@ -36,6 +36,7 @@ import { cn } from "@haptic/ui/lib/utils";
 import {
   CREATABLE_ASSET_TYPE_GROUPS,
   buildParentClassTreeRows,
+  parentClassPickerScope,
   classParentLookup,
   creatableAssetTypeDescription,
   creatableAssetTypeLabel,
@@ -309,6 +310,9 @@ export function ContentBrowserNewAssetDialog({
   const type = extensionType ? null : builtInType;
   const selectedVisual = extensionType ? extensionAssetTypeVisual(extensionType) : resolveTypeVisual({ assetType: builtInType });
   const isData = type === "DataTree";
+  // A Class and a Code asset pick their parent from the same tree; a Code asset's lists Code parents only.
+  const isClassType = type === "Class" || type === "Code";
+  const parentLabel = type === "Code" ? "Parent" : "Parent Class";
   const isClip = type === "TimelineClip2D" || type === "TimelineClip3D";
   // The same rule as Rename, so a created name can always be renamed back.
   const nameError = name.trim() ? contentEntryNameError(name) : null;
@@ -330,8 +334,9 @@ export function ContentBrowserNewAssetDialog({
       buildParentClassTreeRows(classAssets, {
         search: parentSearch,
         maxDepth: MAX_CLASS_INHERITANCE_DEPTH,
+        ...parentClassPickerScope(type ?? "Class"),
       }),
-    [classAssets, parentSearch],
+    [classAssets, parentSearch, type],
   );
 
   return (
@@ -362,7 +367,7 @@ export function ContentBrowserNewAssetDialog({
           <div
             className={cn(
               "flex shrink-0 flex-col gap-3 p-3",
-              type === "Class" && "border-b",
+              isClassType && "border-b",
             )}
           >
             {phone ? (
@@ -396,7 +401,7 @@ export function ContentBrowserNewAssetDialog({
             )}
             <FieldGroup>
               <Field data-invalid={nameInvalid || undefined} className={cn(phone && PHONE_ROW_FIELD)}>
-                <FieldLabel htmlFor="new-asset-name" className={cn(phone && PHONE_ROW_LABEL)}>Name</FieldLabel>
+                <FieldLabel htmlFor="new-asset-name" className={cn(phone && PHONE_ROW_LABEL)}>{type === "Code" ? "Class Name" : "Name"}</FieldLabel>
                 <Input
                   ref={nameRef}
                   id="new-asset-name"
@@ -487,17 +492,17 @@ export function ContentBrowserNewAssetDialog({
               />
             ) : null}
           </div>
-          {type === "Class" ? (
+          {isClassType ? (
             // Takes the height the form leaves, never under five rows; below
             // that the details scroll as a whole.
             <div className="flex flex-1 flex-col">
               <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
-                <FieldLabel className={phone ? PHONE_ROW_LABEL : "shrink-0 whitespace-nowrap"}>Parent Class</FieldLabel>
+                <FieldLabel className={phone ? PHONE_ROW_LABEL : "shrink-0 whitespace-nowrap"}>{parentLabel}</FieldLabel>
                 <SearchInput
                   value={parentSearch}
                   onChange={setParentSearch}
                   placeholder="Search Classes"
-                  aria-label="Search Parent Classes"
+                  aria-label={`Search ${parentLabel}`}
                   className={cn(
                     "min-h-[var(--chrome-row,28px)]",
                     touchSizing && "h-11",
@@ -511,7 +516,7 @@ export function ContentBrowserNewAssetDialog({
                 <div className="absolute inset-0">
                 <TreeView
                   data-testid="new-asset-parent"
-                  aria-label="Parent Class"
+                  aria-label={parentLabel}
                   selectedId={parentClass}
                   emptyLabel="No parent classes match the search."
                   nodes={parentRows.filter((row) => parentSearch || !walkAncestry(row.id, parentOf).slice(1).some((id) => collapsedParents.has(id))).map((row) => ({

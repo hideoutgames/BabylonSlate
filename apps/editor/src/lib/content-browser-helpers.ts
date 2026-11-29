@@ -22,6 +22,7 @@ import {
 } from "@haptic/editor-kit";
 import { classIdForGraphPath } from "../services/script-compiler";
 import {
+  CODE_ENGINE_BASE_CLASSES,
   ENGINE_BASE_CLASSES,
   classIdFromClassAsset,
   classParentLookup,
@@ -231,6 +232,16 @@ export function buildParentClassTreeRows(
     }
   }
   return rows.filter((row) => matched.has(row.id));
+}
+
+/**
+ * The parents New Asset offers a class of `type`: a Class extends an engine base, a Class or a
+ * Code asset; a Code asset extends an engine base with a Code lifecycle or another Code asset.
+ */
+export function parentClassPickerScope(type: string): { projectTypes: readonly string[]; engineBases: readonly string[] } {
+  return type === "Code"
+    ? { projectTypes: ["Code"], engineBases: CODE_ENGINE_BASE_CLASSES }
+    : { projectTypes: CLASS_ASSET_TYPES, engineBases: ENGINE_BASE_CLASSES };
 }
 
 /** Asset types creatable from the Content Browser New Asset flow. */

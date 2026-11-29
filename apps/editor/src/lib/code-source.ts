@@ -102,7 +102,8 @@ export function stripTypeScriptModule(transform: SucraseTransform, source: strin
   } catch (error) {
     const loc = (error as { loc?: { line: number; column: number } }).loc;
     const message = (error instanceof Error ? error.message : String(error)).replace(/ \(\d+:\d+\)$/, "");
-    return { error: { code: "code.syntax", message, line: loc?.line ?? 1, column: (loc?.column ?? 0) + 1 } };
+    // Sucrase's columns are 1-based already.
+    return { error: { code: "code.syntax", message, line: loc?.line ?? 1, column: Math.max(1, loc?.column ?? 1) } };
   }
   if (code.split("\n").length !== source.split("\n").length) {
     return { error: { code: "code.syntax", message: "The TypeScript could not be converted line for line.", line: 1, column: 1 } };

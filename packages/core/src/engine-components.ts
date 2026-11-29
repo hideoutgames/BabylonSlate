@@ -54,6 +54,7 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "RagdollComponent", placement: "world", surface: null },
   { classId: "AnimationGraphComponent", placement: "any", surface: null },
   { classId: "BehaviourTreeComponent", placement: "any", surface: null },
+  { classId: "CodeComponent", placement: "any", surface: null },
   { classId: "NavAgentComponent", placement: "any", surface: null },
   { classId: "NavMeshComponent", placement: "any", surface: null },
   { classId: "NavMeshBlockerComponent", placement: "any", surface: null },
@@ -107,6 +108,7 @@ export const TRANSFORMLESS_COMPONENT_CLASS_IDS: ReadonlySet<EngineComponentClass
   "MovementComponent",
   "DeformerComponent",
   "SaveGameComponent",
+  "CodeComponent",
 ]);
 
 /** Whether an engine component class has a local transform. A user subclass inherits the answer of its engine base. */

@@ -1,5 +1,5 @@
 import {
-  SourceRevisionChangedError, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
+  SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
   parseText2DProperties, readTimelineClipSummaries, renderEffectsAssetGuids, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedScene,
 } from "@haptic/core";
@@ -292,7 +292,7 @@ export function requiredProjectAssets(registry: AssetRegistry, project: ProjectD
   const settings = project.settings;
   const roots = [settings.audio.audioMixerGuid, ...renderEffectsAssetGuids(settings.render.effects),
     ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)];
-  const classes = registry.list().filter(asset => asset.header.type === "Class");
+  const classes = registry.list().filter(asset => isClassAssetType(asset.header.type));
   // Game Instance and parentClass settings name compile class ids.
   const byId = new Map(classes.map(asset => [classIdFromClassAsset(asset), asset] as const));
   const classId = settings.gameInstanceClass;
@@ -873,7 +873,7 @@ async function acquirePlayAssetSourcesAttempt(
       // What its Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a Load On Demand one).
       spawnableLights: spawnableLightsOfLoad({
         scripts: game.scripts, assets: [...required].map((guid) => ({ guid, dependencies: host.registry.dependenciesFor(guid) })),
-        isClass: (guid) => host.registry.getByGuid(guid)?.header.type === "Class",
+        isClass: (guid) => isClassAssetType(host.registry.getByGuid(guid)?.header.type),
       }),
     };
     controls.push(...packedPlayControls(content).filter((control) => control.type !== "loadNavMesh"));
@@ -984,7 +984,7 @@ function computePlayText2DFontStacks(host: PlayAssetSourceHost, preparedFamilies
   };
 }
 
-export const SCRIPT_ASSET_TYPES: ReadonlySet<string> = new Set(["Class", "AnimationGraph3D", "AnimationGraph2D"]);
+export const SCRIPT_ASSET_TYPES: ReadonlySet<string> = new Set(["Class", "Code", "AnimationGraph3D", "AnimationGraph2D"]);
 /** Assets that may embed a script (SceneScript, SceneLayerScript). */
 export const EMBEDDED_SCRIPT_OWNER_TYPES: ReadonlySet<string> = new Set(["Scene", "SceneLayer"]);
 const COMPILE_INPUT_TYPES = new Set([...SCRIPT_ASSET_TYPES, "InputAction", "InputAxis", "DataDefinition", "DataTree", "Enum", "Structure", "ScriptInterface"]);

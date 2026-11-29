@@ -1,5 +1,5 @@
 import { isProjectOpenElsewhere, isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
-import { newGuid, normalizeDataDefinitionAsset, normalizeDataTreeAsset } from "@haptic/core";
+import { CODE_ASSET_TYPE, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset } from "@haptic/core";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
 import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
@@ -1658,6 +1658,7 @@ export class ProjectService {
       return normalizeSceneLayer(content);
     }
     if (kind === "prefab") return { ...normalizePrefab(content) };
+    if (kind === "code") return { ...normalizeCodeAsset(content) };
     if (kind === "graph") {
       return requireClassGraphPayload(
         content as unknown as Record<string, unknown>,
@@ -1851,7 +1852,8 @@ export class ProjectService {
     const parentClass =
       options?.parentClass !== undefined
         ? options.parentClass
-        : existing?.parentClass ?? (type === "Class" ? "Actor" : null);
+        : existing?.parentClass ?? (type === "Class" ? "Actor" : type === CODE_ASSET_TYPE ? "Object" : null);
+    if (type === CODE_ASSET_TYPE) content = { ...normalizeCodeAsset(content) };
     // Imported assets keep their settings in the header beside their binary
     // chunks; a Font's MSDF attach merges into that header payload.
     // A Model and an Animation keep their payload in the document chunk and a summary in the header
@@ -1902,7 +1904,10 @@ export class ProjectService {
         headerPayload: storeInHeader
           ? payloadToSave
           : undefined,
-        headerMeta: headerMetaForSave(type, content),
+        // A Code asset's members come from its parsed source, so graph Classes extending it read them from the header.
+        headerMeta: type === CODE_ASSET_TYPE
+          ? { ...await (await import("./code-compiler")).codeHeaderMetaForSave(content, parentClass) }
+          : headerMetaForSave(type, content),
         dependencyMetadata: assetHeaderDependencyMetadata(
           type,
           payloadToSave,

@@ -173,6 +173,32 @@ describe("Code assets compiled and run", () => {
     }
   });
 
+  it("runs a Code Component's class with the component as self, the actor as owner and its own variable values", async () => {
+    const { bundles } = await compile([{
+      name: "Spinner", parent: "ActorComponent", source: `export default class Spinner extends ActorComponent {
+  speed = 90;
+  beginPlay() { this.log(this.self.classId, this.owner?.classId, this.speed); }
+  tick() { this.speed += 1; }
+}`,
+    }]);
+    // Play keys each script by its asset's guid, which the component names.
+    const scripts = bundles.map((bundle) => ({ ...bundle, assetGuid: "spinner-guid" }));
+    const { runtime, logs } = await session(scripts, [
+      createActor("a", "A", { components: [{ id: "code", classId: "CodeComponent", properties: { codeGuid: "spinner-guid" } }] }),
+      createActor("b", "B", { components: [{ id: "code", classId: "CodeComponent", properties: { codeGuid: "spinner-guid", Speed: 5 } }] }),
+      createActor("c", "C", { components: [{ id: "code", classId: "CodeComponent", properties: { codeGuid: null } }] }),
+    ]);
+    try {
+      runtime.tick();
+      expect(logs()).toEqual(["CodeComponent Actor 90", "CodeComponent Actor 5"]);
+      const speeds = runtime.getWorld().getActors().flatMap((actor) => actor.components.filter((component) => component.classId === "CodeComponent")
+        .map((component) => component.getVariable("Speed")));
+      expect(speeds).toEqual([91, 6, undefined]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("runs a Game Instance class's init and end", async () => {
     const { bundles } = await compile([{
       name: "Match", parent: "GameInstance", source: `export default class Match extends GameInstance {

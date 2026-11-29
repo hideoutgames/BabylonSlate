@@ -84,6 +84,8 @@ export function defaultComponentAuthoringProperties(
       return { graphGuid: null };
     case "BehaviourTreeComponent":
       return { treeGuid: null, blackboardGuid: null };
+    case "CodeComponent":
+      return { codeGuid: null };
     case "NavAgentComponent":
       return { ...DEFAULT_NAV_AGENT_PARAMS };
     case "NavMeshComponent":
