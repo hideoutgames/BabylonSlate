@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colliderAffectsNavigation, navBodyMotion, parseColliderAffectsNavigation } from "./navigation-colliders";
+import { colliderAffectsNavigation, meshAffectsNavigation, navBodyMotion, parseColliderAffectsNavigation } from "./navigation-colliders";
 
 type Actor = { id: string; parentId?: string | null; components: Array<{ classId: string; properties?: Record<string, unknown> }> };
 const collider = (properties: Record<string, unknown> = {}) => ({ classId: "ColliderComponent", properties: { shape: { kind: "box2d" }, ...properties } });
@@ -62,6 +62,28 @@ describe("colliderAffectsNavigation", () => {
   ] as const)("in 3D carves with %s: %s", (_, properties, components, expected) => {
     const shape = { classId: "ColliderComponent", properties: { shape: { kind: "box" }, ...properties } };
     expect(colliderAffectsNavigation(actor("a", [...components, shape]), shape, undefined, "3d")).toBe(expected);
+  });
+
+  it.each([
+    ["Auto with no body", {}, [], true],
+    ["Auto on a static body", {}, [rigid("static")], true],
+    ["Auto on a dynamic body", {}, [rigid("dynamic")], false],
+    ["Auto on a kinematic body", {}, [rigid("kinematic")], false],
+    ["Auto on a Movement actor", {}, [{ classId: "MovementComponent" }], false],
+    ["Auto on a Nav Agent", {}, [{ classId: "NavAgentComponent" }], false],
+    ["Always on a Nav Agent", { affectsNavigation: "always" }, [{ classId: "NavAgentComponent" }], true],
+    ["Never with no body", { affectsNavigation: "never" }, [], false],
+  ] as const)("a 3D Mesh carves with %s: %s", (_, properties, components, expected) => {
+    const mesh = { classId: "MeshComponent", properties: { meshKind: "box", ...properties } };
+    expect(meshAffectsNavigation(actor("a", [...components, mesh]), mesh)).toBe(expected);
+  });
+
+  it("leaves out a Mesh a moving ancestor or a Nav Agent ancestor carries", () => {
+    const mesh = { classId: "MeshComponent", properties: {} };
+    const child = actor("child", [mesh], "root");
+    expect(meshAffectsNavigation(child, mesh, new Map([["root", actor("root", [rigid("dynamic")])]]))).toBe(false);
+    expect(meshAffectsNavigation(child, mesh, new Map([["root", actor("root", [{ classId: "NavAgentComponent" }])]]))).toBe(false);
+    expect(meshAffectsNavigation(child, mesh, new Map([["root", actor("root", [rigid("static")])]]))).toBe(true);
   });
 
   it("reads an unknown setting as Auto and classifies bodies", () => {

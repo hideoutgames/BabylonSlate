@@ -476,6 +476,21 @@ describe("componentPropertyRows", () => {
       .toMatchObject({ value: "always" });
   });
 
+  it("offers a 3D MeshComponent's Affects Navigation, Auto by default, and no such row in 2D", () => {
+    const { rows, update } = rowsFor({ id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" } }, { physicsWorld: "3d" });
+    const navigation = rows.find((row) => row.id.endsWith("-affectsNavigation"));
+    if (navigation?.kind !== "enum") throw new Error("Missing Affects Navigation row");
+    expect([navigation.label, navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["Affects Navigation", "auto", "Auto", "Always", "Never"]);
+    navigation.onChange("never");
+    expect(update).toHaveBeenCalledWith("affectsNavigation", "never");
+    // Stored, it is the row's value and never a second, generic row.
+    const stored = rowsFor({ id: "mesh", classId: "MeshComponent", properties: { affectsNavigation: "always" } }, { physicsWorld: "3d" }).rows
+      .filter((row) => row.id.endsWith("-affectsNavigation"));
+    expect(stored.map((row) => row.kind === "enum" && row.value)).toEqual(["always"]);
+    expect(rowsFor({ id: "mesh", classId: "MeshComponent", properties: { affectsNavigation: "always" } }, { physicsWorld: "2d" }).rows
+      .some((row) => row.id.endsWith("-affectsNavigation"))).toBe(false);
+  });
+
   it("exposes MeshComponent.assetGuid as a Model asset pick", () => {
     const { rows, onPickAsset } = rowsFor({
       id: "mesh",

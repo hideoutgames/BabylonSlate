@@ -48,6 +48,37 @@ export function navActorStaysPut(actor: NavActor, actorsById?: ReadonlyMap<strin
 }
 
 /**
+ * Whether an actor or an ancestor is steered by a Nav Agent, which moves it without a body: the crowd places it.
+ * A cycle stops the walk.
+ */
+function carriedByNavAgent(actor: NavActor, actorsById?: ReadonlyMap<string, NavActor>): boolean {
+  const seen = new Set<string>();
+  for (let current: NavActor | undefined = actor; current;) {
+    if (current.components.some((component) => component.classId === "NavAgentComponent")) return true;
+    const parentId: string | null | undefined = current.parentId;
+    if (!parentId || !actorsById || seen.has(parentId)) return false;
+    seen.add(parentId);
+    current = actorsById.get(parentId);
+  }
+  return false;
+}
+
+/**
+ * Whether a 3D Mesh component's geometry carves the nav bake: `always` always, `never` never, `auto` only when its
+ * actor stays put as a 2D Collider's must (`navActorStaysPut`) and no Nav Agent steers it or an ancestor, so a
+ * character's own Mesh never blocks the navmesh it walks on.
+ */
+export function meshAffectsNavigation(
+  actor: NavActor,
+  mesh: NavComponent,
+  actorsById?: ReadonlyMap<string, NavActor>,
+): boolean {
+  const mode = parseColliderAffectsNavigation(mesh.properties?.affectsNavigation);
+  if (mode !== "auto") return mode === "always";
+  return navActorStaysPut(actor, actorsById) && !carriedByNavAgent(actor, actorsById);
+}
+
+/**
  * Whether a Collider carves the nav bake (a 2D one walls it and editor Drop stands on it). Never a trigger or a Light
  * Only Collider; `never` never; `always` always, moving or not; `auto` in 2D only when its actor stays put
  * (`navActorStaysPut`), and in 3D never, so a 3D bake is its Mesh geometry unless a Collider asks for more.

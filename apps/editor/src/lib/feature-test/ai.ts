@@ -32,7 +32,7 @@ import {
   type NavColliderShape,
   type NavMeshGenerateInput,
 } from "@haptic/navigation";
-import { colliderAffectsNavigation, parseColliderProperties } from "@haptic/physics";
+import { colliderAffectsNavigation, meshAffectsNavigation, parseColliderProperties } from "@haptic/physics";
 import {
   actor,
   comp,
@@ -254,6 +254,10 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
     ]),
   );
   caption("ft-ai-kinematic-crate", zone.at(6, crateSize[1] + 0.4, -6), "Kinematic Crate");
+  // A thin rug: its Mesh's Affects Navigation Never keeps the step out of the bake.
+  const rug = meshComp("ft-ai-rug-mesh", "box", { materialGuid: materials.surfaceInstance ?? null });
+  rug.properties.affectsNavigation = "never";
+  add(actor("ft-ai-rug", "Navigation Never Rug", tf(zone.at(-4.5, 0.05, 6), { scale: boxScale([3, 0.1, 2]) }), [rug]));
 
   for (let index = 0; index < GUARD_COUNT; index += 1) {
     const n = index + 1;
@@ -308,11 +312,13 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
 
 /**
  * Recast bake input for the arena, or null without a NavMeshComponent: the
- * same triangles the editor 3D collector gathers (primitive MeshComponent
- * world meshes whose AABB meets the bake bounds, the shapes of Colliders
- * that affect navigation, then static unwalkable blockers) and the same settings. Crowd agents (NavAgentComponent actors)
- * are left out so guards never carve their own spawn; model meshes are not
- * reproduced, so the arena keeps its Mannequin above the bake bounds.
+ * same triangles the editor 3D collector gathers (world meshes of primitive
+ * MeshComponents that affect navigation whose AABB meets the bake bounds, the
+ * shapes of Colliders that affect navigation, then static unwalkable
+ * blockers) and the same settings. The Nav Agent guards, the kinematic crate
+ * and the Never rug carve nothing with their Meshes, so guards never carve
+ * their own spawn; model meshes are not reproduced, so the arena keeps its
+ * Mannequin above the bake bounds.
  */
 export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerateInput | null {
   if (scene.viewportMode === "2d") return null;
@@ -327,9 +333,10 @@ export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerate
   const actorsById = new Map<string, SerializedActor>(scene.actors.map((entry) => [entry.id, entry] as const));
   const parts: NavBakeMeshPart[] = [];
   for (const owner of scene.actors) {
-    if (owner.components.some((component) => component.classId === "NavAgentComponent")) continue;
     for (const component of owner.components) {
       if (component.classId !== "MeshComponent" || component.properties.assetGuid) continue;
+      // Guards (Nav Agents) and the kinematic crate move, so their Meshes carve nothing; nor does the Never rug.
+      if (!meshAffectsNavigation(owner, component, actorsById)) continue;
       const local = primitiveTriangles(component.properties.meshKind);
       if (!local) continue;
       const positions = transformPositions(local.positions, componentWorldMatrix(actorsById, owner, component));
