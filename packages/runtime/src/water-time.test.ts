@@ -14,11 +14,19 @@ const waveHeightAt = (time: number) =>
 const ocean = (): SerializedActor => createActor("sea", "Sea", { classId: "Hero", components: [
   { id: "surface", classId: "WaterOceanComponent", properties: {} },
 ] });
+/** A body far below the water: a world without one idles and evaluates no water for buoyancy. */
+const floor = (): SerializedActor => createActor("floor", "Floor", {
+    transform: { position: [0, -100, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    components: [
+      { id: "floor-body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
+      { id: "floor-shape", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 1, y: 1, z: 1 } } } },
+    ],
+  });
 
 async function waterRuntime(dt: number, onCommand?: (command: CommandMessage) => void) {
   const runtime = createInProcessRuntime({
     seed: 1, dt, preferSoftwarePhysics: true, physicsWorld: "3d", onCommand,
-    playScene: { name: "Water", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [ocean()] },
+    playScene: { name: "Water", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [ocean(), floor()] },
   });
   await runtime.loadScripts([{
     assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],

@@ -115,6 +115,14 @@ describe("Project Water Blend Distance in Play", () => {
       transform: { position: [0, 0.4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [{ id: "river-surface", classId: "WaterRiverComponent", properties: { assetGuid: "water", width: 8, points: [[0, 0, -60], [0, 0, -10]] } }],
     }),
+    // A body far below the water: a world without one idles and evaluates no water for buoyancy.
+    createActor("floor", "Floor", {
+      transform: { position: [0, -100, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [
+        { id: "floor-body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
+        { id: "floor-shape", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 1, y: 1, z: 1 } } } },
+      ],
+    }),
   ];
   it.each([{ blendDistance: undefined, blends: true }, { blendDistance: 0, blends: false }])(
     "applies Water Blend Distance $blendDistance to the physics world's water, before and after the native backend loads",
