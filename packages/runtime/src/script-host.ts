@@ -1,4 +1,4 @@
-import { loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
 import {
   interfaceHandlerKey,
   isCreatableObjectChain,
@@ -82,6 +82,13 @@ type IndexedEntryPoint = {
 };
 
 const NO_ENTRY_POINTS: readonly IndexedEntryPoint[] = [];
+
+/** The class whose Event Physics Tick runs for `owner`: a Code Component's bound Code class (as its other hooks), else its own. */
+function physicsTickClassId(owner: EngineObject): string {
+  if (owner.classId !== CODE_COMPONENT_CLASS_ID) return owner.classId;
+  const bound = owner.getVariable(CODE_COMPONENT_CLASS_PROPERTY);
+  return typeof bound === "string" && bound ? bound : owner.classId;
+}
 
 /**
  * Loads compiled graph modules and binds their entry points to actor
@@ -596,7 +603,7 @@ export class ScriptHost {
    * when it is an Actor, an Actor Component or a Scene or Scene Layer script whose Class implements the event.
    */
   notePhysicsTickOwner(owner: EngineObject): void {
-    if (!owner.destroyed && canOwnPhysicsTick(owner) && this.handlesPhysicsTick(owner.classId)) this.physicsTickOwners.add(owner);
+    if (!owner.destroyed && canOwnPhysicsTick(owner) && this.handlesPhysicsTick(physicsTickClassId(owner))) this.physicsTickOwners.add(owner);
   }
 
   /** After a script load or replacement: registers again, from the created live owners, those whose Class now implements the event. */
@@ -630,7 +637,7 @@ export class ScriptHost {
 
   private dispatchPhysicsTick(owner: EngineObject): void {
     if (this.physicsTickAdmit?.(owner) !== true) return;
-    const loaded = this.lifecycleScriptsFor(owner.classId, PHYSICS_TICK_EVENT);
+    const loaded = this.lifecycleScriptsFor(physicsTickClassId(owner), PHYSICS_TICK_EVENT);
     if (!loaded) return;
     const previous = this.eventDeltaSeconds;
     this.eventDeltaSeconds = this.physicsTickStepSeconds;
