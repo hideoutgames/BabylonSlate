@@ -8,7 +8,7 @@ import {
   arrayOf,
   defaultValueLiteral,
 } from "@haptic/scripting";
-import { hoistCowHelpers } from "./cow-helpers";
+import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
 import { hasValueTypePin, MAKE_CONTAINER_MAX_COUNT, valueIndexOf } from "./map";
 
@@ -110,7 +110,7 @@ export const arrayMapNodes: NodeDefinition[] = [
       const result = ctx.shared?.(lookup) ?? lookup;
       return {
         success: `((${result}) !== __ARR_MISS)`,
-        out: lazyOrFallback(ctx, result, fallback),
+        out: shareIfContainerType(ctx, outputPinType(ctx, "out"), lazyOrFallback(ctx, result, fallback)),
       };
     },
   },
@@ -441,7 +441,7 @@ export const arrayMapNodes: NodeDefinition[] = [
       const fallback = outFallback(ctx);
       ctx.hoist(ARR_MISS_SENTINEL);
       const lookup = hoistedCall(ctx, "__arr_first", "a", "(a != null && a.length > 0 ? a[0] : __ARR_MISS)", [ctx.input("array")]);
-      return { out: lazyOrFallback(ctx, lookup, fallback) };
+      return { out: shareIfContainerType(ctx, outputPinType(ctx, "out"), lazyOrFallback(ctx, lookup, fallback)) };
     },
   },
   {
@@ -457,7 +457,7 @@ export const arrayMapNodes: NodeDefinition[] = [
       const fallback = outFallback(ctx);
       ctx.hoist(ARR_MISS_SENTINEL);
       const lookup = hoistedCall(ctx, "__arr_last", "a", "(a != null && a.length > 0 ? a[a.length - 1] : __ARR_MISS)", [ctx.input("array")]);
-      return { out: lazyOrFallback(ctx, lookup, fallback) };
+      return { out: shareIfContainerType(ctx, outputPinType(ctx, "out"), lazyOrFallback(ctx, lookup, fallback)) };
     },
   },
 ];

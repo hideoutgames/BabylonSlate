@@ -208,6 +208,24 @@ describe("ScriptContext shape", () => {
     expect(hero.getVariable("hp")).toBe(7);
     expect(reference?.get?.()).toBe(7);
   });
+
+  it("hands out a uniquely owned array read through a Self reference on a variable store as shared", () => {
+    // The compiled scripts' copy-on-write ownership set: a member may be mutated in place by its one owner.
+    const unique = ((globalThis as Record<symbol, unknown>)[Symbol.for("haptic.cow.unique")] ??= new WeakSet<object>()) as WeakSet<object>;
+    const values = new Map<string, unknown>();
+    const store = { getVariable: (name: string) => values.get(name), setVariable: (name: string, value: unknown) => { values.set(name, value); } };
+    const reference = new ScriptHost(services()).createContext(null, 0, 0, undefined, { variableStore: store })
+      .variableReference(null, "Items", true);
+    const items = [1];
+    unique.add(items);
+
+    reference?.set(items);
+    expect(unique.has(items)).toBe(true);
+
+    // The reader now holds the array besides the variable, so the next in-place update must copy it.
+    expect(reference?.get?.()).toBe(items);
+    expect(unique.has(items)).toBe(false);
+  });
 });
 
 describe("ScriptContext captured by a pending latent run", () => {

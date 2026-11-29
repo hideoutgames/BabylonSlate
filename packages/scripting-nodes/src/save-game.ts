@@ -2,6 +2,7 @@ import {
   arrayOf, mapOf, objectRef, assetRef, BOXED_WILDCARD, EXEC, INT, STRING,
   defaultValueLiteral, pin, pinTypeForMember, structRef, type NodeDefinition, type PinType,
 } from "@haptic/scripting";
+import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { subject } from "./self-pin";
 
 /** Save field types named differently from their pin types. */
@@ -76,7 +77,7 @@ function fieldNode(write: boolean, migration = false): NodeDefinition {
       const type = JSON.stringify(String(ctx.node.properties.typeId ?? "string"));
       const container = JSON.stringify(ctx.node.properties.container === "array" || ctx.node.properties.container === "map" ? ctx.node.properties.container : "single");
       if (write) ctx.emit(`ctx.${method}(${id}, ${ctx.input("value")}, ${type}, ${container});`);
-      else return { value: `ctx.${method}(${id}, ${type}, ${container})` };
+      else return { value: shareIfContainerType(ctx, outputPinType(ctx, "value"), `ctx.${method}(${id}, ${type}, ${container})`) };
     },
   };
 }
@@ -86,7 +87,7 @@ export const saveGameNodes: NodeDefinition[] = [
     id: "saveGame.getSaveData", title: "Get Save Data", category: "save-game", pure: true,
     description: "Returns the default Save Game's current mutable data. Use generated Get/Set Save Field nodes for typed field pins.",
     pins: () => [pin("data", "Save Data", "out", BOXED_WILDCARD)],
-    codegen: () => ({ data: "ctx.getSaveData()" }),
+    codegen: (ctx) => ({ data: shareIfContainerType(ctx, outputPinType(ctx, "data"), "ctx.getSaveData()") }),
   },
   fieldNode(false), fieldNode(true), fieldNode(false, true), fieldNode(true, true),
   operation("newGame", "New Game", BOXED_WILDCARD),

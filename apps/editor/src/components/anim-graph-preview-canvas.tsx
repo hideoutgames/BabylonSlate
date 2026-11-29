@@ -115,7 +115,11 @@ export function AnimGraphPreviewCanvas({
   const [bonesAttached, setBonesAttached] = useState(false);
   const [boundClips, setBoundClips] = useState(0);
   const hostRef = useRef<MaterialPreviewScene | null>(null);
+  const loadedRef = useRef<Awaited<ReturnType<typeof loadModelPreviewSource>>>(null);
   const presenterRef = useRef<MaterialPreviewPresenter | null>(null);
+  const poseClipsRef = useRef<Array<PoseClip & { dispose(): void }>>([]);
+  const ownClipsRef = useRef<Set<PoseClip>>(new Set());
+  const forceReposeRef = useRef<(() => void) | null>(null);
   const bonesRef = useRef<{ dispose: () => void } | null>(null);
   const markersRef = useRef<SkeletalControlPreviewHandle | null>(null);
   const [markerCount, setMarkerCount] = useState(0);
@@ -156,25 +160,24 @@ export function AnimGraphPreviewCanvas({
     let grid: EditorGrid | null = null;
     let loaded: Awaited<ReturnType<typeof loadModelPreviewSource>> = null;
     let unsubscribe: (() => void) | null = null;
-    const clips: Array<PoseClip & { dispose(): void }> = [];
-    // The Model's own clips go with the Model; clips bound from other files are this preview's to dispose.
-    const ownClips = new Set<PoseClip>();
     let loop: PreviewFrameLoop | null = null;
     const overlay = watchBlockingEditorOverlay();
     const dispose = () => {
       loop?.dispose();
       if (loopRef.current === loop) loopRef.current = null;
+      forceReposeRef.current = null;
       unsubscribe?.();
-      for (const clip of clips) {
-        if (!ownClips.has(clip)) clip.dispose();
+      for (const clip of poseClipsRef.current) {
+        if (!ownClipsRef.current.has(clip)) clip.dispose();
       }
-      clips.length = 0;
-      ownClips.clear();
+      poseClipsRef.current = [];
+      ownClipsRef.current.clear();
       gestures?.dispose();
       presenter?.dispose();
       grid?.dispose();
       loaded?.dispose();
       host?.dispose();
+      loadedRef.current = null;
       hostRef.current = null;
       presenterRef.current = null;
     };
@@ -188,9 +191,109 @@ export function AnimGraphPreviewCanvas({
           dispose();
           return;
         }
-        const rig = previewRigRoot(host);
-        // Clips from other files load in a throwaway scene, bound onto this rig, then the source goes.
-        const sources = new Map<string, { scene: MaterialPreviewScene; loaded: { dispose(): void; animationGroups: AnimationGroup[] } }>();
+        presenter = createMaterialPreviewPresenter(host, canvas, {
+          maxFps: 30,
+          staticContent: true,
+          suspended: overlay.isOpen,
+        });
+        gestures = gesturesRef.current = attachMaterialPreviewGestures(canvas, host.camera, {
+          zoomInstant: prefersReducedMotion,
+          onChange: () => presenter?.present({ force: true }),
+        });
+        hostRef.current = host;
+        loadedRef.current = loaded;
+        presenterRef.current = presenter;
+        // Each evaluation poses the clips as Play does; the frame is redrawn once it lands.
+        const animHost = { getPoseClips: () => poseClipsRef.current };
+        let applied: AnimEvalState | null = null;
+        let pending = true;
+        let lastMarkerCount = -1;
+        let lastColliderCount = -1;
+        unsubscribe = stateRef.current.subscribe(() => {
+          pending = true;
+        });
+        forceReposeRef.current = () => {
+          applied = null;
+          pending = true;
+        };
+        // The session owns time, so a paused loop resumes at the evaluation it holds.
+        const view = presenter;
+        const tick = () => {
+          const state = stateRef.current.getState();
+          if (pending && state && state !== applied) {
+            applied = state;
+            applyAnimStateToScene(animHost, animStateCommand(state));
+            const markers = markersRef.current;
+            if (markers) {
+              markers.update(state.boneModifiers ?? []);
+              if (markers.targetCount !== lastMarkerCount) {
+                lastMarkerCount = markers.targetCount;
+                setMarkerCount(lastMarkerCount);
+              }
+              if (markers.colliderCount !== lastColliderCount) {
+                lastColliderCount = markers.colliderCount;
+                setColliderCount(lastColliderCount);
+              }
+            }
+            view.present({ force: true });
+          } else {
+            grid?.sync();
+            view.present();
+          }
+          pending = false;
+        };
+        loop = loopRef.current = createPreviewFrameLoop(tick, () => view.present({ force: true }));
+        loop.setActive(activeRef.current);
+        setGeneration((value) => value + 1);
+      } catch (error) {
+        console.warn("[render] Animation Graph preview failed", error);
+        dispose();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      overlay.dispose();
+      bonesRef.current?.dispose();
+      bonesRef.current = null;
+      markersRef.current?.dispose();
+      markersRef.current = null;
+      releaseMaterials();
+      dispose();
+    };
+  }, [engine, importScale, modelBytes, releaseMaterials]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    const loaded = loadedRef.current;
+    if (!host || !loaded || !engine) return;
+    let cancelled = false;
+    const bound: Array<PoseClip & { dispose(): void }> = [];
+    const own = new Set<PoseClip>();
+    const releaseBound = (list: Array<PoseClip & { dispose(): void }>, ownSet: ReadonlySet<PoseClip>) => {
+      for (const clip of list) {
+        if (!ownSet.has(clip)) clip.dispose();
+      }
+    };
+    void (async () => {
+      const rig = previewRigRoot(host);
+      const externalModelGuids = new Set<string>();
+      for (const clip of clipsRef.current) {
+        if (clip.source.kind !== "own") externalModelGuids.add(clip.source.modelGuid);
+      }
+      // Read distinct external clip Model files in parallel before loading into throwaway scenes.
+      const externalBytes = new Map<string, Uint8Array | null>();
+      if (externalModelGuids.size > 0) {
+        const entries = await Promise.all(
+          [...externalModelGuids].map(async (modelGuid) => [
+            modelGuid,
+            await readRef.current(modelGuid).catch(() => null),
+          ] as const),
+        );
+        for (const [modelGuid, bytes] of entries) externalBytes.set(modelGuid, bytes);
+      }
+      if (cancelled) return;
+      const sources = new Map<string, { scene: MaterialPreviewScene; loaded: { dispose(): void; animationGroups: AnimationGroup[] } }>();
+      try {
         for (const clip of clipsRef.current) {
           let group: AnimationGroup | null = null;
           if (clip.source.kind === "own") {
@@ -198,9 +301,10 @@ export function AnimGraphPreviewCanvas({
           } else {
             let source = sources.get(clip.source.modelGuid);
             if (!source) {
+              const bytes = externalBytes.get(clip.source.modelGuid) ?? null;
+              if (!bytes) continue;
               const scene = createModelPreviewScene(engine);
-              const bytes = await readRef.current(clip.source.modelGuid).catch(() => null);
-              const sourceLoaded = bytes ? await loadModelPreviewSource(scene, bytes) : null;
+              const sourceLoaded = await loadModelPreviewSource(scene, bytes);
               if (!sourceLoaded) {
                 scene.dispose();
                 continue;
@@ -217,77 +321,32 @@ export function AnimGraphPreviewCanvas({
             }
           }
           if (!group) continue;
-          const bound = bindGameplayAnimationGroup(group, clip.animationGuid);
-          if (clip.source.kind === "own") ownClips.add(bound);
-          clips.push(bound);
+          const poseClip = bindGameplayAnimationGroup(group, clip.animationGuid);
+          if (clip.source.kind === "own") own.add(poseClip);
+          bound.push(poseClip);
         }
+      } finally {
         for (const source of sources.values()) {
           source.loaded.dispose();
           source.scene.dispose();
         }
-        if (cancelled) {
-          dispose();
-          return;
-        }
-        presenter = createMaterialPreviewPresenter(host, canvas, {
-          maxFps: 30,
-          staticContent: true,
-          suspended: overlay.isOpen,
-        });
-        gestures = gesturesRef.current = attachMaterialPreviewGestures(canvas, host.camera, {
-          zoomInstant: prefersReducedMotion,
-          onChange: () => presenter?.present({ force: true }),
-        });
-        hostRef.current = host;
-        presenterRef.current = presenter;
-        setBoundClips(clips.length);
-        setGeneration((value) => value + 1);
-        // Each evaluation poses the clips as Play does; the frame is redrawn once it lands.
-        const animHost = { getPoseClips: () => clips };
-        let applied: AnimEvalState | null = null;
-        let pending = true;
-        unsubscribe = stateRef.current.subscribe(() => {
-          pending = true;
-        });
-        // The session owns time, so a paused loop resumes at the evaluation it holds.
-        const view = presenter;
-        const tick = () => {
-          const state = stateRef.current.getState();
-          if (pending && state && state !== applied) {
-            applied = state;
-            applyAnimStateToScene(animHost, animStateCommand(state));
-            const markers = markersRef.current;
-            if (markers) {
-              markers.update(state.boneModifiers ?? []);
-              setMarkerCount(markers.targetCount);
-              setColliderCount(markers.colliderCount);
-            }
-            view.present({ force: true });
-          } else {
-            grid?.sync();
-            view.present();
-          }
-          pending = false;
-        };
-        loop = loopRef.current = createPreviewFrameLoop(tick, () => view.present({ force: true }));
-        loop.setActive(activeRef.current);
-      } catch (error) {
-        console.warn("[render] Animation Graph preview failed", error);
-        dispose();
       }
+      if (cancelled) {
+        releaseBound(bound, own);
+        return;
+      }
+      releaseBound(poseClipsRef.current, ownClipsRef.current);
+      poseClipsRef.current = bound;
+      ownClipsRef.current = own;
+      setBoundClips(bound.length);
+      forceReposeRef.current?.();
+      presenterRef.current?.present({ force: true });
     })();
     return () => {
       cancelled = true;
-      overlay.dispose();
-      bonesRef.current?.dispose();
-      bonesRef.current = null;
-      markersRef.current?.dispose();
-      markersRef.current = null;
-      releaseMaterials();
-      dispose();
     };
     // `clips` and `readModelBytes` are read through refs; the key says when the clip set changed.
-  }, [clipsKey, engine, importScale, modelBytes, releaseMaterials]);
+  }, [clipsKey, engine, generation]);
 
   useEffect(() => loopRef.current?.setActive(active), [active]);
 

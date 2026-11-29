@@ -28,7 +28,7 @@ export async function collectGpuTextureBytes(options: {
     bytes: Uint8Array,
     targetEdge: number,
   ) => Promise<Uint8Array>;
-  /** Cache-aware downsampler receiving `(bytes, targetEdge, cacheKey)` where `cacheKey` is `${guid}\0${sha256}`. */
+  /** Cache-aware downsampler receiving `(bytes, targetEdge, cacheKey)` where `cacheKey` is `${guid}\0${sha256}` of the resized chunk. */
   downsampleSourceCached?: (
     bytes: Uint8Array,
     targetEdge: number,
@@ -75,8 +75,9 @@ export async function collectGpuTextureBytes(options: {
       try {
         if (options.downsampleSourceCached) {
           const resize = options.downsampleSourceCached;
-          const sourceChunk = asset.header.chunks.find((chunk) => chunk.id === "source") ?? asset.header.chunks[0];
-          const cacheKey = sourceChunk ? `${guid}\0${sourceChunk.sha256}` : undefined;
+          // Keyed by the chunk whose bytes are resized, so a changed `pixels` chunk is never served a stale result.
+          const resized = asset.header.chunks.find((chunk) => chunk.id === texture.chunkId);
+          const cacheKey = resized ? `${guid}\0${resized.sha256}` : undefined;
           return await downsample(() => resize(texture.bytes, texture.targetEdge, cacheKey));
         }
         const resize = options.downsampleSource!;

@@ -61,6 +61,11 @@ export type CodegenContext = {
    */
   isOutputWired?(pinId: string): boolean;
   /**
+   * True when an outgoing edge reads the output pin with this id. Unlike
+   * `isOutputWired`, execution tracing and breakpoints do not count.
+   */
+  hasOutputConsumer?(pinId: string): boolean;
+  /**
    * Deduplicate and hoist an immutable module-scope constant (`Object.freeze(...)`),
    * returning its identifier so hot loops allocate nothing for constant fallbacks.
    */

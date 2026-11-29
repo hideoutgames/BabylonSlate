@@ -231,22 +231,34 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
   const [typeAssetPickerOpen, setTypeAssetPickerOpen] = useState(false);
   /** The default row that asked for an asset, so a Structure field pick writes only that field. */
   const [defaultAssetPick, setDefaultAssetPick] = useState<{ rowId: string; assetType: string } | null>(null);
-  const typeCatalog = useMemo(() => {
+  const registryAssets = useMemo(() => {
     void registryEpoch;
-    return collectGraphTypeAssets({ assets: assetRegistry?.list() ?? [], openDocuments });
-  }, [assetRegistry, openDocuments, registryEpoch]);
-  const typeSchemas = typeSchemasFromGraphAssets(typeCatalog);
-  const typeAssets = typeAssetPickerEntries(typeCatalog);
-  const pickerAssets = (assetRegistry?.list() ?? []).map((asset) => ({
-    guid: asset.header.guid,
-    name: asset.header.name,
-    type: asset.header.type,
-    path: asset.path,
-  }));
-  const enumMembers = useMemo(() => {
-    void registryEpoch;
-    return collectEnumMemberNames(openDocuments, assetRegistry?.list() ?? []);
-  }, [assetRegistry, openDocuments, registryEpoch]);
+    return assetRegistry?.list() ?? [];
+  }, [assetRegistry, registryEpoch]);
+  const typeCatalog = useMemo(
+    () => collectGraphTypeAssets({ assets: registryAssets, openDocuments }),
+    [openDocuments, registryAssets],
+  );
+  const typeSchemas = useMemo(() => typeSchemasFromGraphAssets(typeCatalog), [typeCatalog]);
+  const typeAssets = useMemo(() => typeAssetPickerEntries(typeCatalog), [typeCatalog]);
+  const pickerAssets = useMemo(
+    () =>
+      registryAssets.map((asset) => ({
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+      })),
+    [registryAssets],
+  );
+  const assetEntries = useMemo(
+    () => pickerAssets.map((entry) => ({ id: entry.guid, name: entry.name, type: entry.type })),
+    [pickerAssets],
+  );
+  const enumMembers = useMemo(
+    () => collectEnumMemberNames(openDocuments, registryAssets),
+    [openDocuments, registryAssets],
+  );
   const commit = commitBoard(onChange);
   const index = selected !== null && selected < doc.keys.length ? selected : null;
   const key = index === null ? undefined : doc.keys[index];
@@ -300,7 +312,7 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
       typeClassId,
       schemas: typeSchemas,
       enumMembers,
-      assetEntries: pickerAssets.map((entry) => ({ id: entry.guid, name: entry.name, type: entry.type })),
+      assetEntries,
       onPickAsset: (rowId, assetType) => setDefaultAssetPick({ rowId, assetType }),
       unit: key.unit,
     },

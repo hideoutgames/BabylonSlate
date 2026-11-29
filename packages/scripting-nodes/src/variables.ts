@@ -138,8 +138,14 @@ export const variableNodes: NodeDefinition[] = [
       const name = variableNameOf(ctx.node.properties);
       // Pin names follow the variable name, which may equal a fixed pin's
       // name or id (`exec`, `then`, `target`); look up by id.
-      const value = ctx.input("value");
       const out = ctx.output("out");
+      // A wired Out gives an array or map a second owner besides the variable: mark it shared so
+      // neither is mutated in place. An unwired Out keeps a linear self-update in place.
+      const outType = ctx.node.pins.find((entry) => entry.id === "out" && entry.direction === "out")?.type;
+      const shareOut =
+        (outType?.kind === "array" || outType?.kind === "map") && ctx.hasOutputConsumer?.("out") === true;
+      if (shareOut) hoistCowHelpers(ctx);
+      const value = shareOut ? `__cowShare(${ctx.input("value")})` : ctx.input("value");
       if (ctx.node.properties.scope === "local") {
         const ident = localVariableIdent(name);
         ctx.emit(`${ident} = ${value};`);
@@ -199,6 +205,13 @@ export const variableNodes: NodeDefinition[] = [
         ctx.node.properties.scope === "local"
           ? localVariableIdent(name)
           : memberGetExpr(ctx, name);
+      // The output is a second owner of the stored array or map: never a linear self-update's read.
+      const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
+      if (valueType?.kind === "array" || valueType?.kind === "map") {
+        hoistCowHelpers(ctx);
+        ctx.emit(`${value} = __cowShare(${expr});`);
+        return;
+      }
       ctx.emit(`${value} = ${expr};`);
     },
   },

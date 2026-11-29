@@ -611,7 +611,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return {
             identity: object, property: `variable:${name}`,
             owner: object instanceof EngineObject ? object : contextOwner ?? undefined,
-            get: () => object instanceof EngineObject ? readVariableFrom(object, name) : object.getVariable(name),
+            // The reader becomes a second owner of an array or Map, as through `readVariableFrom`.
+            get: () => {
+              if (object instanceof EngineObject) return readVariableFrom(object, name);
+              const value = object.getVariable(name);
+              markContainerShared(value);
+              return value;
+            },
             set: (value) => {
               if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, tweenStorageValue(object, name, value));
               else object.setVariable(name, value);

@@ -35,8 +35,10 @@ import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
 import { TilesetEditingProvider } from "../context/tileset-editing-context";
 import { TilemapEditingProvider } from "../context/tilemap-editing-context";
+import { AnimGraphDocumentProvider } from "../context/anim-graph-document-context";
 import { AnimGraphEditingProvider } from "../context/anim-graph-editing-context";
 import { AnimGraphPreviewProvider } from "../context/anim-graph-preview-context";
+import { BehaviourTreeDocumentProvider } from "../context/behaviour-tree-document-context";
 import { BehaviourTreeEditingProvider } from "../context/behaviour-tree-editing-context";
 import { SpriteAnimationEditingProvider } from "../context/sprite-animation-editing-context";
 import { BlendSpaceEditingProvider } from "../context/blend-space-editing-context";
@@ -470,6 +472,7 @@ export function DocumentWorkspace() {
             <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <AnimGraphEditingProvider>
+                  <AnimGraphDocumentProvider>
                   <AnimGraphPreviewProvider>
                   <PrefabEditingProvider initialSelectedId={null}>
                   <GraphEditingProvider>
@@ -484,6 +487,7 @@ export function DocumentWorkspace() {
                   </GraphEditingProvider>
                   </PrefabEditingProvider>
                   </AnimGraphPreviewProvider>
+                  </AnimGraphDocumentProvider>
                 </AnimGraphEditingProvider>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
@@ -516,18 +520,20 @@ export function DocumentWorkspace() {
             <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BehaviourTreeEditingProvider>
-                  <DocumentShell
-                    id={id}
-                    path={doc.ref.path}
-                    testId="document-workspace-behaviour-tree"
-                    active={active}
-                  >
-                    <RegisteredDockviewShell
+                  <BehaviourTreeDocumentProvider>
+                    <DocumentShell
                       id={id}
-                      documentKind="behaviour-tree"
-                      initialLayout={doc.layout}
-                    />
-                  </DocumentShell>
+                      path={doc.ref.path}
+                      testId="document-workspace-behaviour-tree"
+                      active={active}
+                    >
+                      <RegisteredDockviewShell
+                        id={id}
+                        documentKind="behaviour-tree"
+                        initialLayout={doc.layout}
+                      />
+                    </DocumentShell>
+                  </BehaviourTreeDocumentProvider>
                 </BehaviourTreeEditingProvider>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
