@@ -789,14 +789,13 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
 }
 
 /**
- * Bottom Horizontal Box (Padding helper): Texture, Material, the click
+ * Bottom Horizontal Box (with padding): Texture, Material, the click
  * counter Button, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
  */
 function addWidgetRow(refs: LayerRefs, add: AddActor): void {
   const row = "ft-ui-widget-row";
   add(layerActor(row, "Widget Row", [
-    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, verticalAlignment: "center" }),
-    ui(`${row}-padding`, "2DPaddingComponent", { paddingLeft: 0.18, paddingRight: 0.18 }, undefined, `${row}-box`),
+    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, verticalAlignment: "center", paddingLeft: 0.18, paddingRight: 0.18 }),
   ], { position: [0, -3.93], folderId: "ft-ui-folder-widgets" }));
   // A Post Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
   // benchmark, and an enabled panel adds a target and a pass every frame. See the Feature Test reference's Known gaps.

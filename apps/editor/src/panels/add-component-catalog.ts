@@ -134,7 +134,7 @@ export const ADDABLE_COMPONENT_CLASSES: readonly AddComponentItem[] = [
   engineComponent("WaterRemovalVolumeComponent", "Water Removal Volume", "Removes water inside a box, sphere, cylinder or capsule", "Water"),
   engineComponent("WaterBuoyancyComponent", "Water Buoyancy", "Float with waves and respond to physics impacts", "Water"),
   ...UI_CONTROL_2D_CLASS_IDS.map(classId => engineComponent(classId, humanizePropertyLabel(classId.replace(/Component$/, "")), "Interactive SceneLayer control with configurable materials and textures", "Overlay")),
-  ...OVERLAY_LAYOUT_CLASSES.map(classId => engineComponent(classId, humanizePropertyLabel(classId.replace(/Component$/, "")), classId === "2DPaddingComponent" ? "Insets the parent content without drawing a surface" : "Nested SceneLayer layout", "Overlay")),
+  ...OVERLAY_LAYOUT_CLASSES.map(classId => engineComponent(classId, humanizePropertyLabel(classId.replace(/Component$/, "")), "Nested SceneLayer layout", "Overlay")),
   engineComponent("2DJoystickComponent", "2D Joystick", "Touch joystick with configurable background and joystick materials", "Overlay"),
   engineComponent("2DPainterComponent", "2D Painter", "Draw shapes, paths, curves and masks with graph nodes", "Overlay"),
   engineComponent(

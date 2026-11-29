@@ -168,7 +168,6 @@ describe("ENGINE_PLACE_ACTORS", () => {
       ["2d-verticalbox", "2DVerticalBoxComponent"],
       ["2d-horizontalbox", "2DHorizontalBoxComponent"],
       ["2d-overlaybox", "2DOverlayBoxComponent"],
-      ["2d-padding", "2DPaddingComponent"],
       ["2d-spacer", "2DSpacerComponent"],
       ["2d-virtualizedlist", "2DVirtualizedListComponent"],
       ["2d-virtualizedgrid", "2DVirtualizedGridComponent"],
