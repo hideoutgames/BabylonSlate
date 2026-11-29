@@ -10,7 +10,6 @@ import {
 import type { OverlayBoxGestures } from "./overlay-transform-box";
 
 type ActorLookup = (id: string) => SerializedActor | undefined;
-type Vec3 = [number, number, number];
 
 /** What the 2D box offers: only the selection outline for a slotted actor, which its slot places and sizes. */
 export function overlaySlotGestures(actor: SerializedActor | undefined, lookup: ActorLookup): OverlayBoxGestures {

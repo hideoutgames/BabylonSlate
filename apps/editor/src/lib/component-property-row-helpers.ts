@@ -1,6 +1,6 @@
 import { componentCastsShadows, defaultCastShadows, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
 import type { ModelMaterialSlot } from "@haptic/assets";
-import { assetRowIdentity, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
+import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
 import { materialSlotRowState, type MaterialDomainLookup } from "./material-asset-filters";
 
@@ -191,6 +191,34 @@ export function sliderRow(
     step,
     defaultValue,
     onChange: (next) => update(key, next),
+  };
+}
+
+/**
+ * One Margin row over four numeric properties, keyed Left, Top, Right, Bottom. An edit writes only the sides it
+ * changed, in one update, so a prefab instance overrides just those sides.
+ */
+export function marginRow(
+  actorId: string,
+  componentId: string,
+  key: string,
+  label: string,
+  keys: readonly [left: string, top: string, right: string, bottom: string],
+  value: MarginValue,
+  update: ComponentPropertyUpdate,
+  limits: { min?: number; max?: number; defaultValue?: MarginValue } = {},
+): PropertyRow {
+  return {
+    kind: "margin",
+    id: rowId(actorId, componentId, key),
+    label,
+    value,
+    ...limits,
+    onChange: (next) => {
+      const changed = keys.flatMap((property, side) => (next[side] !== value[side] ? [[property, next[side]] as const] : []));
+      const [first, ...rest] = changed;
+      if (first) update(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
+    },
   };
 }
 
