@@ -159,7 +159,7 @@ describe("haptic.d.ts", () => {
     expect(hapticDts(real)).toContain("declare class BTTask {");
     // Event Physics Tick is a member of the bases that have it, which `override physicsTick` type-checks against.
     expect(hapticDts(real)).toMatch(/declare class Actor \{[^}]*\n {2}physicsTick\(deltaSeconds: number\): void;/);
-    expect(hapticDts(real)).not.toMatch(/declare class GameInstance \{[^}]*physicsTick/);
+    expect(hapticDts(real)).not.toMatch(/declare class GameInstance \{[^}]*physicsTick\(/);
   });
 
   it("writes a tsconfig.json that reads the Code sources and haptic.d.ts and emits nothing", () => {
