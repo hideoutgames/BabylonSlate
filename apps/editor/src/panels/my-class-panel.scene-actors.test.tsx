@@ -62,6 +62,7 @@ function dispatchPointer(target: Element, type: "pointerdown" | "pointermove" | 
 const canvas = {
   containsClientPoint: (clientX: number) => clientX >= 200,
   clientToFlow: (clientX: number, clientY: number) => ({ x: clientX - 200, y: clientY }),
+  freeViewPosition: () => null,
 };
 function Canvas() {
   const { setCanvasDropApi } = useGraphEditing();
