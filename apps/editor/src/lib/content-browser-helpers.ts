@@ -8,7 +8,10 @@ import {
 } from "@haptic/assets";
 import {
   CLASS_ASSET_TYPES,
+  CODE_ASSET_TYPE,
+  codeSourcePathFor,
   isClassAssetType,
+  isCodeAssetPath,
   isExtensionAssetType,
   isSceneWorkspaceKind,
   type SerializedScene,
@@ -446,6 +449,7 @@ export function compressionBadgeLabel(state: TextureCompressionState): string {
 
 type ContentBrowserContextAction =
   | "open"
+  | "open-external-editor"
   | "generate-thumbnail"
   | "import-msdf-atlas"
   | "create-material-instance"
@@ -539,6 +543,8 @@ export function contentBrowserContextActions(options: {
   assetTypes?: readonly string[];
   /** The one selected Class may parent a new Class (not SceneLayer lineage, under the depth limit). */
   canCreateChildClass?: boolean;
+  /** The host opens project files in other apps (the desktop app: `getProjectFilesHost`). */
+  canOpenExternally?: boolean;
 }): ContentBrowserContextAction[] {
   const total = options.assetCount + options.folderCount;
   if (total === 0) return [];
@@ -548,6 +554,8 @@ export function contentBrowserContextActions(options: {
   }
   if (options.assetCount === 1 && options.folderCount === 0) {
     actions.push("open");
+    // A Code asset's `.ts` source in the computer's default editor.
+    if (options.canOpenExternally && options.singleAssetType === CODE_ASSET_TYPE) actions.push("open-external-editor");
     if (options.singleAssetType === "Font") {
       actions.push("import-msdf-atlas");
     }
@@ -640,8 +648,10 @@ export function isNewAssetNameTaken(
   const fileName = newAssetFileName(type, name);
   if (!fileName) return false;
   const path = joinAssetFolderPath(folderPath, fileName);
+  // A Code asset's `.ts` source needs its name too (`existingPaths` lists the registry's `.ts` files).
+  const source = type === CODE_ASSET_TYPE ? codeSourcePathFor(path) : null;
   for (const existing of existingPaths) {
-    if (existing === path) return true;
+    if (existing === path || existing === source) return true;
   }
   return false;
 }
@@ -739,8 +749,10 @@ export function isRenameNameTaken(
   if (contentEntryNameError(newName)) return false;
   const newPath = renamedAssetPath(currentPath, newName);
   if (newPath === currentPath) return false;
+  // A Code asset's `.ts` moves with it, so another file of that name is taken too.
+  const source = isCodeAssetPath(newPath) ? codeSourcePathFor(newPath) : null;
   for (const existing of existingPaths) {
-    if (existing === newPath) return true;
+    if (existing === newPath || existing === source) return true;
   }
   return false;
 }

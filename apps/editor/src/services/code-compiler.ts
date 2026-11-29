@@ -5,7 +5,7 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import { documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
+import { codeSourceFileName, documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
 import { ENGINE_BASE_CLASSES, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
@@ -102,6 +102,14 @@ export function compileCodeDocumentsWith(
   for (const doc of documents) {
     const classId = classIdForGraphPath(doc.path);
     const parentClassId = doc.parentClassId?.trim() || "Object";
+    // A Code asset whose `.ts` file is missing is broken: it compiles to nothing and says why.
+    if (normalizeCodeAsset(doc.content).sourceMissing) {
+      diagnostics.push({
+        severity: "error", code: "code.source_missing", message: `The source file ${codeSourceFileName(doc.path)} is missing.`,
+        assetGuid: doc.path, graphId: codeGraphId(doc.path), nodeId: CODE_SOURCE_NODE_ID,
+      });
+      continue;
+    }
     const parentError = codeParentError(parentClassId, options);
     if (parentError) {
       diagnostics.push(diagnosticOf(doc.path, { code: "code.parent", message: parentError, line: 1, column: 1 }));

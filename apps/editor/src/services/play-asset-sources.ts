@@ -1,5 +1,5 @@
 import {
-  SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
+  CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
   normalizePrefab, parseText2DProperties, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
@@ -10,7 +10,7 @@ import {
   compileText2DFontStacks, complexCollisionModelGuids, cookComplexCollisionMesh, createDefaultMigrationRegistry, gltfGeometryDecodersReady, createLimiter, createReadAhead, currentAreaEmissionChunk, decodeAreaEmission, DOCUMENT_CHUNK_ID,
   installAssetBytes, installTextureSource,
   normalizeAudioPayload, normalizeFontPayload, normalizeModelPayload, normalizeSkeletonPayload, withSkeletonSockets,
-  registryAssetRepresentation, selectTextureChunk, type AssetLoadPriority, type AssetLoadScope, type AssetRegistry, type AssetSourceLocator,
+  readCodeSource, registryAssetRepresentation, selectTextureChunk, type AssetLoadPriority, type AssetLoadScope, type AssetRegistry, type AssetSourceLocator,
   type IndexedAsset, type ModelPayload, type RegistryLoadedAsset, sceneLayerPostProcessAssetGuids,
 } from "@haptic/assets";
 import { componentChunkKey, NAMED_BY_STRING_CLASS_BASES, packedContentFromGame, packedPlayControls, packedSourceControls, type GameSourceContent, type PackedGameContent } from "@haptic/exporter";
@@ -645,14 +645,26 @@ async function acquirePlayAssetSourcesAttempt(
     // Documents of the next few required assets are requested while the current one is
     // examined (the loader caps how many read at once). They are consumed in `order`, so
     // fonts, revision checks and the first error follow the sequence of a serial pass.
+    /** Each closed Code asset's `.ts` revision as read below: the compiled scripts key on it. */
+    const codeSourceRevisions = new Map<string, string | null>();
     const readDocument = createReadAhead(READ_AHEAD, async (guid: string): Promise<RegistryLoadedAsset> => {
       // The catalog closure above has just been refreshed; the prepared result is validated before publication.
       const override = host.documentOverrides?.get(guid);
-      const header = host.registry.getByGuid(guid)!.header;
-      return override ? {
-        revision: catalogRevisions.get(guid)!, chunks: new Map(),
-        document: { guid, type: header.type, name: header.name, version: header.version, payload: override.payload },
-      } : await scope.acquire<RegistryLoadedAsset>(guid, undefined, { signal: options.signal, priority: options.priority, dependencies: "none", refresh: false });
+      const indexed = host.registry.getByGuid(guid)!;
+      const header = indexed.header;
+      if (override) {
+        return {
+          revision: catalogRevisions.get(guid)!, chunks: new Map(),
+          document: { guid, type: header.type, name: header.name, version: header.version, payload: override.payload },
+        };
+      }
+      const value = await scope.acquire<RegistryLoadedAsset>(guid, undefined, { signal: options.signal, priority: options.priority, dependencies: "none", refresh: false });
+      if (header.type !== CODE_ASSET_TYPE) return value;
+      // A Code asset's source is its `.ts` file, read fresh each Play (the loader holds only the `.code.hasset`).
+      const source = await readCodeSource(host.registry.storageFor(indexed.rootId), indexed.path, { signal: options.signal });
+      codeSourceRevisions.set(guid, source?.revision ?? null);
+      const payload = { ...value.document.payload, source: source?.source ?? "", ...(source ? {} : { sourceMissing: true }) };
+      return { ...value, document: { ...value.document, payload } };
     });
     let read = 0;
     for (;;) {
@@ -716,7 +728,7 @@ async function acquirePlayAssetSourcesAttempt(
       } else {
         const compileInputBytes = compileInputs.reduce((total, [guid]) => total + documentByteEstimate(host, guid, documents.get(guid)!.document.payload) * 2, 0);
         value = await scope.acquire<CompiledScripts>(compileRoot, {
-          key: `play-scripts:v2:${JSON.stringify([compileInputs, embeddedScripts])}:${context}`,
+          key: `play-scripts:v2:${JSON.stringify([compileInputs, embeddedScripts, [...codeSourceRevisions].sort(([a], [b]) => a.localeCompare(b))])}:${context}`,
           estimate: { sourceBytes: 0, decodedBytes: Math.max(4096, compileInputBytes * 8), temporaryBytes: Math.max(4096, compileInputBytes * 4) },
           load: async (_asset, signal) => {
             signal.throwIfAborted();

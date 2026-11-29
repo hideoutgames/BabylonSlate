@@ -4,6 +4,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import {
   CODE_ASSET_TYPE,
   MAX_CODE_TICK_INTERVAL_SECONDS,
+  codeSourceFileName,
   normalizeCodeAsset,
   type CodeAssetPayload,
 } from "@haptic/core";
@@ -21,8 +22,10 @@ import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-loo
 import { codeFieldType } from "../lib/code-compile";
 import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
+import { codeExternalEditorHost, openCodeSourceExternally } from "../lib/code-external-editor";
 import { codeEngineBaseOf, codeEngineMembersFor } from "../lib/code-members";
 import type { CodeAncestorMethod, CodeParentMembers } from "../lib/code-override-completions";
+import { codeTemplateSource } from "../lib/code-template";
 import { CODE_EXTENDS_PARENT, codeSourceForParent, replaceSourceRange, type CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
@@ -147,6 +150,8 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
     if (focusLine) setJumpLine(focusLine);
   }, [focusLine]);
 
+  if (code.sourceMissing) return <CodeSourceMissing path={path} parentClass={parentClass} assets={assets} code={code} commit={commit} />;
+
   return (
     <PanelFrame data-testid="code-source-panel">
       <KeyboardAwareEditorArea className="h-full bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
@@ -198,6 +203,59 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
         ) : null}
       </KeyboardAwareEditorArea>
     </PanelFrame>
+  );
+}
+
+/**
+ * A Code asset whose `.ts` file is missing (deleted or renamed outside the editor): one state line and a
+ * button that gives the document the template source for its Parent; saving writes the file.
+ */
+function CodeSourceMissing({ path, parentClass, assets, code, commit }: {
+  path: string;
+  parentClass: string;
+  assets: ReturnType<typeof useCodeDocument>["assets"];
+  code: CodeAssetPayload;
+  commit: ReturnType<typeof useCodeDocument>["commit"];
+}) {
+  const asset = assets.find((entry) => entry.path === path);
+  const create = () => {
+    const { sourceMissing: _missing, ...rest } = code;
+    void _missing;
+    const className = asset ? classIdFromClassAsset(asset) : "MyCode";
+    commit({ ...rest, source: codeTemplateSource(className, parentClass, classParentLookup(assets)) }, "source");
+  };
+  return (
+    <PanelFrame data-testid="code-source-panel">
+      <div role="status" className="flex flex-wrap items-center gap-2 p-2 text-xs" data-testid="code-source-missing">
+        <CircleXIcon className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+        <span className="min-w-0">The source file {codeSourceFileName(path)} is missing.</span>
+        <Button size="xs" variant="outline" onClick={create} data-testid="code-source-create">Create From Template</Button>
+      </div>
+    </PanelFrame>
+  );
+}
+
+/** Open in External Editor, on the desktop app only: the asset's `.ts` in the computer's default editor. */
+function CodeOpenExternally({ path }: { path: string }) {
+  const host = codeExternalEditorHost();
+  const [error, setError] = useState<string | null>(null);
+  if (!host || !path) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <Button
+        size="xs"
+        variant="outline"
+        className="self-start"
+        data-testid="code-open-external"
+        onClick={() => {
+          setError(null);
+          openCodeSourceExternally(host, path).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+        }}
+      >
+        Open in External Editor
+      </Button>
+      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+    </div>
   );
 }
 
@@ -301,6 +359,7 @@ export function CodeInspectorPanel(_props: IDockviewPanelProps) {
   return (
     <PanelFrame data-testid="code-inspector-panel">
       <div className="flex flex-col gap-3 p-2">
+        <CodeOpenExternally path={asset?.path ?? ""} />
         <PropertyGrid rows={rows} />
         {defaultRows.length > 0 ? <PropertyGrid title="Defaults" rows={defaultRows} data-testid="code-defaults" /> : null}
       </div>

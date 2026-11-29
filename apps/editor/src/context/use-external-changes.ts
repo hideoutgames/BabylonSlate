@@ -1,4 +1,4 @@
-import { isAssetDocumentKind, PROJECT_FILE } from "@haptic/core";
+import { isAssetDocumentKind, isCodeAssetPath, PROJECT_FILE } from "@haptic/core";
 import {
   useCallback,
   useEffect,
@@ -58,6 +58,17 @@ export interface ExternalChangeDeps {
   documentsReloadedRef: RefObject<(ids: readonly string[]) => void>;
   /** Set once the edit pipeline exists; instances follow changed Class and Prefab files that are not open. */
   filesChangedOnDiskRef: RefObject<(paths: readonly string[]) => void>;
+}
+
+/**
+ * The classification without the clean Code documents the rescan reloaded itself: a Code tab follows
+ * its `.ts` file (an external editor's save) without asking. Nothing left to ask about is `none`.
+ */
+export function withoutReloadedCode(result: ExternalChangeClassification, reloaded: readonly string[]): ExternalChangeClassification {
+  if (reloaded.length === 0) return result;
+  const cleanChangedPaths = result.cleanChangedPaths.filter((path) => !reloaded.includes(path));
+  const kind = result.kind === "reload-clean" && cleanChangedPaths.length === 0 ? "none" : result.kind;
+  return { ...result, kind, cleanChangedPaths };
 }
 
 /** Every path a classification found changed, added, deleted or reaching an open document. */
@@ -223,12 +234,16 @@ export function useExternalChanges({
       });
       sourceControlRef.current.filesChanged(classifiedPaths(result));
       filesChangedOnDiskRef.current(result.changedPaths);
-      if (result.kind !== "none") {
-        setExternalChangePrompt(result);
+      // Clean Code tabs take the new `.ts` text at once; a project reload replaces every tab anyway.
+      const cleanCode = result.kind === "reload-project" ? [] : result.cleanChangedPaths.filter(isCodeAssetPath);
+      const failed = cleanCode.length > 0 ? await reloadDocumentsFromDisk(cleanCode) : [];
+      const prompt = withoutReloadedCode(result, cleanCode.filter((path) => failed !== null && !failed.includes(path)));
+      if (prompt.kind !== "none") {
+        setExternalChangePrompt(prompt);
       }
     }
     next.projectJson = nextProject;
-  }, [bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectService, projectDocumentRef, sourceControlRef]);
+  }, [bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectService, projectDocumentRef, reloadDocumentsFromDisk, sourceControlRef]);
   useLayoutEffect(() => {
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);
@@ -339,9 +354,19 @@ export function useExternalChanges({
     }
   }, [applyOpenDocuments, bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectDocumentRef, projectSaveState, projectService, readOpenDocuments, setProjectDocument, sourceControlRef]);
 
+  const promptRef = useRef<ExternalChangeClassification | null>(null);
+  useLayoutEffect(() => {
+    promptRef.current = externalChangePrompt;
+  }, [externalChangePrompt]);
+  /** Keep Edits (or closing the prompt): changed Code sources on disk are overwritten by the next save. */
   const dismissExternalChange = useCallback(() => {
+    const prompt = promptRef.current;
+    if (prompt) {
+      const code = [...new Set([...prompt.dirtyChangedPaths, ...prompt.cleanChangedPaths, ...prompt.changedPaths])].filter(isCodeAssetPath);
+      if (code.length > 0) void projectService.keepCodeEditsOverDisk(code);
+    }
     setExternalChangePrompt(null);
-  }, []);
+  }, [projectService]);
 
   /** Project close: the snapshot and any open reload prompt go with it. */
   const resetExternalChanges = useCallback(() => {

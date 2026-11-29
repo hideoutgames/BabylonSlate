@@ -24,6 +24,7 @@ import { AssetReferenceDialog } from "./asset-reference-dialog";
 import { openOrFocusAssetDocument } from "../lib/open-asset-document";
 import {
   ASSET_DOCUMENT_KINDS,
+  CODE_ASSET_TYPE,
   documentKindForAssetType,
   CONTENT_BROWSER_ID,
   nearestTextureFiltering,
@@ -180,12 +181,17 @@ function ContentBrowserWorkspaceBody({
   const play = useOptionalPlay();
   const { pendingTarget, clearPendingTarget } = useProjectSearch();
   const compileErrorGuids = useMemo(() => {
+    void registryEpoch;
     const set = new Set<string>();
     for (const d of diagnostics) {
       if (d.severity === "error") set.add(d.assetGuid);
     }
+    // A Code asset whose `.ts` source is missing is broken before anything compiles it.
+    for (const asset of assetRegistry?.list({ type: CODE_ASSET_TYPE }) ?? []) {
+      if (assetRegistry?.isCodeSourceMissing(asset.path)) set.add(asset.header.guid);
+    }
     return set;
-  }, [diagnostics]);
+  }, [assetRegistry, diagnostics, registryEpoch]);
 
   useEffect(() => {
     if (activeDocumentId !== CONTENT_BROWSER_ID) return;
