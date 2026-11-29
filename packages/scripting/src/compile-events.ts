@@ -9,6 +9,12 @@ import type { ScriptEventName } from "./compile-types";
 export const INPUT_EVENT = "onInput";
 
 /**
+ * The event of Event Physics Tick. The runtime dispatches it before each fixed physics step, only to the objects
+ * whose lineage implements it, with the step length as Delta Seconds.
+ */
+export const PHYSICS_TICK_EVENT = "onPhysicsTick";
+
+/**
  * The event of every Animation Event node: an Animation Graph's Animation Object receives it once per event fired,
  * with the event's `name` and `phase` (`event`, `begin`, `end`), and each node runs only for its own name.
  */
@@ -22,6 +28,7 @@ export const EVENT_BY_TYPE_ID: Record<string, ScriptEventName> = {
   "flow.event.gameLoaded": "onGameLoaded",
   "flow.event.saveMigration": "onSaveMigration",
   "flow.event.tick": "onTick",
+  "flow.event.physicsTick": "onPhysicsTick",
   "flow.event.destroyed": "onDestroyed",
   "flow.event.init": "onInit",
   "flow.event.end": "onEnd",

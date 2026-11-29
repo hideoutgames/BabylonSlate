@@ -24,6 +24,7 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
     layers: () => rt.layers,
     releaseAssets: (ownerGuid) => rt.assetPreloads.releaseOwner(ownerGuid),
     releaseScriptState: (owner) => rt.scriptHost.releaseObject(owner),
+    ownerCreated: (owner) => rt.scriptHost.notePhysicsTickOwner(owner),
     reportError: (error) => { rt.reportError(error); },
   });
 }

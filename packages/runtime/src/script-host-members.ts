@@ -161,10 +161,11 @@ export interface HostMembersHost extends ComponentFunctionHost {
   /** The host's Code classes and their instances. */
   readonly code: Pick<CodeClassTable, "invoke" | "tick">;
   /**
-   * The delta of the Event Tick running now for an actor with a Tick Interval, else null. Get Delta
-   * Seconds returns it, so it agrees with that Event Tick's Delta Seconds.
+   * The Delta Seconds of the event running now when it is not the frame's: an Event Tick of an actor with a Tick
+   * Interval, or an Event Physics Tick (the physics step length). Null otherwise. Get Delta Seconds returns it, so it
+   * agrees with that event's Delta Seconds.
    */
-  intervalTickDeltaSeconds(): number | null;
+  eventDeltaSeconds(): number | null;
 }
 
 /**
@@ -597,7 +598,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getProjectName: () => services.getProjectName?.() ?? "",
     getProjectVersion: () => services.getProjectVersion?.() ?? "",
     getBuildNumber: () => services.getBuildNumber?.() ?? 1,
-    getDeltaSeconds: () => host.intervalTickDeltaSeconds() ?? services.getDeltaSeconds?.() ?? 0,
+    getDeltaSeconds: () => host.eventDeltaSeconds() ?? services.getDeltaSeconds?.() ?? 0,
     getFrameCount: () => services.getFrameCount?.() ?? 0,
     getTimeNow: () => utcTimeOfDay(Date.now()),
     getDateNow: () => utcCalendarDate(Date.now()),

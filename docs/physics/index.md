@@ -31,6 +31,7 @@ Set both in **Project Settings > Physics > Simulation**. They apply to every sce
 - Moving a body from a script, with **Set Actor Location**, **Teleport** or **Move Character**, places it there at once; it is blended again from that place once physics moves it.
 - **Save Game** stores where the last physics step left a body, not the blended pose.
 - [Event On Hit](../scripting/class/event-on-hit.md) and the overlap events run after each step, so a frame can deliver several or none.
+- [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before each step, so it too runs several times in some frames and not at all in others. It reads where the last step left each body, not the blended pose.
 - Movement keeps the input your scripts give in a frame for every step of that frame. See [Movement](movement.md).
 
 ## Make an actor simulate
@@ -82,7 +83,8 @@ A Ground shape placed from **Place Actors** does not stop anything until you giv
 ## Drive physics from scripts
 
 - [Add Impulse](../scripting/class/add-impulse.md) pushes a dynamic body. **Strength** defaults to 1.
-- [Add Force](../scripting/class/add-force.md) and [Add Torque](../scripting/class/add-torque.md) push and twist a dynamic body for one frame; call them every frame for a steady push.
+- [Add Force](../scripting/class/add-force.md) and [Add Torque](../scripting/class/add-torque.md) push and twist a dynamic body for the **Delta Seconds** you give them; call them every frame from **Event Tick** for a steady push.
+- [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before every physics step with the step's length. Put forces that depend on a body's position or speed there (springs, hover, drag, vehicles), so they act once per step on the body where the step starts and behave the same at any frame rate. Keep input, cameras, materials and the user interface in **Event Tick**.
 - [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md) and [Set Physics Angular Velocity In Degrees](../scripting/class/set-physics-angular-velocity-in-degrees.md) set how fast a body moves and spins; their **Get** nodes read it.
 - [Set Motion Type](../scripting/class/set-motion-type.md) switches a body between Dynamic, Kinematic and Static, for example to start or stop simulating it.
 - Setting a Rigid Body or Collider variable from a graph, such as **Mass** or **Is Trigger**, applies during Play.

@@ -19,6 +19,7 @@ export type {
 export {
   EVENT_BY_TYPE_ID,
   INPUT_EVENT,
+  PHYSICS_TICK_EVENT,
   isEventEntryNodeType,
   isTouchEventNodeType,
   eventNameForEntry,
