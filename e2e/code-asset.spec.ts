@@ -12,7 +12,7 @@ function codeSource(page: Page) {
 }
 
 test.describe("Code assets", () => {
-  test("a new Code class prints in Play, and its Inspector's Class Name renames it in the source", async ({ page }) => {
+  test("a new Code class prints in Play, calls an engine function, and its Inspector's Class Name renames it in the source", async ({ page }) => {
     test.setTimeout(240_000);
     await openTestProject(page);
 
@@ -28,6 +28,10 @@ test.describe("Code assets", () => {
     await page.keyboard.press("Enter");
     await page.keyboard.insertText('this.print("Hello from Code", 30);');
     await expect(codeSource(page)).toContainText('this.print("Hello from Code", 30);');
+    // An engine function, called as Engine.<Category>.<function>.
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText('this.print(Engine.String.toUpper("engine says hi"), 30);');
+    await expect(codeSource(page)).toContainText("Engine.String.toUpper");
     await saveAllIfEnabled(page);
     await expect(page.locator(`[data-asset-path="${CODE_PATH}"]`).getByTestId("content-item-unsaved")).toHaveCount(0);
 
@@ -39,6 +43,7 @@ test.describe("Code assets", () => {
     await page.getByTestId(`place-actors-item-asset-${await guidForPath(page, CODE_PATH)}`).click();
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("print-overlay")).toContainText("Hello from Code", { timeout: 30_000 });
+    await expect(page.getByTestId("print-overlay")).toContainText("ENGINE SAYS HI");
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("play-overlay")).toHaveCount(0);
 
