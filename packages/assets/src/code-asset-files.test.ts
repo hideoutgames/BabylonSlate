@@ -208,7 +208,7 @@ describe("registry: a Code asset's .ts travels with it", () => {
     const source = await createDisk();
     const sourceRegistry = await registryOn(source);
     await sourceRegistry.createAsset("project", "Code/Mover.code.hasset", codeResult("mover", "Mover"));
-    const batch = pairCodeSourceImports([
+    const batch = pairCodeSourceImports<{ name: string; bytes: Uint8Array; sidecars?: Record<string, Uint8Array> }>([
       { name: "Mover.code.hasset", bytes: await source.readBinary("assets/Code/Mover.code.hasset") },
       { name: "Mover.ts", bytes: await source.readBinary("assets/Code/Mover.ts") },
     ]);
