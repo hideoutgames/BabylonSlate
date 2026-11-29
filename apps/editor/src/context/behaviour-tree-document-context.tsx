@@ -25,7 +25,7 @@ import {
   type BtCatalogEntry,
 } from "@haptic/behaviour-tree";
 import type { IndexedAsset } from "@haptic/assets";
-import { documentId } from "@haptic/core";
+import { CODE_ASSET_TYPE, documentId, isClassAssetType } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import type { PaletteNode } from "@haptic/graph-ui";
 import type { Diagnostic } from "@haptic/scripting";
@@ -143,7 +143,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       kind: "BTTask" | "BTDecorator" | "BTService" | "BTComposite",
     ) =>
       assets.filter((asset) => {
-        if (asset.type !== "Class") return false;
+        if (!isClassAssetType(asset.type)) return false;
         const chain = walkAncestry(asset.parentClass ?? asset.name, parentOf);
         return chain.includes(kind) || asset.parentClass === kind || asset.name === kind;
       });
@@ -264,12 +264,12 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
     (classId: string) => {
       const asset = (assetRegistry?.list() ?? []).find(
         (item) =>
-          item.header.type === "Class" &&
+          isClassAssetType(item.header.type) &&
           (classIdFromClassAsset(item) === classId || item.header.guid === classId),
       );
       if (!asset) return;
       void openDocument({
-        kind: "graph",
+        kind: asset.header.type === CODE_ASSET_TYPE ? "code" : "graph",
         path: asset.path,
         label: asset.header.name,
       });

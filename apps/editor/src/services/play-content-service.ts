@@ -1,6 +1,8 @@
 import {
   CODE_ASSET_TYPE,
   documentId,
+  isEditorFunctionLibraryClass,
+  isEditorOnlyAsset,
   isInputAssetType,
   normalizeInputAssetPayload,
   normalizeRenderTargetPayload,
@@ -18,6 +20,7 @@ import {
   isAnimGraphDocumentKind,
   type AnimGraphDocumentKind,
 } from "@haptic/core";
+import { walkAncestry } from "@haptic/editor-kit";
 import {
   mapBounded,
   normalizeModelPayload,
@@ -539,7 +542,22 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     });
     const typeSchemas = collectGraphTypeSchemas();
     const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
-    return compileGraphDocuments(selected, {
+    // Code utilities run in the same host: the registered Code classes, their Code parents and every Code Editor
+    // Function Library (which a utility may call), compiled as Play compiles Code.
+    const codeIds = new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path)));
+    const wanted = new Set<string>();
+    for (const asset of assets) {
+      if (asset.header.type !== CODE_ASSET_TYPE || !isEditorOnlyAsset(asset.header, parentOf)) continue;
+      const classId = classIdForGraphPath(asset.path);
+      if (!classIds.has(classId) && !isEditorFunctionLibraryClass(classId, parentOf)) continue;
+      for (const id of walkAncestry(classId, parentOf)) if (codeIds.has(id)) wanted.add(id);
+    }
+    const codeGuids = new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE && wanted.has(classIdForGraphPath(asset.path)))
+      .map((asset) => asset.header.guid));
+    const code = codeGuids.size > 0
+      ? await compileCodeDocuments(await loadCodeDocuments(codeGuids), codeCompileOptions(parentOf))
+      : { bundles: [] as ScriptBundleEntry[] };
+    return [...compileGraphDocuments(selected, {
       transformScriptBody,
       inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
@@ -548,7 +566,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       structs: typeSchemas.structs,
       dataDefinitions: typeSchemas.dataDefinitions,
       tagRegistry: options.projectDocument()?.settings.tags,
-    });
+    }), ...code.bundles];
   };
 
   const collectPlayPreviewScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{

@@ -24,6 +24,8 @@ Editor Utility Objects run code in the editor, so they start only in a project t
 
 Editor Utility Objects have no **Event Begin Play** or **Event Tick**.
 
+An Editor Utility Object or an Editor Function Library can also be written as a [Code](code.md#what-each-parent-gives-you) asset, with one method per editor event (`editorStartup()`, `sceneOpen()` and the others). It runs in the editor only, in a trusted project, as the graph version does.
+
 ## Editor function libraries
 
 An **EditorFunctionLibrary** is a [Function Library](functions.md#function-libraries) for editor tools. Its functions appear in **Add Node** only in Editor Utility Object and Editor Function Library graphs.
