@@ -23,6 +23,12 @@ import {
   helperBillboardIconOf, needsOriginRoot, skipOverlayButtonVisual, stringProp, visualComponentsOf, type SceneActorSource,
 } from "./scene-visual-classify";
 
+function withoutRenderTransform(properties: Record<string, unknown>): Record<string, unknown> {
+  if (!("renderTransform" in properties)) return properties;
+  const { renderTransform: _renderTransform, ...rest } = properties;
+  return rest;
+}
+
 function componentVisualKind(
   component: SerializedComponent,
   assets?: MeshAssetContext,
@@ -116,9 +122,10 @@ function componentVisualKind(
   if (component.classId === "2DMaterialComponent") {
     return `2dmaterial:${stringProp(component.properties.materialGuid) ?? ""}:${String(component.properties.hitTest ?? "ignore")}`;
   }
-  if (isUIControl2DClass(component.classId)) return `2dcontrol:${component.classId}:${JSON.stringify(component.properties)}`;
+  // A render transform is a pivot on the built visual (`render-transform.ts`), never a rebuild.
+  if (isUIControl2DClass(component.classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
   if (component.classId === "2DJoystickComponent" || component.classId === "2DPainterComponent") {
-    const structural = Object.fromEntries(Object.entries(component.properties).filter(([key]) => key !== "opacity" && key !== "tint"));
+    const structural = Object.fromEntries(Object.entries(component.properties).filter(([key]) => key !== "opacity" && key !== "tint" && key !== "renderTransform"));
     return `${component.classId === "2DJoystickComponent" ? "2djoystick" : "2dpainter"}:${JSON.stringify(structural)}`;
   }
   if (component.classId === "2DPanelComponent") {

@@ -1,3 +1,4 @@
+import { hasRenderTransform, renderLayoutWorldBounds, renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 import { activeRenderFrameCapture } from "./render-frame-report";
 import { CameraShakeView, type CameraShakeViewOffset } from "./camera-shake-view";
 import { PostProcessParameterState } from "./post-process-parameter-state";
@@ -13,6 +14,7 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Ray } from "@babylonjs/core/Culling/ray";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -114,6 +116,8 @@ export interface SceneLayerCompositorOptions {
 }
 
 const scratchTarget = new Vector3();
+const scratchLayoutPick = new Matrix();
+const scratchPickRay = new Ray(Vector3.Zero(), Vector3.Forward());
 
 /** The pose bindHudCamera leaves; any other reading means another owner moved the camera. */
 interface HudCameraPose {
@@ -892,21 +896,40 @@ export class SceneLayerCompositor {
       // trusted; reading them during the pass can't go stale.
       let offered = 0;
       const touchTargets: AbstractMesh[] = [];
+      const transformed: AbstractMesh[] = [];
       const pick = layer.scene.pick(canvasX, canvasY, (mesh, instance = -1) => {
         const eligible = pickable(mesh);
         if (touch && instance < 0) {
           offered += 1;
           if (eligible && isOverlayTouchTarget(overlayMetadataOf(mesh))) touchTargets.push(mesh);
         }
+        // A render-transformed visual is hit at its laid-out pose (below), never where it draws.
+        if (eligible && hasRenderTransform(mesh)) {
+          if (instance < 0) transformed.push(mesh);
+          return false;
+        }
         return eligible;
       }, false);
-      if (pick?.hit && pick.pickedMesh) {
+      let picked = pick?.hit ? pick.pickedMesh : null;
+      if (transformed.length) {
+        let distance = picked ? pick!.distance : Number.POSITIVE_INFINITY;
+        for (const candidate of transformed) {
+          const world = renderLayoutWorldMatrix(candidate, scratchLayoutPick);
+          layer.scene.createPickingRayToRef(canvasX, canvasY, world, scratchPickRay, layer.camera);
+          const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
+          if (hit.hit && hit.distance < distance) {
+            distance = hit.distance;
+            picked = candidate;
+          }
+        }
+      }
+      if (picked) {
         let mesh: {
           name: string;
           parent: unknown;
           metadata?: unknown;
           isPickable?: boolean;
-        } | null = pick.pickedMesh;
+        } | null = picked;
         let slotId: number | null = null;
         let metadata: OverlayMeshMetadata | null = overlayMetadataOf(mesh);
         const interactive = metadata?.overlayJoystickMeshName || metadata?.overlayControlMeshName ? metadata : null;
@@ -957,15 +980,16 @@ export class SceneLayerCompositor {
           "";
         if (!actorGuid) continue;
         mesh.computeWorldMatrix(true);
-        const box = mesh.getBoundingInfo().boundingBox;
+        // The laid-out box: a render transform moves only what is drawn.
+        const box = renderLayoutWorldBounds(mesh);
         if (
           !pointInInflatedWorldAabb(
             pickWorld.x,
             pickWorld.y,
-            box.centerWorld.x,
-            box.centerWorld.y,
-            box.extendSizeWorld.x,
-            box.extendSizeWorld.y,
+            (box.minX + box.maxX) / 2,
+            (box.minY + box.maxY) / 2,
+            (box.maxX - box.minX) / 2,
+            (box.maxY - box.minY) / 2,
             minWorld,
           )
         ) {
@@ -1003,9 +1027,8 @@ export class SceneLayerCompositor {
       const transform = layer.camera.getViewMatrix().multiply(layer.camera.getProjectionMatrix());
       for (const mesh of layer.scene.meshes) {
         if (!mesh.isEnabled() || !mesh.isVisible || !mesh.isPickable || !isOverlayTouchTarget(overlayMetadataOf(mesh))) continue;
-        const box = mesh.getBoundingInfo().boundingBox;
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const corner of box.vectorsWorld) {
+        for (const corner of renderLayoutWorldCorners(mesh)) {
           const projected = Vector3.Project(corner, Matrix.IdentityReadOnly, transform, viewport);
           minX = Math.min(minX, projected.x); maxX = Math.max(maxX, projected.x);
           minY = Math.min(minY, projected.y); maxY = Math.max(maxY, projected.y);
@@ -1418,7 +1441,9 @@ export function sceneLayerContentBounds(scene: Scene, computeMatrices = false): 
       isPostProcessPanelResult(mesh)) continue;
     // A frame's own render computed most matrices; one moved since is computed here, as that render would.
     mesh.computeWorldMatrix(computeMatrices);
-    const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+    // The laid-out content: a render transform moves only what is drawn.
+    const laidOut = renderLayoutWorldBounds(mesh);
+    const min = { x: laidOut.minX, y: laidOut.minY }, max = { x: laidOut.maxX, y: laidOut.maxY };
     if (!Number.isFinite(min.x) || !Number.isFinite(max.x)) continue;
     bounds = bounds
       ? { minX: Math.min(bounds.minX, min.x), minY: Math.min(bounds.minY, min.y), maxX: Math.max(bounds.maxX, max.x), maxY: Math.max(bounds.maxY, max.y) }

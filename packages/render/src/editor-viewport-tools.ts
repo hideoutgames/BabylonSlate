@@ -1,3 +1,4 @@
+import { renderLayoutWorldBounds } from "./render-transform";
 import { deformerBindings, sceneDefaultCameraActor } from "@haptic/core";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SceneOutlineHost } from "./scene-outline-host";
@@ -652,7 +653,9 @@ export function createEditorViewportTools({
         for (const mesh of editorSync.visualMeshesForActor(actorId)) {
           if (!mesh.isEnabled() || mesh.getTotalVertices() === 0) continue;
           mesh.computeWorldMatrix(true);
-          const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+          // Desired measures the laid-out content: render transforms move only what is drawn.
+          const laidOut = renderLayoutWorldBounds(mesh);
+          const min = { x: laidOut.minX, y: laidOut.minY }, max = { x: laidOut.maxX, y: laidOut.maxY };
           bounds = bounds
             ? {
                 minX: Math.min(bounds.minX, min.x),

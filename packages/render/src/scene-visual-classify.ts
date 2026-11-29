@@ -3,7 +3,7 @@
  * origin root and which helper billboard an actor shows. `scene-loader.ts` re-exports the public names.
  */
 import {
-  componentSurface, identitySerializedTransform, isOverlayLayoutClass, isSceneLayerAnchorActor, isUIControl2DClass,
+  componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayLayoutClass, isSceneLayerAnchorActor, isUIControl2DClass,
   MIRROR_CLASS_ID, OVERLAY_LAYOUT_CLASSES, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
   waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
@@ -276,6 +276,8 @@ export function needsOriginRoot(
     visuals.some((component) => component.classId === "FogVolumeComponent" || component.classId === "DecalComponent" || component.classId === "ReflectionProbeComponent") ||
     visuals.some((component) => component.classId === "LandscapeComponent" || component.classId === "FoliageComponent") ||
     visuals.some((component) => !isIdentitySerializedTransform(component.transform)) ||
+    // A component's render transform is its own visual's pivot: child actors attach to an origin that never carries it.
+    visuals.some((component) => !isIdentityRenderTransform(componentRenderTransformOf(component))) ||
     visuals.some(isBillboardComponent) ||
     visuals.some((component) => component.classId === "ColliderComponent") ||
     visuals.some((component) => component.classId === SPRING_ARM_COMPONENT_CLASS_ID) ||
