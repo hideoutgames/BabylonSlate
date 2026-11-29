@@ -774,6 +774,61 @@ describe("collectAndExportGame", () => {
     ).toBe(true);
   });
 
+  it("ships Global Event nodes that dispatch from the compiled sidecars, with the event's fields at export", async () => {
+    // Both graphs were saved before Points was added: the export compiles them against the asset as it is now.
+    const stale = { globalEventGuid: "ge-ping", globalEventName: "Ping", pins: [] };
+    const heroGraph: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "call", type: "globalEvent.call", position: { x: 200, y: 0 }, data: { ...stale, "default:Points": 4 } },
+      ],
+      edges: [{ id: "e", source: "begin", target: "call", sourceHandle: "execOut", targetHandle: "execIn" }],
+    };
+    const fanGraph: SerializedGraph = {
+      nodes: [
+        { id: "ping", type: "globalEvent.event", position: { x: 0, y: 0 }, data: stale },
+        { id: "log", type: "debug.log", position: { x: 200, y: 0 }, data: { category: "Fan" } },
+      ],
+      edges: [
+        { id: "e1", source: "ping", target: "log", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "e2", source: "ping", target: "log", sourceHandle: "Points", targetHandle: "message" },
+      ],
+    };
+    const ping = { name: "Ping", fields: [{ name: "Points", typeId: "int" }] };
+    const scene = { ...createDefaultScene(), actors: [createActor("fan", "Fan", { classId: "Fan" }), createActor("hero", "Hero", { classId: "Hero" })] };
+    const graphs: Record<string, SerializedGraph> = { "class-hero": heroGraph, "class-fan": fanGraph };
+    const result = await collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-main",
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main" }),
+        asset({ guid: "class-hero", type: "Class", name: "Hero", parentClass: "Actor" }),
+        asset({ guid: "class-fan", type: "Class", name: "Fan", parentClass: "Actor" }),
+        { ...asset({ guid: "ge-ping", type: "GlobalEvent", name: "Ping" }), path: "assets/Ping.globalevent.hasset" },
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: () => "Actor",
+      sceneByGuid: (guid) => guid === "scene-main" ? scene : null,
+      graphByGuid: (guid) => graphs[guid] ?? null,
+      payloadByGuid: (guid) => guid === "ge-ping" ? ping : null,
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : graphs[guid] ?? ping)),
+      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    if (!isOk(result)) throw new Error(result.error);
+    const scripts = compiledScripts(result.value);
+    const { createInProcessRuntime } = await import("@haptic/runtime");
+    const commands: Array<{ type: string; category?: string; message?: string }> = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command as never) });
+    try {
+      await runtime.loadScripts(scripts.filter((script) => script.classId === "Hero" || script.classId === "Fan"));
+      runtime.start();
+      runtime.spawnScriptedActor({ classId: "Fan" });
+      runtime.spawnScriptedActor({ classId: "Hero" });
+      expect(commands.filter((command) => command.type === "log" && command.category === "Fan").map((command) => command.message)).toEqual(["4"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("compiles a Class under its file-path class id and requires the Game Instance by that id", async () => {
     const scene = createDefaultScene();
     const result = await collectAndExportGame({
