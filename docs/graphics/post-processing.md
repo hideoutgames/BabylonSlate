@@ -61,8 +61,8 @@ The two **Detail** settings choose how much of an effect's work the level runs. 
 
 | Setting | Reduced |
 | --- | --- |
-| **Ambient Occlusion Detail** | Two thirds of **Occlusion Samples** (12 become 8), smoothed by one blur pass instead of two. |
-| **Volumetric Detail** | Half of the fog's **Steps** (16 become 8), at half its **Resolution Scale**. |
+| **Ambient Occlusion Detail** | Two thirds of **Occlusion Samples** (the default 16 become 11), smoothed by one blur pass instead of two. |
+| **Volumetric Detail** | Half of **Volumetric Steps** (the default 24 become 12), at half the **Volumetric Resolution Scale**. |
 
 The project's own values keep their meaning: a level scales them, so raising **Occlusion Samples** raises them on every level.
 

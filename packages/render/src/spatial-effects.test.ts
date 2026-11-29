@@ -126,7 +126,11 @@ it("runs High's reduced occlusion and fog as their own programs: fewer samples, 
     .toEqual(["Scene Ambient Occlusion Blur X", "Scene Ambient Occlusion Blur Y"]);
   const blurs = high.filter((stage) => stage.name.startsWith("Scene Ambient Occlusion Blur"));
   expect(blurs.map((stage) => stage.name)).toEqual(["Scene Ambient Occlusion Blur"]);
-  expect(source(high, "Scene Ambient Occlusion Blur")!.match(/texture2D\(depthSampler/g)).toHaveLength(2);
+  // Nine colour taps, each but the centre weighed by its own depth: half the separable pair's eighteen of each.
+  const square = source(high, "Scene Ambient Occlusion Blur")!;
+  expect([square.match(/texture2D\(textureSampler/g)?.length, square.match(/texture2D\(depthSampler/g)?.length]).toEqual([9, 9]);
+  const separable = source(ultra, "Scene Ambient Occlusion Blur X")!;
+  expect([separable.match(/texture2D\(textureSampler/g)?.length, separable.match(/texture2D\(depthSampler/g)?.length]).toEqual([9, 9]);
   expect(compose(high).reads.aoSampler).toBe("Scene Ambient Occlusion Blur");
   // The fog marches half the steps into a target half as wide; Ultra's stays at the project's scale.
   expect(source(ultra, "Scene Volumetric Lighting")).toContain("step < 16;");
