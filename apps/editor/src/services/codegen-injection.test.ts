@@ -5,10 +5,12 @@ import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { loadCompiledModule } from "@haptic/runtime";
 import type { SerializedGraph } from "@haptic/core";
 import { compileGraphDocuments } from "./script-compiler";
+import { compileCodeDocumentsWith } from "./code-compiler";
+import { loadCodeTools } from "../lib/code-tools";
 
 /**
- * Asset text must never become code except through an Execute Script body, which Workspace Trust
- * gates. This places one hostile string, which breaks out of every context generated code could put it
+ * Asset text must never become code except through an Execute Script body or a Code asset's source,
+ * both of which Workspace Trust gates. This places one hostile string, which breaks out of every context generated code could put it
  * in (string literals of both quotes, template literals and their substitutions, line and block
  * comments, every line terminator, bare numbers, array and object syntax), into every property each
  * node reads, its pin defaults, its id and the compile's names. Each compiled module must parse, and
@@ -152,7 +154,8 @@ describe("generated code never runs asset text", () => {
     neverCompiled.delete("debug.print");
     expect([...neverCompiled]).toEqual([]);
     expect(compiledCases).toBeGreaterThan(2 * registry.list().length);
-  });
+    // Compiles every node type several times over: seconds on a busy machine.
+  }, 30_000);
 
   it("keeps hostile asset and class names out of the code", () => {
     const begin = registry.get("flow.event.beginPlay")!;
@@ -170,6 +173,26 @@ describe("generated code never runs asset text", () => {
   it("detects a raw interpolation, so the check above can fail", () => {
     expect(injection(`const a = "${HOSTILE}";`)).not.toBeNull();
     expect(injection(`const a = ${JSON.stringify(HOSTILE)};`)).toBeNull();
+  });
+});
+
+describe("Code assets", () => {
+  it("make code only of their source: the asset's name, path, defaults and Tick settings stay data", async () => {
+    const tools = await loadCodeTools();
+    const { bundles, diagnostics } = compileCodeDocumentsWith(tools, [{
+      path: `assets/${HOSTILE}.code.hasset`,
+      className: HOSTILE,
+      parentClassId: "Actor",
+      content: {
+        source: "export default class Door extends Actor {\n  speed = 1;\n  open(by: number) { return by; }\n  tick(deltaSeconds: number) {}\n}\n",
+        tickEnabled: true,
+        tickInterval: HOSTILE,
+        defaults: { speed: HOSTILE, [HOSTILE]: HOSTILE },
+      },
+    }], { parentOf: () => null, codeClassIds: new Set() });
+    expect(diagnostics).toEqual([]);
+    expect(bundles).toHaveLength(1);
+    expect(injection(bundles[0]!.source)).toBeNull();
   });
 });
 

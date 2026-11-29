@@ -1,21 +1,17 @@
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronRightIcon, FolderIcon } from "lucide-react";
 import type { FolderNode } from "@haptic/assets";
 import {
   SearchDropdown,
-  SearchInput,
   AssetPicker,
   AssetPickerControl,
   LabelHint,
-  TreeView,
   TypeVisualIcon,
   resolveTypeVisual,
-  walkAncestry,
   type SearchDialogItem,
 } from "@haptic/editor-kit";
 import { contentEntryNameError } from "@haptic/assets";
-import { MAX_CLASS_INHERITANCE_DEPTH } from "@haptic/object-model";
 import { Button } from "@haptic/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import {
@@ -35,13 +31,12 @@ import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
 import {
   CREATABLE_ASSET_TYPE_GROUPS,
-  buildParentClassTreeRows,
-  classParentLookup,
   creatableAssetTypeDescription,
   creatableAssetTypeLabel,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
 import { CONTENT_BROWSER_FOLDER_COLOR } from "./content-browser-folder-tile";
+import { ParentClassPicker } from "./parent-class-picker";
 import { FolderPickerDialog } from "./folder-picker-dialog";
 import { extensionAssetTypeVisual, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { hasTouchInput } from "../lib/touch-input";
@@ -298,17 +293,18 @@ export function ContentBrowserNewAssetDialog({
 }: ContentBrowserNewAssetDialogProps) {
   const phone = usePhoneLayout();
   const touchSizing = usePhoneTouchSizing();
-  const [parentSearch, setParentSearch] = useState("");
   const [definitionPickerOpen, setDefinitionPickerOpen] = useState(false);
   const [timelinePickerOpen, setTimelinePickerOpen] = useState(false);
   const [skeletonPickerOpen, setSkeletonPickerOpen] = useState(false);
-  const [collapsedParents, setCollapsedParents] = useState<Set<string>>(new Set());
   const detailsRef = useRef<HTMLElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   // Built-in options (Parent Class, Material starter, Data Definition, Timeline Asset) never apply to an extension type.
   const type = extensionType ? null : builtInType;
   const selectedVisual = extensionType ? extensionAssetTypeVisual(extensionType) : resolveTypeVisual({ assetType: builtInType });
   const isData = type === "DataTree";
+  // A Class and a Code asset pick their parent from the same tree; a Code asset's lists Code parents only.
+  const isClassType = type === "Class" || type === "Code";
+  const parentLabel = type === "Code" ? "Parent" : "Parent Class";
   const isClip = type === "TimelineClip2D" || type === "TimelineClip3D";
   // The same rule as Rename, so a created name can always be renamed back.
   const nameError = name.trim() ? contentEntryNameError(name) : null;
@@ -318,21 +314,7 @@ export function ContentBrowserNewAssetDialog({
     ? extensionType.description ?? `Added by ${extensionType.extensionName}.`
     : creatableAssetTypeDescription(builtInType);
 
-  useEffect(() => {
-    if (open) setParentSearch("");
-  }, [open]);
-
   const canCreate = !busy && !nameInvalid && Boolean(name.trim());
-
-  const parentOf = useMemo(() => classParentLookup(classAssets), [classAssets]);
-  const parentRows = useMemo(
-    () =>
-      buildParentClassTreeRows(classAssets, {
-        search: parentSearch,
-        maxDepth: MAX_CLASS_INHERITANCE_DEPTH,
-      }),
-    [classAssets, parentSearch],
-  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -362,7 +344,7 @@ export function ContentBrowserNewAssetDialog({
           <div
             className={cn(
               "flex shrink-0 flex-col gap-3 p-3",
-              type === "Class" && "border-b",
+              isClassType && "border-b",
             )}
           >
             {phone ? (
@@ -396,7 +378,7 @@ export function ContentBrowserNewAssetDialog({
             )}
             <FieldGroup>
               <Field data-invalid={nameInvalid || undefined} className={cn(phone && PHONE_ROW_FIELD)}>
-                <FieldLabel htmlFor="new-asset-name" className={cn(phone && PHONE_ROW_LABEL)}>Name</FieldLabel>
+                <FieldLabel htmlFor="new-asset-name" className={cn(phone && PHONE_ROW_LABEL)}>{type === "Code" ? "Class Name" : "Name"}</FieldLabel>
                 <Input
                   ref={nameRef}
                   id="new-asset-name"
@@ -487,52 +469,19 @@ export function ContentBrowserNewAssetDialog({
               />
             ) : null}
           </div>
-          {type === "Class" ? (
+          {isClassType ? (
             // Takes the height the form leaves, never under five rows; below
             // that the details scroll as a whole.
-            <div className="flex flex-1 flex-col">
-              <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
-                <FieldLabel className={phone ? PHONE_ROW_LABEL : "shrink-0 whitespace-nowrap"}>Parent Class</FieldLabel>
-                <SearchInput
-                  value={parentSearch}
-                  onChange={setParentSearch}
-                  placeholder="Search Classes"
-                  aria-label="Search Parent Classes"
-                  className={cn(
-                    "min-h-[var(--chrome-row,28px)]",
-                    touchSizing && "h-11",
-                  )}
-                  data-testid="new-asset-parent-search"
-                />
-              </div>
-              {/* The tree sits out of flow so its rows never stretch the
-                  details: the box keeps at least five rows' height. */}
-              <div className="relative min-h-40 flex-1">
-                <div className="absolute inset-0">
-                <TreeView
-                  data-testid="new-asset-parent"
-                  aria-label="Parent Class"
-                  selectedId={parentClass}
-                  emptyLabel="No parent classes match the search."
-                  nodes={parentRows.filter((row) => parentSearch || !walkAncestry(row.id, parentOf).slice(1).some((id) => collapsedParents.has(id))).map((row) => ({
-                    id: row.id,
-                    label: row.id,
-                    depth: row.depth,
-                    hasChildren: parentRows.some((child) => child.parentClassId === row.id),
-                    expanded: Boolean(parentSearch) || !collapsedParents.has(row.id),
-                    muted: !row.selectable,
-                    icon: <TypeVisualIcon visual={resolveTypeVisual({ classId: row.id, parentClass: row.parentClassId, ancestry: walkAncestry(row.id, parentOf), family: "class" })} />,
-                  }))}
-                  onSelect={(id) => { if (parentRows.find((row) => row.id === id)?.selectable) onParentClassChange(id); }}
-                  onToggleExpanded={(id) => setCollapsedParents((previous) => {
-                    const next = new Set(previous);
-                    if (next.has(id)) next.delete(id); else next.add(id);
-                    return next;
-                  })}
-                />
-                </div>
-              </div>
-            </div>
+            <ParentClassPicker
+              type={type === "Code" ? "Code" : "Class"}
+              assets={classAssets}
+              value={parentClass}
+              onChange={onParentClassChange}
+              label={parentLabel}
+              labelClassName={phone ? PHONE_ROW_LABEL : undefined}
+              touchSizing={touchSizing}
+              open={open}
+            />
           ) : null}
         </aside>
         {error ? <Alert variant="destructive"><AlertTitle>Could Not Create Asset</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}

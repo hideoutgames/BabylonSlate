@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import {
   createContext,
   useCallback,
@@ -117,7 +118,7 @@ const NO_ASSETS: readonly IndexedAsset[] = [];
 function classParentSignature(assets: readonly IndexedAsset[]): string {
   let signature = "";
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     signature += `${asset.path}\u0000${asset.header.name}\u0000${asset.header.parentClass ?? ""}\n`;
   }
   return signature;

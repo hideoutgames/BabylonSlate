@@ -185,6 +185,30 @@ describe("project documents as .hasset", () => {
     expect(reopened.document.settings.gameInstanceClass).toBe("Champion");
   });
 
+  it("rewrites a Code child's extends when its Class or Code Parent is renamed, and keeps a deleted Parent", async () => {
+    const { service, storage } = await scaffolded();
+    const code = (source: string) => ({ source, tickEnabled: true, tickInterval: 0, defaults: {} });
+    await service.saveDocument("graph", "assets/Hero.class.hasset", { nodes: [], edges: [] }, { parentClass: "Actor" });
+    await service.saveDocument("code", "assets/Door.code.hasset", code("export default class Door extends Actor {}\n"), { parentClass: "Actor" });
+    await service.saveDocument("code", "assets/Sidekick.code.hasset", code("export default class Sidekick extends Hero {\n  // extends Hero stays in comments\n}\n"), { parentClass: "Hero" });
+    await service.saveDocument("code", "assets/Sliding.code.hasset", code("export default class Sliding\n  extends Door {}\n"), { parentClass: "Door" });
+    await service.renameAsset(service.guidForPath("assets/Hero.class.hasset")!, "Champion");
+    await service.renameAsset(service.guidForPath("assets/Door.code.hasset")!, "Gate");
+    const fresh = new ProjectService(storage);
+    await fresh.loadCurrentProject();
+    expect(readAssetDocumentHeader(await storage.readBinary("assets/Sidekick.code.hasset")).parentClass).toBe("Champion");
+    expect((await fresh.loadDocument("code", "assets/Sidekick.code.hasset") as { source: string }).source)
+      .toBe("export default class Sidekick extends Champion {\n  // extends Hero stays in comments\n}\n");
+    expect(readAssetDocumentHeader(await storage.readBinary("assets/Sliding.code.hasset")).parentClass).toBe("Gate");
+    expect((await fresh.loadDocument("code", "assets/Sliding.code.hasset") as { source: string }).source)
+      .toBe("export default class Sliding\n  extends Gate {}\n");
+    // Deleting the Parent leaves the child naming it, so it stops with a Parent error instead of running as an Object.
+    const gate = fresh.guidForPath("assets/Gate.code.hasset")!;
+    await fresh.registry!.deleteAsset(gate);
+    await fresh.clearDeletedAssetReferences(new Set([gate]), { deletedClassNames: new Set(["Gate"]) });
+    expect(readAssetDocumentHeader(await storage.readBinary("assets/Sliding.code.hasset")).parentClass).toBe("Gate");
+  });
+
   it("rejects renaming a project Class to an engine Class before writing references", async () => {
     const { service, storage } = await scaffolded();
     const guid = service.guidForPath(MAIN_CLASS_FILE)!;

@@ -1,4 +1,4 @@
-import { findExecuteScriptNodes, type ExecuteScriptAsset } from "@haptic/core";
+import { CODE_ASSET_TYPE, codeAssetSourceText, findExecuteScriptNodes, type ExecuteScriptAsset } from "@haptic/core";
 import { DOCUMENT_CHUNK_ID } from "./document-chunk";
 import { decodeHassetChunk, readHassetHeader } from "./hasset";
 import { HASSET_MAX_NESTING_DEPTH } from "./import-limits";
@@ -10,12 +10,19 @@ import type { InspectedHplugin } from "./plugin-package";
 
 const textDecoder = new TextDecoder();
 
-/** The asset's Execute Script nodes: its document (the `document` chunk, else the header payload) and header payload. */
+/**
+ * The asset's Execute Script nodes, and a Code asset's source as one entry of kind `code`: its document
+ * (the `document` chunk, else the header payload) and header payload.
+ */
 function assetFinding(
   identity: { guid: string; name: string; type: string; path?: string },
   documents: readonly unknown[],
 ): ExecuteScriptAsset | null {
-  const nodes = documents.flatMap((document) => findExecuteScriptNodes(document));
+  const source = identity.type === CODE_ASSET_TYPE ? documents.map(codeAssetSourceText).find((text) => text.trim()) : undefined;
+  const nodes = [
+    ...(source ? [{ nodeId: "source", kind: "code" as const, body: source }] : []),
+    ...documents.flatMap((document) => findExecuteScriptNodes(document)),
+  ];
   return nodes.length > 0 ? { ...identity, nodes } : null;
 }
 
@@ -55,7 +62,7 @@ export async function executeScriptInImportFile(fileName: string, bytes: Uint8Ar
 export class UnconfirmedExecuteScriptError extends Error {
   readonly assets: ExecuteScriptAsset[];
   constructor(assets: ExecuteScriptAsset[]) {
-    super(`It contains Execute Script (${assets.map((asset) => asset.name).join(", ")}), which was not confirmed for import.`);
+    super(`It contains scripts (${assets.map((asset) => asset.name).join(", ")}), which were not confirmed for import.`);
     this.name = "UnconfirmedExecuteScriptError";
     this.assets = assets;
   }

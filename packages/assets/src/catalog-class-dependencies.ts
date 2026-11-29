@@ -1,4 +1,4 @@
-import { classIdForAssetPath, isBuiltinBehaviourTreeClassId } from "@haptic/core";
+import { classIdForAssetPath, isBuiltinBehaviourTreeClassId, isClassAssetType } from "@haptic/core";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import type { HassetHeader } from "./hasset";
 
@@ -13,7 +13,7 @@ export type ClassAliasIndex = ReadonlyMap<string, ReadonlySet<string>>;
 export function buildClassAliasIndex(assets: Iterable<AssetClassCatalogEntry>): ClassAliasIndex {
   const classes = new Map<string, Set<string>>();
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     const classId = classIdForAssetPath(asset.path);
     for (const alias of [asset.header.guid, classId, asset.header.payload.classId]) {
       if (typeof alias !== "string" || !alias) continue;

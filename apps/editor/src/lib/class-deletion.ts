@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import type { ClassAssetReference, ClassAssetReplacement, IndexedAsset } from "@haptic/assets";
 import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "./class-asset-lookup";
@@ -7,7 +8,7 @@ export function classAssetReference(asset: IndexedAsset): ClassAssetReference {
 }
 
 export function isClassAsset(asset: IndexedAsset): boolean {
-  return asset.header.type === "Class";
+  return isClassAssetType(asset.header.type);
 }
 
 /** Retained Classes in the same engine lineage, excluding inheritance cycles. */

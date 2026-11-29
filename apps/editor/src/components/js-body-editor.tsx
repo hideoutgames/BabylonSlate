@@ -7,7 +7,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { syntaxHighlighting, bracketMatching } from "@codemirror/language";
 import { Button } from "@haptic/ui/components/button";
 import { codeHighlight, glslLanguage } from "./code-highlighting";
-import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, startCompletion } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, startCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { codeCompletions } from "./code-completion";
 import { useKeybindings } from "../context/keybind-context";
 import { codeMirrorKey } from "../lib/code-editor-keys";
@@ -28,6 +28,11 @@ export type JsBodyEditorProps = {
   compact?: boolean;
   /** Focus the editor once it has loaded. */
   autoFocus?: boolean;
+  /**
+   * Completions in place of the default ones (`names` plus the document's declarations): a Code
+   * asset's `this.` and `this.ctx.` members. Returning null falls back to the default ones.
+   */
+  completionSource?: (context: CompletionContext) => CompletionResult | null;
 };
 const externalValueSync = Annotation.define<boolean>();
 
@@ -98,7 +103,7 @@ const ACCESSORY = [
  * Touch-friendly code body editor (CodeMirror 6). Screens render it through
  * `LazyCodeBodyEditor`, so CodeMirror loads only when a code body is shown.
  */
-export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
+export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const readOnlyRef = useRef(readOnly);
@@ -110,6 +115,8 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
   onChangeRef.current = onChange;
   const namesRef = useRef(names);
   namesRef.current = names;
+  const completionSourceRef = useRef(completionSource);
+  completionSourceRef.current = completionSource;
   const keybinds = useKeybindings();
   const keybindsApplied = useRef(keybinds);
   const completionKeysCompartment = useRef(new Compartment());
@@ -132,7 +139,7 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         bracketMatching(),
         // Its built-in keys would also take Ctrl-Space, Enter and Escape; the Keybinds ones replace them.
         autocompletion({ defaultKeymap: false }),
-        (language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }).language).data.of({ autocomplete: (context: import("@codemirror/autocomplete").CompletionContext) => codeCompletions(context, language, namesRef.current) }),
+        (language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }).language).data.of({ autocomplete: (context: CompletionContext) => completionSourceRef.current?.(context) ?? codeCompletions(context, language, namesRef.current) }),
         EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : language === "typescript" ? "TypeScript Function Body" : "JavaScript Function Body") }),
         completionKeysCompartment.current.of(completionKeys(keybindsApplied.current)),
         keymap.of([...defaultKeymap, ...historyKeymap]),

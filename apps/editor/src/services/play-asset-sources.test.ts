@@ -1551,6 +1551,8 @@ const TRUST_GATED_NODES: TrustGatedNode[] = [
   { nodeId: "js", kind: "executeScript", title: "Execute Script" },
   { nodeId: "url", kind: "openUrl", title: "Open URL" },
   { nodeId: "ext", kind: "extension", title: "Start Discord Rich Presence" },
+  // A Code asset's class, as the Code compiler records it.
+  { nodeId: "source", kind: "code", title: "Code" },
 ];
 
 describe.each(TRUST_GATED_NODES)("Workspace Trust for $title", (gated) => {

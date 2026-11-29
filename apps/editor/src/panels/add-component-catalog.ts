@@ -1,4 +1,4 @@
-import { UI_CONTROL_2D_CLASS_IDS, OVERLAY_LAYOUT_CLASSES } from "@haptic/core";
+import { CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType, UI_CONTROL_2D_CLASS_IDS, OVERLAY_LAYOUT_CLASSES } from "@haptic/core";
 import type { PhysicsWorldKind, SerializedComponent, SerializedScene, ViewportMode } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
@@ -73,6 +73,7 @@ export const ADDABLE_COMPONENT_CLASSES: readonly AddComponentItem[] = [
     "Worker-evaluated behaviour tree",
     "AI",
   ),
+  engineComponent("CodeComponent", "Code", "Runs a Code asset's Actor Component class on the actor", "Scripting"),
   engineComponent(
     "NavAgentComponent",
     "Nav Agent",
@@ -257,6 +258,8 @@ const PROJECT_ASSET_BINDINGS: Record<
   AnimationGraph3D: { classId: "AnimationGraphComponent", property: "graphGuid" },
   AnimationGraph2D: { classId: "AnimationGraphComponent", property: "graphGuid" },
   BehaviourTree: { classId: "BehaviourTreeComponent", property: "treeGuid" },
+  // Only a Code asset whose class is an Actor Component binds (`projectAddComponentItems`).
+  Code: { classId: CODE_COMPONENT_CLASS_ID, property: CODE_COMPONENT_CODE_PROPERTY },
 };
 
 const HIDDEN_COMPONENT_ANCESTORS = new Set([
@@ -271,6 +274,7 @@ const COMPONENT_GUID_PROPERTIES = [
   "particleSystemGuid",
   "graphGuid",
   "treeGuid",
+  "codeGuid",
   "fontAssetGuid",
   "textureGuid",
   "materialGuid",
@@ -294,7 +298,7 @@ export function projectAddComponentItems(
   for (const asset of assets) {
     const type = asset.header.type;
     const binding = PROJECT_ASSET_BINDINGS[type];
-    if (binding) {
+    if (binding && type !== CODE_ASSET_TYPE) {
       items.push({
         id: `asset-${asset.header.guid}`,
         classId: binding.classId,
@@ -305,13 +309,25 @@ export function projectAddComponentItems(
       });
       continue;
     }
-    if (type !== "Class") continue;
+    if (!isClassAssetType(type)) continue;
     const classId = classIdFromClassAsset(asset);
     if (isLockedEngineClassId(classId)) continue;
     const ancestry = walkAncestry(classId, parentOf);
     if (!ancestry.includes("ActorComponent")) continue;
     if (ancestry.includes("Actor")) continue;
     if (ancestry.some((id) => HIDDEN_COMPONENT_ANCESTORS.has(id))) continue;
+    // An Actor Component Code asset adds both ways: as a Code Component bound to it, and as its own project
+    // component class, like a Class.
+    if (type === CODE_ASSET_TYPE && binding) {
+      items.push({
+        id: `asset-${asset.header.guid}`,
+        classId: binding.classId,
+        label: asset.header.name,
+        description: "Code Component",
+        category: "Project",
+        properties: { [binding.property]: asset.header.guid },
+      });
+    }
     items.push({
       id: `class-${classId}`,
       classId,

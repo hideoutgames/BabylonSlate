@@ -261,6 +261,44 @@ describe("createProjectAsset", () => {
   });
 });
 
+describe("createProjectAsset for Code", () => {
+  const create = async (name: string, parentClass: string, classParentOf?: (id: string) => string | null) => {
+    const createAsset = vi.fn(async (_rootId: string, _path: string, result: ImportResult) => ({ header: { payload: result.payload } }) as unknown as IndexedAsset);
+    await createProjectAsset({ registry: { createAsset }, rootId: "project", folderRelative: "Doors", type: "Code", name, parentClass, classParentOf });
+    return createAsset.mock.calls[0]!;
+  };
+
+  it("writes the Class Name's class with its parent's lifecycle, named after it", async () => {
+    const [, path, result] = await create("SlidingDoor", "Door", (id) => (id === "Door" ? "Actor" : null));
+    expect(path).toBe("Doors/SlidingDoor.code.hasset");
+    expect(result).toMatchObject({ type: "Code", name: "SlidingDoor", parentClass: "Door" });
+    expect(result.payload).toEqual({
+      source: "export default class SlidingDoor extends Door {\n  beginPlay() {\n    super.beginPlay();\n  }\n\n  tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  destroyed() {\n    super.destroyed();\n  }\n}\n",
+      tickEnabled: true, tickInterval: 0, defaults: {},
+    });
+  });
+
+  it("stays unsaved in memory, and reads and compiles from there, until Save All", async () => {
+    const registry = await registryWith([]);
+    const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
+    expect(registry.isUnsaved(created.path)).toBe(true);
+    const document = await registry.readAssetDocument(created.header.guid);
+    const { compileCodeDocuments } = await import("../services/code-compiler");
+    const { bundles, diagnostics } = await compileCodeDocuments(
+      [{ path: created.path, content: document.payload, parentClassId: "Actor" }],
+      { parentOf: () => null, codeClassIds: new Set(["Door"]) },
+    );
+    expect(diagnostics).toEqual([]);
+    expect(bundles.map((bundle) => [bundle.classId, bundle.entryPoints.map((point) => point.name)]))
+      .toEqual([["Door", ["__define", "onBeginPlay", "onTick", "onDestroyed"]]]);
+  });
+
+  it("refuses a Class Name that is not an identifier, or names an engine class", async () => {
+    await expect(create("Sliding Door", "Actor")).rejects.toThrow("A Class Name starts with a letter or _ and holds only letters, digits and _.");
+    await expect(create("Actor", "Actor")).rejects.toThrow('"Actor" is an engine class name. Choose another Class Name.');
+  });
+});
+
 describe("createExtensionAsset", () => {
   it("writes a plain .hasset of the extension's type holding every field's default", async () => {
     const registry = await registryWith([]);

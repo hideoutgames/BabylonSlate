@@ -35,6 +35,11 @@ export function hasExecuteScriptBody(body: unknown): boolean {
 /** One Execute Script node with a body. */
 export interface ExecuteScriptNode {
   nodeId: string;
+  /**
+   * `code`: not a node but a Code asset's whole source (`nodeId` "source"), which an import discloses and
+   * Workspace Trust gates as it does Execute Script bodies.
+   */
+  kind?: "code";
   /** The Class function the node is in, when it is in one; otherwise the document's own graph. */
   functionName?: string;
   body: string;

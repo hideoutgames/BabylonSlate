@@ -6,7 +6,8 @@ import { collectClassHeaderGraphs, withEngineClassGraphs, withOpenClassGraphs } 
 import { useOpenDocumentsOfKinds } from "./use-open-documents-of-kinds";
 import { createSceneLayerScriptGraphsSelector, type SceneLayerScriptGraphs } from "./scene-layer-script-graphs";
 
-const CLASS_KINDS = ["graph"] as const;
+// Code tabs too: a graph child reads an open Code parent's unsaved members as it does an open Class's.
+const CLASS_KINDS = ["graph", "code"] as const;
 
 /** Closed Class header graphs by class id, parsed again only when the registry changes. */
 export function useClassHeaderGraphs(): Readonly<Record<string, SerializedGraph>> {

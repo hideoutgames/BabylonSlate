@@ -48,6 +48,7 @@ const ASSET_FILE_SUFFIXES = [
   ".savegame.hasset",
   ".scene.hasset",
   ".class.hasset",
+  ".code.hasset",
   ".prefab.hasset",
   ".spriteanim.hasset",
   ".sprite.hasset",

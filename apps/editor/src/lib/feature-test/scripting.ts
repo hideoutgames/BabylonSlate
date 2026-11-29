@@ -2347,7 +2347,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
 
   const font = requireRef(ctx.assets.fonts.facetype, "the facetype Font");
   add(actor("ft-scripting-console-sign", "Console Commands Sign", tf(zone.at(6, 2.4, 11)), [
-    textLabel("ft-scripting-console-sign-text", "Console: ft_spawn 10 | ft_stream | ft_stats | ft_system info", font, [0, 0, 0], 0.4),
+    textLabel("ft-scripting-console-sign-text", "Console: ft_spawn 10 | ft_stream | ft_stats | ft_system info | ft_code", font, [0, 0, 0], 0.4),
   ]), zone.folderId);
 }
 

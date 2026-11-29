@@ -223,6 +223,42 @@ describe("ContentBrowserNewAssetDialog", () => {
     expect(screen.queryByTestId("tree-row-GameInstance")).toBeNull();
   });
 
+  it("asks a Code asset for a Class Name and lists only Code parents; a Class lists Code assets too", () => {
+    const classAssets = [
+      { path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", parentClass: "Actor" } },
+      { path: "assets/Door.code.hasset", header: { type: "Code", name: "Door", parentClass: "Actor" } },
+    ];
+    const { rerender, onOpenChange, onNameChange, onParentClassChange, onCreate } = renderDialog({ type: "Code", parentClass: "Actor", classAssets });
+    expect(screen.getByText("Class Name")).toBeTruthy();
+    expect(screen.getByRole("tree", { name: "Parent" })).toBeTruthy();
+    expect(screen.getByTestId("tree-row-Door")).toBeTruthy();
+    // Engine bases of another lifecycle, and graph Classes, are no Code parents.
+    expect(screen.queryByTestId("tree-row-Hero")).toBeNull();
+    expect(screen.queryByTestId("tree-row-FunctionLibrary")).toBeNull();
+    expect(screen.queryByTestId("tree-row-BTTask")).toBeNull();
+    for (const id of ["Object", "Actor", "ActorComponent", "GameInstance"]) expect(screen.getByTestId(`tree-row-${id}`)).toBeTruthy();
+    tap("Door");
+    expect(onParentClassChange).toHaveBeenCalledWith("Door");
+    rerender(
+      <ContentBrowserNewAssetDialog open onOpenChange={onOpenChange} type="Class" name="" onNameChange={onNameChange}
+        parentClass="Object" onParentClassChange={onParentClassChange} onCreate={onCreate} classAssets={classAssets} />,
+    );
+    expect(screen.getByText("Name")).toBeTruthy();
+    expect(screen.getByTestId("tree-row-Hero")).toBeTruthy();
+    expect(screen.getByTestId("tree-row-Door")).toBeTruthy();
+    expect(screen.getByTestId("tree-row-FunctionLibrary")).toBeTruthy();
+  });
+
+  it("shows a Code asset's Class Name error and refuses Create", () => {
+    const { onCreate } = renderDialog({
+      type: "Code", name: "my door",
+      takenNameError: "A Class Name starts with a letter or _ and holds only letters, digits and _.",
+    });
+    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe("A Class Name starts with a letter or _ and holds only letters, digits and _.");
+    fireEvent.keyDown(screen.getByTestId("new-asset-name"), { key: "Enter" });
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
   it("disables Create when the name is empty or taken", () => {
     const {
       rerender,
@@ -337,7 +373,7 @@ describe("ContentBrowserNewAssetMenu", () => {
     expect(onCreate).toHaveBeenCalledOnce();
   });
 
-  it("lists Folder first under Structure, then Class alone, grey like folder tiles, and makes a folder instead of opening the New Asset dialog", () => {
+  it("lists Folder first under Structure, then Class and Code, grey like folder tiles, and makes a folder instead of opening the New Asset dialog", () => {
     const onSelect = vi.fn();
     const onNewFolder = vi.fn();
     render(
@@ -354,7 +390,7 @@ describe("ContentBrowserNewAssetMenu", () => {
     const classLabel = [...menu.querySelectorAll("[data-slot='dropdown-menu-label']")].find((node) => node.textContent === "Class");
     const classSection = classLabel?.closest("[data-slot='dropdown-menu-group']");
     expect([...(classSection?.querySelectorAll("[data-testid^='search-item-']") ?? [])].map((node) => node.getAttribute("data-testid")))
-      .toEqual(["search-item-Class"]);
+      .toEqual(["search-item-Class", "search-item-Code"]);
     expect(
       screen.getByTestId("search-item-folder").querySelector("[data-type-icon='Folder']")?.getAttribute("stroke"),
     ).toBe(CONTENT_BROWSER_FOLDER_COLOR);

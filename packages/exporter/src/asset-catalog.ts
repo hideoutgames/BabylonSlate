@@ -1,7 +1,7 @@
-import { classIdForAssetPath, type RuntimeAssetCatalogEntry } from "@haptic/core";
+import { classIdForAssetPath, isClassAssetType, type RuntimeAssetCatalogEntry } from "@haptic/core";
 import type { ExportIndexedAsset, GameAssetIndexEntry } from "./types";
 
-const isClassType = (type: string): boolean => type === "Class";
+const isClassType = (type: string): boolean => isClassAssetType(type);
 
 /**
  * Catalog entries for indexed headers, such as the packaged set Editor Play

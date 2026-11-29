@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { SimulationOutliner } from "./simulation-outliner";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { usePlaySimulationDocumentId } from "../context/play-context";
@@ -386,7 +387,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     void registryEpoch;
     const assets = new Map<string, IndexedAsset>();
     for (const asset of assetRegistry?.list() ?? []) {
-      if (asset.header.type !== "Class") continue;
+      if (!isClassAssetType(asset.header.type)) continue;
       const classId = classIdFromClassAsset(asset);
       if (!assets.has(classId)) assets.set(classId, asset);
     }

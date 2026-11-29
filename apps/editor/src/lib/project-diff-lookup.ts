@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import type { AssetRegistry, ExtensionDescriptor, PluginDescriptor } from "@haptic/assets";
 import type { ProjectDiffLookup } from "@haptic/assets/project-settings-diff";
 import { DEFAULT_PROJECT_APPEARANCE, PROJECT_COLOR_PRESETS, PROJECT_ICON_PRESETS } from "../components/homepage-project-appearance";
@@ -25,7 +26,7 @@ export function projectDiffLookup(state: {
     className: (classId) => {
       const engine = ENGINE_CLASS_NAMES[classId];
       if (engine) return engine;
-      const found = state.assetRegistry?.list().some((asset) => asset.header.type === "Class" && classIdFromClassAsset(asset) === classId);
+      const found = state.assetRegistry?.list().some((asset) => isClassAssetType(asset.header.type) && classIdFromClassAsset(asset) === classId);
       return found ? classId : null;
     },
     plugin: (guid) => {

@@ -1,4 +1,5 @@
 import {
+  CODE_ASSET_TYPE,
   documentId,
   isInputAssetType,
   normalizeInputAssetPayload,
@@ -103,6 +104,7 @@ import {
   validateSerializedGraph,
 } from "./graph-validation";
 import type { ProjectService } from "./project-service";
+import { compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import {
   classIdForGraphPath,
   compileAnimGraphScripts,
@@ -220,6 +222,19 @@ function openAnimGraphSignatureSlices(
     });
 }
 
+/**
+ * Open Code assets as signature slices: a Code asset's payload (source, Tick settings, defaults)
+ * is all its compile reads besides its parent, so an edit to it needs Compile like a graph edit.
+ */
+function openCodeSignatureSlices(openDocuments: readonly OpenDocument[]): Array<{ path: string; content: SerializedGraph }> {
+  return openDocuments
+    .filter((doc) => doc.ref.kind === "code" && doc.content)
+    .map((doc) => ({
+      path: `${doc.ref.path}#code`,
+      content: { nodes: [{ id: "code", type: "code", position: { x: 0, y: 0 }, data: doc.content as Record<string, unknown> }], edges: [] },
+    }));
+}
+
 /** A Play session needs every asset in its closure; a whole-project pass logs and skips. */
 function reportLoadFailure(label: string, path: string, error: unknown, required: boolean): void {
   if (required) {
@@ -263,7 +278,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   const graphSignatureOf = (tags: ProjectDocument["settings"]["tags"] | undefined, openDocuments: readonly OpenDocument[]) => {
     const assets = projectService.registry?.list() ?? [];
     return graphCompileSignature(
-      [...openGraphCompileDocuments(openDocuments, assets), ...openAnimGraphSignatureSlices(openDocuments)],
+      [...openGraphCompileDocuments(openDocuments, assets), ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssetCatalog(assets, openDocuments),
       tags,
       collectDataGraphAssets(assets, openDocuments),
@@ -317,8 +332,13 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       transformScriptBody,
     });
     compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
+    // Open Code assets are read and checked too, so Play reuses their analysis.
+    const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
+    await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
+      path: doc.ref.path, content: doc.content, parentClassId: codeAssets.get(doc.ref.path)?.header.parentClass ?? null,
+    })), codeCompileOptions(registryClassParentLookup(projectService.registry)));
     return graphCompileSignature(
-      [...graphs, ...openAnimGraphSignatureSlices(openDocuments)],
+      [...graphs, ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssets,
       tags,
       dataAssets,
@@ -328,7 +348,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /** A closed document's content: from `stored` when the caller read it already, else read now. */
   const closedDocumentContent = async (
-    kind: "graph" | "scene" | "scene-layer" | AnimGraphDocumentKind,
+    kind: "graph" | "code" | "scene" | "scene-layer" | AnimGraphDocumentKind,
     path: string,
     guid: string | undefined,
     stored: ReadonlyMap<string, StoredPlayDocument> | undefined,
@@ -425,6 +445,37 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return loaded.filter((entry): entry is EmbeddedScriptDocument => entry !== null);
   };
 
+  /**
+   * Code assets (all of them without `requiredGuids`) as the Code compiler reads them: open tabs win
+   * over saved files, and each keeps its header parent.
+   */
+  const loadCodeDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
+    stored?: ReadonlyMap<string, StoredPlayDocument>): Promise<CodeCompileDocument[]> => {
+    const assets = (projectService.registry?.list() ?? []).filter((asset) =>
+      asset.header.type === CODE_ASSET_TYPE && (!requiredGuids || requiredGuids.has(asset.header.guid)));
+    const open = sourceDocuments ? new Map(sourceDocuments.map(document => [document.id, document])) : documentService.getState().openDocuments;
+    const loaded = await mapBounded(assets, COLLECTOR_READS, async (asset): Promise<CodeCompileDocument | null> => {
+      let content: unknown = open.get(documentId({ kind: "code", path: asset.path }))?.content;
+      if (!content) {
+        try {
+          content = await closedDocumentContent("code", asset.path, asset.header.guid, stored);
+        } catch (error) {
+          reportLoadFailure("Code asset", asset.path, error, strict);
+          return null;
+        }
+      }
+      return { path: asset.path, content, parentClassId: asset.header.parentClass ?? null, className: asset.header.name };
+    });
+    return loaded.filter((entry): entry is CodeCompileDocument => entry !== null);
+  };
+
+  /** Code classes compile against every Code asset's class id, so a graph Class parent is refused. */
+  const codeCompileOptions = (parentOf: (id: string) => string | null): CodeCompileOptions => ({
+    parentOf,
+    codeClassIds: new Set((projectService.registry?.list() ?? [])
+      .filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
+  });
+
   const loadProjectAnimGraphDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
     stored?: ReadonlyMap<string, StoredPlayDocument>) => {
     const assets = (projectService.registry?.list() ?? []).filter(
@@ -517,10 +568,13 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const embeddedDocuments = await loadEmbeddedScriptDocuments(requiredGuids, openDocuments, strict, stored);
     const documents = [...classDocuments, ...embeddedDocuments];
     const animDocuments = await loadProjectAnimGraphDocuments(requiredGuids, openDocuments, strict, stored);
-    if (documents.length === 0 && animDocuments.length === 0) {
+    const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
+    if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
       return { bundles: [], diagnostics: [] };
     }
     const parentOf = registryClassParentLookup(projectService.registry);
+    // Code assets compile on their own path (stripped and parsed, not code generated from a graph) into the same entries.
+    const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
     const assets = projectService.registry?.list() ?? [];
     // Loaded only when a body needs it; the same transform validates and compiles every document.
     const transformScriptBody = await typeScriptStripperFor([
@@ -645,6 +699,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         transformScriptBody,
       }),
     ];
+    bundles.push(...code.bundles);
+    diagnostics.push(...code.diagnostics);
     // `openDocuments` are the tabs the compile read, so an edit made while it loaded files stays uncompiled.
     if (!requiredGuids) options.onPreviewScriptsCompiled(graphSignatureOf(options.projectDocument()?.settings.tags, openDocuments));
     return { bundles, diagnostics };

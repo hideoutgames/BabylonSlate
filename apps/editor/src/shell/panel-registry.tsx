@@ -54,6 +54,7 @@ export const scenePanelComponents = {
 
 // Each family is one download: a document's first panel of a family loads every editor in it.
 const classPanels = () => import("./asset-panels/class");
+const codePanels = () => import("./asset-panels/code");
 const animationAiPanels = () => import("./asset-panels/animation-ai");
 const renderingPanels = () => import("./asset-panels/rendering");
 const panels2d = () => import("./asset-panels/2d");
@@ -82,6 +83,8 @@ const assetEditorPanelComponents = {
   "script-interface-methods": lazyPanel(classPanels, (m) => m.InterfaceMethodsPanel),
   "script-interface-preview": lazyPanel(classPanels, (m) => m.InterfacePreviewPanel),
   "script-interface-details": lazyPanel(classPanels, (m) => m.InterfaceDetailsPanel),
+  "code-source": lazyPanel(codePanels, (m) => m.CodeSourcePanel),
+  "code-inspector": lazyPanel(codePanels, (m) => m.CodeInspectorPanel),
   "sprite-preview": lazyPanel(panels2d, (m) => m.SpritePreviewPanel),
   "sprite-details": lazyPanel(panels2d, (m) => m.SpriteDetailsPanel),
   "audio-preview": lazyPanel(dataPanels, (m) => m.AudioPreviewPanel),

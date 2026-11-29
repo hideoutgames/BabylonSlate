@@ -1,6 +1,6 @@
 # Scripts in TypeScript
 
-The [Execute Script](class/execute-script.md) node runs a short script inside a graph, for logic that is easier to write as code. You write the script in TypeScript or in plain JavaScript: every JavaScript script is also valid here.
+The [Execute Script](class/execute-script.md) node runs a short script inside a graph, for logic that is easier to write as code. You write the script in TypeScript or in plain JavaScript: every JavaScript script is also valid here. To write a whole class in TypeScript, use a [Code](../assets/code.md) asset ([Classes in Code](code.md)).
 
 ## Add the node
 
@@ -67,7 +67,8 @@ The body is not sandboxed: it runs with the same access as the rest of your game
 - Only nodes with code count: an empty body, or one of only spaces, does not. A body that holds only a comment counts. Nodes not connected to anything that runs are left out of the game, so they do not count either.
 - Trust belongs to the project's folder on this computer. Pulling changes into a trusted project with [Source Control](../projects/source-control.md) keeps it trusted, so review incoming Classes and Scenes for Execute Script before you play them.
 - A packaged game holds whatever Execute Script the project had when you packaged it. The game itself does not check again.
-- When you import assets or plugins that contain Execute Script, Haptic lists them first. See [Importing Assets](../editor/importing.md#assets-with-execute-script).
+- When you import assets or plugins that contain Execute Script, Haptic lists them first. See [Importing Assets](../editor/importing.md#assets-with-scripts).
+- [Code](../assets/code.md) assets wait for trust the same way.
 
 ## Notes
 

@@ -17,7 +17,7 @@ The toolbar above the grid has:
 | Control | Use |
 | --- | --- |
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
-| New Asset | Open a menu with **Folder** first under **Structure**, **Class** next under its own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is unsaved until you choose **Save All**. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
+| New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is unsaved until you choose **Save All**. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
 | Search assets… | Filter the grid by name. In the top **assets** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **assets**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**. |
@@ -69,7 +69,8 @@ New assets are named after their source. If that name is taken by an asset of th
 | Create Prefab | Models | One [Prefab](../assets/prefab.md) with a Mesh component for each Model. |
 | Create Actor | Models, Sprites and Particle Systems, mixed | One Actor [Class](../assets/class.md) with a component for each asset: a Mesh for a Model, a Sprite for a Sprite, and a Particle component that plays on start for a Particle System. |
 | Create Particle System | Up to eight Basic Particle Emitters and Particle Graphs | A [Particle System](../assets/particle-system.md) that plays them together. |
-| Create Child Class | One Class | A Class whose parent is that Class, named `<Name>_Child`. Not offered for a Class that cannot have children. |
+| Create Child Class | One Class or Code asset | A Class whose parent is that class, named `<Name>_Child`. Not offered for a class that cannot have children. |
+| Create Child Code | One Code asset | A [Code](../assets/code.md) asset whose parent is that Code asset, named `<Name>Child`. |
 | Create Data Definition | One Structure | A [Data Definition](../assets/data-definition.md) whose fields start as the Structure's. |
 | Create Data Tree | One Data Definition | A [Data Tree](../assets/data-tree.md) that uses the Data Definition. |
 | Create Linked Save Game | One Data Definition | A [Save Game](../assets/save-game.md#fields-from-a-data-definition) that takes its fields from the Data Definition. |

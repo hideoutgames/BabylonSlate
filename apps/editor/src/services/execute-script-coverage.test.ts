@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { ASSET_TYPES, findExecuteScriptNodes, normalizeEmbeddedScript, type SerializedGraph } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import { createExtensionSettings, normalizeExtensionContributions } from "@haptic/assets";
+import { createExtensionSettings, DOCUMENT_CHUNK_ID, executeScriptInImportResults, normalizeExtensionContributions } from "@haptic/assets";
+import { loadCodeTools } from "../lib/code-tools";
+import { compileCodeDocumentsWith } from "./code-compiler";
 import { compileAnimGraphScripts, compileGraphDocuments } from "./script-compiler";
 import { syncExtensionNodes } from "./extension-nodes";
 import { defaultNodeRegistry } from "./graph-validation";
@@ -78,10 +80,37 @@ const NO_SCRIPT_GRAPH = [
   "Texture", "Tilemap", "Tileset", "Timeline", "TimelineClip2D", "TimelineClip3D", "Trace", "VectorCurve", "Water",
 ];
 
+/** Types whose whole document is code rather than a graph: the import scan reads their source and Workspace Trust gates it. */
+const CODE_SOURCE = ["Code"];
+
 describe("Execute Script coverage of script graph assets", () => {
   it("places every asset type, and gives every type the Play compile reads a script fixture", () => {
-    expect([...Object.keys(SCRIPT_GRAPH_FIXTURES), ...NO_SCRIPT_GRAPH].sort()).toEqual([...ASSET_TYPES].sort());
-    for (const type of [...SCRIPT_ASSET_TYPES, ...EMBEDDED_SCRIPT_OWNER_TYPES]) expect(Object.keys(SCRIPT_GRAPH_FIXTURES)).toContain(type);
+    expect([...Object.keys(SCRIPT_GRAPH_FIXTURES), ...NO_SCRIPT_GRAPH, ...CODE_SOURCE].sort()).toEqual([...ASSET_TYPES].sort());
+    for (const type of [...SCRIPT_ASSET_TYPES, ...EMBEDDED_SCRIPT_OWNER_TYPES]) {
+      expect([...Object.keys(SCRIPT_GRAPH_FIXTURES), ...CODE_SOURCE]).toContain(type);
+    }
+  });
+
+  it("Code: the import scan discloses the source the compiler ships, and the trust gate records it", async () => {
+    const payload = { source: "export default class Door extends Actor {\n  beginPlay() { this.log(1); }\n}\n", tickEnabled: true, tickInterval: 0, defaults: {} };
+    const result = {
+      guid: "door", name: "Door", type: "Code", version: 1, dependencies: [], payload: {},
+      chunks: [{ id: DOCUMENT_CHUNK_ID, kind: "document" as const, mime: "application/json", data: new TextEncoder().encode(JSON.stringify(payload)) }],
+    };
+    expect(executeScriptInImportResults([result])).toEqual([
+      { guid: "door", name: "Door", type: "Code", nodes: [{ nodeId: "source", kind: "code", body: payload.source }] },
+    ]);
+    const tools = await loadCodeTools();
+    const { bundles } = compileCodeDocumentsWith(tools, [{ path: "assets/Door.code.hasset", content: payload, parentClassId: "Actor" }],
+      { parentOf: () => null, codeClassIds: new Set(["Door"]) });
+    expect(bundles[0]!.trustGatedNodes).toEqual([{ nodeId: "source", kind: "code", title: "Code" }]);
+    const findings = trustGateFindings(bundles, () => "Door");
+    expect(untrustedNodesMessage(findings)).toContain("so the Code in Door cannot run.");
+    // An empty source is nothing to run.
+    const empty = compileCodeDocumentsWith(tools, [{ path: "assets/Empty.code.hasset", content: { ...payload, source: "" }, parentClassId: "Actor" }],
+      { parentOf: () => null, codeClassIds: new Set(["Empty"]) });
+    expect(empty.bundles).toEqual([]);
+    expect(executeScriptInImportResults([{ ...result, chunks: [] }])).toEqual([]);
   });
 
   it.each(Object.entries(SCRIPT_GRAPH_FIXTURES))("%s: the import scan finds each node the compiler ships", (_type, fixture) => {

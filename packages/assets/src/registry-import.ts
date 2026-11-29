@@ -1,4 +1,4 @@
-import { classIdForAssetPath, ENGINE_VERSION, type PendingWrites } from "@haptic/core";
+import { classIdForAssetPath, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
 import { executeScriptInImportResults, UnconfirmedExecuteScriptError } from "./execute-script-scan";
@@ -46,7 +46,7 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
     ? JSON.parse(textDecoder.decode(body.data)) as Record<string, unknown>
     : result.payload;
   const classes: AssetDependencyClass[] = host.list()
-    .filter((asset) => asset.header.type === "Class")
+    .filter((asset) => isClassAssetType(asset.header.type))
     .map((asset) => ({
       guid: asset.header.guid,
       classId: typeof asset.header.payload.classId === "string" ? asset.header.payload.classId
