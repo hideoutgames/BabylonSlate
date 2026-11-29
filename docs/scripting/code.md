@@ -28,7 +28,7 @@ export default class Door extends Actor {
 
 - `extends` names the Parent you chose: an engine base such as `Actor`, or another Code asset's class name. The class extends its **Parent** whatever the name says: a different name is a warning, and **Update** in the problem list writes the Parent's current name. Renaming a Parent in the **Content Browser** updates the `extends` of the Code assets that extend it. A Parent that was deleted is an error until you choose another.
 - Functions and constants declared before or after the class are yours to use in it.
-- The code cannot `import` modules and exports only the class.
+- The code cannot `import` modules and exports only the class. Other `.ts` files in the project (helper modules) are not loaded by Haptic; put shared code in a Code asset your class extends.
 - Haptic creates the class's objects, so a constructor must not take required parameters. Set things up in `beginPlay` or `init` instead.
 
 ## What each parent gives you
@@ -244,6 +244,15 @@ A graph [Class](classes.md) can choose a Code asset as its **Parent Class**. It 
 ## Types
 
 Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line you wrote, and the **Session Report** opens the Code asset at that line. Packaged games carry only the JavaScript.
+
+## Edit in an external editor
+
+The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the project folder, so any code editor can open it. In the desktop app, **Open in External Editor** (in the Code asset's **Inspector**, or its context menu in the **Content Browser**) opens it in your computer's default app for `.ts` files.
+
+- Saving the file in your editor updates Haptic: the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open **Code** window without unsaved edits shows the new text, and the next **Play** uses it.
+- If the **Code** window has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of the engine bases, `this.ctx` and your project's Code classes, and `tsconfig.json`, only when the project has none (yours is never changed). Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects
 

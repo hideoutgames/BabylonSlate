@@ -35,6 +35,7 @@ Hold or right-click an asset to open its menu. Items depend on the selection:
 | Item | Description |
 | --- | --- |
 | Open | Open the asset in its editor. |
+| Open in External Editor | Desktop app, one [Code](../assets/code.md) asset. Open its `.ts` source in your computer's default editor for it. |
 | Generate Thumbnail | Redraw the thumbnail of a Texture, Model, Animation, Material, actor Class, Sprite, Tileset or Tilemap. |
 | Import MSDF Atlas… | Fonts only. Attach a pre-made MSDF atlas: pick one JSON and the PNG it names. A JSON that names no atlas page pairs only with a PNG of the same name that contains `msdf`, such as `Ui-msdf.png` for `Ui-msdf.json`. A second JSON, any other PNG or a file of another type in the pick is refused. |
 | Create … | Make a new asset from the selection. See [Create from assets](#create-from-assets). |

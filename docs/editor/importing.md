@@ -6,7 +6,7 @@ Bring images, models, sounds and fonts into your project. Each file becomes one 
 
 1. In the **Content Browser**, open the folder you want the assets in.
 2. Choose **Import** (<kbd>Alt</kbd>+<kbd>I</kbd>).
-3. Pick one or more files, or a ZIP of them. Pick a model's companion files at the same time (for example a `.gltf` with its `.bin` and textures, or an `.obj` with its `.mtl`).
+3. Pick one or more files, or a ZIP of them. Pick a model's companion files at the same time (for example a `.gltf` with its `.bin` and textures, or an `.obj` with its `.mtl`), and a [Code](../assets/code.md) asset's `.code.hasset` with its `.ts` source. A Code asset imported without its `.ts` has no source until you create one; a `.ts` file on its own does not import.
 
 The **Importing** window shows each file and how far along it is. Slow conversions, such as HDR panoramas and large models, run in the background so the editor stays responsive. **Cancel** stops the import and removes the assets it already made, so the folder is left as it was.
 
@@ -14,7 +14,7 @@ If some files fail, **Import Partially Completed** lists the errors; the rest ar
 
 ## Assets with scripts
 
-Before it writes anything, Haptic reads the `.hasset` files you import, including those in a ZIP, for [Code](../assets/code.md) assets and [Execute Script](../scripting/typescript.md) nodes. When any hold code, **Import Scripts?** lists those assets, once for the whole import: **Code** for a Code asset, and how many Execute Script nodes each has. **View** shows an asset's full source.
+Before it writes anything, Haptic reads the `.hasset` files you import, including those in a ZIP, and the `.ts` sources beside Code assets, for [Code](../assets/code.md) assets and [Execute Script](../scripting/typescript.md) nodes. When any hold code, **Import Scripts?** lists those assets, once for the whole import: **Code** for a Code asset, and how many Execute Script nodes each has. **View** shows an asset's full source.
 
 - **Import** imports everything you picked. The code runs when the project plays or is packaged, with the same access as the game, and in a project that is not trusted on this computer it waits until you [trust the project](../scripting/typescript.md#trusted-projects).
 - **Cancel** imports nothing: no assets, and no folder for a ZIP.

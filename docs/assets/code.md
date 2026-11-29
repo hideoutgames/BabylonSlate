@@ -11,12 +11,23 @@ A class written in TypeScript (or plain JavaScript) instead of a graph. A Code a
 
 To extend a Code asset, right-click or long-press it and choose **Create Child Code**, or **Create Child Class** for a graph Class.
 
+## Files
+
+A Code asset is two files side by side in its folder, shown as one asset everywhere in the editor:
+
+- `<Name>.code.hasset` holds the Parent, **Tick** settings and **Defaults**.
+- `<Name>.ts` holds the source, and nothing else. It is the only copy of the code: you can open it in any code editor.
+
+Renaming, moving, duplicating and deleting the asset does the same to both files, and **Source Control** treats them as one asset. Phones, tablets and computers open the same files, so a project edited on one works on the others.
+
+If the `.ts` file is missing, the asset shows **Compile Error** in the **Content Browser**, **Play** reports it, and the **Code** window says which file is missing, with **Create From Template** to start the source again (save to write the file). A `.ts` file without a `.code.hasset` beside it is not an asset and is left alone.
+
 ## Editor
 
 Double-tap the asset to open it.
 
 - **Code** holds the source. Edits apply when you pause typing, when you leave the editor and when you save; each is one Undo step. Problems in the source show in a list under the code, with their line and column; tap one to go to its line. An error stops the class running in **Play**; a warning does not. A warning that `extends` names another class than the Parent has an **Update** button that writes the Parent's name.
-- **Inspector** holds the settings the code does not.
+- **Inspector** holds the settings the code does not. In the desktop app it also has **Open in External Editor**, which opens the `.ts` file in your computer's default editor for it; the asset's context menu in the **Content Browser** has it too. See [Edit in an external editor](../scripting/code.md#edit-in-an-external-editor).
 
 ## Settings
 
