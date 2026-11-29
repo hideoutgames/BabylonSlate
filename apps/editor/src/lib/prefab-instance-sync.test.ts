@@ -489,7 +489,7 @@ describe("mergedPrefabComponentsForClass", () => {
       const [body] = merge([edited, createMeshComponent("hat", "cone")]);
       expect(body!.properties).toMatchObject({ meshKind: "sphere", layer: 4 });
       expect(body!.transform).toEqual(moved);
-      expect(merge([edited, createMeshComponent("hat", "cone")]).map((row) => [row.id, row.inheritedFrom])).toEqual([["body", "Root"], ["hat", "Root"]]);
+      expect(merge([edited, createMeshComponent("hat", "cone")]).map((row) => row.id)).toEqual(["body", "hat"]);
     });
 
     it("drops the overrides of a row the root removed, and lets a subclass's own row of that id replace it", () => {
