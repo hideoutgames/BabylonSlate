@@ -278,6 +278,11 @@ export type ControlMessage =
       texturePixelSizes?: Record<string, { width: number; height: number }>;
       /** The 2D Text layout fonts the host measured for this load, so Scene Layer layout measures text as the renderer draws it. */
       text2dLayoutFonts?: import("@haptic/core").Text2DLayoutFonts;
+      /**
+       * The host measures the layout fonts after this load and sends them in `loadText2DLayoutFonts` (an exported
+       * player, whose Font faces load once it starts): Scene Layers hold readiness until it does.
+       */
+      text2dLayoutFontsPending?: boolean;
       /** Authored scene document. When present, Play instantiates these actors. */
       scene?: SerializedScene;
       seed?: number;
@@ -367,10 +372,18 @@ export type ControlMessage =
       type: "loadWater";
       waters: Array<{ guid: string; document: unknown }>;
     }
-  /** A source acquisition's 2D Text layout fonts, added to those the load carried (`SceneLayerTextLayout.add`). */
+  /**
+   * A source acquisition's 2D Text layout fonts, added to those the load carried (`SceneLayerTextLayout.add`); null
+   * when a host that marked the load `text2dLayoutFontsPending` measures none, so its layers stop waiting.
+   */
   | {
       type: "loadText2DLayoutFonts";
-      fonts: import("@haptic/core").Text2DLayoutFonts;
+      fonts: import("@haptic/core").Text2DLayoutFonts | null;
+    }
+  /** The host's answer to `requestText2DGlyphs`: the glyphs it could measure, merged into the session's table. */
+  | {
+      type: "loadText2DGlyphs";
+      table: import("@haptic/core").Text2DFontMetricsTable;
     }
   | {
       type: "loadTilemaps";
@@ -954,6 +967,11 @@ export type CommandMessage =
   | { type: "assetPreload"; preloadId: string; ownerId: string; assetGuids: string[]; priority: import("@haptic/core").RuntimeAssetSchedulerPriority }
   | { type: "assetPreloadRelease"; preloadId: string }
   | { type: "assetSourcesReady"; requestId: number; success: boolean; error?: string }
+  /**
+   * Scene Layer text met glyphs, faces or variants its layout fonts lack and estimated them; the host measures them as
+   * its renderer draws and answers with `loadText2DGlyphs`. Each glyph is asked once per session.
+   */
+  | { type: "requestText2DGlyphs"; requests: import("@haptic/core").Text2DGlyphRequest[] }
   /** A Complex Collision Model had no cooked mesh; the host answers with `loadComplexCollision`. */
   | { type: "requestComplexCollision"; assetGuid: string }
   | { type: "sceneStreamRealized"; actorGuid: string; streamLoadId: number; slotIds: number[] }

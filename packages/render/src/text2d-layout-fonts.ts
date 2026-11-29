@@ -47,9 +47,13 @@ function facesOf(assets: Text2DLayoutFontAssets): Array<{ stack: string; pixelSi
   return guids.map((guid) => resolveText2DFontFace({ fontAssetGuid: guid, renderer: "bitmap" }, catalog));
 }
 
-/** Measure `requests` in this document: what a game worker that asked for glyphs it lacked is sent. */
-export function measureText2DGlyphs(requests: Iterable<Text2DGlyphRequest>): Text2DFontMetricsTable {
-  return measureText2DFontMetricsTable(canvasText2DFontSource, requests);
+/**
+ * Measure `requests` in this document as its renderer draws them: what a game worker that asked for glyphs it lacked
+ * (`requestText2DGlyphs`) is sent. Null when it measures none (a document without a 2D canvas).
+ */
+export function measureText2DGlyphs(requests: Iterable<Text2DGlyphRequest>): Text2DFontMetricsTable | null {
+  const table = measureText2DFontMetricsTable(canvasText2DFontSource, requests);
+  return Object.keys(table.glyphs).length === 0 && Object.keys(table.pixel).length === 0 ? null : table;
 }
 
 /**
@@ -68,7 +72,7 @@ export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, f
     }
     const table = measureText2DGlyphs(text2DGlyphRequests(facesOf(assets), texts));
     // A document without a 2D canvas measures nothing: its renderer draws the bundled face, as layout then does.
-    if (Object.keys(table.glyphs).length === 0 && Object.keys(table.pixel).length === 0) return null;
+    if (!table) return null;
     return {
       fontCssStack: assets.fontCssStack ?? "",
       fontCssStackByGuid: Object.fromEntries(assets.fontCssStackByGuid ?? []),

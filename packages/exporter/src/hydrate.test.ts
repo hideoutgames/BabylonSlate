@@ -149,7 +149,7 @@ describe("packedContentFromGame", () => {
         table: { glyphs: { "\"Body\", sans-serif": [{ a: glyph(99), b: glyph(40) }, {}, {}, {}], "\"Title\", serif": [{ a: glyph(60) }, {}, {}, {}] }, pixel: {} } }],
     ]);
     const control = packedSourceControls(game).find((entry) => entry.type === "loadText2DLayoutFonts");
-    if (control?.type !== "loadText2DLayoutFonts") throw new Error("expected the layout fonts control");
+    if (control?.type !== "loadText2DLayoutFonts" || !control.fonts) throw new Error("expected the layout fonts control");
     // Each Font's stack and atlas, and every face's glyphs: a glyph measured first keeps its first measure.
     expect(control.fonts.fontCssStackByGuid).toEqual({ body: "\"Body\", sans-serif", title: "\"Title\", serif" });
     expect(control.fonts.msdf.title).toMatchObject({ size: 32 });

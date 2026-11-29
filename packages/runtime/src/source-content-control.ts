@@ -23,6 +23,7 @@ export async function applyRuntimeSourceControl(runtime: RuntimeDriver, control:
       return true;
     case "loadWater": runtime.registerWaterContent(new Map(control.waters.map(entry => [entry.guid, normalizeWaterDefinition(entry.document)]))); return true;
     case "loadText2DLayoutFonts": runtime.addText2DLayoutFonts(control.fonts); return true;
+    case "loadText2DGlyphs": runtime.addText2DGlyphs(control.table); return true;
     case "loadTilemaps":
       runtime.registerTileContent({ tilemaps: new Map(control.tilemaps.map(entry => [entry.guid, normalizeTilemapPayload(entry.document)])), tilesets: new Map(control.tilesets.map(entry => [entry.guid, normalizeTilesetPayload(entry.document)])), pixelsPerUnit: control.pixelsPerUnit });
       return true;

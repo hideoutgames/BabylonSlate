@@ -31,6 +31,7 @@ export function runtimeOptionsFromLoadControl(
   | "pixelMatchedCameras"
   | "texturePixelSizes"
   | "text2dLayoutFonts"
+  | "text2dLayoutFontsPending"
   | "project"
   | "environment"
   | "inputAssets"
@@ -125,6 +126,7 @@ export function runtimeOptionsFromLoadControl(
     ...(msg.pixelMatchedCameras ? { pixelMatchedCameras: true } : {}),
     texturePixelSizes: msg.texturePixelSizes,
     ...(msg.text2dLayoutFonts ? { text2dLayoutFonts: msg.text2dLayoutFonts } : {}),
+    ...(msg.text2dLayoutFontsPending ? { text2dLayoutFontsPending: true } : {}),
     ...(msg.materialParameterCatalog !== undefined ? { materialParameterCatalog: msg.materialParameterCatalog } : {}),
     ...(msg.particleParameterCatalog !== undefined ? { particleParameterCatalog: msg.particleParameterCatalog } : {}),
     ...(msg.globalParameterCatalog !== undefined ? { globalParameterCatalog: msg.globalParameterCatalog } : {}),

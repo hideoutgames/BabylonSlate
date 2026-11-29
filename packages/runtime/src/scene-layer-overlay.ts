@@ -17,7 +17,7 @@ import {
   type PixelMatchedContext,
   type SceneLayerRect,
   type OverlaySafeAreaInsets,
-  type Text2DLayoutFonts,
+  type Text2DFontMetricsTable, type Text2DLayoutFonts,
 } from "@haptic/core";
 import type { RawInputEvent, ResolvedInputTick } from "@haptic/input";
 import {
@@ -62,6 +62,8 @@ interface SceneLayerOverlayDeps {
   texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
   /** The layout fonts the host measured at load; text measures from them. */
   text2dLayoutFonts?: Text2DLayoutFonts;
+  /** The host sends the layout fonts after the load (`addText2DLayoutFonts`); layers hold readiness until it does. */
+  text2dLayoutFontsPending?: boolean;
   /** The reveal runtime: drawn Rich Text and Size To Revealed reveals, which text layout measures. */
   textReveals?: () => SceneLayerTextReveals | undefined;
   /** The project's design resolution in pixels (`sceneLayerDesignResolution`): a Fullscreen canvas's size. */
@@ -129,7 +131,11 @@ export class SceneLayerOverlay {
   constructor(deps: SceneLayerOverlayDeps, host: SceneLayerOverlayHost) {
     this.deps = deps;
     this.host = host;
-    this.textLayout = new SceneLayerTextLayout(deps.text2dLayoutFonts, () => deps.textReveals?.());
+    this.textLayout = new SceneLayerTextLayout({
+      fonts: deps.text2dLayoutFonts,
+      fontsPending: deps.text2dLayoutFontsPending,
+      requestGlyphs: (requests) => host.emit({ type: "requestText2DGlyphs", requests }),
+    }, () => deps.textReveals?.());
     const { world, admission, uiControls } = deps;
     this.postProcessPanels = new SceneLayerPostProcessPanels({
       world,
@@ -269,9 +275,19 @@ export class SceneLayerOverlay {
     }
   }
 
-  /** A later load's layout fonts (a source acquisition): text lays out again from them on the next layout. */
-  addText2DLayoutFonts(fonts: Text2DLayoutFonts): void {
+  /** A later load's layout fonts (a source acquisition; null when the host measures none): text lays out again from them on the next layout. */
+  addText2DLayoutFonts(fonts: Text2DLayoutFonts | null): void {
     this.textLayout.add(fonts);
+  }
+
+  /** Glyphs the host measured on `requestText2DGlyphs`: the layouts that estimated them run once more. */
+  addText2DGlyphs(table: Text2DFontMetricsTable): void {
+    this.textLayout.addGlyphs(table);
+  }
+
+  /** Layers hold readiness until the host sends the layout fonts it measures after the load. */
+  get textFontsPending(): boolean {
+    return this.textLayout.fontsPending;
   }
 
   /** A write gave a layer actor, or one of its components, a render transform: the next publish sends it. */
@@ -314,6 +330,8 @@ export class SceneLayerOverlay {
           return slotId === undefined ? [] : [{ ...entry, slotId, transform: transforms.get(key) }];
         }) });
       }
+      // Glyphs this pass estimated: the host measures them once and the layouts run again.
+      this.textLayout.flushGlyphRequests();
       // A Fill slot resized a text box, control or panel: send those visuals again with their laid-out size.
       for (const actor of this.layout.takeResized()) {
         if (actor.destroyed) continue;

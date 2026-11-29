@@ -1,10 +1,14 @@
 import type { SceneLayerCanvasDesign } from "@haptic/core";
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, createDefaultSceneLayer, overlayLayoutKey, resolveOverlayLayout, type SerializedActor } from "@haptic/core";
+import {
+  createActor, createDefaultScene, createDefaultSceneLayer, measureText2DFontMetricsTable, overlayLayoutKey, resolveOverlayLayout,
+  text2DGlyphRequests, text2DLayoutFontCatalog, type SerializedActor, type Text2DFontSource, type Text2DLayoutFonts,
+} from "@haptic/core";
 import { scriptLayoutBlock, setScriptLayoutBlock } from "./scene-layer-layout-script";
 import type { CommandMessage } from "@haptic/bridge";
 import { actorWorldTransform } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
+import type { SceneLayers } from "./scene-layers";
 
 /** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
@@ -316,17 +320,103 @@ describe("Scene Layer slots in Play", () => {
     ];
     return layer;
   }
-  function play(layer: ReturnType<typeof createDefaultSceneLayer>) {
+  function play(layer: ReturnType<typeof createDefaultSceneLayer>, options: { text2dLayoutFonts?: Text2DLayoutFonts; text2dLayoutFontsPending?: boolean } = {}) {
     const commands: CommandMessage[] = [];
-    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command), ...options });
     runtime.realizePlayWorld();
     const liveLayer = runtime.createSceneLayer("hud")!;
     runtime.start(); runtime.tick();
     const layouts = () => commands.filter((command): command is Extract<CommandMessage, { type: "sceneLayerLayout" }> => command.type === "sceneLayerLayout");
     const rect = (actorId: string, componentId: string) =>
       layouts().flatMap(command => command.entries).filter(entry => entry.actorId === `${liveLayer.guid}:${actorId}` && entry.componentId === componentId).at(-1)!.rect;
-    return { runtime, liveLayer, world: runtime.getWorld(), rect, published: () => layouts().length };
+    const glyphRequests = () => commands.filter((command): command is Extract<CommandMessage, { type: "requestText2DGlyphs" }> => command.type === "requestText2DGlyphs");
+    /** The live layer's readiness, which its host and its layout fonts acknowledge. */
+    const ready = () => (runtime as unknown as { layers: SceneLayers }).layers.get(liveLayer.guid)?.ready === true;
+    return { runtime, liveLayer, world: runtime.getWorld(), rect, published: () => layouts().length, glyphRequests, ready };
   }
+
+  /** A host's canvas, as a font source: every glyph 0.5 em wide, a snowman 2 em. */
+  const hostCanvas: Text2DFontSource = {
+    glyph: (_stack, ch) => ({ width: ch === "☃" ? 200 : 50, ascent: 80, descent: 20 }),
+    pixelGlyph: () => null,
+    pixelLine: () => null,
+  };
+  /** The layout fonts that host measured at load: the base characters of the default face, which hold no snowman. */
+  function hostFonts(): Text2DLayoutFonts {
+    return {
+      fontCssStack: "Body", fontCssStackByGuid: {}, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {},
+      table: measureText2DFontMetricsTable(hostCanvas, text2DGlyphRequests([{ stack: "Body", pixelSize: 0 }])),
+    };
+  }
+  /** A Size To Content panel around one label. */
+  function labelLayer(text: string) {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("panel", "panel", { classId: "SceneLayerActor", layoutContainer: { paddingLeft: 0.1, paddingTop: 0.1, paddingRight: 0.1, paddingBottom: 0.1, sizeToContent: true },
+        components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("label", "label", { classId: "SceneLayerActor", parentId: "panel", components: [{ id: "text", classId: "2DTextComponent", properties: { text, size: 40, wrapWidth: 0, wrapHeight: 0 } }] }),
+    ];
+    return layer;
+  }
+
+  it("asks its host once for a glyph its layout fonts lack, then lays out once more exactly as the host measures it", () => {
+    const layer = labelLayer("Hi");
+    const session = play(layer, { text2dLayoutFonts: hostFonts() });
+    try {
+      const label = session.world.findActor(`${session.liveLayer.guid}:label`)!.components[0]!;
+      label.setVariable("text", "Hi ☃");
+      session.runtime.tick();
+      // The snowman is estimated for this layout, and asked for once.
+      const estimated = session.rect("label", "text").width;
+      expect(session.glyphRequests()).toHaveLength(1);
+      expect(session.glyphRequests()[0]!.requests).toEqual([{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }]);
+      for (let tick = 0; tick < 3; tick++) session.runtime.tick();
+      expect(session.glyphRequests()).toHaveLength(1);
+      // The host answers with what it measured: one layout more, matching the editor laying the same text out.
+      const published = session.published();
+      session.runtime.addText2DGlyphs(measureText2DFontMetricsTable(hostCanvas, session.glyphRequests()[0]!.requests));
+      session.runtime.tick();
+      expect(session.published()).toBe(published + 1);
+      layer.actors[1]!.components[0]!.properties.text = "Hi ☃";
+      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100, text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
+      expect(session.rect("label", "text")).toEqual(editor.get(overlayLayoutKey("label", "text"))!.rect);
+      expect(session.rect("panel", "surface")).toEqual(editor.get(overlayLayoutKey("panel", "surface"))!.rect);
+      expect(session.rect("label", "text").width).toBeGreaterThan(estimated);
+      // Nothing more to ask or lay out; writing the same glyph again asks nothing either.
+      for (let tick = 0; tick < 3; tick++) session.runtime.tick();
+      expect(session.published()).toBe(published + 1);
+      label.setVariable("text", "☃");
+      session.runtime.tick();
+      expect(session.glyphRequests()).toHaveLength(1);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("holds a layer's readiness until a host that measures the layout fonts after the load sends them", () => {
+    const layer = labelLayer("Hi ☃");
+    const session = play(layer, { text2dLayoutFontsPending: true });
+    try {
+      for (let tick = 0; tick < 3; tick++) session.runtime.tick();
+      expect(session.ready()).toBe(false);
+      session.runtime.addText2DLayoutFonts(hostFonts());
+      session.runtime.addText2DGlyphs(measureText2DFontMetricsTable(hostCanvas, [{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }]));
+      expect(session.ready()).toBe(true);
+      // The first layout after it is the host's measure, not an estimate.
+      session.runtime.tick();
+      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100, text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
+      expect(session.rect("label", "text")).toEqual(editor.get(overlayLayoutKey("label", "text"))!.rect);
+      expect(session.glyphRequests()).toHaveLength(0);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("readies a held layer when its host measures no layout fonts", () => {
+    const session = play(labelLayer("Hi"), { text2dLayoutFontsPending: true });
+    try {
+      session.runtime.tick();
+      expect(session.ready()).toBe(false);
+      session.runtime.addText2DLayoutFonts(null);
+      expect(session.ready()).toBe(true);
+    } finally { session.runtime.stop(); }
+  });
 
   it("sends every panel component of an actor to the renderer sliced for its own drawn size", () => {
     const layer = createDefaultSceneLayer();

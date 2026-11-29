@@ -191,6 +191,8 @@ export interface RuntimeDriverOptions {
   texturePixelSizes?: Readonly<Record<string, { width: number; height: number }>>;
   /** The 2D Text layout fonts the host measured at load: Scene Layer layout measures text from them (`SceneLayerTextLayout`). */
   text2dLayoutFonts?: import("@haptic/core").Text2DLayoutFonts;
+  /** The host measures the layout fonts after the load and sends them (`addText2DLayoutFonts`); Scene Layers hold readiness until then. */
+  text2dLayoutFontsPending?: boolean;
   /**
    * Hold OnSceneFinishLoading until `notifySceneModelsReady`. Every worker
    * `load` sets this; in-process tests leave it false.
@@ -370,8 +372,10 @@ export interface RuntimeDriver {
   registerBlackboard(guid: string, document: BlackboardDocument): void;
   registerSceneContent(content: RuntimeSceneContent): void;
   registerWaterContent(content: ReadonlyMap<string, WaterDefinition> | Readonly<Record<string, WaterDefinition>>): void;
-  /** Add a source acquisition's 2D Text layout fonts; Scene Layer text lays out again from them. */
-  addText2DLayoutFonts(fonts: import("@haptic/core").Text2DLayoutFonts): void;
+  /** Add a source acquisition's 2D Text layout fonts (null: the host measures none); Scene Layer text lays out again from them. */
+  addText2DLayoutFonts(fonts: import("@haptic/core").Text2DLayoutFonts | null): void;
+  /** Add glyphs the host measured on `requestText2DGlyphs`; Scene Layer text lays out again from them. */
+  addText2DGlyphs(table: import("@haptic/core").Text2DFontMetricsTable): void;
   registerTileContent(options: {
     tilemaps: Readonly<Record<string, TilemapPayload>> | ReadonlyMap<string, TilemapPayload>;
     tilesets: Readonly<Record<string, TilesetPayload>> | ReadonlyMap<string, TilesetPayload>;

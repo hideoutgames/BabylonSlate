@@ -6,7 +6,7 @@ import {
   type RuntimeDriver,
 } from "@haptic/runtime";
 import type { SerializedScene } from "@haptic/core";
-import type { EngineHandle } from "@haptic/render";
+import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
 import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
 import type {
@@ -191,6 +191,17 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
         ? { type: "loadComplexCollision", meshes: [{ guid: assetGuid, positions: mesh.positions, indices: mesh.indices }] }
         : { type: "loadComplexCollision", meshes: [], unavailable: [assetGuid] }))
       .catch((error: unknown) => options.onLog?.(`Complex Collision for ${assetGuid}: ${String(error)}`, "error"));
+  };
+  // Glyphs Scene Layer text met that the load's layout fonts lack: measured here as the renderer draws them, after the
+  // requesting tick, and sent back once; the worker lays those layers out again.
+  const answerText2DGlyphs = (requests: Extract<CommandMessage, { type: "requestText2DGlyphs" }>["requests"]) => {
+    void Promise.resolve()
+      .then(() => {
+        if (ctx.stopped()) return;
+        const table = measureText2DGlyphs(requests);
+        return table ? publishSourceControl({ type: "loadText2DGlyphs", table }) : undefined;
+      })
+      .catch((error: unknown) => options.onLog?.(`2D Text glyphs could not be measured: ${error instanceof Error ? error.message : String(error)}`, "warning"));
   };
   const knownAssetGuids = new Set<string>();
   const preparedAssetGuids = new Set<string>();
@@ -424,6 +435,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       return true;
     }
     if (command.type === "requestComplexCollision") { answerComplexCollision(command.assetGuid); return true; }
+    if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests); return true; }
     if (receivePreload(command)) return true;
     return sceneSources?.receive(command) ?? false;
   };

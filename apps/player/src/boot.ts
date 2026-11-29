@@ -3,7 +3,7 @@ import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
-import { captureShadowDiagnostics, lightsDebugText, measureText2DLayoutFonts, setGlobalParameterCatalog } from "@haptic/render";
+import { captureShadowDiagnostics, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { applySnapshotTick, createSessionBoundaryClient, playInputStampTick, snapshotFloatCount, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
@@ -553,6 +553,8 @@ function initializePlayer(
     pixelsPerUnit: content.pixelsPerUnit,
     ...(content.pixelPerfect === true && content.nearestTextures === true ? { pixelMatchedCameras: true } : {}),
     texturePixelSizes: Object.fromEntries(content.texturePixelSizes),
+    // This page measures the layout fonts once its Font faces load, after the game starts (below): layers wait for them.
+    text2dLayoutFontsPending: true,
     gravity: scene.settings.gravity,
     collisionPresets: manifest.collisionPresets,
     havokWasmUrl: playerHavokWasmUrl(),
@@ -994,6 +996,15 @@ function initializePlayer(
     if (worker) worker.postControl(control);
     else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
   })());
+  // Glyphs Scene Layer text met that the layout fonts lack: measured after the requesting tick, as this page draws them.
+  const answerText2DGlyphs = (requests: import("@haptic/core").Text2DGlyphRequest[]) => void Promise.resolve().then(() => {
+    if (halted) return;
+    const table = measureText2DGlyphs(requests);
+    if (!table) return;
+    const control: import("@haptic/bridge").ControlMessage = { type: "loadText2DGlyphs", table };
+    if (worker) worker.postControl(control);
+    else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
+  });
   const onCommand = (command: { type: string } & Record<string, unknown>) => {
     if (diagnosticListeners) for (const listener of diagnosticListeners) listener(command);
     if (command.type === "sessionBoundaryResult") { boundaryClient?.receive(command as SessionBoundaryResult & { type: string }); return; }
@@ -1009,6 +1020,7 @@ function initializePlayer(
     bridgeRate.note();
     if (halted) return;
     if (command.type === "requestComplexCollision") { answerComplexCollision(String(command.assetGuid)); return; }
+    if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests as import("@haptic/core").Text2DGlyphRequest[]); return; }
     if (command.type === "simulationBlocking") handle.setSceneStreamingPaused(command.blocking === true);
     if (command.type === "sessionPaused") {
       if (boundaryClient) {
@@ -1185,17 +1197,23 @@ function initializePlayer(
       });
   }
   // Scene Layer text in the game lays out from the packed Fonts as this page draws them: measured once their faces
-  // load (the faces text visuals wait for too), sent to the game, and kept for every later source publication.
+  // load (the faces text visuals wait for too), sent to the game, and kept for every later source publication. The
+  // load is marked `text2dLayoutFontsPending`, so no layer is ready before this arrives; a page that measures none,
+  // or fails to, sends null and its layers lay text out with the bundled face.
+  const sendLayoutFonts = (fonts: import("@haptic/core").Text2DLayoutFonts | null) => {
+    if (halted) return;
+    if (fonts) game.text2dLayoutFonts = new Map([["boot", fonts]]);
+    if (worker) worker.postControl({ type: "loadText2DLayoutFonts", fonts });
+    else runtime?.addText2DLayoutFonts(fonts);
+  };
   void measureText2DLayoutFonts(
     { ...fontCss, fontMsdfJson: game.fontMsdfJson, fontMsdfPng: game.fontMsdfPng },
     [...game.fontBytes].map(([guid, bytes]) => ({ guid, family: game.fontFamilies.get(guid) ?? guid, bytes: bytes.slice().buffer })),
     [...game.sceneLayers.values()].flatMap((layer) => text2DLayoutTexts(layer.actors)),
-  ).then((fonts) => {
-    if (!fonts || halted) return;
-    game.text2dLayoutFonts = new Map([["boot", fonts]]);
-    if (worker) worker.postControl({ type: "loadText2DLayoutFonts", fonts });
-    else runtime?.addText2DLayoutFonts(fonts);
-  }).catch((error: unknown) => recordDiagnostic({ code: "player.text.layoutFonts", severity: "warning", message: error instanceof Error ? error.message : String(error) }));
+  ).then(sendLayoutFonts, (error: unknown) => {
+    recordDiagnostic({ code: "player.text.layoutFonts", severity: "warning", message: error instanceof Error ? error.message : String(error) });
+    sendLayoutFonts(null);
+  });
   // The view size too: two-finger drags, cursor projection and Scene Layers measure against it.
   handle.publishSceneLayerSize();
   const initialScalability = handle.scalabilityStatus?.();
