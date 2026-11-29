@@ -469,6 +469,56 @@ describe("DocumentEditingService", () => {
       expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["frame-b", "panel"]);
     });
 
+    it("brings an instance of a deep subclass, nested under another instance, up to an edit of the root Class", async () => {
+      const { documents, editSession, editing, open, project } = createEditing();
+      const rootPath = "assets/Card Root.class.hasset";
+      const rootRef: DocumentRef = { kind: "graph", path: rootPath, label: "Card Root" };
+      // Card Root → Card Mid (overrides the panel's left margin) → Card Leaf → Health Bar (authors nothing).
+      const headers = withClassHeaders(project, [
+        { path: rootPath, parentClass: "SceneLayerActor", components: [panel] },
+        { path: "assets/Card Mid.class.hasset", parentClass: "Card_Root", components: [{ ...panel, properties: { ...panel.properties, marginLeft: 0.3 }, overrideKeys: ["marginLeft"] }] },
+        { path: "assets/Card Leaf.class.hasset", parentClass: "Card_Mid", components: [] },
+        { path: classPath, parentClass: "Card_Leaf", components: [] },
+        { path: "assets/Other Root.class.hasset", parentClass: "SceneLayerActor", components: [{ ...panel, properties: { marginLeft: 0.6, marginRight: 0.6 } }] },
+      ]);
+      const frame = { ...createActor("frame", "Frame", { classId: classIdForGraphPath(rootPath) }), components: [] };
+      const card = { ...createActor("card", "Card", { classId: classIdForGraphPath(classPath) }), parentId: "frame", components: [] };
+      await open(layerRef, { ...createDefaultSceneLayer(), actors: [frame, card] });
+      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+      const rows = () => (documents.getDocument(LAYER_ID)!.content as SerializedScene).actors
+        .map((actor) => [actor.id, actor.components.map((row) => [row.sourceId, row.properties])]);
+      expect(rows()).toEqual([
+        ["frame", [["panel", { marginLeft: 0.1, marginRight: 0.1 }]]],
+        ["card", [["panel", { marginLeft: 0.3, marginRight: 0.1 }]]],
+      ]);
+      editSession.dropDocument(LAYER_ID);
+
+      const rootId = await open(rootRef, graph([panel]));
+      await editing.applyGraphChange(rootId, graph([{ ...panel, properties: { marginLeft: 0.2, marginRight: 0.25 } }, label]));
+      // The root's right margin and new label reach the card through two Classes; the middle Class keeps its left margin.
+      expect(rows()).toEqual([
+        ["frame", [["panel", { marginLeft: 0.2, marginRight: 0.25 }], ["label", { text: "HP" }]]],
+        ["card", [["panel", { marginLeft: 0.3, marginRight: 0.25 }], ["label", { text: "HP" }]]],
+      ]);
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(1);
+
+      editing.stepHistory("undo", rootId);
+      await vi.waitFor(() => expect(rows()).toEqual([
+        ["frame", [["panel", { marginLeft: 0.1, marginRight: 0.1 }]]],
+        ["card", [["panel", { marginLeft: 0.3, marginRight: 0.1 }]]],
+      ]));
+
+      // The middle Class reparented onto another root: the card follows that root under its own override.
+      headers[1]!.header.parentClass = "Other_Root";
+      await editing.syncPrefabsForSources([{ kind: "graph", path: "assets/Card Mid.class.hasset" }]);
+      expect(rows()[1]).toEqual(["card", [["panel", { marginLeft: 0.3, marginRight: 0.6 }]]]);
+
+      // A closed middle Class changed on disk drops its override.
+      headers[1]!.header.payload = classHeaderMeta({ components: [] });
+      await editing.syncAfterFilesChanged(["assets/Card Mid.class.hasset"]);
+      expect(rows()[1]).toEqual(["card", [["panel", { marginLeft: 0.6, marginRight: 0.6 }]]]);
+    });
+
     it("returns to the saved Class when its tab closes with the edits discarded", async () => {
       const { documents, editing, open, project } = createEditing();
       withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor", components: [panel] }]);

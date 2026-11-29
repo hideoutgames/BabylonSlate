@@ -8,20 +8,21 @@ import {
   type SerializedScene,
   type SerializedTransform,
 } from "@haptic/core";
-import { stableStringify } from "@haptic/assets";
+import {
+  expandMeshMaterialOverrides,
+  MESH_MATERIAL_KEYS,
+  isFieldOverride,
+  jsonEqual,
+  overriddenComponentFields,
+  plainDataEqual,
+  PREFAB_MATERIAL_INSTANCE_OVERRIDE,
+  PREFAB_NAME_OVERRIDE,
+  PREFAB_PARENT_OVERRIDE,
+  PREFAB_TRANSFORM_OVERRIDE,
+} from "./component-overrides";
 import { cloneTransform, mergePrefabComponents } from "./prefab-preview";
 
-export const PREFAB_TRANSFORM_OVERRIDE = "transform";
-export const PREFAB_PARENT_OVERRIDE = "parentId";
-const PREFAB_MATERIAL_INSTANCE_OVERRIDE = "materialInstance";
-const PREFAB_NAME_OVERRIDE = "name";
 const IDENTITY_TRANSFORM = identitySerializedTransform();
-
-/** Override keys that name component fields rather than `properties` entries. */
-function isFieldOverride(key: string): boolean {
-  return key === PREFAB_TRANSFORM_OVERRIDE || key === PREFAB_PARENT_OVERRIDE ||
-    key === PREFAB_MATERIAL_INSTANCE_OVERRIDE || key === PREFAB_NAME_OVERRIDE;
-}
 
 function withName(component: SerializedComponent, name: string | undefined): SerializedComponent {
   const next = { ...component };
@@ -87,52 +88,6 @@ export function prefabAssetTemplate(options: {
   return normalizePrefab(open ? open.content : asset.header.payload).components;
 }
 
-/**
- * Structural equality: object key order is not content, array order is. Every
- * scene command compares each sourced component's values, and untouched ones
- * are the same reference, so those skip the serialisation.
- */
-function jsonEqual(left: unknown, right: unknown): boolean {
-  if (left === right || plainDataEqual(left, right)) return true;
-  return stableStringify(left) === stableStringify(right);
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== "object") return false;
-  const prototype = Object.getPrototypeOf(value) as unknown;
-  return prototype === Object.prototype || prototype === null;
-}
-
-/**
- * Allocation-free walk that proves two values serialise alike: equal
- * primitives, arrays with equal items, plain objects with the same keys
- * (absent and undefined alike, as in JSON) holding equal values. False only
- * means unproven: `jsonEqual` then compares the serialisations, so this is
- * what keeps an in-sync instance from being serialised twice per sync.
- */
-function plainDataEqual(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (Array.isArray(left)) {
-    if (!Array.isArray(right) || left.length !== right.length) return false;
-    for (let index = 0; index < left.length; index++) {
-      if (!plainDataEqual(left[index], right[index])) return false;
-    }
-    return true;
-  }
-  if (!isPlainObject(left) || !isPlainObject(right)) return false;
-  let count = 0;
-  for (const key in left) {
-    const value = left[key];
-    if (value === undefined) continue;
-    count += 1;
-    if (!plainDataEqual(value, right[key])) return false;
-  }
-  for (const key in right) {
-    if (right[key] !== undefined) count -= 1;
-  }
-  return count === 0;
-}
-
 function overrideSet(keys: readonly string[] | undefined): Set<string> {
   return new Set(keys ?? []);
 }
@@ -144,27 +99,6 @@ function sameOverrideKeys(
   const left = overrideSet(a);
   const right = overrideSet(b);
   return left.size === right.size && [...left].every((key) => right.has(key));
-}
-
-const MESH_MATERIAL_KEYS = ["materialGuid", "materialSource"] as const;
-
-function expandMeshMaterialOverrides(keys: Set<string>, component: Pick<SerializedComponent, "classId">): void {
-  if (component.classId !== "MeshComponent" || !MESH_MATERIAL_KEYS.some((key) => keys.has(key))) return;
-  for (const key of MESH_MATERIAL_KEYS) keys.add(key);
-}
-
-/**
- * The `overrideKeys` an instance row stores for the fields it owns. A Mesh
- * overrides its two material fields together, so sync never has to widen the
- * keys of a row authored with one of them.
- */
-export function instanceOverrideKeys(
-  component: Pick<SerializedComponent, "classId">,
-  keys: Iterable<string>,
-): string[] {
-  const expanded = new Set(keys);
-  expandMeshMaterialOverrides(expanded, component);
-  return [...expanded];
 }
 
 function meshMaterialSelection(component: SerializedComponent): [string | null, boolean] {
@@ -234,24 +168,9 @@ function remapPrefabParentId(
  * `materialInstance`) follow the template.
  */
 function adoptTemplateRow(component: SerializedComponent, template: SerializedComponent): SerializedComponent {
-  const keys = new Set<string>();
-  for (const [key, value] of Object.entries(component.properties)) {
-    if (!jsonEqual(value, template.properties[key])) keys.add(key);
-  }
-  if (!jsonEqual(component.transform ?? identitySerializedTransform(), template.transform ?? identitySerializedTransform())) {
-    keys.add(PREFAB_TRANSFORM_OVERRIDE);
-  }
   // Adopted rows keep their ids, which are the template's, so an unchanged
   // parent link names the same id on both sides.
-  if ((component.parentId ?? null) !== (template.parentId ?? null)) keys.add(PREFAB_PARENT_OVERRIDE);
-  if (component.name !== undefined && component.name !== template.name) keys.add(PREFAB_NAME_OVERRIDE);
-  if (
-    component.materialInstance !== undefined &&
-    !jsonEqual(normalizeMaterialInstanceOverrides(component.materialInstance), normalizeMaterialInstanceOverrides(template.materialInstance))
-  ) {
-    keys.add(PREFAB_MATERIAL_INSTANCE_OVERRIDE);
-  }
-  expandMeshMaterialOverrides(keys, component);
+  const keys = overriddenComponentFields(component, template);
   return { ...withoutOverrideKeys(component), sourceId: template.id, ...withOverrideKeys(keys) };
 }
 

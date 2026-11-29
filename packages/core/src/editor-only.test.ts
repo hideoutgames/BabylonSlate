@@ -266,6 +266,8 @@ describe("editor-only assets", () => {
             properties: {},
             materialInstance,
           },
+          // A subclass's override of an inherited row keeps the fields it owns, so a closed subclass layers correctly.
+          { id: "inherited-1", classId: "MeshComponent", parentId: null, properties: { meshKind: "sphere" }, overrideKeys: ["meshKind"] },
         ],
       }),
     ).toEqual({
@@ -288,6 +290,7 @@ describe("editor-only assets", () => {
           properties: {},
           materialInstance,
         },
+        { id: "inherited-1", classId: "MeshComponent", parentId: null, properties: { meshKind: "sphere" }, overrideKeys: ["meshKind"] },
       ],
     });
   });

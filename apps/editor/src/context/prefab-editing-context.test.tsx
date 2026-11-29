@@ -316,6 +316,34 @@ describe("PrefabEditingContext inherited components", () => {
     );
   });
 
+  it("stores an edit of the Class's own component without copying the rows it inherits", () => {
+    documentOverrides.value = {
+      openDocuments: [
+        {
+          id: "graph:assets/Hero.class.hasset",
+          ref: { kind: "graph", path: "assets/Hero.class.hasset" },
+          content: { nodes: [], edges: [], members: [], components: [createMeshComponent("prefab-mesh", "box")] },
+        },
+        baseGraph,
+      ],
+      assetRegistry: {
+        list: () => [
+          { path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", parentClass: "Base" } },
+          { path: "assets/Base.class.hasset", header: { type: "Class", name: "Base", parentClass: "Actor" } },
+        ],
+      },
+    };
+    render(
+      <PrefabEditingProvider>
+        <UpdateProbe />
+      </PrefabEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("update-mesh-kind"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    // The inherited mesh is not stored, so Base's later edits keep reaching Hero.
+    expect(applyGraphChange.mock.calls[0]![1].components?.map((row) => [row.id, row.properties.meshKind])).toEqual([["prefab-mesh", "sphere"]]);
+  });
+
   it("keeps the published components when an unrelated edit re-renders the editor", () => {
     const heroGraph = {
       id: "graph:assets/Hero.class.hasset",
@@ -530,6 +558,7 @@ describe("PrefabEditingContext batch transforms", () => {
       "graph:assets/Hero.class.hasset",
       expect.objectContaining({
         components: [
+          // The inherited row stores only that its transform is this Class's own.
           {
             ...inherited,
             parentId: null,
@@ -538,6 +567,7 @@ describe("PrefabEditingContext batch transforms", () => {
               rotation: [0, 0, 0, 1],
               scale: [1, 1, 1],
             },
+            overrideKeys: ["transform"],
           },
           {
             ...local,

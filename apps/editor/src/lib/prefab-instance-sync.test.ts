@@ -12,9 +12,8 @@ import {
   identitySerializedTransform,
   normalizeScene,
 } from "@haptic/core";
+import { PREFAB_PARENT_OVERRIDE, PREFAB_TRANSFORM_OVERRIDE } from "./component-overrides";
 import {
-  PREFAB_PARENT_OVERRIDE,
-  PREFAB_TRANSFORM_OVERRIDE,
   descendantClassIds,
   instanceTemplatesForDocuments,
   mergedPrefabComponentsForClass,
@@ -24,7 +23,8 @@ import {
   syncSceneActorsFromPrefabs,
 } from "./prefab-instance-sync";
 import { EditSession, commandToJournalPayload, diffSceneCommands, replayJournalLines, serializeJournalLine } from "@haptic/edit";
-import { instantiatePrefabComponents } from "./prefab-preview";
+import { instantiatePrefabComponents, mergePrefabComponents } from "./prefab-preview";
+import { authoredPrefabComponentsFromViews } from "./prefab-component-views";
 import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentProperty } from "./mesh-material-properties";
 import { duplicateSceneActor, spawnPlacedActor } from "./place-actors";
 import { decodeAssetDocument } from "@haptic/assets";
@@ -466,6 +466,43 @@ describe("mergedPrefabComponentsForClass", () => {
     });
   });
 
+  describe("through a lineage of several Classes", () => {
+    // Root → Mid → Leaf → Tip: Mid overrides the mesh's shape, Leaf its transform, Tip authors nothing.
+    const moved = { position: [0, 2, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } as SerializedComponent["transform"];
+    const parentOf = (id: string) => ({ Tip: "Leaf", Leaf: "Mid", Mid: "Root", Root: "Actor" } as Record<string, string>)[id] ?? null;
+    const lineage = (root: SerializedComponent[]) => ({
+      Root: { components: root },
+      Mid: { components: [{ ...createMeshComponent("body", "sphere"), overrideKeys: ["meshKind"] }] },
+      Leaf: { components: [{ ...createMeshComponent("body"), transform: moved, overrideKeys: [PREFAB_TRANSFORM_OVERRIDE] }] },
+      Tip: {},
+    });
+    const merge = (root: SerializedComponent[]) => mergedPrefabComponentsForClass({ classId: "Tip", parentOf, graphs: lineage(root) })!;
+
+    it("layers each subclass's overrides over its ancestors, nearest last", () => {
+      const [body] = merge([createMeshComponent("body", "box")]);
+      expect(body).toMatchObject({ id: "body", inheritedFrom: "Root", transform: moved, properties: { meshKind: "sphere", layer: 1 } });
+      expect(body).not.toHaveProperty("overrideKeys");
+    });
+
+    it("lets a root edit of a field nobody overrides reach the last subclass, keeping the overrides", () => {
+      const edited = { ...createMeshComponent("body", "box"), properties: { ...createMeshComponent("body", "box").properties, layer: 4 } };
+      const [body] = merge([edited, createMeshComponent("hat", "cone")]);
+      expect(body!.properties).toMatchObject({ meshKind: "sphere", layer: 4 });
+      expect(body!.transform).toEqual(moved);
+      expect(merge([edited, createMeshComponent("hat", "cone")]).map((row) => [row.id, row.inheritedFrom])).toEqual([["body", "Root"], ["hat", "Root"]]);
+    });
+
+    it("drops the overrides of a row the root removed, and lets a subclass's own row of that id replace it", () => {
+      expect(merge([createMeshComponent("hat", "cone")]).map((row) => row.id)).toEqual(["hat"]);
+      const own = mergedPrefabComponentsForClass({
+        classId: "Tip", parentOf,
+        graphs: { ...lineage([createMeshComponent("body", "box")]), Tip: { components: [createMeshComponent("body", "torus")] } },
+      })!;
+      expect(own[0]!.properties.meshKind).toBe("torus");
+      expect(own[0]!.transform).toEqual(identity);
+    });
+  });
+
   it("returns null when the class has no authored prefab", () => {
     expect(
       mergedPrefabComponentsForClass({
@@ -474,6 +511,28 @@ describe("mergedPrefabComponentsForClass", () => {
         graphs: {},
       }),
     ).toBeNull();
+  });
+});
+
+describe("authoredPrefabComponentsFromViews", () => {
+  it("stores a subclass's own rows whole and only the fields it changes on inherited rows, so a later parent edit still reaches it", () => {
+    const ancestors = [{ classId: "Base", components: [createMeshComponent("body", "box"), createMeshComponent("hat", "cone")] }];
+    const views = mergePrefabComponents(ancestors, [createMeshComponent("own", "torus")]);
+    // The Prefab editor changes the inherited body's shape and leaves the hat as inherited.
+    const edited = views.map((view) => view.id === "body" ? { ...view, properties: { ...view.properties, meshKind: "sphere" } } : view);
+
+    const stored = authoredPrefabComponentsFromViews(edited, ancestors);
+
+    expect(stored.map((row) => [row.id, row.overrideKeys])).toEqual([["body", ["meshKind"]], ["own", undefined]]);
+    // The parent then changes the hat and the body's layer: both reach the subclass, its shape stays its own.
+    const parentEdit = [{ classId: "Base", components: [
+      { ...createMeshComponent("body", "box"), properties: { ...createMeshComponent("body", "box").properties, layer: 3 } },
+      createMeshComponent("hat", "capsule"),
+    ] }];
+    expect(mergePrefabComponents(parentEdit, stored).map((row) => [row.id, row.properties.meshKind, row.properties.layer]))
+      .toEqual([["body", "sphere", 3], ["hat", "capsule", 1], ["own", "torus", 1]]);
+    // A Prefab asset has no ancestors: every row is its own.
+    expect(authoredPrefabComponentsFromViews(edited, [])).toHaveLength(3);
   });
 });
 

@@ -17,6 +17,7 @@ import {
 } from "@haptic/core";
 import type { TreeDropPlacement } from "@haptic/editor-kit";
 import { moveIdsRelativeTo } from "./move-ids-relative-to";
+import { withInheritedOverrides } from "./component-overrides";
 
 export const PREFAB_ROOT_ID = "prefab-root";
 
@@ -60,10 +61,24 @@ export type PrefabComponentView = SerializedComponent & {
   inheritedFrom?: string;
 };
 
+function copyComponentRow(component: SerializedComponent): SerializedComponent {
+  const { overrideKeys: _keys, ...row } = component;
+  void _keys;
+  return {
+    ...row,
+    properties: { ...component.properties },
+    ...(component.transform ? { transform: cloneTransform(component.transform) } : {}),
+  };
+}
+
 /**
- * Merge ancestor prefab components (root-first) under local overrides.
- * Child may override transform/properties by id; may add new components;
- * inherited rows keep `inheritedFrom`.
+ * Merge a Class lineage's prefab components: each ancestor (root first), then
+ * `local`, layered over the rows before it. A row with `overrideKeys` overrides
+ * those fields of the row it inherits under the same id, so every other field
+ * keeps following the ancestors; one whose inherited row is gone is dropped. A
+ * row without them is the Class's own and replaces any inherited row of its
+ * id. A row first introduced by an ancestor keeps `inheritedFrom`; the merged
+ * rows carry no `overrideKeys`.
  */
 export function mergePrefabComponents(
   ancestors: ReadonlyArray<{
@@ -73,56 +88,24 @@ export function mergePrefabComponents(
   local: readonly SerializedComponent[],
 ): PrefabComponentView[] {
   const byId = new Map<string, PrefabComponentView>();
-  for (const ancestor of ancestors) {
-    for (const component of ancestor.components) {
-      if (byId.has(component.id)) continue;
-      byId.set(component.id, {
-        ...component,
-        properties: { ...component.properties },
-        transform: component.transform
-          ? {
-              position: [...component.transform.position] as [
-                number,
-                number,
-                number,
-              ],
-              rotation: [...component.transform.rotation] as [
-                number,
-                number,
-                number,
-                number,
-              ],
-              scale: [...component.transform.scale] as [number, number, number],
-            }
-          : undefined,
-        inheritedFrom: ancestor.classId,
-      });
+  const layer = (components: readonly SerializedComponent[], classId: string | null) => {
+    for (const component of components) {
+      const prior = byId.get(component.id);
+      const inheritedFrom = prior?.inheritedFrom ?? classId ?? undefined;
+      let row: SerializedComponent;
+      if (component.overrideKeys !== undefined) {
+        if (!prior) continue;
+        row = withInheritedOverrides(prior, component);
+      } else {
+        row = copyComponentRow(component);
+      }
+      const { inheritedFrom: _from, ...plain } = row as PrefabComponentView;
+      void _from;
+      byId.set(component.id, inheritedFrom ? { ...plain, inheritedFrom } : plain);
     }
-  }
-  for (const component of local) {
-    const prior = byId.get(component.id);
-    byId.set(component.id, {
-      ...component,
-      properties: { ...component.properties },
-      transform: component.transform
-        ? {
-            position: [...component.transform.position] as [
-              number,
-              number,
-              number,
-            ],
-            rotation: [...component.transform.rotation] as [
-              number,
-              number,
-              number,
-              number,
-            ],
-            scale: [...component.transform.scale] as [number, number, number],
-          }
-        : undefined,
-      ...(prior?.inheritedFrom ? { inheritedFrom: prior.inheritedFrom } : {}),
-    });
-  }
+  };
+  for (const ancestor of ancestors) layer(ancestor.components, ancestor.classId);
+  layer(local, null);
   return [...byId.values()];
 }
 
