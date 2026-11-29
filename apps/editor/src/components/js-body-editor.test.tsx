@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EditorReadOnlyContext } from "@haptic/editor-kit";
 import { EditorView } from "@codemirror/view";
 import { completionStatus } from "@codemirror/autocomplete";
@@ -159,5 +159,117 @@ describe("completion keys", () => {
     press(view, ENTER);
     expect(view.state.doc.toString()).toBe("spe\n");
     expect(onChange).toHaveBeenLastCalledWith("spe\n");
+  });
+});
+
+describe("touch key bar", () => {
+  /**
+   * A finger tap as a browser delivers it: pointerdown, touchstart, touchend; then, unless touchend
+   * was cancelled, the compatibility mousedown (whose default moves focus to the key), mouseup and click.
+   */
+  function touchTap(key: HTMLElement, { dx = 2 }: { dx?: number } = {}) {
+    const at = { clientX: 20, clientY: 20 };
+    const moved = { clientX: 20 + dx, clientY: 20 };
+    const result = { touchEndPrevented: false, mouseDownPrevented: false };
+    act(() => {
+      fireEvent.pointerDown(key, { pointerType: "touch", ...at });
+      fireEvent.touchStart(key, { touches: [at], changedTouches: [at] });
+      if (dx > 8) fireEvent.touchMove(key, { touches: [moved], changedTouches: [moved] });
+      result.touchEndPrevented = !fireEvent.touchEnd(key, { touches: [], changedTouches: [moved] });
+      // A pan never clicks; a cancelled touchend sends no mouse events, focus change or click.
+      if (dx > 8 || result.touchEndPrevented) return;
+      result.mouseDownPrevented = !fireEvent.mouseDown(key);
+      if (!result.mouseDownPrevented) key.focus();
+      fireEvent.mouseUp(key);
+      fireEvent.click(key);
+    });
+    return result;
+  }
+
+  /** A mouse or pen click: its mousedown's default moves focus to the key. */
+  function mouseClick(key: HTMLElement) {
+    let mouseDownPrevented = false;
+    act(() => {
+      fireEvent.pointerDown(key, { pointerType: "mouse" });
+      mouseDownPrevented = !fireEvent.mouseDown(key);
+      if (!mouseDownPrevented) key.focus();
+      fireEvent.mouseUp(key);
+      fireEvent.click(key);
+    });
+    return { mouseDownPrevented };
+  }
+
+  /** The editor in a host that commits when focus leaves it, focused with the caret after "a = 1". */
+  function mount({ readOnly = false, focus = true }: { readOnly?: boolean; focus?: boolean } = {}) {
+    const onChange = vi.fn();
+    const hostBlur = vi.fn();
+    const { container } = render(
+      <div onBlur={hostBlur}><CodeBodyEditor language="javascript" value="a = 1" onChange={onChange} readOnly={readOnly} /></div>,
+    );
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor")!)!;
+    const blurs = vi.fn();
+    view.contentDOM.addEventListener("blur", blurs);
+    view.contentDOM.addEventListener("focusout", blurs);
+    act(() => view.dispatch({ selection: { anchor: 5 } }));
+    if (focus) act(() => view.contentDOM.focus());
+    hostBlur.mockClear();
+    const key = (name: string) => screen.getByRole("button", { name });
+    return { view, key, onChange, hostBlur, blurs };
+  }
+
+  it("inserts a symbol on a finger tap without the editor ever losing focus", () => {
+    const { view, key, hostBlur, blurs } = mount();
+    const tap = touchTap(key(";"));
+    expect(tap.touchEndPrevented).toBe(true);
+    expect(view.state.doc.toString()).toBe("a = 1;");
+    expect(blurs).not.toHaveBeenCalled();
+    expect(hostBlur).not.toHaveBeenCalled();
+    expect(view.contentDOM.contains(document.activeElement)).toBe(true);
+  });
+
+  it("inserts a symbol once on a mouse click, keeping focus in the editor", () => {
+    const { view, key, hostBlur, blurs } = mount();
+    expect(mouseClick(key("{")).mouseDownPrevented).toBe(true);
+    expect(view.state.doc.toString()).toBe("a = 1{");
+    expect(blurs).not.toHaveBeenCalled();
+    expect(hostBlur).not.toHaveBeenCalled();
+  });
+
+  it("indents with Tab and keeps the editor focused", () => {
+    const { view, key, blurs } = mount();
+    touchTap(key("Tab"));
+    expect(view.state.doc.toString()).toBe("a = 1  ");
+    expect(blurs).not.toHaveBeenCalled();
+    expect(view.hasFocus).toBe(true);
+  });
+
+  it("opens completions on Complete without the editor losing focus", async () => {
+    const { view, key, blurs } = mount();
+    touchTap(key("Complete"));
+    await waitFor(() => expect(completionStatus(view.state)).not.toBeNull());
+    expect(blurs).not.toHaveBeenCalled();
+    expect(view.hasFocus).toBe(true);
+  });
+
+  it("scrolls on a sideways drag across the keys and inserts nothing", () => {
+    const { view, key, blurs } = mount();
+    touchTap(key("("), { dx: 40 });
+    expect(view.state.doc.toString()).toBe("a = 1");
+    expect(blurs).not.toHaveBeenCalled();
+  });
+
+  it("inserts nothing while read-only", () => {
+    const { view, key } = mount({ readOnly: true });
+    touchTap(key(";"));
+    mouseClick(key(";"));
+    expect(view.state.doc.toString()).toBe("a = 1");
+  });
+
+  it("focuses an unfocused editor, inserting at its last selection", () => {
+    const { view, key } = mount({ focus: false });
+    expect(view.hasFocus).toBe(false);
+    touchTap(key("Tab"));
+    expect(view.state.doc.toString()).toBe("a = 1  ");
+    expect(view.hasFocus).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import { buttonVariants } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 import { commitPickerOptionKeyDown } from "./search-dialog";
 import { useTouchUi } from "./touch-ui";
+import { useNonFocusingPress } from "./non-focusing-press";
 import {
   PICKER_LIST_MAX_HEIGHT_PX,
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
@@ -337,6 +338,7 @@ export function MarkupAutocompleteTextarea({
   const touch = useTouchUi();
   const [caret, setCaret] = useState(value.length);
   const pendingCaret = useRef<number | null>(null);
+  const press = useNonFocusingPress();
 
   const session = useMemo(
     () => markupAutocompleteAt(value, caret),
@@ -391,7 +393,8 @@ export function MarkupAutocompleteTextarea({
                     "h-full w-full min-h-0 justify-start overflow-hidden text-left touch-pan-y",
                   )}
                   data-testid={`search-item-${item.id}`}
-                  onClick={() => commitItem(item.id)}
+                  // A tap inserts without taking focus from the text, so the on-screen keyboard stays up.
+                  {...press(() => commitItem(item.id))}
                   onKeyDown={(event) =>
                     commitPickerOptionKeyDown(event, () => commitItem(item.id))
                   }

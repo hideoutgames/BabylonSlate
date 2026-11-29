@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Annotation, Compartment, EditorState, Prec, Text, type Extension } from "@codemirror/state";
-import { useEditorReadOnly } from "@haptic/editor-kit";
+import { useEditorReadOnly, useNonFocusingPress } from "@haptic/editor-kit";
 import { Decoration, EditorView, keymap, lineNumbers, tooltips, type Command, type DecorationSet, type KeyBinding } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
@@ -251,16 +251,20 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
     });
   }, [bodyLine]);
 
+  // A key acts on the editor without taking focus from it, so the on-screen keyboard stays up.
+  // Only when the editor was not focused (the keyboard closed) does a key focus it.
+  const press = useNonFocusingPress();
   const insert = (token: string) => {
-    if (readOnly) return;
     const view = viewRef.current;
-    if (!view) return;
-    if (token === "Tab") {
-      view.dispatch(view.state.replaceSelection("  "));
-      return;
-    }
-    view.dispatch(view.state.replaceSelection(token));
-    view.focus();
+    if (readOnly || !view) return;
+    view.dispatch({ ...view.state.replaceSelection(token === "Tab" ? "  " : token), scrollIntoView: true });
+    if (!view.hasFocus) view.focus();
+  };
+  const complete = () => {
+    const view = viewRef.current;
+    if (readOnly || !view) return;
+    if (!view.hasFocus) view.focus();
+    startCompletion(view);
   };
 
   return (
@@ -277,7 +281,7 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         className="no-scrollbar hidden shrink-0 touch-pan-x flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-t p-1 pointer-coarse:flex"
         data-testid="js-accessory-bar"
       >
-        <Button type="button" variant="outline" size="touch" className="shrink-0" disabled={readOnly} onPointerDown={(event) => event.preventDefault()} onClick={() => { if (viewRef.current) { viewRef.current.focus(); startCompletion(viewRef.current); } }}>Complete</Button>
+        <Button type="button" variant="outline" size="touch" className="shrink-0" tabIndex={-1} disabled={readOnly} {...press(complete, readOnly)}>Complete</Button>
         {ACCESSORY.map((token) => (
           <Button
             key={token}
@@ -285,9 +289,10 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
             variant="outline"
             size="touch"
             className="shrink-0"
+            tabIndex={-1}
+            aria-label={token === "Tab" ? "Tab" : undefined}
             disabled={readOnly}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => insert(token)}
+            {...press(() => insert(token), readOnly)}
           >
             {token === "Tab" ? "⇥" : token}
           </Button>
