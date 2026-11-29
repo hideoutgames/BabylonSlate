@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { CommandMessage } from "@haptic/bridge";
+import {
+  SNAPSHOT_FLAG_POSE_JUMP,
+  readActorSlotInto,
+  readSnapshotHeader,
+  snapshotFloatCount,
+  type CommandMessage,
+} from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings, type SerializedScene } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
 
@@ -87,10 +93,57 @@ describe("Scene Camera Manager", () => {
       expect(hero.getVariable("startLocation")).toEqual({ x: 3, y: -1 });
       expect(sceneCamera.state).toEqual({ x: 4, y: 0, rotation: 0, zoom: 2 });
       expect(commands.flatMap((command) => command.type === "sceneCamera" ? [command] : [])).toEqual([
-        { type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 1 }, bounds: { width: 20, height: 10 } },
-        { type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 } },
-        { type: "sceneCamera", camera: { x: 4, y: 0, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 } },
+        { type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 1 }, bounds: { width: 20, height: 10 }, poseTimeMs: expect.any(Number) },
+        { type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 }, poseTimeMs: expect.any(Number) },
+        { type: "sceneCamera", camera: { x: 4, y: 0, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 }, poseTimeMs: expect.any(Number) },
       ]);
     } finally { runtime.stop(); }
   });
+
+  it("stamps a frame's Layer Camera move with that frame's pose time, and marks a Teleport's pose a jump", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 8, preferSoftwarePhysics: true, playScene: cameraScene(null),
+      onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts([{
+      assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
+      source: `export function onTick(ctx) {
+        if (ctx.getVariable("moved")) return;
+        ctx.setVariable("moved", true);
+        const camera = ctx.getVariableFrom(ctx.getSceneCameraManager(), "layerCamera");
+        ctx.callComponentFunction(camera, "addLayerCameraOffset", { delta: { x: 1, y: 0 } });
+        const prop = ctx.getAllActorsOfClass("Actor").find((actor) => actor.guid === "prop");
+        ctx.teleportActor(prop, { x: 9, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, false);
+      }`,
+      entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+    }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      const epoch = 1_732_000_000_000;
+      const tickMs = 1000 / 60;
+      commands.length = 0;
+      // The first frame runs the move; its state stands for the host clock the frame was given.
+      runtime.frame((tickMs + 2) / 1000, { frameTimeMs: epoch + tickMs + 2 });
+      const moved = commands.flatMap((command) => command.type === "sceneCamera" ? [command] : []);
+      expect(moved).toHaveLength(1);
+      expect(moved[0]!.poseTimeMs).toBe(epoch + tickMs + 2);
+      const buffer = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
+      expect(runtime.copySnapshot(buffer)).toBe(true);
+      const row = { slotId: 0, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 0 };
+      const rows = Array.from({ length: readSnapshotHeader(buffer).actorCount }, (_, index) => {
+        readActorSlotInto(buffer, index, row);
+        return { x: row.position.x, jump: (row.flags & SNAPSHOT_FLAG_POSE_JUMP) !== 0 };
+      });
+      expect(rows).toContainEqual({ x: 9, jump: true });
+      // Later frames carry the prop on without the mark; only the Teleport's two publishes have it.
+      for (let frame = 2; frame <= 4; frame++) runtime.frame(tickMs / 1000, { frameTimeMs: epoch + frame * tickMs + 2 });
+      expect(runtime.copySnapshot(buffer)).toBe(true);
+      const after = Array.from({ length: readSnapshotHeader(buffer).actorCount }, (_, index) =>
+        (readActorSlotInto(buffer, index, row).flags & SNAPSHOT_FLAG_POSE_JUMP) !== 0);
+      expect(after.every((jump) => !jump)).toBe(true);
+    } finally { runtime.stop(); }
+  });
 });
+

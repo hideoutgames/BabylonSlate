@@ -35,10 +35,14 @@ export function isSceneGameTimePaused(scene: Scene): boolean {
   return clock !== undefined && clock.pausedAt !== null;
 }
 
-/** PrecisionDate domain, with paused intervals removed; compatible with Engine.startTime. */
-export function sceneGameTimeNow(scene: Scene): number {
+/**
+ * PrecisionDate domain, with paused intervals removed; compatible with Engine.startTime. `now` defaults to the time
+ * this runs at; a frame's draw passes the frame's own time (`frameClockMs`, same timeline) so time-driven materials
+ * advance by the display's refresh, not by when the callback happened to run.
+ */
+export function sceneGameTimeNow(scene: Scene, now: number = PrecisionDate.Now): number {
   const clock = clocks.get(scene);
-  return clock ? (clock.pausedAt ?? PrecisionDate.Now) - clock.pausedMilliseconds : PrecisionDate.Now;
+  return clock ? (clock.pausedAt ?? now) - clock.pausedMilliseconds : now;
 }
 
 /** Capability validation runs only for an explicitly requested paused redraw. */

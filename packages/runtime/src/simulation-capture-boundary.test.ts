@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
 import { simulationCaptureChunks } from "./simulation-capture-transport";
-import { SnapshotPublisher } from "./snapshot-publisher";
 
 describe("Simulation final capture boundary", () => {
   it("retains known cold asset references without treating their identity as a loaded resource", async () => {
@@ -58,7 +57,7 @@ describe("Simulation final capture boundary", () => {
       expect(captured.scene.actors).toHaveLength(2);
       expect(baseline.actors).toHaveLength(1);
       expect(captured.scene.actors.find(actor => actor.id === "before")!.properties?.target).toMatchObject({ $sceneValue: "reference" });
-      runtime.resume("loading"); runtime.advance(200); runtime.tick();
+      runtime.resume("loading"); runtime.frame(200); runtime.tick();
       expect(world.clock.tickIndex).toBe(boundary.tickIndex);
     } finally { runtime.stop(); }
     if (!captured?.ok) throw new Error("capture unavailable");
@@ -87,15 +86,16 @@ describe("Simulation final capture boundary", () => {
   it("answers a quiescence step that throws and accepts a retry with a newer request ID", async () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 9,
       sessionMode: "simulate", playScene: { ...createDefaultScene(), actors: [createActor("before", "Before")] }, playSceneGuid: "root" });
-    const flush = vi.spyOn(SnapshotPublisher.prototype, "flushDeferred");
+    // Any quiescence step may throw; the input reset is one the in-process runtime exposes.
+    const reset = vi.spyOn(runtime as unknown as { resetInputState(): void }, "resetInputState");
     try {
       runtime.realizePlayWorld(); runtime.start();
-      flush.mockImplementationOnce(() => { throw new Error("Deferred snapshot failed."); });
-      expect(await runtime.quiesceSimulation({ sessionGeneration: 9, requestId: 1 })).toMatchObject({ success: false, reason: "Deferred snapshot failed." });
+      reset.mockImplementationOnce(() => { throw new Error("Input reset failed."); });
+      expect(await runtime.quiesceSimulation({ sessionGeneration: 9, requestId: 1 })).toMatchObject({ success: false, reason: "Input reset failed." });
       const boundary = await runtime.quiesceSimulation({ sessionGeneration: 9, requestId: 2 });
       expect(boundary.success).toBe(true);
       expect((await runtime.captureSimulationState({ sessionGeneration: 9, requestId: 3, renderRevision: boundary.commandRevision })).ok).toBe(true);
-    } finally { flush.mockRestore(); runtime.stop(); }
+    } finally { reset.mockRestore(); runtime.stop(); }
   });
 
   it("streams large escaped and Unicode values in bounded chunks without changing the JSON meaning", () => {

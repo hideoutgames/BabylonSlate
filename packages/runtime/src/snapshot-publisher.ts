@@ -3,6 +3,7 @@ import {
   SNAPSHOT_DIRTY_FLAG_FULL,
   SNAPSHOT_DIRTY_FLAG_TRACKED,
   SNAPSHOT_FLAG_OVERLAY,
+  SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_FLAG_VISIBLE,
   SNAPSHOT_HEADER_FLOATS,
   SeqLockSnapshotPair,
@@ -59,9 +60,8 @@ interface SnapshotPublisherHost {
  * The Actor pose snapshot: seq-locked double buffer, capacity growth
  * (`snapshotLayout`), the floating origin, and publishing. A publish lays out
  * overlays and runs the removal pass, then composes changed world poses and
- * writes updated actor slots across the 2-buffer pair. `advance()` catch-up
- * ticks keep their per-tick layout and removals but write only the burst's
- * final frame. Spawns, destroys, reparents, component and Scene Layer changes
+ * writes updated actor slots across the 2-buffer pair, once per frame.
+ * Spawns, destroys, reparents, component and Scene Layer changes
  * and slot table changes arrive as `WorldChangeObserver` and
  * `RenderSlotObserver` notifications, so a publish works only on the actors
  * they name; rows stay in spawn order, as a pass over the World writes them.
@@ -99,6 +99,11 @@ export class SnapshotPublisher {
   /** Destroyed actors whose guid's pose leaves the composer unless a successor holds the guid. */
   private readonly departedPoses = new Set<Actor>();
   private readonly dirtySlotFrames = new Map<Actor, number>();
+  /**
+   * Actors whose next rows carry `SNAPSHOT_FLAG_POSE_JUMP`, with the publishes left to flag (`notePoseJump`). Their rows
+   * are rewritten in every flagged publish and the two after, so neither buffer keeps the bit.
+   */
+  private readonly poseJumps = new Map<Actor, number>();
   /** Reused by every descendant walk. */
   private readonly walkStack: Actor[] = [];
   /** Reused scratch: dirty actors in World order, removed row indices and inserted actors. */
@@ -126,13 +131,8 @@ export class SnapshotPublisher {
   private publishCount = 0;
   /** Completed snapshot writes; unchanged while nothing (a tick, an edit, a realization) wrote a newer pose. */
   private _writes = 0;
-  /** True while `advance()` runs catch-up ticks; their snapshot writes wait for the burst to end. */
-  private deferring = false;
-  /** Header of the last tick that reached its publish point while writes were deferred. */
-  private readonly pendingHeader = { frameId: 0, tickIndex: 0, scriptMs: 0, physicsMs: 0 };
-  private writePending = false;
-  /** Removal-pass time already spent on the pending publish. */
-  private pendingPublishMs = 0;
+  /** `SnapshotHeader.poseTimeMs` of every write: the time the latest frame's state stands for (`TickPipeline.frame`). */
+  private poseTimeMs = 0;
   /** The first removal pass checks every slot; later ones check only `slotChecks` and the watched slots. */
   private fullSlotPass = true;
   /** Slots whose owner may have left: allocated since the last pass, or owned by a destroyed actor. */
@@ -242,6 +242,7 @@ export class SnapshotPublisher {
     this.dirtyPoses.clear();
     this.departedPoses.clear();
     this.dirtySlotFrames.clear();
+    this.poseJumps.clear();
     this.rowCandidates.clear();
     this.rowActors.length = 0;
     this.slotChecks.clear();
@@ -298,83 +299,32 @@ export class SnapshotPublisher {
     return this.snapshots.tryRead(out);
   }
 
+  /** The pose time later writes carry; a write outside `frame()` (a Step, an edit) keeps the last one. */
+  setPoseTime(milliseconds: number): void {
+    this.poseTimeMs = Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds : 0;
+  }
+
   /**
-   * Run `advance()` catch-up ticks with snapshot writes deferred; the outermost
-   * call writes the burst's final frame unless a tick threw.
+   * The actor's pose does not follow on from its last one (the Teleport node): its rows in the next two publishes carry
+   * `SNAPSHOT_FLAG_POSE_JUMP`, so a renderer shows the pose instead of sweeping to it.
    */
-  deferWrites(run: () => void): void {
-    const outermost = !this.deferring;
-    this.deferring = true;
-    try {
-      run();
-    } finally {
-      if (outermost) this.deferring = false;
-    }
-    if (outermost) this.flushDeferred();
+  notePoseJump(actor: Actor): void {
+    this.poseJumps.set(actor, 2);
   }
 
-  /** A tick's publish point: publish now, or keep its header for the burst's final write. */
-  publishTick(): void {
-    if (this.deferring) this.deferWrite();
-    else this.publish();
-  }
-
-  /** Publish now; a newer complete frame supersedes any write deferred by `advance()`. */
+  /** Publish now: a frame's publish point, an edit or a realization. */
   publish(): void {
     const start = this.now();
-    this.writePending = false;
-    this.pendingPublishMs = 0;
     this.runPrelude();
     this.write(this.host.frameId(), this.world.clock.tickIndex, this.host.lastScriptMs(), this.host.lastPhysicsMs());
     this.notePublish(this.now() - start);
     if (this.host.recorder()?.recording) this.host.profilePublish(this._lastPublishMs);
   }
 
-  /**
-   * Write the frame deferred by the last publishing tick of a burst, with that
-   * tick's header. Later ticks that no-op (pause, blocking stream) leave it as is.
-   */
-  flushDeferred(): void {
-    if (!this.writePending) return;
-    this.writePending = false;
-    const spent = this.pendingPublishMs;
-    this.pendingPublishMs = 0;
-    if (this.host.stopped()) return;
-    const start = this.now();
-    this.slotsRetired = false;
-    // A later tick stopped before its publish point (blocking load, scene change)
-    // leaves its removals to the next publish, as per-tick writes did; the write
-    // below already omits actors that left the World. Its scripts may have moved
-    // layout-managed overlay actors, so lay them out first, as every write does.
-    // Otherwise the last publishing tick laid them out and nothing ran after it.
-    if (this.host.canPublish()) this.retireRemovedActors();
-    else this.host.applyOverlayLayouts();
-    const header = this.pendingHeader;
-    this.write(header.frameId, header.tickIndex, header.scriptMs, header.physicsMs);
-    const publishMs = this.now() - start;
-    this.notePublish(spent + publishMs);
-    this.host.recorder()?.addPublishCost(header.tickIndex, publishMs);
-  }
-
   private notePublish(milliseconds: number): void {
     this._lastPublishMs = milliseconds;
     this.publishSumMs += milliseconds;
     this.publishCount += 1;
-  }
-
-  /** Per-tick part of a deferred publish: overlay layout, removals and their commands happen in this tick. */
-  private deferWrite(): void {
-    const start = this.now();
-    this.runPrelude();
-    const header = this.pendingHeader;
-    header.frameId = this.host.frameId();
-    header.tickIndex = this.world.clock.tickIndex;
-    header.scriptMs = this.host.lastScriptMs();
-    header.physicsMs = this.host.lastPhysicsMs();
-    this.writePending = true;
-    const publishMs = this.now() - start;
-    this.pendingPublishMs += publishMs;
-    if (this.host.recorder()?.recording) this.host.profilePublish(publishMs);
   }
 
   /**
@@ -498,6 +448,10 @@ export class SnapshotPublisher {
       this.dirtySlotFrames.clear();
     }
 
+    for (const actor of this.poseJumps.keys()) {
+      if (actor.destroyed) this.poseJumps.delete(actor);
+      else if (!this.dirtySlotFrames.has(actor)) this.dirtySlotFrames.set(actor, 1);
+    }
     const rows = this.rowActors;
     const dirtyView = this.snapshots.writerDirtyView();
     const nextSerial = (this._writes + 1) >>> 0;
@@ -575,8 +529,18 @@ export class SnapshotPublisher {
       layoutGeneration: this._generation,
       origin: this.origin,
       originGeneration: this.originGeneration,
+      poseTimeMs: this.poseTimeMs,
     });
     if (this.verifying) this.verifyFrame(buf, actors);
+    for (const [actor, remaining] of this.poseJumps) {
+      if (remaining > 1) {
+        this.poseJumps.set(actor, remaining - 1);
+        continue;
+      }
+      // The bit is in both buffers: the next two publishes write the row without it.
+      this.poseJumps.delete(actor);
+      if (!actor.destroyed) this.dirtySlotFrames.set(actor, Math.max(this.dirtySlotFrames.get(actor) ?? 0, 2));
+    }
     this.slotsRetired = false;
     this.snapshots.publish();
     this._writes += 1;
@@ -787,7 +751,8 @@ export class SnapshotPublisher {
     slot.scale = pose.scale;
     slot.flags =
       (actor.getVariable("visible") === false ? 0 : SNAPSHOT_FLAG_VISIBLE) |
-      (actor.sceneLayerId ? SNAPSHOT_FLAG_OVERLAY : 0);
+      (actor.sceneLayerId ? SNAPSHOT_FLAG_OVERLAY : 0) |
+      (this.poseJumps.has(actor) ? SNAPSHOT_FLAG_POSE_JUMP : 0);
     writeActorSlot(buf, row, slot, this.origin);
   }
 }

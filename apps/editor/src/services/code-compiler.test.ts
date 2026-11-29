@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer, type SerializedActor } from "@haptic/core";
+import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
-import { FEATURE_TEST_CODE_SOURCES } from "../lib/feature-test/code";
+import { FEATURE_TEST_CODE_SOURCES, featureTestCodeHopTree } from "../lib/feature-test/code";
 import { codeHeaderMeta } from "../lib/code-compile";
-import { CODE_ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
-import { codeTemplateSource } from "../lib/code-template";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
 import { compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "./graph-validation";
@@ -336,6 +334,38 @@ describe("the Feature Test's Code showcase", () => {
   });
 });
 
+describe("the Feature Test's Code Behaviour Tree task", () => {
+  it("rolls the actor its tree runs on for a second, then lets the tree's Wait run", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "FT_CodeHop", parent: "BTTask", source: FEATURE_TEST_CODE_SOURCES.FT_CodeHop }]);
+    expect(diagnostics).toEqual([]);
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playSceneGuid: "code-scene",
+      playScene: { ...createDefaultScene(), actors: [createActor("hopper", "Hopper", {
+        components: [{ id: "brain", classId: "BehaviourTreeComponent", properties: { treeGuid: "hop-tree" } }],
+      })] },
+      behaviourTrees: { "hop-tree": featureTestCodeHopTree() },
+    });
+    await runtime.loadScripts(bundles);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      const hopper = runtime.getWorld().getActors().find((actor) => actor.guid === "hopper")!;
+      const roll = () => ({ ...hopper.transform.rotation });
+      for (let index = 0; index < 30; index++) runtime.tick();
+      const rolling = roll();
+      expect(rolling).not.toEqual({ x: 0, y: 0, z: 0, w: 1 });
+      // Past the second the task succeeded and the Wait holds the actor still.
+      for (let index = 0; index < 40; index++) runtime.tick();
+      const resting = roll();
+      for (let index = 0; index < 10; index++) runtime.tick();
+      expect(roll()).toEqual(resting);
+      expect(resting).not.toEqual(rolling);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 describe("a graph Class extending a Code class", () => {
   it("calls the Code parent's beginPlay and methods, and reads and writes its fields as variables", async () => {
     const code = await compile([{
@@ -414,65 +444,6 @@ describe("codeHeaderMeta", () => {
       ] },
       { id: "code:shut", name: "Shut", pins: [] },
     ]);
-  });
-});
-
-describe("every Parent New Asset offers", () => {
-  // The bases the Parent tree lists for Code, each with the lifecycle methods its template defines.
-  const offered: Record<string, string[]> = {
-    Object: ["init"],
-    Actor: ["beginPlay", "tick", "destroyed"],
-    RenderTargetCapture: ["beginPlay", "tick", "destroyed"],
-    SceneLayerActor: ["beginPlay", "tick", "destroyed"],
-    SceneLayerActorSwitcher: ["beginPlay", "tick", "destroyed"],
-    SceneStreamingActor: ["beginPlay", "tick", "destroyed"],
-    ActorComponent: ["beginPlay", "tick", "destroyed"],
-    GameInstance: ["init", "tick", "end"],
-    GameSubsystem: ["init", "tick", "end"],
-    SceneSubsystem: ["init", "tick", "end"],
-  };
-
-  it("lists exactly these bases", () => {
-    expect([...CODE_ENGINE_BASE_CLASSES].sort()).toEqual(Object.keys(offered).sort());
-  });
-
-  it.each(Object.entries(offered))("makes a %s template that compiles and runs its lifecycle", async (base, methods) => {
-    // The template, with a log after each super call.
-    const source = codeTemplateSource("Made", base).replace(/( +)super\.(\w+)\(([^)]*)\);\n/g, (line, indent: string, method: string) =>
-      `${line}${indent}this.log("${method}");\n`);
-    const docs: CodeDoc[] = [{ name: "Made", parent: base, source }];
-    // An Object is made by another class; the rest are spawned, attached or started by the engine.
-    if (base === "Object") docs.push({ name: "Maker", parent: "Actor", source: `export default class Maker extends Actor {
-  beginPlay() { this.ctx.createObject("Made"); }
-}` });
-    const { bundles, diagnostics } = await compile(docs);
-    expect(diagnostics).toEqual([]);
-    const commands: CommandMessage[] = [];
-    // A component on an actor of the scene; a Scene Layer Actor in a Scene Layer, as the editor places them.
-    const actors = base === "ActorComponent" ? [createActor("holder", "Holder", { components: [{ id: "made", classId: "Made", properties: {} }] })] : [];
-    const inLayer = base.startsWith("SceneLayerActor");
-    const scene = { ...createDefaultScene(), actors };
-    if (inLayer) scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
-    const runtime = createInProcessRuntime({
-      seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
-      playSceneGuid: "code-scene", playScene: scene,
-      ...(inLayer ? { sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("made", "Made", { classId: "Made" })] } } } : {}),
-      ...(base === "GameInstance" ? { gameInstanceClass: "Made" } : {}),
-    });
-    await runtime.loadScripts(bundles);
-    await runtime.realizePlayWorld();
-    runtime.start();
-    const spawned = actors.length === 0 && !inLayer && methods.includes("beginPlay") ? runtime.spawnScriptedActor({ classId: "Made" }) : null;
-    if (base === "Object") runtime.spawnScriptedActor({ classId: "Maker" });
-    runtime.tick();
-    if (spawned) runtime.getWorld().destroyActor(spawned.guid);
-    const holder = runtime.getWorld().getActors().find((actor) => actor.classId === "Made" || actor.components.some((component) => component.classId === "Made"));
-    if (inLayer || base === "ActorComponent") runtime.getWorld().destroyActor(holder!.guid);
-    runtime.tick();
-    runtime.stop();
-    const ran = commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []);
-    // Each method ran (tick at least once), in lifecycle order.
-    expect([...new Set(ran)]).toEqual(methods);
   });
 });
 

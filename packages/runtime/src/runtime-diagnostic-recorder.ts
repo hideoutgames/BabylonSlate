@@ -102,7 +102,7 @@ export class RuntimeDiagnosticRecorder {
     if (active.sentBytes + (active.count + 1) * WIDTH * 8 + (active.scriptCount + scriptRows) * SCRIPT_WIDTH * 8 > active.budget) {
       active.dropped++;
       active.meter?.drainTick(skipRow);
-      // Deferred until advance() finishes attributing its final snapshot write.
+      // Deferred until the running frame finishes.
       queueMicrotask(() => { if (this.active === active) this.finish("budget"); }); return;
     }
     const offset = active.count++ * WIDTH;
@@ -121,12 +121,6 @@ export class RuntimeDiagnosticRecorder {
       const at = active.scriptCount++ * SCRIPT_WIDTH;
       scripts[at] = tickId; scripts[at + 1] = entry; scripts[at + 2] = calls; scripts[at + 3] = ms;
     });
-  }
-  addPublishCost(tickId: number, milliseconds: number): void {
-    const active = this.active;
-    if (!active?.buffer || active.count === 0) return;
-    const offset = (active.count - 1) * WIDTH;
-    if (active.buffer[offset] === tickId) active.buffer[offset + PUBLISH] = (active.buffer[offset + PUBLISH] ?? 0) + milliseconds;
   }
   private flush(): void {
     const active = this.active;

@@ -19,18 +19,21 @@ function rawInputFromTraceEvents(
   return out;
 }
 
-/** Feed each frame's input and time dilation, then tick, so every replayed tick takes the recorded step. */
+/**
+ * Feed each frame's input and time dilation, then run it with its recorded real delta and physics step count, so a
+ * recording made at any frame rate replays every frame's Delta Seconds and physics steps exactly.
+ */
 export function replayTracePayload(
   runtime: {
     pushInput: (events: readonly RawInputEvent[]) => void;
     setTimeDilation: (rate: number) => void;
-    tick: () => void;
+    frame: (realDeltaSeconds: number, options: { physicsSteps: number }) => void;
   },
   payload: TracePayload,
 ): void {
   for (const frame of payload.frames) {
     runtime.pushInput(rawInputFromTraceEvents(frame.inputEvents));
     runtime.setTimeDilation(frame.timeDilation);
-    runtime.tick();
+    runtime.frame(frame.deltaSeconds, { physicsSteps: frame.physicsSteps });
   }
 }

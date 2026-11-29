@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
+import { createActor, createDefaultSceneSettings } from "@haptic/core";
 import {
   createWorldSnapshot,
   stringifyWorldSnapshot,
@@ -85,7 +86,7 @@ describe("runtime trace recorder", () => {
     replay.stop();
   });
 
-  it("records undilated dt while slomo is active", () => {
+  it("records each frame's undilated real delta and physics steps while slomo is active", () => {
     const recorded = createInProcessRuntime({
       seed: 3,
       preferSoftwarePhysics: true,
@@ -98,7 +99,7 @@ describe("runtime trace recorder", () => {
     recorded.executeConsoleCommand("snapshot stop");
     const payload = recorded.stopTrace();
     expect(recorded.getWorld().clock.dt).toBeCloseTo(2 / 60);
-    expect(payload?.dt).toBeCloseTo(1 / 60);
+    expect(payload?.frames[0]).toMatchObject({ deltaSeconds: 1 / 60, physicsSteps: 1, timeDilation: 2 });
     const frame = JSON.parse(payload!.frames[0]!.snapshotText ?? "{}") as {
       dt: number;
     };
@@ -231,6 +232,49 @@ describe("runtime trace recorder", () => {
     replay.stop();
   });
 
+  it("replays a recording made at a varying frame rate frame for frame, with each frame's delta and physics steps", () => {
+    const options = { seed: 13, preferSoftwarePhysics: true, dt: 1 / 60 };
+    /** A falling body, and a probe whose Event Tick moves it by Delta Seconds. */
+    const session = () => {
+      const runtime = createInProcessRuntime({ ...options, playScene: { name: "Fall", viewportMode: "3d", settings: createDefaultSceneSettings(),
+        folders: [], actors: [createActor("ball", "Ball", {
+          transform: { position: [0, 20, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          components: [
+            { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 1 } },
+            { id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+          ],
+        })] } });
+      runtime.realizePlayWorld();
+      const world = runtime.getWorld();
+      world.spawnActorNow(world.createActor({ classId: "Actor", guid: "probe", hooks: {
+        onTick: (self: { transform: { position: { x: number } } }, ctx: { dt: number }) => { self.transform.position.x += ctx.dt; },
+      } }));
+      runtime.start();
+      return runtime;
+    };
+    const recorded = session();
+    recorded.executeConsoleCommand("snapshot start");
+    for (const ms of [16.7, 33.4, 8, 50, 2, 500, 6.9, 16.7]) recorded.frame(ms / 1000);
+    recorded.executeConsoleCommand("snapshot stop");
+    const payload = recorded.stopTrace()!;
+    recorded.stop();
+    expect(payload.frames.map((frame) => frame.physicsSteps)).toEqual([1, 2, 0, 3, 0, 4, 1, 1]);
+    expect(payload.frames[5]!.deltaSeconds).toBe(4 / 60);
+
+    const replay = session();
+    const replayed: string[] = [];
+    replayTracePayload({
+      pushInput: (events) => replay.pushInput(events),
+      setTimeDilation: (rate) => replay.setTimeDilation(rate),
+      frame: (delta, frame) => {
+        replay.frame(delta, frame);
+        replayed.push(stringifyWorldSnapshot({ ...createWorldSnapshot(replay.getWorld()), dt: delta }));
+      },
+    }, payload);
+    expect(replayed).toEqual(payload.frames.map((frame) => frame.snapshotText));
+    replay.stop();
+  });
+
   describe("time dilation", () => {
     const options = { seed: 5, preferSoftwarePhysics: true, dt: 1 / 60 };
     /** A runtime whose probe moves by the tick's step and climbs while Jump is held. */
@@ -269,7 +313,7 @@ describe("runtime trace recorder", () => {
       recorded.executeConsoleCommand("snapshot stop");
       const payload = recorded.stopTrace()!;
       recorded.stop();
-      expect(payload.dt).toBe(1 / 60);
+      expect(payload.frames.map((frame) => frame.deltaSeconds)).toEqual(Array(6).fill(1 / 60));
       expect(payload.frames.map((frame) => frame.timeDilation)).toEqual([1, 1, 1, 0.5, 0.5, 0.5]);
       const last = JSON.parse(payload.frames.at(-1)!.snapshotText!) as { actors: Array<{ transform: { position: number[] } }> };
       // Three full steps plus three half steps; Jump held for ticks 2-4.
@@ -281,7 +325,7 @@ describe("runtime trace recorder", () => {
       replayTracePayload({
         pushInput: (events) => replay.pushInput(events),
         setTimeDilation: (rate) => replay.setTimeDilation(rate),
-        tick: () => { replay.tick(); replayed.push(snapshotText(replay)); },
+        frame: (delta, frame) => { replay.frame(delta, frame); replayed.push(snapshotText(replay)); },
       }, payload);
       expect(replayed).toEqual(payload.frames.map((frame) => frame.snapshotText));
       replay.stop();
@@ -301,7 +345,7 @@ describe("runtime trace recorder", () => {
       replay.executeConsoleCommand("slomo 2");
       const replayed: string[] = [];
       replayTracePayload({ pushInput: (events) => replay.pushInput(events), setTimeDilation: (rate) => replay.setTimeDilation(rate),
-        tick: () => { replay.tick(); replayed.push(snapshotText(replay)); } }, payload);
+        frame: (delta, frame) => { replay.frame(delta, frame); replayed.push(snapshotText(replay)); } }, payload);
       expect(replayed).toEqual(payload.frames.map((frame) => frame.snapshotText));
       replay.stop();
     });

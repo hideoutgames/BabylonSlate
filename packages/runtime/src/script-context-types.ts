@@ -1,3 +1,4 @@
+import type { CodeCall } from "./code-results";
 import type {
   AssetLoadHandleState,
   AssetLoadStateName,
@@ -149,10 +150,10 @@ export interface ScriptContext {
   getVariable(name: string): unknown;
   setVariable(name: string, value: unknown): void;
   /**
-   * A compiled Code asset's entry point: runs `method` of the Code instance of `ctx.self` (`ctx` is the
-   * call's own context) with `args`. With `returnKey`, a graph's Call reads the result under that key.
+   * A compiled Code asset's entry point: runs `method` of the Code instance `call.classId` has for `ctx.self`
+   * (`ctx` is the call's own context) with `args`, and hands its result to the engine as `call.result` says.
    */
-  codeInvoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, returnKey?: string): unknown;
+  codeInvoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, call: CodeCall): unknown;
   /** A compiled Code asset's Event Tick: `tick(deltaSeconds)`, every `interval` seconds when above 0. */
   codeTick(ctx: ScriptContext, interval: number): unknown;
   variableReference(target: EngineObject | null | undefined, name: string, implicitSelf?: boolean): TweenReference | null;

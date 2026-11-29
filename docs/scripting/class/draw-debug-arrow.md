@@ -15,7 +15,7 @@ Draws an arrow from a start position to an end position.
 | End | Vector3 |  |
 | Size | Float | Length of the arrow head in world units. |
 | Color | Color | Line colour. Alpha is ignored. Defaults to white. |
-| Duration | Float | Seconds the shape stays visible. 0 shows it for one simulation tick, so call the node every tick to keep it on screen. |
+| Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 
 ## Outputs
 

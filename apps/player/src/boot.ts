@@ -5,7 +5,7 @@ import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, lightsDebugText, setGlobalParameterCatalog } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { applySnapshotTick, createSessionBoundaryClient, playInputStampTick, snapshotFloatCount, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
+import { applySnapshotTick, createSessionBoundaryClient, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
 import { encodeInputEvents } from "@haptic/input";
 import { attachInputCapture } from "@haptic/input/dom";
@@ -387,7 +387,8 @@ function initializePlayer(
     },
     onTouchAxis: (controlId, value) => {
       if (options.previewDiagnostics) input?.setTouchAxis(controlId, value);
-      else input?.ring.push({ kind: "touchAxis", controlId, value, tick: playInputStampTick(runtime?.getWorld().clock.tickIndex, lastWorkerTickIndex) });
+      // Stamped with the frame it travels in.
+      else input?.ring.push({ kind: "touchAxis", controlId, value, tick: frames.serial + 1 });
     },
     onSceneLayerScroll: (event) => {
       const control = { type: "sceneLayerScroll" as const, ...event };
@@ -531,6 +532,8 @@ function initializePlayer(
     sessionMode: options.previewDiagnostics ? "preview" as const : "play" as const,
     sessionGeneration: 0,
     frameCap: manifest.playFrameCap,
+    // The view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
+    frameSource: "host" as const,
     garbageCollectionIntervalTicks: manifest.garbageCollectionIntervalTicks,
     traceByteBudget: options.traceByteBudget,
     renderSettings: manifest.render,
@@ -586,10 +589,28 @@ function initializePlayer(
 
   let ticks = 0;
   let lastWorkerTickIndex = 0;
-  let raf = 0;
   let halted = false;
   let lifecyclePaused = false;
-  let last = performance.now();
+  /** The game's frames, one per presented frame of the view's game-frame cadence, with the input captured since the last. */
+  const frames = new HostFrameDriver({
+    takeInput: (serial) => {
+      if (!input) return null;
+      input.pollGamepads();
+      const drained = input.ring.drain();
+      // Events captured from now on travel with the next frame: the input stamp is the frame serial.
+      input.setTick(serial + 1);
+      return drained.length > 0 ? encodeInputEvents(drained) : null;
+    },
+    onStall: (serial, waitedMs) => {
+      // Reported once: a worker that stays stuck is a hang the diagnostics already show.
+      if (frameStallReported) return;
+      frameStallReported = true;
+      recordDiagnostic({ code: "player.frame.unanswered", severity: "warning",
+        message: `The game did not answer frame ${serial} within ${Math.round(waitedMs)} ms; it went on with the next frame.` });
+      options.onDiagnostic?.(diagnostics);
+    },
+  });
+  let frameStallReported = false;
   let acknowledgedPaused = false;
   let editorInputSuppressed = false;
   let inputTransition = 0;
@@ -619,7 +640,7 @@ function initializePlayer(
       acknowledgedPaused = result.pauseReasons.some((reason) => reason !== "rendering");
       handle.setGameTimePaused(acknowledgedPaused);
       handle.setPaused(false);
-      if (!result.paused) last = performance.now();
+      if (!result.paused) frames.resetClock();
       applyInputOwnership();
     });
     pendingBoundary = request;
@@ -664,7 +685,7 @@ function initializePlayer(
   // In-process Scene markers wait for a complete Actor pose, as the worker
   // transport holds them; a missed copy defers readiness instead of losing it.
   const heldRealized: Array<{ type: string } & Record<string, unknown>> = [];
-  own(() => { halted = true; cancelAnimationFrame(raf); });
+  own(() => { halted = true; handle.attachGameFrames(null); frames.attach(null); });
   own(() => resetBoot());
   own(() => pauseGate?.reset());
   own(() => detachLifecycle());
@@ -1110,9 +1131,14 @@ function initializePlayer(
       ticks = lastWorkerTickIndex;
       handle.pushSnapshot(buffer);
     });
-    worker.onSnapshotNotify?.(() => {
+    worker.onSnapshotNotify?.((frameId) => {
       if (halted) return;
-      handle.notifySharedSnapshot?.();
+      handle.notifySharedSnapshot?.(frameId);
+    });
+    worker.onFrameDone((serial, frameId) => {
+      if (halted) return;
+      handle.releaseSnapshotFrame(frameId);
+      frames.frameDone(serial);
     });
     worker.postControl(loadControl);
     publishAssetStates();
@@ -1208,36 +1234,33 @@ function initializePlayer(
     });
   }, canvas);
   own(releaseUnlock);
-  last = performance.now();
-  let fpsWindowStart = last;
-
-  const pump = () => {
-    if (halted || lifecyclePaused) return;
+  let fpsWindowStart = performance.now();
+  const sampleFrameStats = () => {
     const now = performance.now();
-    const elapsed = (now - last) / 1000;
-    last = now;
-    const tick = playInputStampTick(
-      runtime?.getWorld().clock.tickIndex,
-      lastWorkerTickIndex,
-    );
-    input?.setTick(tick);
-    input?.pollGamepads();
-    const drained = input?.ring.drain() ?? [];
-    if (drained.length > 0) {
-      if (worker) worker.pushInput(drained);
-      else if (runtime) runtime.pushInputBuffer(encodeInputEvents(drained));
-    }
-    if (runtime) {
-      // Like the worker loop, a throwing tick is reported and the next frame
-      // still runs. A tick can also halt the player, which disposes the view.
-      try { runtime.advance(elapsed); }
-      catch (error) { if (!halted) runtime?.reportError(error); }
-      if (halted || !runtime) return;
-      if (runtime.copySnapshot(snapBuf)) {
-        lastWorkerTickIndex = applySnapshotTick(
-          lastWorkerTickIndex,
-          snapBuf,
-        );
+    if (now - fpsWindowStart < 1000) return;
+    emitHudStats(applyPlayerFpsSample(hudStats, handle.scheduler.stats().renderedFps));
+    fpsWindowStart = now;
+  };
+  const frameTarget: HostFrameTarget = worker ? {
+    synchronous: false,
+    send: (signal) => {
+      worker?.postFrame(signal);
+      sampleFrameStats();
+    },
+  } : {
+    synchronous: true,
+    // In-process, the frame runs before the view samples: the frame shows the logic it just ran.
+    send: (signal) => {
+      const rt = runtime;
+      if (halted || !rt) return;
+      if (signal.input) rt.pushInputBuffer(signal.input);
+      // Like the worker, a throwing frame is reported and the next frame still runs. A frame can also halt the
+      // player, which disposes the view.
+      try { rt.frame(signal.deltaSeconds, { frameTimeMs: signal.frameTimeMs }); }
+      catch (error) { if (!halted) rt.reportError(error); }
+      if (halted || runtime !== rt) return;
+      if (rt.copySnapshot(snapBuf)) {
+        lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, snapBuf);
         ticks = lastWorkerTickIndex;
         handle.pushSnapshot(snapBuf);
         for (const command of heldRealized.splice(0)) {
@@ -1245,16 +1268,12 @@ function initializePlayer(
           streamReadiness.receive(command);
         }
       }
-    }
-    if (now - fpsWindowStart >= 1000) {
-      emitHudStats(
-        applyPlayerFpsSample(hudStats, handle.scheduler.stats().renderedFps),
-      );
-      fpsWindowStart = now;
-    }
-    raf = requestAnimationFrame(pump);
+      sampleFrameStats();
+    },
   };
-  raf = requestAnimationFrame(pump);
+  input.setTick(frames.serial + 1);
+  frames.attach(frameTarget);
+  handle.attachGameFrames(frames);
   if (!halted) {
     detachLifecycle = attachLifecyclePause((paused) => {
       const wasPaused = lifecyclePaused;
@@ -1270,13 +1289,9 @@ function initializePlayer(
         worker?.postControl({ type: "setPaused", paused: effectivePaused });
         if (!effectivePaused) input?.resyncGamepads();
       }
-      if (paused) {
-        cancelAnimationFrame(raf);
-      } else if (wasPaused) {
-        last = performance.now();
-        fpsWindowStart = last;
-        raf = requestAnimationFrame(pump);
-      }
+      // The app in the background runs no frames; the first frame back carries no elapsed time.
+      frames.setSuspended(paused);
+      if (!paused && wasPaused) fpsWindowStart = performance.now();
     });
   }
   // While the view holds for shaders that are still compiling the game's time waits, as for a blocking load, but its input does not.
@@ -1288,7 +1303,7 @@ function initializePlayer(
     }
     if (held) runtime?.pause("rendering"); else runtime?.resume("rendering");
     worker?.postControl({ type: "setPaused", paused: held, reason: "rendering" });
-    if (!held) last = performance.now();
+    if (!held) frames.resetClock();
   };
 
   function stopPlayer(): { diagnostics: PlayerDiagnostic[] } {

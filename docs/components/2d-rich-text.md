@@ -79,7 +79,7 @@ Tags use square brackets and can nest. Close them with the same name, such as `[
 
 ## Custom appear modes and effects
 
-You can script how letters appear and animate with two kinds of [Class](../scripting/classes.md). Both receive letters as **RichText2DLetter** objects.
+You can script how letters appear and animate with two kinds of [Class](../scripting/classes.md). Both receive letters as **RichText2DLetter** objects. Either can also be written as a [Code](../scripting/code.md#what-each-parent-gives-you) asset, with `letterAppear(letter, alpha)` or `updateLetters(letters, deltaSeconds, strength)` and `getKeys()`.
 
 | Parent class | Use | Event |
 | --- | --- | --- |
@@ -120,6 +120,8 @@ A Letter Effect can take settings of its own from its tag, such as `[fx=Wave spe
 ## Custom tags
 
 A **Rich Text Decorator** is a [Class](../scripting/classes.md) that adds a tag of its own and decides what the tag turns into. For example, `[player]` can show the player's name, and `[item=sword]Sword[/item]` can become `[img=… size=20] [color=orange]Sword[/color]`.
+
+A Decorator can also be written as a [Code](../scripting/code.md#what-each-parent-gives-you) asset, whose `getTag()` returns the tag and `decorate(value, content, component)` the markup.
 
 1. Create a Class whose parent is **RichText2DDecorator**.
 2. In the **Class** window, tap **+** next to **Functions** and choose **Get Tag**, marked **RichText2DDecorator**. Return the tag's name from its **Tag** output, such as `item`.
