@@ -256,6 +256,33 @@ describe("loadExportDocuments", () => {
       .toEqual([["panel", { marginLeft: 0.5, marginRight: 0.2 }]]);
   });
 
+  it("packs an instance without the rows its only Class with components removed, keeping the instance's own", async () => {
+    const asset = (guid: string, type: string, path: string, extra: Partial<IndexedAsset["header"]> = {}): IndexedAsset => ({
+      rootId: "project", path,
+      header: { dependencyMetadataVersion: 1, requiredDependencies: [], guid, type, name: guid, engineVersion: "0.0.0",
+        version: 1, mode: "thin", dependencies: [], payload: {}, chunks: [], ...extra },
+    });
+    const documents = new Map<string, unknown>([
+      ["assets/Hud.scenelayer.hasset", { ...createDefaultSceneLayer(), actors: [{ id: "bar", name: "Bar", classId: "Health_Bar", components: [
+        { id: "bar-panel", classId: "2DPanelComponent", sourceId: "panel", properties: {}, parentId: null },
+        { id: "own", classId: "2DTextComponent", properties: { text: "Mine" }, parentId: null },
+      ] }] }],
+      ["assets/Health Bar.class.hasset", { nodes: [], edges: [] }],
+      ["assets/Bar Base.class.hasset", { nodes: [], edges: [], components: [] }],
+    ]);
+    const loaded = await loadFixtureExportDocuments({
+      assets: [
+        asset("hud", "SceneLayer", "assets/Hud.scenelayer.hasset"),
+        asset("bar", "Class", "assets/Health Bar.class.hasset", { parentClass: "Bar_Base" }),
+        asset("base", "Class", "assets/Bar Base.class.hasset", { parentClass: "SceneLayerActor" }),
+      ],
+      loadDocument: async (_kind, path) => structuredClone(documents.get(path)),
+      readAssetChunk: async () => null,
+    });
+    const packed = JSON.parse(new TextDecoder().decode(loaded.bytesByGuid("hud")!)) as { actors: Array<{ components: Array<{ id: string }> }> };
+    expect(packed.actors[0]!.components.map((component) => component.id)).toEqual(["own"]);
+  });
+
   it("packs PNG pixels when the player transcoder is unavailable", async () => {
     const loaded = await loadFixtureExportDocuments({
       assets: [textureAsset()],

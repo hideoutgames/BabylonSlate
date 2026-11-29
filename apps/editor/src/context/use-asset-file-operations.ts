@@ -266,11 +266,17 @@ export function useAssetFileOperations({
       deletedClassNames: ReadonlySet<string> = new Set(),
       onProgress?: (currentName: string) => Promise<void>,
       deletedFolders: readonly string[] = [],
+      authoredParents: ReadonlySet<string> = new Set(),
     ) => {
       const schemas = collectGraphTypeSchemas();
       const definitionFields = (guid: string) => schemas.structs?.[guid]?.fields;
+      // Open Classes that fall back to Object from a deleted Class with authored components, read before the repair.
+      const leavingAuthoredLineage = new Set((projectService.registry?.list() ?? [])
+        .filter((asset) => asset.header.type === "Class" && authoredParents.has(asset.header.parentClass ?? ""))
+        .map((asset) => asset.path));
       const unrepaired = await projectService.clearDeletedAssetReferences(deletedGuids, {
         deletedClassNames,
+        authoredParents,
         onProgress,
         // A referrer someone else has locked keeps its reference and is reported with the others.
         refuse: (path) => lockedWriteRefusal(sourceControlRef.current, path),
@@ -284,6 +290,11 @@ export function useAssetFileOperations({
           deletedClassNames,
           definitionFields,
         );
+        if (doc.ref.kind === "graph" && leavingAuthoredLineage.has(doc.ref.path) &&
+          !Array.isArray((walked.value as { components?: unknown }).components)) {
+          documentService.applyFileRewrite(doc.id, { ...(walked.value as object), components: [] } as typeof doc.content);
+          continue;
+        }
         if (!walked.changed) continue;
         documentService.applyFileRewrite(doc.id, walked.value);
       }

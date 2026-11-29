@@ -292,6 +292,8 @@ describe("editor-only assets", () => {
         },
         { id: "inherited-1", classId: "MeshComponent", parentId: null, properties: { meshKind: "sphere" }, overrideKeys: ["meshKind"] },
       ],
+      // The Class stores a component list, so a closed copy of it with none left is an empty template.
+      componentsAuthored: true,
     });
   });
 });

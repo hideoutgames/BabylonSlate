@@ -365,7 +365,8 @@ export function mergedPrefabComponentsForClass(options: {
   }
   const graph = options.graphs[options.classId];
   const hasLocal = graph && Array.isArray(graph.components);
-  if (!hasLocal && ancestors.length === 0) return null;
+  // Null only when no Class of the lineage ever authored components; one that removed all of its own is an empty template.
+  if (!hasLocal && !chain.some((id) => Array.isArray(options.graphs[id]?.components))) return null;
   const local = hasLocal ? graph.components! : [];
   return mergePrefabComponents(ancestors, local);
 }

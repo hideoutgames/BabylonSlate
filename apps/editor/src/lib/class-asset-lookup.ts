@@ -137,6 +137,25 @@ export function classParentLookup(
   };
 }
 
+/**
+ * Whether `classId` or one of its ancestors has authored Prefab components, from saved headers: a non-empty
+ * component list, or `componentsAuthored` for one whose components were all removed. Cycles end the walk.
+ */
+export function classLineageAuthoredComponents(classId: string, assets: ReadonlyArray<ClassAssetRef>): boolean {
+  const byId = new Map<string, ClassAssetRef>();
+  for (const asset of assets) {
+    if (asset.header.type === "Class" && !byId.has(classIdFromClassAsset(asset))) byId.set(classIdFromClassAsset(asset), asset);
+  }
+  const seen = new Set<string>();
+  for (let current: string | null | undefined = classId; current && !seen.has(current); current = byId.get(current)?.header.parentClass) {
+    seen.add(current);
+    const payload = byId.get(current)?.header.payload;
+    if (!payload) continue;
+    if (payload.componentsAuthored === true || (Array.isArray(payload.components) && payload.components.length > 0)) return true;
+  }
+  return false;
+}
+
 const registryParentLookups = new WeakMap<object, { generation: number; parentOf: (id: string) => string | null }>();
 
 /**

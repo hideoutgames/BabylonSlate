@@ -519,6 +519,34 @@ describe("DocumentEditingService", () => {
       expect(rows()[1]).toEqual(["card", [["panel", { marginLeft: 0.6, marginRight: 0.6 }]]]);
     });
 
+    it("empties an instance of a subclass when the only Class with components removes its last one, and Undo brings it back", async () => {
+      const { documents, editing, open, project } = createEditing();
+      const rootPath = "assets/Card Root.class.hasset";
+      const rootRef: DocumentRef = { kind: "graph", path: rootPath, label: "Card Root" };
+      // Health Bar never authored components; it inherits the panel from Card Root.
+      const headers = withClassHeaders(project, [
+        { path: rootPath, parentClass: "SceneLayerActor", components: [panel] },
+        { path: classPath, parentClass: "Card_Root", components: [] },
+      ]);
+      headers[1]!.header.payload = { ...classHeaderMeta({}), components: [] };
+      const own: SerializedComponent = { id: "own", classId: "2DTextComponent", properties: { text: "Mine" }, parentId: null };
+      await open(layerRef, layerWith({ ...placed(), components: [...placed().components, own] }));
+      const rootId = await open(rootRef, graph([panel]));
+      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", undefined]);
+
+      await editing.applyGraphChange(rootId, graph([]));
+      expect(instanceRows(documents).map((row) => row.id)).toEqual(["own"]);
+      editing.stepHistory("undo", rootId);
+      await vi.waitFor(() => expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", undefined]));
+
+      // The same removal saved by a closed root: its header records that it authored components.
+      documents.closeDocument(rootId);
+      headers[0]!.header.payload = classHeaderMeta({ components: [] });
+      await editing.syncAfterFilesChanged([rootPath]);
+      expect(instanceRows(documents).map((row) => row.id)).toEqual(["own"]);
+    });
+
     it("returns to the saved Class when its tab closes with the edits discarded", async () => {
       const { documents, editing, open, project } = createEditing();
       withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor", components: [panel] }]);

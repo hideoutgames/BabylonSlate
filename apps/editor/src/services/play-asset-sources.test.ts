@@ -1556,6 +1556,24 @@ describe("Play Scene Layer documents", () => {
   });
 });
 
+describe("Play with an emptied Class lineage", () => {
+  it("plays an instance without the rows its only Class with components removed, keeping the instance's own", async () => {
+    const panel = { id: "panel", classId: "2DPanelComponent", properties: {}, parentId: null };
+    const own = { id: "own", classId: "2DTextComponent", properties: { text: "Mine" }, parentId: null };
+    const { host, loading } = await missingAssetFixture([
+      { ...MAIN, payload: { name: "Main", actors: [], settings: { sceneLayers: [{ assetGuid: "hud", zOrder: 0 }] } }, requires: ["hud"] },
+      { ...HUD, payload: { name: "HUD", actors: [{ id: "card", name: "Card", classId: "Card", components: [{ ...panel, id: "card-panel", sourceId: "panel" }, own] }] }, requires: ["card"] },
+      // Card authored nothing; Card Base removed its last component and was saved.
+      { guid: "card", name: "Card", type: "Class", path: "assets/Card.class.hasset", parentClass: "Card_Base", payload: { nodes: [], edges: [] }, requires: ["card_base"] },
+      { guid: "card_base", name: "Card Base", type: "Class", path: "assets/Card Base.class.hasset", parentClass: "SceneLayerActor", payload: { nodes: [], edges: [], components: [] } },
+    ]);
+    const prepared = await acquirePlayAssetSources(host, ["main"], { consumer: "Play Scene", signal: new AbortController().signal });
+    try {
+      expect(prepared.game.sceneLayers.get("hud")!.actors[0]!.components.map((component) => component.id)).toEqual(["own"]);
+    } finally { prepared.release(); loading.dispose(); }
+  });
+});
+
 describe("Play through nested Scene Layer Actors", () => {
   it("prepares the Classes a list item Class's Switcher creates, and a deep subclass's instance with every Class's overrides", async () => {
     const row = (id: string, classId: string, properties: Record<string, unknown>) => ({ id, classId, properties, parentId: null });

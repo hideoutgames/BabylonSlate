@@ -43,6 +43,7 @@ import { onEncodeQueuePause } from "../services/encode-queue-pause";
 import type { OpenDocument } from "../services/document-service";
 import { ProjectService } from "../services/project-service";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { classLineageAuthoredComponents } from "../lib/class-asset-lookup";
 import { SourceControlSyncService } from "../services/source-control-sync";
 import {
   installMemoryOpfs,
@@ -470,7 +471,7 @@ describe("DocumentProvider actions and route", () => {
     expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Hero");
   });
 
-  it("drops a deleted parent Class's rows from the open instances of its subclasses", async () => {
+  it("drops a deleted parent Class's rows from the open instances of a subclass that never authored components", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
     const gone = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Gone", parentClass: "Actor" }));
@@ -484,22 +485,27 @@ describe("DocumentProvider actions and route", () => {
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     const scene = openScene(MAIN_SCENE_ID);
     const mainClassId = classIdForGraphPath(MAIN_CLASS_FILE);
-    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...scene, actors: [...scene.actors, createActor("hero", "Hero", { classId: mainClassId })] }));
+    // The instance also has a component of its own, which no Class sync touches.
+    const own = { ...createMeshComponent("hero-own", "sphere") };
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...scene, actors: [...scene.actors, { ...createActor("hero", "Hero", { classId: mainClassId }), components: [own] }] }));
     const mainRef = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
     await act(() => actions.openDocument(mainRef));
-    const mainGraph = actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph;
-    await act(() => actions.applyGraphChange(documentId(mainRef), { ...mainGraph, components: [createMeshComponent("main-mesh", "box")] }));
+    // Main never authored components: Gone is the only Class of its lineage with any.
     expect(await act(() => actions.reparentClassDocument(documentId(mainRef), "Gone"))).toBeNull();
-    const heroSources = () => openScene(MAIN_SCENE_ID).actors.find((actor) => actor.id === "hero")!.components.map((component) => component.sourceId);
-    expect(heroSources()).toEqual(["gone-mesh", "main-mesh"]);
+    const heroRows = () => openScene(MAIN_SCENE_ID).actors.find((actor) => actor.id === "hero")!.components.map((component) => component.sourceId ?? component.id);
+    expect(heroRows()).toEqual(["gone-mesh", "hero-own"]);
 
+    // What the Content Browser's delete reads before deleting.
+    const authoredParents = new Set(["Gone"].filter((classId) => classLineageAuthoredComponents(classId, registry.list())));
     await act(async () => {
       await registry.deleteAsset(gone.header.guid);
-      await actions.repairAfterAssetDelete(new Set([gone.header.guid]), new Set(["Gone"]));
+      await actions.repairAfterAssetDelete(new Set([gone.header.guid]), new Set(["Gone"]), undefined, [], authoredParents);
     });
 
     expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Object");
-    expect(heroSources()).toEqual(["main-mesh"]);
+    // Main left a lineage with components: it is an empty template, not a new Class with the starter Box.
+    expect((actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph).components).toEqual([]);
+    expect(heroRows()).toEqual(["hero-own"]);
   });
 
   it("records a SceneLayer switcher entries edit for Undo and crash recovery", async () => {

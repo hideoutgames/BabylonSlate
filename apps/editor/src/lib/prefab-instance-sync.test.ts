@@ -501,6 +501,16 @@ describe("mergedPrefabComponentsForClass", () => {
       expect(own[0]!.properties.meshKind).toBe("torus");
       expect(own[0]!.transform).toEqual(identity);
     });
+
+    it("is an empty template once the root removes its last component, so instances drop its rows and keep their own", () => {
+      const template = mergedPrefabComponentsForClass({ classId: "Tip", parentOf, graphs: { Root: { components: [] }, Mid: {}, Leaf: {}, Tip: {} } });
+      expect(template).toEqual([]);
+      const own = createMeshComponent("own", "cone");
+      const placed = createActor("tip", "Tip", { classId: "Tip", components: [...instantiatePrefabComponents([createMeshComponent("body", "box")], "tip"), own] });
+      expect(syncActorComponentsFromPrefab(placed, template!).map((row) => row.id)).toEqual(["own"]);
+      // A lineage that never authored components has no template: instances keep what placement gave them.
+      expect(mergedPrefabComponentsForClass({ classId: "Tip", parentOf, graphs: { Root: {}, Mid: {}, Leaf: {}, Tip: {} } })).toBeNull();
+    });
   });
 
   it("returns null when the class has no authored prefab", () => {
