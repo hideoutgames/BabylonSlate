@@ -3,6 +3,7 @@ import {
   BoneIcon,
   CopyIcon,
   CopyPlusIcon,
+  ExternalLinkIcon,
   FileInputIcon,
   FolderInputIcon,
   GitMergeIcon,
@@ -34,6 +35,7 @@ import {
 import { contentBrowserFolderOps } from "../lib/plugin-ui";
 import { copyText } from "../lib/diagnostic-info";
 import { formatAssetReference } from "@haptic/core";
+import { codeExternalEditorHost, openCodeSourceExternally } from "../lib/code-external-editor";
 import type { ContentBrowserCopyProgress } from "./content-browser-copy-progress-dialog";
 import type { ImportProgress } from "./import-progress-dialog";
 import type { ContentBrowserTileHit } from "./content-browser-grid-tiles";
@@ -132,6 +134,19 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
         const asset = assetRegistry.getByGuid(guid);
         if (!asset) return;
         void openOrFocusDocument(asset);
+      },
+    },
+    {
+      id: "open-external-editor" as const,
+      label: "Open in External Editor",
+      icon: <ExternalLinkIcon />,
+      onSelect: () => {
+        const asset = assetRegistry?.getByGuid(menuTargetGuidsRef.current[0] ?? "");
+        const host = codeExternalEditorHost();
+        if (!asset || !host) return;
+        openCodeSourceExternally(host, asset.path).catch((error: unknown) => {
+          setOperationError(`Could not open ${asset.header.name} in an external editor: ${error instanceof Error ? error.message : String(error)}`);
+        });
       },
     },
     {

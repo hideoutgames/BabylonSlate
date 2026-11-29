@@ -406,7 +406,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     "lfs:fetch": 1, "files:transfer": 2, "files:cancel": 1, "auth:open-browser": 2, "project:pickFolder": 0, "project:openDocuments": 1, "project:openKnown": 1,
     "project:list": 0, "project:delete": 1, "project:release": 0, "project:readBinary": 1, "project:readBinaryRange": 4,
     "project:writeBinary": 2, "project:exists": 1, "project:readdir": 1, "project:listStagedWrites": 1, "project:mkdir": 2,
-    "project:remove": 1, "project:stat": 1, "file:save": 2, "game-shell:runtime": 2, "game-shell:mac-identities": 0, "game-shell:package-mac": 1,
+    "project:remove": 1, "project:stat": 1, "project:openPath": 1, "file:save": 2, "game-shell:runtime": 2, "game-shell:mac-identities": 0, "game-shell:package-mac": 1,
     "game-shell:android-settings": 1, "game-shell:package-android": 1, "game-shell:ios-toolchain": 0, "game-shell:package-ios": 1,
   };
   requireValue(Object.hasOwn(counts, channel) && args.length === counts[channel]);
@@ -533,7 +533,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     requireValue(request.responseType === undefined || request.responseType === "text" || request.responseType === "binary");
     if (request.headers !== undefined) headerRecord(request.headers);
   } else if (args.length > 0) {
-    projectPath(args[0], channel !== "project:remove" && channel !== "project:writeBinary");
+    projectPath(args[0], channel !== "project:remove" && channel !== "project:writeBinary" && channel !== "project:openPath");
     if (channel === "project:readBinaryRange") {
       const offset = args[1], length = args[2];
       requireValue(typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0);

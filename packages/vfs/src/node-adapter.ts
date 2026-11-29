@@ -148,6 +148,11 @@ export class NodeStorageAdapter implements ProjectStorage {
     return this.folder;
   }
 
+  /** The bound project folder's absolute path (links resolved), or null: for a host that watches it. */
+  rootPath(): string | null {
+    return this.root?.real ?? null;
+  }
+
   async releaseFolder(): Promise<void> {
     this.folder = null;
     this.root = null;
