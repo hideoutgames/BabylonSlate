@@ -582,9 +582,9 @@ describe("player startup and Stop ownership", () => {
     const create = vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((...args) => {
       const runtime = createRuntime(...args);
       vi.spyOn(runtime, "loadPhysics").mockResolvedValue(undefined);
-      const advance = runtime.advance.bind(runtime);
-      vi.spyOn(runtime, "advance").mockImplementation((elapsed) => {
-        if (!throwTick) return advance(elapsed);
+      const frame = runtime.frame.bind(runtime);
+      vi.spyOn(runtime, "frame").mockImplementation((elapsed, options) => {
+        if (!throwTick) return frame(elapsed, options);
         throwTick = false;
         throw new Error("Tick failed");
       });
@@ -609,7 +609,7 @@ describe("player startup and Stop ownership", () => {
       if (!ready.mock.calls.length) throw new Error("Scene readiness is still open");
     });
     expect(failCopy).toBe(false);
-    expect(vi.mocked(runtime.advance).mock.calls.length).toBeGreaterThan(1);
+    expect(vi.mocked(runtime.frame).mock.calls.length).toBeGreaterThan(1);
   });
 
   it("delivers capture configuration and explicit requests from the worker to the renderer", async () => {

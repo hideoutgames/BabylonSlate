@@ -270,7 +270,7 @@ describe.each(["worker", "in-process"] as const)(
       await session!.setPauseReason("lifecycle", true);
       const resumeUser = await session!.setPauseReason("user", false);
       expect(resumeUser).toMatchObject({ paused: true, pauseReasons: ["lifecycle"] });
-      runtime.advance(1 / 30);
+      runtime.frame(1 / 30);
       expect(runtime.getWorld().clock.tickIndex).toBe(before);
       expect(captureFrame).toHaveBeenCalledTimes(1);
       await session!.setPauseReason("lifecycle", false);
