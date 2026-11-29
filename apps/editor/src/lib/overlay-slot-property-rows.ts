@@ -20,17 +20,32 @@ import {
   type OverlayLayoutSlot,
   type SerializedActor,
 } from "@haptic/core";
-import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
+import { humanizePropertyLabel, type AlignmentOption, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 
 type ActorLookup = (id: string) => SerializedActor | undefined;
 type UpdateActors = (update: (actor: SerializedActor) => SerializedActor) => void;
 
-const MARGIN_LABELS: Record<(typeof OVERLAY_SLOT_MARGIN_KEYS)[number], string> = {
-  marginLeft: "Margin Left", marginRight: "Margin Right", marginTop: "Margin Top", marginBottom: "Margin Bottom",
-};
-const PADDING_LABELS: Record<(typeof OVERLAY_PADDING_KEYS)[number], string> = {
-  left: "Padding Left", right: "Padding Right", top: "Padding Top", bottom: "Padding Bottom",
-};
+/** Slot alignments as the Alignment control offers them. */
+export const SLOT_HORIZONTAL_ALIGNMENT_OPTIONS: readonly AlignmentOption[] = [
+  { value: "left", label: "Left", glyph: "start" },
+  { value: "center", label: "Center", glyph: "center" },
+  { value: "right", label: "Right", glyph: "end" },
+  { value: "fill", label: "Fill", glyph: "fill" },
+] satisfies (AlignmentOption & { value: (typeof OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS)[number] })[];
+export const SLOT_VERTICAL_ALIGNMENT_OPTIONS: readonly AlignmentOption[] = [
+  { value: "top", label: "Top", glyph: "start" },
+  { value: "center", label: "Center", glyph: "center" },
+  { value: "bottom", label: "Bottom", glyph: "end" },
+  { value: "fill", label: "Fill", glyph: "fill" },
+] satisfies (AlignmentOption & { value: (typeof OVERLAY_SLOT_VERTICAL_ALIGNMENTS)[number] })[];
+
+const NO_MARGIN: MarginValue = [0, 0, 0, 0];
+const slotMargin = (slot: OverlayLayoutSlot): MarginValue => OVERLAY_SLOT_MARGIN_KEYS.map((key) => slot[key]) as MarginValue;
+const slotMargins = ([marginLeft, marginTop, marginRight, marginBottom]: MarginValue) => ({ marginLeft, marginTop, marginRight, marginBottom });
+const paddingMargin = (padding: OverlayLayoutPadding): MarginValue => OVERLAY_PADDING_KEYS.map((key) => padding[key]) as MarginValue;
+const marginPadding = ([left, top, right, bottom]: MarginValue): OverlayLayoutPadding => ({ left, top, right, bottom });
+/** Per side: whether the values differ. */
+const mixedSides = (values: readonly MarginValue[]) => [0, 1, 2, 3].map((side) => values.some((value) => value[side] !== values[0]![side]));
 
 /** The actor with `layoutSlot` replaced (omitted when every value is its default). */
 export function withOverlayLayoutSlot(actor: SerializedActor, slot: Partial<OverlayLayoutSlot>): SerializedActor {
@@ -54,83 +69,92 @@ export function allOverlaySlotted(actors: readonly SerializedActor[], lookup: Ac
 }
 
 /**
- * Slot rows for actors that are all slotted: Horizontal and Vertical Alignment, showing the resolved value (an unset
- * alignment follows the parent, and picking the parent's value unsets it again), then the four margins.
+ * Slot rows for actors that are all slotted: Horizontal and Vertical Alignment (an unset alignment follows the
+ * parent, shown dimmed, and picking the parent's value unsets it again), then Margin.
  */
 export function overlaySlotPropertyRows(actors: readonly SerializedActor[], lookup: ActorLookup, update: UpdateActors): PropertyRow[] {
   const parents = actors.map((actor) => overlaySlotParent(actor, lookup));
   if (actors.length === 0 || parents.some((parent) => !parent)) return [];
-  const resolved = actors.map((actor, index) => {
-    const slot = overlayLayoutSlotOf(actor), defaults = overlaySlotDefaultAlignment(parents[index]!);
-    return { slot, defaults, horizontal: slot.horizontalAlignment ?? defaults.horizontal, vertical: slot.verticalAlignment ?? defaults.vertical };
-  });
-  const first = resolved[0]!;
-  const alignment = <A extends "horizontal" | "vertical">(axis: A, options: readonly string[]): PropertyRow => {
+  const entries = actors.map((actor, index) => ({ slot: overlayLayoutSlotOf(actor), defaults: overlaySlotDefaultAlignment(parents[index]!) }));
+  const first = entries[0]!;
+  const alignment = (axis: "horizontal" | "vertical", options: readonly AlignmentOption[]): PropertyRow => {
     const key = axis === "horizontal" ? "horizontalAlignment" : "verticalAlignment";
-    const sharedDefault = resolved.every((entry) => entry.defaults[axis] === first.defaults[axis]) ? first.defaults[axis] : undefined;
+    const own = entries.map((entry) => entry.slot[key] ?? null);
     return {
-      kind: "enum",
+      kind: "alignment",
       id: `actor-slot-${key}`,
       label: humanizePropertyLabel(key),
-      value: first[axis],
-      mixed: resolved.some((entry) => entry[axis] !== first[axis]),
-      ...(sharedDefault ? { defaultValue: sharedDefault } : {}),
-      options: options.map((value) => ({ value, label: humanizePropertyLabel(value) })),
+      axis,
+      options,
+      value: own[0]!,
+      inheritedValue: first.defaults[axis],
+      // Unset differs from set, and two unset values differ when their parents do.
+      mixed: entries.some((entry, index) => own[index] !== own[0] || own[index] === null && entry.defaults[axis] !== first.defaults[axis]),
+      defaultValue: null,
       onChange: (value) => update((actor) => {
         const parent = overlaySlotParent(actor, lookup);
         if (!parent) return actor;
-        const follows = overlaySlotDefaultAlignment(parent)[axis] === value;
+        const follows = value === null || overlaySlotDefaultAlignment(parent)[axis] === value;
         return withOverlayLayoutSlot(actor, { ...overlayLayoutSlotOf(actor), [key]: follows ? undefined : value });
       }),
     };
   };
-  const margin = (key: (typeof OVERLAY_SLOT_MARGIN_KEYS)[number]): PropertyRow => ({
-    kind: "number",
-    id: `actor-slot-${key}`,
-    label: MARGIN_LABELS[key],
-    value: first.slot[key],
-    defaultValue: 0,
-    min: 0,
-    mixed: resolved.some((entry) => entry.slot[key] !== first.slot[key]),
-    itemValues: resolved.map((entry) => entry.slot[key]),
-    onChange: (value) => update((actor) => overlaySlotParent(actor, lookup) ? withOverlayLayoutSlot(actor, { ...overlayLayoutSlotOf(actor), [key]: value }) : actor),
-    onItemValuesChange: (values) => {
-      const byId = new Map(actors.map((actor, index) => [actor.id, values[index]]));
-      update((actor) => {
-        const value = byId.get(actor.id);
-        return value === undefined ? actor : withOverlayLayoutSlot(actor, { ...overlayLayoutSlotOf(actor), [key]: value });
-      });
-    },
-  });
+  const margins = entries.map((entry) => slotMargin(entry.slot));
+  const sides = mixedSides(margins);
+  const setMargin = (actor: SerializedActor, value: MarginValue) =>
+    overlaySlotParent(actor, lookup) ? withOverlayLayoutSlot(actor, { ...overlayLayoutSlotOf(actor), ...slotMargins(value) }) : actor;
+  const byActor = (values: readonly MarginValue[]) => {
+    const byId = new Map(actors.map((actor, index) => [actor.id, values[index]]));
+    update((actor) => {
+      const value = byId.get(actor.id);
+      return value ? setMargin(actor, value) : actor;
+    });
+  };
   return [
-    alignment("horizontal", OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS),
-    alignment("vertical", OVERLAY_SLOT_VERTICAL_ALIGNMENTS),
-    ...OVERLAY_SLOT_MARGIN_KEYS.map(margin),
+    alignment("horizontal", SLOT_HORIZONTAL_ALIGNMENT_OPTIONS),
+    alignment("vertical", SLOT_VERTICAL_ALIGNMENT_OPTIONS),
+    {
+      kind: "margin",
+      id: "actor-slot-margin",
+      label: "Margin",
+      value: margins[0]!,
+      defaultValue: NO_MARGIN,
+      min: 0,
+      mixed: sides.some(Boolean),
+      mixedSides: sides,
+      itemValues: margins,
+      onChange: (value) => update((actor) => setMargin(actor, value)),
+      onItemValuesChange: byActor,
+    },
   ];
 }
 
-/** Padding rows for actors that are all slot parents without a layout box (boxes keep their own Padding settings). */
+/** The Padding row for actors that are all slot parents without a layout box (boxes keep their own Padding settings). */
 export function overlayPaddingPropertyRows(actors: readonly SerializedActor[], update: UpdateActors): PropertyRow[] {
   if (actors.length === 0 || !actors.every(overlaySlotParentUsesPadding)) return [];
-  const paddings = actors.map(overlayLayoutPaddingOf), first = paddings[0]!;
-  return OVERLAY_PADDING_KEYS.map((key): PropertyRow => ({
-    kind: "number",
-    id: `actor-padding-${key}`,
-    label: PADDING_LABELS[key],
-    value: first[key],
-    defaultValue: 0,
+  const paddings = actors.map((actor) => paddingMargin(overlayLayoutPaddingOf(actor)));
+  const sides = mixedSides(paddings);
+  const setPadding = (actor: SerializedActor, value: MarginValue) =>
+    overlaySlotParentUsesPadding(actor) ? withOverlayLayoutPadding(actor, marginPadding(value)) : actor;
+  return [{
+    kind: "margin",
+    id: "actor-padding",
+    label: "Padding",
+    value: paddings[0]!,
+    defaultValue: NO_MARGIN,
     min: 0,
-    mixed: paddings.some((padding) => padding[key] !== first[key]),
-    itemValues: paddings.map((padding) => padding[key]),
-    onChange: (value) => update((actor) => overlaySlotParentUsesPadding(actor) ? withOverlayLayoutPadding(actor, { ...overlayLayoutPaddingOf(actor), [key]: value }) : actor),
+    mixed: sides.some(Boolean),
+    mixedSides: sides,
+    itemValues: paddings,
+    onChange: (value) => update((actor) => setPadding(actor, value)),
     onItemValuesChange: (values) => {
       const byId = new Map(actors.map((actor, index) => [actor.id, values[index]]));
       update((actor) => {
         const value = byId.get(actor.id);
-        return value === undefined ? actor : withOverlayLayoutPadding(actor, { ...overlayLayoutPaddingOf(actor), [key]: value });
+        return value ? setPadding(actor, value) : actor;
       });
     },
-  }));
+  }];
 }
 
 /**
@@ -156,33 +180,32 @@ export function componentSlotPropertyRows(actorId: string, component: Serialized
   if (!parent) return [];
   const slot = overlayComponentSlotOf(component), defaults = overlayBoxSlotDefaults(parent);
   const write = (next: Partial<OverlayLayoutSlot>) => update("layoutSlot", normalizeOverlayLayoutSlot({ ...overlayComponentSlotOf(component), ...next }));
-  const alignment = (axis: "horizontal" | "vertical", options: readonly string[]): PropertyRow => {
+  const alignment = (axis: "horizontal" | "vertical", options: readonly AlignmentOption[]): PropertyRow => {
     const key = axis === "horizontal" ? "horizontalAlignment" : "verticalAlignment";
     return {
-      kind: "enum", id: `${actorId}-${component.id}-slot-${key}`, label: humanizePropertyLabel(key),
-      value: slot[key] ?? defaults[axis], defaultValue: defaults[axis],
-      options: options.map((value) => ({ value, label: humanizePropertyLabel(value) })),
-      onChange: (value) => write({ [key]: value === defaults[axis] ? undefined : value }),
+      kind: "alignment", id: `${actorId}-${component.id}-slot-${key}`, label: humanizePropertyLabel(key), axis, options,
+      value: slot[key] ?? null, inheritedValue: defaults[axis], defaultValue: null,
+      onChange: (value) => write({ [key]: value === null || value === defaults[axis] ? undefined : value }),
     };
   };
   return [
-    alignment("horizontal", OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS),
-    alignment("vertical", OVERLAY_SLOT_VERTICAL_ALIGNMENTS),
-    ...OVERLAY_SLOT_MARGIN_KEYS.map((key): PropertyRow => ({
-      kind: "number", id: `${actorId}-${component.id}-slot-${key}`, label: MARGIN_LABELS[key], value: slot[key], defaultValue: 0, min: 0,
-      onChange: (value) => write({ [key]: value }),
-    })),
+    alignment("horizontal", SLOT_HORIZONTAL_ALIGNMENT_OPTIONS),
+    alignment("vertical", SLOT_VERTICAL_ALIGNMENT_OPTIONS),
+    {
+      kind: "margin", id: `${actorId}-${component.id}-slot-margin`, label: "Margin", value: slotMargin(slot), defaultValue: NO_MARGIN, min: 0,
+      onChange: (value) => write(slotMargins(value)),
+    },
   ];
 }
 
-/** Padding rows of a slot-parent component without a layout box, edited as its `layoutPadding` property. */
+/** The Padding row of a slot-parent component without a layout box, edited as its `layoutPadding` property. */
 export function componentPaddingPropertyRows(actorId: string, component: SerializedComponent, update: ComponentUpdate): PropertyRow[] {
   if (!overlaySlotParentClassUsesPadding(component.classId)) return [];
-  const padding = overlayComponentPaddingOf(component);
-  return OVERLAY_PADDING_KEYS.map((key): PropertyRow => ({
-    kind: "number", id: `${actorId}-${component.id}-padding-${key}`, label: PADDING_LABELS[key], value: padding[key], defaultValue: 0, min: 0,
-    onChange: (value) => update("layoutPadding", normalizeOverlayLayoutPadding({ ...overlayComponentPaddingOf(component), [key]: value })),
-  }));
+  return [{
+    kind: "margin", id: `${actorId}-${component.id}-padding`, label: "Padding", value: paddingMargin(overlayComponentPaddingOf(component)),
+    defaultValue: NO_MARGIN, min: 0,
+    onChange: (value) => update("layoutPadding", normalizeOverlayLayoutPadding(marginPadding(value))),
+  }];
 }
 
 /** A slotted component's transform rows: no Position, and Scale says what a Fill alignment sets (`slottedTransformRows`). */

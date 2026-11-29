@@ -64,6 +64,7 @@ import {
 import { Input } from "@haptic/ui/components/input";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
 import { GalleryTreeExample } from "./component-gallery-tree";
+import { GalleryAlignmentAndMargin } from "./component-gallery-alignment";
 import { GalleryModuleStack, GalleryParticleFields } from "./component-gallery-particles";
 import {
   GalleryCatalogRows,
@@ -451,6 +452,7 @@ export function GalleryComposites() {
           />
         </PanelFrame>
       </div>
+      <GalleryAlignmentAndMargin />
       <div className="rounded-lg border border-border">
         <PanelFrame title="Curve editor (window)" data-testid="gallery-curve-window">
           <div className="h-[420px]">

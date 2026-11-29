@@ -72,7 +72,7 @@ it("authors a Post Processing Panel with Enabled and a post-process Material pic
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
   // A Post Processing Panel draws a rectangle, so its children get its Padding rows.
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding Left", "Padding Right", "Padding Top", "Padding Bottom"]);
+  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -590,10 +590,17 @@ describe("componentPropertyRows", () => {
       value: 2,
     });
     expect(text3d.rows.find((row) => row.id.endsWith("-alignment"))).toMatchObject({
-      kind: "enum",
+      kind: "alignment",
       label: "Alignment",
+      axis: "horizontal",
+      variant: "text",
       value: "center",
       defaultValue: "left",
+      options: [
+        { value: "left", label: "Left", glyph: "start" },
+        { value: "center", label: "Center", glyph: "center" },
+        { value: "right", label: "Right", glyph: "end" },
+      ],
     });
     expect(text3d.rows.find((row) => row.id.endsWith("-color"))).toMatchObject({
       kind: "color",
@@ -1431,6 +1438,21 @@ describe("applyPrefabPropertyDefaults", () => {
     });
   });
 
+  it("edits 2D Panel nine-slice borders as one clamped Margin row whose Reset targets the prefab's four sides", () => {
+    const { rows, update } = rowsFor({ id: "panel", classId: "2DPanelComponent", properties: { marginLeft: 0.1, marginRight: 0.3 } });
+    const margin = rows.find((row) => row.id === "actor-1-panel-margin");
+    expect(rows.filter((row) => row.label.startsWith("Margin")).map((row) => row.label)).toEqual(["Margin"]);
+    expect(margin).toMatchObject({ kind: "margin", value: [0.1, 0, 0.3, 0], min: 0, max: 1, defaultValue: [0, 0, 0, 0] });
+    if (margin?.kind !== "margin") throw new Error("Missing Margin row");
+    margin.onChange([0.1, 0.2, 0.3, 0]);
+    expect(update).toHaveBeenLastCalledWith("marginTop", 0.2, undefined);
+    const prefab = { id: "prefab-panel", classId: "2DPanelComponent", properties: { marginTop: 0.25 }, parentId: null };
+    expect(applyPrefabPropertyDefaults(rows, prefab).find((row) => row.id === margin.id)).toMatchObject({ defaultValue: [0, 0.25, 0, 0] });
+    // A slotted panel's slot Margin is its layoutSlot property, never the nine-slice borders.
+    const slotted = { ...margin, id: "actor-1-panel-slot-margin" };
+    expect(applyPrefabPropertyDefaults([slotted], prefab)[0]).toBe(slotted);
+  });
+
   it("exposes 2D Text Font, Renderer, and Hit Test without a grid text row", () => {
     const text = rowsFor(
       {
@@ -1480,13 +1502,15 @@ describe("applyPrefabPropertyDefaults", () => {
       value: 0,
     });
     expect(text.rows.find((row) => row.id.endsWith("-alignment"))).toMatchObject({
-      kind: "enum",
+      kind: "alignment",
+      axis: "horizontal",
+      variant: "text",
       value: "left",
     });
-    expect(text.rows.find((row) => row.id.endsWith("-verticalAlignment"))).toMatchObject({
-      kind: "enum",
-      value: "center",
-    });
+    const vertical = text.rows.find((row) => row.id.endsWith("-verticalAlignment"));
+    expect(vertical).toMatchObject({ kind: "alignment", axis: "vertical", value: "center", defaultValue: "center" });
+    if (vertical?.kind !== "alignment") throw new Error("expected an alignment row");
+    expect(vertical.options.map((option) => option.glyph)).toEqual(["start", "center", "end"]);
     const blocked = rowsFor({
       id: "plain",
       classId: "2DRichTextComponent",

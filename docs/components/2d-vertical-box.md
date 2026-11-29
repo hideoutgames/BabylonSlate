@@ -18,7 +18,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Gap | Space between children, in layer units. |
 | Horizontal Alignment | Start, Center, End or Stretch. The alignment of children whose own is not set: it places them across the box, and Stretch makes them Fill. |
 | Vertical Alignment | Start, Center or End places the whole stack inside the box. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the box edge and its children, in layer units. |
+| Padding | Space between the box edge and its children, in layer units. |
 
 ## Notes
 

@@ -582,23 +582,11 @@ function stemPoints(length: number): Vector3[] {
 }
 
 /**
- * Which gestures an attached box offers: a slotted Scene Layer child is placed by its parent, so it cannot move and
- * has no handles on the axes it fills. Omitted, everything is offered.
+ * What an attached box offers. `"edit"` is every gesture: move, the eight resize handles and rotate. `"outline"` draws
+ * only the frame: a slotted Scene Layer element is placed and sized by its parent, so its box shows that it is
+ * selected and takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else).
  */
-export interface OverlayBoxGestureMask {
-  move: boolean;
-  /** Handles that change the width (east, west and the corners). */
-  resizeX: boolean;
-  /** Handles that change the height (north, south and the corners). */
-  resizeY: boolean;
-}
-
-/** Whether `mask` offers `gesture`. */
-export function overlayBoxAllows(mask: OverlayBoxGestureMask | null | undefined, gesture: OverlayBoxGesture): boolean {
-  if (!mask || gesture === "rotate") return true;
-  if (gesture === "move") return mask.move;
-  return (mask.resizeX || !/[ew]/.test(gesture)) && (mask.resizeY || !/[ns]/.test(gesture));
-}
+export type OverlayBoxGestures = "edit" | "outline";
 
 export interface OverlayTransformBoxOptions {
   scheduler?: Pick<RenderScheduler, "invalidate">;
@@ -610,7 +598,8 @@ export interface OverlayTransformBoxOptions {
 }
 
 export interface OverlayTransformBox {
-  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], gestures?: OverlayBoxGestureMask | null) => void;
+  /** `gestures` defaults to `"edit"`. */
+  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], gestures?: OverlayBoxGestures) => void;
   attachedMesh: () => AbstractMesh | null;
   isDragging: () => boolean;
   setSnap: (snap: OverlayBoxSnap) => void;
@@ -697,7 +686,7 @@ export function createOverlayTransformBox(
 
   let attached: AbstractMesh | null = null;
   let visuals: AbstractMesh[] = [];
-  let gestures: OverlayBoxGestureMask | null = null;
+  let gestures: OverlayBoxGestures = "edit";
   let snap: OverlayBoxSnap | undefined;
   let linkedScale = false;
   let session: OverlayBoxDragStart | null = null;
@@ -796,7 +785,7 @@ export function createOverlayTransformBox(
     gesture: OverlayBoxGesture,
     world: Vector3,
   ) => {
-    if (!attached || !overlayBoxAllows(gestures, gesture)) return;
+    if (!attached || gestures === "outline") return;
     session = {
       gesture,
       bounds: overlayBoxLocalBounds(attached, visuals),
@@ -823,7 +812,7 @@ export function createOverlayTransformBox(
   };
 
   const finish = (world: Vector3) => {
-    // A gesture the mask refused never started, so it has nothing to end.
+    // An outline-only box never starts a gesture, so it has nothing to end.
     if (!dragging) return;
     if (session && attached) update(world);
     session = null;
@@ -864,9 +853,14 @@ export function createOverlayTransformBox(
     attachTo: (mesh, nextVisuals, nextGestures) => {
       attached = mesh;
       visuals = nextVisuals ? [...nextVisuals] : [];
-      gestures = mesh ? nextGestures ?? null : null;
-      // A refused move still takes the drag (it moves nothing) so it never pans or marquee-selects instead.
-      for (const [id, handle] of handles) handle.setEnabled(overlayBoxAllows(gestures, id));
+      gestures = mesh ? nextGestures ?? "edit" : "edit";
+      // An outline is the frame alone: no handles, no rotate knob and no pickable interior, so the
+      // viewport's own tap, pan and marquee handle pointers over it.
+      const edit = gestures === "edit";
+      for (const handle of handles.values()) handle.setEnabled(edit);
+      stem.setEnabled(edit);
+      knob.setEnabled(edit);
+      interior.setEnabled(edit);
       layout();
     },
     attachedMesh: () => attached,
