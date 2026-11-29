@@ -56,7 +56,11 @@ vi.mock("./validation-context", () => ({
     return host.validation;
   },
 }));
-vi.mock("./app-settings-context", () => ({ useAppSettings: () => host.settings }));
+vi.mock("./app-settings-context", async () => {
+  // This device's Scalability, one object for the module, as the real hook keeps it while nothing changes.
+  const scalability = (await import("@haptic/core")).defaultScalabilitySettings();
+  return { useAppSettings: () => host.settings, useScalabilitySettings: () => scalability };
+});
 vi.mock("./use-project-rendering", () => {
   const engine = { onContextRestoredObservable: { add: () => null } };
   const rendering = {

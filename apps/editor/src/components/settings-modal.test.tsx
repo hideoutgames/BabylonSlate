@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SettingsModal } from "./settings-modal";
 import { createDefaultPluginSettings, createExtensionSettings, normalizeExtensionContributions, type ExtensionDescriptor, type PluginDescriptor } from "@haptic/assets";
-import { createEmptyProject, defaultExportPreset } from "@haptic/core";
+import { createEmptyProject, defaultExportPreset, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { ENGINE_CATEGORIES, PROJECT_CATEGORIES } from "../lib/settings-catalog";
@@ -209,7 +209,7 @@ vi.mock("../context/document-context", async () => {
   });
 });
 
-const RENDERING_SECTIONS = ["pipeline", "scalability", "shadows", "environment", "postProcessing", "sceneLayerPostProcessing", "cel", "resolution", "water", "playPreview"];
+const RENDERING_SECTIONS = ["pipeline", "environment", "postProcessing", "sceneLayerPostProcessing", "cel", "resolution", "water", "playPreview"];
 
 /** Collapses every Rendering sub-category except `open`, so jsdom renders only what a test uses. */
 function showRenderingSections(...open: string[]) {
@@ -439,7 +439,7 @@ describe("SettingsModal sub-categories", () => {
       expect(screen.getByRole("button", { name: "Pipeline" }).getAttribute("aria-expanded")).toBe("false"),
     );
     // The same id in another category or the other dialog stays open.
-    expect(screen.getByRole("button", { name: "Scalability" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Environment Lighting" }).getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Expand All" }));
     expect(screen.getByTestId("setting-render-mode")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Collapse All" })).toBeTruthy();
@@ -450,9 +450,9 @@ describe("SettingsModal sub-categories", () => {
 
   it("names the sub-category beside each search result", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
-    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "shadow distance" } });
-    const result = screen.getByRole("button", { name: /Shadow Distance/ });
-    expect(result.textContent).toContain("Rendering › Shadows");
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "water blend" } });
+    const result = screen.getByRole("button", { name: /Water Blend Distance/ });
+    expect(result.textContent).toContain("Rendering › Water");
   });
 
   it.each([
@@ -476,6 +476,60 @@ describe("SettingsModal sub-categories", () => {
       view.unmount();
     }
   }, 60_000);
+});
+
+describe("SettingsModal Engine Settings Scalability", () => {
+  afterEach(async () => {
+    await createAppSettingsStore().update((settings) => { settings.scalability = normalizeScalabilitySettings(undefined); });
+  });
+
+  it.each([
+    ["shadow distance", /^Shadow Distance(?! Fade)/, "Shadows", "device-shadow-distance"],
+    ["texture anisotropy", /Texture Anisotropy/, "Quality", "quality-textures-anisotropy"],
+    ["fft size", /Water FFT Size/, "Quality", "quality-water-fft-size"],
+    ["allow reflections", /Allow Reflections/, "Quality", "quality-postprocessing-reflections"],
+    ["msaa", /Anti-Aliasing/, "Quality", "quality-postprocessing-antialiasing"],
+    ["overall quality", /Overall Quality/, "Quality", "quality-all"],
+  ])("finds %s on this device's Scalability page", async (query, result, section, targetId) => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: query } });
+    const found = screen.getByRole("button", { name: result });
+    expect(found.textContent).toContain(`Scalability › ${section}`);
+    fireEvent.click(found);
+    await waitFor(() => expect(document.getElementById(targetId)).not.toBeNull());
+    const target = document.getElementById(targetId)!;
+    // Base UI redirects focus from the checkbox id to the visible switch.
+    const control = target.matches('input[type="checkbox"]') ? screen.getByTestId(targetId) : target;
+    await waitFor(() => expect(document.activeElement).toBe(control));
+    expect(screen.getByTestId(`settings-section-${section === "Shadows" ? "shadows" : "quality"}`).contains(target)).toBe(true);
+  });
+
+  it("lists Scalability after Viewport in the Editor group", () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+    const ids = [...document.querySelectorAll("[data-testid^='engine-settings-modal-category-']")].map((node) => node.getAttribute("data-testid"));
+    expect(ids.indexOf("engine-settings-modal-category-scalability")).toBe(ids.indexOf("engine-settings-modal-category-viewport") + 1);
+  });
+
+  it("saves a preset to this device's Engine Settings at once, never to the project", async () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" />);
+    const overall = await screen.findByLabelText("Overall Quality");
+    expect(overall.textContent).toContain("High");
+    fireEvent.click(overall);
+    const option = await screen.findByRole("option", { name: "Low" });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    await waitFor(async () => {
+      const saved = (await createAppSettingsStore().load()).scalability;
+      expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(resolveRenderingQuality(saved), group))).toEqual(QUALITY_GROUPS.map(() => "low"));
+    });
+    expect(updateProjectSettings).not.toHaveBeenCalled();
+    // A Shadows edit saves with it, as Custom.
+    const distance = screen.getByLabelText("Shadow Distance") as HTMLInputElement;
+    fireEvent.change(distance, { target: { value: "77" } });
+    fireEvent.blur(distance);
+    await waitFor(async () => expect((await createAppSettingsStore().load()).scalability.shadows).toMatchObject({ distance: 77, preset: "custom" }));
+    expect(updateProjectSettings).not.toHaveBeenCalled();
+  });
 });
 
 describe("SettingsModal project authoring", () => {
@@ -538,12 +592,7 @@ describe("SettingsModal project authoring", () => {
     ["render width", /Render Width/, "Resolution", "setting-render-width"],
     ["play frame cap", /Play Frame Cap/, "Play Preview", "setting-play-frame-cap"],
     ["water blend", /Water Blend Distance/, "Water", "setting-water-blend-distance"],
-    ["shadow distance", /Shadow Distance/, "Shadows", "project-shadow-distance"],
-    ["texture anisotropy", /Texture Anisotropy/, "Scalability", "quality-textures-anisotropy"],
     ["reflections", /Real-Time Reflections/, "Post Processing", "project-effects-reflections"],
-    ["fft size", /Water FFT Size/, "Scalability", "quality-water-fft-size"],
-    ["allow reflections", /Allow Reflections/, "Scalability", "quality-postprocessing-reflections"],
-    ["msaa", /Anti-Aliasing/, "Scalability", "quality-postprocessing-antialiasing"],
     ["ssao", /Ambient Occlusion/, "Post Processing", "project-effects-ambient-occlusion"],
     ["lut", /Color Grading/, "Post Processing", "project-effects-color-grading"],
     ["upscaling", /FSR Upscaling/, "Post Processing", "project-effects-upscaling"],
@@ -868,19 +917,38 @@ describe("SettingsModal project authoring", () => {
     expect(lastProjectRender.current).toMatchObject({ customResolution: true, blackBars: true, upscaling: "pixelated" });
   });
 
-  it("says FSR Upscaling and Anti-Aliasing stay off while Upscaling is Pixelated", () => {
-    showRenderingSections("scalability", "postProcessing");
+  it("says FSR Upscaling and Anti-Aliasing stay off while Upscaling is Pixelated", async () => {
+    showRenderingSections("postProcessing");
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "smooth" };
     const view = render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
     expect(screen.queryByTestId("project-effects-upscaling-note")).toBeNull();
+    view.unmount();
+    const engine = render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" />);
+    expect(await screen.findByTestId("settings-section-quality")).toBeTruthy();
     expect(screen.queryByTestId("quality-antialiasing-pixelated")).toBeNull();
+    engine.unmount();
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "pixelated" };
-    view.rerender(<SettingsModal open onOpenChange={() => {}} scope="project" key="pixelated" />);
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" key="pixelated" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
     expect(screen.getByTestId("project-effects-upscaling-note").textContent).toContain("Pixelated");
     expect(screen.getByTestId("project-effects-upscaling").getAttribute("aria-describedby")).toContain("project-effects-upscaling-note");
-    expect(screen.getByTestId("quality-antialiasing-pixelated")).toBeTruthy();
+    cleanup();
+    // The open project's Pixelated Upscaling is noted on this device's Scalability page.
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" key="pixelated-engine" />);
+    expect(await screen.findByTestId("quality-antialiasing-pixelated")).toBeTruthy();
+    expect(screen.getByTestId("quality-resolution-pixelated")).toBeTruthy();
+  });
+
+  it("keeps Scalability and Shadows out of Project Settings and its search", () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" initialCategoryId="rendering" />);
+    expect(screen.queryByRole("button", { name: "Scalability" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Shadows" })).toBeNull();
+    expect(screen.queryByLabelText("Overall Quality")).toBeNull();
+    for (const query of ["overall quality", "shadow distance", "texture anisotropy", "anti-aliasing"]) {
+      fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: query } });
+      expect(screen.queryAllByRole("button", { name: /Rendering › (Scalability|Shadows)/ }), query).toEqual([]);
+    }
   });
 
   it("stages the pipeline preference until Done", async () => {

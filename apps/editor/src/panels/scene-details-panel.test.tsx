@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import type { RenderEffectsSettings, SerializedComponent, SerializedScene, ShadowSettings, TagDefinition } from "@haptic/core";
+import type { RenderEffectsSettings, SerializedComponent, SerializedScene, ShadowOverrides, TagDefinition } from "@haptic/core";
 import {
   ACTOR_TAGS_PROPERTY,
   normalizeTagContainer,
@@ -19,6 +19,7 @@ import {
   normalizeScene,
   normalizeRenderEffectsSettings,
   normalizeShadowSettings,
+  defaultScalabilitySettings,
   quaternionToEulerDegrees,
   sceneLayerToEditorScene,
 } from "@haptic/core";
@@ -28,7 +29,7 @@ import { SceneDetailsPanel } from "./scene-details-panel";
 import * as componentPropertyRowsModule from "../lib/component-property-rows";
 import { clearTextEditorSessions, getTextEditorSession } from "../services/text-editor-sessions";
 import { RENDERING_SETTINGS_SECTIONS } from "../components/rendering-settings-sections";
-import { AppSettingsProvider } from "../context/app-settings-context";
+import { AppSettingsProvider, receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 import { persistableDocumentContent } from "../lib/scene-layer-document";
 import { diffSceneCommands, EditSession } from "@haptic/edit";
@@ -46,6 +47,11 @@ if (
   window.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent;
 }
 
+/** This device's Shadows (Engine Settings → Scalability), which a Scene's Shadows overrides apply over. */
+function setDeviceShadows(shadows: ShadowOverrides | undefined) {
+  act(() => receiveActiveAppSettingsUpdate({ scalability: { ...defaultScalabilitySettings(), ...(shadows ? { shadows: normalizeShadowSettings(shadows) } : {}) } }));
+}
+
 const harness = vi.hoisted(() => ({
   selectedActorIds: [] as string[],
   shapeEditTarget: null as SceneShapeEditTarget | null,
@@ -60,7 +66,6 @@ const harness = vi.hoisted(() => ({
   render: {
     mode: "pbr" as "pbr" | "cel",
     cel: { shadowBands: 4 },
-    shadows: undefined as ShadowSettings | undefined,
     effects: undefined as RenderEffectsSettings | undefined,
   },
   applySceneChange: vi.fn<
@@ -114,7 +119,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       twoD: { sortingLayers: ["Background", "Default", "UI"] },
       fonts: { defaultFontGuid: null, globalFallback: "sans-serif" },
       gameInstanceClass: "MyGame",
-      render: harness.render,
+      // A new block each read, as an edited project document is.
+      render: { ...harness.render },
     },
   },
   assetRegistry: harness.stableProviderContext?.assetRegistry ?? {
@@ -211,7 +217,7 @@ beforeEach(() => {
   harness.sceneLayerPostProcessStack = [];
   harness.updateProjectSettings.mockReset();
   harness.render.mode = "pbr";
-  harness.render.shadows = undefined;
+  setDeviceShadows(undefined);
   harness.render.effects = undefined;
   harness.scene = createDefaultScene();
   harness.prefabComponents = [];
@@ -758,15 +764,15 @@ describe("SceneDetailsPanel authoring", () => {
     expect(harness.applySceneChange).not.toHaveBeenCalled();
   });
 
-  it("keeps disclosure separate from override data and resets to live project shadows", () => {
-    harness.render.shadows = normalizeShadowSettings({ distance: 200 });
+  it("keeps disclosure separate from override data and resets to this device's live shadows", () => {
+    setDeviceShadows({ distance: 200 });
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.click(screen.getByRole("button", { name: "Shadows" }));
     fireEvent.click(screen.getByRole("button", { name: "Override Shadow Distance" }));
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
     expect(scene().settings.shadowOverrides).toEqual({ distance: 200 });
     fireEvent.click(screen.getByRole("button", { name: "Shadows" }));
-    harness.render.shadows = normalizeShadowSettings({ distance: 350 });
+    setDeviceShadows({ distance: 350 });
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.click(screen.getByRole("button", { name: "Shadows" }));
     expect(screen.getByLabelText("Shadow Distance")).toHaveProperty("value", "200");
@@ -786,8 +792,8 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "Screen-Space Shadows" } });
     expect(screen.getByRole("button", { name: "Shadows" }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByLabelText("Screen-Space Shadows")).toBeTruthy();
-    // A status line names the project value as its control shows it.
-    expect(screen.getByText("Project Setting: PCF.")).toBeTruthy();
+    // A status line names this device's value (Engine Settings → Scalability) as its control shows it.
+    expect(screen.getByText("Device Setting: PCF.")).toBeTruthy();
   });
 
   it("overrides Post Processing fields for the Scene and resets them to the live project effects", () => {
