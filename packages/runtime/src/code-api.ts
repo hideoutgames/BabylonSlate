@@ -41,6 +41,11 @@ export interface CodeApiCalls {
   bindGlobalEvent?(call: CodeApiCall, guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
   /** The table's base class for an engine class (`CodeClassTable.engineBase`). */
   engineBase?(classId: string): abstract new () => object;
+  /**
+   * Whether a Code instance is being constructed. A constructor runs before its object's first call, so it has no
+   * call of its own even when another object's call is on the stack (a spawn that makes the instance).
+   */
+  constructing?(): boolean;
 }
 
 export const CODE_API_OUTSIDE_CALL =
@@ -65,6 +70,7 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
     clearQueued = false;
   };
   const current = (): CodeApiCall | null => {
+    if (calls.constructing?.()) return null;
     const innermost = calls.stack[calls.stack.length - 1];
     if (innermost) return innermost;
     return resumed && calls.running(resumed) ? resumed : null;

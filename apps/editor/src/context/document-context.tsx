@@ -13,7 +13,7 @@ import type {
   DocumentRef,
   ProjectDocument,
 } from "@haptic/core";
-import { normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
+import { CODE_ASSET_TYPE, normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
 import {
   appendJournalLines,
   type AssetLoadScope,

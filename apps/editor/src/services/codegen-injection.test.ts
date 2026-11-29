@@ -195,7 +195,7 @@ describe("Code assets", () => {
   it("add node API functions made only of the node registry's code generation, whatever the asset's data says", async () => {
     const tools = await loadCodeTools();
     // `Engine` used as a value carries every node function, so every one is checked.
-    const source = "export default class Door extends Actor {\n  speed = 1;\n  async beginPlay() {\n    const all = Engine;\n    await all.Timers.delay(Math.lerp(0, 1, 0.5));\n    Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\");\n  }\n}\n";
+    const source = "export default class Door extends Actor {\n  speed = 1;\n  override async beginPlay() {\n    const all = Engine;\n    await all.Timers.delay(Math.lerp(0, 1, 0.5));\n    Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\");\n  }\n}\n";
     const compileAs = (path: string, className: string, data: unknown) => compileCodeDocumentsWith(tools, [{
       path, className, parentClassId: "Actor",
       content: { source, tickEnabled: true, tickInterval: data, defaults: { speed: data, [String(data)]: data } },

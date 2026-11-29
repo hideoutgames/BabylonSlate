@@ -91,7 +91,7 @@ function literalGraph(values: Array<{ typeId: "literal.makeAsset" | "literal.mak
 describe("Engine.Assets.loadAsset", () => {
   it("gives the value an asset or class pin holds for the asset, and its Class spawns", async () => {
     const { bundles, diagnostics } = await compile(`export default class Loader extends Actor {
-  async beginPlay() {
+  override async beginPlay() {
     globalThis.__assetValues.push(Engine.Assets.loadAsset<Texture>("assets/Textures/Rock.texture.hasset#rock"));
     globalThis.__assetValues.push(Engine.Assets.loadAsset<Class>("assets/Hero.class.hasset#hero-guid"));
     const crate = Engine.Assets.loadAsset<Class>("assets/Crate.code.hasset#crate-guid");
@@ -122,7 +122,7 @@ describe("Engine.Assets.loadAsset", () => {
 
   it("resolves by guid when the path in the reference is stale, as after a rename or move", async () => {
     const { bundles, diagnostics } = await compile(`export default class Loader extends Actor {
-  beginPlay() { this.log(Engine.Assets.loadAsset("assets/Old Name.texture.hasset#rock", "Texture")); }
+  override beginPlay() { this.log(Engine.Assets.loadAsset("assets/Old Name.texture.hasset#rock", "Texture")); }
 }`);
     expect(diagnostics).toEqual([]);
     expect((await play(bundles, "Loader")).logs).toEqual(["rock"]);
@@ -130,7 +130,7 @@ describe("Engine.Assets.loadAsset", () => {
 
   it("throws naming the Code asset, the line, the expected and the actual type when the asset is of another type", async () => {
     const { bundles, diagnostics } = await compile(`export default class Loader extends Actor {
-  beginPlay() {
+  override beginPlay() {
     const name = "assets/Textures/Rock.texture.hasset#" + "rock";
     Engine.Assets.loadAsset<Audio>(name);
     this.log("after");
@@ -151,7 +151,7 @@ describe("Engine.Assets.loadAsset", () => {
 
   it("throws naming the reference's path when the asset is not in the game, and warns at a literal no asset has", async () => {
     const { bundles, diagnostics } = await compile(`export default class Loader extends Actor {
-  beginPlay() { Engine.Assets.loadAsset("assets/Gone.texture.hasset#gone"); }
+  override beginPlay() { Engine.Assets.loadAsset("assets/Gone.texture.hasset#gone"); }
 }`);
     expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.message])).toEqual([
       ["warning", "code.asset_missing", "Line 2: No asset has the reference assets/Gone.texture.hasset#gone, so loadAsset fails when it runs."],
@@ -165,7 +165,7 @@ describe("Engine.Assets.loadAsset", () => {
 
   it("refuses a type name that is no asset type, a literal of another type and text that is no reference", async () => {
     const { bundles, diagnostics } = await compile(`export default class Loader extends Actor {
-  beginPlay() {
+  override beginPlay() {
     Engine.Assets.loadAsset<Picture>("assets/Textures/Rock.texture.hasset#rock");
     Engine.Assets.loadAsset<Audio>("assets/Textures/Rock.texture.hasset#rock");
     Engine.Assets.loadAsset("not a reference");
@@ -190,7 +190,7 @@ describe("a literal Asset Reference after its asset is renamed and moved", () =>
     }));
     // The reference as Copy Asset Reference wrote it before the rename and the move.
     const source = `export default class Loader extends Actor {
-  beginPlay() { this.log(Engine.Assets.loadAsset<DataDefinition>("assets/Stats.datadefinition.hasset#stats")); }
+  override beginPlay() { this.log(Engine.Assets.loadAsset<DataDefinition>("assets/Stats.datadefinition.hasset#stats")); }
 }`;
     await storage.writeBinary("assets/Loader.code.hasset", await encodeAssetDocument({
       guid: "loader", type: "Code", name: "Loader", version: 1, payload: { source, tickEnabled: true, tickInterval: 0, defaults: {} },
