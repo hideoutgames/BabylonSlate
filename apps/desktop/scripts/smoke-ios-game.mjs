@@ -63,6 +63,8 @@ const read = (key) => execFileSync("/usr/bin/plutil", ["-extract", key, "raw", p
 for (const [key, expected] of [
   ["CFBundleIdentifier", "com.example.smokegame"], ["CFBundleDisplayName", "Smoke Game"], ["CFBundleShortVersionString", "1.2.0"],
   ["CFBundleVersion", "7"], ["CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName", "AppIcon"], ["UIStatusBarHidden", "true"],
+  // From the template's partial Info.plist, merged into the generated one.
+  ["CADisableMinimumFrameDurationOnPhone", "true"],
 ]) {
   const value = read(key);
   if (value !== expected) throw new Error(`${key} is ${value}, not ${expected}`);

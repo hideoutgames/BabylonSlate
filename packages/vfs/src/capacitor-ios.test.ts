@@ -176,6 +176,8 @@ describe("Capacitor 8 iOS host", () => {
     expect(ipadOrientations).not.toContain("Portrait");
     // App Store Connect rejects a landscape-only iPad app that still allows multitasking.
     expect(plist).toMatch(/<key>UIRequiresFullScreen<\/key>\s*<true\/>/);
+    // Lets a ProMotion iPhone run the app's display link, which WebKit's high-frame-rate animations use, above 60 Hz.
+    expect(plist).toMatch(/<key>CADisableMinimumFrameDurationOnPhone<\/key>\s*<true\/>/);
   });
 
   it("preserves the local plugin registration and clean signing configuration", () => {
