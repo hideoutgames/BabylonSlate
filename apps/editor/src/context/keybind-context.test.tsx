@@ -393,13 +393,14 @@ describe("KeybindProvider", () => {
       toggleBreakpoint: ["F9"],
       toggleBreakpointEnabled: ["Mod+F9"],
       editBreakpoint: ["Shift+F9"],
+      format: ["Alt+Shift+F"],
     });
     defaults.unmount();
 
     const store = new MemoryAppSettingsStore();
     await store.save({
       ...defaultEngineSettings(),
-      keybinds: { "edit.duplicate": ["Alt+Shift+D"], "edit.copy": [], "graph.editBreakpoint": ["Alt+E"], "graph.refreshNode": ["Alt+Shift+F"] },
+      keybinds: { "edit.duplicate": ["Alt+Shift+D"], "edit.copy": [], "graph.editBreakpoint": ["Alt+E"], "graph.refreshNode": ["Alt+Shift+G"], "graph.format": ["Mod+Alt+F"] },
     });
     render(<AppSettingsProvider store={store}><KeybindProvider><Chords /></KeybindProvider></AppSettingsProvider>);
     expect(JSON.parse((await screen.findByText(/Alt\+Shift\+D/)).textContent!)).toEqual({
@@ -408,11 +409,12 @@ describe("KeybindProvider", () => {
       duplicate: ["Alt+Shift+D"],
       delete: ["Delete", "Backspace"],
       breakLinks: ["Alt+L"],
-      refreshNodes: ["Alt+Shift+F"],
+      refreshNodes: ["Alt+Shift+G"],
       toggleCutLinks: ["Alt+X"],
       toggleBreakpoint: ["F9"],
       toggleBreakpointEnabled: ["Mod+F9"],
       editBreakpoint: ["Alt+E"],
+      format: ["Mod+Alt+F"],
     });
   });
 });

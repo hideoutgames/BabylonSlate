@@ -3384,6 +3384,141 @@ function GraphEditorCanvas({
     [breakpoints],
   );
 
+  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes and
+  // adding the knots it asks for as one graph change (one undo step); the selection stays as it was. A Format that
+  // changes nothing emits nothing.
+  const formatScriptGraph = useCallback((selectedIds: readonly string[]) => {
+    const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
+    if (currentNodes.length === 0) return;
+    const paletteNode = readOnly ? undefined : rerouteRef.current?.paletteNode;
+    const displayTypes = pinDisplayTypesRef.current;
+    const lookup = storeApi.getState().nodeLookup;
+    const formatted = formatGraphNodes(
+      currentNodes.map((node) => ({
+        id: node.id,
+        position: node.position,
+        width: node.measured?.width ?? node.width,
+        height: node.measured?.height ?? node.height,
+        pins: hasSerializedPins(node.data) ? node.data.__pins : undefined,
+        reroute: isRerouteNodeData(node.data),
+        addPin: addPinEnabled ? addPinOf(node.data) : undefined,
+        pinOffsets: measuredPinOffsets(lookup.get(node.id)?.internals.handleBounds),
+      })),
+      currentEdges.map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle ?? undefined,
+        targetHandle: edge.targetHandle ?? undefined,
+      })),
+      selectedIds,
+      {
+        displayType: displayTypeLookup(displayTypes),
+        insertKnots: Boolean(paletteNode),
+        ...(paletteNode ? { knotSize: estimateGraphNodeSize(paletteNode.pins, { __reroute: true }) } : {}),
+      },
+    );
+    const positions = new Map(
+      formatted.nodes.map((node) => [node.id, node.position]),
+    );
+    let changed = false;
+    const nextNodes = currentNodes.map((node) => {
+      const position = positions.get(node.id);
+      if (
+        !position ||
+        (position.x === node.position.x && position.y === node.position.y)
+      ) {
+        return node;
+      }
+      changed = true;
+      return { ...node, position };
+    });
+    const knots: CanvasNode[] = [];
+    const wires: Edge[] = [];
+    const replaced = new Set<string>();
+    if (paletteNode && formatted.knots.length > 0) {
+      const edgesById = new Map(currentEdges.map((edge) => [edge.id, edge]));
+      const setup: RerouteKnotSetup = {
+        paletteNode,
+        nodes: currentNodes,
+        displayTypes,
+        pinCompatibility,
+        knownTypes,
+        dragHandle: nodeDragHandle,
+        edgeType: defaultEdgeOptions.type,
+        taken: new Set(currentNodes.map((node) => node.id)),
+      };
+      for (const { edge, positions } of formatted.knots) {
+        const wire = edge.id === undefined ? undefined : edgesById.get(edge.id);
+        if (!wire || replaced.has(wire.id)) continue;
+        // Chain the knots source to target: each splits the wire left from the knot before it.
+        let rest: Edge = wire;
+        for (const position of positions) {
+          const built = rerouteKnotOnEdge(rest, position, false, setup);
+          if (!built) break;
+          replaced.add(wire.id);
+          knots.push(built.knot);
+          setup.nodes = [...setup.nodes, built.knot];
+          wires.push(built.wires[0]);
+          rest = built.wires[1];
+        }
+        if (rest !== wire) wires.push(rest);
+      }
+    }
+    if (!changed && knots.length === 0) return;
+    commitGraph(
+      [...nextNodes, ...knots],
+      replaced.size > 0
+        ? [...currentEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
+        : currentEdges,
+    );
+  }, [addPinEnabled, commitGraph, defaultEdgeOptions.type, knownTypes, nodeDragHandle, pinCompatibility, readOnly, storeApi]);
+
+  // A host's Format layout: the nodes it returns move as one graph change; nothing else changes.
+  const formatWithLayout = useCallback((selectedIds: readonly string[]) => {
+    if (!formatLayout || !nodesDraggable) return;
+    const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
+    const placed = formatLayout({
+      nodes: currentNodes.map((node) => {
+        const { width, height } = graphNodeSize(node);
+        return { id: node.id, position: node.position, width, height, data: node.data };
+      }),
+      edges: currentEdges.map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
+        ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
+      })),
+      selectedIds: [...selectedIds],
+    });
+    const positions = new Map(placed.map((row) => [row.id, row.position]));
+    let changed = false;
+    const nextNodes = currentNodes.map((node) => {
+      const position = positions.get(node.id);
+      if (!position || (position.x === node.position.x && position.y === node.position.y)) return node;
+      changed = true;
+      return { ...node, position: { x: position.x, y: position.y } };
+    });
+    if (changed) commitGraph(nextNodes, currentEdges);
+  }, [commitGraph, formatLayout, nodesDraggable]);
+
+  // Format lays out `selectedIds`, or the whole graph when empty, with the host's layout or else the Script graph
+  // formatter. The toolbar button passes the selection; the Format Graph key passes none, so it always formats the
+  // whole graph. A host that hides Format, or a graph Format cannot move, takes neither.
+  const formatUnavailable =
+    hiddenToolbar.has("format") || (formatLayout ? !nodesDraggable : nodes.length === 0);
+  const formatNodes = useCallback(
+    (selectedIds: readonly string[]) => {
+      if (formatLayout) formatWithLayout(selectedIds);
+      else formatScriptGraph(selectedIds);
+    },
+    [formatLayout, formatScriptGraph, formatWithLayout],
+  );
+  const formatSelection = useCallback(() => {
+    formatNodes(graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id));
+  }, [formatNodes]);
+
   // The effective chords: the editor's keybinds, except a host that passes
   // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
   const commandBindings = useMemo((): GraphKeybinds => {
@@ -3483,9 +3618,14 @@ function GraphEditorCanvas({
           breakpoints.edit(set[0]!);
           return true;
         }
+        case "format":
+          // The whole graph, whatever is selected; the selection stays.
+          if (formatUnavailable) return false;
+          formatNodes([]);
+          return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, toggleCutTool],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, toggleCutTool],
   );
   const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
   useLayoutEffect(() => {
@@ -3536,128 +3676,6 @@ function GraphEditorCanvas({
     };
   }, []);
 
-
-  // Moves the nodes and adds the knots Format asks for as one graph change (one undo step); the
-  // selection stays as it was. A Format that changes nothing emits nothing.
-  const formatSelection = useCallback(() => {
-    const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
-    // With nothing selected, Format lays out the whole graph.
-    const selected = currentNodes
-      .filter((node) => node.selected)
-      .map((node) => node.id);
-    if (currentNodes.length === 0) return;
-    const paletteNode = readOnly ? undefined : rerouteRef.current?.paletteNode;
-    const displayTypes = pinDisplayTypesRef.current;
-    const lookup = storeApi.getState().nodeLookup;
-    const formatted = formatGraphNodes(
-      currentNodes.map((node) => ({
-        id: node.id,
-        position: node.position,
-        width: node.measured?.width ?? node.width,
-        height: node.measured?.height ?? node.height,
-        pins: hasSerializedPins(node.data) ? node.data.__pins : undefined,
-        reroute: isRerouteNodeData(node.data),
-        addPin: addPinEnabled ? addPinOf(node.data) : undefined,
-        pinOffsets: measuredPinOffsets(lookup.get(node.id)?.internals.handleBounds),
-      })),
-      currentEdges.map((edge) => ({
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        sourceHandle: edge.sourceHandle ?? undefined,
-        targetHandle: edge.targetHandle ?? undefined,
-      })),
-      selected,
-      {
-        displayType: displayTypeLookup(displayTypes),
-        insertKnots: Boolean(paletteNode),
-        ...(paletteNode ? { knotSize: estimateGraphNodeSize(paletteNode.pins, { __reroute: true }) } : {}),
-      },
-    );
-    const positions = new Map(
-      formatted.nodes.map((node) => [node.id, node.position]),
-    );
-    let changed = false;
-    const nextNodes = currentNodes.map((node) => {
-      const position = positions.get(node.id);
-      if (
-        !position ||
-        (position.x === node.position.x && position.y === node.position.y)
-      ) {
-        return node;
-      }
-      changed = true;
-      return { ...node, position };
-    });
-    const knots: CanvasNode[] = [];
-    const wires: Edge[] = [];
-    const replaced = new Set<string>();
-    if (paletteNode && formatted.knots.length > 0) {
-      const edgesById = new Map(currentEdges.map((edge) => [edge.id, edge]));
-      const setup: RerouteKnotSetup = {
-        paletteNode,
-        nodes: currentNodes,
-        displayTypes,
-        pinCompatibility,
-        knownTypes,
-        dragHandle: nodeDragHandle,
-        edgeType: defaultEdgeOptions.type,
-        taken: new Set(currentNodes.map((node) => node.id)),
-      };
-      for (const { edge, positions } of formatted.knots) {
-        const wire = edge.id === undefined ? undefined : edgesById.get(edge.id);
-        if (!wire || replaced.has(wire.id)) continue;
-        // Chain the knots source to target: each splits the wire left from the knot before it.
-        let rest: Edge = wire;
-        for (const position of positions) {
-          const built = rerouteKnotOnEdge(rest, position, false, setup);
-          if (!built) break;
-          replaced.add(wire.id);
-          knots.push(built.knot);
-          setup.nodes = [...setup.nodes, built.knot];
-          wires.push(built.wires[0]);
-          rest = built.wires[1];
-        }
-        if (rest !== wire) wires.push(rest);
-      }
-    }
-    if (!changed && knots.length === 0) return;
-    commitGraph(
-      [...nextNodes, ...knots],
-      replaced.size > 0
-        ? [...currentEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
-        : currentEdges,
-    );
-  }, [addPinEnabled, commitGraph, defaultEdgeOptions.type, knownTypes, nodeDragHandle, pinCompatibility, readOnly, storeApi]);
-
-  // A host's Format layout: the nodes it returns move as one graph change; nothing else changes.
-  const formatWithLayout = useCallback(() => {
-    if (!formatLayout || !nodesDraggable) return;
-    const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
-    const placed = formatLayout({
-      nodes: currentNodes.map((node) => {
-        const { width, height } = graphNodeSize(node);
-        return { id: node.id, position: node.position, width, height, data: node.data };
-      }),
-      edges: currentEdges.map((edge) => ({
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
-        ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
-      })),
-      selectedIds: currentNodes.filter((node) => node.selected).map((node) => node.id),
-    });
-    const positions = new Map(placed.map((row) => [row.id, row.position]));
-    let changed = false;
-    const nextNodes = currentNodes.map((node) => {
-      const position = positions.get(node.id);
-      if (!position || (position.x === node.position.x && position.y === node.position.y)) return node;
-      changed = true;
-      return { ...node, position: { x: position.x, y: position.y } };
-    });
-    if (changed) commitGraph(nextNodes, currentEdges);
-  }, [commitGraph, formatLayout, nodesDraggable]);
 
   // Copy, Paste, Duplicate, Delete, Break Links and Refresh Node for the selection, with their keys.
   const graphItems = useCallback(
@@ -4558,8 +4576,8 @@ function GraphEditorCanvas({
                   ? "Format: Lays Out The Selection, Or The Whole Graph When Nothing Is Selected"
                   : "Format Selection Or Whole Graph: Exec Runs Left To Right, Inputs Flow In From The Left"
               }
-              disabled={formatLayout ? !nodesDraggable : nodes.length === 0}
-              onClick={formatLayout ? formatWithLayout : formatSelection}
+              disabled={formatUnavailable}
+              onClick={formatSelection}
               data-testid="graph-format"
             >
               <WaypointsIcon />

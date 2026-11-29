@@ -85,11 +85,12 @@ The mode shortcuts switch the active Scene between its Design, Landscape, Foliag
 | Break Links | <kbd>Alt</kbd>+<kbd>L</kbd> |
 | Refresh Node | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> |
 | Cut Links | <kbd>Alt</kbd>+<kbd>X</kbd> |
+| Format Graph | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
 | Search Panel | <kbd>Mod</kbd>+<kbd>F</kbd> |
 | New Folder | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> |
 | Place Actors | <kbd>Alt</kbd>+<kbd>A</kbd> |
 
-Duplicate, Rename, Delete, Search Panel and New Folder act on the panel that has keyboard focus, the **Outliner** or the **Content Browser**. Place Actors needs the Outliner to have focus. Copy and Paste copy actors when the Outliner has focus, and copy Class members when the **Class** window has focus ([Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members)). In a graph, Copy, Paste, Duplicate and Delete act on the selected nodes; see [When shortcuts work](#when-shortcuts-work).
+Duplicate, Rename, Delete, Search Panel and New Folder act on the panel that has keyboard focus, the **Outliner** or the **Content Browser**. Place Actors needs the Outliner to have focus. Copy and Paste copy actors when the Outliner has focus, and copy Class members when the **Class** window has focus ([Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members)). In a graph, Copy, Paste, Duplicate and Delete act on the selected nodes, and Format Graph lays out the whole graph whatever is selected ([Format](../scripting/index.md#format)); see [When shortcuts work](#when-shortcuts-work).
 
 When a Tilemap's **Paint** window has focus, Select All and Paste switch to its **Select** tool, and Cut, Copy and Delete act on the tiles it selected ([Select and move tiles](../assets/tilemap.md#select-and-move-tiles)). There, the arrow keys also move the selected tiles, holding one down included, and <kbd>Enter</kbd> and <kbd>Esc</kbd> place or cancel a paste; these keys cannot be rebound.
 
@@ -151,7 +152,7 @@ These act in a code editor, such as an [Execute JavaScript](../scripting/javascr
 - In a text field, only Save All, Search Project, Engine Settings and Search Panel work; other keys, the Tilemap Paint tool keys included, type as usual.
 - Holding a key repeats only Undo and Redo, and the arrow keys in Tilemap **Paint**.
 - Commands whose button is hidden or unavailable do nothing.
-- In a graph, Copy, Paste, Duplicate and Delete act on the graph you last tapped or focused, and your shortcuts for them apply. Delete removes the selected nodes and wires. Duplicate copies and pastes the selected nodes in one step without changing what Copy last stored, and keeps the browser's bookmark shortcut from opening. Pasted events stay unique: custom events are renamed and an event the graph already has is left out ([Copy and duplicate events](../scripting/events.md#copy-and-duplicate-events)). Protected nodes stay, and a graph that hides **Copy** and **Paste** in its toolbar has no shortcut for them. Keys typed in a text field, a menu or a dialog work as usual.
+- In a graph, Copy, Paste, Duplicate, Delete and Format Graph act on the graph you last tapped or focused, and your shortcuts for them apply. Delete removes the selected nodes and wires. Duplicate copies and pastes the selected nodes in one step without changing what Copy last stored, and keeps the browser's bookmark shortcut from opening. Pasted events stay unique: custom events are renamed and an event the graph already has is left out ([Copy and duplicate events](../scripting/events.md#copy-and-duplicate-events)). Protected nodes stay, and a graph that hides **Copy** and **Paste** in its toolbar has no shortcut for them. Keys typed in a text field, a menu or a dialog work as usual.
 
 ## Change a shortcut
 

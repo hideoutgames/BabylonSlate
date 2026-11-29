@@ -15,7 +15,8 @@ export type GraphCommand =
   | "toggleCutLinks"
   | "toggleBreakpoint"
   | "toggleBreakpointEnabled"
-  | "editBreakpoint";
+  | "editBreakpoint"
+  | "format";
 
 /** Chords per graph command, in the canonical form `chordFromEvent` produces. */
 export type GraphKeybinds = Readonly<Record<GraphCommand, readonly KeyChord[]>>;
@@ -31,6 +32,7 @@ export const DEFAULT_GRAPH_KEYBINDS: GraphKeybinds = {
   toggleBreakpoint: ["F9"],
   toggleBreakpointEnabled: ["Mod+F9"],
   editBreakpoint: ["Shift+F9"],
+  format: ["Alt+Shift+F"],
 };
 
 /**

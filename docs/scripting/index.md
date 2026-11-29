@@ -67,7 +67,7 @@ A **Reroute** node is a small knot that bends a wire around other nodes. Double-
 
 ## Format
 
-Select one or more nodes and press **Format** in the graph toolbar to lay out what they start or what feeds them. With nothing selected, **Format** lays out the whole graph. Nodes that are not part of what it lays out stay where they are, and the layout and its wires keep clear of them.
+Select one or more nodes and press **Format** in the graph toolbar to lay out what they start or what feeds them. With nothing selected, **Format** lays out the whole graph. The **Format Graph** shortcut, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> by default, always lays out the whole graph you last tapped or focused, whatever is selected, and keeps the selection ([Keyboard shortcuts](../start/shortcuts.md)). Nodes that are not part of what it lays out stay where they are, and the layout and its wires keep clear of them.
 
 - An execution node formats its execution chain, with the values each node reads.
 - A node without execution pins formats what feeds it: everything wired into it, inputs flowing in from the left, while the node stays where it is. That is how Material, Particle and pose graphs lay out from their output: select the output, or nothing. Selecting a node in the middle formats only what feeds that node, never what it feeds. Several output trees that are not connected are stacked without overlapping, in their top-to-bottom order.

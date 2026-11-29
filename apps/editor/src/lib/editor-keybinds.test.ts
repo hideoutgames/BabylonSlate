@@ -41,6 +41,9 @@ describe("keybindConflicts", () => {
     const bindings = resolveKeybinds();
     expect(keybindConflicts(bindings, "edit.rename", "mod+z")).toEqual(["editor.undo"]);
     expect(keybindConflicts(bindings, "editor.undo", "Mod+Z")).toEqual([]);
+    // Format Graph acts wherever a graph canvas does, so its default is taken beside Editing and global commands.
+    expect(keybindConflicts(bindings, "edit.rename", "Alt+Shift+F")).toEqual(["graph.format"]);
+    expect(keybindConflicts(bindings, "editor.search", "alt+shift+f")).toEqual(["graph.format"]);
   });
 
   it("gives no default chord a clash with a command that acts beside it", () => {
