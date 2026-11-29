@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { normalizeGlobalEventPayload, type GlobalEventPayload } from "@haptic/core";
 import {
@@ -16,7 +16,8 @@ import {
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { delegateSignatureEntries } from "../lib/delegate-signatures";
-import { globalEventFieldRow, globalEventFieldsFromRows, globalEventPreviewGraph } from "../lib/global-event-editing";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
+import { globalEventFieldRow, globalEventFieldsFromRows, globalEventPreviewGraph, removedGlobalEventFields } from "../lib/global-event-editing";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import {
   collectGraphTypeAssets,
@@ -68,16 +69,14 @@ export function GlobalEventGraphPanel(_props: IDockviewPanelProps) {
 /** The Inspector window: the event's Name and its Fields. Every edit is one document change (Undo, Save All). */
 export function GlobalEventDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { documentId, payload } = useGlobalEventDocument();
+  const { documentId, guid, payload } = useGlobalEventDocument();
   const { applyAssetDocumentChange } = useDocumentActions();
   const { assetRegistry } = useRegistryState();
   const typeDocuments = useOpenDocumentsOfKinds(TYPE_KINDS);
   const classGraphs = useClassGraphs();
-  // Row ids survive an edit of the fields they were committed with, so a new row stays selected and renaming.
-  const [committed, setCommitted] = useState<{ fields: string; ids: string[] } | null>(null);
-  const fieldsKey = JSON.stringify(payload.fields);
-  const rows = payload.fields.map((field, index) =>
-    globalEventFieldRow(field, committed?.fields === fieldsKey ? committed.ids[index] ?? `field-${index}` : `field-${index}`));
+  const rows = payload.fields.map(globalEventFieldRow);
+  const deleteCheck = useDeleteWithReferenceCheck();
+  const doc = useOpenDocument(documentId);
   const delegateSignatures = useMemo(() => delegateSignatureEntries(classGraphs), [classGraphs]);
   const commit = (next: GlobalEventPayload) => {
     void applyAssetDocumentChange(documentId, next as unknown as Record<string, unknown>);
@@ -116,11 +115,19 @@ export function GlobalEventDetailsPanel(_props: IDockviewPanelProps) {
           }))}
           onChange={(nextRows) => {
             const fields = globalEventFieldsFromRows(nextRows);
-            setCommitted({ fields: JSON.stringify(fields), ids: nextRows.map((row) => row.id) });
-            commit({ ...payload, fields });
+            const removed = removedGlobalEventFields(payload.fields, fields);
+            // Removing a field graphs use asks first, as removing a Structure field does.
+            deleteCheck.requestDelete({
+              owner: doc && removed.length > 0 ? { path: doc.ref.path, content: doc.content } : null,
+              targets: removed.map((field) => ({ kind: "globalEventField" as const, globalEventGuid: guid, fieldId: field.id })),
+              label: removed.length === 1 ? removed[0]!.name : `${removed.length} Fields`,
+              plural: removed.length > 1,
+              perform: () => commit({ ...payload, fields }),
+            });
           }}
         />
       </div>
+      {deleteCheck.dialog}
     </PanelFrame>
   );
 }

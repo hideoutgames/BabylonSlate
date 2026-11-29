@@ -35,9 +35,10 @@ export function globalEventPreviewGraph(guid: string, payload: GlobalEventPayloa
   return { nodes: graph.nodes, edges: graph.edges } as GraphDocument;
 }
 
-export function globalEventFieldRow(field: GlobalEventField, id: string): PinListRow {
+/** A field as a Fields list row: the row id is the field's stable id. */
+export function globalEventFieldRow(field: GlobalEventField): PinListRow {
   return {
-    id,
+    id: field.id,
     name: field.name,
     type: field.typeId,
     ...(field.container ? { container: field.container } : {}),
@@ -48,12 +49,16 @@ export function globalEventFieldRow(field: GlobalEventField, id: string): PinLis
   };
 }
 
-/** The edited rows as fields, in order, with names made unique (`uniqueGlobalEventFieldNames`). */
+/**
+ * The edited rows as fields, in order, each keeping its row id as its stable id (a new row's is the one the list
+ * made), with names made unique (`uniqueGlobalEventFieldNames`).
+ */
 export function globalEventFieldsFromRows(rows: readonly PinListRow[]): GlobalEventField[] {
   const names = uniqueGlobalEventFieldNames(rows.map((row) => row.name));
   return rows.map((row, index) => {
     const container = row.container === "array" || row.container === "map" ? row.container : undefined;
     return {
+      id: row.id,
       name: names[index]!,
       typeId: String(row.type),
       ...(row.typeClassId?.trim() ? { typeClassId: row.typeClassId.trim() } : {}),
@@ -63,4 +68,10 @@ export function globalEventFieldsFromRows(rows: readonly PinListRow[]): GlobalEv
       ...(row.type === "delegate" ? { signature: (row.signature ?? []).map((input) => ({ ...input })) } : {}),
     };
   });
+}
+
+/** Fields of `before` that `after` no longer holds, by stable id: a removal goes through the reference check. */
+export function removedGlobalEventFields(before: readonly GlobalEventField[], after: readonly GlobalEventField[]): GlobalEventField[] {
+  const kept = new Set(after.map((field) => field.id));
+  return before.filter((field) => !kept.has(field.id));
 }

@@ -16,7 +16,7 @@ const registry = createDefaultNodeRegistry();
 const SCORE: GlobalEventCatalogEntry = {
   guid: "ge-score",
   name: "Score Changed",
-  fields: [{ name: "Points", typeId: "int" }, { name: "Who", typeId: "object", typeClassId: "Actor" }],
+  fields: [{ id: "f-points", name: "Points", typeId: "int" }, { id: "f-who", name: "Who", typeId: "object", typeClassId: "Actor" }],
 };
 const DOOR: GlobalEventCatalogEntry = { guid: "ge-door", name: "Door Opened", fields: [] };
 
@@ -80,7 +80,7 @@ function savedGraph(guid = SCORE.guid): SerializedGraph {
         __nodeType: "globalEvent.event",
         globalEventGuid: guid,
         globalEventName: "Old Name",
-        pins: [{ name: "Points", typeId: "float", direction: "in" }],
+        pins: [{ id: "f-points", name: "Old Points", typeId: "float", direction: "in" }],
         title: "Global Old Name",
       },
     }],
@@ -92,7 +92,7 @@ describe("Global Event nodes follow their asset", () => {
   it("take the asset's current fields and name when the graph hydrates, so a rename retitles them", () => {
     const node = hydrateSerializedGraphForEditor(savedGraph(), registry, { globalEvents: [SCORE] }).nodes[0]!;
     const pins = (node.data.__pins as Array<{ id: string; type: { kind: string } }>).map((pin) => [pin.id, pin.type.kind]);
-    expect([node.data.title, pins]).toEqual(["Global Score Changed", [["execOut", "exec"], ["Points", "int"], ["Who", "objectRef"]]]);
+    expect([node.data.title, pins]).toEqual(["Global Score Changed", [["execOut", "exec"], ["f-points", "int"], ["f-who", "objectRef"]]]);
     // A node whose asset is gone keeps its last fields and title.
     const orphan = hydrateSerializedGraphForEditor(savedGraph("ge-gone"), registry, { globalEvents: [SCORE] }).nodes[0]!;
     expect([orphan.data.title, (orphan.data.__pins as unknown[]).length]).toEqual(["Global Old Name", 2]);
@@ -102,7 +102,7 @@ describe("Global Event nodes follow their asset", () => {
     const script = compileGraphDocument(savedGraph(), { path: "assets/Hero.class.hasset", globalEvents: [SCORE] })!;
     expect(script.entryPoints.map((entry) => entry.event)).toEqual(["onGlobalEvent_ge_score"]);
     const logic = materializeLogicGraph(savedGraph(), "event-graph", "event", { globalEvents: [SCORE] });
-    expect(logic.nodes[0]!.pins.map((pin) => pin.id)).toEqual(["execOut", "Points", "Who"]);
+    expect(logic.nodes[0]!.pins.map((pin) => pin.id)).toEqual(["execOut", "f-points", "f-who"]);
   });
 
   it("report a node whose Global Event no longer exists", () => {
@@ -125,10 +125,10 @@ describe("Global Event nodes follow their asset", () => {
       { path: "assets/door.globalevent.hasset", header: { guid: "ge-door", type: "GlobalEvent", name: "Door", payload: {} } },
       { path: "assets/hero.class.hasset", header: { guid: "hero", type: "Class", name: "Hero", payload: {} } },
     ];
-    const open = [{ ref: { path: "assets/score.globalevent.hasset" }, content: { name: "Score Changed", fields: [{ name: "Points", typeId: "int" }] } }];
+    const open = [{ ref: { path: "assets/score.globalevent.hasset" }, content: { name: "Score Changed", fields: [{ id: "f-points", name: "Points", typeId: "int" }] } }];
     expect(collectGlobalEventCatalog(assets, open)).toEqual([
       { guid: "ge-door", name: "Door", fields: [] },
-      { guid: "ge-score", name: "Score Changed", fields: [{ name: "Points", typeId: "int" }] },
+      { guid: "ge-score", name: "Score Changed", fields: [{ id: "f-points", name: "Points", typeId: "int" }] },
     ]);
   });
 });

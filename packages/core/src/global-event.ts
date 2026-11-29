@@ -8,6 +8,11 @@ export const GLOBAL_EVENT_ASSET_TYPE = "GlobalEvent";
  * node, in field order. Typed like a Class signature row (`GraphClassMemberPin` without direction).
  */
 export interface GlobalEventField {
+  /**
+   * Stable identity, as a Structure field's: the field's pin id on both nodes and its value's key, so a rename or a
+   * move keeps every wire and stored default.
+   */
+  id: string;
   /** Unique in the event after trimming, never empty: the pin's name and the value's key. */
   name: string;
   typeId: string;
@@ -62,9 +67,12 @@ export function uniqueGlobalEventFieldNames(names: readonly string[]): string[] 
   });
 }
 
-function normalizeField(raw: unknown): Omit<GlobalEventField, "name"> & { name: string } | null {
+function normalizeField(raw: unknown): GlobalEventField | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const row = raw as Record<string, unknown>;
+  // A field without its stable identity is malformed and not read, as a Structure field's.
+  const id = trimmedString(row.id);
+  if (!id) return null;
   const typeId = trimmedString(row.typeId);
   // An exec row is not a value a field can carry.
   if (!typeId || typeId === "exec") return null;
@@ -73,6 +81,7 @@ function normalizeField(raw: unknown): Omit<GlobalEventField, "name"> & { name: 
   const keyTypeClassId = trimmedString(row.keyTypeClassId);
   const container = row.container === "array" || row.container === "map" ? row.container : undefined;
   return {
+    id,
     name: typeof row.name === "string" ? row.name : "",
     typeId,
     ...(typeClassId ? { typeClassId } : {}),
@@ -87,13 +96,15 @@ function normalizeField(raw: unknown): Omit<GlobalEventField, "name"> & { name: 
 
 /**
  * A stored or edited Global Event. The name falls back to `fallbackName` (the asset's), a field
- * without a type (or of type exec) is dropped, and field names are made unique in order.
+ * without an id or a type (or of type exec), or repeating an earlier field's id, is dropped, and field names are made
+ * unique in order.
  */
 export function normalizeGlobalEventPayload(raw: unknown, fallbackName = "Global Event"): GlobalEventPayload {
   const record = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const ids = new Set<string>();
   const fields = (Array.isArray(record.fields) ? record.fields : [])
     .map(normalizeField)
-    .filter((field): field is GlobalEventField => field !== null);
+    .filter((field): field is GlobalEventField => field !== null && !ids.has(field.id) && Boolean(ids.add(field.id)));
   const names = uniqueGlobalEventFieldNames(fields.map((field) => field.name));
   return {
     name: trimmedString(record.name) || fallbackName.trim() || "Global Event",

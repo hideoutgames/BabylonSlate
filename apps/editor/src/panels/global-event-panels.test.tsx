@@ -19,8 +19,8 @@ const harness = vi.hoisted(() => ({
   content: {
     name: "Score Changed",
     fields: [
-      { name: "Points", typeId: "int" },
-      { name: "Tags", typeId: "string", container: "array" },
+      { id: "f-points", name: "Points", typeId: "int" },
+      { id: "f-tags", name: "Tags", typeId: "string", container: "array" },
     ],
   } as Record<string, unknown>,
 }));
@@ -29,11 +29,28 @@ vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({ documentId: DOCUMENT_ID }),
 }));
 
+const registry = vi.hoisted(() => ({
+  getByPath: (path: string) => path === "assets/Score.globalevent.hasset"
+    ? { path, header: { guid: "ge-score", type: "GlobalEvent", name: "Score" } }
+    : undefined,
+  list: () => [],
+}));
+
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+  assetRegistry: registry,
   openDocuments: [{
     id: DOCUMENT_ID,
     ref: { kind: "global-event", path: "assets/Score.globalevent.hasset", label: "Score Changed Global Event" },
     content: harness.content,
+    layout: null,
+    dirty: false,
+  }, {
+    id: "graph:assets/Door.class.hasset",
+    ref: { kind: "graph", path: "assets/Door.class.hasset", label: "Door" },
+    content: {
+      nodes: [{ id: "call", type: "globalEvent.call", position: { x: 0, y: 0 }, data: { globalEventGuid: "ge-score", "default:f-tags": ["a"] } }],
+      edges: [],
+    },
     layout: null,
     dirty: false,
   }],
@@ -70,13 +87,23 @@ describe("Global Event tab", () => {
     fireEvent.blur(name);
     expect(committed()).toEqual({ ...harness.content, name: "Score Updated" });
 
-    fireEvent.click(screen.getByTestId("global-event-field-field-1-move-up"));
+    fireEvent.click(screen.getByTestId("global-event-field-f-tags-move-up"));
     expect(committed()).toEqual({ name: "Score Changed", fields: [
-      { name: "Tags", typeId: "string", container: "array" },
-      { name: "Points", typeId: "int" },
+      { id: "f-tags", name: "Tags", typeId: "string", container: "array" },
+      { id: "f-points", name: "Points", typeId: "int" },
     ] });
 
-    fireEvent.click(screen.getByTestId("global-event-field-field-0-remove"));
-    expect(committed()).toEqual({ name: "Score Changed", fields: [{ name: "Tags", typeId: "string", container: "array" }] });
+    fireEvent.click(screen.getByTestId("global-event-field-f-points-remove"));
+    expect(committed()).toEqual({ name: "Score Changed", fields: [{ id: "f-tags", name: "Tags", typeId: "string", container: "array" }] });
+  });
+
+  it("asks before removing a field a graph uses, as removing a Structure field does, then removes it", () => {
+    render(<GlobalEventDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("global-event-field-f-tags-remove"));
+    expect(screen.getByRole("heading", { name: "Delete Tags?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Door1");
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(committed()).toEqual({ name: "Score Changed", fields: [{ id: "f-points", name: "Points", typeId: "int" }] });
   });
 });

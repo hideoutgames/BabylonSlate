@@ -1,12 +1,13 @@
 import {
   EXEC,
+  pinTypeForVariable,
   GLOBAL_EVENT_CALL_TYPE,
   GLOBAL_EVENT_EVENT_TYPE,
   globalEventGuidOf,
   pin,
   type NodeDefinition,
 } from "@haptic/scripting";
-import { dataMemberPins, EXEC_PIN_IDS, objectLiteralKey } from "./member-pins";
+import { EXEC_PIN_IDS, memberArgPinId, memberPinRows, objectLiteralKey, type MemberPinRow } from "./member-pins";
 import { shareIfContainerType } from "./cow-helpers";
 
 /** Add Node category of the Global Event rows. */
@@ -30,10 +31,28 @@ export function globalEventNodeTitle(action: GlobalEventNodeAction, eventName: s
   return action === "call" ? `Call Global ${name}` : `Global ${name}`;
 }
 
+/** A field row as the nodes keep it: a signature row with the field's stable `id`. */
+type FieldRow = MemberPinRow & { id?: string };
+
+/** The field's stable id, the pin id and value key of its pin on both nodes. */
+export function globalEventFieldPinId(id: string): string {
+  return memberArgPinId(id, EXEC_PIN_IDS);
+}
+
+/** One data pin per field row with an id and a name, in field order, named after the field. */
+function fieldPins(properties: Record<string, unknown>, direction: "in" | "out") {
+  return (memberPinRows(properties) as FieldRow[]).flatMap((row) => {
+    if (!row || typeof row.id !== "string" || !row.id || typeof row.name !== "string" || !row.name) return [];
+    if (row.typeId === "exec") return [];
+    return [pin(globalEventFieldPinId(row.id), row.name, direction, pinTypeForVariable(row))];
+  });
+}
+
 /**
  * Node properties of both nodes: `globalEventGuid` (the asset), `globalEventName` (its event name,
  * for the title) and `pins`, the event's fields as signature rows, which hydration refreshes from
- * the asset. A field is an output of the event node and an input of the call node, in field order.
+ * the asset. A field is an output of the event node and an input of the call node, in field order, with the field's
+ * stable id as its pin id and value key, so a renamed or moved field keeps its wires and defaults.
  */
 export const globalEventNodes: NodeDefinition[] = [
   {
@@ -44,14 +63,14 @@ export const globalEventNodes: NodeDefinition[] = [
     pure: true,
     pins: (properties) => [
       pin("execOut", "then", "out", EXEC),
-      ...dataMemberPins(properties, "out", EXEC_PIN_IDS),
+      ...fieldPins(properties, "out"),
     ],
     codegen: (ctx) => {
       const out: Record<string, string> = {};
       for (const pinDef of ctx.node.pins) {
         if (pinDef.kind === "exec" || pinDef.direction !== "out") continue;
-        // The call passes each field by name; every receiver reads the same shared value.
-        out[pinDef.id] = `(ctx.commandArgs[${JSON.stringify(pinDef.name)}])`;
+        // The call passes each field under its id; every receiver reads the same shared value.
+        out[pinDef.id] = `(ctx.commandArgs[${JSON.stringify(pinDef.id)}])`;
       }
       if (Object.keys(out).length === 0) return;
       return out;
@@ -65,14 +84,14 @@ export const globalEventNodes: NodeDefinition[] = [
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      ...dataMemberPins(properties, "in", EXEC_PIN_IDS),
+      ...fieldPins(properties, "in"),
     ],
     codegen: (ctx) => {
       const args: string[] = [];
       for (const pinDef of ctx.node.pins) {
         if (pinDef.direction !== "in" || pinDef.kind === "exec") continue;
         // Every receiver gets the same value, so an array or Map is shared among them.
-        args.push(`${objectLiteralKey(pinDef.name)}: ${shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`);
+        args.push(`${objectLiteralKey(pinDef.id)}: ${shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`);
       }
       const guid = globalEventGuidOf(ctx.node.properties);
       ctx.emit(`ctx.callGlobalEvent(${JSON.stringify(guid)}, { ${args.join(", ")} });`);

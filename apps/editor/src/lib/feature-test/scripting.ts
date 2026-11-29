@@ -128,8 +128,8 @@ const ZERO_ROTATOR = { pitch: 0, yaw: 0, roll: 0 };
 /** `FT_ScriptScored`, a Global Event: the Interface Probe calls it; the probe and the Game Instance receive it. */
 const SCORED_EVENT = "Scored";
 const SCORED_FIELDS = [
-  { name: "Points", typeId: "int" },
-  { name: "Source", typeId: "string" },
+  { id: "ft-scored-points", name: "Points", typeId: "int" },
+  { id: "ft-scored-source", name: "Source", typeId: "string" },
 ] as const;
 
 const DESCRIBE_METHOD = "Describe";
@@ -714,8 +714,8 @@ function scoredReceiver(globalEventGuid: string, prefix: string, x: number, y: n
     ],
     edges: [
       gExec(`${prefix}-scored`, `${prefix}-scored-print`),
-      gWire(`${prefix}-scored`, "Points", `${prefix}-scored-text`, fmtArg("points")),
-      gWire(`${prefix}-scored`, "Source", `${prefix}-scored-text`, fmtArg("source")),
+      gWire(`${prefix}-scored`, "ft-scored-points", `${prefix}-scored-text`, fmtArg("points")),
+      gWire(`${prefix}-scored`, "ft-scored-source", `${prefix}-scored-text`, fmtArg("source")),
       gWire(`${prefix}-scored-text`, "out", `${prefix}-scored-print`, "inString"),
     ],
   };
@@ -1305,7 +1305,7 @@ async function saveInterfaceProbe(
       getVarOn("get-object-class", GI_OBJECT_CLASS, CLASS.gameInstance, 1180, 340),
       format("report-text", 1400, 220, "Describe {fast} | {base} - Game Instance booted {booted}, object class {object}"),
       printText("report", 1640, 0, "ft-script-interface", undefined, 8),
-      gNode("call-scored", "globalEvent.call", 1880, 0, scoredNode(types.scored, "call", { "default:Points": 5, "default:Source": "Interface Probe" })),
+      gNode("call-scored", "globalEvent.call", 1880, 0, scoredNode(types.scored, "call", { "default:ft-scored-points": 5, "default:ft-scored-source": "Interface Probe" })),
       ...scored.nodes,
     ],
     edges: [

@@ -780,7 +780,7 @@ describe("collectAndExportGame", () => {
     const heroGraph: SerializedGraph = {
       nodes: [
         { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
-        { id: "call", type: "globalEvent.call", position: { x: 200, y: 0 }, data: { ...stale, "default:Points": 4 } },
+        { id: "call", type: "globalEvent.call", position: { x: 200, y: 0 }, data: { ...stale, "default:f-points": 4 } },
       ],
       edges: [{ id: "e", source: "begin", target: "call", sourceHandle: "execOut", targetHandle: "execIn" }],
     };
@@ -791,10 +791,10 @@ describe("collectAndExportGame", () => {
       ],
       edges: [
         { id: "e1", source: "ping", target: "log", sourceHandle: "execOut", targetHandle: "execIn" },
-        { id: "e2", source: "ping", target: "log", sourceHandle: "Points", targetHandle: "message" },
+        { id: "e2", source: "ping", target: "log", sourceHandle: "f-points", targetHandle: "message" },
       ],
     };
-    const ping = { name: "Ping", fields: [{ name: "Points", typeId: "int" }] };
+    const ping = { name: "Ping", fields: [{ id: "f-points", name: "Points", typeId: "int" }] };
     const scene = { ...createDefaultScene(), actors: [createActor("fan", "Fan", { classId: "Fan" }), createActor("hero", "Hero", { classId: "Hero" })] };
     const graphs: Record<string, SerializedGraph> = { "class-hero": heroGraph, "class-fan": fanGraph };
     const result = await collectAndExportGame({

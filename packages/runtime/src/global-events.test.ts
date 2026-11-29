@@ -185,10 +185,11 @@ describe("Global Event receivers in the script host", () => {
 
 // Real graphs, compiled as the editor compiles them, in an in-process Play session.
 
+/** Each field's id is its name here, so wires and defaults read naturally. */
 const PING_FIELDS = [
-  { name: "Points", typeId: "int", direction: "in" },
-  { name: "Tags", typeId: "string", container: "array", direction: "in" },
-  { name: "Range", typeId: "struct", typeClassId: "engine:IntRange", direction: "in" },
+  { id: "Points", name: "Points", typeId: "int", direction: "in" },
+  { id: "Tags", name: "Tags", typeId: "string", container: "array", direction: "in" },
+  { id: "Range", name: "Range", typeId: "struct", typeClassId: "engine:IntRange", direction: "in" },
 ];
 
 const own = (name: string, typeId: string, extra: Record<string, unknown> = {}) =>
