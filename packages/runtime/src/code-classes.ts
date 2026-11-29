@@ -2,6 +2,7 @@ import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/
 import { ActorComponent, codeBaseMembersFor, type Actor, type EngineObject } from "@haptic/object-model";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
+import { advanceTickInterval, type TickIntervalSchedule } from "./tick-interval";
 import { isThenable } from "./tick-wait";
 import { createCodeApiScope, type CodeApiScope } from "./code-api";
 
@@ -36,8 +37,13 @@ export interface CodeClassHost {
   bindGlobalEvent?(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void;
 }
 
-/** The per-object state of a Code instance: the instance and its tick interval accumulator. */
-type CodeInstance = { instance: Record<string, unknown>; tickElapsed: number; className: string };
+/** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
+type CodeInstance = TickIntervalSchedule & { instance: Record<string, unknown>; className: string };
+
+/** A new instance's state, its Tick Interval schedule not started. */
+function codeInstance(instance: Record<string, unknown>, className: string): CodeInstance {
+  return { instance, tickIntervalElapsed: 0, tickIntervalRemaining: 0, tickIntervalScheduled: 0, className };
+}
 
 /** What the base constructor binds while the table makes an instance: its engine object, or none. */
 type Constructing = { self: EngineObject | null; className: string };
@@ -143,7 +149,8 @@ export class CodeClassTable {
 
   /**
    * Event Tick of a Code instance. `interval` > 0 (Tick Interval on a class that is not an Actor,
-   * whose interval the host already applies) sums the steps and runs `tick` once that much time passed.
+   * whose interval the host already applies) runs `tick` on the first frame at or past each interval
+   * (`advanceTickInterval`) with the game time since the last one.
    */
   tick(ctx: ScriptContext, interval: number): unknown {
     const self = ctx.self;
@@ -152,10 +159,9 @@ export class CodeClassTable {
     if (!state) return undefined;
     let deltaSeconds = ctx.deltaSeconds;
     if (interval > 0) {
-      state.tickElapsed += deltaSeconds;
-      if (state.tickElapsed + 1e-9 < interval) return undefined;
-      deltaSeconds = state.tickElapsed;
-      state.tickElapsed = 0;
+      // Phase 0: the first tick comes once one whole interval has passed.
+      deltaSeconds = advanceTickInterval(state, interval, 0, deltaSeconds);
+      if (deltaSeconds < 0) return undefined;
     }
     const fn = state.instance.tick;
     if (typeof fn !== "function") return undefined;
@@ -243,7 +249,7 @@ export class CodeClassTable {
       }
       current = entry.parentClassId;
     }
-    return { instance, tickElapsed: 0, className };
+    return codeInstance(instance, className);
   }
 
   /** The Code class `self` runs: a Code Component's bound class, else the nearest Code class in its lineage. */
@@ -273,7 +279,7 @@ export class CodeClassTable {
       this.constructing = previous;
     }
     this.backFields(instance, self, classId);
-    const state: CodeInstance = { instance, tickElapsed: 0, className: this.entries.get(classId)!.className };
+    const state = codeInstance(instance, this.entries.get(classId)!.className);
     this.instances.set(self, state);
     return state;
   }

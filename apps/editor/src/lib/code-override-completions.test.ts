@@ -30,6 +30,7 @@ describe("override completion", () => {
 }`, ACTOR);
     expect(result?.options.map((option) => [option.label, option.detail])).toEqual([
       ["tick", "(deltaSeconds: number)"],
+      ["physicsTick", "(deltaSeconds: number)"],
       ["destroyed", "()"],
     ]);
   });
@@ -63,14 +64,16 @@ describe("override completion", () => {
   destroyed() {}
   |
 }`, parents, true);
-    expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([["open", "(by: number): string"]]);
+    expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([
+      ["physicsTick", "(deltaSeconds: number)"], ["open", "(by: number): string"],
+    ]);
     const afterSuper = await complete(`export default class Made extends Door {
   beginPlay() {
     super.|
   }
 }`, parents);
     expect(afterSuper.result?.from).toBe(afterSuper.state.doc.toString().indexOf("super.") + "super.".length);
-    expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "destroyed", "open"]);
+    expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
   });
 
   it("is not offered inside a method body or outside the class", async () => {

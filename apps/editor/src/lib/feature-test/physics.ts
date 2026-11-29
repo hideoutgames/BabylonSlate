@@ -2,6 +2,7 @@ import {
   CUSTOM_COLLISION_PRESET,
   DEFAULT_COLLISION_PRESET_ID,
   DEFAULT_COLLISION_PRESETS,
+  lookAtRotation,
   parseRagdollProperties,
   type SerializedActor,
   type SerializedComponent,
@@ -20,7 +21,7 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
-import { classGraph, gExec, getVar, gNode, gWire, setVar, varMember } from "./graph";
+import { classGraph, gExec, getVar, gNode, gWire, printString, setVar, varMember } from "./graph";
 import { stressPoint, type FeatureTestZoneId } from "./layout";
 
 /**
@@ -29,7 +30,8 @@ import { stressPoint, type FeatureTestZoneId } from "./layout";
  * of every kind, ragdolls, a blocking volume and scripted Movement walkers in
  * the Physics and Constraints And Movement zones, plus the `FT_Stress` body
  * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysLaunchPad`,
- * `FT_PhysSweeper`.
+ * `FT_PhysSweeper`, `FT_PhysSpring` (Event Physics Tick) and `FT_PhysTickMeter`
+ * (a Material parameter driven by Event Tick's Delta Seconds).
  */
 
 const FOLDER = "Physics";
@@ -58,6 +60,17 @@ const LAUNCH_IMPULSE = 14;
 const WALKER_LAUNCH_IMPULSE = 4;
 const SWEEPER_ARM = 5.6;
 const SWEEPER_RING_RADIUS = 3.3;
+/** `FT_PhysSpring`: stiffness (N/m on mass 1), damping (N·s/m), bob amplitude (m) and bob rate (radians per second). */
+const SPRING_STIFFNESS = 40;
+const SPRING_DAMPING = 4;
+const SPRING_AMPLITUDE = 0.6;
+const SPRING_BOB_RATE = 2;
+/** `FT_PhysSpring` prints once, after this many Event Physics Ticks (one per Step in the headless gate). */
+const SPRING_REPORT_STEPS = 60;
+/** Cycles per second of the Delta Seconds meters (`FT_PhysTickMeter`, `FT_UIFrameMeter`): one sweep every 4 s. */
+export const FEATURE_TEST_FRAME_METER_RATE = 0.25;
+/** The meters' sweep from their Phase (0..1): 0 → 1 → 0 smoothly. Math Expression inputs `P`, `D` and `Rate`. */
+export const FEATURE_TEST_FRAME_METER_FORMULA = "Next = frac(P + D * Rate)\nFill = 0.5 - 0.5 * cos(frac(P + D * Rate) * 6.283185)";
 
 /**
  * `FT_Stress` physics knobs: `columns × rows × layers` dynamic bodies dropped
@@ -89,6 +102,8 @@ interface PhysicsRefs {
   bodyWalker: PlacedClass;
   launchPad: PlacedClass;
   sweeper: PlacedClass;
+  spring: PlacedClass;
+  tickMeter: PlacedClass;
 }
 
 interface Palette {
@@ -107,8 +122,14 @@ export async function buildFeatureTestPhysics(ctx: FeatureTestContext): Promise<
   const bodyWalker = await saveWalker(ctx, palette, true);
   const launchPad = await saveLaunchPad(ctx, palette);
   const sweeper = await saveSweeper(ctx, palette);
-  refsByContext.set(ctx, { walker, bodyWalker, launchPad, sweeper });
+  const spring = await saveSpring(ctx, palette);
+  const tickMeter = await saveTickMeter(ctx, palette);
+  refsByContext.set(ctx, { walker, bodyWalker, launchPad, sweeper, spring, tickMeter });
 }
+
+/** Project Settings › Physics › Simulation the starter authors. */
+export const FEATURE_TEST_PHYSICS_RATE = 60;
+export const FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME = 4;
 
 /**
  * Place the Physics and Constraints And Movement zones, the `FT_Stress`
@@ -132,7 +153,10 @@ export async function placeFeatureTestPhysics(ctx: FeatureTestContext): Promise<
       // Ghost Pass Ball: a Dynamic body that overlaps the Ghost layer instead of blocking it.
       { id: GHOST_PASS_PRESET, name: "Ghost Pass", layer: LAYER.dynamic, mask: (ALL_LAYERS & ~LAYER.ghost) >>> 0, overlapMask: LAYER.ghost },
     ];
-    return { ...settings, physics: { ...settings.physics, collisionLayers, collisionPresets } };
+    // The physics timing the workload is measured at: 60 steps a second, at most four a frame (the defaults, authored
+    // so a change to either is a decision about the baselines).
+    return { ...settings, physics: { ...settings.physics, collisionLayers, collisionPresets,
+      physicsRate: FEATURE_TEST_PHYSICS_RATE, maxPhysicsStepsPerFrame: FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME } };
   });
 }
 
@@ -379,14 +403,15 @@ function movementFunction(name: string): EngineScriptFunction {
   return fn;
 }
 
-/** Call node for an engine component function on a wired component reference. */
-function componentCall(id: string, x: number, y: number, classId: string, fn: EngineScriptFunction) {
+/** Call node for an engine component function on a wired component reference; `pure` for a getter without exec pins. */
+function componentCall(id: string, x: number, y: number, classId: string, fn: EngineScriptFunction, pure = false) {
   return gNode(id, "functions.call", x, y, {
     functionName: fn.name,
     classId,
     implicitSelf: false,
     pins: fn.pins.map((pin) => ({ ...pin })),
     runtime: fn.runtime,
+    ...(pure ? { pure: true } : {}),
   });
 }
 
@@ -556,6 +581,154 @@ async function saveSweeper(ctx: FeatureTestContext, palette: Palette): Promise<P
   return { ref, components };
 }
 
+/**
+ * A spring in Event Physics Tick: before every physics step it pushes its weightless ball toward a height that bobs
+ * about the one it spawned at (`RestHeight + Amplitude × sin(Phase × BobRate)`, Phase advancing by the step's Delta
+ * Seconds), with Add Force of `Stiffness × offset - Damping × vertical speed`. Each run reads the true pose the last
+ * step left and pushes for one step, so the ball takes the same path at any frame rate, and the display blend between
+ * steps shows it moving smoothly. Event Tick counts frames; after `SPRING_REPORT_STEPS` Event Physics Ticks it prints
+ * how many frames that took, once (one per Step headless, so the gate's line is fixed).
+ */
+async function saveSpring(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
+  const category = { category: "Spring" };
+  const stiffness = varMember("ft-phys-var-spring-stiffness", "Stiffness", "float", SPRING_STIFFNESS, category);
+  const damping = varMember("ft-phys-var-spring-damping", "Damping", "float", SPRING_DAMPING, category);
+  const amplitude = varMember("ft-phys-var-spring-amplitude", "Amplitude", "float", SPRING_AMPLITUDE, category);
+  const bobRate = varMember("ft-phys-var-spring-bob-rate", "BobRate", "float", SPRING_BOB_RATE, category);
+  const rest = varMember("ft-phys-var-spring-rest", "RestHeight", "float", 0, category);
+  const phase = varMember("ft-phys-var-spring-phase", "Phase", "float", 0, category);
+  const steps = varMember("ft-phys-var-spring-steps", "PhysicsSteps", "float", 0, category);
+  const frames = varMember("ft-phys-var-spring-frames", "Frames", "float", 0, category);
+  const radius = 0.35;
+  const components: SerializedComponent[] = [
+    visual("prefab-ball", "sphere", { scale: fit(radius * 2), materialGuid: palette.emissive }),
+    body("prefab-body", "dynamic", { mass: 1, gravityScale: 0, linearDamping: 0, angularDamping: 0.5 }),
+    collider("prefab-collider", { kind: "sphere", radius }, { layer: LAYER.dynamic }),
+  ];
+  const graph = classGraph({
+    members: [stiffness, damping, amplitude, bobRate, rest, phase, steps, frames],
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("spawn-location", "transform.getLocation", 0, 160),
+      gNode("spawn-height", "vector.break3", 240, 160),
+      setVar("set-rest", rest, 480, 0),
+      gNode("tick", "flow.event.tick", 0, 400),
+      getVar("get-frames", frames, 0, 560),
+      gNode("next-frames", "math.add", 240, 560, { "default:b": 1 }),
+      setVar("set-frames", frames, 480, 400),
+      gNode("physics-tick", "flow.event.physicsTick", 0, 800),
+      getVar("get-phase", phase, 0, 960),
+      gNode("next-phase", "math.add", 240, 960),
+      setVar("set-phase", phase, 480, 800),
+      getVar("get-steps", steps, 480, 1100),
+      gNode("next-steps", "math.add", 700, 1100, { "default:b": 1 }),
+      setVar("set-steps", steps, 720, 800),
+      gNode("location", "transform.getLocation", 720, 1260),
+      gNode("height", "vector.break3", 940, 1260),
+      gNode("velocity", "physics.getLinearVelocity", 720, 1420),
+      gNode("speed", "vector.break3", 940, 1420),
+      getVar("get-stiffness", stiffness, 940, 1580),
+      getVar("get-damping", damping, 940, 1680),
+      getVar("get-amplitude", amplitude, 940, 1780),
+      getVar("get-bob-rate", bobRate, 940, 1880),
+      getVar("get-rest", rest, 940, 1980),
+      gNode("spring-force", "math.expression", 1200, 1260, {
+        formula: "Force = vec3(0, K * (Rest + A * sin(P * W) - Y) - C * V, 0)",
+      }),
+      gNode("push", "physics.addForce", 1460, 800),
+      gNode("reported", "math.equals", 1460, 1100, { "default:b": SPRING_REPORT_STEPS }),
+      gNode("report-branch", "flow.branch", 1700, 800),
+      gNode("report-text", "string.format", 1700, 1100, {
+        "default:format": `FT_PhysSpring ran {steps} Event Physics Ticks over {frames} frames`,
+      }),
+      printString("report", 1960, 800, ""),
+    ],
+    edges: [
+      gExec("begin", "set-rest"),
+      gWire("spawn-location", "out", "spawn-height", "in"),
+      gWire("spawn-height", "y", "set-rest", "value"),
+      gExec("tick", "set-frames"),
+      gWire("get-frames", "value", "next-frames", "a"),
+      gWire("next-frames", "out", "set-frames", "value"),
+      gExec("physics-tick", "set-phase"),
+      gWire("get-phase", "value", "next-phase", "a"),
+      gWire("physics-tick", "deltaSeconds", "next-phase", "b"),
+      gWire("next-phase", "out", "set-phase", "value"),
+      gExec("set-phase", "set-steps"),
+      gWire("get-steps", "value", "next-steps", "a"),
+      gWire("next-steps", "out", "set-steps", "value"),
+      gExec("set-steps", "push"),
+      gWire("location", "out", "height", "in"),
+      gWire("velocity", "velocity", "speed", "in"),
+      gWire("get-stiffness", "value", "spring-force", "in_K"),
+      gWire("get-damping", "value", "spring-force", "in_C"),
+      gWire("get-amplitude", "value", "spring-force", "in_A"),
+      gWire("get-bob-rate", "value", "spring-force", "in_W"),
+      gWire("get-rest", "value", "spring-force", "in_Rest"),
+      gWire("set-phase", "out", "spring-force", "in_P"),
+      gWire("height", "y", "spring-force", "in_Y"),
+      gWire("speed", "y", "spring-force", "in_V"),
+      gWire("spring-force", "out_Force", "push", "force"),
+      gExec("push", "report-branch"),
+      gWire("set-steps", "out", "reported", "a"),
+      gWire("reported", "out", "report-branch", "condition"),
+      gWire("report-branch", "true", "report", "execIn"),
+      gWire("set-steps", "out", "report-text", "arg:steps"),
+      gWire("get-frames", "value", "report-text", "arg:frames"),
+      gWire("report-text", "out", "report", "inString"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysSpring", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
+/**
+ * A pillar whose `FT_MatEmissive` glow sweeps up and down every 4 s: Event Tick adds Delta Seconds × Rate to Phase
+ * and sets the mesh's Emissive Strength from it with Set Material Float Parameter, every frame. At any refresh rate
+ * the glow changes by the same amount per second and as smoothly as frames come, so a device shows whether
+ * script-set values keep up with the display. Nothing prints.
+ */
+async function saveTickMeter(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
+  const phase = varMember("ft-phys-var-meter-phase", "Phase", "float", 0, { category: "Meter" });
+  const rate = varMember("ft-phys-var-meter-rate", "Rate", "float", FEATURE_TEST_FRAME_METER_RATE, { category: "Meter" });
+  const getMaterial = engineScriptApiFor("MeshComponent")?.functions?.find((entry) => entry.name === "Get Material");
+  if (!getMaterial) throw new Error("MeshComponent has no Get Material function.");
+  const components: SerializedComponent[] = [
+    visual("prefab-pillar", "box", { position: [0, 0.8, 0], scale: fit(0.6, 1.6, 0.6), materialGuid: palette.emissive }),
+  ];
+  const graph = classGraph({
+    members: [phase, rate],
+    components,
+    nodes: [
+      gNode("tick", "flow.event.tick", 0, 0),
+      getVar("get-phase", phase, 0, 160),
+      getVar("get-rate", rate, 0, 260),
+      gNode("sweep", "math.expression", 240, 160, { formula: FEATURE_TEST_FRAME_METER_FORMULA }),
+      gNode("glow", "math.expression", 480, 260, { formula: "Strength = 0.5 + 4 * Fill" }),
+      setVar("set-phase", phase, 480, 0),
+      gNode("pillar", "component.getNamed", 480, 400, { componentClassId: "MeshComponent", implicitSelf: true }),
+      // Get Material has no exec pins: a Pure Call, read where Set Material Float Parameter needs it.
+      componentCall("material", 720, 400, "MeshComponent", getMaterial, true),
+      gNode("set-glow", "material.setFloatParameter", 960, 0, { "default:name": "Emissive Strength" }),
+    ],
+    edges: [
+      gExec("tick", "set-phase"),
+      gExec("set-phase", "set-glow"),
+      gWire("get-phase", "value", "sweep", "in_P"),
+      gWire("tick", "deltaSeconds", "sweep", "in_D"),
+      gWire("get-rate", "value", "sweep", "in_Rate"),
+      gWire("sweep", "out_Next", "set-phase", "value"),
+      gWire("sweep", "out_Fill", "glow", "in_Fill"),
+      gWire("pillar", "out", "material", "target"),
+      gWire("material", "material", "set-glow", "material"),
+      gWire("glow", "out_Strength", "set-glow", "value"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysTickMeter", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
 // ---------------------------------------------------------------------------
 // Main scene: Physics zone (bodies, colliders, layers, trigger, kinematic)
 
@@ -704,6 +877,24 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
   label("trigger", -8, 7.5, "Trigger Launch Pad");
   add(classActor(refs.launchPad, "ft-phys-launch-pad", "Launch Pad", tf(at(-8, 0, 7.5))));
   add(ball("ft-phys-launch-ball", "Launch Ball", at(-8, 4, 7.5), 0.35, { materialGuid: palette.surface }));
+
+  // Frame and physics ticks: a pillar whose glow Event Tick drives from Delta Seconds, a ball an Event Physics Tick
+  // spring bobs, and a plain stack with a box dropped onto it, side by side for judging smoothness on a device.
+  label("ticks", -3, 7.5, "Frame And Physics Ticks");
+  add(classActor(refs.tickMeter, "ft-phys-tick-meter", "Delta Seconds Meter", tf(at(-4.5, 0, 7.5))));
+  add(classActor(refs.spring, "ft-phys-spring", "Physics Tick Spring", tf(at(-3, 2.2, 7.5))));
+  for (const [index, y] of [[1, 0.385], [2, 1.155], [3, 4.5]] as const) {
+    const id = `ft-phys-tick-box-${index}`;
+    add(actor(id, index === 3 ? "Dropped Tick Box" : `Tick Stack Box ${index}`, tf(at(-1.5, y, 7.5), { scale: [0.5, 0.5, 0.5] }), [
+      meshComp(`${id}-mesh`, "box", { collision: "simple", materialGuid: index === 3 ? palette.emissive : palette.instance }),
+      body(`${id}-body`, "dynamic"),
+    ]));
+  }
+  // `possess "Tick Showcase Camera"` frames the three from the front, to judge them on a device.
+  const tickView = at(-3, 2.6, 3);
+  add(actor("ft-phys-tick-camera", "Tick Showcase Camera", tf(tickView, { rotation: lookAtRotation(tickView, at(-3, 1.4, 7.5)) }), [
+    comp("ft-phys-tick-camera-cam", "CameraComponent", { fieldOfView: 60, farClip: 60 }),
+  ]));
 
   // Kinematic: a scripted sweeper stirs balls inside a static triangle-mesh ring.
   // Captioned 0.5 m further forward so the text clears the ring wall.

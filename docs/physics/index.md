@@ -15,13 +15,23 @@ A 2D world simulates on the X/Y plane. Bodies in a Scene Layer never collide wit
 
 ## Physics steps and frames
 
-Scripts run once per displayed frame, but physics simulates in fixed steps of 1/60 second, so it behaves the same at any frame rate. Each frame runs the steps the time since the last frame owes: at 30 frames a second most frames run two steps, at 120 about every other frame runs one, and a frame can run none. A long frame runs at most four steps.
+Scripts run once per displayed frame, but physics simulates in fixed steps, 60 a second by default, so it behaves the same at any frame rate. Each frame runs the steps the time since the last frame owes: at 30 frames a second most frames run two steps, at 120 about every other frame runs one, and a frame can run none. A long frame runs at most four steps; the rest of its time is dropped, so the game slows down instead of jumping ahead.
+
+Set both in **Project Settings > Physics > Simulation**. They apply to every scene, in Play, Preview Build and exported games:
+
+| Setting | Description |
+| --- | --- |
+| **Physics Rate** | Physics steps per second, 30 to 240 Hz. Default 60. A higher rate keeps fast bodies and stacks steadier and costs more processing every second; the frame rate does not change it. |
+| **Max Physics Steps Per Frame** | The most steps one frame runs, 1 to 8. Default 4. It also sets the longest **Delta Seconds** a frame gives scripts: this many steps at the Physics Rate, 4 ÷ 60 ≈ 0.067 seconds by default. Lower it if slow frames should slow the game sooner rather than spend longer catching up. |
+
+**Step** and **Next Frame** ([Debugging](../debugging/index.md)) advance one frame of exactly one physics step, whatever the rate.
 
 - Moving bodies, Movement characters and ragdolls are shown between their last two physics steps, blended by how far the frame is into the next step, so they move smoothly at any refresh rate. What you see is up to one physics step behind the simulation.
 - Scripts read the pose that is shown: [Get Actor Location](../scripting/class/get-actor-location.md) on a falling body, or a camera that follows it, moves as smoothly as the body is drawn. Traces and overlaps see the last step instead (see [Traces and queries](collision.md#traces-and-queries)).
 - Moving a body from a script, with **Set Actor Location**, **Teleport** or **Move Character**, places it there at once; it is blended again from that place once physics moves it.
 - **Save Game** stores where the last physics step left a body, not the blended pose.
 - [Event On Hit](../scripting/class/event-on-hit.md) and the overlap events run after each step, so a frame can deliver several or none.
+- [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before each step, so it too runs several times in some frames and not at all in others. It reads where the last step left each body, not the blended pose.
 - Movement keeps the input your scripts give in a frame for every step of that frame. See [Movement](movement.md).
 
 ## Make an actor simulate
@@ -74,6 +84,7 @@ A Ground shape placed from **Place Actors** does not stop anything until you giv
 
 - [Add Impulse](../scripting/class/add-impulse.md) pushes a dynamic body. **Strength** defaults to 1.
 - [Add Force](../scripting/class/add-force.md) and [Add Torque](../scripting/class/add-torque.md) push and twist a dynamic body for one frame; call them every frame for a steady push.
+- [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before every physics step with the step's length. Put forces that depend on a body's position or speed there (springs, hover, drag, vehicles), so they act once per step on the body where the step starts and behave the same at any frame rate. Keep input, cameras, materials and the user interface in **Event Tick**.
 - [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md) and [Set Physics Angular Velocity In Degrees](../scripting/class/set-physics-angular-velocity-in-degrees.md) set how fast a body moves and spins; their **Get** nodes read it.
 - [Set Motion Type](../scripting/class/set-motion-type.md) switches a body between Dynamic, Kinematic and Static, for example to start or stop simulating it.
 - Setting a Rigid Body or Collider variable from a graph, such as **Mass** or **Is Trigger**, applies during Play.

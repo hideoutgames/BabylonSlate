@@ -200,7 +200,6 @@ export interface SceneSettings {
    */
   defaultCameraActorId: string | null;
   gravity: [number, number, number];
-  fixedTimestepMs: number;
   /**
    * Physics backend for this scene. Defaults from `viewportMode` on create;
    * a scene never mixes 2D and 3D physics worlds.
@@ -325,7 +324,6 @@ export function createDefaultSceneSettings(
     environmentLighting: {},
     defaultCameraActorId: null,
     gravity: [0, -9.81, 0],
-    fixedTimestepMs: 16.6667,
     physicsWorld: viewportMode === "2d" ? "2d" : "3d",
     grid: {
       snapEnabled: false,
@@ -754,10 +752,6 @@ export function normalizeSceneSettings(
     environmentLighting: normalizeEnvironmentLightingOverrides(source.environmentLighting),
     defaultCameraActorId: asNullableString(source.defaultCameraActorId),
     gravity: asNumberTuple3(source.gravity, defaults.gravity),
-    fixedTimestepMs:
-      typeof source.fixedTimestepMs === "number"
-        ? source.fixedTimestepMs
-        : defaults.fixedTimestepMs,
     physicsWorld,
     grid: {
       snapEnabled: grid.snapEnabled === true,

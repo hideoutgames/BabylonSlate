@@ -40,7 +40,7 @@ interface ScriptRuntimeOptions {
 interface ScriptRuntimeHost {
   world(): World;
   stopped(): boolean;
-  scriptHost(): Pick<ScriptHost, "replaceScripts" | "hooksFor" | "classTicks" | "invokeEvent" | "invokeGameShutdownEvent" | "bindInterfaceHandlers" | "scriptsFor" | "invokeEngineFunction" | "releaseObject">;
+  scriptHost(): Pick<ScriptHost, "replaceScripts" | "hooksFor" | "classTicks" | "invokeEvent" | "invokeGameShutdownEvent" | "bindInterfaceHandlers" | "scriptsFor" | "invokeEngineFunction" | "releaseObject" | "refreshPhysicsTickOwners">;
   /** The custom easing curves baked from the loaded Classes, by Class id: every load, empty when there are none. */
   customEasingCurvesBaked(curves: Record<string, number[]>): void;
   /** The Rich Text Decorators of the loaded Classes, by tag: every load, empty when there are none. */
@@ -173,7 +173,10 @@ export class ScriptRuntime {
       this.bakeCustomEasingCurves();
       this.loadRichTextDecorators();
       // Read the owners again: objects created while the modules loaded must bind the new handlers too.
-      for (const owner of this.liveScriptOwners()) this.host.scriptHost().bindInterfaceHandlers(owner);
+      const owners = this.liveScriptOwners();
+      for (const owner of owners) this.host.scriptHost().bindInterfaceHandlers(owner);
+      // A load can add or remove Event Physics Tick: the created owners register again from their new lineage.
+      this.host.scriptHost().refreshPhysicsTickOwners(owners.filter((owner) => this.admission.isCreated(owner)));
     });
     this.scriptSourceWork = work;
     return work;

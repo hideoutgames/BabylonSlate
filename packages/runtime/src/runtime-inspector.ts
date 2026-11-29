@@ -1,5 +1,5 @@
 import { runtimeEditWorldTransform } from "./runtime-transform-edit";
-import { POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform } from "@haptic/core";
+import { MAX_ACTOR_TICK_INTERVAL_SECONDS, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform } from "@haptic/core";
 import type {
   RuntimeIdentityCursor, RuntimeIdentityRow, RuntimeInspectorAction, RuntimeInspectorPayload,
   RuntimeInspectorRequest, RuntimeInspectorResult, RuntimeInspectorValue, RuntimeObjectIdentity,
@@ -149,9 +149,8 @@ export class RuntimeInspector {
     if (target instanceof Actor) {
       for (const [key, name, typeId] of [["name", "Name", "string"], ["visible", "Visible", "bool"], ["generateHitEvents", "Generate Hit Events", "bool"], ["generateOverlapEvents", "Generate Overlap Events", "bool"], ["tickOnPause", "Tick On Pause", "bool"]])
         values.set(key!, { key: key!, name: name!, typeId: typeId!, capability: "live" });
-      // Turned into whole steps when the actor spawns, as Event Tick is applied then.
-      values.set("tickInterval", { key: "tickInterval", name: "Tick Interval", typeId: "float", capability: "readOnly",
-        reason: "Set in the Class's Actor Defaults; it applies when the actor spawns." });
+      // Seconds the tick hook reads every frame, so a live edit applies from the next frame.
+      values.set("tickInterval", { key: "tickInterval", name: "Tick Interval", typeId: "float", capability: "live" });
     }
     for (const classId of this.host.world.classRegistry.ancestry(target.classId).reverse()) {
       for (const variable of engineScriptApiFor(classId)?.variables ?? []) {
@@ -395,6 +394,8 @@ function validateTransform(transform: SerializedTransform): void {
 }
 function validateProperty(target: Target, key: string, value: unknown): void {
   if (FORBIDDEN.has(key)) throw new Error("Structural authoring is read-only during Simulation Play.");
+  if (target instanceof Actor && key === "tickInterval" && (typeof value !== "number" || value < 0 || value > MAX_ACTOR_TICK_INTERVAL_SECONDS))
+    throw new Error(`Tick Interval must be between 0 and ${MAX_ACTOR_TICK_INTERVAL_SECONDS} seconds.`);
   if (target instanceof ActorComponent) {
     if (key === "motionType" && !["static", "dynamic", "kinematic"].includes(String(value))) throw new Error("Unknown physics motion type.");
     if (key === "projectionMode" && !["perspective", "orthographic"].includes(String(value))) throw new Error("Unknown camera projection mode.");

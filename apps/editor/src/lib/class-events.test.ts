@@ -12,21 +12,46 @@ describe("nativeEventStubs", () => {
     expect(stubs.map((stub) => stub.eventType)).toEqual([
       "flow.event.beginPlay",
       "flow.event.tick",
+      "flow.event.physicsTick",
       "flow.event.destroyed",
     ]);
+    expect(stubs.find((stub) => stub.eventType === "flow.event.physicsTick")?.name).toBe("Event Physics Tick");
   });
 
   it("defaults to Actor events when no parent class is given", () => {
     expect(nativeEventStubs().map((stub) => stub.eventType)).toEqual([
       "flow.event.beginPlay",
       "flow.event.tick",
+      "flow.event.physicsTick",
       "flow.event.destroyed",
     ]);
   });
 
+  it("offers Event Physics Tick on Actors, components and Scene and Scene Layer scripts only", () => {
+    const parents: Record<string, string> = {
+      Hud: "SceneLayerActor", SceneLayerActor: "Actor", Counter: "ActorComponent", ActorComponent: "Object",
+      Save: "GameSubsystem", GameSubsystem: "Subsystem", Weather: "SceneSubsystem", SceneSubsystem: "Subsystem", Subsystem: "Object",
+      Tools: "FunctionLibrary", Task: "BTTask", Scene: "Object", SceneLayer: "Object", Note: "Object",
+    };
+    const parentOf = (id: string) => parents[id] ?? null;
+    const tickable: SerializedGraph = {
+      nodes: [], edges: [], members: [{ id: "tickable", kind: "interface", name: "Tickable Object", assetGuid: "engine:TickableObject" }],
+    };
+    const offers = (parentClass: string, graph?: SerializedGraph) => {
+      const options = { parentClass, parentOf, ...(graph ? { graph } : {}) };
+      const listed = nativeEventStubs(options).some((stub) => stub.eventType === "flow.event.physicsTick");
+      // Events + and Add Node agree.
+      expect(isScriptCatalogNodeAllowed("flow.event.physicsTick", options)).toBe(listed);
+      return listed;
+    };
+    for (const parentClass of ["Actor", "Hud", "Counter", "Scene", "SceneLayer"]) expect(offers(parentClass)).toBe(true);
+    for (const parentClass of ["GameInstance", "Save", "Weather", "Tools", "Task"]) expect(offers(parentClass)).toBe(false);
+    expect(offers("Note", tickable)).toBe(false);
+  });
+
   it("exposes lifecycle events on ActorComponent descendants without Actor collision events", () => {
     const options = { parentClass: "Counter", parentOf: (id: string) => id === "Counter" ? "ActorComponent" : id === "ActorComponent" ? "Object" : null };
-    expect(nativeEventStubs(options).map((stub) => stub.eventType)).toEqual(["flow.event.beginPlay", "flow.event.tick", "flow.event.destroyed"]);
+    expect(nativeEventStubs(options).map((stub) => stub.eventType)).toEqual(["flow.event.beginPlay", "flow.event.tick", "flow.event.physicsTick", "flow.event.destroyed"]);
     for (const event of nativeEventStubs(options)) expect(isScriptCatalogNodeAllowed(event.eventType, options)).toBe(true);
     expect(isScriptCatalogNodeAllowed("flow.event.hit", options)).toBe(false);
   });
@@ -364,6 +389,7 @@ describe("nativeEventStubs", () => {
     ).toEqual([
       "flow.event.beginPlay",
       "flow.event.tick",
+      "flow.event.physicsTick",
       "flow.event.destroyed",
       "flow.event.scalabilityChanged",
       "flow.event.sceneLayerActorSwitchedTo",

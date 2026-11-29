@@ -1,7 +1,7 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
 import { multiplyQuats, rotatorToQuat, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
-import { World, writeObservedPose, writeObservedPosition, writeObservedRotation, type Actor, type ClassRegistry, type WorldInputProvider } from "@haptic/object-model";
+import { Actor, World, writeObservedPose, writeObservedPosition, writeObservedRotation, type ClassRegistry, type EngineObject, type WorldInputProvider } from "@haptic/object-model";
 import { AnimGraphRuntime } from "./anim-graph-runtime";
 import { rotateVector } from "./actor-world-transform";
 import { AudioParticleEmitter } from "./audio-particle-emitter";
@@ -295,6 +295,7 @@ export function createPhysics(
     kind: options.physicsWorld ?? options.playScene?.settings.physicsWorld ?? "3d",
     gravity: options.gravity ?? [0, -9.81, 0],
     havokWasmUrl: options.havokWasmUrl,
+    fixedStepSeconds: rt.dt,
     preferSoftware: options.preferSoftwarePhysics ?? false,
     pixelsPerUnit: options.pixelsPerUnit,
     tilemaps,
@@ -344,13 +345,17 @@ export function createConsole(rt: RuntimeComposition, options: RuntimeDriverOpti
 
 /**
  * World physics phase, once per frame: dynamic mesh updates and the Movement input latch, then the frame's fixed
- * physics steps (`TickPipeline.takePhysicsSteps`), each running ragdolls, the main and Scene Layer steps with
- * Movement before the solver, and Hit / Overlap events; then cables, spring arm probes and the frame's water time.
+ * physics steps (`TickPipeline.takePhysicsSteps`), each running Event Physics Tick, ragdolls, the main and Scene
+ * Layer steps with Movement before the solver, and Hit / Overlap events; then cables, spring arm probes and the frame's water time.
  */
 export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOptions, registry: ClassRegistry): World {
   let guidSeq = 0;
   // Built once: the physics phase runs every frame and must not allocate.
   const movementStep = (sync: PhysicsWorldSync) => rt.movement.step(rt.physicsStepSeconds, sync);
+  // Event Physics Tick runs for an owner its Event Tick would run for: an actor with Event Tick enabled, and the
+  // components, Scenes and Scene Layers admission lets run now (the main Scene ticking, a Scene Layer ready).
+  const admitPhysicsTick = (owner: EngineObject) =>
+    (!(owner instanceof Actor) || owner.tickEnabled) && rt.admission.canRun(owner);
   return new World({
     seed: options.seed,
     dt: rt.dt,
@@ -374,6 +379,10 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       // The steps, their syncs and their contact scripts see true poses, never the last frame's blend.
       if (steps > 0) interpolation.beginSteps();
       for (let step = 0; step < steps && !rt.stopped; step++) {
+        // Before the step reads the World: the event's forces, impulses and velocity writes act in this step, its
+        // transform writes are synced into it, and Movement steers after it.
+        rt.scriptHost.dispatchPhysicsTicks(stepSeconds, rt.world.clock.tickIndex, admitPhysicsTick);
+        if (rt.stopped) break;
         rt.ragdolls.sync();
         rt.physicsWaterClock.advance(stepSeconds);
         const waterTime = rt.physicsWaterClock.stepTime;
@@ -438,6 +447,7 @@ export function createTickPipeline(rt: RuntimeComposition, options: RuntimeDrive
     meterScripts: (meter) => rt.scriptHost.setCostMeter(meter),
   }, {
     dt: rt.dt,
+    maxPhysicsStepsPerFrame: rt.maxPhysicsStepsPerFrame,
     seed: rt.seed,
     generation: rt.sessionGeneration,
     mode: rt.sessionMode,

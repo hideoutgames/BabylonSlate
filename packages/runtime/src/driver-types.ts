@@ -65,8 +65,8 @@ import type { AnchorEntry } from "./stack-map";
 
 export interface RuntimeDriverOptions {
   sessionGeneration?: number;
-  /** Ticks between object collection passes (Project Settings › Garbage Collection Interval). */
-  garbageCollectionIntervalTicks?: number;
+  /** Real seconds between object collection passes (Project Settings › Garbage Collection Interval). */
+  garbageCollectionIntervalSeconds?: number;
   sessionMode?: GameSessionMode;
   /** Catalog identity only; registering an available class never reads its source. */
   classAssetGuids?: Readonly<Record<string, string>>;
@@ -95,7 +95,10 @@ export interface RuntimeDriverOptions {
   /** Game libraries of enabled gameplay Extensions, dependencies first (`extensions.<libraryName>` in scripts). */
   extensionLibraries?: readonly import("@haptic/core").ExtensionGameLibrary[];
   seed: number;
+  /** The fixed physics step in seconds, 1 / Physics Rate (Project Settings › Physics); default 1/60. */
   dt?: number;
+  /** Max Physics Steps Per Frame (Project Settings › Physics), 1..8; default 4. With `dt` it sets the frame clamp. */
+  maxPhysicsStepsPerFrame?: number;
   maxActors?: number;
   onCommand?: (command: CommandMessage) => void;
   /** Authored Input Action / Input Axis assets; the starter controls when omitted. */

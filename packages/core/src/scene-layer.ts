@@ -88,7 +88,6 @@ export type SceneLayerHitTest = (typeof SCENE_LAYER_HIT_TESTS)[number];
 
 export interface SceneLayerSettings {
   gravity: [number, number, number];
-  fixedTimestepMs: number;
   /** The design canvas (`sceneLayerCanvasRect`) and how Play scales it (`sceneLayerView`). Default Fullscreen, Root Center, Fit To Screen. */
   canvas: SceneLayerCanvasDesign;
   /** Where each instance's Layer Camera starts: its offset from the view the canvas sets. Default (0, 0). */
@@ -150,7 +149,6 @@ export function createDefaultSceneLayerSettings(): SceneLayerSettings {
   const defaults = createDefaultSceneSettings("2d");
   return {
     gravity: [...defaults.gravity] as [number, number, number],
-    fixedTimestepMs: defaults.fixedTimestepMs,
     canvas: createDefaultSceneLayerCanvasDesign(),
     cameraLocation: [0, 0],
     physicsEnabled: false,
@@ -189,7 +187,6 @@ export function normalizeSceneLayer(value: unknown): SerializedSceneLayer {
     name: typeof source.name === "string" ? source.name : scene.name,
     settings: {
       gravity: scene.settings.gravity,
-      fixedTimestepMs: scene.settings.fixedTimestepMs,
       canvas: normalizeSceneLayerCanvasDesign(sourceSettings.canvas),
       cameraLocation: normalizeCameraLocation2D(sourceSettings.cameraLocation),
       physicsEnabled: sourceSettings.physicsEnabled === true,
@@ -399,7 +396,6 @@ export function editorSceneToSceneLayer(
     name: scene.name,
     settings: {
       gravity: scene.settings.gravity,
-      fixedTimestepMs: scene.settings.fixedTimestepMs,
       canvas: scene.settings.layerCanvas,
       cameraLocation: scene.settings.cameraLocation2D,
       physicsEnabled: scene.settings.layerPhysicsEnabled === true,
@@ -432,7 +428,6 @@ export function sceneLayerToEditorScene(
       ...settings,
       environmentColor: [...SCENE_LAYER_PREVIEW_BACKGROUND],
       gravity: layer.settings.gravity,
-      fixedTimestepMs: layer.settings.fixedTimestepMs,
       cameraLocation2D: [...layer.settings.cameraLocation],
       layerPhysicsEnabled: layer.settings.physicsEnabled,
       layerTickOnPause: layer.settings.tickOnPause,

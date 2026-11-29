@@ -24,6 +24,12 @@ import { OWNED_ACTOR_GET_NODE_ID, OWNED_COMPONENT_GET_NODE_ID, OWNED_TIMELINE_CL
 
 export const NATIVE_CLASS_EVENT_TYPES: readonly string[] = ACTOR_LIFECYCLE_EVENTS.map((event) => event.eventType);
 
+/**
+ * Event Physics Tick: opt-in (never seeded), on Actors, Actor Components and Scene and Scene Layer scripts, the owners
+ * of the physics bodies a fixed step simulates. The Game Instance, subsystems and Tickable Objects do not get it.
+ */
+const PHYSICS_TICK_EVENT_TYPE = "flow.event.physicsTick";
+
 /** Default new graphs seed these Actor natives; Destroyed stays in Events +. */
 const SEEDED_NATIVE_EVENT_TYPES = [
   "flow.event.beginPlay",
@@ -75,6 +81,7 @@ export const NATIVE_EVENT_TITLES: Record<string, string> = {
   "flow.event.gameLoaded": "Event On Game Loaded",
   "flow.event.beginPlay": "Event Begin Play",
   "flow.event.tick": "Event Tick",
+  "flow.event.physicsTick": "Event Physics Tick",
   "flow.event.destroyed": "Event On Actor Destroyed",
   "flow.event.init": "Event On Init",
   "flow.event.end": "Event On End",
@@ -150,6 +157,7 @@ const OVERLAY_MOUSE_EVENT_TYPE_IDS = [
 const ACTOR_EVENT_TYPE_IDS = [
   "flow.event.beginPlay",
   "flow.event.tick",
+  PHYSICS_TICK_EVENT_TYPE,
   "flow.event.destroyed",
   "flow.event.commandRun",
   "flow.event.hit",
@@ -206,8 +214,8 @@ function ancestryChain(options?: ClassEventOptions): string[] {
 
 /**
  * SceneScript (`Scene:<guid>`) and SceneLayerScript (`SceneLayer:<guid>`)
- * chains: the script runs as the Scene or layer object, with Begin Play, Tick
- * and Destroyed like an Actor.
+ * chains: the script runs as the Scene or layer object, with Begin Play, Tick,
+ * Physics Tick and Destroyed like an Actor.
  */
 function isEmbeddedScriptChain(chain: readonly string[]): boolean {
   return chain.includes("Scene") || chain.includes("SceneLayer");
@@ -528,6 +536,7 @@ export function isScriptCatalogNodeAllowed(
   }
   if (
     nodeId === "flow.event.beginPlay" ||
+    nodeId === PHYSICS_TICK_EVENT_TYPE ||
     nodeId === "flow.event.destroyed"
   ) {
     return chain.includes("Actor") || chain.includes("ActorComponent") || isEmbeddedScriptChain(chain);
