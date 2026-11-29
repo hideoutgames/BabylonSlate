@@ -25,6 +25,7 @@ import { ensureLatticeShadowAdapter, releaseLatticeShadowAdapter, setLatticeBind
 import { ensureNativeLatticeShadowDepthWrapper, releaseNativeLatticeShadowDepthWrapper } from "./native-lattice-shadow";
 import { canCacheShadowMaterial } from "./shadow-material-policy";
 import { TextureQualityPlugin } from "./texture-quality";
+import { ResourceCache } from "./resource-cache";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -150,11 +151,66 @@ describe("shadow material cache policy", () => {
     material.build();
     await rebuilt;
     expect(canCacheShadowMaterial(material, mesh)).toBe(false);
+    // A masked default (nothing wired into Alpha Clip or Opacity) is a static cutout, drawn by its own depth wrapper.
     const masked = createDefaultMaterialDocument();
     masked.blendMode = "masked";
-    expect(
-      canCacheShadowMaterial(await compiledMaterial(scene, masked), mesh),
-    ).toBe(false);
+    const cutout = await compiledMaterial(scene, masked);
+    expect([cutout.shadowDepthWrapper !== null, canCacheShadowMaterial(cutout, mesh)]).toEqual([true, true]);
+  });
+
+  describe("cutouts", () => {
+    /** A Masked Surface whose Alpha Clip is `source`'s `pin`, with the extra nodes the source reads. */
+    function cutoutDocument(source: MaterialDocument["nodes"][number], pin: string, extra: MaterialDocument["nodes"] = [], edges: MaterialDocument["edges"] = []): MaterialDocument {
+      const document = createDefaultMaterialDocument();
+      document.blendMode = "masked";
+      document.nodes.push(source, ...extra);
+      document.edges.push(...edges, { id: "to-clip", sourceNodeId: source.id, sourcePinId: pin, targetNodeId: "output", targetPinId: "alphaClip" });
+      return document;
+    }
+    const node = (id: string, type: string, properties: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, properties });
+
+    it.each([
+      ["a parameter", cutoutDocument(node("cut", "param.float", { name: "Cut", value: [0.7] }), "out"), true],
+      ["arithmetic on the mesh's UV", cutoutDocument(node("split", "vector.split"), "x", [node("uv", "input.uv")],
+        [{ id: "uv-split", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "split", targetPinId: "value" }]), true],
+      ["Time", cutoutDocument(node("time", "input.time"), "time"), false],
+      ["a Panner, which reads the game's clock when its Time is unwired", cutoutDocument(node("split", "vector.split"), "x", [node("pan", "texture.panner")],
+        [{ id: "pan-split", sourceNodeId: "pan", sourcePinId: "out", targetNodeId: "split", targetPinId: "value" }]), false],
+      ["World Position", cutoutDocument(node("world", "input.worldPosition"), "position"), false],
+      ["a Per Instance parameter", cutoutDocument(node("cut", "param.float", { name: "Cut", value: [0.7], perInstance: true }), "out"), false],
+    ] as const)("caches a cutout built from %s only when nothing it reads changes unobserved", async (_name, document, cacheable) => {
+      const { scene, mesh } = fixture();
+      const material = await compiledMaterial(scene, document);
+      mesh.material = material;
+      expect(material.shadowDepthWrapper).not.toBeNull();
+      expect(canCacheShadowMaterial(material, mesh)).toBe(cacheable);
+    });
+
+    it("caches a static cutout's texture only while it samples an asset's texture, and stops for a faded mesh", async () => {
+      const { scene, mesh } = fixture();
+      const cache = new ResourceCache();
+      const asset = cache.acquireTexture("mask", scene.getEngine(), new Uint8Array([1, 2, 3])).resource as Texture;
+      // A capture's or a dynamic texture's texels change in place, unseen.
+      const capture = new Texture(null, scene);
+      let bound: Texture = asset;
+      const lowered = lowerMaterialDocument(cutoutDocument(node("sample", "texture.sample", { textureGuid: "mask" }), "a"));
+      if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+      const result = compileMaterialPlan(lowered.plan, { scene, name: "textured cutout", resolveTexture: () => bound });
+      if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+      await result.ready;
+      mesh.material = result.material;
+      expect(canCacheShadowMaterial(result.material, mesh)).toBe(true);
+      mesh.visibility = 0.5;
+      expect(canCacheShadowMaterial(result.material, mesh)).toBe(false);
+      mesh.visibility = 1;
+      result.dispose();
+      bound = capture;
+      const live = compileMaterialPlan(lowered.plan, { scene, name: "captured cutout", resolveTexture: () => bound });
+      if (!live.ok) throw new Error(JSON.stringify(live.diagnostics));
+      await live.ready;
+      expect(canCacheShadowMaterial(live.material, mesh)).toBe(false);
+      live.dispose();
+    });
   });
 
   it("keeps a compiler result cacheable after the compiler rebuilds it for a texture that loaded", async () => {

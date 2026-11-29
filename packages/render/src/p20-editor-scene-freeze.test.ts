@@ -591,6 +591,25 @@ describe("p20-editor-scene-freeze", () => {
     expect(handle.scene.skipFrustumClipping).toBe(false);
   });
 
+  it("leaves Play's Materials to Babylon's Intermediate priority, which freezes each once ready so later checks skip its defines", async () => {
+    // The break: Play recomputing every Material's defines on each draw (a second freeze mechanism would be one too).
+    const handle = playHandle();
+    handle.setMaterialDocuments(new Map([["mat-1", createDefaultMaterialDocument()]]));
+    handle.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "box", meshAssetGuid: null });
+    handle.applyCommand({ type: "assignMaterial", slotId: 1, materialAssetGuid: "mat-1" });
+    await handle.prewarmSceneMaterials();
+    const material = handle.scene.materials.find((entry) => entry.name === "material:mat-1") as NodeMaterial;
+    const mesh = handle.scene.meshes.find((entry) => entry.material === material && entry.subMeshes?.length);
+    expect(mesh).toBeTruthy();
+    const subMesh = mesh!.subMeshes[0]!;
+    expect(material.isReadyForSubMesh(mesh!, subMesh)).toBe(true);
+    expect(material.isFrozen).toBe(true);
+    const prepare = vi.spyOn(material as unknown as { _prepareDefinesForAttributes: () => void }, "_prepareDefinesForAttributes");
+    handle.scene.incrementRenderId();
+    expect(material.isReadyForSubMesh(mesh!, subMesh)).toBe(true);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it("skips editor material freeze on Play after prewarm", async () => {
     const handle = playHandle();
     handle.setMaterialDocuments(

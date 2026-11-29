@@ -72,7 +72,7 @@ import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
-import { registerCacheableShadowMaterial } from "./shadow-material-policy";
+import { hasStaticShadowCutout, registerCacheableShadowMaterial, registerStaticShadowCutout } from "./shadow-material-policy";
 import { prepareNodeMaterialParticleBindings } from "./node-material-particles";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import { SharedOutlineIdentityBlock, SharedOutlineOutputBlock } from "./shared-outline-output-block";
@@ -1352,6 +1352,8 @@ export function compileMaterialPlan(
     // Static opaque surfaces retain Babylon's cheap native/cached path. Water never casts, so a water variant needs none.
     if (!options.water && (!plan.outputFlags.identityWorldPositionOffset || plan.blendMode === "masked"))
       ensureAuthoredShadowDepthWrapper(material);
+    // A cutout built only from inputs the shadow refresh observes caches its maps as an opaque caster does.
+    if (!options.water && !options.overlay && hasStaticShadowCutout(plan)) registerStaticShadowCutout(material);
     material.onDisposeObservable.addOnce(() => {
       waterVariantFactories.delete(material);
       variantRegistration.unregister();

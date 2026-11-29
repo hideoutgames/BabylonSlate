@@ -135,6 +135,49 @@ describe("water contact worker client", () => {
     expect(FakeWorker.created[0]!.terminated).toBe(true);
   });
 
+  it("keeps a job whose timeout ran late behind a busy main thread, and fails it once the thread was free that long", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const raster = await client();
+    const { WATER_CONTACT_WORKER_TIMEOUT_MS } = await import("./water-contact-worker-client");
+    const answered = raster.run(job());
+    const worker = FakeWorker.created[0]!;
+    // A load or a slow frame held the thread for half a minute: the timeout runs long after it was due, and the reply
+    // that waited behind it still lands.
+    now = 30_000;
+    await vi.advanceTimersByTimeAsync(WATER_CONTACT_WORKER_TIMEOUT_MS);
+    expect(raster.available).toBe(true);
+    worker.reply({ id: worker.sent[0]!.id, texels: new Uint8Array([7]) });
+    expect(Array.from(await answered)).toEqual([7]);
+    // A job the worker leaves unanswered for the whole timeout while the thread was free fails the worker.
+    const silent = raster.run(job()).then(() => "answered", () => "failed");
+    now += WATER_CONTACT_WORKER_TIMEOUT_MS;
+    await vi.advanceTimersByTimeAsync(WATER_CONTACT_WORKER_TIMEOUT_MS);
+    expect(await silent).toBe("failed");
+    expect(raster.available).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("times a job waiting behind another from the answer before it, not from when it was sent", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const raster = await client();
+    const { WATER_CONTACT_WORKER_TIMEOUT_MS } = await import("./water-contact-worker-client");
+    const first = raster.run(job()), second = raster.run(job()).then(() => "answered", () => "failed");
+    const worker = FakeWorker.created[0]!;
+    // A slow first job (a busy CPU) answers just in time; the second, sent with it, has had no time of its own yet.
+    await vi.advanceTimersByTimeAsync(WATER_CONTACT_WORKER_TIMEOUT_MS - 1);
+    worker.reply({ id: worker.sent[0]!.id, texels: new Uint8Array([1]) });
+    await first;
+    await vi.advanceTimersByTimeAsync(WATER_CONTACT_WORKER_TIMEOUT_MS - 1);
+    expect(raster.available).toBe(true);
+    worker.reply({ id: worker.sent[1]!.id, texels: new Uint8Array([2]) });
+    expect(await second).toBe("answered");
+    expect(raster.available).toBe(true);
+  });
+
   it("does not exist where workers do not", async () => {
     vi.stubGlobal("Worker", undefined);
     const { sharedContactRaster } = await import("./water-contact-worker-client");

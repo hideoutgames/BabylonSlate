@@ -130,9 +130,10 @@ export function setRetainedShadowCasters(scene: Scene, enabled: boolean): void {
 /**
  * What the scheduler's walk found of a caster. `world` is the world matrix the walk computed, which a walked frame's
  * layers read in place of asking the mesh again (Babylon re-checks a world matrix once per render id, and every map
- * layer is one); absent where the scheduler gives none.
+ * layer is one); absent where the scheduler gives none. `cutout`: a safe caster whose Material's own depth variant cuts
+ * its shadow (a static cutout), which the shared buffer's plain depth cannot draw.
  */
-export type RetainedCasterState = { readonly revision: number; readonly safe: boolean; readonly world?: Matrix | null };
+export type RetainedCasterState = { readonly revision: number; readonly safe: boolean; readonly cutout?: boolean; readonly world?: Matrix | null };
 
 type GeometryRange = {
   geometry: Geometry;
@@ -652,7 +653,7 @@ export class RetainedShadowCasters {
     const parts = source.subMeshes;
     // A caged caster can be safe (its cage is tracked), but the shared buffer draws its undeformed geometry: the cage's
     // depth is drawn by its Material's lattice wrapper. A cage's arrival or departure moves the caster's revision.
-    const retainable = state.safe && source instanceof Mesh && !!geometry && !!parts?.length && !levels && !isAutoLodMaster(source) &&
+    const retainable = state.safe && !state.cutout && source instanceof Mesh && !!geometry && !!parts?.length && !levels && !isAutoLodMaster(source) &&
       !hasMeshLatticeDeformer(mesh) && !hasMeshLatticeDeformer(source) &&
       !source.hasThinInstances && source.overrideRenderingFillMode === null &&
       material.fillMode === Material.TriangleFillMode && !isSmoothNormalShadowCaster(mesh) && !isSmoothNormalShadowCaster(source);
