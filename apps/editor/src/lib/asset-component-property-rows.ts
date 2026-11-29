@@ -146,12 +146,15 @@ export function codeComponentPropertyRows(
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
-  const codeRow = assetRow(actorId, component, CODE_COMPONENT_CODE_PROPERTY, "Code", [CODE_ASSET_TYPE], update, context, "Pick Code");
+  // Only a Code asset whose class is an Actor Component runs on a Code Component.
+  const runsOnComponent = (entry: string) => context.classAncestry?.(entry).includes("ActorComponent") ?? true;
+  const codeRow = assetRow(actorId, component, CODE_COMPONENT_CODE_PROPERTY, "Code", [CODE_ASSET_TYPE], update, context, "Pick Code",
+    undefined, undefined, runsOnComponent);
   const guid = componentPropertyGuid(component, CODE_COMPONENT_CODE_PROPERTY);
   const header = guid ? context.assetPayload?.(guid) : undefined;
-  const rootClass = typeof header?.rootClass === "string" ? header.rootClass : null;
+  // A binding that stopped being an Actor Component class (its Parent changed) stays, flagged.
   const rows: PropertyRow[] = [
-    guid && rootClass && rootClass !== "ActorComponent"
+    guid && context.classAncestry && context.classAncestry(guid).length > 0 && !runsOnComponent(guid)
       ? { ...codeRow, error: `${context.assetLabel(guid) ?? "This Code asset"} is not an Actor Component class, so it does not run on a Code Component.` }
       : codeRow,
   ];

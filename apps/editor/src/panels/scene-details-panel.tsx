@@ -42,6 +42,7 @@ import {
   normalizeScenePostProcessStack,
   waterKindForClass,
   DEFORMER_COMPONENT_CLASS_ID,
+  isClassAssetType,
 } from "@haptic/core";
 import { PlusIcon } from "lucide-react";
 import {
@@ -83,6 +84,8 @@ import {
   type AssetPickRequest,
   type ComponentPropertyContext,
 } from "../lib/component-property-rows";
+import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
+import { classIdFromClassAsset } from "../lib/class-asset-lookup";
 import {
   classParentLookup,
   materialPickerEntries,
@@ -595,6 +598,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       assetLabel,
       assetType,
       assetPayload: (guid) => assetRegistry?.getByGuid?.(guid)?.header.payload,
+      classAncestry: (guid) => {
+        const asset = assetRegistry?.getByGuid?.(guid);
+        return asset && isClassAssetType(asset.header.type) ? walkAncestry(classIdFromClassAsset(asset), parentOf) : [];
+      },
       modelMaterialSlots: (guid) => normalizeModelPayload(
         modelDocuments.find((doc) => doc.ref.path === assetRegistry?.getByGuid?.(guid)?.path)?.content
           ?? assetRegistry?.getByGuid?.(guid)?.header.payload ?? {},
@@ -1076,7 +1083,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         onOpenChange={(open) => {
           if (!open) setAssetPick(null);
         }}
-        assets={materialSlotPickerAssets(assetPick?.materialDomain, pickerAssets, (guid) => materialDomains[guid],
+        assets={materialSlotPickerAssets(assetPick?.materialDomain, pickRequestAssets(assetPick, pickerAssets), (guid) => materialDomains[guid],
           pickedMeshesHaveModels ? MODEL_MATERIALS_PICKER_ENTRY : undefined)}
         allowedTypes={assetPick?.allowedTypes}
         // Domain rows (Text Material) only accept Materials of that domain, so
@@ -1086,7 +1093,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         title={assetPick?.title ?? "Pick Asset"}
         allowNone
         onPick={(guid) => {
-          if (!assetPick) return;
+          if (!assetPick || !pickRequestTakes(assetPick, guid)) return;
           if (!materialSlotTakes(assetPick.materialDomain, guid, (entry) => materialDomains[entry], [MODEL_MATERIALS_PICKER_ENTRY.guid])) return;
           const { componentId, property } = assetPick;
           batchSceneChange(() => {

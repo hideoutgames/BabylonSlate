@@ -316,8 +316,8 @@ export function projectAddComponentItems(
     if (!ancestry.includes("ActorComponent")) continue;
     if (ancestry.includes("Actor")) continue;
     if (ancestry.some((id) => HIDDEN_COMPONENT_ANCESTORS.has(id))) continue;
-    // An Actor Component Code asset adds both ways: as a Code Component bound to it (also what dropping it on an
-    // actor adds), and as its own project component class, like a Class.
+    // An Actor Component Code asset adds both ways: as a Code Component bound to it, and as its own project
+    // component class, like a Class.
     if (type === CODE_ASSET_TYPE && binding) {
       items.push({
         id: `asset-${asset.header.guid}`,

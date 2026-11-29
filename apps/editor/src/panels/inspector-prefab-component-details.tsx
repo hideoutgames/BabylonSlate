@@ -3,6 +3,7 @@ import { normalizeModelPayload } from "@haptic/assets";
 import {
   componentHasTransform,
   identitySerializedTransform,
+  isClassAssetType,
   isFocusTargetClass,
   normalizeRenderTargetCaptureProperties,
   parseOverlayPanelProperties,
@@ -42,6 +43,8 @@ import {
 } from "../lib/component-property-rows";
 import { materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
+import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
+import { classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import {
   MATERIAL_DOCUMENT_KINDS,
@@ -114,6 +117,11 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
       collisionPresets,
       assetLabel,
       assetType,
+      assetPayload: (guid) => assetRegistry?.getByGuid?.(guid)?.header.payload,
+      classAncestry: (guid) => {
+        const asset = assetRegistry?.getByGuid?.(guid);
+        return asset && isClassAssetType(asset.header.type) ? walkAncestry(classIdFromClassAsset(asset), parentOf) : [];
+      },
       materialDomain: (guid) => materialDomains[guid],
       modelMaterialSlots: (guid) => normalizeModelPayload(
         modelDocuments.find((doc) => doc.ref.path === assetRegistry?.getByGuid?.(guid)?.path)?.content
@@ -173,7 +181,7 @@ function PrefabAssetPicker({
       onOpenChange={(open) => {
         if (!open) setAssetPick(null);
       }}
-      assets={materialSlotPickerAssets(assetPick?.materialDomain, pickerAssets, (guid) => materialDomains[guid],
+      assets={materialSlotPickerAssets(assetPick?.materialDomain, pickRequestAssets(assetPick, pickerAssets), (guid) => materialDomains[guid],
         assetPick?.property === "materialGuid" && modelMaterials ? MODEL_MATERIALS_PICKER_ENTRY : undefined)}
       allowedTypes={assetPick?.allowedTypes}
       // A domain row's Create New makes a Material of that domain; a parentless Instance would be refused.
@@ -182,7 +190,7 @@ function PrefabAssetPicker({
       title={assetPick?.title ?? "Pick Asset"}
       allowNone
       onPick={(guid) => {
-        if (!assetPick) return;
+        if (!assetPick || !pickRequestTakes(assetPick, guid)) return;
         if (!materialSlotTakes(assetPick.materialDomain, guid, (entry) => materialDomains[entry], [MODEL_MATERIALS_PICKER_ENTRY.guid])) return;
         onPick(assetPick, guid);
         setAssetPick(null);

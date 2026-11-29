@@ -11,7 +11,7 @@ Runs a [Code](../assets/code.md) asset's class on an actor, as a component of th
 
 | Setting | Description |
 | --- | --- |
-| Code | The Code asset to run. Its class must extend Actor Component. |
+| Code | The Code asset to run. The picker lists only Code assets whose class extends Actor Component; one whose Parent was changed later stays, marked with an error, until you pick another. |
 | One row per class field | This component's own value for the field. **Reset** returns to the class's value. |
 
 ## Notes
