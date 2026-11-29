@@ -67,7 +67,7 @@ import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
 import { sceneOutputScale } from "./scene-output-scale";
 import type { RenderPerformanceSample } from "./render-performance";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, type ParticleLibraryEmitter } from "@haptic/assets";
+import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, normalizeTilesetPayload, setTile, type ParticleLibraryEmitter } from "@haptic/assets";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import { encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { nativePreparationForEngine } from "./native-preparation";
@@ -3918,6 +3918,58 @@ describe("Play createEngine view", () => {
       const rebuilt = handle.editor!.sync.meshForActor("a")!;
       expect(previous.isDisposed()).toBe(true);
       expect(rebuilt.isDisposed()).toBe(false);
+      expect(preview.renderList).toContain(rebuilt);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
+    } finally {
+      previewRenders.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-lists the camera preview's meshes on its next draw after a live Tilemap edit rebuilds them", async () => {
+    const engine = sharedEngine();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    // The preview RTT is not in the scene's texture list: read it from the draw that refreshes it.
+    const previewRenders = vi.spyOn(RenderTargetTexture.prototype, "render");
+    try {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+      handles.push(handle);
+      // No atlas image: the Tileset draws one placeholder colour per tile. Chunks of 2x2 cells.
+      const tileset = normalizeTilesetPayload({ textureGuid: null, atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16 });
+      const tilemap = setTile({ ...createDefaultTilemapPayload(), chunkSize: 2, tilesets: [{ guid: "tileset", firstGid: 1, tileCount: 2 }] },
+        "layer-1", 0, 0, 1);
+      handle.setMeshAssets({ tilemaps: new Map([["tilemap", tilemap]]), tilesets: new Map([["tileset", tileset]]) });
+      const camera = createActor("cam", "Camera", {
+        components: [{ id: "camera", classId: "CameraComponent", properties: { fieldOfView: 60 } }],
+      });
+      const ground = createActor("ground", "Ground", {
+        components: [{ id: "tilemap-component", classId: "TilemapComponent", properties: { assetGuid: "tilemap" } }],
+      });
+      const sceneData = { ...createDefaultScene(), actors: [camera, ground] };
+      handle.loadScene(sceneData);
+      handle.editor!.syncSelectionDebug({ sceneData, selectedActorIds: [camera.id] });
+      const preview = previewRenders.mock.contexts.at(-1) as RenderTargetTexture;
+      const root = handle.editor!.sync.meshForActor("ground")!;
+      const chunk = root.getChildMeshes()[0]!;
+      expect(preview.renderList).toContain(chunk);
+      const nextDraw = () => vi.advanceTimersByTime(1000 / DEFAULT_CAMERA_PREVIEW_FRAME_RATE);
+
+      // A painted cell rebuilds its chunk mesh at once; nothing calls refreshRenderTargets.
+      const painted = setTile(tilemap, "layer-1", 1, 0, 2);
+      handle.setLiveTilemap("tilemap", painted, "open:1");
+      const repainted = root.getChildMeshes()[0]!;
+      expect(chunk.isDisposed()).toBe(true);
+      nextDraw();
+      expect(preview.renderList).toContain(repainted);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
+
+      // Hiding the layer rebuilds the actor's whole visual once its models settle.
+      handle.setLiveTilemap("tilemap", { ...painted, layers: painted.layers.map((layer) => ({ ...layer, visible: false })) }, "open:2");
+      await handle.whenEditorModelsReady();
+      const rebuilt = handle.editor!.sync.meshForActor("ground")!;
+      expect(rebuilt).not.toBe(root);
+      expect(root.isDisposed()).toBe(true);
+      nextDraw();
       expect(preview.renderList).toContain(rebuilt);
       expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
     } finally {
