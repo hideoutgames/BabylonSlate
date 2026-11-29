@@ -1,142 +1,189 @@
-import { StrictMode, useState } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MultilineTextField } from "@haptic/editor-kit";
-import { TextEditorWorkspace } from "../components/text-editor-workspace";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DocumentRef } from "@haptic/core";
-import type { OpenDocument } from "../services/document-service";
+import { MultilineTextField } from "@haptic/editor-kit";
+import { MAIN_CLASS_FILE, documentId, type SerializedGraph } from "@haptic/core";
+import { TextEditorWorkspace } from "../components/text-editor-workspace";
 import {
-  clearTextEditorSessions,
-  getTextEditorSession,
-  listTextEditorSessions,
-} from "../services/text-editor-sessions";
-import { useTextEditorTab, type TextEditorTabOptions } from "./use-text-editor-tab";
+  DocumentProvider,
+  useDocumentActions,
+  useOpenDocument,
+  type DocumentActions,
+} from "../context/document-context";
+import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
+import { installMemoryOpfs, unmountDocumentProvider } from "../testing/real-document-provider";
+import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
+import { getTextEditorSession, listTextEditorSessions } from "../services/text-editor-sessions";
+import { LOGIC_GRAPH_LOCATION } from "./graph-location";
+import { useTextEditorTab } from "./use-text-editor-tab";
 
-const SOURCE = "graph:assets/Player.class.hasset";
-const SESSION = `${SOURCE}#node:n1:formula`;
+// Stand-ins shared by real-provider tests: see ../testing/real-document-provider.
+const provider = vi.hoisted(() => () => import("../testing/real-document-provider"));
+vi.mock("../lib/engine-plugins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-plugins")>()),
+  ensureEnginePluginStorage: (await provider()).emptyEngineStorage,
+}));
+vi.mock("../lib/engine-plugin-library", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-plugin-library")>()),
+  ensureEnginePluginLibrary: (await provider()).emptyEngineLibrary,
+}));
+vi.mock("../lib/engine-extensions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-extensions")>()),
+  ensureEngineExtensionStorage: (await provider()).emptyEngineStorage,
+}));
+vi.mock("../lib/engine-extension-library", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/engine-extension-library")>()),
+  ensureEngineExtensionLibrary: (await provider()).emptyEngineLibrary,
+}));
+vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@haptic/render/scene-load-readiness")>()),
+  waitForSceneLoadingPaint: async () => {},
+}));
+
+const CLASS_REF = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+const CLASS_ID = documentId(CLASS_REF);
+const SESSION = `${CLASS_ID}#node:mx:formula`;
 const TAB = `text-editor:${SESSION}`;
 
-const harness = vi.hoisted(() => ({
-  openTransientDocument: vi.fn((ref: { kind: string; path: string }) => `${ref.kind}:${ref.path}`),
-  closeDocument: vi.fn(),
-  openDocuments: [] as unknown[],
-}));
+const seen: {
+  actions: DocumentActions | null;
+  documents: DocumentStateProbe | null;
+  field: ReturnType<typeof useTextEditorTab> | null;
+} = { actions: null, documents: null, field: null };
 
-vi.mock("../context/document-workspace-context", () => ({
-  useDocumentWorkspace: () => ({ documentId: SOURCE }),
-}));
-vi.mock("../context/document-context", async () =>
-  (await import("../testing/document-context-mock")).documentContextMock(() => harness),
-);
-
-let open: (() => void) | undefined;
-function Field(props: Partial<TextEditorTabOptions>) {
-  open = useTextEditorTab({
-    fieldKey: "node:n1:formula",
-    title: "Formula",
-    mode: "formula",
-    value: "y = 1",
-    onChange: () => {},
-    ...props,
-  });
+function Probe() {
+  seen.actions = useDocumentActions();
+  seen.documents = useDocumentStateProbe();
   return null;
 }
 
-beforeEach(() => {
-  vi.useFakeTimers();
-  harness.openTransientDocument.mockClear();
-  harness.closeDocument.mockClear();
-  harness.openDocuments = [{
-    id: SOURCE,
-    ref: { kind: "graph", path: "assets/Player.class.hasset", label: "Player Class" },
-    content: { nodes: [], edges: [] },
-    layout: null,
-    dirty: false,
-  } satisfies OpenDocument];
-});
+/** The Math Expression Formula field as the Class Inspector shows it. */
+function FormulaField() {
+  const doc = useOpenDocument(CLASS_ID);
+  const node = (doc?.content as SerializedGraph | null | undefined)?.nodes.find((entry) => entry.id === "mx");
+  const value = typeof node?.data.formula === "string" ? node.data.formula : "";
+  seen.field = useTextEditorTab({
+    field: { kind: "graph-node", property: "formula", location: LOGIC_GRAPH_LOCATION, functionId: null, nodeId: "mx" },
+    title: "Formula",
+    mode: "formula",
+    value,
+  });
+  return <MultilineTextField label="Formula" value={value} onChange={seen.field.commit} onOpenInTab={seen.field.openInTab} data-testid="formula" />;
+}
 
-afterEach(() => {
-  cleanup();
-  act(() => vi.runAllTimers());
-  vi.useRealTimers();
-  clearTextEditorSessions();
+/** The Class's Inspector field (while selected) and the Text Editor tab's page (while open). */
+function App({ field, tab }: { field: boolean; tab: boolean }) {
+  return (
+    <DocumentProvider>
+      <Probe />
+      {field ? <DocumentWorkspaceProvider documentId={CLASS_ID}><FormulaField /></DocumentWorkspaceProvider> : null}
+      {tab ? <TextEditorWorkspace sessionId={SESSION} active /> : null}
+    </DocumentProvider>
+  );
+}
+
+function classGraph(): SerializedGraph | null {
+  return (seen.actions!.getOpenDocuments().find((doc) => doc.id === CLASS_ID)?.content as SerializedGraph | null) ?? null;
+}
+const formula = () => classGraph()?.nodes.find((node) => node.id === "mx")?.data.formula;
+const tabOpen = () => seen.actions!.getOpenDocuments().some((doc) => doc.id === TAB);
+
+/** A new project whose Main Class holds a Math Expression, saved, with its Formula field shown. */
+async function openClassWithFormula() {
+  const view = render(<App field={false} tab={false} />);
+  await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+  await act(() => seen.actions!.createEmptyProject("Text Tabs", { kind: "2d" }));
+  act(() => seen.actions!.updateProjectSettings({ compileOnSave: false }));
+  await act(() => seen.actions!.openDocument(CLASS_REF));
+  const graph = classGraph()!;
+  await act(() => seen.actions!.applyGraphChange(CLASS_ID, {
+    ...graph,
+    nodes: [...graph.nodes, { id: "mx", type: "math.expression", position: { x: 0, y: 0 }, data: { formula: "y = a * 2" } }],
+  }));
+  await act(() => seen.actions!.saveAll());
+  view.rerender(<App field tab={false} />);
+  return view;
+}
+
+function typeInTab(value: string) {
+  const editor = screen.getByRole("textbox", { name: "Formula" }) as HTMLTextAreaElement;
+  fireEvent.change(editor, { target: { value } });
+  fireEvent.blur(editor, { relatedTarget: document.body });
+}
+
+beforeEach(installMemoryOpfs);
+
+afterEach(async () => {
+  await unmountDocumentProvider(seen.documents, seen.actions);
+  seen.actions = null;
+  seen.documents = null;
+  seen.field = null;
 });
 
 describe("useTextEditorTab", () => {
-  it("opens one Text Editor tab for the field, named after it and its document, and reopening reuses it", () => {
-    render(<Field />);
-    expect(listTextEditorSessions()).toEqual([]);
-    act(() => open!());
-    const ref: DocumentRef = { kind: "text-editor", path: SESSION, label: "Formula: Player Class" };
-    expect(harness.openTransientDocument.mock.calls).toEqual([[ref]]);
-    expect(getTextEditorSession(SESSION)).toMatchObject({ sourceDocumentId: SOURCE, mode: "formula", value: "y = 1", readOnly: false });
-    act(() => open!());
-    expect(harness.openTransientDocument.mock.calls).toEqual([[ref], [ref]]);
+  it("opens one Text Editor tab for the field, named after it and its document, and reopening activates it", async () => {
+    await openClassWithFormula();
+    act(() => seen.field!.openInTab());
+    const tab = seen.actions!.getOpenDocuments().find((doc) => doc.id === TAB);
+    expect(tab?.ref.label).toBe(`Formula: ${seen.actions!.getOpenDocuments().find((doc) => doc.id === CLASS_ID)!.ref.label}`);
+    expect(seen.documents!.activeDocumentId).toBe(TAB);
+    expect(getTextEditorSession(SESSION)).toMatchObject({ sourceDocumentId: CLASS_ID, mode: "formula", value: "y = a * 2", fieldMounted: true });
+
+    act(() => seen.actions!.setActiveDocument(CLASS_ID));
+    act(() => seen.field!.openInTab());
+    expect(seen.documents!.activeDocumentId).toBe(TAB);
+    expect(seen.actions!.getOpenDocuments().filter((doc) => doc.ref.kind === "text-editor")).toHaveLength(1);
     expect(listTextEditorSessions()).toHaveLength(1);
   });
 
-  it("keeps the session current and commits through the field's latest onChange", () => {
-    const first = vi.fn();
-    const latest = vi.fn();
-    const view = render(<Field onChange={first} />);
-    act(() => open!());
-    view.rerender(<Field onChange={latest} value="y = 2" error="Line 1" disabled />);
-    expect(getTextEditorSession(SESSION)).toMatchObject({ value: "y = 2", error: "Line 1", readOnly: true });
-    getTextEditorSession(SESSION)!.commit("y = 3");
-    expect(first).not.toHaveBeenCalled();
-    expect(latest).toHaveBeenCalledWith("y = 3");
-  });
-
-  it("closes the tab when the field unmounts", () => {
-    const view = render(<Field />);
-    act(() => open!());
-    view.unmount();
-    expect(harness.closeDocument).not.toHaveBeenCalled();
-    act(() => vi.runAllTimers());
-    expect(harness.closeDocument.mock.calls).toEqual([[TAB]]);
-    expect(getTextEditorSession(SESSION)).toBeUndefined();
-  });
-
-  it("keeps the tab through StrictMode's effect replay and a field that remounts at once", () => {
-    const view = render(<StrictMode><Field key="a" /></StrictMode>);
-    act(() => open!());
-    act(() => vi.runAllTimers());
-    view.rerender(<StrictMode><Field key="b" /></StrictMode>);
-    act(() => vi.runAllTimers());
-    expect(harness.closeDocument).not.toHaveBeenCalled();
-    expect(getTextEditorSession(SESSION)).toBeDefined();
-  });
-
-  it("opens the tab on text typed inline but not yet committed", () => {
-    const committed: string[] = [];
-    function FormulaField() {
-      const [value, setValue] = useState("y = 1");
-      const onChange = (next: string) => {
-        committed.push(next);
-        setValue(next);
-      };
-      const openInTab = useTextEditorTab({ fieldKey: "node:n1:formula", title: "Formula", mode: "formula", value, onChange });
-      return <MultilineTextField label="Formula" value={value} onChange={onChange} onOpenInTab={openInTab} data-testid="formula" />;
-    }
-    render(<FormulaField />);
-    fireEvent.change(screen.getByTestId("formula-editor"), { target: { value: "y = 2" } });
+  it("commits text typed inline but not yet committed before opening the tab", async () => {
+    await openClassWithFormula();
+    fireEvent.change(screen.getByTestId("formula-editor"), { target: { value: "y = b * 2" } });
     fireEvent.click(screen.getByTestId("formula-open-tab"));
-    expect(committed).toEqual(["y = 2"]);
-    expect(harness.openTransientDocument).toHaveBeenCalledTimes(1);
-    // The session follows the committed value, and the tab shows it.
-    expect(getTextEditorSession(SESSION)?.value).toBe("y = 2");
-    render(<TextEditorWorkspace documentId={TAB} sessionId={SESSION} active />);
-    expect((screen.getByRole("textbox", { name: "Formula" }) as HTMLTextAreaElement).value).toBe("y = 2");
+    expect(formula()).toBe("y = b * 2");
+    expect(getTextEditorSession(SESSION)?.value).toBe("y = b * 2");
   });
 
-  it("does not reopen a tab the user closed while the field stays", () => {
-    const view = render(<Field />);
-    act(() => open!());
-    act(() => clearTextEditorSessions());
-    view.rerender(<Field value="y = 5" />);
-    expect(getTextEditorSession(SESSION)).toBeUndefined();
-    view.unmount();
-    act(() => vi.runAllTimers());
-    expect(harness.closeDocument).not.toHaveBeenCalled();
+  it("keeps the tab after its field unmounts, and a later commit from it edits the Class as one change", async () => {
+    const view = await openClassWithFormula();
+    act(() => seen.field!.openInTab());
+    // Selecting another node unmounts the field.
+    view.rerender(<App field={false} tab />);
+    expect(tabOpen()).toBe(true);
+    expect(getTextEditorSession(SESSION)?.fieldMounted).toBe(false);
+    expect((screen.getByRole("textbox", { name: "Formula" }) as HTMLTextAreaElement).value).toBe("y = a * 2");
+
+    typeInTab("y = speed * 3");
+    expect(formula()).toBe("y = speed * 3");
+    expect(seen.documents!.dirtyDocuments.map((doc) => doc.id)).toEqual([CLASS_ID]);
+    act(() => seen.actions!.setActiveDocument(CLASS_ID));
+    act(() => seen.actions!.undoActiveDocument());
+    expect(formula()).toBe("y = a * 2");
+  });
+
+  it("keeps the tab when the Class tab closes, and a commit reopens the Class behind it, unsaved, with the new text", async () => {
+    const view = await openClassWithFormula();
+    act(() => seen.field!.openInTab());
+    view.rerender(<App field={false} tab />);
+    act(() => seen.actions!.closeDocument(CLASS_ID));
+    expect(classGraph()).toBeNull();
+    expect(tabOpen()).toBe(true);
+    expect((screen.getByRole("textbox", { name: "Formula" }) as HTMLTextAreaElement).value).toBe("y = a * 2");
+
+    typeInTab("y = a * 5");
+    await waitFor(() => expect(formula()).toBe("y = a * 5"));
+    expect(seen.documents!.dirtyDocuments.map((doc) => doc.id)).toEqual([CLASS_ID]);
+    // Opened behind the Text Editor tab, which stays active.
+    expect(seen.documents!.activeDocumentId).toBe(TAB);
+    expect(seen.documents!.tabOrder).toContain(CLASS_ID);
+  });
+
+  it("follows Undo in the Class while the tab has no draft", async () => {
+    const view = await openClassWithFormula();
+    act(() => seen.field!.openInTab());
+    view.rerender(<App field={false} tab />);
+    typeInTab("y = a * 7");
+    act(() => seen.actions!.setActiveDocument(CLASS_ID));
+    act(() => seen.actions!.undoActiveDocument());
+    expect((screen.getByRole("textbox", { name: "Formula" }) as HTMLTextAreaElement).value).toBe("y = a * 2");
   });
 });

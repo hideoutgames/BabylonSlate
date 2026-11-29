@@ -44,7 +44,8 @@ describe("DocumentService Text Editor tabs", () => {
   function addSession(source: string) {
     upsertTextEditorSession({
       id: sessionId(source), sourceDocumentId: source, title: "Formula", mode: "formula",
-      value: "y = 1", readOnly: false, names: [], error: null, commit: () => {},
+      binding: { source: { kind: "graph", path: source.slice("graph:".length) }, field: { kind: "graph-node", property: "formula", location: { graph: "logic" }, functionId: null, nodeId: "n1" } },
+      value: "y = 1", readOnly: false, names: [], error: null, fieldMounted: true,
     });
   }
 

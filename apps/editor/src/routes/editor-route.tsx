@@ -1,5 +1,6 @@
 import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isChromeDocumentId } from "@haptic/core";
+import { flushTextDrafts } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
   AlertDialog,
@@ -332,6 +333,9 @@ function EditorChromeAndPrompts() {
 
   const requestCloseDocument = (id: string) => {
     closeRequest.current += 1;
+    // Text still being typed (a Text Editor tab's draft for this document) reaches it first,
+    // so the unsaved-changes prompt covers it.
+    flushTextDrafts();
     const doc = getOpenDocuments().find((entry) => entry.id === id);
     if (!doc) return;
     if (tabCloseDecision(doc.dirty) === "prompt") {
@@ -343,6 +347,7 @@ function EditorChromeAndPrompts() {
 
   const requestCloseAllDocuments = () => {
     closeRequest.current += 1;
+    flushTextDrafts();
     const tabs = getOpenDocuments().filter((doc) => !isChromeDocumentId(doc.id));
     if (tabs.some((doc) => doc.dirty)) {
       setPendingTabClose(tabs.map((doc) => doc.id));

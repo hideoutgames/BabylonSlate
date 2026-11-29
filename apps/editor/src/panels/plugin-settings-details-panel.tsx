@@ -64,13 +64,11 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
     void applyAssetDocumentChange(documentId, { ...settings, ...patch });
   };
 
-  const commitDescription = (description: string) => commit({ description });
-  const openDescriptionInTab = useTextEditorTab({
-    fieldKey: "plugin:description",
+  const { openInTab: openDescriptionInTab, commit: commitDescription } = useTextEditorTab({
+    field: { kind: "plugin-setting", setting: "description", pluginGuid: settings.pluginGuid },
     title: "Description",
     mode: "text",
     value: settings.description,
-    onChange: commitDescription,
     disabled: readOnly,
   });
 

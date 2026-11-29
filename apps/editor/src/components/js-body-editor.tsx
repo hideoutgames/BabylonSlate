@@ -12,6 +12,7 @@ import { codeCompletions } from "./code-completion";
 import { useKeybindings } from "../context/keybind-context";
 import { codeMirrorKey } from "../lib/code-editor-keys";
 import type { EditorCommandId, ResolvedKeybinds } from "../lib/editor-keybinds";
+import { REVEAL_CARET_EVENT } from "../shell/use-on-screen-keyboard-inset";
 
 export type JsBodyEditorProps = {
   value: string;
@@ -159,7 +160,11 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
     const view = new EditorView({ state, parent: hostRef.current });
     viewRef.current = view;
     if (autoFocus) view.focus();
+    // A keyboard-aware page that changed size (the on-screen keyboard opened) brings the caret back.
+    const revealCaret = () => view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
+    view.dom.addEventListener(REVEAL_CARET_EVENT, revealCaret);
     return () => {
+      view.dom.removeEventListener(REVEAL_CARET_EVENT, revealCaret);
       view.destroy();
       viewRef.current = null;
     };

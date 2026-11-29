@@ -35,13 +35,11 @@ export function MaterialCustomGlsl({ node, setProperties, bodyLine }: {
   };
   const primary = pins.outputs[0];
   const names = [...pins.inputs, ...pins.outputs.slice(1)].map((pin) => pin.name);
-  const setBody = (body: string) => setProperties({ body });
-  const openInTab = useTextEditorTab({
-    fieldKey: `node:${node.id}:body`,
+  const { openInTab, commit: setBody } = useTextEditorTab({
+    field: { kind: "material-node", nodeId: node.id },
     title: "Function Body",
     mode: "glsl",
     value: body,
-    onChange: setBody,
     names,
     error,
   });
