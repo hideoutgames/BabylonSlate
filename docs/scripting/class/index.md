@@ -888,7 +888,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Get Effective Scalability](get-effective-scalability.md) | Returns the quality settings you requested and the ones the renderer is using. |
-| [Reset Scalability To Project Defaults](reset-scalability-to-project-defaults.md) | Clears all temporary quality and rendering changes made during this session. |
+| [Reset Scalability To Defaults](reset-scalability-to-defaults.md) | Clears all temporary quality and rendering changes made during this session. |
 | [Set Anti-Aliasing](set-anti-aliasing.md) | Sets the view's edge anti-aliasing: MSAA 4x, MSAA 2x, FXAA or off. |
 | [Set CEL Outlines](set-cel-outlines.md) | Turns global CEL outlines on or off and sets their colour and width. |
 | [Set CEL Shading](set-cel-shading.md) | Changes CEL banding, specular highlights, light mixing and outlines. |

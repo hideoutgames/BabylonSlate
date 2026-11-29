@@ -26,6 +26,7 @@ import type { AnimationPreviewClock } from "../lib/animation-preview-clock";
 import { useModelSlotMaterials } from "../lib/use-model-slot-materials";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
 import { createPreviewFrameLoop, type PreviewFrameLoop } from "../lib/preview-loop";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 /** The loaded clip: its length in its file's frames and, at the file's frame rate, in ms. */
 export type AnimationPreviewClip = { frames: number; durationMs: number };
@@ -75,6 +76,7 @@ export function AnimationPreviewCanvas({
   const zoomDrive = useCallback(() => gesturesRef.current?.zoomDrive, []);
   const play = useOptionalPlay();
   const { projectDocument } = useProjectState();
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const [engine, setEngine] = useState<AbstractEngine | null>(null);
   const [previewGeneration, setPreviewGeneration] = useState(0);
   const [clipLoaded, setClipLoaded] = useState(false);
@@ -100,10 +102,10 @@ export function AnimationPreviewCanvas({
   useEffect(() => {
     const host = hostRef.current;
     if (host) {
-      setSceneRenderSettings(host.scene, projectDocument?.settings.render ?? {});
+      setSceneRenderSettings(host.scene, renderSettings ?? {});
       presenterRef.current?.present({ force: true });
     }
-  }, [projectDocument?.settings.render, previewGeneration]);
+  }, [renderSettings, previewGeneration]);
 
   useEffect(() => {
     setEngine(play?.ensureSharedEngine() ?? null);

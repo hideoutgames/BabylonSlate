@@ -1,15 +1,23 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyScalabilityPatch,
   createActor,
   createDefaultScene,
   createDefaultSceneLayer,
   DEFAULT_RENDER_EFFECTS,
   DEFAULT_RENDER_PROJECT_SETTINGS,
+  defaultScalabilitySettings,
   normalizeCelShadingSettings,
   normalizeShadowSettings,
   normalizeRenderingQuality,
   normalizeFocusNavigationSettings,
+  normalizeRenderSettings,
+  QUALITY_GROUPS,
+  qualityGroupLabel,
+  qualityPresetPatch,
+  resolveRenderingQuality,
+  resolveRenderSettings,
 } from "@haptic/core";
 import { exportGame, zipExport, parseGameManifest, SAFE_ZIP_MTIME } from "./export-game";
 import { unzipExport } from "./test-support/unzip-export";
@@ -32,7 +40,7 @@ describe("exportGame", () => {
   it("titles the page with the project and ships the App Icon as its favicon only when one is set", async () => {
     const playerFiles = new Map([["index.html", new TextEncoder().encode("<html><head><title>Game</title></head><body></body></html>")]]);
     const options = { platform: "web" as const, bundleDebugger: false, startupSceneGuid: "scene-1", scripts: [], assets: [], playerFiles,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, project: { name: "Orbit Workshop", version: "1.0.0", buildNumber: 1 } };
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), project: { name: "Orbit Workshop", version: "1.0.0", buildNumber: 1 } };
     const plain = await exportGame(options);
     if (!plain.ok) throw new Error(plain.error);
     expect(new TextDecoder().decode(plain.value.files.get("index.html"))).toBe("<html><head><title>Orbit Workshop</title></head><body></body></html>");
@@ -52,7 +60,7 @@ describe("exportGame", () => {
     const playerFiles = stubPlayer();
     playerFiles.set("player-preview-diagnostics.js", new TextEncoder().encode("export const previewOnly = true"));
     const options = { platform: "web" as const, bundleDebugger: true, startupSceneGuid: "scene-1", scripts: [], assets: [], playerFiles,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS };
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS) };
     const ordinary = await exportGame(options);
     if (!ordinary.ok) throw new Error(ordinary.error);
     expect(ordinary.value.files.has("player-preview-diagnostics.js")).toBe(false);
@@ -63,7 +71,7 @@ describe("exportGame", () => {
   });
   it("marks enabled project render dependencies as startup systems while deferred assets remain catalog-only", async () => {
     const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", scripts: [],
-      renderSettings: { ...DEFAULT_RENDER_PROJECT_SETTINGS, effects: { ...DEFAULT_RENDER_EFFECTS, colorGrading: { enabled: true, lutTextureGuid: "lut" } } },
+      renderSettings: normalizeRenderSettings({ ...DEFAULT_RENDER_PROJECT_SETTINGS, effects: { ...DEFAULT_RENDER_EFFECTS, colorGrading: { enabled: true, lutTextureGuid: "lut" } } }),
       assets: [
         { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: new TextEncoder().encode("{}"), requiredDependencies: [], dependencies: ["later"] },
         { guid: "lut", type: "Texture", sceneGuid: "scene", bytes: new Uint8Array([1]) },
@@ -76,7 +84,7 @@ describe("exportGame", () => {
     expect(result.value.manifest.assets.find(asset => asset.guid === "scene")).toMatchObject({ dependencies: ["later"], requiredDependencies: [] });
   });
   it("records the authored storage path of exported assets but not of generated entries", async () => {
-    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [{ assetGuid: "hero", classId: "Hero", source: "export function onTick() {}", anchors: [], entryPoints: [] }],
       assets: [
         { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: new TextEncoder().encode("{}"), assetPath: "assets/Levels/Main.scene.hasset" },
@@ -96,7 +104,7 @@ describe("exportGame", () => {
   });
   it("preserves focus input selections and normalizes unsafe repeat values through player manifests", async () => {
     const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", scripts: [], assets: [], playerFiles: stubPlayer(),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       focusNavigation: normalizeFocusNavigationSettings({ navigationInputGuid: "menu-axis", activateInputGuid: "accept", wrap: true }),
     });
     if (!result.ok) throw new Error(result.error);
@@ -109,7 +117,7 @@ describe("exportGame", () => {
   it("writes the Scene Layer post-processing passes and loads their enabled Materials and Textures at startup", async () => {
     const asset = (guid: string, type: string) => ({ guid, type, sceneGuid: "scene-1", encoding: "json" as const, bytes: new TextEncoder().encode("{}"), requiredDependencies: [] });
     const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", scripts: [], playerFiles: stubPlayer(),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       assets: [asset("glow", "Material"), asset("glow-mask", "Texture"), asset("off", "Material"), asset("other", "Material")],
       sceneLayerPostProcessStack: [
         { id: "glow-pass", materialGuid: "glow", enabled: true, parameters: { Mask: { kind: "texture", textureAssetGuid: "glow-mask" } } },
@@ -129,6 +137,7 @@ describe("exportGame", () => {
       width: 1366,
       height: 768,
       quality: normalizeRenderingQuality({ textures: { anisotropy: 8 } }),
+      shadows: normalizeShadowSettings(undefined),
       editorProfile: "low",
       localQualityOverrides: { resolution: { scale: 0.25 } },
     };
@@ -161,10 +170,28 @@ describe("exportGame", () => {
       expect(parseGameManifest(JSON.stringify(malformed)).playFrameCap).toBe(value === 24 ? 24 : 60);
     }
   });
+  it("bakes the Scalability it is given into the manifest as the game's starting values", async () => {
+    const packager = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
+    const render = resolveRenderSettings({ ...DEFAULT_RENDER_PROJECT_SETTINGS, mode: "cel" }, packager);
+    const result = await exportGame({
+      platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1",
+      renderSettings: render, scripts: [], assets: [], playerFiles: stubPlayer(),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const restored = parseGameManifest(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE)));
+    expect(restored.render).toEqual(render);
+    const effective = resolveRenderingQuality(restored.render);
+    expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(effective, group))).toEqual(QUALITY_GROUPS.map(() => "low"));
+    // A manifest without Scalability (hand-edited) starts at the default, High.
+    const bare = JSON.parse(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE)));
+    delete bare.render.quality;
+    delete bare.render.shadows;
+    expect(parseGameManifest(JSON.stringify(bare)).render).toEqual(resolveRenderSettings(restored.render, defaultScalabilitySettings()));
+  });
   it("writes the Garbage Collection Interval as a whole number of ticks", async () => {
     const result = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       garbageCollectionIntervalTicks: 30, scripts: [], assets: [], playerFiles: stubPlayer(),
     });
     if (!result.ok) throw new Error(result.error);
@@ -183,14 +210,14 @@ describe("exportGame", () => {
     };
     const withLibrary = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       extensionLibraries: [library], scripts: [], assets: [], playerFiles: stubPlayer(),
     });
     if (!withLibrary.ok) throw new Error(withLibrary.error);
     expect(parseGameManifest(new TextDecoder().decode(withLibrary.value.files.get(GAME_MANIFEST_FILE))).extensionLibraries).toEqual([library]);
     const without = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [], assets: [], playerFiles: stubPlayer(),
     });
     if (!without.ok) throw new Error(without.error);
@@ -203,7 +230,7 @@ describe("exportGame", () => {
       project: { name: "Orbit Workshop", version: "2.4.0-beta.3", buildNumber: 42 },
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [], assets: [], playerFiles: stubPlayer(),
     });
     if (!result.ok) throw new Error("Export failed");
@@ -311,7 +338,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: true,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -335,7 +362,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -365,7 +392,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: true,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -390,7 +417,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -430,7 +457,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -466,7 +493,7 @@ describe("exportGame", () => {
     });
     const result = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [], playerFiles: stubPlayer(), assets,
     });
     if (!result.ok) throw new Error(result.error);
@@ -491,7 +518,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       playerFiles: stubPlayer(),
       assets: [
@@ -512,7 +539,7 @@ describe("exportGame", () => {
     const json = new TextEncoder().encode("{}");
     const result = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [], playerFiles: stubPlayer(),
       assets: [
         { guid: "x1", type: "Class", sceneGuid: "scene", classId: "Shared", bytes: json },
@@ -532,7 +559,7 @@ describe("exportGame", () => {
     const result = await exportGame({
       platform: "web",
       bundleDebugger: false, startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [], playerFiles: stubPlayer(),
       assets: guids.map((guid, index) => ({
         guid, type: "AreaEmission", sceneGuid: "scene-1", bytes: new Uint8Array([index + 1]),
@@ -558,7 +585,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -590,7 +617,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -630,7 +657,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         { guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: new TextEncoder().encode(JSON.stringify(scene)) },
@@ -655,7 +682,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -681,7 +708,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [
         {
           assetGuid: "hero",
@@ -721,7 +748,7 @@ describe("exportGame", () => {
   });
 
   it("fails instead of inventing a Class for a compiled script whose asset is not exported", async () => {
-    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [{ assetGuid: "ghost", classId: "Ghost", source: "", anchors: [], entryPoints: [] }],
       assets: [{ guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: new Uint8Array([1]) }],
     });
@@ -729,7 +756,7 @@ describe("exportGame", () => {
   });
 
   it("never treats a display name as an asset or Game Instance identity, nor a guid as its class id", async () => {
-    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       gameInstanceClass: "MyGame",
       scripts: [{ assetGuid: "game", classId: "MyGame", source: "", anchors: [], entryPoints: [] }],
       assets: [
@@ -761,7 +788,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       physicsWorld: "3d",
       scripts: [],
       assets: [
@@ -784,7 +811,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       physicsWorld: "2d",
       scripts: [],
       assets: [
@@ -823,7 +850,7 @@ describe("exportGame", () => {
         platform: "web",
         bundleDebugger: false,
         startupSceneGuid: "scene-1",
-        renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
         physicsWorld: "3d",
         scripts: [],
         assets: [
@@ -852,7 +879,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       physicsWorld: "3d",
       scripts: [],
       assets: [
@@ -877,7 +904,7 @@ describe("exportGame", () => {
     const parse = vi.spyOn(JSON, "parse");
     try {
       const result = await exportGame({
-        platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+        platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
         physicsWorld: "3d", scripts: [], assets: [scene, layer], playerFiles: physicsPlayerFiles(),
       });
       if (!result.ok) throw new Error(result.error);
@@ -888,7 +915,7 @@ describe("exportGame", () => {
       expect(result.value.files.has("assets/rapier.es.js")).toBe(false);
     } finally { parse.mockRestore(); }
     const unreadable = await exportGame({
-      platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       physicsWorld: "3d", scripts: [], assets: [scene, { ...layer, bytes: new TextEncoder().encode("{") }], playerFiles: physicsPlayerFiles(),
     });
     if (!unreadable.ok) throw new Error(unreadable.error);
@@ -899,7 +926,7 @@ describe("exportGame", () => {
     const theme = "a::after{content:\"$& </style>\"}";
     const result = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [],
+      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [],
       playerFiles: new Map([
         ["index.html", new TextEncoder().encode(
           `<html><head><link rel="stylesheet" href="styles/theme.css"><link rel="stylesheet" href="./styles/theme.css"></head></html>`,
@@ -921,7 +948,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -959,7 +986,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       pixelsPerUnit: 64,
       sortingLayers: ["Default", "Custom", "Props"],
       pixelPerfect: true,
@@ -996,7 +1023,7 @@ describe("exportGame", () => {
   });
 
   it.each([false, true])("rejects a game.json missing any field the exporter writes (debugger=%s)", async (bundleDebugger) => {
-    const result = await exportGame({ platform: "web", bundleDebugger, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [] });
+    const result = await exportGame({ platform: "web", bundleDebugger, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [] });
     if (!result.ok) throw new Error(result.error);
     const current = JSON.parse(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE))) as Record<string, unknown>;
     expect(parseGameManifest(JSON.stringify(current)).bundleDebugger).toBe(bundleDebugger);
@@ -1012,7 +1039,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -1032,7 +1059,7 @@ describe("exportGame", () => {
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
       occlusionEnabled: false,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -1060,7 +1087,7 @@ describe("exportGame", () => {
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
       ...(globalFallback === undefined ? {} : { globalFallback }),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [{ guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: new Uint8Array([1]) }],
       playerFiles: stubPlayer(),
@@ -1082,7 +1109,7 @@ describe("exportGame", () => {
       reverbWetScale: 1.5,
       reverbDecayScale: 0.25,
       reverbDampingScale: 2,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -1119,7 +1146,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -1157,7 +1184,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -1185,7 +1212,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -1223,7 +1250,7 @@ describe("exportGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -1246,7 +1273,7 @@ describe("exportGame", () => {
 
 it("retains stable input asset controls in an exported player manifest", async () => {
   const inputAssets = [{ guid: "jump", name: "Jump", type: "InputAction" as const, valueType: "button" as const, bindings: [{ id: "keyboard", device: "key" as const, code: "KeyJ" }] }];
-  const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [], playerFiles: stubPlayer(), inputAssets });
+  const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [], playerFiles: stubPlayer(), inputAssets });
   if (!result.ok) throw new Error("Export failed");
   expect(parseGameManifest(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE))).inputAssets).toEqual(inputAssets);
 });

@@ -22,6 +22,7 @@ import {
   AUTO_SAVE_INTERVAL_MINUTES,
   MAX_COLLISION_LAYERS,
   normalizeRenderEffectsSettings,
+  pixelatedUpscaling,
 } from "@haptic/core";
 import {
   Empty,
@@ -411,6 +412,7 @@ export function SettingsModal({
           settings={engineSettings}
           onChange={saveEngine}
           categoryId={activeCategoryId as EngineSettingsCategoryId}
+          projectPixelated={pixelatedUpscaling(liveProjectDocument?.settings.render)}
         />
       ) : null}
 

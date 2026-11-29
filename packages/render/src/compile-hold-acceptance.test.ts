@@ -49,7 +49,7 @@ import {
 } from "@haptic/bridge";
 import {
   areaRectLightBindings, createDefaultScene, type AntiAliasingMode, normalizeRenderingQuality,
-  normalizeRenderProjectSettings, parseText2DProperties, parseText3DProperties,
+  normalizeRenderSettings, parseText2DProperties, parseText3DProperties,
 } from "@haptic/core";
 import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission } from "@haptic/assets";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
@@ -1409,7 +1409,7 @@ describe("the lighting CI gate", () => {
     const world = playWorld(model, actors());
     // Spatial effects need texel fetches, which the headless Engine leaves off.
     Object.assign(world.engine.getCaps(), { texelFetch: true });
-    world.handle.setRenderSettings(normalizeRenderProjectSettings({
+    world.handle.setRenderSettings(normalizeRenderSettings({
       shadows: { screenShadows: "high" },
     }));
     // The march runs under a shadowed sun only.
@@ -1436,7 +1436,7 @@ describe("the lighting CI gate", () => {
     const world = playWorld(model, actors());
     Object.assign(world.engine.getCaps(), { texelFetch: true });
     const screenShadows = (level: "low" | "high") =>
-      world.handle.setRenderSettings(normalizeRenderProjectSettings({ shadows: { screenShadows: level } }));
+      world.handle.setRenderSettings(normalizeRenderSettings({ shadows: { screenShadows: level } }));
     screenShadows("high");
     // The march runs under a shadowed sun only.
     world.place(sun({ castShadows: true }));
@@ -1459,7 +1459,7 @@ describe("the lighting CI gate", () => {
     const world = playWorld(model, actors());
     Object.assign(world.engine.getCaps(), { texelFetch: true });
     const screenShadows = (level: "off" | "high") =>
-      world.handle.setRenderSettings(normalizeRenderProjectSettings({ shadows: { screenShadows: level } }));
+      world.handle.setRenderSettings(normalizeRenderSettings({ shadows: { screenShadows: level } }));
     screenShadows("high");
     // The march runs under a shadowed sun only.
     world.place(sun({ castShadows: true }));
@@ -1492,7 +1492,7 @@ describe("the lighting CI gate", () => {
   it.each(MODELS)("Screen-Space Shadows idle while the sun casts none, its draws reading none, and march once it casts, without a build: %s", async (model) => {
     const world = playWorld(model, actors());
     Object.assign(world.engine.getCaps(), { texelFetch: true });
-    world.handle.setRenderSettings(normalizeRenderProjectSettings({ shadows: { screenShadows: "high" } }));
+    world.handle.setRenderSettings(normalizeRenderSettings({ shadows: { screenShadows: "high" } }));
     world.place(sun({ castShadows: false }));
     await settle(world);
     const tasks = world.handle.renderTaskNames();
@@ -1520,7 +1520,7 @@ describe("the lighting CI gate", () => {
   /** The world view's Anti-Aliasing, on a device that multisamples at up to 4. */
   function withAntiAliasing(world: PlayWorld, antiAliasing: AntiAliasingMode) {
     Object.assign(world.engine.getCaps(), { maxMSAASamples: 4 });
-    world.handle.setRenderSettings(normalizeRenderProjectSettings({ quality: { postprocessing: { antiAliasing } } }));
+    world.handle.setRenderSettings(normalizeRenderSettings({ quality: { postprocessing: { antiAliasing } } }));
   }
 
   it.each(MODELS)("with MSAA 4x, lights change without compiling or rebuilding the view: %s", async (model) => {
@@ -1566,7 +1566,7 @@ describe("the lighting CI gate", () => {
     const wall: Actor = { slotId: 20, guid: "wall", position: [0, 2, -5], scale: [6, 4, 0.2], assign: { meshAssetGuid: null, meshKind: "box" } };
     const world = playWorld(model, [...actors(), wall]);
     // Play's world view follows the project's Occlusion Culling setting.
-    world.handle.setRenderSettings(normalizeRenderProjectSettings({ quality: { geometry: { occlusionCulling: true } } }));
+    world.handle.setRenderSettings(normalizeRenderSettings({ quality: { geometry: { occlusionCulling: true } } }));
     const surfaces = unlitSurfaces(world);
     await settle(world);
     world.driver.arm();

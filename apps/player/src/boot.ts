@@ -1,6 +1,6 @@
 import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
-import type { ScalabilityAcknowledgement, RenderProjectSettings, RuntimeAssetLoadState } from "@haptic/core";
+import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, lightsDebugText, setGlobalParameterCatalog } from "@haptic/render";
@@ -32,7 +32,6 @@ import {
   navDebugBlockersFromActors,
   postProcessDiagnosticMessage,
   type EngineHandle,
-  type RenderShadingSettings,
   type SceneLoadProgress,
 } from "@haptic/render";
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
@@ -106,7 +105,7 @@ export type PlayerBootHandle = {
   /** Prepared FrameGraph task names, or null once halted. */
   renderTasks: () => string[] | null;
   /** Applies project render settings to the running scene (test hooks). */
-  setRenderSettings: (settings: RenderShadingSettings) => void;
+  setRenderSettings: (settings: RenderSettings) => void;
   executeConsoleCommand: (
     line: string,
   ) => Promise<{ success: boolean; output: string }>;
@@ -147,7 +146,7 @@ export type PlayerBootOptions = {
    * Engine must stay alive until that promise settles.
    */
   onStopped?: (viewReleased?: Promise<void>) => void;
-  onRenderOutputChanged?: (settings: RenderProjectSettings) => void;
+  onRenderOutputChanged?: (settings: RenderSettings) => void;
   onStats?: (stats: PlayerHudStats) => void;
   /** Whether the host shows Stats; memory, object counts and render timings are read only then. */
   statsVisible?: () => boolean;

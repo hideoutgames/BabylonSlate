@@ -11,7 +11,7 @@ import {
   type FeatureTestSceneName,
 } from "./feature-test-project";
 import { clickPlayAndWaitForOverlay, runConsoleCommand } from "./play";
-import { saveAllIfEnabled } from "./save-all";
+import { applyScalabilityPatch, qualityPresetPatch } from "../packages/core/src/index";
 
 /**
  * FeatureTest fly-through route for camera-motion stutter. Opt-in:
@@ -27,8 +27,8 @@ import { saveAllIfEnabled } from "./save-all";
  * on software adapters are not device performance. Never asserts frame rates.
  *
  * Env: HAPTIC_PERF_SCENES (comma list of main|world|lights|stress|2d; default main,world),
- *      HAPTIC_PERF_QUALITY (low|medium|high|ultra; default: the starter's High. Sets the project's Overall Quality in
- *        Project Settings. High and Ultra allow the starter's scene-wide Volumetric Lighting, which Medium skips),
+ *      HAPTIC_PERF_QUALITY (low|medium|high|ultra; default: the device default, High. Sets this device's Overall Quality
+ *        in Engine Settings > Scalability. High and Ultra allow the starter's scene-wide Volumetric Lighting, which Medium skips),
  *      HAPTIC_RENDER_NATIVE_GPU=1 keeps the project's launch arguments (perf-gpu); otherwise the run launches
  *        with --enable-precise-memory-info alone,
  *      HAPTIC_FLY_SPEED (m/s, default 8, the editor's default fly speed), HAPTIC_FLY_PASSES (default 2),
@@ -106,20 +106,6 @@ type PlayHost = {
     verifyScopedReadinessProbes: (enabled: boolean) => void;
   };
 };
-
-/** Project Settings > Rendering: the Overall Quality the run asks for. */
-async function applyProjectRendering(page: Page): Promise<void> {
-  await page.getByTestId("settings-menu").click();
-  await page.getByTestId("project-settings").click();
-  await page.getByTestId("settings-modal-category-rendering").click();
-  if (QUALITY) {
-    const scalability = page.getByTestId("settings-modal").getByRole("button", { name: "Scalability", exact: true });
-    if ((await scalability.getAttribute("aria-expanded")) !== "true") await scalability.click();
-    await page.getByLabel("Overall Quality", { exact: true }).click();
-    await page.getByRole("option", { name: QUALITY[0]!.toUpperCase() + QUALITY.slice(1), exact: true }).click();
-  }
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-}
 
 // ---------------------------------------------------------------------------
 // Analysis (Node side, so changing it never rebuilds the editor bundle)
@@ -419,15 +405,12 @@ test("FeatureTest fly-through route", async ({ page }, testInfo) => {
     if (process.env.HAPTIC_PERF_VIEWPORT_CAP) settings.viewportFrameCap = number("HAPTIC_PERF_VIEWPORT_CAP", 60, 10);
     if (process.env.HAPTIC_PERF_SCALING) settings.hardwareScalingLevel = number("HAPTIC_PERF_SCALING", 1, 0.25);
     if (PLAY_SCENES.length) settings.debuggerDefaults.overlayConsole = true;
+    // This device's Overall Quality (Engine Settings > Scalability), which the editor and Play draw with.
+    if (QUALITY) settings.scalability = applyScalabilityPatch(settings.scalability, qualityPresetPatch(QUALITY));
   });
   const cdp = await page.context().newCDPSession(page);
   const createToInteractiveMs = await createFeatureTestProject(page);
   await waitForTextureEncodes(page);
-  if (QUALITY) {
-    await applyProjectRendering(page);
-    // The quality is a project setting: save it now, before any scene changes.
-    await saveAllIfEnabled(page, 300_000);
-  }
 
   const scenes: Record<string, unknown> = {};
   const raw: Record<string, unknown> = {};

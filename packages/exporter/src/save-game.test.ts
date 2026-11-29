@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RENDER_PROJECT_SETTINGS } from "@haptic/core";
+import { DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings } from "@haptic/core";
 import { collectExportReachability } from "./closure";
 import { exportGame, parseGameManifest } from "./export-game";
 
@@ -42,7 +42,7 @@ describe("Save Game export contract", () => {
     const result = await exportGame({
       platform: "web",
       bundleDebugger: false, startupSceneGuid: "scene", scripts: [], assets: [],
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       saveGame: { projectId: "stable-project-guid", definition, defaultProfile: "player-one", defaultSlot: "checkpoint", preview: false },
       playerFiles: new Map([["index.html", new TextEncoder().encode('<script type="module" src="./player.js"></script>')], ["player.js", new Uint8Array()]]),
     });

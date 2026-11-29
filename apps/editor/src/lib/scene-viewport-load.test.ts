@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeCelShadingSettings, normalizeShadowSettings, normalizeEnvironmentLightingSettings, normalizeRenderEffectsSettings } from "@haptic/core";
+import {
+  applyScalabilityPatch, normalizeCelShadingSettings, normalizeShadowSettings, normalizeEnvironmentLightingSettings, normalizeRenderEffectsSettings,
+  normalizeRenderProjectSettings, normalizeRenderSettings, qualityPresetPatch, resolveRenderSettings, type RenderSettings,
+} from "@haptic/core";
 import {
   isSceneViewportRemountLoad,
   runSceneViewportBlockingLoad,
@@ -8,24 +11,37 @@ import {
 } from "./scene-viewport-load";
 import { onEncodeQueuePause } from "../services/encode-queue-pause";
 
+/** The key of a project's rendering settings with the default Scalability unless `render` sets its own. */
+const key = (render: Partial<RenderSettings>, ...rest: Parameters<typeof sceneViewportRenderSettingsKey> extends [unknown, ...infer R] ? R : never) =>
+  sceneViewportRenderSettingsKey(normalizeRenderSettings(render), ...rest);
+
+it("reloads when this device's Scalability changes, as a Project Settings rendering edit does", () => {
+  const project = normalizeRenderProjectSettings({ mode: "pbr" });
+  const high = normalizeRenderSettings(project);
+  const low = resolveRenderSettings(project, applyScalabilityPatch(high, qualityPresetPatch("low")));
+  expect(sceneViewportRenderSettingsKey(low)).not.toBe(sceneViewportRenderSettingsKey(high));
+  expect(sceneViewportRenderSettings(sceneViewportRenderSettingsKey(low)).quality).toEqual(low.quality);
+  expect(sceneViewportRenderSettingsKey(resolveRenderSettings(project, high))).toBe(sceneViewportRenderSettingsKey(high));
+});
+
 it("reloads effective CEL changes while ignoring inactive and inherited-equivalent edits", () => {
   const project = { mode: "cel" as const, cel: normalizeCelShadingSettings({}) };
-  const initial = sceneViewportRenderSettingsKey(project);
-  expect(sceneViewportRenderSettingsKey(project, { shadowBands: 3 })).toBe(initial);
-  expect(sceneViewportRenderSettingsKey(project, { specularEnabled: false })).not.toBe(initial);
-  expect(sceneViewportRenderSettingsKey({ ...project, mode: "pbr" })).not.toBe(initial);
-  expect(sceneViewportRenderSettingsKey({ mode: "pbr", cel: project.cel }, { shadowBands: 6 }))
-    .toBe(sceneViewportRenderSettingsKey({ mode: "pbr" }));
+  const initial = key(project);
+  expect(key(project, { shadowBands: 3 })).toBe(initial);
+  expect(key(project, { specularEnabled: false })).not.toBe(initial);
+  expect(key({ ...project, mode: "pbr" })).not.toBe(initial);
+  expect(key({ mode: "pbr", cel: project.cel }, { shadowBands: 6 }))
+    .toBe(key({ mode: "pbr" }));
 });
 
 it("keeps environment scalar edits live while loading newly admitted resources before presentation", () => {
   const environmentLighting = normalizeEnvironmentLightingSettings({ intensity: 3, rotationYDegrees: 90 });
   const project = { environmentLighting };
-  const initial = sceneViewportRenderSettingsKey(project, {}, {}, {}, "cube-a");
+  const initial = key(project, {}, {}, {}, "cube-a");
   const latest = { ...environmentLighting, intensity: 4, rotationYDegrees: -90, celStrength: 0.5 };
-  expect(sceneViewportRenderSettingsKey({ environmentLighting: latest }, {}, {}, { intensity: 2 }, "cube-a")).toBe(initial);
-  expect(sceneViewportRenderSettingsKey(project, {}, {}, { enabled: false }, "cube-a")).not.toBe(initial);
-  expect(sceneViewportRenderSettingsKey(project, {}, {}, {}, "cube-b")).not.toBe(initial);
+  expect(key({ environmentLighting: latest }, {}, {}, { intensity: 2 }, "cube-a")).toBe(initial);
+  expect(key(project, {}, {}, { enabled: false }, "cube-a")).not.toBe(initial);
+  expect(key(project, {}, {}, {}, "cube-b")).not.toBe(initial);
   const settings = sceneViewportRenderSettings(initial, latest);
   expect(settings.environmentLighting).toEqual(latest);
   expect(settings).not.toHaveProperty("environmentSource");
@@ -34,21 +50,21 @@ it("keeps environment scalar edits live while loading newly admitted resources b
 it("reloads effective shadow changes in PBR and CEL and restores inherited values", () => {
   for (const mode of ["pbr", "cel"] as const) {
     const project = { mode, shadows: normalizeShadowSettings({ distance: 200 }) };
-    const initial = sceneViewportRenderSettingsKey(project);
-    expect(sceneViewportRenderSettingsKey(project, {}, { distance: 200 })).toBe(initial);
-    expect(sceneViewportRenderSettingsKey(project, {}, { distance: 80 })).not.toBe(initial);
-    expect(sceneViewportRenderSettingsKey(project, {}, {})).toBe(initial);
+    const initial = key(project);
+    expect(key(project, {}, { distance: 200 })).toBe(initial);
+    expect(key(project, {}, { distance: 80 })).not.toBe(initial);
+    expect(key(project, {}, {})).toBe(initial);
   }
 });
 
 it("applies a Scene's Post Processing overrides as project effect changes, and restores inherited values", () => {
   const project = { effects: normalizeRenderEffectsSettings({ bloom: { enabled: true } }) };
-  const initial = sceneViewportRenderSettingsKey(project);
-  expect(sceneViewportRenderSettingsKey(project, {}, {}, {}, null, { bloom: { enabled: true } })).toBe(initial);
-  const overridden = sceneViewportRenderSettingsKey(project, {}, {}, {}, null, { bloom: { enabled: false }, exposure: 2 });
+  const initial = key(project);
+  expect(key(project, {}, {}, {}, null, { bloom: { enabled: true } })).toBe(initial);
+  const overridden = key(project, {}, {}, {}, null, { bloom: { enabled: false }, exposure: 2 });
   expect(overridden).not.toBe(initial);
   expect(sceneViewportRenderSettings(overridden).effects).toMatchObject({ bloom: { enabled: false }, exposure: 2 });
-  expect(sceneViewportRenderSettingsKey(project, {}, {}, {}, null, {})).toBe(initial);
+  expect(key(project, {}, {}, {}, null, {})).toBe(initial);
 });
 
 describe("isSceneViewportRemountLoad", () => {

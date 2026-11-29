@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyProject, normalizeProjectSettings } from "./project";
 import { createDefaultSceneSettings, normalizeSceneSettings } from "./scene";
-import { applyProjectQualityPatch, qualityPresetPatch } from "./render-quality";
+import { qualityPresetPatch } from "./render-quality";
+import { applyScalabilityPatch, normalizeRenderSettings } from "./scalability-settings";
 import {
   normalizeCelShadingOverrides,
   normalizeCelShadingSettings,
@@ -15,7 +16,7 @@ describe("CEL settings persistence and inheritance", () => {
       outlinesEnabled: false, outlineColor: [0.25, 0.5, 0.75], outlineWidth: 2.25,
       outlineDistanceFadeEnabled: true, outlineFadeStart: 25, outlineFadeEnd: 80,
     }) } });
-    const low = applyProjectQualityPatch(project.render, qualityPresetPatch("low"));
+    const low = applyScalabilityPatch(normalizeRenderSettings(project.render), qualityPresetPatch("low"));
     const restored = normalizeProjectSettings(JSON.parse(JSON.stringify({ ...project, render: { ...low, mode: "pbr" } })));
     expect(restored.render.cel).toEqual(project.render.cel);
     const scene = normalizeSceneSettings({ celShading: { outlinesEnabled: true, outlineWidth: 3 } });
