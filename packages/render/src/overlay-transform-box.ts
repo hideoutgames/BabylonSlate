@@ -21,6 +21,7 @@ import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
 import { linkedAxisScale } from "./linked-axis-scale";
+import { renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 
 const OVERLAY_BOX_HANDLES = [
   "n",
@@ -289,6 +290,7 @@ const scratchRotation = new Quaternion();
 const scratchWriteEuler = new Vector3();
 const scratchPosition = new Vector3();
 const scratchLocal = new Vector3();
+const scratchLayoutWorld = new Matrix();
 const scratchWorld = new Vector3();
 const scratchEuler = new Vector3();
 const scratchInv = Matrix.Identity();
@@ -344,7 +346,8 @@ function boundsOfSources(
     return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
   }
   origin.computeWorldMatrix(true);
-  origin.getWorldMatrix().invertToRef(scratchInv);
+  // The laid-out rectangle: a render transform moves only what is drawn, never the box or the hit area.
+  renderLayoutWorldMatrix(origin, scratchLayoutWorld).invertToRef(scratchInv);
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
@@ -352,7 +355,7 @@ function boundsOfSources(
   for (const visual of sources) {
     visual.computeWorldMatrix(true);
     visual.refreshBoundingInfo(false, false);
-    for (const corner of visual.getBoundingInfo().boundingBox.vectorsWorld) {
+    for (const corner of renderLayoutWorldCorners(visual)) {
       Vector3.TransformCoordinatesToRef(corner, scratchInv, scratchLocal);
       minX = Math.min(minX, scratchLocal.x);
       maxX = Math.max(maxX, scratchLocal.x);
@@ -729,7 +732,9 @@ export function createOverlayTransformBox(
     }
     attached.computeWorldMatrix(true);
     const bounds = boundsOfSources(attached, sources);
-    attached.getWorldMatrix().decompose(
+    // The box frames the laid-out pose, not what a render transform draws.
+    const attachedWorld = renderLayoutWorldMatrix(attached, scratchLayoutWorld);
+    attachedWorld.decompose(
       scratchScale,
       scratchRotation,
       scratchPosition,
@@ -739,7 +744,7 @@ export function createOverlayTransformBox(
     scratchLocal.set(localCx, localCy, 0);
     Vector3.TransformCoordinatesToRef(
       scratchLocal,
-      attached.getWorldMatrix(),
+      attachedWorld,
       scratchWorld,
     );
     root.position.set(scratchWorld.x, scratchWorld.y, scratchWorld.z);
@@ -751,14 +756,14 @@ export function createOverlayTransformBox(
       bounds.maxX - bounds.minX,
       0,
       0,
-      attached.getWorldMatrix(),
+      attachedWorld,
       scratchWorld,
     ).length();
     const worldHeight = Vector3.TransformNormalFromFloatsToRef(
       0,
       bounds.maxY - bounds.minY,
       0,
-      attached.getWorldMatrix(),
+      attachedWorld,
       scratchWorld,
     ).length();
     const halfW = Math.max(worldWidth / 2, 1e-4);

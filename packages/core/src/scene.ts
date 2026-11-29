@@ -1,4 +1,5 @@
 import { normalizeOverlayLayoutPadding, normalizeOverlayLayoutSlot, type OverlayLayoutPadding, type OverlayLayoutSlot } from "./overlay-slot";
+import { normalizeRenderTransform, type RenderTransform2D } from "./render-transform";
 import { normalizeCelShadingOverrides } from "./cel-shading";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
 import { normalizeFoliageGroups, normalizeSerializedFoliageProperties, type FoliageGroup } from "./foliage";
@@ -117,6 +118,8 @@ export interface SerializedActor {
   layoutSlot?: OverlayLayoutSlot;
   /** Scene Layer padding for this actor's slotted children; omitted at 0. */
   layoutPadding?: OverlayLayoutPadding;
+  /** Scene Layer Render Transform: what the actor and its descendants draw, never its layout or hit area; omitted at defaults. */
+  renderTransform?: RenderTransform2D;
 }
 
 /**
@@ -524,9 +527,10 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
   };
 }
 
-function layoutBlocks(source: { layoutSlot?: unknown; layoutPadding?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutPadding"> {
+function layoutBlocks(source: { layoutSlot?: unknown; layoutPadding?: unknown; renderTransform?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutPadding" | "renderTransform"> {
   const layoutSlot = normalizeOverlayLayoutSlot(source.layoutSlot), layoutPadding = normalizeOverlayLayoutPadding(source.layoutPadding);
-  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutPadding ? { layoutPadding } : {}) };
+  const renderTransform = normalizeRenderTransform(source.renderTransform);
+  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutPadding ? { layoutPadding } : {}), ...(renderTransform ? { renderTransform } : {}) };
 }
 
 /**

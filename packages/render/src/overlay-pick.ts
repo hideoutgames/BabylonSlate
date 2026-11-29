@@ -4,6 +4,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { SerializedActor } from "@haptic/core";
 import { overlayBoxLocalBounds } from "./overlay-transform-box";
 import { isRevealPending } from "./reveal-pending";
+import { hasRenderTransform, renderLayoutWorldMatrix } from "./render-transform";
 
 /** What the overlay pick reads from the editor's scene sync. */
 export interface OverlayPickSource {
@@ -29,7 +30,8 @@ function overlayPickRoot(actor: SerializedActor, source: OverlayPickSource): Abs
 function rayInsideOverlayBox(scene: Scene, origin: AbstractMesh, visuals: readonly AbstractMesh[], x: number, y: number): boolean {
   const bounds = overlayBoxLocalBounds(origin, visuals);
   const ray = scene.createPickingRay(x, y, null, scene.activeCamera);
-  origin.getWorldMatrix().invertToRef(scratchInverse);
+  // The laid-out rectangle is the hit area: a render transform moves only what is drawn.
+  renderLayoutWorldMatrix(origin, scratchInverse).invertToRef(scratchInverse);
   Vector3.TransformCoordinatesToRef(ray.origin, scratchInverse, scratchOrigin);
   Vector3.TransformNormalToRef(ray.direction, scratchInverse, scratchDirection);
   if (Math.abs(scratchDirection.z) < 1e-9) return false;
@@ -61,6 +63,11 @@ export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x
   return hits.map((hit) => hit.id);
 }
 
+function pickedThroughRenderTransform(source: OverlayPickSource, actorId: string): boolean {
+  const root = source.meshForActor(actorId);
+  return !!root && (hasRenderTransform(root) || source.visualMeshesForActor(actorId).some((mesh) => hasRenderTransform(mesh)));
+}
+
 /**
  * The actor an overlay viewport's tap selects: the front one among the GPU pick's actor (`picked`, which may lie
  * outside every rectangle, as a 3D mesh's part can) and the actors whose rectangle holds the point. A faint visual
@@ -68,6 +75,8 @@ export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x
  */
 export function overlayTapActor(scene: Scene, source: OverlayPickSource, x: number, y: number, picked: string | null): string | null {
   const covering = overlayActorsAtCanvas(scene, source, x, y);
+  // A render-transformed visual drawn outside its rectangle is not its hit area: the GPU pick that saw it there is dropped.
+  if (picked && !covering.includes(picked) && pickedThroughRenderTransform(source, picked)) picked = null;
   if (!picked || covering.includes(picked)) return covering[0] ?? picked;
   const front = covering[0];
   if (!front) return picked;

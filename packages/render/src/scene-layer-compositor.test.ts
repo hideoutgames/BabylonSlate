@@ -8,8 +8,9 @@ import { Scene } from "@babylonjs/core/scene";
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sceneLayerCanvasToLayer } from "@haptic/core";
-import { SceneLayerCompositor } from "./scene-layer-compositor";
+import { renderTransformOf, sceneLayerCanvasToLayer } from "@haptic/core";
+import { SceneLayerCompositor, sceneLayerContentBounds } from "./scene-layer-compositor";
+import { setNodeRenderTransform } from "./render-transform";
 import { sceneDrawBatcher } from "./draw-batching";
 import { PreparationTimedOut, SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
@@ -341,6 +342,33 @@ describe("SceneLayerCompositor", () => {
     expect(point.x).toBeCloseTo(5);
     expect(point.y).toBeCloseTo(3);
     expect(compositor.pickHits(canvasX, 128)).toEqual([{ layerId: "hud", actorGuid: "card", hitTest: "block", hasButton: false }]);
+  });
+
+  it("picks and measures a render-transformed visual at its laid-out rectangle while it draws moved", () => {
+    const { engine, compositor } = world();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    const layer = compositor.create({
+      type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0,
+      ownerSceneGuid: null, canvas: layerCanvas(9, 9),
+    });
+    const mesh = MeshBuilder.CreatePlane("actor-1", { width: 1, height: 1 }, layer.scene);
+    mesh.isPickable = true;
+    mesh.metadata = { overlayActorGuid: "button", overlayHitTest: "block", overlayHasButton: true };
+    setNodeRenderTransform(mesh, { actor: renderTransformOf({ translation: [3, 0], rotation: 30, scale: [1.5, 1.5] }) });
+    mesh.computeWorldMatrix(true);
+    // Drawn 3 units right of the centre: culling sees it there.
+    expect(mesh.getBoundingInfo().boundingBox.centerWorld.x).toBeCloseTo(3);
+    const right = 128 + 3 * 256 / 9;
+    const hit = [{ layerId: "hud", actorGuid: "button", hitTest: "block", hasButton: true }];
+    expect(compositor.pickHits(128, 128)).toEqual(hit);
+    expect(compositor.pickHits(right, 128)).toEqual([]);
+    // The touch floor widens the laid-out box, not the drawn one.
+    expect(compositor.pickHits(right, 128, { minTargetPx: 44, canvasCssHeight: 256 })).toEqual([]);
+    expect(compositor.pickHits(128 + 0.7 * 256 / 9, 128, { minTargetPx: 44, canvasCssHeight: 256 })).toEqual(hit);
+    // A Desired canvas measures the laid-out content.
+    const bounds = sceneLayerContentBounds(layer.scene)!;
+    expect([bounds.minX, bounds.maxX, bounds.minY, bounds.maxY].map((value) => Number(value.toFixed(6)))).toEqual([-0.5, 0.5, -0.5, 0.5]);
   });
 
   it("sorts overlay draw order by zOrder and stable layer id on ties", () => {

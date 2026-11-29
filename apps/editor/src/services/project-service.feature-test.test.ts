@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
+  componentRenderTransformOf,
+  isIdentityRenderTransform,
   isOverlaySlotBoxClass,
   overlayLayoutSlotOf,
   overlaySlotParent,
@@ -301,6 +303,24 @@ describe("FeatureTest starter", () => {
       }
     }
     expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true });
+  });
+
+  it("draws an actor's Render Transform over its child, a component's own, and tweens one from a Class", async () => {
+    const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
+    const shown = { carried: false, component: false, tweened: false };
+    for (const layer of layers) {
+      for (const actor of layer.actors) {
+        if (actor.renderTransform && !isIdentityRenderTransform(actor.renderTransform) &&
+          layer.actors.some((child) => child.parentId === actor.id)) shown.carried = true;
+        if (actor.components.some((component) => !isIdentityRenderTransform(componentRenderTransformOf(component)))) shown.component = true;
+      }
+    }
+    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Class")) {
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      if (graph.nodes.some((node) => node.type.startsWith("tween.renderTransform")) &&
+        graph.nodes.some((node) => node.type === "scene-layer.getRenderTransform")) shown.tweened = true;
+    }
+    expect(shown).toEqual({ carried: true, component: true, tweened: true });
   });
 
   it("opens every scene without rewriting its Class and Prefab instances", async () => {

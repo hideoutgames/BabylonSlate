@@ -82,6 +82,28 @@ Such a child keeps its own size: resizing or stretching the parent never stretch
 - A **2D Joystick** has no width or height, so **Fill** sets its Scale.
 - Slot alignment, margins and padding cannot be read or changed from scripts yet.
 
+## Render Transform
+
+Every Scene Layer actor has a **Render Transform** group in its **Inspector**, below its transform and Slot rows, and every 2D component card ends with the same rows labelled **Render Translation**, **Render Rotation**, **Render Scale**, **Render Shear** and **Render Pivot**. A render transform changes only what is drawn, as a material or shader would: the element and everything attached to it draw moved, turned, scaled or slanted, while its place and size stay as they were.
+
+| Setting | Description |
+| --- | --- |
+| Translation | Moves the drawing, in layer units (the same unit as Position), along the element's own axes. Default 0, 0. |
+| Rotation | Turns the drawing, in degrees; positive turns counter-clockwise, as Rotation does. Default 0. |
+| Scale | Scales the drawing. Default 1, 1. |
+| Shear | Slants the drawing, in degrees, as Unreal's widget Shear does: a positive **X** slants the bottom edge to the right and the top edge to the left, a positive **Y** slants the right edge down. Each angle is limited to ±89. Default 0, 0. |
+| Pivot | The point the drawing scales, slants and turns about, as a fraction of the element's drawn rectangle: 0, 0 is its top-left corner, 1, 1 its bottom-right. Default 0.5, 0.5, the centre. |
+
+The values apply in this order around the pivot: Scale, then Shear, then Rotation, then Translation. A point at offset *x*, *y* from the pivot moves to *x′ = x − tan(Shear X) · y*, *y′ = y − tan(Shear Y) · x* by the shear.
+
+- Nothing else sees it: slot placement, sizes, Fill, layout boxes, scroll limits, a Desired canvas's size, focus, physics and the location, rotation and scale scripts read all use the untransformed element.
+- Taps and clicks hit the untransformed rectangle too. A button drawn moved away by its render transform still answers where it would be without it, and not where it is drawn. In the editor, selecting and the selection box use that rectangle as well.
+- An actor's render transform carries everything attached to it, its components and child actors, which add their own on top. A component's render transform moves only that component and the components attached beneath it. To move what a layout box holds, use the box actor's own **Render Transform**: box components have none.
+- A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask](../components/2d-mask.md) or [2D Mask Panel](../components/2d-mask-panel.md) still clips its contents to its own untransformed rectangle, and a [Post Processing Panel](../components/post-processing-panel.md) still applies its effect over its untransformed rectangle.
+- Actors with 3D meshes on a layer are moved, turned, scaled and slanted the same way on the layer's plane.
+- Scripts read and change it with [Get Render Transform](../scripting/class/get-render-transform.md), [Set Render Transform](../scripting/class/set-render-transform.md), [Set Render Transform Translation](../scripting/class/set-render-transform-translation.md), [Set Render Transform Rotation](../scripting/class/set-render-transform-rotation.md), [Set Render Transform Scale](../scripting/class/set-render-transform-scale.md), [Set Render Transform Shear](../scripting/class/set-render-transform-shear.md) and [Set Render Transform Pivot](../scripting/class/set-render-transform-pivot.md), on a Scene Layer actor or one of its components, and animate it with [Tween Render Transform Translation](../scripting/class/tween-render-transform-translation.md), [Tween Render Transform Rotation](../scripting/class/tween-render-transform-rotation.md), [Tween Render Transform Scale](../scripting/class/tween-render-transform-scale.md) and [Tween Render Transform Shear](../scripting/class/tween-render-transform-shear.md). A change from a script never lays the layer out again, so animating it is cheap.
+- An actor's render transform belongs to the placed actor, like its Slot rows; a component's is part of the Class, so placed instances follow the Class until you change it there.
+
 ## Canvas size and scaling
 
 Layer units are pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100), as for [2D Text](../components/2d-text.md) sizes. The canvas size sets how many of them the layer is designed for:

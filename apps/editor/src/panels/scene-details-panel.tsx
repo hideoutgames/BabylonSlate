@@ -95,6 +95,7 @@ import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-ass
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
 import { keepSlottedPosition, overlayPaddingPropertyRows, overlaySlotPropertyRows, slottedTransformRows } from "../lib/overlay-slot-property-rows";
+import { actorRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   fontAssetHasFacetype,
@@ -989,6 +990,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const visibleTransformRows = filterRows(transformRows, "Actor Transform");
   const visibleSlotRows = overlay ? filterRows(overlaySlotPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Slot") : [];
   const visiblePaddingRows = overlay ? filterRows(overlayPaddingPropertyRows(spatialActors, updateSelectedActors), "Padding") : [];
+  // Render Transform: drawn only, never laid out or hit (`render-transform-property-rows.ts`).
+  const visibleRenderTransformRows = overlay && spatialActors.length > 0 ? filterRows(actorRenderTransformPropertyRows(spatialActors, updateSelectedActors,
+    { scaleLink: linkedScale.link(`${scaleLinkKey.actor(actor.id)}/renderScale`) }), "Render Transform") : [];
 
   const componentTargets = (component: SerializedComponent): ComponentTarget[] =>
     multiSelection
@@ -1027,6 +1031,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         ) : null}
         {visibleSlotRows.length > 0 ? <PropertyGrid title="Slot" rows={visibleSlotRows} data-testid="actor-slot-grid" /> : null}
         {visiblePaddingRows.length > 0 ? <PropertyGrid title="Padding" rows={visiblePaddingRows} data-testid="actor-padding-grid" /> : null}
+        {visibleRenderTransformRows.length > 0 ? <PropertyGrid title="Render Transform" rows={visibleRenderTransformRows} data-testid="actor-render-transform-grid" /> : null}
         {!multiSelection && walkAncestry(actor.classId, parentOf).includes("SceneLayerActorSwitcher") && matches("Scene Layer Actors Switcher Initial Index Defaults") ? <SceneLayerSwitcherFields classId={actor.classId} properties={actor.properties ?? {}} onChange={properties => updateActor(entry => ({ ...entry, properties }))} /> : null}
         {!visibleTransformRows.length && !componentDetails.length
           ? noMatchingProperties
