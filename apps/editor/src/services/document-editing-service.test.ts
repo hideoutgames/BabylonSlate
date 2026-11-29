@@ -434,6 +434,19 @@ describe("DocumentEditingService", () => {
       expect(editSession.getStack(sceneId).undoDepth).toBe(1);
     });
 
+    it("adopts a hand-built instance's copies of the Class rows as the layer opens, leaving it dirty with no history", async () => {
+      const { documents, editSession, editing, open } = createEditing();
+      await open(classRef, graph([panel, label]));
+      const copied = { ...createActor("bar", "Health Bar", { classId: classIdForGraphPath(classPath) }), components: [structuredClone(panel), structuredClone(label)] };
+      await open(layerRef, layerWith(copied));
+
+      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+
+      expect(instanceRows(documents).map((row) => [row.id, row.sourceId, row.parentId])).toEqual([["panel", "panel", null], ["label", "label", "panel"]]);
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
+      expect(editSession.getStack(LAYER_ID).canUndo).toBe(false);
+    });
+
     it("follows a reparented Class's new inherited rows", async () => {
       const { documents, editing, open, project } = createEditing();
       const frame = (id: string): SerializedComponent => ({ id, classId: "2DPanelComponent", properties: {}, parentId: null });

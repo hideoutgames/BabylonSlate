@@ -190,9 +190,66 @@ function remapPrefabParentId(
 }
 
 /**
+ * Links an unmarked row to the template row it copies: stamps `sourceId` and
+ * makes an override of every field the row sets to something other than the
+ * template, so what it holds survives and the fields it shares follow later
+ * template edits. Fields the row leaves out (a property key, `name`,
+ * `materialInstance`) follow the template.
+ */
+function adoptTemplateRow(component: SerializedComponent, template: SerializedComponent): SerializedComponent {
+  const keys = new Set<string>();
+  for (const [key, value] of Object.entries(component.properties)) {
+    if (!jsonEqual(value, template.properties[key])) keys.add(key);
+  }
+  if (!jsonEqual(component.transform ?? identitySerializedTransform(), template.transform ?? identitySerializedTransform())) {
+    keys.add(PREFAB_TRANSFORM_OVERRIDE);
+  }
+  // Adopted rows keep their ids, which are the template's, so an unchanged
+  // parent link names the same id on both sides.
+  if ((component.parentId ?? null) !== (template.parentId ?? null)) keys.add(PREFAB_PARENT_OVERRIDE);
+  if (component.name !== undefined && component.name !== template.name) keys.add(PREFAB_NAME_OVERRIDE);
+  if (
+    component.materialInstance !== undefined &&
+    !jsonEqual(normalizeMaterialInstanceOverrides(component.materialInstance), normalizeMaterialInstanceOverrides(template.materialInstance))
+  ) {
+    keys.add(PREFAB_MATERIAL_INSTANCE_OVERRIDE);
+  }
+  expandMeshMaterialOverrides(keys, component);
+  return { ...withoutOverrideKeys(component), sourceId: template.id, ...withOverrideKeys(keys) };
+}
+
+/**
+ * Adopts each unmarked row (no `sourceId`) whose id and class equal a
+ * template row's that is neither suppressed nor already linked: a hand-built
+ * or generated instance that copies its Class rows links to them instead of
+ * gaining a second copy. Other unmarked rows stay instance additions.
+ */
+function adoptUnmarkedTemplateRows(
+  components: readonly SerializedComponent[],
+  templateById: ReadonlyMap<string, SerializedComponent>,
+  suppressed: ReadonlySet<string>,
+): readonly SerializedComponent[] {
+  let linked: Set<string> | undefined;
+  let adopted: SerializedComponent[] | undefined;
+  for (let index = 0; index < components.length; index++) {
+    const component = components[index]!;
+    if (component.sourceId) continue;
+    const template = templateById.get(component.id);
+    if (!template || template.classId !== component.classId || suppressed.has(template.id)) continue;
+    linked ??= new Set(components.flatMap((row) => (row.sourceId ? [row.sourceId] : [])));
+    if (linked.has(template.id)) continue;
+    linked.add(template.id);
+    adopted ??= [...components];
+    adopted[index] = adoptTemplateRow(component, template);
+  }
+  return adopted ?? components;
+}
+
+/**
  * Merge a Class prefab onto one actor's components without wiping instance
- * overrides. Components without a `sourceId` were added to the instance and
- * stay as they are; a template row is never linked to one.
+ * overrides. An unmarked row copying a template row (same id and class) is
+ * adopted as that row (`adoptUnmarkedTemplateRows`); other components without
+ * a `sourceId` were added to the instance and stay as they are.
  */
 export function syncActorComponentsFromPrefab(
   actor: SerializedActor,
@@ -200,7 +257,10 @@ export function syncActorComponentsFromPrefab(
 ): SerializedComponent[] {
   const suppressed = new Set(actor.suppressedComponentSourceIds ?? []);
   const activePrefabs = prefabComponents.filter((component) => !suppressed.has(component.id));
-  const kept = actor.components.filter((component) => !component.sourceId || !suppressed.has(component.sourceId));
+  const templateById = new Map<string, SerializedComponent>();
+  for (const component of prefabComponents) if (!templateById.has(component.id)) templateById.set(component.id, component);
+  const components = adoptUnmarkedTemplateRows(actor.components, templateById, suppressed);
+  const kept = components.filter((component) => !component.sourceId || !suppressed.has(component.sourceId));
   const usedIds = new Set(kept.map((component) => component.id));
   const bySource = new Map<string, SerializedComponent>();
   const extras: SerializedComponent[] = [];
@@ -257,9 +317,7 @@ export function syncActorComponentsFromPrefab(
     ...synced.map((component) => {
       const keys = overrideSet(component.overrideKeys);
       if (keys.has(PREFAB_PARENT_OVERRIDE)) return component;
-      const prefab = prefabComponents.find(
-        (entry) => entry.id === component.sourceId,
-      );
+      const prefab = templateById.get(component.sourceId!);
       return {
         ...component,
         parentId: remapPrefabParentId(prefab?.parentId, sourceToId),
