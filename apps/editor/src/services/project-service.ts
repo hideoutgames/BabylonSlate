@@ -1,7 +1,7 @@
 import { isProjectOpenElsewhere, isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
 import { newGuid, normalizeDataDefinitionAsset, normalizeDataTreeAsset } from "@haptic/core";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
-import { getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
+import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
@@ -675,6 +675,17 @@ export class ProjectService {
   get storagePort(): ProjectStorage {
     return this.publicStorage;
   }
+
+  /**
+   * The project as the editor reads it, unsaved new assets included, read-only:
+   * for outside views that must count what those assets reference (Remove
+   * Unused Files keeps their blobs).
+   */
+  get assetReadStorage(): ProjectStorage {
+    this.assetReadView ??= createReadOnlyProjectStorage(this.storage);
+    return this.assetReadView;
+  }
+  private assetReadView: ProjectStorage | null = null;
 
   /** Paths of the new assets not saved yet (held in memory), sorted. */
   get unsavedAssetPaths(): string[] {
