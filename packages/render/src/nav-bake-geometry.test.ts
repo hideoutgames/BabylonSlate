@@ -405,6 +405,85 @@ describe("collectNavBakeGeometry", () => {
     expect(wallCount([body("dynamic"), shape({ affectsNavigation: "always" })])).toBeGreaterThan(0);
   });
 
+  describe("3D Colliders", () => {
+    const shape = (kind: Record<string, unknown>, properties: Record<string, unknown> = {}, transform = identitySerializedTransform()): SerializedComponent =>
+      ({ id: `col-${String(kind.kind)}`, classId: "ColliderComponent", properties: { shape: kind, ...properties }, transform });
+    const body = (motionType: string): SerializedComponent => ({ id: "rb", classId: "RigidBodyComponent", properties: { motionType } });
+    const at = (position: [number, number, number], scale: [number, number, number] = [1, 1, 1]) =>
+      ({ position, rotation: [0, 0, 0, 1] as [number, number, number, number], scale });
+    const collect = (components: SerializedComponent[], transform = at([0, 0, 0]), bakeBounds?: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } }) =>
+      collectNavBakeGeometry({ meshForActor: () => null }, { ...createDefaultScene(), actors: [createActor("thing", "Thing", { transform, components })] }, { bakeBounds });
+    /** World AABB of the baked positions, rounded to 1e-6. */
+    const extent = (positions: number[]) => {
+      const min = [Infinity, Infinity, Infinity];
+      const max = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < positions.length; i += 3) for (let axis = 0; axis < 3; axis++) {
+        min[axis] = Math.min(min[axis]!, positions[i + axis]!);
+        max[axis] = Math.max(max[axis]!, positions[i + axis]!);
+      }
+      const round = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
+      return { min: min.map(round), max: max.map(round) };
+    };
+
+    it("bake nothing under Auto or Never, static or not", () => {
+      const box = { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+      expect(collect([body("static"), shape(box)]).positions).toEqual([]);
+      expect(collect([shape(box)]).positions).toEqual([]);
+      expect(collect([body("static"), shape(box, { affectsNavigation: "never" })]).positions).toEqual([]);
+      expect(collect([body("static"), shape(box, { affectsNavigation: "always", isTrigger: true })]).positions).toEqual([]);
+    });
+
+    it("bake an Always Collider's shape on a moving actor, placed by its component and actor transforms", () => {
+      const box = shape({ kind: "box", halfExtents: { x: 1, y: 0.5, z: 0.5 } }, { affectsNavigation: "always" }, at([0, 0.5, 0]));
+      expect(extent(collect([body("dynamic"), box], at([2, 1, 0], [2, 1, 1])).positions)).toEqual({ min: [0, 1, -0.5], max: [4, 2, 0.5] });
+      // A sphere and a capsule bake their upright bounding cylinders.
+      const sphere = extent(collect([{ id: "move", classId: "MovementComponent", properties: {} },
+        shape({ kind: "sphere", radius: 1 }, { affectsNavigation: "always" })]).positions);
+      expect([sphere.min[1], sphere.max[1], sphere.max[0]]).toEqual([-1, 1, 1]);
+      const capsule = extent(collect([shape({ kind: "capsule", radius: 0.5, halfHeight: 0.5 }, { affectsNavigation: "always" })]).positions);
+      expect([capsule.min[1], capsule.max[1], capsule.max[0]]).toEqual([-1, 1, 0.5]);
+      const cylinder = extent(collect([shape({ kind: "cylinder", radius: 0.5, height: 3 }, { affectsNavigation: "always" })]).positions);
+      expect([cylinder.min[1], cylinder.max[1]]).toEqual([-1.5, 1.5]);
+      // A convex hull bakes its bounding box; a triangle mesh its triangles.
+      const convex = shape({ kind: "convex", points: [{ x: -1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 2, z: 0 }, { x: 0, y: 0, z: 3 }] }, { affectsNavigation: "always" });
+      expect(extent(collect([convex]).positions)).toEqual({ min: [-1, 0, 0], max: [1, 2, 3] });
+      const mesh = shape({ kind: "mesh", vertices: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }], indices: [0, 1, 2] },
+        { affectsNavigation: "always" });
+      expect(collect([mesh]).indices).toEqual([0, 2, 1]);
+    });
+
+    it("drop an Always Collider outside the bake bounds", () => {
+      const box = shape({ kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } }, { affectsNavigation: "always" });
+      const bounds = { min: { x: -2, y: -2, z: -2 }, max: { x: 2, y: 2, z: 2 } };
+      expect(collect([box], at([0, 0, 0]), bounds).positions.length).toBeGreaterThan(0);
+      expect(collect([box], at([40, 0, 0]), bounds).positions).toEqual([]);
+    });
+
+    it("leave a 3D bake of Meshes beside Auto and Never Colliders exactly as without the Colliders", () => {
+      const handle = createTestEngine();
+      handles.push(handle);
+      const sync = new EditorSceneSync(handle.scene);
+      const box = { kind: "box", halfExtents: { x: 0.75, y: 0.75, z: 0.75 } };
+      const withColliders: SerializedScene = {
+        ...createDefaultScene(),
+        actors: [
+          createActor("ground", "Ground", { components: [createMeshComponent("ground-mesh", "ground"), shape(box)] }),
+          createActor("crate", "Crate", { transform: at([2, 0.75, 0]), components: [createMeshComponent("crate-mesh", "box"), body("static"), shape(box)] }),
+          createActor("pillar", "Pillar", { transform: at([-2, 0.75, 0]), components: [createMeshComponent("pillar-mesh", "cylinder"), shape(box, { affectsNavigation: "never" })] }),
+        ],
+      };
+      const withoutColliders: SerializedScene = {
+        ...withColliders,
+        actors: withColliders.actors.map((actor) => ({ ...actor, components: actor.components.filter((component) => component.classId === "MeshComponent") })),
+      };
+      sync.apply(withColliders);
+      const baked = collectNavBakeGeometry(sync, withColliders);
+      expect(baked.positions.length).toBeGreaterThan(0);
+      expect(baked).toEqual(collectNavBakeGeometry(sync, withoutColliders));
+      sync.dispose();
+    });
+  });
+
   it("bakes a static Sprite Collision Collider's Sprite shapes, and nothing when the Sprite is not loaded", () => {
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),

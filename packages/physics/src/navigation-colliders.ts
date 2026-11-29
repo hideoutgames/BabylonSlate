@@ -1,7 +1,8 @@
 import { parseRigidBodyProperties } from "./component-props";
 
 /**
- * Whether a 2D Collider walls the nav bake and stands under editor Drop: `auto` only while it stays in place, `always` whenever it blocks physics, `never` not at all.
+ * Whether a Collider carves the nav bake (in 2D also: stands under editor Drop): `always` whenever it blocks physics,
+ * `never` not at all, `auto` in 2D only while it stays in place and in 3D never (3D bakes Mesh geometry).
  */
 export type ColliderAffectsNavigation = "auto" | "always" | "never";
 
@@ -47,17 +48,19 @@ export function navActorStaysPut(actor: NavActor, actorsById?: ReadonlyMap<strin
 }
 
 /**
- * Whether a 2D Collider walls the nav bake (and editor Drop stands on it). Never a trigger or a Light Only Collider;
- * `never` never; `always` always; `auto` only when its actor stays put (`navActorStaysPut`).
+ * Whether a Collider carves the nav bake (a 2D one walls it and editor Drop stands on it). Never a trigger or a Light
+ * Only Collider; `never` never; `always` always, moving or not; `auto` in 2D only when its actor stays put
+ * (`navActorStaysPut`), and in 3D never, so a 3D bake is its Mesh geometry unless a Collider asks for more.
  */
 export function colliderAffectsNavigation(
   actor: NavActor,
   collider: NavComponent,
   actorsById?: ReadonlyMap<string, NavActor>,
+  world: "2d" | "3d" = "2d",
 ): boolean {
   const properties = collider.properties ?? {};
   if (properties.isTrigger === true || properties.blocks === "light") return false;
   const mode = parseColliderAffectsNavigation(properties.affectsNavigation);
   if (mode !== "auto") return mode === "always";
-  return navActorStaysPut(actor, actorsById);
+  return world === "2d" && navActorStaysPut(actor, actorsById);
 }
