@@ -12,6 +12,7 @@ import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { GAIN_GUID, PANEL_COMPONENT_ID, PANEL_STEPS_GRAPH } from "./scene-layer-post-process-panel-graph";
+import { placedInstanceRows } from "./class-instance";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -156,7 +157,7 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
       box("turned", BLUE_GUID, [-2, 6, 1.5], [0, 45, 0], [2, 2, 0.1]),
     ],
     Paneled: [
-      createActor("frame", "Frame", { classId: "main", transform: { position: [0, -5, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] }, components: [panel] }),
+      createActor("frame", "Frame", { classId: "main", transform: { position: [0, -5, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] }, components: placedInstanceRows([panel]) }),
       // The panel places the icon as a slot: its own 4 × 3, 5.2 in from the frame's left edge (3.2 right of its centre).
       createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 3, 1] },
         layoutSlot: { horizontalAlignment: "left", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },

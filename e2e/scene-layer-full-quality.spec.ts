@@ -12,6 +12,7 @@ import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
+import { placedInstanceRows } from "./class-instance";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -94,7 +95,7 @@ test("a Scene Layer keeps its device-pixel size and sharpness at the Low and Hig
   const layer = createDefaultSceneLayer();
   // A Custom 3200 x 1800 px canvas keeps the 32 x 18 layer units this test is laid out in.
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
-  layer.actors = [createActor("panel-hud", "Panel HUD", { classId: "main", components })];
+  layer.actors = [createActor("panel-hud", "Panel HUD", { classId: "main", components: placedInstanceRows(components) })];
   files.set("assets/PanelHud.scenelayer.hasset", await encodeAssetDocument({
     guid: layerGuid, type: "SceneLayer", name: "Panel HUD", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
   }, { dependencies: [classGuid, materialGuid] }));

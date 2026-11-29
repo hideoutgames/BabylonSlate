@@ -7,6 +7,7 @@ import { createDefaultMaterialDocument } from "../packages/shader-graph/src/docu
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
+import { placedInstanceRows } from "./class-instance";
 
 test("SceneLayer compiled Tweens fade, tint and move rendered components after one trigger", async ({ page }, testInfo) => {
   test.setTimeout(120000);
@@ -59,10 +60,7 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
   const layer = createDefaultSceneLayer();
   // A Custom 3200 x 1800 px canvas keeps the 32 x 18 layer units this test is laid out in.
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
-  // A placed instance's rows name the Class rows they come from (`sourceId`), as Place Actors stamps them. Unsourced
-  // rows are components added to the instance: Play's instance sync would add the Class's two beside them, and the
-  // Tweens would move only one copy of each.
-  layer.actors = [createActor("tween-hud", "Tween HUD", { classId: "main", components: components.map((component) => ({ ...component, sourceId: component.id })) })];
+  layer.actors = [createActor("tween-hud", "Tween HUD", { classId: "main", components: placedInstanceRows(components) })];
   files.set("assets/TweenHud.scenelayer.hasset", await encodeAssetDocument({
     guid: layerGuid, type: "SceneLayer", name: "Tween HUD", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
   }, { dependencies: [classGuid, materialGuid] }));
