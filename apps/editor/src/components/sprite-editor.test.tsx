@@ -91,11 +91,33 @@ describe("SpriteEditor", () => {
       expect.objectContaining({ pivot: { x: 0.5, y: 1 } }),
       "sprite:pivot",
     );
-    fireEvent.change(screen.getByTestId("property-collision-w"), { target: { value: "0.5" } });
-    const [next] = onChange.mock.lastCall!;
-    expect(next).toMatchObject({ collision: { x: 0, y: 0, width: 0.5, height: 1 } });
+    // The default shape: one full-image box. Selecting it shows its rows; without a pixel size they read shares.
+    fireEvent.click(screen.getByTestId("sprite-collision-shapes-row-0"));
+    fireEvent.change(screen.getByTestId("property-sprite-collision-shapes-0-size-w"), { target: { value: "0.5" } });
+    const [next, mergeKey] = onChange.mock.lastCall!;
+    expect(next).toMatchObject({ collision: [{ kind: "box", x: 0, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" }] });
+    expect(mergeKey).toBe("sprite:collision:0:size");
     expect(next).not.toHaveProperty("frames");
     expect(next).not.toHaveProperty("clips");
+  });
+
+  it("adds, re-blocks and deletes collision shapes", async () => {
+    let payload = { ...createDefaultSpritePayload(), textureGuid: "tex-1" } as unknown as Record<string, unknown>;
+    const onChange = vi.fn((next: Record<string, unknown>) => { payload = next; });
+    const { rerender } = render(<SpriteEditor payload={payload} onChange={onChange} selectionKey="test:add" />);
+    fireEvent.click(screen.getByTestId("sprite-collision-shapes-add"));
+    fireEvent.click(await screen.findByTestId("sprite-collision-shapes-add-circle"));
+    rerender(<SpriteEditor payload={payload} onChange={onChange} selectionKey="test:add" />);
+    expect(payload.collision).toEqual([
+      { kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" },
+      { kind: "circle", x: 0.5, y: 0.5, radius: 0.25, blocks: "physicsAndLight" },
+    ]);
+    // The new shape is selected.
+    expect(screen.getByTestId("sprite-collision-shapes-row-1").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByTestId("sprite-collision-shapes-row-0-delete"));
+    rerender(<SpriteEditor payload={payload} onChange={onChange} selectionKey="test:add" />);
+    expect(payload.collision).toEqual([{ kind: "circle", x: 0.5, y: 0.5, radius: 0.25, blocks: "physicsAndLight" }]);
+    expect(screen.getByTestId("sprite-collision-shapes-row-0-blocks").textContent).toBe("Physics And Light");
   });
 
   it("shows the Texture asset display name instead of the guid", () => {
@@ -125,6 +147,6 @@ describe("SpriteEditor", () => {
     );
     expect(screen.getByTestId("sprite-preview-toolbar")).toBeTruthy();
     expect(screen.queryByTestId("sprite-pivot-marker")).toBeNull();
-    expect(screen.queryByTestId("sprite-collision-overlay")).toBeNull();
+    expect(screen.queryByTestId("sprite-collision")).toBeNull();
   });
 });

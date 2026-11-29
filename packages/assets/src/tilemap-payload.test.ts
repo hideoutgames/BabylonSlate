@@ -52,6 +52,7 @@ describe("tilemap payload", () => {
       name: "Ground",
       visible: true,
       collision: true,
+      blocksLight: true,
       sortingLayer: "Default",
       orderInLayer: 0,
       parallax: { x: 1, y: 1 },
@@ -198,7 +199,7 @@ describe("tilemap payload", () => {
     expect(payload.layers[0]?.chunks[0]?.tiles[0]).toBe(1);
   });
 
-  it("preserves explicit false visibility/collision and coerces layer fields", () => {
+  it("preserves explicit false visibility/collision/blocks light and coerces layer fields", () => {
     const payload = normalizeTilemapPayload({
       layers: [
         {
@@ -206,6 +207,7 @@ describe("tilemap payload", () => {
           name: "Background",
           visible: false,
           collision: false,
+          blocksLight: false,
           sortingLayer: "   ",
           orderInLayer: "nope",
           parallax: { x: "bad", y: 0.5 },
@@ -221,6 +223,7 @@ describe("tilemap payload", () => {
       id: "bg",
       visible: false,
       collision: false,
+      blocksLight: false,
       sortingLayer: "Default",
       orderInLayer: 0,
       parallax: { x: 1, y: 0.5 },
@@ -230,6 +233,7 @@ describe("tilemap payload", () => {
       name: "FG",
       visible: true,
       collision: true,
+      blocksLight: true,
       orderInLayer: 3,
       parallax: { x: 1, y: 1 },
     });

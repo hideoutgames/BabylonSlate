@@ -1364,7 +1364,7 @@ describe("content-browser-helpers", () => {
         textureGuid: "",
         durationMs: 100,
         pivot: { x: 0.5, y: 0.5 },
-        collision: { x: 0, y: 0, width: 1, height: 1 },
+        collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       }),
     ]);
   });

@@ -49,6 +49,7 @@ export * from "./animation-root-motion";
 export * from "./blend-space-payload";
 export * from "./skybox-creator-payload";
 export * from "./audio-reverb";
+export * from "./collision-2d";
 export * from "./sprite-payload";
 export * from "./sprite-animation-payload";
 export * from "./tileset-payload";

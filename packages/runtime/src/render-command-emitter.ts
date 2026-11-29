@@ -66,8 +66,8 @@ interface RenderCommandEmitterHost {
   textAppear(): Pick<Text2DAppearRuntime, "progress" | "letterPoses" | "displayText">;
   materialParameters(): Pick<RuntimeMaterialParameters, "captureOverrides" | "resend">;
   emit(command: CommandMessage): void;
-  /** The outlines the actor's 2D body casts 2D light shadows with, in its body's frame (`RuntimePhysicsWorlds.occluders2D`). */
-  occluders2D?(actor: Actor): Array<{ closed: boolean; points: number[] }>;
+  /** The outlines the actor casts 2D light shadows with, in its own frame before its world scale (`RuntimePhysicsWorlds.occluders2D`). */
+  occluders2D?(actor: Actor): { shapes: Array<{ closed: boolean; points: number[] }>; bodyShapes: Array<{ closed: boolean; points: number[] }> };
 }
 
 /**
@@ -215,11 +215,20 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       (lights) => this.host.emit({ type: "setLights2D", slotId, lights }));
   }
 
-  /** The actor's 2D shadow casters: its 2D body's solid collider outlines, sent when they change and with its visual. */
+  /**
+   * The actor's 2D shadow casters (its light-blocking Collider, Sprite and Tilemap shapes), sent with its visual and
+   * whenever they may have changed; a send identical to the slot's last one is skipped.
+   */
   emitActorOccluders2D(actor: Actor, slotId: number): void {
-    const shapes = actor.sceneLayerId ? [] : this.host.occluders2D?.(actor) ?? [];
-    this.emitComponentBindings(slotId, this.state.occluder2DSlots, shapes.length > 0, () => shapes,
-      (sent) => this.host.emit({ type: "setOccluders2D", slotId, shapes: sent }));
+    const casters = actor.sceneLayerId ? undefined : this.host.occluders2D?.(actor);
+    const shapes = casters?.shapes ?? [], bodyShapes = casters?.bodyShapes ?? [];
+    const has = shapes.length > 0 || bodyShapes.length > 0;
+    const signature = has ? JSON.stringify([shapes, bodyShapes]) : "";
+    if ((this.state.occluder2DSignatures.get(slotId) ?? "") === signature && has === this.state.occluder2DSlots.has(slotId)) return;
+    this.emitComponentBindings(slotId, this.state.occluder2DSlots, has, () => [shapes, bodyShapes],
+      (sent) => this.host.emit({ type: "setOccluders2D", slotId, shapes: sent[0] ?? [], bodyShapes: sent[1] ?? [] }));
+    if (signature) this.state.occluder2DSignatures.set(slotId, signature);
+    else this.state.occluder2DSignatures.delete(slotId);
   }
 
   /** Send the slot's bindings when it `has` any, or the empty list when its last send (in `slots`) had some. */

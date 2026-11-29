@@ -22,5 +22,5 @@ Mirrors a frame, so one clip faces both ways.
 
 ## Notes
 
-- The frame mirrors about its pivot, and so does its collision box.
+- The frame mirrors about its pivot, and so do its collision shapes.
 - Wire a variable into **Flip X** to face the direction the character moves.

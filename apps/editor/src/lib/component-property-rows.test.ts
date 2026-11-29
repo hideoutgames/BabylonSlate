@@ -910,25 +910,41 @@ describe("componentPropertyRows", () => {
     });
   });
 
-  it("disables Box 2D Half Extents with a note while the actor's Sprite has an asset", () => {
-    const box = { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }, collisionPreset: "custom" } };
-    const extentsFor = (sprites: SerializedComponent[], collider: SerializedComponent = box) => {
-      const { rows } = rowsFor(collider, { physicsWorld: "2d", actorComponents: () => [collider, ...sprites] });
-      return rows.find((row) => row.id.endsWith("-shape-half-extents"))!;
-    };
+  it("offers Sprite Collision in 2D, flags a missing Sprite, and shows Blocks for every other 2D shape", () => {
     const sprite = (assetGuid: string) => ({ id: "sprite", classId: "SpriteComponent", properties: { assetGuid } });
+    const rowsOf = (shape: Record<string, unknown>, siblings: SerializedComponent[]) => {
+      const collider = { id: "col", classId: "ColliderComponent", properties: { shape, collisionPreset: "custom" } };
+      return rowsFor(collider, { physicsWorld: "2d", actorComponents: () => [collider, ...siblings] });
+    };
+    const box = rowsOf({ kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }, [sprite("sprite-1")]);
+    const kind = box.rows.find((row) => row.id.endsWith("-shape-kind"));
+    if (kind?.kind !== "enum") throw new Error("Missing shape kind row");
+    expect(kind.options).toContainEqual({ value: "sprite", label: "Sprite Collision" });
+    // A Box 2D keeps its own size beside a Sprite.
+    expect(box.rows.find((row) => row.id.endsWith("-shape-half-extents"))?.disabled).toBeFalsy();
+    const blocks = box.rows.find((row) => row.id.endsWith("-blocks"));
+    if (blocks?.kind !== "enum") throw new Error("Missing Blocks row");
+    expect(blocks.value).toBe("physicsAndLight");
+    expect(blocks.options.map((option) => option.label)).toEqual(["Physics And Light", "Physics Only", "Light Only"]);
+    blocks.onChange("light");
+    expect(box.update).toHaveBeenLastCalledWith("blocks", "light");
+    kind.onChange("sprite");
+    expect(box.update).toHaveBeenLastCalledWith("shape", { kind: "sprite" });
 
-    const driven = extentsFor([sprite("sprite-1")]);
-    expect(driven.disabled).toBe(true);
-    expect(driven.status).toMatch(/Sprite.*Collision/);
-    for (const free of [extentsFor([]), extentsFor([sprite("")])]) {
-      expect(free.disabled).toBeFalsy();
-      expect(free.description).toBeUndefined();
-    }
-    // Circle and capsule keep their size, so they never carry the note.
-    const circle = { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "circle", radius: 0.5 }, collisionPreset: "custom" } };
-    const { rows } = rowsFor(circle, { physicsWorld: "2d", actorComponents: () => [circle, sprite("sprite-1")] });
-    expect(rows.some((row) => row.disabled || row.description)).toBe(false);
+    const navigation = box.rows.find((row) => row.id.endsWith("-affectsNavigation"));
+    if (navigation?.kind !== "enum") throw new Error("Missing Affects Navigation row");
+    expect([navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["auto", "Auto", "Always", "Never"]);
+    navigation.onChange("never");
+    expect(box.update).toHaveBeenLastCalledWith("affectsNavigation", "never");
+    // 3D Colliders have neither 2D row.
+    const box3d = rowsFor({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box" } } }, { physicsWorld: "3d" });
+    expect(box3d.rows.some((row) => row.id.endsWith("-affectsNavigation") || row.id.endsWith("-blocks"))).toBe(false);
+
+    // Sprite Collision's shapes carry their own Blocks, and it needs a Sprite with an asset.
+    const spriteShape = rowsOf({ kind: "sprite" }, [sprite("sprite-1")]);
+    expect(spriteShape.rows.some((row) => row.id.endsWith("-blocks"))).toBe(false);
+    expect(spriteShape.rows.find((row) => row.id.endsWith("-shape-kind"))?.error).toBeUndefined();
+    expect(rowsOf({ kind: "sprite" }, [sprite("")]).rows.find((row) => row.id.endsWith("-shape-kind"))?.error).toMatch(/Sprite/);
   });
 
   it("exposes RigidBody motionType as an enum and Light color as a color row", () => {

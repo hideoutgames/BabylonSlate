@@ -41,7 +41,7 @@ const readAssetChunk = vi.fn(async () => pngIhdr(200, 100));
 const heroSprite = {
   textureGuid: "tex-2",
   pivot: { x: 0.5, y: 1 },
-  collision: { x: 0.25, y: 0.5, width: 0.5, height: 0.5 },
+  collision: [{ kind: "box", x: 0.25, y: 0.5, width: 0.5, height: 0.5, blocks: "light" }],
 };
 const loadAssetDocument = vi.fn(async (_kind: string, path: string) => (path.includes("Hero.sprite") ? heroSprite : null));
 let assetRegistry: AssetRegistry;
@@ -127,16 +127,23 @@ describe("SpriteAnimation editor", () => {
     expect(loadAssetDocument).toHaveBeenCalledWith("sprite", "assets/Hero.sprite.hasset");
     expect(screen.getByTestId("property-image").textContent).toContain("Hero");
     expect(screen.getByText("Pivot and Collision come from the Sprite.")).toBeTruthy();
-    for (const row of ["pivot", "collision"]) {
-      const inputs = [...screen.getByTestId(`property-row-${row}`).querySelectorAll("input")];
-      expect(inputs.length).toBeGreaterThan(0);
-      expect(inputs.every((input) => input.disabled)).toBe(true);
-    }
-    // The collision box shows the Sprite's and has no handles to drag.
-    const box = screen.getByTestId("sprite-collision-overlay");
-    expect(box.getAttribute("data-read-only")).toBe("true");
-    expect(box.style.left).toBe("25%");
-    expect(screen.queryByTestId("sprite-collision-handle-se")).toBeNull();
+    const inputs = [...screen.getByTestId("property-row-pivot").querySelectorAll("input")];
+    expect(inputs.length).toBeGreaterThan(0);
+    expect(inputs.every((input) => input.disabled)).toBe(true);
+    // The shape list shows the Sprite's shapes with no Add Shape or Delete.
+    const list = screen.getByTestId("sprite-animation-collision-shapes");
+    expect(list.getAttribute("data-read-only")).toBe("true");
+    expect(screen.getByTestId("sprite-animation-collision-shapes-row-0-blocks").textContent).toBe("Light Only");
+    expect(screen.queryByTestId("sprite-animation-collision-shapes-add")).toBeNull();
+    expect(screen.queryByTestId("sprite-animation-collision-shapes-row-0-delete")).toBeNull();
+    // The overlay draws the Sprite's box, read-only, with no handles to drag.
+    const overlay = screen.getByTestId("sprite-animation-collision");
+    expect(overlay.getAttribute("data-read-only")).toBe("true");
+    const shape = screen.getByTestId("sprite-animation-collision-shape-0");
+    expect(shape.getAttribute("x")).toBe("0.25");
+    expect(shape.getAttribute("data-blocks")).toBe("light");
+    fireEvent.click(screen.getByTestId("sprite-animation-collision-shapes-row-0"));
+    expect(screen.queryByTestId("sprite-animation-collision-handle-se")).toBeNull();
     // The preview box takes the Sprite Texture's 48 x 64 shape.
     expect(screen.getByTestId("sprite-animation-image-box").style.width).toBe("75%");
     fireEvent.click(screen.getByTestId("sprite-animation-open-sprite"));
@@ -223,13 +230,13 @@ describe("SpriteAnimation editor", () => {
           textureGuid: "tex-1",
           durationMs: 100,
           pivot: { x: 0.5, y: 0.5 },
-          collision: { x: 0, y: 0, width: 1, height: 1 },
+          collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
         },
         {
           textureGuid: "tex-2",
           durationMs: 100,
           pivot: { x: 0.5, y: 0.5 },
-          collision: { x: 0, y: 0, width: 1, height: 1 },
+          collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
         },
       ],
     };
@@ -293,7 +300,7 @@ describe("SpriteAnimation editor", () => {
       textureGuid: "a",
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
       ...(events ? { events } : {}),
     });
     render(
@@ -312,13 +319,13 @@ describe("SpriteAnimation editor", () => {
           textureGuid: "a",
           durationMs: 100,
           pivot: { x: 0.5, y: 0.5 },
-          collision: { x: 0, y: 0, width: 1, height: 1 },
+          collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
         },
         {
           textureGuid: "b",
           durationMs: 100,
           pivot: { x: 0.5, y: 0.5 },
-          collision: { x: 0, y: 0, width: 1, height: 1 },
+          collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
         },
       ],
     };

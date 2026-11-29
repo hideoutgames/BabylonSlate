@@ -21,7 +21,7 @@ export type Light2DProperties = {
   outerAngle: number;
   /** The full-intensity part of the cone in degrees, at most `outerAngle` (Point). */
   innerAngle: number;
-  /** Solid 2D colliders block the light (Point): what lies behind them, as seen from the light, is in shadow. */
+  /** 2D collision shapes that block light (Sprite, tile and Collider shapes) block the light (Point): what lies behind them, as seen from the light, is in shadow. */
   castShadows: boolean;
 };
 

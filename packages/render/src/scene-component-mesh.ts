@@ -138,7 +138,8 @@ function colliderWorldKindFromShape(value: unknown): "3d" | "2d" | null {
     kind === "circle" ||
     kind === "capsule2d" ||
     kind === "polygon" ||
-    kind === "chain"
+    kind === "chain" ||
+    kind === "sprite"
   ) {
     return "2d";
   }

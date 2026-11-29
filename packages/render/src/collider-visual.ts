@@ -4,7 +4,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { Scene } from "@babylonjs/core/scene";
 import { convexHullEdges } from "@haptic/assets";
-import type { ColliderShape } from "@haptic/physics";
+import type { AuthoredColliderShape, ColliderShape } from "@haptic/physics";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { RENDERING_GROUP } from "./sorting";
 
@@ -238,11 +238,12 @@ export function createDashedEdgesMesh(
 export function createColliderVisualMesh(
   scene: Scene,
   name: string,
-  shape: ColliderShape,
+  shape: AuthoredColliderShape,
   color: Color3 = COLLIDER_COLOR,
   options?: { pickable?: boolean },
 ): Mesh {
-  return createDashedEdgesMesh(scene, name, shapeEdges(shape), color, options);
+  // Sprite Collision has no shape of its own: the Sprite and Sprite Animation editors show its shapes.
+  return createDashedEdgesMesh(scene, name, shape.kind === "sprite" ? [] : shapeEdges(shape), color, options);
 }
 
 function shapeEdges(shape: ColliderShape): Array<[Vector3, Vector3]> {

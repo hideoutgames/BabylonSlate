@@ -107,8 +107,8 @@ describe("tilemapChunkVertexData", () => {
       tileWidth: 16,
       tileHeight: 16,
       tiles: [
-        { id: 1, collision: "none", animation: [] },
-        { id: 2, collision: "none", animation: [2, 3] },
+        { id: 1, collision: [], animation: [] },
+        { id: 2, collision: [], animation: [2, 3] },
       ],
     });
     const tiles = emptyChunkTiles(2);

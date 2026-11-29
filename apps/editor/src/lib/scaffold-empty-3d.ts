@@ -75,12 +75,12 @@ function mannequinPhysicsComponents(idPrefix: string, sourceIdPrefix?: string): 
       id: `${idPrefix}collider`,
       classId: "ColliderComponent",
       properties: {
-        ...parseColliderProperties(
+        ...withoutBlocks(parseColliderProperties(
           {
             shape: { kind: "capsule", radius, halfHeight },
           },
           "3d",
-        ),
+        )),
       },
       parentId: null,
       transform: {
@@ -308,4 +308,12 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
     modelGuid: model.header.guid,
     graphGuid,
   });
+}
+
+/** A 3D Collider's properties: Blocks and Affects Navigation are 2D only. */
+function withoutBlocks<T extends { blocks?: unknown; affectsNavigation?: unknown }>(properties: T): Omit<T, "blocks" | "affectsNavigation"> {
+  const rest: Partial<T> = { ...properties };
+  delete rest.blocks;
+  delete rest.affectsNavigation;
+  return rest as Omit<T, "blocks" | "affectsNavigation">;
 }
