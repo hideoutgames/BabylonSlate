@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDefaultScene } from "@haptic/core";
+import { readSnapshotHeader, snapshotFloatCount, snapshotPoseTime } from "@haptic/bridge";
 import { TICK_TIMING_PHASES } from "@haptic/debugger";
 import { createInProcessRuntime } from "./driver";
 import { TickPipeline } from "./tick-pipeline";
@@ -98,5 +99,60 @@ describe("tick phase timing", () => {
     twentieths += 4000;
     pipeline.finishTick(0, [], 1);
     expect([emitted[2]!.scriptMs, emitted[2]!.physicsMs]).toEqual([pipeline.lastScriptMs, pipeline.lastPhysicsMs]);
+  });
+});
+
+describe("pose time", () => {
+  const TICK_MS = 1000 / 60;
+  const EPOCH = 1_732_000_000_000;
+
+  function session() {
+    const runtime = createInProcessRuntime({ seed: 1, maxActors: 8, preferSoftwarePhysics: true, playScene: createDefaultScene() });
+    runtime.realizePlayWorld();
+    runtime.start();
+    const buffer = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
+    const read = () => {
+      expect(runtime.copySnapshot(buffer)).toBe(true);
+      return { tick: readSnapshotHeader(buffer).tickIndex, poseTime: snapshotPoseTime(buffer)! };
+    };
+    return { runtime, read };
+  }
+
+  it("stamps each pose a whole number of steps from the first, however unevenly the host's callbacks come", () => {
+    const { runtime, read } = session();
+    try {
+      let clock = EPOCH;
+      runtime.advance(0, clock);
+      // Callbacks around a 60 Hz beat, early and late, some owing no tick and some two.
+      const first = (() => { clock += TICK_MS + 0.2; runtime.advance((TICK_MS + 0.2) / 1000, clock); return read(); })();
+      for (const elapsed of [15.1, 18.3, 16.0, 33.9, 2.1, 17.4, 16.6, 31.0, 0.4, 16.7]) {
+        clock += elapsed;
+        runtime.advance(elapsed / 1000, clock);
+        const { tick, poseTime } = read();
+        // Within the header's float precision (about 8 µs at epoch times).
+        expect(Math.abs(poseTime - (first.poseTime + (tick - first.tick) * TICK_MS))).toBeLessThan(0.02);
+        // The pose stands for a time no later than the clock and less than a step before it.
+        expect(poseTime).toBeLessThanOrEqual(clock + 0.02);
+        expect(poseTime).toBeGreaterThan(clock - TICK_MS - 0.02);
+      }
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("moves the pose time on by the time the catch-up cap drops", () => {
+    const { runtime, read } = session();
+    try {
+      runtime.advance(0, EPOCH);
+      runtime.advance(TICK_MS / 1000, EPOCH + TICK_MS);
+      const before = read();
+      // A half-second stall: four steps run and the rest of the time is dropped, so the pose stands for the clock.
+      runtime.advance(0.5, EPOCH + TICK_MS + 500);
+      const after = read();
+      expect(after.tick - before.tick).toBe(4);
+      expect(Math.abs(after.poseTime - (EPOCH + TICK_MS + 500))).toBeLessThan(0.02);
+    } finally {
+      runtime.stop();
+    }
   });
 });

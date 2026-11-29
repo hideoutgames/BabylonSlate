@@ -131,6 +131,8 @@ export class SnapshotPublisher {
   /** Header of the last tick that reached its publish point while writes were deferred. */
   private readonly pendingHeader = { frameId: 0, tickIndex: 0, scriptMs: 0, physicsMs: 0 };
   private writePending = false;
+  /** `SnapshotHeader.poseTimeMs` of every write: the time the latest tick's state stands for (`TickPipeline.advance`). */
+  private poseTimeMs = 0;
   /** Removal-pass time already spent on the pending publish. */
   private pendingPublishMs = 0;
   /** The first removal pass checks every slot; later ones check only `slotChecks` and the watched slots. */
@@ -311,6 +313,11 @@ export class SnapshotPublisher {
       if (outermost) this.deferring = false;
     }
     if (outermost) this.flushDeferred();
+  }
+
+  /** The pose time later writes carry; a write outside `advance()` (a Step, an edit) keeps the last one. */
+  setPoseTime(milliseconds: number): void {
+    this.poseTimeMs = Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds : 0;
   }
 
   /** A tick's publish point: publish now, or keep its header for the burst's final write. */
@@ -575,6 +582,7 @@ export class SnapshotPublisher {
       layoutGeneration: this._generation,
       origin: this.origin,
       originGeneration: this.originGeneration,
+      poseTimeMs: this.poseTimeMs,
     });
     if (this.verifying) this.verifyFrame(buf, actors);
     this.slotsRetired = false;

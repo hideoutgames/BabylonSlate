@@ -62,6 +62,8 @@ interface TickPipelineOptions {
  */
 export class TickPipeline {
   private accumulator = 0;
+  /** The host clock at the end of the last `advance()`, in milliseconds; advanced by elapsed time when a host passes none. */
+  private clockMs = 0;
   private elapsedReset = false;
   private _processing = false;
   private phaseMark = 0;
@@ -138,8 +140,16 @@ export class TickPipeline {
     }
   }
 
-  advance(elapsedSeconds: number): void {
+  /**
+   * Run the fixed steps the accumulated host time owes, at most `MAX_CATCH_UP_TICKS`. The burst's snapshot carries
+   * the pose time its state stands for: the host clock less the time still accumulated (`clockMs` minus the
+   * remainder), so poses are a whole number of steps apart however unevenly the host's callbacks arrive, and a pose
+   * after dropped time (paused, discarded, over the catch-up cap) moves its time on by that much.
+   */
+  advance(elapsedSeconds: number, clockMs?: number): void {
     if (!this.host.canAdvance()) return;
+    const finite = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0;
+    this.clockMs = clockMs !== undefined && Number.isFinite(clockMs) ? clockMs : this.clockMs + finite * 1000;
     if (this.elapsedReset) { this.elapsedReset = false; elapsedSeconds = 0; }
     this.accumulator += Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0;
     let steps = 0;
@@ -152,10 +162,9 @@ export class TickPipeline {
         this.accumulator = Math.max(0, this.accumulator - this.options.dt);
         steps += 1;
       }
+      if (steps === MAX_CATCH_UP_TICKS) this.accumulator = 0;
+      this.snapshots.setPoseTime(this.clockMs - this.accumulator * 1000);
     });
-    if (steps === MAX_CATCH_UP_TICKS) {
-      this.accumulator = 0;
-    }
   }
 
   /** Drop accumulated time (pause changes, a settled blocking stream load). */

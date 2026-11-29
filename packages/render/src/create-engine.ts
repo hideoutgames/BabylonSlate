@@ -153,6 +153,7 @@ import {
 import { setupDefaultViewport } from "./viewport";
 import { createWorldLayerCamera } from "./world-layer-camera";
 import { RenderScheduler } from "./render-scheduler";
+import { frameClockMs, frameEpochMs } from "./frame-clock";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
 import { CommandSourcePreparation } from "./command-source-preparation";
 import {
@@ -877,7 +878,7 @@ function initializeEngine(
       admittedSnapshot = prepareSnapshot();
       snapshotAdmitted = true;
       const loadingFrame = !noLayout && hasLoadingFrame();
-      const admitted = !noLayout && shouldRenderFrame(performance.now(), loadingFrame) && frameBackpressure.admit(loadingFrame);
+      const admitted = !noLayout && shouldRenderFrame(frameClockMs(), loadingFrame) && frameBackpressure.admit(loadingFrame);
       if (performanceFeed.active) admissionPreparationMs = performance.now() - preparationStart;
       return admitted;
     }, {
@@ -2425,14 +2426,22 @@ function initializeEngine(
     const sampled = snapshots.sample();
     if (!sampled) return null;
     const layoutGeneration = snapshots.layoutGeneration;
+    // Actors that moved between the last two poses are posed at the time this frame shows, between them; a paused
+    // session's frames show the newest pose.
+    const presented = binding.paused ? null : snapshots.present(frameEpochMs());
     if (
       appliedSnapshotIdentity &&
       appliedSnapshotIdentity.frameId === sampled.frameId &&
       appliedSnapshotIdentity.layoutGeneration === layoutGeneration
     ) {
-      // A running frame that brings no new pose still moves what follows the host's clock (animated bones,
-      // spring-arm lag); a paused session's frames hold it until the next pose.
-      if (!binding.paused && hasHostClockPoses(binding)) applyHostClockPoses(scene, binding);
+      // A running frame that brings no new pose still moves the actors between poses, and what follows the host's
+      // clock (animated bones, spring-arm lag); a paused session's frames hold it until the next pose.
+      if (presented) {
+        const previousCamera = scene.activeCamera;
+        outlineHost.batch(() => applySnapshotToScene(scene, binding, presented));
+        findWorldSpriteBatcher(scene)?.flush();
+        rebuildIfActiveCameraChanged(previousCamera);
+      } else if (!binding.paused && hasHostClockPoses(binding)) applyHostClockPoses(scene, binding);
       return sampled;
     }
     const previousCamera = scene.activeCamera;
@@ -2576,7 +2585,8 @@ function initializeEngine(
     if (!registeredView) syncLockedViewSize();
     const sampled = snapshotAdmitted && appliedSnapshotIdentity && !snapshots.hasNewShared() ? admittedSnapshot : prepareSnapshot();
     streamAdmission?.sync();
-    const frameStart = performance.now();
+    // The frame's own time paces the cap, view blends and cables; performance.now() also counts the frame's work so far.
+    const frameStart = frameClockMs();
     const loadingFrame = hasLoadingFrame();
     // GPU backpressure last, so only a frame that would render can be skipped (`frame-backpressure.ts`); a loading
     // owner's presentation frame is never held behind the frames already queued.
@@ -3392,6 +3402,7 @@ function initializeEngine(
         worldPlaySlots.delete(command.slotId);
         sceneLayerCompositor?.noteDespawn(command.slotId);
         const previousCamera = scene.activeCamera;
+        snapshots.forgetSlot(command.slotId);
         despawnPlaySlot(binding, command.slotId);
         refreshPlayActiveCamera(scene, binding);
         rebuildIfActiveCameraChanged(previousCamera);

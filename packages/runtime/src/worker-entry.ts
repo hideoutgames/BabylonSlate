@@ -684,11 +684,12 @@ function publishNewSnapshot(): void {
   if (rt && (rt !== postedRuntime || rt.snapshotSerial !== postedSerial)) publishSnapshot();
 }
 
-function pump(elapsed: number): void {
+function pump(elapsed: number, nowMs: number): void {
   const rt = runtime;
   if (!rt) return;
   try {
-    rt.advance(elapsed);
+    // Pose times are on the shared epoch clock, which the page's renderer reads too (`SnapshotHeader.poseTimeMs`).
+    rt.advance(elapsed, performance.timeOrigin + nowMs);
     if (!sceneSnapshots.flush()) publishNewSnapshot();
   } finally {
     flushCommands();

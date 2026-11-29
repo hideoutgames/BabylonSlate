@@ -23,6 +23,7 @@ export {
   snapshotActiveFloatCount,
   snapshotDirtyView,
   snapshotFrameId,
+  snapshotPoseTime,
   snapshotTickIndex,
   writeActorSlot,
   writeSnapshotDirtyMeta,

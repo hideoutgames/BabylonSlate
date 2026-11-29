@@ -91,6 +91,7 @@ import * as sceneWork from "./scene-work";
 import * as gpuBusyProbe from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import * as snapshotApply from "./snapshot-apply";
+import * as frameClock from "./frame-clock";
 import * as presentation from "./presented-frame";
 import { hasFogVolumes, selectFogVolumes } from "./fog-volumes";
 import { DEFAULT_CAMERA_PREVIEW_FRAME_RATE } from "./editor-debug-overlay";
@@ -2988,6 +2989,44 @@ describe("Play createEngine view", () => {
     } finally {
       apply.mockRestore();
     }
+  });
+
+  it("moves an actor between its tick poses on the frames between them, and holds the newest pose while paused", () => {
+    const engine = sharedEngine();
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const { handle } = playHandle(engine);
+    const renderLoop = runRenderLoop.mock.calls[0]![0]!;
+    const tickMs = 1000 / 60;
+    const epoch = 1_732_000_000_000;
+    let frameMs = epoch;
+    const clock = vi.spyOn(frameClock, "frameEpochMs").mockImplementation(() => frameMs);
+    handles.push({ dispose: () => clock.mockRestore() });
+    const frame = (at: number) => {
+      frameMs = at;
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderLoop();
+      engine.onEndFrameObservable.notifyObservers(engine);
+      return handle.playVisualStates()[0]!.position[0];
+    };
+    const posed = (frameId: number, x: number) => {
+      const snapshot = actorSnapshot(frameId, x);
+      writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 1, scriptMs: 0, physicsMs: 0, poseTimeMs: epoch + frameId * tickMs });
+      return snapshot;
+    };
+    handle.applyCommand({ type: "assignMesh", slotId: 0, meshKind: "box", meshAssetGuid: null });
+    // 60 Hz ticks drawn at 120 Hz: every other frame brings a pose 0.1 m on; the frames between show the midpoint.
+    const shown: number[] = [];
+    for (let tick = 1; tick <= 16; tick++) {
+      handle.pushSnapshot(posed(tick, tick * 0.1));
+      shown.push(frame(epoch + tick * tickMs + 1), frame(epoch + tick * tickMs + 1 + tickMs / 2));
+    }
+    // After the first frames, while the delay grows to the half tick the beat needs, every frame moves the same.
+    const settled = shown.slice(24);
+    for (let index = 1; index < settled.length; index++) expect(settled[index]! - settled[index - 1]!).toBeCloseTo(0.05, 5);
+    handle.setPaused(true);
+    handle.pushSnapshot(posed(17, 1.7));
+    handle.scheduler.requestPausedFrame();
+    expect(frame(epoch + 17 * tickMs + 1)).toBeCloseTo(1.7, 6);
   });
 
   it("marks the session trail when its graphics context is lost and restored, and as it is disposed", () => {

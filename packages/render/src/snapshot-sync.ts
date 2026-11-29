@@ -14,11 +14,13 @@ import {
   snapshotDirtyView,
   snapshotFloatCount,
   snapshotFrameId,
+  snapshotPoseTime,
   snapshotTickIndex,
   type ActorSlot,
   type SharedSnapshotBuffers,
 } from "@haptic/bridge";
 import type { AudioPose } from "./audio-playback-backend";
+import { SnapshotPresentationClock } from "./snapshot-presentation-clock";
 
 export interface SampledSnapshot {
   frameId: number;
@@ -33,6 +35,22 @@ export interface SampledSnapshot {
   dirtyCount?: number;
 }
 
+/** Pose floats kept per slot for interpolation: position xyz, rotation xyzw, scale xyz. */
+const POSE_FLOATS = 10;
+/**
+ * Poses further apart in time than this are not interpolated: the host stopped or dropped time in between (a pause, a
+ * load, a stall), so the newer pose is shown as it is. Above the four-step catch-up cap at 60 Hz.
+ */
+const MAX_INTERPOLATED_SPAN_MS = 250;
+/**
+ * A slot that moved further than this between two poses jumped there (a respawn, a teleport, a slot reused by another
+ * actor in one tick): it is shown at its new pose, never swept across the gap. Far above a tick of any motion a game
+ * draws continuously.
+ */
+const MAX_INTERPOLATED_DISTANCE = 25;
+/** How far past the newest pose, in pose intervals, a frame may carry its motion while a pose is late; beyond it, motion holds. */
+const MAX_EXTRAPOLATION = 0.5;
+
 function emptySlot(): ActorSlot {
   return {
     slotId: 0,
@@ -46,6 +64,9 @@ function emptySlot(): ActorSlot {
 /**
  * Holds the latest published snapshot and samples it into reused scratch
  * ActorSlot objects — no per-actor allocation in sample().
+ *
+ * It also keeps each slot's previous pose, so a frame can show the simulation between two poses
+ * ({@link SnapshotSampler.present}): poses arrive on the host's tick cadence, frames on the display's.
  */
 export class SnapshotSampler {
   private latest: Float32Array | null = null;
@@ -63,12 +84,35 @@ export class SnapshotSampler {
   private buffered = 0;
   private sampledAt = -1;
   private sampledResult: SampledSnapshot | null = null;
+  /** Per slot (`slotId * POSE_FLOATS`): the pose a moving slot comes from and the decoded pose it goes to. */
+  private poseFrom: Float64Array;
+  private poseTo: Float64Array;
+  /** Per slot: the full-decode epoch that last listed it, so a full decode knows which slots the one before had. */
+  private slotEpoch: Uint32Array;
+  private epoch = 1;
+  /** Rows whose slot moved between the last two decoded poses, and a per-row mark for building a decode's row list. */
+  private moving: Uint32Array;
+  private movingCount = 0;
+  private rowMark: Uint32Array;
+  private decodes = 0;
+  /** The decoded snapshot's pose time and frame identity, and the pose time of the decode before it. */
+  private poseTime = 0;
+  private previousPoseTime = 0;
+  private poseFrameId = -1;
+  private poseTickIndex = -1;
+  private readonly clock = new SnapshotPresentationClock();
+  private readonly presented: SampledSnapshot;
 
   constructor(maxActors: number) {
     this.maxActors = maxActors;
     this.buffer = new Float32Array(snapshotFloatCount(maxActors));
     this.scratch = Array.from({ length: maxActors }, () => emptySlot());
     this.dirtyRows = new Uint32Array(Math.max(1, maxActors));
+    this.poseFrom = new Float64Array(Math.max(1, maxActors) * POSE_FLOATS);
+    this.poseTo = new Float64Array(Math.max(1, maxActors) * POSE_FLOATS);
+    this.slotEpoch = new Uint32Array(Math.max(1, maxActors));
+    this.moving = new Uint32Array(Math.max(1, maxActors));
+    this.rowMark = new Uint32Array(Math.max(1, maxActors));
     this.sampled = {
       frameId: 0,
       tickIndex: 0,
@@ -76,6 +120,15 @@ export class SnapshotSampler {
       actorCount: 0,
       full: true,
       dirtyRows: this.dirtyRows,
+      dirtyCount: 0,
+    };
+    this.presented = {
+      frameId: 0,
+      tickIndex: 0,
+      actors: this.scratch,
+      actorCount: 0,
+      full: false,
+      dirtyRows: this.moving,
       dirtyCount: 0,
     };
   }
@@ -112,6 +165,13 @@ export class SnapshotSampler {
     this.buffer = new Float32Array(snapshotFloatCount(capacity));
     this.scratch = Array.from({ length: capacity }, () => emptySlot());
     this.dirtyRows = new Uint32Array(capacity);
+    this.poseFrom = new Float64Array(capacity * POSE_FLOATS);
+    this.poseTo = new Float64Array(capacity * POSE_FLOATS);
+    this.slotEpoch = new Uint32Array(capacity);
+    this.moving = new Uint32Array(capacity);
+    this.rowMark = new Uint32Array(capacity);
+    this.presented.actors = this.scratch;
+    this.presented.dirtyRows = this.moving;
     this.sharedPair = shared
       ? SeqLockSnapshotPair.fromSharedBuffers(capacity, shared)
       : null;
@@ -226,6 +286,23 @@ export class SnapshotSampler {
     this.pendingFull = true;
     this.dirtyCount = 0;
     this.buffered++;
+    // A new timeline: no slot has a previous pose, and the first frame shows the first pose.
+    this.epoch = (this.epoch + 1) >>> 0 || 1;
+    this.movingCount = 0;
+    this.poseTime = this.previousPoseTime = 0;
+    this.poseFrameId = this.poseTickIndex = -1;
+    this.clock.reset();
+  }
+
+  /**
+   * The slot's actor left (a `despawn`): its next pose is a new actor's, shown where it is. A frame already moving the
+   * slot toward a pose shows that pose.
+   */
+  forgetSlot(slotId: number): void {
+    if (slotId < 0 || slotId >= this.slotEpoch.length) return;
+    this.slotEpoch[slotId] = 0;
+    const o = slotId * POSE_FLOATS;
+    for (let i = 0; i < POSE_FLOATS; i++) this.poseFrom[o + i] = this.poseTo[o + i]!;
   }
 
   /**
@@ -253,19 +330,47 @@ export class SnapshotSampler {
     if (!this.latest || !isPublishedSnapshot(this.latest)) return (this.sampledResult = null);
     const header = readSnapshotHeader(this.latest);
     const count = Math.min(header.actorCount, this.maxActors);
+    const continuous = this.beginPoses(header.frameId, header.tickIndex, snapshotPoseTime(this.latest) ?? 0);
     if (!this.pendingFull) {
       const dirtyRows = this.dirtyRows;
-      const dirtyCount = this.dirtyCount;
+      let dirtyCount = this.dirtyCount;
+      if (continuous !== null) {
+        // Rows that were moving and are not in this list (a sample that skipped a snapshot) settle on their pose.
+        const mark = this.decodes;
+        for (let d = 0; d < dirtyCount; d++) this.rowMark[dirtyRows[d]!] = mark;
+        for (let m = 0; m < this.movingCount; m++) {
+          const row = this.moving[m]!;
+          if (row < count && this.rowMark[row] !== mark) {
+            this.rowMark[row] = mark;
+            dirtyRows[dirtyCount++] = row;
+          }
+        }
+        this.dirtyCount = dirtyCount;
+        this.movingCount = 0;
+      }
       for (let d = 0; d < dirtyCount; d++) {
         const row = dirtyRows[d]!;
-        if (row < count) readActorSlotInto(this.latest, row, this.scratch[row]!);
+        if (row >= count) continue;
+        const actor = readActorSlotInto(this.latest, row, this.scratch[row]!);
+        if (continuous !== null) this.notePose(row, actor, continuous);
       }
       this.sampled.full = false;
       this.sampled.dirtyRows = dirtyRows;
       this.sampled.dirtyCount = dirtyCount;
     } else {
+      const seenEpoch = this.epoch;
+      if (continuous !== null) {
+        this.epoch = (this.epoch + 1) >>> 0 || 1;
+        this.movingCount = 0;
+      }
       for (let i = 0; i < count; i++) {
-        readActorSlotInto(this.latest, i, this.scratch[i]!);
+        const actor = readActorSlotInto(this.latest, i, this.scratch[i]!);
+        if (continuous === null) continue;
+        const slot = actor.slotId;
+        const known = slot >= 0 && slot < this.slotEpoch.length;
+        const seen = known && this.slotEpoch[slot] === seenEpoch;
+        if (known) this.slotEpoch[slot] = this.epoch;
+        this.notePose(i, actor, continuous && seen);
       }
       this.sampled.full = true;
       this.sampled.dirtyRows = this.dirtyRows;
@@ -275,6 +380,96 @@ export class SnapshotSampler {
     this.sampled.tickIndex = header.tickIndex;
     this.sampled.actorCount = count;
     return (this.sampledResult = this.sampled);
+  }
+
+  /**
+   * Pose the sampled rows for a frame drawn at `frameMs` (epoch milliseconds, the clock of
+   * `SnapshotHeader.poseTimeMs`): every slot that moved between the last two decoded poses is written into the
+   * sample's rows at the time the frame shows ({@link SnapshotPresentationClock}), between those poses. Call it after
+   * {@link sample} on every frame that draws. Returns the moved rows as an incremental sample, to apply when the
+   * buffered snapshot was already applied, or null when nothing moves. A slot shows its newest pose as it is when
+   * the snapshot carries no pose time, and when the slot is new, jumped, or its previous pose is from another
+   * timeline (a pause, a load). Allocates nothing.
+   */
+  present(frameMs: number): SampledSnapshot | null {
+    const sampled = this.sampledResult;
+    if (!sampled || this.sampledAt !== this.buffered || this.poseTime <= 0) return null;
+    const shown = this.clock.displayTime(frameMs, this.poseTime);
+    if (this.movingCount === 0) return null;
+    const span = this.poseTime - this.previousPoseTime;
+    let t = span > 0 ? (shown - this.previousPoseTime) / span : 1;
+    t = t < 0 ? 0 : t > 1 + MAX_EXTRAPOLATION ? 1 + MAX_EXTRAPOLATION : t;
+    const from = this.poseFrom;
+    const to = this.poseTo;
+    for (let m = 0; m < this.movingCount; m++) {
+      const actor = this.scratch[this.moving[m]!]!;
+      const o = actor.slotId * POSE_FLOATS;
+      actor.position.x = from[o]! + (to[o]! - from[o]!) * t;
+      actor.position.y = from[o + 1]! + (to[o + 1]! - from[o + 1]!) * t;
+      actor.position.z = from[o + 2]! + (to[o + 2]! - from[o + 2]!) * t;
+      // Normalized lerp along the shorter arc: a tick turns far less than the angle where it departs from a slerp.
+      const ax = from[o + 3]!, ay = from[o + 4]!, az = from[o + 5]!, aw = from[o + 6]!;
+      let bx = to[o + 3]!, by = to[o + 4]!, bz = to[o + 5]!, bw = to[o + 6]!;
+      if (ax * bx + ay * by + az * bz + aw * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
+      const qx = ax + (bx - ax) * t, qy = ay + (by - ay) * t, qz = az + (bz - az) * t, qw = aw + (bw - aw) * t;
+      const length = Math.hypot(qx, qy, qz, qw);
+      const rotation = actor.rotation;
+      if (length > 0) {
+        rotation.x = qx / length; rotation.y = qy / length; rotation.z = qz / length; rotation.w = qw / length;
+      } else {
+        rotation.x = to[o + 3]!; rotation.y = to[o + 4]!; rotation.z = to[o + 5]!; rotation.w = to[o + 6]!;
+      }
+      actor.scale.x = from[o + 7]! + (to[o + 7]! - from[o + 7]!) * t;
+      actor.scale.y = from[o + 8]! + (to[o + 8]! - from[o + 8]!) * t;
+      actor.scale.z = from[o + 9]! + (to[o + 9]! - from[o + 9]!) * t;
+    }
+    const presented = this.presented;
+    presented.frameId = sampled.frameId;
+    presented.tickIndex = sampled.tickIndex;
+    presented.actorCount = sampled.actorCount;
+    presented.dirtyCount = this.movingCount;
+    return presented;
+  }
+
+  /**
+   * Start a decode's pose bookkeeping: null when the snapshot is the one already decoded (a re-posted pose), which
+   * keeps the moving slots as they are; else whether its slots may move from their previous poses (both poses on one
+   * timeline, close in time).
+   */
+  private beginPoses(frameId: number, tickIndex: number, poseTime: number): boolean | null {
+    if (frameId === this.poseFrameId && tickIndex === this.poseTickIndex && poseTime === this.poseTime) return null;
+    const span = poseTime - this.poseTime;
+    const continuous = this.poseTime > 0 && poseTime > 0 && span > 0 && span <= MAX_INTERPOLATED_SPAN_MS;
+    this.previousPoseTime = this.poseTime;
+    this.poseTime = poseTime;
+    this.poseFrameId = frameId;
+    this.poseTickIndex = tickIndex;
+    this.decodes = (this.decodes + 1) >>> 0 || 1;
+    return continuous;
+  }
+
+  /** Record a decoded row's pose as its slot's target, moving from the slot's last one when `continuous`. */
+  private notePose(row: number, actor: ActorSlot, continuous: boolean): void {
+    const slot = actor.slotId;
+    if (slot < 0 || slot >= this.slotEpoch.length) return;
+    const o = slot * POSE_FLOATS;
+    const from = this.poseFrom;
+    const to = this.poseTo;
+    let moved = false;
+    if (continuous) {
+      const dx = actor.position.x - to[o]!, dy = actor.position.y - to[o + 1]!, dz = actor.position.z - to[o + 2]!;
+      if (dx * dx + dy * dy + dz * dz <= MAX_INTERPOLATED_DISTANCE * MAX_INTERPOLATED_DISTANCE) {
+        for (let i = 0; i < POSE_FLOATS; i++) from[o + i] = to[o + i]!;
+        moved = dx !== 0 || dy !== 0 || dz !== 0
+          || actor.rotation.x !== to[o + 3] || actor.rotation.y !== to[o + 4]
+          || actor.rotation.z !== to[o + 5] || actor.rotation.w !== to[o + 6]
+          || actor.scale.x !== to[o + 7] || actor.scale.y !== to[o + 8] || actor.scale.z !== to[o + 9];
+      }
+    }
+    to[o] = actor.position.x; to[o + 1] = actor.position.y; to[o + 2] = actor.position.z;
+    to[o + 3] = actor.rotation.x; to[o + 4] = actor.rotation.y; to[o + 5] = actor.rotation.z; to[o + 6] = actor.rotation.w;
+    to[o + 7] = actor.scale.x; to[o + 8] = actor.scale.y; to[o + 9] = actor.scale.z;
+    if (moved) this.moving[this.movingCount++] = row;
   }
 }
 

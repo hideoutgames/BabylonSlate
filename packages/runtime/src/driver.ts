@@ -1341,8 +1341,13 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     }
   }
 
-  advance(elapsedSeconds: number): void {
-    this.ticks.advance(elapsedSeconds);
+  /**
+   * Run the fixed steps `elapsedSeconds` of host time owes. `clockMs`, when given, is the host clock reading that
+   * elapsed time ends at, in epoch milliseconds (`performance.timeOrigin` plus the frame clock): published poses then
+   * carry the time they stand for (`SnapshotHeader.poseTimeMs`), which the renderer interpolates by.
+   */
+  advance(elapsedSeconds: number, clockMs?: number): void {
+    this.ticks.advance(elapsedSeconds, clockMs);
   }
 
   copySnapshot(out: Float32Array): boolean {
