@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { mergePropertyRows } from "./merge-property-rows";
+import { applyMarginEntry, formatMarginValue, parseMarginInput } from "./margin-values";
 import { evaluateNumericExpression } from "./numeric-expression";
 import type { PropertyRow } from "./property-grid";
 
@@ -84,6 +85,19 @@ describe("mergePropertyRows", () => {
     expect([onChange[0]!.mock.lastCall, onChange[1]!.mock.lastCall]).toEqual([[[1, 5, 0, 0]], [[2, 5, 0, 0]]]);
     merged!.onChange([3, 3, 3, 3]);
     expect(onChange[1]).toHaveBeenLastCalledWith([3, 3, 3, 3]);
+  });
+
+  it("gives a merged margin each shared side and a mark per differing side, and a kept side stays each item's own", () => {
+    const onChange = [vi.fn(), vi.fn(), vi.fn()];
+    const margin = (value: [number, number, number, number], index: number): PropertyRow =>
+      ({ kind: "margin", id: "margin", label: "Margin", value, onChange: onChange[index]! });
+    const [merged] = mergePropertyRows([[margin([0.15, 1, 0, 0.5], 0)], [margin([0.15, 2, 0, 0.75], 1)], [margin([0.15, 1, 0, 0.5], 2)]],
+      { batch: (apply) => apply() }) as Array<Extract<PropertyRow, { kind: "margin" }>>;
+    expect(formatMarginValue(merged!.value, undefined, merged!.mixedSides)).toBe("0.15, \u2014, 0, \u2014");
+    // What the field commits for "0.3, —, 0, —": Left on every item, each one's own Top and Bottom.
+    const entry = parseMarginInput("0.3, \u2014, 0, \u2014")!;
+    merged!.onItemValuesChange!(merged!.itemValues!.map((item) => applyMarginEntry(entry, item)));
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[[0.3, 1, 0, 0.5]], [[0.3, 2, 0, 0.75]], [[0.3, 1, 0, 0.5]]]);
   });
 
   it("keeps alignment rows of the same choices, mixed when unset rows inherit different values", () => {

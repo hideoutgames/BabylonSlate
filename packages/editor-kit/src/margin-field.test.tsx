@@ -112,7 +112,7 @@ describe("MarginField", () => {
     expect(screen.getByRole("button", { name: "Margin Sides" }).getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("shows Mixed Values for a mixed selection; a combined edit sets all four, a side edit keeps each item's others", () => {
+  it("shows a mixed selection's shared sides and marks the others; a combined edit sets all four, a side edit keeps each item's others", () => {
     const onChange = vi.fn(), onItemValuesChange = vi.fn();
     const items: MarginValue[] = [[0, 1, 0, 0], [0, 2, 0, 0]];
     render(
@@ -127,8 +127,7 @@ describe("MarginField", () => {
         defaultExpanded
       />,
     );
-    expect(combined().value).toBe("");
-    expect(combined().placeholder).toBe("Mixed Values");
+    expect(combined().value).toBe("0, \u2014, 0, 0");
     expect((screen.getByRole("textbox", { name: "Margin Top" }) as HTMLInputElement).value).toBe("Mixed Values");
     const left = screen.getByRole("textbox", { name: "Margin Left" });
     fireEvent.focus(left);
@@ -142,6 +141,42 @@ describe("MarginField", () => {
     fireEvent.blur(top);
     typeCombined("3");
     expect(onChange).toHaveBeenLastCalledWith([3, 3, 3, 3]);
+  });
+
+  it("keeps each item's own value on a side a four-value entry leaves as the mixed mark, and writes only the sides given", () => {
+    const onChange = vi.fn(), onItemValuesChange = vi.fn(), onItemValuesCommit = vi.fn();
+    const items: MarginValue[] = [[0.15, 1, 0, 0.5], [0.15, 2, 0, 0.75]];
+    render(
+      <MarginField
+        aria-label="Margin"
+        value={items[0]!}
+        mixedSides={[false, true, false, true]}
+        itemValues={items}
+        min={0}
+        onChange={onChange}
+        onItemValuesChange={onItemValuesChange}
+        onItemValuesCommit={onItemValuesCommit}
+        data-testid="margin"
+      />,
+    );
+    expect(combined().value).toBe("0.15, \u2014, 0, \u2014");
+    // Leaving the field as shown is no edit.
+    typeCombined("0.15, \u2014, 0, \u2014");
+    expect(onItemValuesChange).not.toHaveBeenCalled();
+    // Left and Right change on both, clamped; Top and Bottom stay each item's own. A hyphen keeps a side too.
+    typeCombined("0.25, \u2014, -1, -", "Enter");
+    expect(onItemValuesChange).toHaveBeenCalledTimes(1);
+    expect(onItemValuesCommit).toHaveBeenLastCalledWith([[0.25, 1, 0, 0.5], [0.25, 2, 0, 0.75]]);
+    expect(onChange).not.toHaveBeenCalled();
+    // A mark in a one- or two-value entry names no side: rejected.
+    const input = combined();
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "1, \u2014" } });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.blur(input);
+    // A full entry sets every side on every item.
+    typeCombined("1, 2, 3, 4");
+    expect(onChange).toHaveBeenLastCalledWith([1, 2, 3, 4]);
   });
 
   it("disables every field", () => {

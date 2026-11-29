@@ -31,6 +31,9 @@ export function GalleryAlignmentAndMargin() {
   const [margin, setMargin] = useState<MarginValue>([0.15, 0, 0, 0.13]);
   const [border, setBorder] = useState<MarginValue>([0.25, 0.25, 0.25, 0.25]);
   const [anchor, setAnchor] = useState("topLeft");
+  // Two selected elements whose Top and Bottom differ: the combined field reads 0.15, —, 0, —.
+  const [paddings, setPaddings] = useState<MarginValue[]>([[0.15, 1, 0, 0.5], [0.15, 2, 0, 0.75]]);
+  const paddingSides = [0, 1, 2, 3].map((side) => paddings.some((item) => item[side] !== paddings[0]![side]));
   return (
     <div className="rounded-lg border border-border">
       <PanelFrame title="Alignment and margin" data-testid="gallery-alignment-margin">
@@ -62,8 +65,9 @@ export function GalleryAlignmentAndMargin() {
             { kind: "margin", id: "gallery-margin", label: "Margin", value: margin, defaultValue: [0, 0, 0, 0], min: 0, onChange: setMargin },
             { kind: "margin", id: "gallery-margin-border", label: "Nine-Slice Margin", value: border, min: 0, max: 1, onChange: setBorder },
             {
-              kind: "margin", id: "gallery-margin-mixed", label: "Mixed Padding", value: [0, 1, 0, 0], mixed: true,
-              mixedSides: [false, true, false, false], itemValues: [[0, 1, 0, 0], [0, 2, 0, 0]], onChange: () => {}, onItemValuesChange: () => {},
+              kind: "margin", id: "gallery-margin-mixed", label: "Mixed Padding", value: paddings[0]!, min: 0,
+              mixed: paddingSides.some(Boolean), mixedSides: paddingSides, itemValues: paddings,
+              onChange: (value) => setPaddings((items) => items.map(() => value)), onItemValuesChange: setPaddings,
             },
           ]}
         />

@@ -77,7 +77,7 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | Fill Weight | In a Vertical, Horizontal or Scroll Box only: a Fill child's share of that space, against the other Fill children's. Default 1. |
 | Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**: where the child sits across its cell. **Fill** makes it as wide as the cell less its margins. |
 | Vertical Alignment | **Top**, **Center**, **Bottom** or **Fill**. |
-| Margin | Space kept between the child and its cell's edges, in layer units: Left, Top, Right, Bottom. Default 0. |
+| Margin | Space kept between the child and its cell's edges, in layer units: Left, Top, Right, Bottom. Default 0. Type one value for all four sides, two for Left and Right then Top and Bottom, or four. The arrow beside the field shows a field per side. |
 
 | Parent | Cell | Default alignment |
 | --- | --- | --- |
@@ -101,6 +101,7 @@ The **Slot** rows of the **Inspector** depend on the parent:
 ### Editing placed elements
 
 - A placed element's **Inspector** shows Slot, Size, Size Limits and Z-Order, and no Position, Rotation or Scale.
+- With several elements selected, a **Margin** or **Padding** field shows each side they share and a dash (**—**) on each side where they differ, such as `0.15, —, 0, —`. Typing four values sets those sides on every element; a side left as the dash (or typed as `-`) keeps each element's own value. One or two values set every side.
 - In the viewport such a child shows only an outline when selected: it has no handles and cannot be dragged, since its parent places and sizes it. Tapping it still selects, and dragging over it pans or, after a hold, selects with a box. With free actors selected too, the box and its handles act on the free ones and the placed ones keep just their outline. **Drop** leaves placed children where they are. While you resize the parent, its children are laid out again at each step.
 - Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again.
 - A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has its Container rows; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.
