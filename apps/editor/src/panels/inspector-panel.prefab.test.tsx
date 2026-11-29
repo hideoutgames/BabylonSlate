@@ -214,15 +214,9 @@ describe("Inspector prefab component details", () => {
     );
   });
 
-  it("shows Prefab Origin on Prefab Root", () => {
-    renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
-    expect(screen.getByTestId("inspector-prefab-origin")).toBeTruthy();
-  });
-
   it("shows Actor Defaults on Prefab Root and persists generate flags", () => {
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
     expect(screen.getByTestId("inspector-actor-defaults")).toBeTruthy();
-    expect(screen.getByTestId("inspector-prefab-origin")).toBeTruthy();
     expect(screen.getByText("Actor Defaults")).toBeTruthy();
     const hit = screen.getByTestId("property-generateHitEvents");
     expect(hit.hasAttribute("disabled")).toBe(false);
@@ -237,12 +231,11 @@ describe("Inspector prefab component details", () => {
   });
 
   it.each(["Object", "GameInstance", "ActorComponent"])(
-    "does not show Actor Defaults or Prefab Origin for %s classes",
+    "does not show Actor Defaults for %s classes",
     (parentClass) => {
       classState.parentClass = parentClass;
       renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
       expect(screen.queryByTestId("inspector-actor-defaults")).toBeNull();
-      expect(screen.queryByTestId("inspector-prefab-origin")).toBeNull();
       expect(screen.getByTestId("inspector-parent-class").textContent).toContain(parentClass);
     },
   );
@@ -272,11 +265,10 @@ describe("Inspector prefab component details", () => {
     expect(next.actorDefaults).toBeUndefined();
   });
 
-  it("shows an actor class's Parent Class and Actor Defaults when nothing is selected, without the Prefab Origin note", () => {
+  it("shows an actor class's Parent Class and Actor Defaults when nothing is selected", () => {
     renderInspector({ selectedComponentId: null });
     expect(screen.getByTestId("inspector-parent-class").textContent).toContain("Actor");
     expect(screen.getByTestId("inspector-actor-defaults")).toBeTruthy();
-    expect(screen.queryByTestId("inspector-prefab-origin")).toBeNull();
     fireEvent.click(screen.getByTestId("property-tickOnPause"));
     expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({ tickOnPause: true });
   });
