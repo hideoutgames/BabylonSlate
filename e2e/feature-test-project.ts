@@ -168,3 +168,18 @@ export async function waitForTextureEncodes(page: Page, timeout = LONG_MS): Prom
     .toBe(0);
   return Date.now() - started;
 }
+
+/** Waits until no Content Browser thumbnail capture is queued or running on the shared Engine; returns the wait. */
+export async function waitForThumbnails(page: Page, timeout = LONG_MS): Promise<number> {
+  const started = Date.now();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => (globalThis as unknown as { __hapticTest?: { thumbnailsBusy: () => boolean } }).__hapticTest?.thumbnailsBusy() ?? null,
+        ),
+      { timeout, intervals: [500, 1000, 2000] },
+    )
+    .toBe(false);
+  return Date.now() - started;
+}

@@ -147,6 +147,7 @@ export { forceOcclusionEveryFrame, verifyKeptOcclusionBuffers } from "./view-occ
 export { estimateTextureMemory } from "./texture-memory-estimate";
 export { formatGlErrorTrace, glErrorTraceActive, glErrorTraceEntries, installGlErrorTrace, type GlErrorTraceEntry } from "./gl-error-trace";
 export { captureShadowDiagnostics, type ShadowDiagnosticOptions, type ShadowDiagnostics } from "./shadow-diagnostics";
+export { shadowCasterWalks } from "./shadow-controller";
 export { createSceneLoadReadiness, waitForSceneLoadingPaint, type SceneLoadIdentity, type SceneLayerLoadIdentity, type SceneLoadPhase, type SceneLoadProgress, type SceneLoadCount } from "./scene-load-readiness";
 export { createSceneStreamingReadiness, type SceneStreamIdentity } from "./scene-streaming-readiness";
 export type { SceneSourceAssets } from "./scene-source-assets";

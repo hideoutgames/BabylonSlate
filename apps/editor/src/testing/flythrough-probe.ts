@@ -5,8 +5,16 @@
  * animation frame while a continuous render lease is held), and records, per
  * rendered frame, the discrete events camera motion can trigger: new Effects
  * and shader programs, buffers, texture uploads, material and define
- * invalidations, readiness probes, held frames, shadow generator churn,
- * enabled-light changes and visible-set churn.
+ * invalidations, readiness probes, held frames, shadow generator churn, shadow
+ * caster walks, enabled-light changes and visible-set churn.
+ *
+ * A frame's counters (`FlyFrame.c`) hold only the work of the Engine frame
+ * that drew the probed view, less what another FrameGraph (a capture's, a
+ * preview's, another Scene's) executed in it. Everything else since the
+ * previous record (work between Engine frames, such as a command handler or an
+ * asset thumbnail capture on the shared Engine, Engine frames that did not draw
+ * the view, other graphs) is in `FlyFrame.outside`, never added to the next
+ * frame. Material events count only the probed Scene's Materials.
  *
  * Counts are hardware-independent; timings on software adapters are not
  * device performance. The e2e route (`e2e/feature-test-flythrough-route.spec.ts`)
@@ -28,7 +36,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import { PLAY_FREE_CAM_NAME, type EngineHandle } from "@haptic/render";
+import { PLAY_FREE_CAM_NAME, shadowCasterWalks, type EngineHandle } from "@haptic/render";
 
 export type FlyVec3 = [number, number, number];
 
@@ -70,8 +78,13 @@ export interface FlyFrame {
   skipped: number;
   /** Camera eye, rounded to centimetres. */
   pos: FlyVec3;
-  /** Non-zero event counters since the previous recorded frame (see the counter keys in the report). */
+  /** Non-zero event counters of the Engine frame that drew the view (see the counter keys in the report). */
   c: Record<string, number>;
+  /**
+   * Non-zero event counters since the previous record outside the view's frames: between Engine frames, in Engine
+   * frames that did not draw the view, and in other FrameGraphs' execution.
+   */
+  outside: Record<string, number>;
   /** Last view copy and pre-render preparation, as the renderer reports them for its latest frame. */
   copyMs: number;
   preparationMs: number;
@@ -92,10 +105,13 @@ export interface FlyFrame {
 }
 
 export interface FlyLogEntry {
+  /** The record it belongs to: the frame it happened in, or for work outside the view's frames, the next one. */
   frame: number;
   kind: string;
   detail: string;
   stack?: string;
+  /** Outside the view's frames (`FlyFrame.outside`). */
+  outside?: true;
 }
 
 export interface FlyThroughResult {
@@ -110,8 +126,10 @@ export interface FlyThroughResult {
   lights: Array<Record<string, unknown>>;
   qualityLimitsBefore: string[];
   qualityLimitsAfter: string[];
-  /** Counter totals over the whole run, including frames outside passes. */
+  /** Counter totals of the view's frames over the whole run, including frames outside passes. */
   totals: Record<string, number>;
+  /** Counter totals of the work outside the view's frames (`FlyFrame.outside`) over the whole run. */
+  outsideTotals: Record<string, number>;
   instrumented: string[];
 }
 
@@ -323,11 +341,28 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
 
   const restores: Restore[] = [];
   const instrumented: string[] = [];
+  /** The current Engine frame's view work; the next record takes it, or `outside` does if the frame did not draw the view. */
   const pending: Record<string, number> = {};
+  /** Work outside the view's frames since the last record. */
+  const outside: Record<string, number> = {};
   const totals: Record<string, number> = {};
+  const outsideTotals: Record<string, number> = {};
+  /** Inside an Engine frame (its begin to end observers), and how deep inside another FrameGraph's execution. */
+  let inFrame = false;
+  let foreignGraphs = 0;
   const bump = (key: string, amount = 1) => {
-    pending[key] = (pending[key] ?? 0) + amount;
-    totals[key] = (totals[key] ?? 0) + amount;
+    const bucket = inFrame && foreignGraphs === 0 ? pending : outside;
+    bucket[key] = (bucket[key] ?? 0) + amount;
+  };
+  /** Moves every counter of `from` into `into` (and `total`, when given), leaving `from` empty. */
+  const drain = (from: Record<string, number>, into: Record<string, number>, total?: Record<string, number>) => {
+    for (const key of Object.keys(from)) {
+      const value = from[key]!;
+      delete from[key];
+      if (!value) continue;
+      into[key] = (into[key] ?? 0) + value;
+      if (total) total[key] = (total[key] ?? 0) + value;
+    }
   };
   const log: FlyLogEntry[] = [];
   const logCounts = new Map<string, number>();
@@ -340,6 +375,7 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
     if (count >= logLimit) return;
     logCounts.set(kind, count + 1);
     const entry: FlyLogEntry = { frame: frameIndex, kind, detail };
+    if (!inFrame || foreignGraphs > 0) entry.outside = true;
     const source = `${kind}\u0000${stackKey}`;
     if (withStack && !stackedSources.has(source)) {
       const stacks = stackCounts.get(kind) ?? 0;
@@ -438,11 +474,22 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
         }
         return original.apply(this, args);
       })) instrumented.push(`MaterialDefines.${method}`);
-    // The view's forward graph is owned outside the Scene (scene.frameGraph stays unset); find it as it executes.
+    // The view's forward graph is owned outside the Scene (scene.frameGraph stays unset); find it as it executes: the
+    // probed Scene's graph whose main objects pass draws the flown camera. Any other graph (a Render Target capture's
+    // of the same Scene, a thumbnail's, a preview's) is foreign: its work and its visible set are not the view's.
     let forwardObjects: ActiveMeshSource | null = null;
     if (wrapMethod(FrameGraph.prototype, "execute", restores, (original) => function (this: FrameGraph, ...args: unknown[]) {
-      if (this.scene === scene) forwardObjects = (this.getTaskByName("Forward objects") as ActiveMeshSource | undefined) ?? forwardObjects;
-      return original.apply(this, args);
+      const objects = this.scene === scene ? (this.getTaskByName("Forward objects") as (ActiveMeshSource & { camera?: Camera }) | null) : null;
+      if (objects && objects.camera === camera) {
+        forwardObjects = objects;
+        return original.apply(this, args);
+      }
+      foreignGraphs += 1;
+      try {
+        return original.apply(this, args);
+      } finally {
+        foreignGraphs -= 1;
+      }
     })) instrumented.push("FrameGraph.execute");
     // Frame graph re-plans: who released the prepared graph, and each rebuild.
     for (const method of ["dispose", "buildAsync"] as const)
@@ -573,14 +620,34 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
       if (value !== 0) bump(key, round2(value));
     };
 
+    // Shadow caster walks read around each Engine frame: the frame's own, and those between frames (a command handler's).
+    let walks = shadowCasterWalks(scene);
+    const noteWalks = () => {
+      const next = shadowCasterWalks(scene);
+      if (next.walks !== walks.walks) bump("shadow.casterWalks", next.walks - walks.walks);
+      if (next.casters !== walks.casters) bump("shadow.casterReads", next.casters - walks.casters);
+      walks = next;
+    };
+
+    /** Where the current Engine frame's log entries start; a frame that does not draw the view marks them outside. */
+    let frameLog = 0;
     beginObserver = engine.onBeginFrameObservable.add(() => {
+      noteWalks();
+      frameLog = log.length;
+      inFrame = true;
+      foreignGraphs = 0;
       frameBegin = performance.now();
-    });
+    }, undefined, true);
     endObserver = engine.onEndFrameObservable.add(() => {
       const end = performance.now();
+      noteWalks();
       const rendered = handle.scheduler.stats().renderedFrames;
       if (rendered === lastRendered) {
         skipped += 1;
+        // An Engine frame that did not draw the view: its work is outside the view's frames.
+        drain(pending, outside);
+        for (let index = frameLog; index < log.length; index += 1) log[index]!.outside = true;
+        inFrame = false;
         return;
       }
       lastRendered = rendered;
@@ -639,10 +706,9 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
       if (state.shadowDrawCalls > 0) bump("shadow.mapFrames");
       const cameraEye = camera.globalPosition;
       const counters: Record<string, number> = {};
-      for (const key of Object.keys(pending)) {
-        if (pending[key]) counters[key] = pending[key]!;
-        delete pending[key];
-      }
+      drain(pending, counters, totals);
+      const outsideCounters: Record<string, number> = {};
+      drain(outside, outsideCounters, outsideTotals);
       frames.push({
         i: frameIndex,
         phase,
@@ -653,6 +719,7 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
         skipped,
         pos: [round2(cameraEye.x), round2(cameraEye.y), round2(cameraEye.z)],
         c: counters,
+        outside: outsideCounters,
         copyMs: round2(presentation?.copyMs ?? 0),
         preparationMs: round2(presentation?.preparationMs ?? 0),
         size: [state.width, state.height],
@@ -671,6 +738,7 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
       frameIndex += 1;
       lastEnd = end;
       skipped = 0;
+      inFrame = false;
     }, undefined, true);
 
     // Camera driver: one pose per animation frame, as the joystick and WASD do.
@@ -733,6 +801,10 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
       requestAnimationFrame(wait);
     });
     const final = diagnostics();
+    // What no record took (after the last frame) is outside the view's frames.
+    noteWalks();
+    drain(pending, outsideTotals);
+    drain(outside, outsideTotals);
     return {
       adapter: final.adapter,
       caps: capsSummary,
@@ -746,6 +818,7 @@ export async function runFlyThrough(handle: EngineHandle, options: FlyThroughOpt
       qualityLimitsBefore: initial.qualityLimits,
       qualityLimitsAfter: final.qualityLimits,
       totals,
+      outsideTotals,
       instrumented,
     };
   } finally {

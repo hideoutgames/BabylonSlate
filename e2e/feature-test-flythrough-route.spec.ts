@@ -8,6 +8,7 @@ import {
   openFeatureTestScene,
   seedEngineSettings,
   waitForTextureEncodes,
+  waitForThumbnails,
   type FeatureTestSceneName,
 } from "./feature-test-project";
 import { clickPlayAndWaitForOverlay, runConsoleCommand } from "./play";
@@ -22,9 +23,27 @@ import { applyScalabilityPatch, qualityPresetPatch } from "../packages/core/src/
  * HAPTIC_FLY_PASSES times) and records every rendered frame's discrete
  * events: new Effects, shader programs, buffers, texture uploads, material
  * and define invalidations, readiness probes, held frames, shadow-map churn,
- * enabled-light changes and visible-set churn. The report ranks spike frames
- * and the events they coincide with. Counts are hardware-independent; times
- * on software adapters are not device performance. Never asserts frame rates.
+ * shadow caster walks, enabled-light changes and visible-set churn. The report
+ * ranks spike frames and the events they coincide with. Counts are
+ * hardware-independent; times on software adapters are not device
+ * performance. Never asserts frame rates. An editor flight starts once no
+ * Content Browser thumbnail capture is queued or running (`waitForThumbnails`;
+ * the wait is the flight's `thumbnailWaitMs`).
+ *
+ * Result shape, per flight (`scenes[<scene>]`, `scenes[<scene>:play]`; the raw
+ * frames, log and totals under `raw`):
+ * - Each frame (`FlyFrame`) is one Engine frame that drew the probed view. Its
+ *   `c` counts only that frame's work for the view; `outside` counts the work
+ *   since the previous frame outside the view's frames (between Engine frames,
+ *   such as a command handler or a thumbnail capture on the shared Engine;
+ *   Engine frames that did not draw the view; another FrameGraph, such as a
+ *   capture's), never added to `c`. The visible set is the view's own graph's.
+ *   `shadow.casterWalks` and `shadow.casterReads` count shadow caster walks
+ *   and the casters they held, in whichever bucket they ran.
+ * - `raw[...].totals` and `outsideTotals` sum the two buckets over the run; a
+ *   phase summary's `totals` sums `c` and its `outside` sums `outside`.
+ * - A log entry recorded outside the view's frames has `outside: true`; the
+ *   grouped events list it under the phase `outside`.
  *
  * Env: HAPTIC_PERF_SCENES (comma list of main|world|lights|stress|2d; default main,world),
  *      HAPTIC_PERF_QUALITY (low|medium|high|ultra; default: the device default, High. Sets this device's Overall Quality
@@ -58,6 +77,8 @@ const PASSES = number("HAPTIC_FLY_PASSES", 2, 1);
 const WARMUP_MS = number("HAPTIC_FLY_WARMUP_MS", 5_000);
 const SETTLE_MS = number("HAPTIC_PERF_SETTLE_MS", 5_000);
 const PROFILE = process.env.HAPTIC_FLY_PROFILE === "1";
+/** The longest wait for the thumbnail queue before an editor flight. */
+const THUMBNAIL_WAIT_MS = 20 * 60_000;
 const PROFILE_DIR = process.env.HAPTIC_FLY_PROFILE_DIR ?? null;
 const VERIFY_SCOPED = process.env.HAPTIC_FLY_VERIFY_SCOPED === "1";
 const sceneList = (value: string) =>
@@ -160,11 +181,14 @@ const EVENT_KEYS = [
 function summarizePhase(frames: AnnotatedFrame[]) {
   const totals: Record<string, number> = {};
   const framesWith: Record<string, number> = {};
-  for (const frame of frames)
+  const outside: Record<string, number> = {};
+  for (const frame of frames) {
     for (const [key, value] of Object.entries(frame.c)) {
       totals[key] = Math.round(((totals[key] ?? 0) + value) * 10) / 10;
       framesWith[key] = (framesWith[key] ?? 0) + 1;
     }
+    for (const [key, value] of Object.entries(frame.outside)) outside[key] = Math.round(((outside[key] ?? 0) + value) * 10) / 10;
+  }
   const seconds = frames.length > 1 ? (frames.at(-1)!.end - frames[0]!.begin) / 1000 : 0;
   return {
     frames: frames.length,
@@ -179,6 +203,7 @@ function summarizePhase(frames: AnnotatedFrame[]) {
     heapMb: distribution(frames.flatMap((frame) => (frame.heapMb === null ? [] : [frame.heapMb]))),
     totals,
     framesWith,
+    outside,
   };
 }
 
@@ -240,7 +265,7 @@ function groupLog(result: FlyThroughResult, frames: AnnotatedFrame[]) {
     let group = groups.get(key);
     if (!group) groups.set(key, (group = { kind: entry.kind, detail: entry.detail.slice(0, 400), count: 0, phases: {}, frames: [] }));
     group.count += 1;
-    const phase = phaseOf.get(entry.frame) ?? "outside";
+    const phase = entry.outside ? "outside" : (phaseOf.get(entry.frame) ?? "outside");
     group.phases[phase] = (group.phases[phase] ?? 0) + 1;
     if (group.frames.length < 12) group.frames.push(entry.frame);
     if (!group.stack && entry.stack) group.stack = entry.stack;
@@ -322,6 +347,9 @@ function profileHotspots(profile: CpuProfile, markerPageMs: number, windows: Arr
 async function flyScene(page: Page, cdp: CDPSession, scene: FeatureTestSceneName, host: "editor" | "play") {
   const waypoints = pathFor(scene);
   if (!waypoints) throw new Error(`No fly-through path for ${scene}; set HAPTIC_FLY_PATH.`);
+  // Captures share the Engine; Play pauses them, so only an editor flight waits for the queue. A new project captures
+  // every asset, which takes minutes on a software adapter.
+  const thumbnailWaitMs = host === "editor" ? await waitForThumbnails(page, THUMBNAIL_WAIT_MS) : 0;
   const options: FlyThroughOptions = { waypoints, speed: SPEED, passes: PASSES, warmupMs: WARMUP_MS };
   let markerPageMs = 0;
   if (PROFILE) {
@@ -353,6 +381,7 @@ async function flyScene(page: Page, cdp: CDPSession, scene: FeatureTestSceneName
     result,
     frames,
     summary: {
+      thumbnailWaitMs,
       adapter: result.adapter,
       caps: result.caps,
       pathLength: result.pathLength,
@@ -396,7 +425,7 @@ async function flyPlay(page: Page, cdp: CDPSession, scene: FeatureTestSceneName)
 test.skip(!ENABLED, "FeatureTest fly-through route; set HAPTIC_PERF_FLYTHROUGH=1 to run it.");
 
 test("FeatureTest fly-through route", async ({ page }, testInfo) => {
-  test.setTimeout(30 * 60_000 + (SCENES.length + PLAY_SCENES.length) * (PASSES * 60_000 + WARMUP_MS + SETTLE_MS + 300_000));
+  test.setTimeout(30 * 60_000 + THUMBNAIL_WAIT_MS + (SCENES.length + PLAY_SCENES.length) * (PASSES * 60_000 + WARMUP_MS + SETTLE_MS + 300_000));
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await seedEngineSettings(page, (settings) => {
@@ -442,14 +471,14 @@ test("FeatureTest fly-through route", async ({ page }, testInfo) => {
     await page.waitForTimeout(SETTLE_MS);
     const { frames, summary, result } = await flyScene(page, cdp, scene, "editor");
     scenes[scene] = { sceneReadyMs: readyMs, loadRetries, ...summary };
-    raw[scene] = { frames, log: result.log, longTasks: result.longTasks, totals: result.totals };
+    raw[scene] = { frames, log: result.log, longTasks: result.longTasks, totals: result.totals, outsideTotals: result.outsideTotals };
     // Best effort: a screenshot of a directly presented view can stall on a software adapter.
     await page.getByTestId("viewport-canvas").screenshot({ path: testInfo.outputPath(`${scene}-flythrough-end.png`), timeout: 30_000 })
       .catch(() => undefined);
     if (PLAY_SCENES.includes(scene)) {
       const play = await flyPlay(page, cdp, scene);
       scenes[`${scene}:play`] = { playBootMs: play.playBootMs, ...play.summary };
-      raw[`${scene}:play`] = { frames: play.frames, log: play.result.log, longTasks: play.result.longTasks, totals: play.result.totals };
+      raw[`${scene}:play`] = { frames: play.frames, log: play.result.log, longTasks: play.result.longTasks, totals: play.result.totals, outsideTotals: play.result.outsideTotals };
     }
     writeReport();
   }
