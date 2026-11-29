@@ -10,7 +10,7 @@ export type SaveAllTrace = {
 
 const entries: DirtyTraceEntry[] = [];
 let lastSaveAll: SaveAllTrace | null = null;
-type SaveAllPhase = "started" | "audio-reverb" | "navigation" | "documents" | "compile" | "project" | "mtime" | "journal" | "callbacks";
+type SaveAllPhase = "started" | "audio-reverb" | "navigation" | "documents" | "new-assets" | "compile" | "project" | "mtime" | "journal" | "callbacks";
 type SaveAllPhaseDuration = { phase: SaveAllPhase; ms: number };
 export type SaveAllProgress = {
   invocation: number;

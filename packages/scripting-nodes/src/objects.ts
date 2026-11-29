@@ -1,5 +1,5 @@
 import { EXEC, classRef, objectRef, pin, type NodeDefinition } from "@haptic/scripting";
-import { castDefaultClassId } from "./casting";
+import { pinDefaultClassId } from "./selector-typed-output";
 
 export const CREATE_OBJECT_NODE_ID = "object.create";
 const COLLECT_GARBAGE_NODE_ID = "object.collectGarbage";
@@ -17,7 +17,7 @@ export const objectNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       pin("class", "Class", "in", classRef("Object")),
-      pin("object", "Object", "out", objectRef(castDefaultClassId(properties))),
+      pin("object", "Object", "out", objectRef(pinDefaultClassId(properties, "class", "Object"))),
     ],
     codegen: (ctx) => {
       ctx.emit(`${ctx.output("object")} = ctx.createObject(${ctx.input("class")});`);

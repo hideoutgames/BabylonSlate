@@ -590,6 +590,12 @@
   stroke-width: calc(var(--graph-wire-exec) + 1px) !important;
 }
 
+/* Node Connection Assistant: a wire the previewed suggestions would replace. */
+.graph-editor-canvas .react-flow__edge.graph-proximity-replaced .react-flow__edge-path {
+  opacity: 0.35;
+  stroke-dasharray: 6 4;
+}
+
 /* GraphEditor paints exec-width inline strokes; tree and state wires stay thin and neutral. */
 :is(.bt-graph-canvas, .anim-graph-canvas) {
   --graph-link: color-mix(in oklch, var(--muted-foreground) 70%, var(--graph-canvas));

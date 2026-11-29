@@ -173,6 +173,29 @@ function directedEdgeId(edge: OrientedConnection): string {
   return `e:${edge.source}:${edge.sourceHandle}:${edge.target}:${edge.targetHandle}`;
 }
 
+/**
+ * Which ends of an oriented wire drop their other wires when it connects (`edgesAfterConnect`):
+ * an exclusive input, every input with `replaceIncoming`, a single-link output, or an exec output
+ * with `singleExecOutput`.
+ */
+export function connectReplacesEnds(
+  next: PinEdgeRef,
+  pinFor: ConnectPinLookup,
+  options?: { replaceIncoming?: boolean; singleExecOutput?: boolean },
+): { source: boolean; target: boolean } {
+  const storedTarget = pinFor(next.target, next.targetHandle ?? "");
+  const storedSource = pinFor(next.source, next.sourceHandle ?? "");
+  // An unbound any-kind pin (a Reroute's) wired to exec carries exec from now on.
+  const targetPin = withConnectedKind(storedTarget, storedSource);
+  const sourcePin = withConnectedKind(storedSource, storedTarget);
+  return {
+    source:
+      !pinAllowsMultipleOutgoing(sourcePin) ||
+      (options?.singleExecOutput === true && sourcePin?.kind === "exec"),
+    target: options?.replaceIncoming === true || !pinAllowsMultipleIncoming(targetPin),
+  };
+}
+
 export function edgesAfterConnect<T extends PinEdgeRef>(
   edges: readonly T[],
   next: T,
@@ -239,16 +262,7 @@ export function edgesAfterConnect<T extends PinEdgeRef>(
       return updated;
     }
   }
-  const storedTarget = pinFor(candidate.target, candidate.targetHandle ?? "");
-  const storedSource = pinFor(candidate.source, candidate.sourceHandle ?? "");
-  // An unbound any-kind pin (a Reroute's) wired to exec carries exec from now on.
-  const targetPin = withConnectedKind(storedTarget, storedSource);
-  const sourcePin = withConnectedKind(storedSource, storedTarget);
-  const exclusiveTarget =
-    options?.replaceIncoming === true || !pinAllowsMultipleIncoming(targetPin);
-  const exclusiveSource =
-    !pinAllowsMultipleOutgoing(sourcePin) ||
-    (options?.singleExecOutput === true && sourcePin?.kind === "exec");
+  const { source: exclusiveSource, target: exclusiveTarget } = connectReplacesEnds(candidate, pinFor, options);
   // A new wire replaces the old one on an exclusive input or single-link output.
   const kept = edges.filter(
     (edge) =>
@@ -530,15 +544,76 @@ function draggedReachesTarget(
 }
 
 /**
+ * Host class-hierarchy rule for Add Node, called with the dragged pin's class
+ * first and the Cast To row's class second: true when they are the same class
+ * or one inherits from the other (up or down, never sideways).
+ */
+export type ClassRelationRule = (draggedClass: string, castClass: string) => boolean;
+
+/**
+ * Whether a Cast To row (`default:class`) is listed for a dragged object or
+ * class reference: never Cast To Object (every class already is one), else
+ * when `classesRelated` relates the classes. Without the rule, and for other
+ * rows and pins, everything passes.
+ */
+function castRowRelated(
+  node: PaletteNode,
+  dragged: SerializedPin,
+  classesRelated?: ClassRelationRule,
+): boolean {
+  if (!classesRelated || !isCastCatalog(node)) return true;
+  const kind = dragged.type.kind;
+  if (kind !== "objectRef" && kind !== "classRef") return true;
+  const castClass = stringData(node.defaultData, "default:class") || "Object";
+  if (castClass === "Object") return false;
+  return classesRelated(classIdOf(dragged.type) ?? "Object", castClass);
+}
+
+/** Member categories that read `Class …` for a row of the dragged pin's type. */
+const CLASS_MEMBER_CATEGORIES = new Set(["variables", "functions", "eventDispatchers"]);
+
+/**
+ * The `Class …` category key Add Node shows for a row that belongs to the
+ * dragged pin's type, or undefined. A member row (Variables, Functions, Event
+ * Dispatchers) belongs to it when the host names its declaring class
+ * (`memberOfClassId`), its Target is typed as that class and the dragged output
+ * supplies that Target, so the dragged class is the owner or inherits from it.
+ * A row whose object input merely takes any object (Create Event) never does.
+ * A Structure's Make / Break rows belong to a dragged pin of that Structure
+ * and read `Class Variables`.
+ */
+export function paletteClassMemberCategory(
+  node: PaletteNode,
+  dragged: SerializedPin,
+  rule?: PinCompatibilityRule,
+): string | undefined {
+  const guid = typeof dragged.type.guid === "string" ? dragged.type.guid.trim() : "";
+  if (guid && dragged.type.kind === "structRef" && isPreferredStructNode(node, guid)) {
+    return "Class Variables";
+  }
+  const owner = node.memberOfClassId;
+  if (!owner || !CLASS_MEMBER_CATEGORIES.has(node.category) || dragged.direction !== "out") return undefined;
+  const target = draggedReachesTarget(node, dragged, rule);
+  if (!target || classIdOf(target.type) !== owner) return undefined;
+  return `Class ${humanizePropertyLabel(node.category)}`;
+}
+
+/**
  * Whether a pin-filtered Add Node lists `node` for `dragged`. A row whose
  * Target must be wired (it does not read Self) is listed only when the dragged
- * pin connects to that Target; any other row needs one compatible pin.
+ * pin connects to that Target; any other row needs one compatible pin. A row
+ * naming `dragConnectPinIds` needs the dragged pin to connect to one of those.
+ * A Cast To row also needs its class related to the dragged pin's
+ * (`classesRelated`).
  */
 function paletteRowAcceptsPin(
   node: PaletteNode,
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
+  classesRelated?: ClassRelationRule,
 ): boolean {
+  if (!castRowRelated(node, dragged, classesRelated)) return false;
+  if (node.dragConnectPinIds) return firstCompatiblePin(dragConnectPins(node), dragged, rule) !== undefined;
   const target = paletteTargetPin(node);
   if (target && target.selfWhenUnwired !== true) {
     return draggedReachesTarget(node, dragged, rule) !== undefined;
@@ -546,12 +621,23 @@ function paletteRowAcceptsPin(
   return firstCompatiblePin(node.pins, dragged, rule) !== undefined;
 }
 
-/** The pin on a new Add Node row that `dragged` wires to: its Target when the drag reaches it. */
+/** The row's pins a dragged pin may connect to: only `dragConnectPinIds` when the row names them. */
+function dragConnectPins(node: PaletteNode): SerializedPin[] | undefined {
+  const ids = node.dragConnectPinIds;
+  return ids ? node.pins?.filter((pin) => ids.includes(pin.id)) : node.pins;
+}
+
+/**
+ * The pin on a new Add Node row that `dragged` wires to: one of its
+ * `dragConnectPinIds` when it names them, else its Target when the drag
+ * reaches it, else the first compatible pin.
+ */
 export function paletteConnectPin(
   node: PaletteNode,
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
 ): SerializedPin | undefined {
+  if (node.dragConnectPinIds) return firstCompatiblePin(dragConnectPins(node), dragged, rule);
   return draggedReachesTarget(node, dragged, rule) ?? firstCompatiblePin(node.pins, dragged, rule);
 }
 
@@ -560,10 +646,11 @@ export function filterPaletteForPin(
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
   sourcePins?: SerializedPin[],
+  classesRelated?: ClassRelationRule,
 ): PaletteNode[] {
   return nodes
     .map((node, index) => ({ node, index }))
-    .filter(({ node }) => paletteRowAcceptsPin(node, dragged, rule))
+    .filter(({ node }) => paletteRowAcceptsPin(node, dragged, rule, classesRelated))
     .sort((left, right) => {
       const score =
         paletteRelevanceScore(right.node, dragged, rule, sourcePins) -

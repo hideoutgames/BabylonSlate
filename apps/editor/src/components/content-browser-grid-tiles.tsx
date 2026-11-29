@@ -52,6 +52,8 @@ export type ContentBrowserGridTilesProps = {
   compileErrors: ReadonlySet<string>;
   /** Texture guids whose encode is running (memory only: their headers do not change). */
   encodingTextures: ReadonlySet<string>;
+  /** Paths of never-saved assets and of assets with unsaved edits in an open tab. */
+  unsavedPaths: ReadonlySet<string>;
   typeVisualFor: (asset: IndexedAsset) => TypeVisual;
   folderIcons: ReadonlyMap<string, LucideIcon | undefined>;
   sourceControlEnabled: boolean;
@@ -80,6 +82,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
   thumbnailUrls,
   compileErrors,
   encodingTextures,
+  unsavedPaths,
   typeVisualFor,
   folderIcons,
   sourceControlEnabled,
@@ -122,6 +125,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
         typeVisual={typeVisualFor(asset)}
         hasCompileError={compileErrors.has(guid) || compileErrors.has(asset.path)}
         encoding={encodingTextures.has(guid)}
+        unsaved={unsavedPaths.has(asset.path)}
         sourceControlEnabled={sourceControlEnabled}
         lockState={lock?.state ?? null}
         lockOwnerName={lock?.ownerName}
@@ -198,6 +202,7 @@ const AssetGridCell = memo(function AssetGridCell({
   typeVisual,
   hasCompileError,
   encoding,
+  unsaved,
   sourceControlEnabled,
   lockState,
   lockOwnerName,
@@ -213,6 +218,7 @@ const AssetGridCell = memo(function AssetGridCell({
   typeVisual: TypeVisual;
   hasCompileError: boolean;
   encoding: boolean;
+  unsaved: boolean;
   sourceControlEnabled: boolean;
   lockState: "mine" | "theirs" | null;
   lockOwnerName: string | undefined;
@@ -244,6 +250,7 @@ const AssetGridCell = memo(function AssetGridCell({
         typeVisual={typeVisual}
         hasCompileError={hasCompileError}
         encoding={encoding}
+        unsaved={unsaved}
         onSelect={onSelect}
         consumeSelectClick={actions.consumeSelectClick}
         onOpen={onOpen}

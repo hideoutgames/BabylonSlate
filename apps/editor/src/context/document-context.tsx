@@ -44,6 +44,7 @@ import { DocumentEditingService } from "../services/document-editing-service";
 import { createPlayContentService, GRAPH_SIGNATURE_KINDS } from "../services/play-content-service";
 import { attachEditGestureBoundaries } from "../services/edit-gesture-boundaries";
 import { ProjectService } from "../services/project-service";
+import { listUnsavedAssets, type UnsavedAsset } from "../lib/dirty-document-prompts";
 import { DocumentTransitionGate } from "../services/document-transition-gate";
 import { setEncodeQueuePauseReason } from "../services/encode-queue-pause";
 import {
@@ -1085,9 +1086,10 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   );
   const projectDirty = projectSaveState.current.isDirty(projectDocument);
   const journalPaused = projectGuid !== null && journalBuffer.isPaused(projectGuid);
+  const unsavedAssets = useUnsavedAssets(projectService, registryEpoch);
   const saveState = useMemo<SaveState>(
-    () => ({ dirtyDocuments: stableDirtyDocuments, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused }),
-    [stableDirtyDocuments, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused],
+    () => ({ dirtyDocuments: stableDirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused }),
+    [stableDirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused],
   );
   const graphsNeedCompile = compileSignatureIsStale(
     currentGraphSignature,
@@ -1163,4 +1165,27 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       </AppRouteContext.Provider>
     </DocumentActionsContext.Provider>
   );
+}
+
+/**
+ * The project's never-saved new assets with their current names: follows the
+ * pending set (creation, Save All, delete, discard) and renames (the registry
+ * epoch). Keeps its identity while neither changes what it lists.
+ */
+function useUnsavedAssets(projectService: ProjectService, registryEpoch: number): readonly UnsavedAsset[] {
+  const [paths, setPaths] = useState<readonly string[]>(() => projectService.unsavedAssetPaths);
+  useEffect(() => {
+    setPaths(projectService.unsavedAssetPaths);
+    return projectService.onUnsavedAssetsChange(() => setPaths(projectService.unsavedAssetPaths));
+  }, [projectService]);
+  const previous = useRef<readonly UnsavedAsset[]>([]);
+  return useMemo(() => {
+    void registryEpoch;
+    const registry = projectService.registry;
+    const next = listUnsavedAssets(paths, (path) => registry?.getByPath(path)?.header.name);
+    const same = next.length === previous.current.length &&
+      next.every((asset, index) => asset.path === previous.current[index]!.path && asset.label === previous.current[index]!.label);
+    if (!same) previous.current = next;
+    return previous.current;
+  }, [paths, projectService, registryEpoch]);
 }

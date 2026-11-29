@@ -112,13 +112,13 @@ import {
   PlayDiagnosticsActionsContext,
   PlayFocusedNodeIdContext,
   PlaySimulationDocumentIdContext,
-  dirtyDocumentLabels,
   type PlayContextValue,
   type PlayDiagnosticsActions,
   type PlayOptions,
   type PlayRequestInputs,
   type PlayUnsavedPrompt,
 } from "./play-context-hooks";
+import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 import { usePlayDebuggerDefaults } from "./use-play-debugger-defaults";
 import { playAudioAndNavigation, preparedPlayContent, usePlayContent, type PlayContent } from "./use-play-content";
 import { usePlayAssetSources } from "./use-play-asset-sources";
@@ -353,7 +353,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     [projectBuildNumber, projectName, projectVersion],
   );
   const { assetRegistry, registryEpoch, projectGuid, extensionService } = useRegistryState();
-  const { dirtyDocuments, projectDirty } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const { graphsNeedCompile } = useCompileState();
   // Edits of other kinds leave this list alone; the save, compile and shell
   // slices above still re-render this provider whenever they change.
@@ -480,6 +480,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     projectGuid,
     projectDocument,
     dirtyDocuments,
+    unsavedAssets,
     projectDirty,
     graphsNeedCompile,
     sceneDocuments,
@@ -776,7 +777,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       }
       // Read at call time (see playRequestInputsRef); shadows the render values.
       const {
-        activeDocumentId, assetRegistry, dirtyDocuments, extensionService, graphsNeedCompile,
+        activeDocumentId, assetRegistry, dirtyDocuments, unsavedAssets, extensionService, graphsNeedCompile,
         projectDirty, projectDocument, sceneDocuments,
         hasStartupScene,
         openPlaySceneGuid,
@@ -801,7 +802,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       const inject = Boolean(options?.injectFixtureThrow);
       // Play Without Saving runs the open in-memory documents as they are.
       const skipSave = simulating || options?.saveChoice === "skip";
-      const dirtyLabels = dirtyDocumentLabels(dirtyDocuments, projectDirty);
+      // Never-saved new assets are listed and saved like dirty documents; Play Without Saving reads them from memory.
+      const dirtyLabels = unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty });
       const plan = planPlayPreviewPrepare({
         dirtyDocuments: skipSave ? [] : dirtyLabels.map((label) => ({ label })),
         scriptsStale: graphsNeedCompile,

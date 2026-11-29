@@ -81,3 +81,78 @@ describe("CatalogMenu ranked search", () => {
     expect(onSelect).toHaveBeenCalledWith(items[0]);
   });
 });
+
+describe("CatalogMenu leading categories", () => {
+  const spread: CatalogMenuItem[] = [
+    { id: "a", title: "A", category: "Alpha" },
+    { id: "m", title: "M", category: "Mike" },
+    { id: "z", title: "Z", category: "Zulu" },
+    { id: "t", title: "T", category: "Tango" },
+  ];
+  function categoriesFor(props: { leadingCategories?: string[]; trailingCategories?: string[] }) {
+    render(
+      <CatalogMenu
+        open
+        onOpenChange={() => {}}
+        title="Pick"
+        items={spread}
+        onSelect={() => {}}
+        searchLabel="Search"
+        searchPlaceholder="Search"
+        treeLabel="Entries"
+        data-testid="menu"
+        {...props}
+      />,
+    );
+    const ids = [...document.querySelectorAll('[data-testid^="menu-category-"]')].map((el) =>
+      el.getAttribute("data-testid")!.slice("menu-category-".length),
+    );
+    cleanup();
+    return ids;
+  }
+
+  it("lists leading categories first in their order, the rest A-Z, trailing last", () => {
+    expect(categoriesFor({})).toEqual(["Alpha", "Mike", "Tango", "Zulu"]);
+    expect(categoriesFor({ leadingCategories: ["Zulu", "Mike"] })).toEqual(["Zulu", "Mike", "Alpha", "Tango"]);
+    expect(categoriesFor({ leadingCategories: ["Tango", "Absent"], trailingCategories: ["Alpha"] })).toEqual([
+      "Tango",
+      "Mike",
+      "Zulu",
+      "Alpha",
+    ]);
+  });
+});
+
+describe("CatalogMenu anchor alignment", () => {
+  function renderAnchored(anchor: { x: number; y: number }, anchorAlign?: "start" | "end") {
+    const view = render(
+      <CatalogMenu
+        open
+        onOpenChange={() => {}}
+        title="Pick"
+        items={items}
+        onSelect={() => {}}
+        anchor={anchor}
+        anchorAlign={anchorAlign}
+        searchLabel="Search"
+        searchPlaceholder="Search"
+        treeLabel="Entries"
+        data-testid="menu"
+      />,
+    );
+    const popup = view.getByTestId("menu");
+    return { left: Number.parseFloat(popup.style.left), top: Number.parseFloat(popup.style.top), width: Number.parseFloat(popup.style.width) };
+  }
+
+  it("puts the top-right corner on the anchor with end alignment", () => {
+    expect(renderAnchored({ x: 700, y: 90 }, "end")).toEqual({ left: 340, top: 90, width: 360 });
+  });
+
+  it("keeps the top-left corner on the anchor by default", () => {
+    expect(renderAnchored({ x: 100, y: 90 })).toEqual({ left: 100, top: 90, width: 360 });
+  });
+
+  it("clamps an end-aligned popup at the left viewport edge", () => {
+    expect(renderAnchored({ x: 120, y: 90 }, "end").left).toBe(8);
+  });
+});

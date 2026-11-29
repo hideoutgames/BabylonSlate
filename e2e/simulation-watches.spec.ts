@@ -48,7 +48,7 @@ test("watches show the followed object's pin and variable values in a Simulation
   await classTab.click();
   const countNode = graphPanel(page).locator('.react-flow__node[data-id="count"]');
   await expect(countNode).toBeVisible({ timeout: 15_000 });
-  await countNode.locator("[data-node-role]").click({ button: "right" });
+  await countNode.locator("[data-node-title]").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Watch Pin" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Counter" }).click();
   await page.keyboard.press("Escape");

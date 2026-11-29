@@ -11,6 +11,7 @@ export type GraphCommand =
   | "duplicate"
   | "delete"
   | "breakLinks"
+  | "refreshNodes"
   | "toggleCutLinks"
   | "toggleBreakpoint"
   | "toggleBreakpointEnabled"
@@ -26,6 +27,7 @@ export const DEFAULT_GRAPH_KEYBINDS: GraphKeybinds = {
   duplicate: ["Mod+D"],
   delete: ["Delete", "Backspace"],
   breakLinks: ["Alt+L"],
+  refreshNodes: ["Alt+Shift+R"],
   toggleCutLinks: ["Alt+X"],
   toggleBreakpoint: ["F9"],
   toggleBreakpointEnabled: ["Mod+F9"],

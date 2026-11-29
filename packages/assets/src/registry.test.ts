@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MemoryStorageAdapter } from "@haptic/vfs";
+import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import { encodeAssetDocument, decodeAssetDocument } from "./asset-document";
 import { encodeHasset, readHassetHeader } from "./hasset";
 import { SPECULATIVE_CATALOG_READ_BYTES } from "./payload-loader";
@@ -276,6 +276,91 @@ describe("AssetRegistry", () => {
     expect(registry.getByGuid("new")?.path).toBe("assets/moved/new.hasset");
     expect(await storage.exists("assets/moved/new.hasset")).toBe(true);
     expect(await storage.exists("assets/source")).toBe(false);
+  });
+
+  describe("unsaved new assets (pending creation)", () => {
+    const material = (guid: string) => ({
+      guid, type: "Material", name: guid, version: 1, dependencies: [], payload: { roughness: 0.25 }, chunks: [],
+    });
+
+    async function pendingRegistry() {
+      const disk = await createStorage();
+      await disk.mkdir("assets/Group", true);
+      const storage = new PendingWriteStorage(disk);
+      const registry = new AssetRegistry(storage, { pendingWrites: storage });
+      await registry.mountRoot(projectContentRoot());
+      const writes = vi.spyOn(disk, "writeBinary");
+      return { disk, storage, registry, writes };
+    }
+
+    it("indexes the asset and reads it without writing a file", async () => {
+      const { disk, registry, writes } = await pendingRegistry();
+
+      const created = await registry.createAsset("project", "Group/Rock.hasset", material("rock"), { pending: true });
+
+      expect(writes).not.toHaveBeenCalled();
+      expect(await disk.exists("assets/Group/Rock.hasset")).toBe(false);
+      expect(created.path).toBe("assets/Group/Rock.hasset");
+      expect(registry.getByGuid("rock")?.path).toBe("assets/Group/Rock.hasset");
+      expect(registry.isUnsaved("assets/Group/Rock.hasset")).toBe(true);
+      expect((await registry.readAssetDocument("rock")).payload).toEqual({ roughness: 0.25 });
+    });
+
+    it("leaves a folder it needs uncreated until flushed, so discarding it leaves nothing", async () => {
+      const { disk, storage, registry } = await pendingRegistry();
+      await registry.createAsset("project", "Fresh/Rock.hasset", material("rock"), { pending: true });
+      await registry.createAsset("project", "Other/Gem.hasset", material("gem"), { pending: true });
+
+      expect(await disk.exists("assets/Fresh")).toBe(false);
+      expect(await storage.exists("assets/Fresh")).toBe(true);
+      storage.discard(["assets/Other/Gem.hasset"]);
+      await storage.flush();
+
+      expect(readHassetHeader(await disk.readBinary("assets/Fresh/Rock.hasset")).guid).toBe("rock");
+      expect(await disk.exists("assets/Other")).toBe(false);
+    });
+
+    it("becomes an ordinary asset once flushed", async () => {
+      const { disk, storage, registry } = await pendingRegistry();
+      await registry.createAsset("project", "Rock.hasset", material("rock"), { pending: true });
+
+      await storage.flush();
+
+      expect(registry.isUnsaved("assets/Rock.hasset")).toBe(false);
+      expect(readHassetHeader(await disk.readBinary("assets/Rock.hasset")).guid).toBe("rock");
+      // A fresh scan of the disk alone finds it.
+      const rescanned = new AssetRegistry(disk);
+      await rescanned.mountRoot(projectContentRoot());
+      expect(rescanned.getByGuid("rock")?.path).toBe("assets/Rock.hasset");
+    });
+
+    it("keeps an unsaved asset unsaved through rename, move, duplicate and folder moves, and deletes it from memory", async () => {
+      const { disk, storage, registry, writes } = await pendingRegistry();
+      await registry.createAsset("project", "Rock.hasset", material("rock"), { pending: true });
+
+      await registry.renameAsset("rock", "Stone");
+      await registry.moveAsset("rock", "project", "Group/Stone.hasset");
+      const copy = await registry.duplicateAsset("rock", "project", "Group");
+      await registry.moveFolder("project", "Group", "", "Moved");
+
+      expect(writes.mock.calls.map(([path]) => path).filter((path) => path.endsWith(".hasset"))).toEqual([]);
+      expect(storage.pendingPaths()).toEqual(["assets/Moved/Stone.hasset", `assets/Moved/${copy.path.split("/").at(-1)}`].sort());
+      expect(registry.getByGuid("rock")?.path).toBe("assets/Moved/Stone.hasset");
+      expect((await registry.readAssetDocument("rock")).name).toBe("Stone");
+      expect(await disk.exists("assets/Group")).toBe(false);
+
+      await registry.deleteAsset("rock");
+      expect(registry.getByGuid("rock")).toBeUndefined();
+      expect(storage.pendingPaths()).toEqual([`assets/Moved/${copy.path.split("/").at(-1)}`]);
+    });
+
+    it("refuses a pending creation where the storage holds no pending writes", async () => {
+      const storage = await createStorage();
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      await expect(registry.createAsset("project", "Rock.hasset", material("rock"), { pending: true })).rejects.toThrow(/cannot be held unsaved/);
+      expect(await storage.exists("assets/Rock.hasset")).toBe(false);
+    });
   });
 
   describe("overlapping writes to one destination path", () => {

@@ -75,6 +75,7 @@ const COMMAND_LIST = [
   { id: "edit.rename", label: "Rename", category: "Editing", defaultChords: ["F2"] },
   { id: "edit.delete", label: "Delete", category: "Editing", defaultChords: ["Delete", "Backspace"] },
   { id: "graph.breakLinks", label: "Break Links", category: "Editing", defaultChords: ["Alt+L"] },
+  { id: "graph.refreshNode", label: "Refresh Node", category: "Editing", defaultChords: ["Alt+Shift+R"] },
   { id: "graph.cutLinks", label: "Cut Links", category: "Editing", defaultChords: ["Alt+X"] },
   // Matched by physical key, so Option+Shift+F on macOS formats instead of typing a character.
   { id: "graph.format", label: "Format Graph", category: "Editing", defaultChords: ["Alt+Shift+F"] },

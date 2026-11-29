@@ -66,6 +66,10 @@ import {
 } from "../lib/class-member-clipboard";
 import { MemberAccessChooser } from "../components/member-access-chooser";
 import { DispatcherActionChooser } from "../components/dispatcher-action-chooser";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
+import { addDispatcherNodes } from "../lib/class-member-nodes";
+import { spawnInView } from "../lib/class-member-view-spawn";
+import { classMemberReferenceTargets } from "../lib/class-member-references";
 import { FolderIcon, PlusIcon } from "lucide-react";
 import { GraphDropHint, NodeKindIcon, nodeKind, type GraphDropHintState, type NodeKind } from "@haptic/graph-ui";
 import {
@@ -797,10 +801,28 @@ function ClassMembersView({
     const row = memberId ? rowById.get(memberId) : undefined;
     if (!graph || !memberId || row?.kind !== "variable") return;
     onGraphChange(
-      addVariableAccessNode(graph, dropVariableBinding(graph, dropRowOf(row)), access, {
-        functionId: activeFunctionId,
-        classId: row.inheritedFrom ?? classId,
-      }),
+      spawnInView(graph, activeFunctionId, canvasDropApi, (position) =>
+        addVariableAccessNode(graph, dropVariableBinding(graph, dropRowOf(row)), access, {
+          functionId: activeFunctionId,
+          classId: row.inheritedFrom ?? classId,
+          position,
+        })),
+    );
+  };
+  /** **Call Event** / **Bind Event**: the dispatcher's node in the open graph, as Get / Set place a variable's. */
+  const spawnDispatcher = (action: "call" | "bind", memberId: string) => {
+    const row = rowById.get(memberId);
+    if (!graph || row?.kind !== "dispatcher") return;
+    const declared = (graph.members ?? []).find(
+      (entry) => entry.kind === "dispatcher" && entry.id === memberId,
+    );
+    onGraphChange(
+      spawnInView(graph, activeFunctionId, canvasDropApi, (position) =>
+        addDispatcherNodes(graph, declared ?? dropRowOf(row), action, {
+          functionId: activeFunctionId,
+          classId: row.inheritedFrom ?? classId,
+          position,
+        })),
     );
   };
   const dropMembers = (ids: readonly string[], clientX: number, clientY: number) => {
@@ -1112,7 +1134,7 @@ function ClassMembersView({
       ...(last.functionId ? { functionId: last.functionId } : {}),
     });
   };
-  const deleteMembers = (ids: readonly string[]) => {
+  const removeMembers = (ids: readonly string[]) => {
     if (!graph) return;
     onGraphChange(
       ids.reduce(
@@ -1121,6 +1143,28 @@ function ClassMembersView({
       ),
     );
     setMulti(null);
+  };
+  // The confirm can outlive this render, so Delete removes from the latest graph.
+  const removeMembersRef = useRef(removeMembers);
+  removeMembersRef.current = removeMembers;
+  const deleteCheck = useDeleteWithReferenceCheck();
+  /** Delete, asking first when something in the project references the members. */
+  const deleteMembers = (ids: readonly string[]) => {
+    if (!graph) return;
+    const references = classMemberReferenceTargets(graph, ids.map((id) => rowById.get(id)), {
+      ...membersOptions,
+      classId,
+    });
+    const named = ids.length === 1 ? rowById.get(ids[0]!)?.name : undefined;
+    deleteCheck.requestDelete({
+      owner: classPath ? { path: classPath, content: graph, selfClassId: classId } : null,
+      targets: references.targets,
+      deletedFunctionIds: references.deletedFunctionIds,
+      label: named ?? `${ids.length} Members`,
+      plural: !named,
+      removesOwnReferences: true,
+      perform: () => removeMembersRef.current(ids),
+    });
   };
   const canDelete = (ids: readonly string[]) =>
     ids.every((id) => {
@@ -1163,6 +1207,12 @@ function ClassMembersView({
             ...(member.componentId
               ? []
               : [{ id: "set", label: "Set", onSelect: () => spawnAccess("set", id) }]),
+          ]
+        : []),
+      ...(single && member?.kind === "dispatcher"
+        ? [
+            { id: "call-event", label: "Call Event", testId: "class-menu-call-event", onSelect: () => spawnDispatcher("call", id) },
+            { id: "bind-event", label: "Bind Event", testId: "class-menu-bind-event", onSelect: () => spawnDispatcher("bind", id) },
           ]
         : []),
       ...(targets.length > 1
@@ -1333,6 +1383,7 @@ function ClassMembersView({
         />
       </div>
       <GraphDropHint hint={dropHint} />
+      {deleteCheck.dialog}
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
       {notice === null ? null : (
         <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex justify-center">

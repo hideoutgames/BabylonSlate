@@ -101,6 +101,7 @@ export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps
     onAttachmentSelect,
     onAttachmentDoubleClick,
     contextMenuItemsForNode,
+    refreshNodeMenuItems,
     contextMenuItemsForAttachment,
     onNodeRenameCommit,
     onNodeRenameCancel,
@@ -121,10 +122,17 @@ export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps
   // Only this node renders when its status changes; a run never re-renders the canvas.
   const state = treeState(useRunNodeStatus(id));
   const running = state === "running";
-  // Built when the menu opens, so items that read host state (a breakpoint's) are current.
+  // Built when the menu opens, so items that read host state (a breakpoint's) are current. The canvas's
+  // own Refresh Node follows the host's items.
   const nodeMenu = useContextMenu({
-    items: () => contextMenuItemsForNode?.(id) ?? [],
-    enabled: Boolean(contextMenuItemsForNode),
+    items: () => {
+      const host = contextMenuItemsForNode?.(id) ?? [];
+      const refresh = refreshNodeMenuItems?.(id) ?? [];
+      return host.length > 0 && refresh.length > 0
+        ? [...host, { type: "separator", id: "refresh-node-separator" }, ...refresh]
+        : [...host, ...refresh];
+    },
+    enabled: Boolean(contextMenuItemsForNode) || Boolean(refreshNodeMenuItems),
   });
 
   const handleHeaderClick = useCallback(

@@ -48,6 +48,17 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       layout: null,
       dirty: false,
     },
+    {
+      id: "graph:assets/Door.class.hasset",
+      ref: { kind: "graph", path: "assets/Door.class.hasset", label: "Door" },
+      content: {
+        members: [{ id: "fn-hit", kind: "function", name: "OnHit", implementsInterface: { assetGuid: "i1", methodName: "OnHit" } }],
+        nodes: [{ id: "call", type: "interface.call", position: { x: 0, y: 0 }, data: { interfaceGuid: "i1", method: "OnHit" } }],
+        edges: [],
+      },
+      layout: null,
+      dirty: false,
+    },
   ],
   applyAssetDocumentChange,
 })));
@@ -69,5 +80,23 @@ describe("ScriptInterface methods and preview", () => {
     expect(screen.getByTestId("interface-preview-panel")).toBeTruthy();
     const editor = await screen.findByTestId("graph-editor");
     expect(editor.getAttribute("data-readonly")).toBe("true");
+  });
+
+  it("asks before removing a method that is called and implemented, then removes it", () => {
+    render(
+      <TypeAssetEditingProvider>
+        <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
+      </TypeAssetEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("interface-method-0"));
+    fireEvent.click(screen.getByTestId("interface-remove-method"));
+    expect(screen.getByRole("heading", { name: "Delete OnHit?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Door2");
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(applyAssetDocumentChange).toHaveBeenCalledWith(
+      "script-interface:assets/IHit.hasset",
+      expect.objectContaining({ methods: [] }),
+    );
   });
 });

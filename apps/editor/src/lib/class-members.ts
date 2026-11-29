@@ -335,7 +335,7 @@ function syncFunctionCallPurity(
 }
 
 /** The open Class and its ancestry, so member edits can tell its own Call Function nodes from others. */
-type ClassMemberEditContext = {
+export type ClassMemberEditContext = {
   /** This document's class id; Call Function nodes stamped with it, or with none, are its own. */
   classId?: string;
   parentClass?: string | null;
@@ -345,7 +345,7 @@ type ClassMemberEditContext = {
 };
 
 /** The nearest parent Class that declares a function named like `member`. */
-function inheritedFunctionClassId(
+export function inheritedFunctionClassId(
   member: GraphClassMember,
   context: ClassMemberEditContext | undefined,
 ): string | undefined {

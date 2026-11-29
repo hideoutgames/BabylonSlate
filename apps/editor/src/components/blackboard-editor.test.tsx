@@ -5,8 +5,18 @@ import { createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { BlackboardInspector, BlackboardKeys } from "./blackboard-editor";
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  openDocuments: [],
-  assetRegistry: { list: () => [{ path: "assets/Item.datadefinition.hasset", header: {
+  // A Behaviour Tree on the AI Blackboard whose Move To task reads `alert`.
+  openDocuments: [{
+    id: "behaviour-tree:assets/Patrol.hasset",
+    ref: { kind: "behaviour-tree", path: "assets/Patrol.hasset", label: "Patrol" },
+    content: { name: "Patrol", rootId: "move", blackboardGuid: "bb-ai", nodes: [
+      { id: "move", kind: "task", classId: "bt.task.moveToBlackboardKey", children: [], decorators: [], services: [], properties: { key: "alert" } },
+    ] },
+    layout: null,
+    dirty: false,
+  }],
+  assetRegistry: { getByPath: (path: string) => path === "assets/AI.blackboard.hasset"
+    ? { path, header: { type: "Blackboard", guid: "bb-ai", name: "AI" } } : undefined, list: () => [{ path: "assets/Item.datadefinition.hasset", header: {
     type: "DataDefinition", guid: "item", name: "Item", payload: { kind: "dataDefinition", fields: [
       { id: "price", name: "Price", typeId: "int", defaultValue: 12 },
     ] },
@@ -102,6 +112,25 @@ describe("BlackboardEditor", () => {
       keys: Array<{ name: string }>;
     };
     expect(next.keys).toEqual([]);
+  });
+
+  it("asks before deleting a key a Behaviour Tree reads, then deletes it", () => {
+    const onChange = vi.fn();
+    render(
+      <BlackboardKeys
+        payload={createDefaultBlackboard("AI") as unknown as Record<string, unknown>}
+        documentPath="assets/AI.blackboard.hasset"
+        onChange={onChange}
+        selected={0}
+        onSelect={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("blackboard-delete-key"));
+    expect(screen.getByRole("heading", { name: "Delete alert?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Patrol1");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect((onChange.mock.calls.at(-1)?.[0] as { keys: unknown[] }).keys).toEqual([]);
   });
 
   it("picks an Asset Default guid for an asset key", async () => {

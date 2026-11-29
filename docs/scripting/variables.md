@@ -29,7 +29,9 @@ Changing the type or container resets the default.
 ## Get and set values
 
 - Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set**. Single Object variables also offer **Validated Get**. To drop several at once, select them first: your choice applies to each one that can take it ([Select, copy and paste members](classes.md#select-copy-and-paste-members)).
-- Or open the variable's context menu and choose **Get** or **Set**.
+- Or open the variable's context menu and choose **Get** or **Set**. The node appears in the middle of the graph view, in the nearest free spot, as **Add Node** places one.
+
+Deleting a variable removes its Get and Set nodes from this class. If any node uses it, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 - **Add Node** lists a Get and Set entry for each variable of this class and its parents.
 
 | Node | What it does |

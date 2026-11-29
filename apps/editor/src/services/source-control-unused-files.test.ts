@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ProjectStorage } from "@haptic/core";
 import { NodeStorageAdapter } from "@haptic/vfs/node";
+import { PendingWriteStorage } from "@haptic/vfs";
 import { testAsset } from "../testing/diff-assets";
 import { integratedSync } from "../testing/integrated-sync";
 import { unusedLfsObjects } from "./source-control-unused-files";
@@ -123,6 +124,26 @@ describe("Remove Unused Files", () => {
     expect(await service.removeUnusedFiles(found.paths)).toEqual({ paths: [`assets/.blobs/${other.sha}`], bytes: BLOB_BYTES });
     expect(await storage.exists(`assets/.blobs/${lost.sha}`)).toBe(true);
     expect(exclusive).toEqual({ reasons: ["Read-only while removing unused files"], removed: [`assets/.blobs/${other.sha}`] });
+  });
+
+  it("keeps a blob only an unsaved new asset references, through the editor's view of the project", async () => {
+    const lost = await texture("Lost", 3);
+    const other = await texture("Other", 6);
+    let pending!: PendingWriteStorage;
+    const { service, storage } = await integratedSync({
+      files: (await seed()).files,
+      assetStorage: (disk) => (pending = new PendingWriteStorage(disk)),
+    });
+    await storage.writeBinary(`assets/.blobs/${lost.sha}`, lost.blob);
+    await storage.writeBinary(`assets/.blobs/${other.sha}`, other.blob);
+    // Created in the editor and not saved: its header is in memory only.
+    pending.stage("assets/Lost.texture.hasset", lost.bytes);
+
+    const found = await service.findUnusedFiles();
+    expect(found.paths).toEqual([`assets/.blobs/${other.sha}`]);
+    expect(await service.removeUnusedFiles([`assets/.blobs/${lost.sha}`, `assets/.blobs/${other.sha}`]))
+      .toEqual({ paths: [`assets/.blobs/${other.sha}`], bytes: BLOB_BYTES });
+    expect(await storage.exists(`assets/.blobs/${lost.sha}`)).toBe(true);
   });
 
   it("reads only the headers of the content roots that hold a file to remove, and only their headers", async () => {

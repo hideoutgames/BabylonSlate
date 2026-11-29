@@ -37,7 +37,7 @@ import {
 import {
   applyInterfaceCallPins,
   applyStructEnumSchema,
-  assetsByClassPinProperties,
+  selectorPinProperties,
   castPinProperties,
   catalogTypeId,
   hydratedNodeTitle,
@@ -234,7 +234,13 @@ export function hydrateSerializedGraphForEditor(
         rawData.__interface = Boolean(functionMember?.implementsInterface);
       }
       refreshInputEvent(typeIdHint, rawData, options, graph, node.id);
-      if (hasNonEmptyPins(rawData) && !shouldRegeneratePins(typeIdHint)) {
+      // Refresh Node rebuilds a node from its definition whatever its type; one without a definition
+      // keeps the pins it was saved with, as it does on every hydrate.
+      const forced = options?.regenerateNodeIds?.has(node.id) === true && nodeRegistry.get(typeIdHint) !== undefined;
+      if (forced) {
+        for (const key of ["__pure", "__latent", "__category"]) delete rawData[key];
+      }
+      if (hasNonEmptyPins(rawData) && !shouldRegeneratePins(typeIdHint) && !forced) {
         return {
           ...node,
           data: withVisualMeta(
@@ -335,7 +341,7 @@ export function hydrateSerializedGraphForEditor(
 
       const def = nodeRegistry.get(typeId);
       const pins: GraphPin[] = def
-        ? def.pins(assetsByClassPinProperties(typeId, properties, graph, node.id, nodeRegistry))
+        ? def.pins(selectorPinProperties(typeId, properties, graph, node.id, nodeRegistry))
         : [];
 
       return {
@@ -482,7 +488,7 @@ export function materializeLogicGraph(
     // Pins follow a wired Class here exactly as they do on the canvas.
     const pinProperties = typeId === "casting.cast"
       ? castPinProperties(properties, content, logic.nodes[i]!.id, registry).pinProperties
-      : assetsByClassPinProperties(typeId, properties, content, logic.nodes[i]!.id, registry);
+      : selectorPinProperties(typeId, properties, content, logic.nodes[i]!.id, registry);
     const regenerate = shouldRegeneratePins(typeId);
     const def = registry.get(typeId);
     if (data?.__pins && !regenerate) {

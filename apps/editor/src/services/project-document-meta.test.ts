@@ -13,6 +13,16 @@ describe("headerMetaForSave", () => {
     expect(headerMetaForSave("Scene", { actors: [] })).toBeUndefined();
   });
 
+  it("summarizes a Scene Layer's script members in the Class header shape, and only a Scene Layer's", () => {
+    const script = { nodes: [], edges: [], members: [{ id: "score", kind: "variable" as const, name: "Score", typeId: "int" }] };
+    expect(headerMetaForSave("SceneLayer", { actors: [], script })?.script).toMatchObject({
+      functions: [],
+      variables: [{ id: "score", name: "Score", typeId: "int" }],
+    });
+    expect(headerMetaForSave("SceneLayer", { actors: [] })).toBeUndefined();
+    expect(headerMetaForSave("Scene", { actors: [], script })).toBeUndefined();
+  });
+
   it("keeps a Timeline Asset's description", () => {
     expect(headerMetaForSave("Timeline", { description: "Hall", extra: 1 })).toEqual({ description: "Hall" });
   });

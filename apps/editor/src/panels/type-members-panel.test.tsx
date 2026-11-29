@@ -39,6 +39,8 @@ const harness = vi.hoisted(() => ({
     members: [{ name: "None", value: 0 }],
     fields: [{ name: "Health", typeId: "float" }],
   } as Record<string, unknown>,
+  /** A Class tab whose graph uses the type. */
+  user: null as Record<string, unknown> | null,
 }));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -58,6 +60,13 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       layout: null,
       dirty: false,
     },
+    ...(harness.user ? [{
+      id: "graph:assets/Hero.class.hasset",
+      ref: { kind: "graph" as const, path: "assets/Hero.class.hasset", label: "Hero" },
+      content: harness.user,
+      layout: null,
+      dirty: false,
+    }] : []),
   ],
   applyAssetDocumentChange,
   assetRegistry: { list: () => [{ path: "assets/Item.datadefinition.hasset", header: {
@@ -70,6 +79,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 afterEach(() => {
   cleanup();
   applyAssetDocumentChange.mockClear();
+  harness.user = null;
   harness.kind = "enum";
   harness.content = {
     kind: "enum",
@@ -227,5 +237,51 @@ describe("type asset member table", () => {
       { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", defaultValue: "" },
       { id: "health", name: "Health", typeId: "float" },
     ]);
+  });
+
+  it.each([
+    {
+      kind: "enum" as const,
+      content: { kind: "enum", guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] },
+      user: { nodes: [{ id: "make", type: "enum.make", position: { x: 0, y: 0 }, data: { enumGuid: "e1", value: "Red" } }], edges: [] },
+      remove: "enum-remove-member",
+      title: "Delete Red?",
+      left: { members: [{ name: "Blue", value: 1 }] },
+    },
+    {
+      kind: "structure" as const,
+      content: { kind: "structure", guid: "s1", name: "Stats", fields: [{ id: "health", name: "Health", typeId: "float" }] },
+      user: {
+        nodes: [
+          { id: "make", type: "struct.make", position: { x: 0, y: 0 }, data: { structGuid: "s1" } },
+          { id: "value", type: "literal.float", position: { x: 0, y: 0 }, data: {} },
+        ],
+        edges: [{ id: "e", source: "value", target: "make", sourceHandle: "out", targetHandle: "Health" }],
+      },
+      remove: "structure-remove-field",
+      title: "Delete Health?",
+      left: { fields: [] },
+    },
+  ])("asks before removing a $kind member a graph uses, then removes it", ({ kind, content, user, remove, title, left }) => {
+    harness.kind = kind;
+    harness.content = content;
+    harness.user = user;
+    render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
+    selectRow("member:0");
+    fireEvent.click(screen.getByTestId(remove));
+    expect(screen.getByRole("heading", { name: title })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining(left));
+  });
+
+  it("removes an enum member nothing uses without asking", () => {
+    harness.user = { nodes: [{ id: "make", type: "enum.make", position: { x: 0, y: 0 }, data: { enumGuid: "e1", value: "Other" } }], edges: [] };
+    render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
+    selectRow("member:0");
+    fireEvent.click(screen.getByTestId("enum-remove-member"));
+    expect(screen.queryByTestId("delete-references-dialog")).toBeNull();
+    expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ members: [] }));
   });
 });

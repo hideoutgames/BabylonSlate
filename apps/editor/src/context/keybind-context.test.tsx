@@ -388,6 +388,7 @@ describe("KeybindProvider", () => {
       duplicate: ["Mod+D"],
       delete: ["Delete", "Backspace"],
       breakLinks: ["Alt+L"],
+      refreshNodes: ["Alt+Shift+R"],
       toggleCutLinks: ["Alt+X"],
       toggleBreakpoint: ["F9"],
       toggleBreakpointEnabled: ["Mod+F9"],
@@ -399,7 +400,7 @@ describe("KeybindProvider", () => {
     const store = new MemoryAppSettingsStore();
     await store.save({
       ...defaultEngineSettings(),
-      keybinds: { "edit.duplicate": ["Alt+Shift+D"], "edit.copy": [], "graph.editBreakpoint": ["Alt+E"], "graph.format": ["Mod+Alt+F"] },
+      keybinds: { "edit.duplicate": ["Alt+Shift+D"], "edit.copy": [], "graph.editBreakpoint": ["Alt+E"], "graph.refreshNode": ["Alt+Shift+G"], "graph.format": ["Mod+Alt+F"] },
     });
     render(<AppSettingsProvider store={store}><KeybindProvider><Chords /></KeybindProvider></AppSettingsProvider>);
     expect(JSON.parse((await screen.findByText(/Alt\+Shift\+D/)).textContent!)).toEqual({
@@ -408,6 +409,7 @@ describe("KeybindProvider", () => {
       duplicate: ["Alt+Shift+D"],
       delete: ["Delete", "Backspace"],
       breakLinks: ["Alt+L"],
+      refreshNodes: ["Alt+Shift+G"],
       toggleCutLinks: ["Alt+X"],
       toggleBreakpoint: ["F9"],
       toggleBreakpointEnabled: ["Mod+F9"],

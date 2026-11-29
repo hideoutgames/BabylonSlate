@@ -70,6 +70,12 @@ export interface ProjectSaveDeps {
   recoveryPendingRef: RefObject<boolean>;
 }
 
+/** Why a new asset's file could not be written, as Save Failed lists it. */
+function assetWriteErrorMessage(error: unknown): string {
+  const reported = storageFullError(error) ?? error;
+  return reported instanceof Error ? reported.message : String(reported);
+}
+
 /**
  * Save All, auto-save and the project write queue that orders every
  * `project.json` write. Every callback keeps its identity for the provider's
@@ -116,16 +122,25 @@ export function useProjectSave({
    * The one Save All path: auto-save, Save All and Play's save. A document someone else has locked is not written and stays unsaved
    * (`locked`); a Save All the user asked for (`reportLocked`) lists them in
    * the Save Failed prompt, while Auto-Save skips them quietly.
+   *
+   * `saveNewAssets` (every Save All but Auto-Save's) also writes the unsaved
+   * new assets: their open documents are saved first (into memory, since
+   * their files are still pending), then every pending file is written, so
+   * a file never gets its creation bytes over newer document content. A file
+   * that cannot be written stays unsaved (`assets-failed`, listed in Save
+   * Failed). Without it, documents of unsaved assets are skipped and stay dirty.
    */
   const runSaveAll = useCallback((options: {
     reportLocked?: SaveFailedPurpose;
+    saveNewAssets?: boolean;
   } = {}): Promise<SaveAllOutcome> => {
+    const unsavedCount = () => projectService.unsavedAssetPaths.length;
     // Keep the immutable authored document as the only save source. A session
     // defers new saves; an already admitted Save All retains its complete lane.
     // Refuse before queueing so a deferred save never waits behind that lane.
     const refusePendingRecovery = () => {
       if (!recoveryPendingRef.current) return false;
-      const dirty = documentService.getDirtyDocuments().length + Number(projectSaveState.current.isDirty(projectDocumentRef.current));
+      const dirty = documentService.getDirtyDocuments().length + unsavedCount() + Number(projectSaveState.current.isDirty(projectDocumentRef.current));
       recordSaveAllTrace({ ok: false, reason: "recovery-pending", dirtyBefore: dirty, dirtyAfter: dirty });
       return true;
     };
@@ -133,7 +148,7 @@ export function useProjectSave({
     if (refusePendingRecovery()) return Promise.resolve("recovery-pending");
     const refuseLocked = () => {
       if (!projectService.authoringWriteBlockedReason) return false;
-      const dirty = documentService.getDirtyDocuments().length + Number(projectSaveState.current.isDirty(projectDocumentRef.current));
+      const dirty = documentService.getDirtyDocuments().length + unsavedCount() + Number(projectSaveState.current.isDirty(projectDocumentRef.current));
       recordSaveAllTrace({ ok: false, reason: "authoring-locked", dirtyBefore: dirty, dirtyAfter: dirty });
       return true;
     };
@@ -149,7 +164,7 @@ export function useProjectSave({
       const progress = beginSaveAllProgress();
       const document = projectDocumentRef.current;
       const guid = projectService.guid;
-      const dirtyBefore = documentService.getDirtyDocuments().length + Number(projectSaveState.current.isDirty(document));
+      const dirtyBefore = documentService.getDirtyDocuments().length + unsavedCount() + Number(projectSaveState.current.isDirty(document));
       if (!document) {
         recordSaveAllTrace({
           ok: false,
@@ -182,7 +197,11 @@ export function useProjectSave({
         progress.phase("navigation");
         await flushNavBakeForSave(writer);
         captureAllLayouts();
-        const dirtyDocs = documentService.getDirtyDocuments().map((doc) => ({ ...doc }));
+        // Auto-Save leaves never-saved assets, their documents included, to an explicit Save All.
+        const pendingPaths = options.saveNewAssets ? null : new Set(projectService.unsavedAssetPaths);
+        const dirtyDocs = documentService.getDirtyDocuments()
+          .filter((doc) => !pendingPaths?.has(doc.ref.path))
+          .map((doc) => ({ ...doc }));
         const blocked = dirtyDocs.flatMap((doc) => {
           const lock = lockedByOther(doc.ref.path);
           return lock ? [{ doc, lock }] : [];
@@ -224,6 +243,11 @@ export function useProjectSave({
           if (guid && documentService.getDocument(doc.id)?.dirty === false) {
             journalBuffer.append(guid, journalDiscardLine(doc.id, new Date().toISOString()));
           }
+        }
+        let failedAssets: { path: string; error: unknown }[] = [];
+        if (options.saveNewAssets) {
+          progress.phase("new-assets");
+          failedAssets = (await writer.saveUnsavedAssets()).failed;
         }
         progress.phase("compile");
         if (document.settings.compileOnSave) {
@@ -279,22 +303,29 @@ export function useProjectSave({
         projectSaveState.current.complete(projectSave);
         setAutoSaveStatus(null);
         const purpose = options.reportLocked;
-        if (blocked.length > 0 && purpose) {
+        if ((blocked.length > 0 || failedAssets.length > 0) && purpose) {
+          const registry = projectService.registry;
           setSaveFailed({
             purpose,
             documents: blocked.map(({ doc, lock }) => ({ id: doc.id, path: doc.ref.path, label: doc.ref.label, holder: lock.ownerName })),
+            assets: failedAssets.map(({ path, error }) => ({
+              path,
+              label: registry?.getByPath(path)?.header.name ?? path.split("/").at(-1) ?? path,
+              error: assetWriteErrorMessage(error),
+            })),
           });
         }
+        const outcome: SaveAllOutcome = failedAssets.length > 0 ? "assets-failed" : blocked.length > 0 ? "locked" : "saved";
         flushSync(() => {
           bump();
         });
         recordSaveAllTrace({
-          ok: blocked.length === 0,
-          reason: blocked.length === 0 ? "saved" : "locked",
+          ok: outcome === "saved",
+          reason: outcome,
           dirtyBefore,
-          dirtyAfter: documentService.getDirtyDocuments().length + Number(projectSaveState.current.isDirty(projectDocumentRef.current)),
+          dirtyAfter: documentService.getDirtyDocuments().length + unsavedCount() + Number(projectSaveState.current.isDirty(projectDocumentRef.current)),
         });
-        return blocked.length === 0 ? "saved" : "locked";
+        return outcome;
       } catch (error) {
         if (settled > 0) {
           // What was saved is the editor's own write, not an external change; the journal keeps the rest until it saves.
@@ -307,7 +338,7 @@ export function useProjectSave({
           ok: false,
           reason: "error",
           dirtyBefore,
-          dirtyAfter: documentService.getDirtyDocuments().length + Number(projectSaveState.current.isDirty(projectDocumentRef.current)),
+          dirtyAfter: documentService.getDirtyDocuments().length + unsavedCount() + Number(projectSaveState.current.isDirty(projectDocumentRef.current)),
           error: error instanceof Error ? error.message : String(error),
         });
         throw storageFullError(error) ?? error;
@@ -335,7 +366,8 @@ export function useProjectSave({
   ]);
   /**
    * Auto-save: a refusal pauses it with a status message, never a prompt, and
-   * documents someone else has locked are skipped quietly.
+   * documents someone else has locked are skipped quietly. Never-saved new
+   * assets are not written (only an explicit Save All writes them).
    */
   const saveProject = useCallback(() => runSaveAll(), [runSaveAll]);
   /** Save All the user asked for: documents someone else has locked are listed in Save Failed. */
@@ -344,7 +376,7 @@ export function useProjectSave({
     // commits first: the edits apply synchronously, before the queued save reads any content.
     // Auto-save does not, so it never commits text mid-typing.
     flushTextDrafts();
-    return runSaveAll({ reportLocked: purpose });
+    return runSaveAll({ reportLocked: purpose, saveNewAssets: true });
   }, [runSaveAll]);
 
   const scheduleDebouncedSave = useCallback(() => {

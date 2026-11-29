@@ -41,6 +41,8 @@ export interface ContentBrowserAssetTileProps {
   changeStatus?: "added" | "modified" | null;
   /** The Texture's encode is running, which its saved header does not say. */
   encoding?: boolean;
+  /** Never saved, or edited in an open tab and not saved: the name shows "*". */
+  unsaved?: boolean;
   /** Shows the name as a focused inline rename of the file name. */
   renaming?: boolean;
   /** The trimmed new name, or null when cancelled or unchanged. */
@@ -69,6 +71,7 @@ export function ContentBrowserAssetTile({
   lockOwnerName,
   changeStatus = null,
   encoding = false,
+  unsaved = false,
   renaming = false,
   onRenameDone,
 }: ContentBrowserAssetTileProps) {
@@ -184,6 +187,7 @@ export function ContentBrowserAssetTile({
             renameValue={stripAssetFileSuffix(asset.path.split("/").at(-1) ?? asset.header.name)}
             editing={editing}
             onRenameDone={onRenameDone}
+            unsaved={unsaved}
             aria-label="Asset Name"
             data-testid={`content-item-rename-${asset.path}`}
           />

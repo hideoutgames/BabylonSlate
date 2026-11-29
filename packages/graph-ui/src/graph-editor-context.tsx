@@ -35,6 +35,11 @@ export type GraphEditorContextValue = {
   onAttachmentSelect?: (id: string | null) => void;
   onAttachmentDoubleClick?: (nodeId: string, attachmentId: string) => void;
   contextMenuItemsForNode?: (nodeId: string) => NestedMenuItem[];
+  /**
+   * The canvas's own **Refresh Node** for a node menu that is not `nodeMenu` (a Behaviour Tree
+   * node's): it acts on the selection when the menu opens on a selected node. Unset read-only.
+   */
+  refreshNodeMenuItems?: (nodeId: string) => NestedMenuItem[];
   contextMenuItemsForAttachment?: (
     nodeId: string,
     attachmentId: string,
@@ -48,10 +53,10 @@ export type GraphEditorContextValue = {
   /** What a node does, shown as its title's tooltip; undefined shows none. */
   describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
   /**
-   * Context menu of script-style nodes: Copy, Paste, Duplicate, Delete and
-   * Break Links plus the host's items. `resolve` is given the element the gesture
-   * began on: on a pin's glyph or name with pin items it returns those and the
-   * pin's cell to highlight, leaving the selection alone; otherwise it applies the
+   * Context menu of script-style nodes: Copy, Paste, Duplicate, Delete, Break
+   * Links and Refresh Node plus the host's items. `resolve` is given the element the gesture
+   * began on: on a pin's glyph or name it returns that pin's menu (its type header,
+   * then any actions) and the pin's cell to highlight, leaving the selection alone; otherwise it applies the
    * selection rule (a menu on an unselected node replaces the selection) and
    * returns the items for the resulting selection.
    */

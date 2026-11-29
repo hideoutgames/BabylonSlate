@@ -841,6 +841,17 @@ describe("Material graph panel", () => {
     expect(lastCommit().nodes.find((node) => node.id === "baseColor")?.type).toBe("const.color");
     expect(lastCommit().edges.find((edge) => edge.sourceNodeId === "baseColor")?.sourcePinId).toBe("out");
   });
+  it("names a pin's full type in its menu's header, where the node shows a short label", async () => {
+    harness.content = createDefaultMaterialDocument() as unknown as Record<string, unknown>;
+    const { container } = render(<MaterialGraphPanel {...panelProps} />);
+    const handle = () => container.querySelector('[data-id="baseColor"] .react-flow__handle[data-handleid="out"]');
+    await waitFor(() => expect(handle()).not.toBeNull());
+    expect(container.querySelector('[data-id="baseColor"] [data-pin-label]')?.textContent).toContain("V3");
+    fireEvent.contextMenu(handle()!);
+    expect((await screen.findByTestId("context-menu-item-pin-type")).textContent).toBe("Vector3");
+    // A pin's menu leaves the Material alone.
+    expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+  });
   it("previews a node from its menu without editing the Material, and stops from that node or the output node", async () => {
     harness.content = createDefaultMaterialDocument() as unknown as Record<string, unknown>;
     const { container, rerender } = render(<MaterialGraphPanel {...panelProps} />);

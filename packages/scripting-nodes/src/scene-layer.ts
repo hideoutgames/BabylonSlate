@@ -7,6 +7,7 @@ import {
   objectRef,
 } from "@haptic/scripting";
 import { selfActorPin, subject } from "./self-pin";
+import { pinDefaultSceneLayerClassId } from "./selector-typed-output";
 
 const LAYER = objectRef("SceneLayer");
 const SCENE_LAYER_ASSET = assetRef("SceneLayer");
@@ -17,12 +18,13 @@ export const sceneLayerNodes: NodeDefinition[] = [
     title: "Create Scene Layer",
     category: "scene-layer",
     latent: true,
-    pins: () => [
+    // Layer is typed as the picked asset's Scene Layer class (`SceneLayer:<guid>`), a subclass of SceneLayer.
+    pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       pin("asset", "Asset", "in", SCENE_LAYER_ASSET),
       pin("zOrder", "Z-Order", "in", INT),
-      pin("out", "Layer", "out", LAYER),
+      pin("out", "Layer", "out", objectRef(pinDefaultSceneLayerClassId(properties, "asset"))),
     ],
     codegen: (ctx) => {
       const out = ctx.output("out");

@@ -8,6 +8,7 @@ export {
 } from "./graph-virtualize";
 export { NODE_PLACEMENT_GAP } from "./graph-placement";
 export * from "./graph-connect";
+export * from "./pin-type-description";
 export * from "./graph-canvas-api";
 export * from "./graph-model";
 export * from "./graph-types";
