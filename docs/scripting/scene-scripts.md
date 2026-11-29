@@ -18,7 +18,7 @@ A new script starts with [Event Begin Play](class/event-begin-play.md) and [Even
 | Scene Layer Script | Once per copy of the layer. Two copies of the same layer each run their own script with their own variables. |
 
 - **Begin Play** runs when the Scene or layer has finished loading, so its actors exist. It runs before those actors' own Begin Play.
-- **Tick** runs every simulation step while the Scene or layer is running. It pauses with the game.
+- **Tick** runs every frame while the Scene or layer is running. It pauses with the game.
 - **Destroyed** runs when the Scene unloads (Change Scene, or a streamed Scene unloading) or when the layer is removed. A layer that belongs to a Scene is removed with it.
 - Self is the Scene, or the Scene Layer copy. A Scene Layer Script can pass itself to the Scene Layer camera nodes, and its physics queries see only its layer.
 

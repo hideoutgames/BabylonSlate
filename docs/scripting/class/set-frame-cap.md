@@ -23,4 +23,4 @@ Limits how many frames per second the game presents.
 ## Notes
 
 - Must be greater than 0, otherwise **Result** reports a failure.
-- Only presentation is limited. The fixed simulation step does not change.
+- Only presentation is limited. The physics step does not change.

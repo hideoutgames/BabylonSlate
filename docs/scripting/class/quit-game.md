@@ -20,6 +20,6 @@ Ends the game.
 
 ## Notes
 
-- The game ends when the current simulation step finishes, so the nodes after it still run once.
+- The game ends when the current frame finishes, so the nodes after it still run once.
 - In the editor, Play stops. In an exported game, the game stops and its page stays open: browsers do not let a page close its own tab.
 - The same as the `quit` console command.

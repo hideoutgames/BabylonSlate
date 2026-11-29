@@ -41,7 +41,7 @@ export interface SampledSnapshot {
 const POSE_FLOATS = 10;
 /**
  * Poses further apart in time than this are not interpolated: the host stopped or dropped time in between (a pause, a
- * load, a stall), so the newer pose is shown as it is. Above the four-step catch-up cap at 60 Hz.
+ * load, a stall), so the newer pose is shown as it is. Above the longest frame (four fixed steps at 60 Hz).
  */
 const MAX_INTERPOLATED_SPAN_MS = 250;
 /**

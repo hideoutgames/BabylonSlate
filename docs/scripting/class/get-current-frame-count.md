@@ -14,5 +14,5 @@ Returns how many frames the game has finished since Play started.
 
 ## Notes
 
-- Goes up by one every simulation step and keeps counting across scene changes.
+- Goes up by one every frame and keeps counting across scene changes, so it rises faster on a faster display. Use [**Get Game Time In Seconds**](get-game-time-in-seconds.md) to measure time.
 - Returns 0 in Editor Utility Objects, which do not run a simulation.

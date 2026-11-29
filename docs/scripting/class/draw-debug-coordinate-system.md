@@ -15,7 +15,7 @@ Draws red, green and blue axis lines for a position and rotation.
 | Rotation | Rotator | Orientation in degrees (pitch, yaw, roll). |
 | Scale | Float | Length of each axis line in world units. |
 | Color | Color | Line colour. Alpha is ignored. Defaults to white. |
-| Duration | Float | Seconds the shape stays visible. 0 shows it for one simulation tick, so call the node every tick to keep it on screen. |
+| Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 
 ## Outputs
 

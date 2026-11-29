@@ -14,5 +14,5 @@ Returns true while the game is paused.
 
 ## Notes
 
-- Reports a change at once, even though the pause itself starts with the next simulation step.
+- Reports a change at once, even though the pause itself starts with the next frame.
 - Pausing Play with the editor's **Pause** button does not change it.

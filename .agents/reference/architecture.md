@@ -50,7 +50,7 @@ React UI ── edit commands ──▶ DocumentEditingService / DocumentService
    │  Play: PlayContentService collects the open scene, assets and compiled scripts
    ▼
 bridge host (game-worker-host.ts) ── control msgs + tick-stamped input ring ──▶ game worker
-                                                                          (driver: input → scripts → physics → publish)
+                                                         (driver, once per frame: input → scripts → 0–4 fixed physics steps → publish)
    ◀── pose snapshots (SAB or transferable)  +  ordered commands (spawn, assignMesh, playSound, print, …)
    ▼
 render: snapshot apply + command handlers on the Play Scene of the shared Engine ──▶ registerView canvas
@@ -59,6 +59,7 @@ render: snapshot apply + command handlers on the Play Scene of the shared Engine
 - One Engine per open project; editor viewports, Prefab/Material previews and overlay Play are Scenes or views on it. Preview Build runs `apps/player` in an iframe with its own Engine.
 - The game worker owns simulation: scripts, physics (direct `@babylonjs/havok` WASM and Rapier2D WASM), navigation, Animation Graph and behaviour-tree evaluation. The main thread owns rendering, audio and fonts. Zero `@babylonjs/core` code crosses into the worker.
 - Poses travel only through the snapshot buffer; structural changes travel only as ordered commands. Graph execution emits commands and never touches Babylon.
+- The worker runs one game frame per scheduler callback (`RuntimeDriver.frame`, [`tick-pipeline.ts`](../../packages/runtime/src/tick-pipeline.ts)): logic once with the frame's clamped real delta × time dilation, physics at the fixed step from a real-time accumulator, one snapshot per frame stamped with the frame's host time. In-process hosts call `frame` from their own animation-frame loop; `tick()` (Step, tests) is one fixed-step frame with one physics step.
 - Owners: worker hosts in [apps/editor/src/services](../../apps/editor/src/services/) (`game-worker-host.ts`, `play-session.ts` with its `play-session-*.ts` and `play-scene-readiness.ts` modules, `input-capture.ts`), worker side [worker-entry.ts](../../packages/runtime/src/worker-entry.ts) and [driver.ts](../../packages/runtime/src/driver.ts), main-thread apply [snapshot-apply.ts](../../packages/render/src/snapshot-apply.ts).
 
 ### Core routing rules
@@ -132,7 +133,7 @@ Budgets and defaults live in [engine-plan.md](engine-plan.md#baseline-device-and
 - Window long lists with `WindowedList` / `windowedSlice`; never add a virtualizer library; Place Actors, Add Component and Settings catalogs stay unwindowed.
 - No per-actor per-frame allocation in snapshot apply: reuse scratch math objects; copy into owned buffers instead of `slice()`; each snapshot identity applies once per frame.
 - HUDs and overlays never `setState` or rewrite chrome DOM at 60 Hz.
-- Worker tick: no whole-world work or per-actor allocation unless its output needs it. Compose world poses once per published frame through `WorldTransformComposer`; other passes compose only the actors they read; reuse driver-owned scratch collections; guard rules with deterministic counts, not timings.
+- Worker frame: no whole-world work or per-actor allocation unless its output needs it, in the frame or its physics steps. Compose world poses once per published frame through `WorldTransformComposer`; other passes compose only the actors they read; reuse driver-owned scratch collections; guard rules with deterministic counts, not timings.
 - Quality settings are settings-time only: never re-resolve, invalidate readiness or dirty materials per frame. Features that are off or out of view plan, allocate and run nothing.
 - Every scene mutation that should appear must invalidate the viewport.
 - Quote performance only from measurements on the stated hardware; desktop and software-renderer runs are not device results.

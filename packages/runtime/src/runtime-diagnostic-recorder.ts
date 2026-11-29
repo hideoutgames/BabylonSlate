@@ -102,7 +102,7 @@ export class RuntimeDiagnosticRecorder {
     if (active.sentBytes + (active.count + 1) * WIDTH * 8 + (active.scriptCount + scriptRows) * SCRIPT_WIDTH * 8 > active.budget) {
       active.dropped++;
       active.meter?.drainTick(skipRow);
-      // Deferred until advance() finishes attributing its final snapshot write.
+      // Deferred until the running frame finishes.
       queueMicrotask(() => { if (this.active === active) this.finish("budget"); }); return;
     }
     const offset = active.count++ * WIDTH;

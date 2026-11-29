@@ -12,7 +12,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Pai
 | --- | --- |
 | Width, Height | Size of the drawing area in layer units, centred on the component. Default 10. |
 | Pixels Per Unit | Raster quality. Default 100. The surface is limited to 4096 pixels per side and four million pixels in total. |
-| Clear Each Frame | Clears the drawing before each simulation tick. Turn it off to keep drawing until you call Clear. Default on. |
+| Clear Each Frame | Clears the drawing before each frame. Turn it off to keep drawing until you call Clear. Default on. |
 | Fill, Stroke | Whether shapes are filled, outlined or both. Default on. |
 | Fill Color, Stroke Color | Colours with alpha. Default white. |
 | Stroke Width | Line width in layer units. Default 0.02. |
