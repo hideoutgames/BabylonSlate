@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createActor,
   createDefaultScene,
-  createMeshComponent,
   identitySerializedTransform,
   type SerializedGraph,
 } from "../packages/core/src/index";
+import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { enableTouchLayout, openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
@@ -20,6 +20,8 @@ type TestHost = typeof globalThis & {
 const CLASS_GRAPH = {
   nodes: [{ id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} }],
   edges: [],
+  // Main keeps its own box mesh, as editing its graph in the editor does.
+  components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
 const PINNED = ["save-all-project", "simulation-pause", "simulation-session-stop", "simulation-input-mode"];
@@ -66,7 +68,7 @@ async function openProject(page: Page) {
     createActor("alpha", "Alpha", {
       classId: "main",
       transform: identitySerializedTransform(),
-      components: [createMeshComponent("alpha-mesh", "box")],
+      components: placedInstanceRows(CLASS_GRAPH.components!),
     }),
   ];
   await setPreviewScene(page, scene);
