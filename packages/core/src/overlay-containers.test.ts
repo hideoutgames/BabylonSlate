@@ -12,7 +12,8 @@ describe("SceneLayer containers", () => {
     const tile = createActor("tile", "Tile", { parentId: "root", components: [component("visual", "2DMaterialComponent")] });
     const result = resolveOverlayLayout([root, tile], { virtualItems: { tile: { containerId: "grid", index: 1503 } } });
     expect(result.entries.get("root/grid")).toMatchObject({ virtual: { first: 1497, end: 1509, columns: 3, count: 10_000 }, scroll: { y: 500, maxY: 3332 } });
-    expect(result.entries.get("tile")).toMatchObject({ rect: { x: -2, y: -0.5, width: 2, height: 1 }, realized: true });
+    // The item is slotted in its cell: centred there at its own 1 × 1 size.
+    expect(result.entries.get("tile")).toMatchObject({ rect: { x: -2, y: -0.5, width: 1, height: 1 }, realized: true });
     expect(tile.transform.position).toEqual([0, 0, 0]);
   });
 
@@ -48,8 +49,9 @@ describe("SceneLayer containers", () => {
     ] });
     fitted.transform.scale = [2, 2, 1];
     const fittedResult = resolveOverlayLayout([fitted], { safeAreaInsets: { left: 2, top: 2 } });
-    expect(fittedResult.entries.get("fitted/safe")!.rect).toEqual({ x: 0, y: 0, width: 10, height: 8 });
-    expect(fittedResult.entries.get("fitted/child")!.rect).toEqual({ x: 1, y: -1, width: 8, height: 6 });
+    // The slotted child keeps its own 4 × 3 rather than the actor's scale; the safe area fits it plus the insets.
+    expect(fittedResult.entries.get("fitted/safe")!.rect).toEqual({ x: 0, y: 0, width: 6, height: 5 });
+    expect(fittedResult.entries.get("fitted/child")!.rect).toEqual({ x: 1, y: -1, width: 4, height: 3 });
   });
 
   it("clips a MaskPanel's contents and intersects an actor Mask across siblings and descendants", () => {

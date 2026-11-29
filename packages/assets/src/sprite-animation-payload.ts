@@ -6,12 +6,11 @@ import {
   type AnimationClipEvent,
   type SpriteAnimationFrameEventPayload,
 } from "./animation-events";
+import { defaultSpriteCollision2D, flipCollision2D, type Collision2D } from "./collision-2d";
 import {
-  DEFAULT_SPRITE_COLLISION,
   DEFAULT_SPRITE_PIVOT,
-  parseSpriteCollision,
+  parseSpriteCollision2D,
   parseSpritePivot,
-  type SpriteCollision,
   type SpritePayload,
 } from "./sprite-payload";
 import {
@@ -53,7 +52,8 @@ export interface SpriteAnimationFrame {
   durationMs: number;
   /** Authored for Texture frames and cells; loaders copy a Sprite frame's from its Sprite. */
   pivot: { x: number; y: number };
-  collision: SpriteCollision;
+  /** Collision shapes over the frame (`collision-2d.ts`); a Sprite frame's come from its Sprite. */
+  collision: Collision2D;
   /** Pixel size of what the frame shows, when known. */
   width?: number;
   height?: number;
@@ -82,7 +82,7 @@ function defaultFrame(source: SpriteAnimationSource): SpriteAnimationFrame {
     ...(source === "sheet" ? { cell: 1 } : {}),
     durationMs: 100,
     pivot: { x: DEFAULT_SPRITE_PIVOT.x, y: DEFAULT_SPRITE_PIVOT.y },
-    collision: { ...DEFAULT_SPRITE_COLLISION },
+    collision: defaultSpriteCollision2D(),
   };
 }
 
@@ -126,7 +126,7 @@ function parseSpriteAnimationFrame(
       typeof source.textureGuid === "string" ? source.textureGuid : "",
     durationMs: Math.max(1, asFinitePositive(source.durationMs, defaults.durationMs)),
     pivot: parseSpritePivot(source.pivot),
-    collision: parseSpriteCollision(source.collision),
+    collision: parseSpriteCollision2D(source.collision),
   };
   if (typeof source.spriteGuid === "string" && source.spriteGuid.length > 0) frame.spriteGuid = source.spriteGuid;
   const cell = nonNegativeInt(source.cell);
@@ -256,7 +256,7 @@ export function resolveSpriteAnimation(
         ...frame,
         textureGuid: sprite.textureGuid ?? "",
         pivot: { ...sprite.pivot },
-        collision: { ...sprite.collision },
+        collision: sprite.collision.map((shape) => structuredClone(shape)),
       };
       const width = size?.width ?? sprite.width;
       const height = size?.height ?? sprite.height;
@@ -314,8 +314,8 @@ export function spriteAnimationFrameAt(
 }
 
 /**
- * A frame as a Flip Frame node shows it: its pivot and collision box reflected across the frame, so the mirrored
- * art and its collider stay on the actor origin. Unflipped frames return as they are.
+ * A frame as a Flip Frame node shows it: its pivot and collision shapes reflected across the frame, so the mirrored
+ * art and its collision stay on the actor origin. Unflipped frames return as they are.
  */
 export function flipSpriteAnimationFrame<T extends Pick<SpriteAnimationFrame, "pivot" | "collision" | "uv">>(
   frame: T,
@@ -328,11 +328,7 @@ export function flipSpriteAnimationFrame<T extends Pick<SpriteAnimationFrame, "p
   return {
     ...frame,
     pivot: { x: flipX ? 1 - pivot.x : pivot.x, y: flipY ? 1 - pivot.y : pivot.y },
-    collision: {
-      ...collision,
-      x: flipX ? 1 - collision.x - collision.width : collision.x,
-      y: flipY ? 1 - collision.y - collision.height : collision.y,
-    },
+    collision: flipCollision2D(collision, flipX, flipY),
     // Swapped edges sample the region mirrored.
     uv: {
       u0: flipX ? uv.u1 : uv.u0,

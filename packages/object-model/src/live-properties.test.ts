@@ -37,7 +37,6 @@ describe("isTimelineAnimatableComponentProperty", () => {
     expect(animatable("2DTextComponent")).toEqual(["size", "color", "opacity", "tint", "outline", "outlineColor", "wrapWidth", "wrapHeight"]);
     expect(animatable("2DAnchorComponent")).toEqual(["offsetX", "offsetY"]);
     expect(animatable("2DVerticalBoxComponent")).toEqual(expect.arrayContaining(["width", "height"]));
-    expect(animatable("2DPaddingComponent")).not.toContain("width");
     expect(animatable("2DScrollBoxComponent")).toEqual(expect.arrayContaining(["scrollX", "scrollY"]));
   });
 

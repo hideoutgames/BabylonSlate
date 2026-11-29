@@ -2,7 +2,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spriteCollisionToBox2d } from "@haptic/assets";
+import { collision2DLightOutlines, spriteCollision2DFrame } from "@haptic/assets";
 import { createEditorCamera } from "./editor-camera";
 import { createSpriteQuad } from "./sprite-quad";
 import { projectToCanvas } from "./two-d";
@@ -42,7 +42,7 @@ describe("sprite quad", () => {
     expect(rightPx!.x).toBeGreaterThan(originPx!.x);
   });
 
-  it("places the frame pivot on the mesh origin, matching the sprite collider", () => {
+  it("places the frame pivot on the mesh origin, matching the sprite's collision frame", () => {
     const frame = {
       // Bottom-center: texture v grows downward, so the quad sits above the origin.
       pivot: { x: 0.5, y: 1 }, width: 100, height: 200,
@@ -51,10 +51,12 @@ describe("sprite quad", () => {
     quad.refreshBoundingInfo();
     const box = quad.getBoundingInfo().boundingBox;
     expect([box.minimum.x, box.minimum.y, box.maximum.x, box.maximum.y]).toEqual([-0.5, 0, 0.5, 2]);
-    const collider = spriteCollisionToBox2d({
-      collision: { x: 0, y: 0, width: 1, height: 1 }, pivot: frame.pivot, pixelWidth: 100, pixelHeight: 200, pixelsPerUnit: 100,
-    });
-    expect(collider.translation.x).toBeCloseTo(box.center.x);
-    expect(collider.translation.y).toBeCloseTo(box.center.y);
+    // A full-image collision box covers the quad exactly.
+    const [outline] = collision2DLightOutlines(
+      [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "light" }],
+      spriteCollision2DFrame({ pivot: frame.pivot, pixelWidth: 100, pixelHeight: 200, pixelsPerUnit: 100 }),
+    );
+    const xs = outline!.points.filter((_, index) => index % 2 === 0), ys = outline!.points.filter((_, index) => index % 2 === 1);
+    expect([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]).toEqual([-0.5, 0, 0.5, 2]);
   });
 });

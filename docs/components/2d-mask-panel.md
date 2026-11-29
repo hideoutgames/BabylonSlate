@@ -16,7 +16,7 @@ The panel arranges its actor's child actors and any components attached beneath 
 | Width, Height | Size of the panel in layer units. Shown when the mode is Fixed. Default 4. |
 | Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | No effect on a Mask Panel, because its children share one area. |
-| Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. Places each child inside the panel; Stretch makes it fill the panel on that axis. |
+| Horizontal Alignment, Vertical Alignment | Start, Center, End or Stretch. The alignment of children whose own is not set; Stretch makes them Fill. |
 | Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the panel edge and its children, in layer units. The clipped area is inside this padding. |
 
 ## Notes

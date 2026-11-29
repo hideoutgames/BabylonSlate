@@ -269,11 +269,11 @@ export function createPlayVisualBindings({
   }
   if (command.type === "setOccluders2D") {
     let group = binding.occluders2D.get(command.slotId);
-    if (command.shapes.length) {
+    if (command.shapes.length || command.bodyShapes?.length) {
       if (!group) { group = new Occluder2DGroup(scene); binding.occluders2D.set(command.slotId, group); }
       const mesh = binding.meshes.get(command.slotId);
       if (mesh) group.setWorld(mesh.getWorldMatrix());
-      group.update(command.shapes);
+      group.update(command.shapes, command.bodyShapes);
     } else if (group) { group.dispose(); binding.occluders2D.delete(command.slotId); }
     scheduler.invalidate("asset");
   }

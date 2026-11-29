@@ -41,7 +41,7 @@ describe("SpriteAnimation payload", () => {
       textureGuid: "",
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
     });
   });
 
@@ -53,7 +53,7 @@ describe("SpriteAnimation payload", () => {
       textureGuid: "tex-1",
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
     });
     expect(parsed.frames[1]).toMatchObject({
       textureGuid: "",
@@ -222,7 +222,7 @@ describe("SpriteAnimation payload", () => {
     const sprite = parseSpritePayload({
       textureGuid: "hero-tex",
       pivot: { x: 0.5, y: 1 },
-      collision: { x: 0.25, y: 0.5, width: 0.5, height: 0.5 },
+      collision: [{ kind: "circle", x: 0.5, y: 0.75, radius: 0.25, blocks: "light" }],
       width: 10,
       height: 10,
     });
@@ -243,7 +243,7 @@ describe("SpriteAnimation payload", () => {
       width: 48,
       height: 64,
       pivot: { x: 0.5, y: 1 },
-      collision: { x: 0.25, y: 0.5, width: 0.5, height: 0.5 },
+      collision: [{ kind: "circle", x: 0.5, y: 0.75, radius: 0.25, blocks: "light" }],
     });
     expect(resolved.frames[1]).toMatchObject({ spriteGuid: "gone", textureGuid: "kept" });
     expect(resolved.frames[2]).toMatchObject({ textureGuid: "wide", width: 200, height: 100 });
@@ -269,21 +269,21 @@ describe("SpriteAnimation payload", () => {
 });
 
 describe("flipSpriteAnimationFrame", () => {
-  const frame = {
+  const frame: Pick<SpriteAnimationFrame, "pivot" | "collision" | "uv"> = {
     pivot: { x: 0.25, y: 1 },
-    collision: { x: 0.5, y: 0, width: 0.5, height: 0.75 },
+    collision: [{ kind: "box", x: 0.5, y: 0, width: 0.5, height: 0.75, blocks: "physicsAndLight" }],
     uv: { u0: 0.5, v0: 0, u1: 0.75, v1: 0.5 },
   };
 
-  it("mirrors the pivot, collision box and UVs across the frame", () => {
+  it("mirrors the pivot, collision shapes and UVs across the frame", () => {
     expect(flipSpriteAnimationFrame(frame, true, false)).toEqual({
       pivot: { x: 0.75, y: 1 },
-      collision: { x: 0, y: 0, width: 0.5, height: 0.75 },
+      collision: [{ kind: "box", x: 0, y: 0, width: 0.5, height: 0.75, blocks: "physicsAndLight" }],
       uv: { u0: 0.75, v0: 0, u1: 0.5, v1: 0.5 },
     });
     expect(flipSpriteAnimationFrame(frame, false, true)).toEqual({
       pivot: { x: 0.25, y: 0 },
-      collision: { x: 0.5, y: 0.25, width: 0.5, height: 0.75 },
+      collision: [{ kind: "box", x: 0.5, y: 0.25, width: 0.5, height: 0.75, blocks: "physicsAndLight" }],
       uv: { u0: 0.5, v0: 0.5, u1: 0.75, v1: 0 },
     });
   });

@@ -89,7 +89,6 @@ These components work only in Scene Layers.
 | [2D Horizontal Box](2d-horizontal-box.md) | Lines up its children from left to right. |
 | [2D Overlay Box](2d-overlay-box.md) | Layers its children in the same area. |
 | [2D Scroll Box](2d-scroll-box.md) | Clips its content to a window and lets the player scroll it. |
-| [2D Padding](2d-padding.md) | Insets the content of its parent without taking a layout slot. |
 | [2D Spacer](2d-spacer.md) | Adds empty space inside a box, fixed or flexible. |
 | [2D Safe Area](2d-safe-area.md) | Keeps its content clear of device cut-outs and rounded corners. |
 | [2D Mask Panel](2d-mask-panel.md) | A box that clips everything inside it to its own rectangle. |

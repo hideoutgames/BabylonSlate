@@ -11,22 +11,26 @@ import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
   AtlasTileGrid,
+  Collision2DOverlay,
+  Collision2DShapeList,
   PanelFrame,
   PropertyGrid,
   PropertySectionTitle,
   ToolbarStrip,
   assetRowIdentity,
   useAssetOpen,
+  useCollision2DSelection,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
+import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
 import { Toggle } from "@haptic/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { cn } from "@haptic/ui/lib/utils";
 import {
   createDefaultSpriteAnimationPayload,
   parseSpriteAnimationPayload,
-  parseSpriteCollision,
+  parseSpriteCollision2D,
   parseSpritePivot,
   spriteAnimationDurationMs,
   spriteAnimationFrameStartMs,
@@ -44,7 +48,6 @@ import {
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalSpriteAnimationEditing } from "../context/sprite-animation-editing-context";
-import { SpriteCollisionOverlay } from "./sprite-collision-overlay";
 import { objectContainRect } from "../lib/object-contain";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { IconActionButton } from "./icon-action-button";
@@ -107,6 +110,7 @@ export function SpriteAnimationPreviewPanel(props: IDockviewPanelProps) {
     <PanelFrame data-testid="sprite-animation-preview-panel">
       <SpriteAnimationPreview
         payload={payload}
+        selectionKey={`${documentId}:spriteanim`}
         active={active}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
@@ -184,11 +188,14 @@ type PreviewView = "frame" | "sheet";
 export function SpriteAnimationPreview({
   payload,
   onChange,
+  selectionKey = "spriteanim",
   active = true,
 }: {
   payload: Record<string, unknown>;
   /** A collision drag passes one merge key so the whole drag is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
+  /** Names the shared shape selection (per frame) with the Inspector's shape list. */
+  selectionKey?: string;
   /** Whether the preview tab is active on screen; paused tabs stop requesting animation frames. */
   active?: boolean;
 }) {
@@ -253,8 +260,9 @@ export function SpriteAnimationPreview({
   }, [active, clock, playing, setSelectedFrameIndex]);
 
   const pivot = parseSpritePivot(frame?.pivot);
-  const collision = parseSpriteCollision(frame?.collision);
+  const collision = parseSpriteCollision2D(frame?.collision);
   const pixels = framePixels(view, frame);
+  const [selectedShape, selectShape] = useCollision2DSelection(`${selectionKey}:${selectedFrameIndex}`);
   const contain = pixels
     ? objectContainRect(1, 1, pixels.width, pixels.height)
     : { left: 0, top: 0, width: 1, height: 1 };
@@ -395,21 +403,22 @@ export function SpriteAnimationPreview({
                   <span className="absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-primary" />
                 </div>
               </div>
-              <SpriteCollisionOverlay
-                collision={collision}
+              <Collision2DOverlay
+                shapes={collision}
+                selected={selectedShape}
+                onSelect={selectShape}
                 pixels={pixels}
+                mergeKey={spriteFrameMergeKey(selectedFrameIndex, "collision")}
+                data-testid="sprite-animation-collision"
                 onChange={
                   onChange && !fromSprite
-                    ? (next) => {
+                    ? (next, mergeKey) => {
                         const frames = animation.frames.map((entry, index) =>
                           index === selectedFrameIndex
                             ? { ...entry, collision: next }
                             : entry,
                         );
-                        onChange(
-                          { ...animation, frames },
-                          spriteFrameMergeKey(selectedFrameIndex, "collision"),
-                        );
+                        onChange({ ...animation, frames }, mergeKey);
                       }
                     : undefined
                 }
@@ -528,13 +537,16 @@ type PickerTarget = "frame" | "sheet";
 export function SpriteAnimationDetails({
   payload,
   onChange,
+  selectionKey = "spriteanim",
 }: {
   payload: Record<string, unknown>;
   /** `mergeKey` groups one scrub's edits into one undo entry. */
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
+  /** Names the shared shape selection (per frame) with the Preview's collision overlay. */
+  selectionKey?: string;
 }) {
   const animation = useAnimation(payload);
-  const { resolved, sheetAtlas } = useResolvedSpriteAnimation(animation);
+  const { resolved, views, sheetAtlas } = useResolvedSpriteAnimation(animation);
   const { selectedFrameIndex, setSelectedFrameIndex } =
     useSpriteAnimationSelection(animation.frames.length);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
@@ -566,8 +578,9 @@ export function SpriteAnimationDetails({
       : undefined;
   }, [animation.sheet.textureGuid, assetRegistry, registryEpoch]);
   const cellCount = sheetAtlas ? spriteAnimationSheetCellCount(animation.sheet, sheetAtlas) : 0;
-  const collision = parseSpriteCollision(shown?.collision);
+  const collision = parseSpriteCollision2D(shown?.collision);
   const pivot = parseSpritePivot(shown?.pivot);
+  const [selectedShape, selectShape] = useCollision2DSelection(`${selectionKey}:${selectedFrameIndex}`);
 
   /** `field` marks a continuous edit whose scrub is one undo step. */
   const patchFrame = (
@@ -767,21 +780,8 @@ export function SpriteAnimationDetails({
       value: [pivot.x, pivot.y, 0],
       axes: ["X", "Y"],
       disabled: Boolean(spriteGuid),
-      onChange: ([x, y]) => patchFrame({ pivot: { x, y } }, "pivot"),
-    },
-    {
-      id: "collision",
-      kind: "vector3",
-      label: "Collision",
-      value: [collision.x, collision.y, collision.width, collision.height],
-      axes: ["X", "Y", "W", "H"],
-      disabled: Boolean(spriteGuid),
       ...(spriteGuid ? { description: "Pivot and Collision come from the Sprite." } : {}),
-      onChange: ([x, y, width, height]) =>
-        patchFrame(
-          { collision: parseSpriteCollision({ x, y, width, height }) },
-          "collision",
-        ),
+      onChange: ([x, y]) => patchFrame({ pivot: { x, y } }, "pivot"),
     },
   );
 
@@ -869,6 +869,18 @@ export function SpriteAnimationDetails({
         <span data-testid="sprite-animation-selected-frame">Frame {selectedFrameIndex + 1}</span>
       </PropertySectionTitle>
       <PropertyGrid rows={frameRows} />
+      <FieldSet className="gap-1 px-3 py-2" data-testid="sprite-animation-collision-section">
+        <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
+        <Collision2DShapeList
+          shapes={collision}
+          selected={selectedShape}
+          onSelect={selectShape}
+          pixels={framePixels(views[selectedFrameIndex], shown)}
+          mergeKey={spriteFrameMergeKey(selectedFrameIndex, "collision")}
+          onChange={spriteGuid ? undefined : (next, mergeKey) => patchFrame({ collision: next }, mergeKey ? `collision:${mergeKey.split(":").slice(-2).join(":")}` : undefined)}
+          data-testid="sprite-animation-collision-shapes"
+        />
+      </FieldSet>
       {spriteGuid && assetOpen ? (
         <div className="px-2 pb-2">
           <Button

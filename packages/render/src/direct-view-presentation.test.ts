@@ -386,6 +386,42 @@ describe("direct view presentation", () => {
     } finally { play.release(); editor.release(); engine.dispose(); }
   });
 
+  it("hands a departing view its held image at the image's own size when the next view already shrank the Engine", () => {
+    useFakeHeldImages();
+    const { engine, source, draw } = host();
+    // A Scene Layer tab at device pixels, then a Scene tab at CSS pixels that sizes the Engine at admission, as
+    // createEngine's admission does, before any view step.
+    const layerTarget = Object.assign(new FakeCanvas(), { clientWidth: 64, clientHeight: 64 });
+    const sceneTarget = Object.assign(new FakeCanvas(), { clientWidth: 0, clientHeight: 0 });
+    const releases: Array<() => void> = [];
+    const register = (target: FakeCanvas, admit: () => boolean) => {
+      new FakeParent().insertBefore(target, null);
+      const registered = engine.registerView(target as unknown as HTMLCanvasElement, undefined, true);
+      releases.push(admitRegisteredViewFrames(engine, registered, admit, { begin: () => {}, canCopy: () => true, copied: () => {} }));
+    };
+    register(layerTarget, () => layerTarget.clientWidth > 0);
+    register(sceneTarget, () => {
+      if (sceneTarget.clientWidth === 0) return false;
+      engine.setSize(32, 32);
+      return true;
+    });
+    let drawnFrom: number | null = null;
+    layerTarget.getContext = () => ({
+      clearRect: () => {},
+      drawImage: (from: FakeCanvas) => { drawnFrom = from.width; layerTarget.pixel = from.pixel; },
+    });
+    try {
+      draw(0xff8040);
+      expect([source.width, source.parentNode]).toEqual([64, layerTarget.parentNode]);
+      Object.assign(layerTarget, { clientWidth: 0, clientHeight: 0 });
+      Object.assign(sceneTarget, { clientWidth: 32, clientHeight: 32 });
+      draw(0x0000ff);
+      // The layer canvas keeps its own 64-pixel image, not one downsampled to the Scene's 32 and scaled back up.
+      expect([drawnFrom, layerTarget.width, layerTarget.pixel]).toEqual([64, 64, 0xff8040]);
+      expect([source.width, source.parentNode, source.pixel]).toEqual([32, sceneTarget.parentNode, 0x0000ff]);
+    } finally { for (const release of releases) release(); engine.dispose(); }
+  });
+
   it("adopts the fresh canvas of a replacement Engine and returns the released one", () => {
     useFakeHeldImages();
     const first = host();

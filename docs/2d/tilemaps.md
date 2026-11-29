@@ -17,13 +17,12 @@ Select one or more tiles, then edit them in the **Inspector**. Edits apply to ev
 
 | Setting | Description |
 | --- | --- |
-| Tile Collision | **None**, **Full** (the whole cell is solid) or **Chain** (a solid line through **Chain Points**). Also on the **Preview** toolbar. |
-| Chain Points | For Chain collision: points written as `x,y x,y …` in tile units, from 0,0 at the tile's bottom-left to 1,1 at its top-right. |
+| Collision | The tile's collision shapes, drawn over a large view of the tile. See [Collision shapes](index.md#collision-shapes). **None** and **Full** on the **Preview** toolbar set no shapes or one solid box. |
 | Tile Flags | Eight on/off flags stored with the tile. |
 | Animation Frames | Tile numbers to cycle through, separated by commas. Leave empty for a still tile. |
 | Frame Duration | Length of each animation frame. Default 100. |
 
-Turn on **Paint Collision** in the **Preview** toolbar to copy the current tile's collision onto each tile you tap or select.
+Turn on **Paint Collision** in the **Preview** toolbar to copy the current tile's collision shapes onto each tile you tap or select. The sheet draws every tile's shapes in their Blocks colour.
 
 ## Autotiles
 
@@ -100,7 +99,8 @@ Your edits show in the Scene viewport as you make them, without saving first.
 | --- | --- |
 | Layer Name | The layer's name. |
 | Visible | Hidden layers keep their tiles but do not draw, in the editor or the game. |
-| Collision | Makes this layer's solid tiles collide. On for new layers. |
+| Collision | Makes this layer's tile shapes that block physics collide. On for new layers. |
+| Blocks Light | Makes this layer's tile shapes that block light cast 2D light shadows. On for new layers. |
 | Sorting Layer, Order In Layer | Draw order of this layer within the map. |
 | Parallax | How far the layer moves with the camera in Play. 1 stays fixed to the world, 0 follows the camera, values between scroll more slowly. Default 1, 1. |
 
@@ -124,7 +124,7 @@ The [Tilemap](../components/tilemap.md) component's **Sorting Layer** and **Orde
 
 ## Collision
 
-Each layer with **Collision** on becomes solid ground from its Full and Chain tiles, with no Rigid Body or Collider needed. Neighbouring Full tiles merge into one outline, so characters slide along a floor without catching on tile edges. Turn **Collision** off for background and decoration layers. Use a scene whose **Physics World** is **2D (Rapier)**.
+Each layer with **Collision** on becomes solid ground from its tiles' shapes that block physics, with no Rigid Body or Collider needed. Neighbouring solid tiles (a box over the whole tile) merge into one outline, so characters slide along a floor without catching on tile edges. Turn **Collision** off for background and decoration layers; their Light Only shapes still cast 2D shadows unless you also turn **Blocks Light** off. Solid tiles merge only with tiles that block the same way: a Physics Only tile next to a Light Only one shares no outline for either. Use a scene whose **Physics World** is **2D (Rapier)**.
 
 ## Things to know
 

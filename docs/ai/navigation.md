@@ -14,7 +14,7 @@ Bake again after you change level geometry. Turn on **Auto Bake On Save** to reb
 What the bake uses:
 
 - **3D scenes:** the geometry of Mesh components, plus NavMesh Blockers.
-- **2D scenes:** the X/Y plane is the floor. 2D Colliders, Tilemap collision and NavMesh Blockers become walls.
+- **2D scenes:** the X/Y plane is the floor. 2D Colliders that stay in place, Tilemap collision and NavMesh Blockers become walls. A Collider on a dynamic or kinematic Rigid Body or a Movement actor, such as a character, carves nothing; set a [Collider](../components/collider.md)'s **Affects Navigation** to change that.
 
 Blocking Volumes are physics only and do not affect the NavMesh.
 

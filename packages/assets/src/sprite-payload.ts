@@ -1,20 +1,6 @@
 import { assetSourceHeader } from "./installed-asset";
 import { sniffSourceImageSize } from "./image-size";
-
-/** Normalized AABB in texture/frame space. Default is the full image. */
-export interface SpriteCollision {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export const DEFAULT_SPRITE_COLLISION: SpriteCollision = {
-  x: 0,
-  y: 0,
-  width: 1,
-  height: 1,
-};
+import { defaultSpriteCollision2D, parseCollision2D, type Collision2D } from "./collision-2d";
 
 export const DEFAULT_SPRITE_PIVOT = { x: 0.5, y: 0.5 } as const;
 
@@ -27,8 +13,8 @@ export interface SpritePayload {
   pixelsPerUnit: number;
   /** Normalized point of the image on the actor origin; v grows downward. */
   pivot: { x: number; y: number };
-  /** Normalized AABB; the default covers the whole image. */
-  collision: SpriteCollision;
+  /** Collision shapes over the image (`collision-2d.ts`); the default is one box over the whole image. */
+  collision: Collision2D;
   /**
    * Pixel size of the Texture. Never authored: loaders fill it from the
    * Texture (`applyTexturePixelSizeToSprite`), and it sizes the quad.
@@ -45,7 +31,7 @@ export function createDefaultSpritePayload(): SpritePayload {
     textureGuid: null,
     pixelsPerUnit: 100,
     pivot: { x: DEFAULT_SPRITE_PIVOT.x, y: DEFAULT_SPRITE_PIVOT.y },
-    collision: { ...DEFAULT_SPRITE_COLLISION },
+    collision: defaultSpriteCollision2D(),
   };
 }
 
@@ -60,7 +46,7 @@ export function parseSpritePayload(value: unknown): SpritePayload {
     textureGuid: typeof source.textureGuid === "string" && source.textureGuid.length > 0 ? source.textureGuid : null,
     pixelsPerUnit: positiveFinite(source.pixelsPerUnit) ?? 100,
     pivot: parseSpritePivot(source.pivot),
-    collision: parseSpriteCollision(source.collision),
+    collision: parseSpriteCollision2D(source.collision),
   };
   const width = positiveFinite(source.width);
   const height = positiveFinite(source.height);
@@ -109,28 +95,9 @@ function clampUnit(value: number, fallback: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-/** Parse a normalized AABB, defaulting missing/invalid values to the full image. */
-export function parseSpriteCollision(value: unknown): SpriteCollision {
-  if (!value || typeof value !== "object") {
-    return { ...DEFAULT_SPRITE_COLLISION };
-  }
-  const source = value as Record<string, unknown>;
-  const x = clampUnit(typeof source.x === "number" ? source.x : 0, 0);
-  const y = clampUnit(typeof source.y === "number" ? source.y : 0, 0);
-  const width = clampUnit(
-    typeof source.width === "number" ? source.width : 1,
-    1,
-  );
-  const height = clampUnit(
-    typeof source.height === "number" ? source.height : 1,
-    1,
-  );
-  return {
-    x,
-    y,
-    width: Math.max(0.001, Math.min(1 - x, width)),
-    height: Math.max(0.001, Math.min(1 - y, height)),
-  };
+/** A stored collision list; absent is the default full-image box, an empty list no collision. */
+export function parseSpriteCollision2D(value: unknown): Collision2D {
+  return Array.isArray(value) ? parseCollision2D(value) : defaultSpriteCollision2D();
 }
 
 export function parseSpritePivot(value: unknown): { x: number; y: number } {
@@ -147,91 +114,5 @@ export function parseSpritePivot(value: unknown): { x: number; y: number } {
       typeof source.y === "number" ? source.y : DEFAULT_SPRITE_PIVOT.y,
       DEFAULT_SPRITE_PIVOT.y,
     ),
-  };
-}
-
-export type SpriteCollisionHandle =
-  | "n"
-  | "s"
-  | "e"
-  | "w"
-  | "ne"
-  | "nw"
-  | "se"
-  | "sw"
-  | "move";
-
-/** Resize or move a normalized AABB from a pointer in 0–1 frame space. */
-export function resizeSpriteCollision(
-  start: SpriteCollision,
-  handle: SpriteCollisionHandle,
-  pointer: { x: number; y: number },
-  origin: { x: number; y: number },
-): SpriteCollision {
-  const right = start.x + start.width;
-  const bottom = start.y + start.height;
-  if (handle === "move") {
-    const dx = pointer.x - origin.x;
-    const dy = pointer.y - origin.y;
-    const width = start.width;
-    const height = start.height;
-    return {
-      x: Math.min(Math.max(0, start.x + dx), Math.max(0, 1 - width)),
-      y: Math.min(Math.max(0, start.y + dy), Math.max(0, 1 - height)),
-      width,
-      height,
-    };
-  }
-  let x = start.x;
-  let y = start.y;
-  let width = start.width;
-  let height = start.height;
-  if (handle.includes("e")) {
-    width = Math.max(0.001, pointer.x - start.x);
-  }
-  if (handle.includes("w")) {
-    x = Math.min(pointer.x, right - 0.001);
-    width = right - x;
-  }
-  if (handle.includes("s")) {
-    height = Math.max(0.001, pointer.y - start.y);
-  }
-  if (handle.includes("n")) {
-    y = Math.min(pointer.y, bottom - 0.001);
-    height = bottom - y;
-  }
-  return parseSpriteCollision({ x, y, width, height });
-}
-
-/**
- * Map a normalized frame AABB (minus pivot) into a 2D box collider.
- * Y is up: texture v=0 is the top of the image.
- */
-export function spriteCollisionToBox2d(options: {
-  collision: SpriteCollision;
-  pivot: { x: number; y: number };
-  pixelWidth: number;
-  pixelHeight: number;
-  pixelsPerUnit: number;
-}): {
-  translation: { x: number; y: number };
-  halfExtents: { x: number; y: number };
-} {
-  const ppu = options.pixelsPerUnit > 0 ? options.pixelsPerUnit : 100;
-  const worldWidth = Math.max(0, options.pixelWidth) / ppu;
-  const worldHeight = Math.max(0, options.pixelHeight) / ppu;
-  const collision = parseSpriteCollision(options.collision);
-  const pivot = parseSpritePivot(options.pivot);
-  const centerX = collision.x + collision.width / 2;
-  const centerY = collision.y + collision.height / 2;
-  return {
-    translation: {
-      x: (centerX - pivot.x) * worldWidth,
-      y: (pivot.y - centerY) * worldHeight,
-    },
-    halfExtents: {
-      x: (collision.width * worldWidth) / 2,
-      y: (collision.height * worldHeight) / 2,
-    },
   };
 }

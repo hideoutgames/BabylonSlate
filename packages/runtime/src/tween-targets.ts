@@ -95,7 +95,7 @@ export function propertyTweenReference(
       keys = ["scrollX", "scrollY"];
       break;
     case "layout.size":
-      if (!isOverlayLayoutClass(target.classId) || target.classId === "2DPaddingComponent") return null;
+      if (!isOverlayLayoutClass(target.classId)) return null;
       {
         const layout = parseOverlayLayoutProperties(Object.fromEntries(target.variables), target.classId);
         if (layout.widthMode !== "fixed" && layout.heightMode !== "fixed") return null;

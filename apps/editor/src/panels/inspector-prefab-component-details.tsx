@@ -34,6 +34,7 @@ import { saveGameVariableNames } from "../lib/save-game-property-rows";
 import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
+import { slottedComponentTransformRows } from "../lib/overlay-slot-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   componentPropertyRows,
@@ -226,13 +227,13 @@ export function PrefabComponentDetails({
     >
       {componentHasTransform(component.classId) && <PropertyGrid
         title="Transform"
-        rows={spatialTransformPropertyRows(
+        rows={slottedComponentTransformRows(spatialTransformPropertyRows(
           component.id,
           viewportMode,
           component.transform ?? identitySerializedTransform(),
           onUpdateTransform,
           { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)) },
-        )}
+        ), component, components)}
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
@@ -357,13 +358,13 @@ export function PrefabComponentsDetails({
     }), { key: (row) => keys.get(row) ?? row.id, batch });
   const transformRows = selected.some((component) => !componentHasTransform(component.classId))
     ? []
-    : merge((component) => spatialTransformPropertyRows(
+    : merge((component) => slottedComponentTransformRows(spatialTransformPropertyRows(
         component.id,
         viewportMode,
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
         { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)) },
-      ));
+      ), component, shared.components));
   const rows = merge((component, update) =>
     componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }));
   const parameterRows = selected.every((component) => component.classId === "ParticleComponent")

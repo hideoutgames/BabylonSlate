@@ -81,6 +81,15 @@ export type ColliderShape2D =
 
 export type ColliderShape = ColliderShape3D | ColliderShape2D;
 
+/**
+ * A 2D Collider's authored Sprite Collision shape: it takes every physics shape of the actor's current Sprite or
+ * Sprite Animation frame. Only authored data holds it; physics resolves it into `ColliderShape2D`s and never sees it.
+ */
+export type SpriteColliderShape = { kind: "sprite" };
+
+/** What a Collider component authors: a physics shape or, in 2D, Sprite Collision. */
+export type AuthoredColliderShape = ColliderShape | SpriteColliderShape;
+
 export type RigidBodyDesc = {
   id: string;
   actorId: string;

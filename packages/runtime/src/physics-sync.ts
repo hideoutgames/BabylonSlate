@@ -1,10 +1,14 @@
 import { WaterWorld } from "./water-world";
+import { componentColliderPhysicsId } from "./physics-collider-id";
 import type { CollisionFilter, CollisionPreset, MovementProperties, Transform } from "@haptic/core";
 import {
   multiplyQuat,
   parseRigidBodyProperties,
   rotateQuatVec,
   type ColliderDesc,
+  type Occluder2DShape,
+  colliderShapeOutline2D,
+  transformOutlines2D,
   type LineTraceOptions,
   type MotionType,
   type PhysicsBackend,
@@ -169,6 +173,8 @@ export class PhysicsWorldSync {
   private readonly channels: PhysicsQueryChannels;
   /** Actors whose collision a script switched off (`setActorCollisionEnabled`), by guid. */
   private readonly collisionOff = new Set<string>();
+  /** Told when an actor's 2D light casters may have changed (its published set, or its Enable Collision). */
+  private readonly collidersPublished: ((actor: Actor) => void) | undefined;
 
   private readonly worldObserver: WorldChangeObserver = {
     onActorSpawned: (actor) => {
@@ -330,6 +336,7 @@ export class PhysicsWorldSync {
     this.contactReportingRevision = options?.contactReportingRevision;
     this.observedLayerId = options?.sceneLayerId;
     this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff);
+    this.collidersPublished = options?.onCollidersPublished;
     this.classifier = new PhysicsBodyClassifier(backend.kind, this.colliders.meshes);
     // Hosts read reassigned state (`actors`, `world`, `worldTransforms`, the
     // hosting map) through closures, never as captured values.
@@ -407,6 +414,43 @@ export class PhysicsWorldSync {
     if ((this.contactReporting.get(actor.guid) ?? true) === wants) return;
     this.contactReporting.set(actor.guid, wants);
     this.backend.setContactReporting(actor.guid, wants);
+  }
+
+  /**
+   * The actor's 2D light shadow casters in its own frame before its world scale (`SpriteTileColliders.lightOutlines`):
+   * they need no body, and while its collision is switched off only Light Only shapes cast.
+   */
+  lightOutlines(actor: Actor): Occluder2DShape[] {
+    return this.colliders.tiles.lightOutlines(actor, !this.collisionOff.has(actor.guid), this.backend.kind === "2d");
+  }
+
+  /**
+   * The 2D light casters only the actor's body has, in its body's frame with sizes already scaled (as the body's
+   * colliders are): Movement's capsule and a Blocking Volume's box. 2D only; none while its collision is off.
+   */
+  bodyLightOutlines(actor: Actor): Occluder2DShape[] {
+    const colliders = this.backend.kind === "2d" && !this.collisionOff.has(actor.guid) ? this.colliders.publishedColliders(actor) : undefined;
+    if (!colliders) return [];
+    const outlines: Occluder2DShape[] = [];
+    for (const component of actor.components) {
+      if (component.destroyed || component.owner !== actor) continue;
+      if (component.classId !== "MovementComponent" && component.classId !== "BlockingVolumeComponent") continue;
+      const collider = colliders.get(componentColliderPhysicsId(actor.guid, component.guid));
+      if (!collider || collider.isTrigger) continue;
+      const outline = colliderShapeOutline2D(collider.shape);
+      if (!outline) continue;
+      outlines.push(...transformOutlines2D([outline], {
+        position: collider.translation ?? { x: 0, y: 0, z: 0 },
+        rotation: collider.rotation ?? { x: 0, y: 0, z: 0, w: 1 },
+        scale: { x: 1, y: 1, z: 1 },
+      }));
+    }
+    return outlines;
+  }
+
+  /** A token that changes when the actor's shown sprite frame, and so its sprite light casters, may change. */
+  spriteLightKey(actor: Actor): unknown {
+    return this.colliders.tiles.spriteLightKey(actor);
   }
 
   /** The collider set last published for `actor`'s body, or undefined while it has none. */
@@ -1416,6 +1460,8 @@ export class PhysicsWorldSync {
       else if (this.bodyOwnerByActor.get(owner.guid) === owner && this.bodyByActor.has(owner.guid))
         this.applyActorColliders(owner, this.bodyByActor.get(owner.guid)!, this.liveTransforms(owner).get(owner.guid)!);
     }
+    // Its Physics And Light shapes stop or start casting, body or not.
+    this.collidersPublished?.(actor);
   }
 
   /** False while a script has switched the actor's collision off. */

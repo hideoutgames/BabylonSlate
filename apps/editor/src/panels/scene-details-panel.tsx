@@ -94,6 +94,7 @@ import {
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
+import { keepSlottedPosition, overlayPaddingPropertyRows, overlaySlotPropertyRows, slottedTransformRows } from "../lib/overlay-slot-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   fontAssetHasFacetype,
@@ -868,6 +869,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   }
 
   const multiSelection = selectedActors.length > 1;
+  const sceneActorById = (id: string) => actorsById.get(id);
   const spatialActors = selectedActors.filter((entry) => !isSceneLayerAnchorActor(entry));
   // Layer 3D geometry rotates and scales in 3D but keeps 2D placement; the viewport keeps the 2D box.
   const transformMode: TransformRowsMode = overlay && spatialActors.length > 0 && spatialActors.every(isSceneLayer3DActor)
@@ -942,11 +944,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       mixed: selectedActors.some((entry) => entry.name !== actor.name),
       onChange: (name) => updateSelectedActors((entry) => ({ ...entry, name })),
     },
-    ...(spatialActors.length === 0 ? [] : multiSelection
+    ...(spatialActors.length === 0 ? [] : slottedTransformRows(multiSelection
       ? selectionTransformPropertyRows(
           spatialActors,
           transformMode,
-          (update) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : update(entry)),
+          (update) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : keepSlottedPosition(entry, update(entry), sceneActorById)),
           linkedScale,
         )
       : spatialTransformPropertyRows(
@@ -955,7 +957,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           actor.transform,
           (transform) => updateActor((entry) => ({ ...entry, transform })),
           { scaleLink: linkedScale.link(scaleLinkKey.actor(actor.id)) },
-        )),
+        ), overlay ? spatialActors : [], sceneActorById)),
     ...(spatialActors.length === 0 ? [] : [{
       kind: "boolean",
       id: "actor-visible",
@@ -985,6 +987,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   ];
 
   const visibleTransformRows = filterRows(transformRows, "Actor Transform");
+  const visibleSlotRows = overlay ? filterRows(overlaySlotPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Slot") : [];
+  const visiblePaddingRows = overlay ? filterRows(overlayPaddingPropertyRows(spatialActors, updateSelectedActors), "Padding") : [];
 
   const componentTargets = (component: SerializedComponent): ComponentTarget[] =>
     multiSelection
@@ -1021,6 +1025,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             data-testid="actor-transform-grid"
           />
         ) : null}
+        {visibleSlotRows.length > 0 ? <PropertyGrid title="Slot" rows={visibleSlotRows} data-testid="actor-slot-grid" /> : null}
+        {visiblePaddingRows.length > 0 ? <PropertyGrid title="Padding" rows={visiblePaddingRows} data-testid="actor-padding-grid" /> : null}
         {!multiSelection && walkAncestry(actor.classId, parentOf).includes("SceneLayerActorSwitcher") && matches("Scene Layer Actors Switcher Initial Index Defaults") ? <SceneLayerSwitcherFields classId={actor.classId} properties={actor.properties ?? {}} onChange={properties => updateActor(entry => ({ ...entry, properties }))} /> : null}
         {!visibleTransformRows.length && !componentDetails.length
           ? noMatchingProperties

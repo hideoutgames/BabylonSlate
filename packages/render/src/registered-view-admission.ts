@@ -139,14 +139,24 @@ function retainPresentation(engine: AbstractEngine, view: EngineView, presentati
       const target = current.target;
       const context = size ? target.getContext("2d", VIEW_CANVAS_2D_ATTRIBUTES) : null;
       if (!size || !context) return;
-      // A store with nothing to hand over leaves the view canvas what it had.
-      if (!inBuffer && !direct.store.restore(current, source.width, source.height)) return;
-      engine.flushFramebuffer();
-      // The canvas holds the shown image, scaled.
-      if (target.width !== size.width) target.width = size.width;
-      if (target.height !== size.height) target.height = size.height;
-      if (current.clearBeforeCopy) context.clearRect(0, 0, size.width, size.height);
-      context.drawImage(source, 0, 0, source.width, source.height, 0, 0, size.width, size.height);
+      // The view taking over has usually sized the Engine for itself already (admission runs before any view step):
+      // a held image larger than that would reach the view canvas downsampled and scaled back up, blurred. Restore
+      // it at its own size; the view step that follows sizes the Engine again.
+      const own = !inBuffer && (size.width > source.width || size.height > source.height);
+      const restoreSize = own ? { width: source.width, height: source.height } : null;
+      if (own) setSize.call(engine, size.width, size.height);
+      try {
+        // A store with nothing to hand over leaves the view canvas what it had.
+        if (!inBuffer && !direct.store.restore(current, source.width, source.height)) return;
+        engine.flushFramebuffer();
+        // The canvas holds the shown image, scaled.
+        if (target.width !== size.width) target.width = size.width;
+        if (target.height !== size.height) target.height = size.height;
+        if (current.clearBeforeCopy) context.clearRect(0, 0, size.width, size.height);
+        context.drawImage(source, 0, 0, source.width, source.height, 0, 0, size.width, size.height);
+      } finally {
+        if (restoreSize) setSize.call(engine, restoreSize.width, restoreSize.height);
+      }
     };
     const stopCovering = (current: EngineView, keepImage: boolean) => {
       if (!direct || direct.placement.view !== current) return;
