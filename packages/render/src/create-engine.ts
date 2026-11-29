@@ -2008,8 +2008,9 @@ function initializeEngine(
           if (canvas.style) canvas.style.imageRendering = next ? "pixelated" : "";
           resize();
         }
-        const css = cssCanvasPixelSize(canvas);
-        return { height: Math.max(1, Math.floor(css.height / viewLevel())), pixelRatio: 1 / viewLevel() };
+        // Hidden, the view has no height yet: its next resize gives the camera one.
+        const height = viewCanvasHasLayoutBox(canvas) ? Math.max(1, Math.floor(canvas.clientHeight / viewLevel())) : null;
+        return { height, pixelRatio: 1 / viewLevel() };
       },
     }));
     editorToolsRef.current = editor;
@@ -2022,6 +2023,10 @@ function initializeEngine(
     if (registeredView && !registeredViewIsEnabled(registeredView)) {
       return;
     }
+    // A canvas with no layout box (a hidden dock tab) measures 1×1: sizing the shared Engine to that would take the
+    // view on screen with it, and fitting the cameras to it would leave a 2D camera's stored ortho bounds at aspect 1.
+    // The resize guard resizes again once the canvas is shown.
+    if ((registeredView || presentRtt) && !viewCanvasHasLayoutBox(canvas)) return;
     scheduler.noteActivity();
     lockedViewSize = null;
     syncPlayOutput();

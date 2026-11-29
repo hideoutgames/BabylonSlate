@@ -1938,6 +1938,33 @@ describe("Play createEngine view", () => {
     expect(frames).toBeGreaterThan(shown);
   });
 
+  it.each(["registered", "rtt"] as const)("keeps a hidden %s 2D view from resizing the shared Engine or refitting its camera", async (present) => {
+    const engine = sharedEngine();
+    const { handle: shown } = editorHandle(engine);
+    await shown.prewarmSceneMaterials();
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    const layer = createEngine(canvas, {
+      sharedEngine: engine, editor: true, viewportMode: "2d", overlayTransformBox: true,
+      ...(present === "rtt" ? { present: "rtt" as const } : { fullQuality: true }),
+    });
+    handles.push(layer);
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    layer.resize();
+    const camera = layer.editor!.camera.camera;
+    const bounds = () => [camera.orthoLeft, camera.orthoRight, camera.orthoTop, camera.orthoBottom];
+    const framed = bounds();
+    expect((framed[1]! - framed[0]!) / (framed[2]! - framed[3]!)).toBeCloseTo(2);
+    // A hidden dock tab: Stop Play resizes every mounted viewport, this one included.
+    const setSize = vi.spyOn(engine, "setSize");
+    Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+    layer.resize();
+    expect(setSize).not.toHaveBeenCalled();
+    expect(bounds()).toEqual(framed);
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    layer.resize();
+    expect(bounds()).toEqual(framed);
+  });
+
   // Software GL can take longer than the shader stall budget to produce a heavy scene's first valid frame.
   it.each(["validates", "never validates"] as const)("gives a first frame that %s the first-frame budget", async (outcome) => {
     const engine = sharedEngine();
