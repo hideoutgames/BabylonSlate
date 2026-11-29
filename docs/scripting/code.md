@@ -129,6 +129,26 @@ async beginPlay() {
 
 Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing `Engine.` in the **Code** window lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
 
+### Using assets in code
+
+To use an asset in code, choose **Copy Asset Reference** on it in the **Content Browser** and paste the reference into `Engine.Assets.loadAsset`:
+
+```ts
+async beginPlay() {
+  const rock = Engine.Assets.loadAsset<Texture>("assets/Textures/Rock.texture.hasset#3f2a…");
+  await Engine.Material.setMaterialTextureParameter(this.material, "Albedo", rock);
+
+  const enemy = Engine.Assets.loadAsset<Class>("assets/Enemy.class.hasset#91c4…");
+  await Engine.Actor.spawnActorBlocking(enemy);
+}
+```
+
+- `loadAsset` gives what an asset or class pin holds in a graph, so its result works wherever an engine function takes that asset. For a Class or Code asset it is the class, ready for spawning and creating objects.
+- The type in `<…>` is the asset type the code expects, such as `Texture`, `Audio`, `Material` or `Class` (for Class and Code assets). Haptic checks it when the code runs: an asset of another type stops the method with an error naming the class, the line, the type expected and the type found. A name that is no asset type is a problem in the **Code** window. In plain JavaScript, pass the type as text: `loadAsset(reference, "Texture")`. Without a type nothing is checked.
+- A reference written as text in the call is part of the class: the asset is loaded with it in Play and packed into exported games, it shows in **Show References**, and it keeps working after you rename or move the asset (the reference's ID finds it; the path in it is only a hint). A reference that does not exist is a warning.
+- A reference the code builds while it runs, such as from a field or by joining text, works in the editor when the asset is loaded, but Haptic cannot know it in advance, so the asset may be missing from an exported game: such a call is a warning.
+- `loadAsset` does not wait: it finds an asset that is already loaded. To load an asset later, as a graph does with **Load Asset (Async)**, use `await Engine.Assets.loadAssetAsync(asset)`.
+
 ### Math
 
 In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.
