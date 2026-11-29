@@ -530,14 +530,17 @@ function draggedReachesTarget(
 }
 
 /**
- * Host class-hierarchy rule for Add Node: true when classes `a` and `b` are the
- * same class or one inherits from the other (up or down, never sideways).
+ * Host class-hierarchy rule for Add Node, called with the dragged pin's class
+ * first and the Cast To row's class second: true when they are the same class
+ * or one inherits from the other (up or down, never sideways).
  */
-export type ClassRelationRule = (a: string, b: string) => boolean;
+export type ClassRelationRule = (draggedClass: string, castClass: string) => boolean;
 
 /**
- * Whether a Cast To row (`default:class`) is related to a dragged object or
- * class reference through `classesRelated`. Other rows and pins always pass.
+ * Whether a Cast To row (`default:class`) is listed for a dragged object or
+ * class reference: never Cast To Object (every class already is one), else
+ * when `classesRelated` relates the classes. Without the rule, and for other
+ * rows and pins, everything passes.
  */
 function castRowRelated(
   node: PaletteNode,
@@ -548,6 +551,7 @@ function castRowRelated(
   const kind = dragged.type.kind;
   if (kind !== "objectRef" && kind !== "classRef") return true;
   const castClass = stringData(node.defaultData, "default:class") || "Object";
+  if (castClass === "Object") return false;
   return classesRelated(classIdOf(dragged.type) ?? "Object", castClass);
 }
 

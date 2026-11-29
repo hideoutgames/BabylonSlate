@@ -1034,11 +1034,10 @@ describe("filterPaletteForPin", () => {
         .map((node) => node.id)
         .sort();
 
-    it("lists the dragged object's own class, its ancestors and descendants, never a sibling", () => {
+    it("lists the dragged object's own class, its ancestors and descendants, never a sibling or Object", () => {
       expect(ids(dataPin("out", "out", { kind: "objectRef", classId: "Joystick" }), related)).toEqual([
         "casting.cast:ActorComponent",
         "casting.cast:Joystick",
-        "casting.cast:Object",
         "casting.cast:TwinJoystick",
       ]);
     });
@@ -1047,7 +1046,19 @@ describe("filterPaletteForPin", () => {
       expect(ids(dataPin("out", "out", { kind: "classRef", classId: "Anchor" }), related)).toEqual([
         "casting.cast:ActorComponent",
         "casting.cast:Anchor",
-        "casting.cast:Object",
+      ]);
+    });
+
+    it("lists every cast but Cast To Object from a plain Object, including a cast row with no class", () => {
+      const unset: PaletteNode = { ...cast("Object"), id: "casting.cast", defaultData: {} };
+      const fromObject = filterPaletteForPin([...casts, unset], dataPin("out", "out", { kind: "objectRef", classId: "Object" }), assignable, undefined, related)
+        .map((node) => node.id)
+        .sort();
+      expect(fromObject).toEqual([
+        "casting.cast:ActorComponent",
+        "casting.cast:Anchor",
+        "casting.cast:Joystick",
+        "casting.cast:TwinJoystick",
       ]);
     });
 

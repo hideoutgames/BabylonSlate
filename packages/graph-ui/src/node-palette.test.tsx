@@ -766,6 +766,24 @@ describe("NodePalette Class member categories", () => {
     expect(onAddNode).toHaveBeenCalledWith(heroHealth);
   });
 
+  it("lists the Class categories before the A-Z ones in the tree", () => {
+    const { getByTestId } = render(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={nodes} onAddNode={() => {}} filterPin={heroOut} pinCompatibility={assignable} />,
+    );
+    fireEvent.click(getByTestId("node-palette-context-sensitive"));
+    const categories = [...document.querySelectorAll('[data-testid^="node-palette-category-"]')].map((el) =>
+      el.getAttribute("data-testid")!.slice("node-palette-category-".length),
+    );
+    expect(categories).toEqual([
+      "Class Event Dispatchers",
+      "Class Functions",
+      "Class Variables",
+      "casting",
+      "transform",
+      "variables",
+    ]);
+  });
+
   it("finds a Class row by its plain category name", () => {
     const { getByPlaceholderText } = render(
       <NodePalette open onOpenChange={() => {}} paletteNodes={nodes} onAddNode={() => {}} filterPin={heroOut} pinCompatibility={assignable} />,

@@ -3194,15 +3194,19 @@ describe("Add Node from a dragged pin", () => {
     expect(fromJoystick).toEqual(expect.arrayContaining([
       "casting.cast:2DJoystickComponent",
       "casting.cast:ActorComponent",
-      "casting.cast:Object",
     ]));
     expect(fromJoystick).not.toContain("casting.cast:2DAnchorComponent");
+    expect(fromJoystick).not.toContain("casting.cast:Object");
     expect(fromJoystick).not.toContain("casting.cast:Door");
     // Down the hierarchy too: an Actor reaches Door and MyDoor, never a component.
     const fromActor = casts(output({ kind: "objectRef", classId: "Actor" }));
     expect(fromActor).toEqual(expect.arrayContaining(["casting.cast:Door", "casting.cast:MyDoor", "casting.cast:Actor"]));
     expect(fromActor).not.toContain("casting.cast:2DJoystickComponent");
     expect(casts(output({ kind: "classRef", classId: "Door" }))).not.toContain("casting.cast:ActorComponent");
+    // A plain Object reaches every class but Object itself.
+    const fromObject = casts(output({ kind: "objectRef", classId: "Object" }));
+    expect(fromObject).toEqual(expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:Door"]));
+    expect(fromObject).not.toContain("casting.cast:Object");
     // Without the rule every Cast To row still connects to an object.
     expect(filterPaletteForPin(nodes, output({ kind: "objectRef", classId: "2DJoystickComponent" }), rule).map((node) => node.id))
       .toContain("casting.cast:2DAnchorComponent");

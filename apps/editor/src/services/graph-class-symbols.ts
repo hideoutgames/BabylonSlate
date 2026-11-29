@@ -270,16 +270,15 @@ function acceptedForRetype(
 }
 
 /**
- * Add Node's Cast To rule: two classes are related when one is the other or
- * inherits from it (up or down the hierarchy, never a sibling). `Object` is
- * every class's root.
+ * Add Node's Cast To rule (dragged class, cast class): related when one is the
+ * other or inherits from it (up or down the hierarchy, never a sibling). A
+ * dragged `Object` reaches every class; graph-ui never lists Cast To Object.
  */
 export function scriptClassesRelated(hierarchy: ClassHierarchy): ClassRelationRule {
-  return (a, b) =>
-    a === "Object" ||
-    b === "Object" ||
-    hierarchy.isSubclassOf(a, b) ||
-    hierarchy.isSubclassOf(b, a);
+  return (dragged, cast) =>
+    dragged === "Object" ||
+    hierarchy.isSubclassOf(dragged, cast) ||
+    hierarchy.isSubclassOf(cast, dragged);
 }
 
 export function scriptPinCompatibility(

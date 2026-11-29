@@ -64,6 +64,8 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   formatCategory?: (category: string) => string;
   /** Categories listed after the A–Z categories, in the given order. */
   trailingCategories?: readonly string[];
+  /** Categories listed before the A–Z categories, in the given order. */
+  leadingCategories?: readonly string[];
   renderLeading?: (item: T) => ReactNode;
   /** Right side of the title row (Add Node's Context Sensitive checkbox). */
   headerAccessory?: ReactNode;
@@ -157,6 +159,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   flat = false,
   formatCategory = humanizePropertyLabel,
   trailingCategories,
+  leadingCategories,
   renderLeading,
   headerAccessory,
   searchLabel,
@@ -196,13 +199,17 @@ export function CatalogMenu<T extends CatalogMenuItem>({
 
   const compareCategories = useMemo(() => {
     const trailing = trailingCategories ?? [];
+    const leading = leadingCategories ?? [];
+    // Leading categories rank below -1 in their order, A–Z ones -1, trailing ones from 0.
     const rank = (category: string) => {
+      const lead = leading.indexOf(category);
+      if (lead >= 0) return lead - leading.length - 1;
       const index = trailing.indexOf(category);
       return index < 0 ? -1 : index;
     };
     return (a: string, b: string) =>
       rank(a) - rank(b) || formatCategory(a).localeCompare(formatCategory(b));
-  }, [formatCategory, trailingCategories]);
+  }, [formatCategory, leadingCategories, trailingCategories]);
 
   const sidebar = modal && !flat;
   const sidebarCategories = useMemo(() => {

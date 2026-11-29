@@ -187,7 +187,7 @@ export function NodePalette({
   ]);
 
   // Rows of the dragged pin's own type read `Class Variables` / `Class Functions`
-  // (their own group in the tree); the picked row is still the original node.
+  // (their own groups, listed first in the tree); the picked row is still the original node.
   const { items, originalOf } = useMemo(() => {
     const originals = new Map<PaletteNode, PaletteNode>();
     if (!filterPin) return { items: allNodes, originalOf: originals };
@@ -200,6 +200,10 @@ export function NodePalette({
     });
     return { items: shown, originalOf: originals };
   }, [allNodes, filterPin, pinCompatibility]);
+  const classCategories = useMemo(
+    () => [...new Set([...originalOf.keys()].map((node) => node.category))].sort(),
+    [originalOf],
+  );
 
   const filterItems = useCallback(
     (nodes: readonly PaletteNode[], query: string) => filterNodes([...nodes], query),
@@ -222,6 +226,7 @@ export function NodePalette({
       filterItems={filterItems}
       rankedSearch
       flat={pinFiltered}
+      leadingCategories={classCategories}
       renderLeading={(node) => <NodeKindChip node={node} />}
       headerAccessory={
         <label className="node-palette-context flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">

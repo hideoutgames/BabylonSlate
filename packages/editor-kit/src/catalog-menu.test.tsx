@@ -82,6 +82,47 @@ describe("CatalogMenu ranked search", () => {
   });
 });
 
+describe("CatalogMenu leading categories", () => {
+  const spread: CatalogMenuItem[] = [
+    { id: "a", title: "A", category: "Alpha" },
+    { id: "m", title: "M", category: "Mike" },
+    { id: "z", title: "Z", category: "Zulu" },
+    { id: "t", title: "T", category: "Tango" },
+  ];
+  function categoriesFor(props: { leadingCategories?: string[]; trailingCategories?: string[] }) {
+    render(
+      <CatalogMenu
+        open
+        onOpenChange={() => {}}
+        title="Pick"
+        items={spread}
+        onSelect={() => {}}
+        searchLabel="Search"
+        searchPlaceholder="Search"
+        treeLabel="Entries"
+        data-testid="menu"
+        {...props}
+      />,
+    );
+    const ids = [...document.querySelectorAll('[data-testid^="menu-category-"]')].map((el) =>
+      el.getAttribute("data-testid")!.slice("menu-category-".length),
+    );
+    cleanup();
+    return ids;
+  }
+
+  it("lists leading categories first in their order, the rest A-Z, trailing last", () => {
+    expect(categoriesFor({})).toEqual(["Alpha", "Mike", "Tango", "Zulu"]);
+    expect(categoriesFor({ leadingCategories: ["Zulu", "Mike"] })).toEqual(["Zulu", "Mike", "Alpha", "Tango"]);
+    expect(categoriesFor({ leadingCategories: ["Tango", "Absent"], trailingCategories: ["Alpha"] })).toEqual([
+      "Tango",
+      "Mike",
+      "Zulu",
+      "Alpha",
+    ]);
+  });
+});
+
 describe("CatalogMenu anchor alignment", () => {
   function renderAnchored(anchor: { x: number; y: number }, anchorAlign?: "start" | "end") {
     const view = render(
