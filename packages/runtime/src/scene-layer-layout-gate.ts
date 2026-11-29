@@ -1,6 +1,6 @@
 import type { OverlaySafeAreaInsets, SerializedActor, Transform, VirtualizedItem } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
-import { actorLayoutName, actorLayoutParentId, actorLayoutVisible, sameActorVirtualItem, sameLayoutProperties } from "./scene-layer-layout-inputs";
+import { actorLayoutName, actorLayoutPadding, actorLayoutParentId, actorLayoutSlot, actorLayoutVisible, sameActorVirtualItem, sameLayoutBlock, sameLayoutProperties } from "./scene-layer-layout-inputs";
 
 type Owner = Actor | ActorComponent;
 type TextureSizes = Readonly<Record<string, { width: number; height: number }>>;
@@ -34,6 +34,9 @@ interface Recorded {
   actorNames: string[];
   actorParentIds: Array<string | null>;
   actorVisible: boolean[];
+  /** Per listed actor of the layer: its slot data and padding as the layout read them. */
+  actorSlots: Array<SerializedActor["layoutSlot"]>;
+  actorPaddings: Array<SerializedActor["layoutPadding"]>;
   actorItems: Array<VirtualizedItem | undefined>;
   /** The owners derived from that list (an owner actor, then its live components). */
   owners: readonly Owner[];
@@ -91,7 +94,8 @@ export class SceneLayerLayoutGate {
         // Every listed actor of the layer feeds the virtual item map, not only the live ones.
         if (!sameActorVirtualItem(actor, recorded.actorItems[index])) return false;
         if (role === 2 && (actorLayoutName(actor) !== recorded.actorNames[index] || actorLayoutParentId(actor) !== recorded.actorParentIds[index] ||
-          actorLayoutVisible(actor) !== recorded.actorVisible[index])) return false;
+          actorLayoutVisible(actor) !== recorded.actorVisible[index] || !sameLayoutBlock(actorLayoutSlot(actor), recorded.actorSlots[index]) ||
+          !sameLayoutBlock(actorLayoutPadding(actor), recorded.actorPaddings[index]))) return false;
         recorded.actorRevisions[index] = actor.variablesRevision;
       }
       if (role === 1) continue;
@@ -129,12 +133,13 @@ export class SceneLayerLayoutGate {
     const previous = this.layers.get(layerId);
     const poses = previous?.poses.length === owners.length * POSE_LENGTH ? previous.poses : new Float64Array(owners.length * POSE_LENGTH);
     const recorded: Recorded = previous ?? {
-      actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisible: [], actorItems: [],
+      actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisible: [], actorSlots: [], actorPaddings: [], actorItems: [],
       owners, revisions: [], transformRevisions: [], parentIds: [], properties: [], poses,
       pixelsPerUnit, safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [],
     };
     recorded.actors.length = recorded.roles.length = recorded.actorRevisions.length = actors.length;
     recorded.actorNames.length = recorded.actorParentIds.length = recorded.actorVisible.length = recorded.actorItems.length = actors.length;
+    recorded.actorSlots.length = recorded.actorPaddings.length = actors.length;
     recorded.properties.length = owners.length;
     let entries = 0, slot = 0;
     for (let index = 0; index < actors.length; index++) {
@@ -149,6 +154,8 @@ export class SceneLayerLayoutGate {
       recorded.actorNames[index] = entry.name;
       recorded.actorParentIds[index] = entry.parentId;
       recorded.actorVisible[index] = entry.visible;
+      recorded.actorSlots[index] = entry.layoutSlot;
+      recorded.actorPaddings[index] = entry.layoutPadding;
       // The actor's own owner slot holds no component variables.
       recorded.properties[slot++] = undefined;
       for (const component of entry.components) recorded.properties[slot++] = component.properties;

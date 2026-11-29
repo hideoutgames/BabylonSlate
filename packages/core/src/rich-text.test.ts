@@ -111,6 +111,31 @@ describe("parseRichText", () => {
   });
 });
 
+describe("pause tags", () => {
+  const summary = (source: string) => parseRichText(source, defaults).map((span) =>
+    [span.kind === "text" ? span.text : `img:${span.guid}`, span.pauseBefore ?? 0, span.style.bold]);
+
+  it("draws nothing and gives its seconds to the span that follows, which never merges into the one before", () => {
+    expect(summary("Hello[pause=0.5] world")).toEqual([["Hello", 0, false], [" world", 0.5, false]]);
+    // Pauses before one character add up; a pause inside a style span carries its style's end.
+    expect(summary("A[pause=0.25][b][pause=0.5]B[/b]C")).toEqual([["A", 0, false], ["B", 0.75, true], ["C", 0, false]]);
+    expect(summary("[b]A[pause=1][/b][img=icon]")).toEqual([["A", 0, true], ["img:icon", 1, false]]);
+    // It needs no closing tag; a stray one does nothing.
+    expect(summary("A[pause=1]B[/pause]C")).toEqual([["A", 0, false], ["BC", 1, false]]);
+  });
+
+  it("ends the spans with an empty text span carrying a trailing pause", () => {
+    expect(summary("AB[pause=2]")).toEqual([["AB", 0, false], ["", 2, false]]);
+  });
+
+  it("ignores a value that is not a positive number and holds at most 60 seconds per tag", () => {
+    for (const tag of ["[pause]", "[pause=0]", "[pause=-1]", "[pause=soon]", "[pause=Infinity]"]) {
+      expect(summary(`A${tag}B`), tag).toEqual([["AB", 0, false]]);
+    }
+    expect(summary("A[pause=600]B")).toEqual([["A", 0, false], ["B", 60, false]]);
+  });
+});
+
 describe("custom effect tags", () => {
   it("applies fx Classes by name with a strength, nests them and leaves the built-in effects alone", () => {
     const spans = parseRichText("a[fx=Bounce]b[fx=Wobble strength=2.5]c[fx=Bounce strength=x]d[/fx][/fx][shake=2]e[/shake][/fx]f[fx]g[/fx]", defaults);
@@ -226,8 +251,8 @@ describe("expandRichTextTags", () => {
 
   it("passes built-in, image, fx, unknown and stray closing tags through", () => {
     // The closing tag comes before any opening one, so nothing pairs with it.
-    const { text } = expand("[/player] [b][player][/b] [img=x size=3] [fx=Wave]y[/fx] [unknown] [/b]", { player });
-    expect(text).toBe("[/player] [b]Ada[/b] [img=x size=3] [fx=Wave]y[/fx] [unknown] [/b]");
+    const { text } = expand("[/player] [b][player][/b] [img=x size=3] [pause=1] [fx=Wave]y[/fx] [unknown] [/b]", { player });
+    expect(text).toBe("[/player] [b]Ada[/b] [img=x size=3] [pause=1] [fx=Wave]y[/fx] [unknown] [/b]");
   });
 
   it("stops before the output passes 100 000 characters, leaving that tag and the rest as written", () => {

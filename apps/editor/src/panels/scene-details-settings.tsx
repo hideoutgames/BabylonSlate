@@ -1,4 +1,4 @@
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { memo, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { RENDERING_SETTINGS_SECTIONS, type RenderingSceneContext } from "../components/rendering-settings-sections";
 import {
   AssetPicker,
@@ -39,7 +39,7 @@ export interface SceneDetailsSettingsProps {
   scene: SerializedScene;
   overlay: boolean;
   projectDocument: ProjectDocument | null;
-  mutate: (next: SerializedScene) => void;
+  changeScene: (update: (current: SerializedScene) => SerializedScene) => void;
   classEntries: ClassPickerEntry[];
   pickerAssets: AssetPickerEntry[];
   environmentPickerAssets: AssetPickerEntry[];
@@ -70,12 +70,12 @@ export interface SceneDetailsSettingsProps {
  * override (`RENDERING_SETTINGS_SECTIONS`) and Scene Layers, then their
  * pickers. Hook-free, so the Inspector's state survives a selection change.
  */
-export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
+export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
   const {
     scene,
     overlay,
     projectDocument,
-    mutate,
+    changeScene,
     classEntries,
     pickerAssets,
     environmentPickerAssets,
@@ -103,7 +103,7 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
     projectDocument,
     classEntries,
     pickerAssets,
-    mutate,
+    changeScene,
     setEnvTexturePickOpen,
     setCameraPickerOpen,
   });
@@ -152,9 +152,19 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
   const projectRender = projectDocument?.settings.render;
   const effectsOverrides = scene.settings.effectsOverrides ?? {};
   const setEffectsLut = (lutTextureGuid: string | null) =>
-    mutate({ ...scene, settings: { ...scene.settings, effectsOverrides: normalizeRenderEffectsOverrides({
-      ...effectsOverrides, colorGrading: { ...effectsOverrides.colorGrading, lutTextureGuid },
-    }) } });
+    changeScene((current) => {
+      const currentOverrides = current.settings.effectsOverrides ?? {};
+      return {
+        ...current,
+        settings: {
+          ...current.settings,
+          effectsOverrides: normalizeRenderEffectsOverrides({
+            ...currentOverrides,
+            colorGrading: { ...currentOverrides.colorGrading, lutTextureGuid },
+          }),
+        },
+      };
+    });
   const assetName = (guid: string | null) => (guid ? pickerAssets.find((entry) => entry.guid === guid)?.name ?? "Missing Asset" : "None");
   // The Project Settings → Rendering sections a Scene overrides, in their order there; none in a Scene Layer.
   const overrideSections = overlay ? [] : RENDERING_SETTINGS_SECTIONS.filter((section) =>
@@ -162,7 +172,7 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
   const overrideContext: RenderingSceneContext = {
     render: projectRender,
     settings: scene.settings,
-    setSettings: (settings) => mutate({ ...scene, settings }),
+    setSettings: (settings) => changeScene((current) => ({ ...current, settings })),
     environmentRows: <PropertyGrid rows={settingsRows.filter((row) => ENVIRONMENT_ROW_IDS.has(row.id))} />,
     lutName: assetName,
     lutControl: (control) => {
@@ -218,7 +228,10 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
               title="Post-Process Passes"
               entries={postProcessEntries}
               onChange={(entries) =>
-                mutate({ ...scene, settings: { ...scene.settings, postProcessStack: normalizeScenePostProcessStack(entries) } })}
+                changeScene((current) => ({
+                  ...current,
+                  settings: { ...current.settings, postProcessStack: normalizeScenePostProcessStack(entries) },
+                }))}
               assets={pickerAssets}
               materialAssets={postProcessPickerAssets}
               scalable
@@ -245,13 +258,13 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
             countNoun={{ one: "layer", other: "layers" }}
             onAdd={() => setSceneLayerPick("add")}
             onChange={(sceneLayers) =>
-              mutate({
-                ...scene,
+              changeScene((current) => ({
+                ...current,
                 settings: {
-                  ...scene.settings,
+                  ...current.settings,
                   sceneLayers,
                 },
-              })
+              }))
             }
             renderItemHeader={({ item, index }) =>
               stackAssetPicker(
@@ -317,10 +330,10 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
         title="Pick Environment Texture"
         allowNone
         onPick={(environmentTextureGuid) => {
-          mutate({
-            ...scene,
-            settings: { ...scene.settings, environmentTextureGuid },
-          });
+          changeScene((current) => ({
+            ...current,
+            settings: { ...current.settings, environmentTextureGuid },
+          }));
           setEnvTexturePickOpen(false);
         }}
         data-testid="scene-environment-texture-picker"
@@ -348,30 +361,32 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
         title="Pick Scene Layer"
         allowNone={sceneLayerPick !== "add"}
         onPick={(assetGuid) => {
-          const stack = [...scene.settings.sceneLayers];
-          if (sceneLayerPick === "add") {
-            if (assetGuid) {
-              stack.push({
-                assetGuid,
-                zOrder: stack.length,
-                enabled: true,
-              });
+          changeScene((current) => {
+            const stack = [...current.settings.sceneLayers];
+            if (sceneLayerPick === "add") {
+              if (assetGuid) {
+                stack.push({
+                  assetGuid,
+                  zOrder: stack.length,
+                  enabled: true,
+                });
+              }
+            } else if (typeof sceneLayerPick === "number") {
+              if (!assetGuid) {
+                stack.splice(sceneLayerPick, 1);
+              } else {
+                const entry = stack[sceneLayerPick];
+                stack[sceneLayerPick] = {
+                  assetGuid,
+                  zOrder: entry?.zOrder ?? sceneLayerPick,
+                  enabled: entry?.enabled !== false,
+                };
+              }
             }
-          } else if (typeof sceneLayerPick === "number") {
-            if (!assetGuid) {
-              stack.splice(sceneLayerPick, 1);
-            } else {
-              const current = stack[sceneLayerPick];
-              stack[sceneLayerPick] = {
-                assetGuid,
-                zOrder: current?.zOrder ?? sceneLayerPick,
-                enabled: current?.enabled !== false,
-              };
-            }
-          }
-          mutate({
-            ...scene,
-            settings: { ...scene.settings, sceneLayers: stack },
+            return {
+              ...current,
+              settings: { ...current.settings, sceneLayers: stack },
+            };
           });
           setSceneLayerPick(null);
         }}
@@ -384,14 +399,61 @@ export function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
         title="Pick Default Camera"
         allowNone
         onPick={(defaultCameraActorId) => {
-          mutate({
-            ...scene,
-            settings: { ...scene.settings, defaultCameraActorId },
-          });
+          changeScene((current) => ({
+            ...current,
+            settings: { ...current.settings, defaultCameraActorId },
+          }));
           setCameraPickerOpen(false);
         }}
         data-testid="scene-default-camera-picker"
       />
     </>
   );
+}, (prev, next) => {
+  // Actor transform edits replace `scene` without touching settings, viewportMode, name, or camera actor entries.
+  const sameSceneForSettings =
+    prev.scene === next.scene ||
+    (prev.scene.name === next.scene.name &&
+      prev.scene.viewportMode === next.scene.viewportMode &&
+      prev.scene.settings === next.scene.settings &&
+      !prev.cameraPickerOpen &&
+      !next.cameraPickerOpen &&
+      sameCameraActorSummaries(prev.scene, next.scene));
+  return (
+    sameSceneForSettings &&
+    prev.overlay === next.overlay &&
+    prev.projectDocument === next.projectDocument &&
+    prev.changeScene === next.changeScene &&
+    prev.classEntries === next.classEntries &&
+    prev.pickerAssets === next.pickerAssets &&
+    prev.environmentPickerAssets === next.environmentPickerAssets &&
+    prev.postProcessPickerAssets === next.postProcessPickerAssets &&
+    prev.postProcessEntries === next.postProcessEntries &&
+    prev.matches === next.matches &&
+    prev.filterRows === next.filterRows &&
+    prev.overrideOpen === next.overrideOpen &&
+    prev.setOverrideOpen === next.setOverrideOpen &&
+    prev.noMatchingProperties === next.noMatchingProperties &&
+    prev.envTexturePickOpen === next.envTexturePickOpen &&
+    prev.setEnvTexturePickOpen === next.setEnvTexturePickOpen &&
+    prev.effectsLutPickOpen === next.effectsLutPickOpen &&
+    prev.setEffectsLutPickOpen === next.setEffectsLutPickOpen &&
+    prev.cameraPickerOpen === next.cameraPickerOpen &&
+    prev.setCameraPickerOpen === next.setCameraPickerOpen &&
+    prev.postProcessPick === next.postProcessPick &&
+    prev.setPostProcessPick === next.setPostProcessPick &&
+    prev.sceneLayerPick === next.sceneLayerPick &&
+    prev.setSceneLayerPick === next.setSceneLayerPick &&
+    prev.updateProjectSettings === next.updateProjectSettings
+  );
+});
+
+function sameCameraActorSummaries(a: SerializedScene, b: SerializedScene): boolean {
+  const defaultCameraId = a.settings.defaultCameraActorId;
+  if (!defaultCameraId) return true;
+  const actorA = a.actors.find((entry) => entry.id === defaultCameraId);
+  const actorB = b.actors.find((entry) => entry.id === defaultCameraId);
+  if (actorA === actorB) return true;
+  if (!actorA || !actorB) return false;
+  return actorA.name === actorB.name && actorA.components === actorB.components;
 }

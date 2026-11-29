@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
+  isOverlaySlotBoxClass,
+  overlayLayoutSlotOf,
+  overlaySlotParent,
   type ProjectDocument,
   type SerializedComponent,
   type SerializedGraph,
@@ -50,7 +53,7 @@ import {
 } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
-import { ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
 import {
   CREATABLE_ASSET_TYPES,
   isMaterialSamplerTextureAsset,
@@ -62,9 +65,11 @@ import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
 import { DocumentService } from "./document-service";
 import { assetsFromIndexed } from "./export-game";
-import { acquirePlayAssetSources } from "./play-asset-sources";
+import { exportProjectGameArtifact } from "./export-game-artifact";
+import { acquirePlayAssetSources, requiredProjectAssets } from "./play-asset-sources";
 import { createPlayContentService } from "./play-content-service";
 import { ProjectService } from "./project-service";
+import { classIdForGraphPath } from "./script-compiler";
 import { SourceControlService } from "./source-control-service";
 import { runProjectScene } from "../testing/run-project-scene";
 
@@ -234,6 +239,18 @@ describe("FeatureTest starter", () => {
     expect({ spriteFrames: spriteFrames.length > 0, sheets: sheets.length > 0 }).toEqual({ spriteFrames: true, sheets: true });
   });
 
+  it("reads a placed Mesh component's Inside Frustum from a Class graph", async () => {
+    const registry = reopened.registry!;
+    const readers: string[] = [];
+    for (const asset of registry.list().filter((entry) => entry.header.type === "Class")) {
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      if (graph.nodes.some((node) => node.type === "variables.get" && node.data?.classId === "MeshComponent" &&
+        node.data?.propertyKey === "insideFrustum")) readers.push(classIdForGraphPath(asset.path));
+    }
+    const placed = new Set((await sceneDocuments()).flatMap((scene) => scene.actors.map((actor) => actor.classId)));
+    expect(readers.filter((classId) => placed.has(classId))).toEqual(["FT_RenderFrustumWatcher"]);
+  });
+
   it("overrides the project's Post Processing in a Scene", async () => {
     const overridden = (await sceneDocuments()).filter((scene) =>
       "viewportMode" in scene && Object.keys(scene.settings.effectsOverrides ?? {}).length > 0);
@@ -282,6 +299,24 @@ describe("FeatureTest starter", () => {
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
   });
 
+  it("places slotted children in a padded slot parent by every alignment kind, a Fill among them", async () => {
+    const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
+    const shown = { padded: false, fill: false, aligned: false, nested: false };
+    for (const layer of layers) {
+      const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
+      for (const actor of layer.actors) {
+        const parent = overlaySlotParent(actor, (id) => byId.get(id));
+        if (!parent) continue;
+        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom } = overlayLayoutSlotOf(actor);
+        if (parent.layoutPadding && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
+        if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
+        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && marginRight > 0 && marginBottom > 0) shown.aligned = true;
+        if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
+      }
+    }
+    expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true });
+  });
+
   it("opens every scene without rewriting its Class and Prefab instances", async () => {
     const documents = new DocumentService();
     const editing = new DocumentEditingService({
@@ -298,20 +333,20 @@ describe("FeatureTest starter", () => {
       isProjectDirty: () => false,
       onRecoveryResolved: () => {},
     });
-    // A scene the open-time sync rewrites is dirty before the user touches it, and a later scene's
-    // open asks to Save or Discard it. Every Class here is closed, so sync reads its header rows; this
+    // A Scene or Scene Layer the open-time sync rewrites is dirty before the user touches it, and a
+    // later Scene's open asks to Save or Discard a dirty Scene. Every Class here is closed, so sync reads its header rows; this
     // test cannot exercise the key-order-insensitive comparison, because bodies and headers are written
     // with sorted keys. document-editing-service.test.ts covers key order and a Class that is open
     // while its Scene opens.
     const dirtyOnOpen: string[] = [];
-    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Scene")) {
+    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Scene" || entry.header.type === "SceneLayer")) {
       const id = await documents.openDocument(
         reopened,
-        { kind: "scene", path: asset.path, label: asset.header.name },
+        { kind: asset.header.type === "Scene" ? "scene" : "scene-layer", path: asset.path, label: asset.header.name },
         null,
         true,
       );
-      await editing.syncPrefabInstances({ quiet: true });
+      await editing.syncPrefabInstances({ quiet: true, documentIds: [id] });
       if (documents.getDocument(id)!.dirty) dirtyOnOpen.push(asset.path);
     }
     expect(dirtyOnOpen).toEqual([]);
@@ -532,6 +567,31 @@ describe("FeatureTest starter", () => {
       prepared.release();
     }
   }, 120_000);
+
+  it("starts the exported game with the Classes Rich Text and easing curves name by string, as Play does", async () => {
+    const registry = reopened.registry!;
+    // Packaging runs as for a project the user trusts: its console command opens a URL.
+    const trusted = Object.create(reopened, {
+      extensions: { value: Object.create(reopened.extensions, { assertTrustGatedNodesAllowed: { value: () => {} } }) },
+    }) as ProjectService;
+    const exported = await exportProjectGameArtifact(trusted, document, {
+      platform: "web", previewBuild: true,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!exported.ok) throw new Error(exported.error);
+    const { manifest } = exported.value;
+    // The player boots the startup Scene's closure and the startup-required assets, then loads their compiled scripts.
+    const startup = requiredGameAssets(manifest, [manifest.startupSceneGuid, ...manifest.assets.flatMap((entry) => entry.startupRequired ? [entry.guid] : [])]);
+    const startupScripts = new Set(manifest.assets.flatMap((entry) => entry.type === "CompiledScript" && startup.has(entry.guid) ? [entry.classId] : []));
+    const named = ["FT_RichTextHintTag", "FT_RichTextTiltEffect", "FT_RichTextRiseMode", "FT_ScriptEaseSquare"];
+    // Play loads every Class named only by a string with any Scene (`requiredProjectAssets`).
+    const playClasses = requiredProjectAssets(registry, document).flatMap((guid) => {
+      const asset = registry.getByGuid(guid);
+      return asset?.header.type === "Class" ? [classIdFromClassAsset(asset)] : [];
+    });
+    expect(playClasses).toEqual(expect.arrayContaining(named));
+    expect(named.filter((classId) => !startupScripts.has(classId))).toEqual([]);
+  }, 300_000);
 
   // Each scene plays headlessly as in editor Play: its probes assert what they check, so a broken feature fails here.
   // Event handlers whose asserts would pass by never running also print a line, which must appear.

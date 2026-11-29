@@ -278,6 +278,112 @@ describe("graph keyboard shortcuts", () => {
   });
 });
 
+describe("Format Graph key", () => {
+  // Option+Shift+F types "Ï" on a Mac: the physical key still names the chord.
+  const formatKey = { key: "Ï", code: "KeyF", altKey: true, shiftKey: true };
+
+  const placed = (id: string, x: number, y: number) => ({ ...logNode(id, x), position: { x, y } });
+  const execWire = (source: string, target: string) => ({
+    id: `e:${source}:execOut:${target}:execIn`,
+    source,
+    target,
+    sourceHandle: "execOut",
+    targetHandle: "execIn",
+  });
+
+  /** Two exec chains: log-a -> log-b in place, and log-c -> log-d with log-d far out of line. */
+  function twoChains(): GraphDocument {
+    return {
+      nodes: [placed("log-a", 0, 0), placed("log-b", 280, 0), placed("log-c", 0, 400), placed("log-d", 37, 913)],
+      edges: [execWire("log-a", "log-b"), execWire("log-c", "log-d")],
+    };
+  }
+
+  const position = (graph: GraphDocument, id: string) => graph.nodes.find((node) => node.id === id)!.position;
+
+  it("formats the whole graph in one change whatever is selected, and keeps the selection", () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={twoChains()} onChange={onChange} />);
+    engage();
+    selectNodes(container, "log-a");
+    // The toolbar button formats only the selection's chain, so log-d stays put.
+    fireEvent.click(screen.getByTestId("graph-format"));
+    expect(onChange.mock.calls.every(([graph]) => position(graph as GraphDocument, "log-d").y === 913)).toBe(true);
+    onChange.mockClear();
+
+    expect(browserKeepsKey(formatKey)).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const formatted = lastGraph(onChange);
+    expect(position(formatted, "log-d")).not.toEqual({ x: 37, y: 913 });
+    expect(position(formatted, "log-d").y).toBe(position(formatted, "log-c").y);
+    expect(position(formatted, "log-d").x).toBeGreaterThan(position(formatted, "log-c").x);
+    expect(selectedIds(container)).toEqual(["log-a"]);
+  });
+
+  it("hands a host's Format layout no selection, so it lays out the whole graph", () => {
+    const onChange = vi.fn();
+    const formatLayout = vi.fn(() => [{ id: "log-d", position: { x: 300, y: 400 } }]);
+    const { container } = render(
+      <GraphEditor initialGraph={twoChains()} onChange={onChange} formatLayout={formatLayout} />,
+    );
+    engage();
+    selectNodes(container, "log-a", "log-c");
+    expect(browserKeepsKey(formatKey)).toBe(false);
+    expect(formatLayout).toHaveBeenCalledTimes(1);
+    expect((formatLayout.mock.calls[0] as unknown as [{ selectedIds: string[] }])[0].selectedIds).toEqual([]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(position(lastGraph(onChange), "log-d")).toEqual({ x: 300, y: 400 });
+    expect(selectedIds(container)).toEqual(["log-a", "log-c"]);
+  });
+
+  it("formats only the graph last pressed", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    render(
+      <>
+        <GraphEditor initialGraph={twoChains()} onChange={first} />
+        <GraphEditor initialGraph={twoChains()} onChange={second} />
+      </>,
+    );
+    // Nothing engaged: the key belongs to no graph.
+    expect(browserKeepsKey(formatKey)).toBe(true);
+    fireEvent.pointerDown(screen.getAllByTestId("graph-editor")[1]!);
+    expect(browserKeepsKey(formatKey)).toBe(false);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(position(lastGraph(second), "log-d")).not.toEqual({ x: 37, y: 913 });
+  });
+
+  it("does nothing where Format is unavailable, and follows a rebound key", () => {
+    const onChange = vi.fn();
+    const formatLayout = vi.fn(() => [{ id: "log-d", position: { x: 300, y: 400 } }]);
+    const cases: Array<Partial<Parameters<typeof GraphEditor>[0]>> = [
+      { readOnly: true },
+      { hiddenToolbarActions: ["format"] },
+      { formatLayout, nodesDraggable: false },
+    ];
+    for (const props of cases) {
+      const { unmount } = render(<GraphEditor initialGraph={twoChains()} onChange={onChange} {...props} />);
+      engage();
+      expect(browserKeepsKey(formatKey)).toBe(true);
+      unmount();
+    }
+    expect(formatLayout).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+
+    render(
+      <GraphKeybindsContext.Provider value={{ ...DEFAULT_GRAPH_KEYBINDS, format: ["Mod+Alt+F"] }}>
+        <GraphEditor initialGraph={twoChains()} onChange={onChange} />
+      </GraphKeybindsContext.Provider>,
+    );
+    engage();
+    expect(browserKeepsKey(formatKey)).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(browserKeepsKey({ key: "f", code: "KeyF", ctrlKey: true, altKey: true })).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("node context menu", () => {
   const item = (id: string) => screen.queryByTestId(`context-menu-item-${id}`) as HTMLButtonElement | null;
 
@@ -293,10 +399,10 @@ describe("node context menu", () => {
     expect(selectedIds(container)).toEqual(["log-c"]);
     const entries = [...screen.getByTestId("context-menu-panel").querySelectorAll('[data-testid^="context-menu-item-"]')];
     expect(entries.map((entry) => entry.getAttribute("data-testid"))).toEqual(
-      ["rename-event", "copy", "paste", "duplicate", "delete", "break-links"].map((id) => `context-menu-item-${id}`),
+      ["rename-event", "copy", "paste", "duplicate", "delete", "break-links", "refresh-node"].map((id) => `context-menu-item-${id}`),
     );
     // Each label may be followed by its shortcut's keycaps.
-    ["Rename Event", "Copy", "Paste", "Duplicate", "Delete", "Break Links"].forEach((label, index) => {
+    ["Rename Event", "Copy", "Paste", "Duplicate", "Delete", "Break Links", "Refresh Node"].forEach((label, index) => {
       expect(entries[index]!.textContent).toMatch(new RegExp(`^${label}`));
     });
     expect(item("copy")!.disabled).toBe(false);
@@ -381,10 +487,95 @@ describe("node context menu", () => {
     fireEvent.contextMenu(nodeBody(container, "log-a"));
     expect(item("delete")).not.toBeNull();
     for (const id of ["copy", "paste", "duplicate", "break-links"]) expect(item(id)).toBeNull();
+    // Refresh Node is the canvas's own: hiding the toolbar's Break Links keeps it.
+    expect(item("refresh-node")).not.toBeNull();
     fireEvent.click(screen.getByTestId("context-menu-backdrop"));
     rerender(<GraphEditor initialGraph={wiredGraph()} readOnly />);
     fireEvent.contextMenu(nodeBody(container, "log-a"));
     expect(item("delete")).toBeNull();
+    expect(item("refresh-node")).toBeNull();
+  });
+});
+
+describe("Refresh Node", () => {
+  const item = (id: string) => screen.queryByTestId(`context-menu-item-${id}`) as HTMLButtonElement | null;
+
+  it("asks the host to refresh the node it opened on, or the selection it opened on, and changes no graph", () => {
+    const onRefreshNodes = vi.fn();
+    const onChange = vi.fn();
+    const { container } = render(
+      <GraphEditor initialGraph={wiredGraph()} onRefreshNodes={onRefreshNodes} onChange={onChange} />,
+    );
+    selectNodes(container, "log-a", "log-b");
+    fireEvent.contextMenu(nodeBody(container, "log-d"));
+    fireEvent.click(item("refresh-node")!);
+    expect(onRefreshNodes.mock.calls).toEqual([[["log-d"]]]);
+    selectNodes(container, "log-b");
+    expect(selectedIds(container).sort()).toEqual(["log-b", "log-d"]);
+    fireEvent.contextMenu(nodeBody(container, "log-b"));
+    fireEvent.click(item("refresh-node")!);
+    expect(onRefreshNodes.mock.calls[1]![0].sort()).toEqual(["log-b", "log-d"]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("rebuilds the node from the host's graph, so pins it stopped showing render again", () => {
+    const graph = wiredGraph();
+    const { container } = render(<GraphEditor initialGraph={graph} />);
+    const handles = () => [...nodeEl(container, "log-d").querySelectorAll(".react-flow__handle")].map((handle) => handle.getAttribute("data-handleid"));
+    expect(handles()).toEqual(["execIn", "execOut"]);
+    // The host's node gained a pin without a new graph object: the canvas still shows the old pins.
+    const pins = graph.nodes[3]!.data.__pins as SerializedPin[];
+    graph.nodes[3]!.data.__pins = [...pins, { id: "extra", name: "extra", kind: "exec", direction: "out", type: { kind: "exec" } }];
+    fireEvent.contextMenu(nodeBody(container, "log-c"));
+    fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+    expect(handles()).toEqual(["execIn", "execOut"]);
+    fireEvent.contextMenu(nodeBody(container, "log-d"));
+    fireEvent.click(item("refresh-node")!);
+    expect(handles()).toEqual(["execIn", "execOut", "extra"]);
+  });
+
+  const refreshKey = { key: "R", code: "KeyR", altKey: true, shiftKey: true };
+
+  it("refreshes the selected nodes from its key, and shows the key on the menu item", () => {
+    const onRefreshNodes = vi.fn();
+    const graph = wiredGraph();
+    const { container } = render(<GraphEditor initialGraph={graph} onRefreshNodes={onRefreshNodes} />);
+    const handles = () => nodeEl(container, "log-d").querySelectorAll(".react-flow__handle").length;
+    graph.nodes[3]!.data.__pins = [
+      ...(graph.nodes[3]!.data.__pins as SerializedPin[]),
+      { id: "extra", name: "extra", kind: "exec", direction: "out", type: { kind: "exec" } },
+    ];
+    engage();
+    // Nothing selected: the key is the browser's.
+    expect(browserKeepsKey(refreshKey)).toBe(true);
+    expect(onRefreshNodes).not.toHaveBeenCalled();
+    selectNodes(container, "log-b", "log-d");
+    expect(browserKeepsKey(refreshKey)).toBe(false);
+    expect(onRefreshNodes.mock.calls[0]![0].sort()).toEqual(["log-b", "log-d"]);
+    expect(handles()).toBe(3);
+    fireEvent.contextMenu(nodeBody(container, "log-d"));
+    expect(item("refresh-node")!.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+R");
+  });
+
+  it("takes no key on a read-only canvas, and follows a rebound chord", () => {
+    const onRefreshNodes = vi.fn();
+    const keybinds = { ...DEFAULT_GRAPH_KEYBINDS, refreshNodes: ["Alt+Shift+F"] };
+    const view = (readOnly: boolean) => (
+      <GraphKeybindsContext.Provider value={keybinds}>
+        <GraphEditor initialGraph={wiredGraph()} onRefreshNodes={onRefreshNodes} readOnly={readOnly} />
+      </GraphKeybindsContext.Provider>
+    );
+    const { container, rerender } = render(view(true));
+    engage();
+    fireEvent.click(nodeEl(container, "log-a"));
+    expect(browserKeepsKey({ key: "F", code: "KeyF", altKey: true, shiftKey: true })).toBe(true);
+    expect(onRefreshNodes).not.toHaveBeenCalled();
+    rerender(view(false));
+    engage();
+    fireEvent.click(nodeEl(container, "log-a"));
+    expect(browserKeepsKey(refreshKey)).toBe(true);
+    expect(browserKeepsKey({ key: "F", code: "KeyF", altKey: true, shiftKey: true })).toBe(false);
+    expect(onRefreshNodes.mock.calls).toEqual([[["log-a"]]]);
   });
 });
 

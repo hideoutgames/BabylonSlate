@@ -1,0 +1,79 @@
+# Scripts in TypeScript
+
+The [Execute Script](class/execute-script.md) node runs a short script inside a graph, for logic that is easier to write as code. You write the script in TypeScript or in plain JavaScript: every JavaScript script is also valid here. To write a whole class in TypeScript, use a [Code](../assets/code.md) asset ([Classes in Code](code.md)).
+
+## Add the node
+
+1. In **Add Node**, search for **Execute Script**, or for TypeScript, JavaScript or Code. It is in the **Debug** category.
+2. Select the node. In the **Inspector**, add pins under **Inputs** and **Outputs**. Each pin has a name and a type, and can be **Single**, **Array** or **Map**.
+3. Write the code in **Function Body** in the **Inspector**. The change applies when you leave the editor. For more room, tap the button next to **Function Body** to open it in its own tab ([Long text and code](../start/editor-tour.md#long-text-and-code)).
+
+The node keeps its execution input and output. Your pins appear between them.
+
+## Write the body
+
+The body is the inside of a function. Each input pin is a variable you can read, and each output pin is a variable you assign.
+
+For inputs **health** and **damage** (Float) and outputs **newHealth** (Float) and **died** (Bool):
+
+```ts
+newHealth = Math.max(0, health - damage);
+died = newHealth <= 0;
+```
+
+You can use TypeScript syntax: type annotations, `as`, generics, interfaces and type aliases, enums, the non-null `!` and `satisfies`:
+
+```ts
+interface Hit { amount: number; critical: boolean }
+const hit: Hit = { amount: damage, critical: damage > 50 };
+newHealth = Math.max(0, health - hit.amount * (hit.critical ? 2 : 1));
+died = newHealth <= 0;
+```
+
+- Outputs start at their type's default value, such as 0, false or an empty string, and keep whatever you assign.
+- An early `return` ends the body; outputs keep the values assigned so far.
+- Arrays arrive as JavaScript arrays and Maps as JavaScript `Map` objects. Objects keep their identity, so you can pass them on to other pins.
+- The body runs in strict mode. Assign outputs directly; declaring one again with `let` or `const` is an error.
+- The body runs straight through: **Out** continues as soon as it finishes, so `await` is not available.
+
+## Types
+
+Haptic removes the types when it compiles the script and does not check them. A wrong annotation, such as `const speed: string = 5`, is not an error, and the code runs as the JavaScript that is left. Only syntax errors are reported. Games always run that JavaScript, so a packaged game needs no TypeScript support.
+
+## Extension libraries
+
+The body can call the game library of any enabled [gameplay extension](../projects/extensions.md#gameplay-extensions) through `extensions`, named by its **Library Name**:
+
+```ts
+chance = extensions.weather.rainChance(humidity);
+```
+
+## Pin names
+
+Pin names are case-sensitive variable names. Each must be a valid identifier, must not be a reserved word or `extensions`, and must be unique across **Inputs** and **Outputs**. The **Inspector** shows an error under the lists when a name is not allowed, and the node fails when it runs.
+
+## Errors
+
+Syntax errors in the body, TypeScript syntax included, appear in **Compiler Results** with the line they are on. Tap the result to go to the node. Removing types never moves code to another line, so line numbers in errors always match the lines you wrote.
+
+## Trusted projects
+
+The body is not sandboxed: it runs with the same access as the rest of your game, in Play, in Simulate and in packaged games. So a project that came from somewhere else, such as a repository you cloned, a folder someone sent you or a template, must be trusted on this computer before its Execute Script runs. This is the same [Workspace Trust](../projects/extensions.md#trust-project-extensions) that holds back project extensions.
+
+- In a project this computer does not trust, **Play**, **Simulate**, **Preview Build** and packaging stop with a message when anything they would run contains Execute Script with code in its body. A Scene, Class or other asset that a running game loads later and that contains it stops loading with the same message.
+- The banner above the documents then names the assets. Choose **Trust Project**, or turn on **Trust This Project** under **Editor Utility Objects** in **Project Settings > General**. It takes effect at once; play again. Turning **Trust This Project** off takes effect at once too.
+- Projects you create in Haptic are trusted. Projects without Execute Script play as before, whether trusted or not.
+- [Open URL](class/open-url.md) and the nodes an [extension adds](../projects/extensions.md#graph-nodes) wait for trust the same way. When Play stops, one message names each of them with the assets that hold it.
+- Only nodes with code count: an empty body, or one of only spaces, does not. A body that holds only a comment counts. Nodes not connected to anything that runs are left out of the game, so they do not count either.
+- Trust belongs to the project's folder on this computer. Pulling changes into a trusted project with [Source Control](../projects/source-control.md) keeps it trusted, so review incoming Classes and Scenes for Execute Script before you play them.
+- A packaged game holds whatever Execute Script the project had when you packaged it. The game itself does not check again.
+- When you import assets or plugins that contain Execute Script, Haptic lists them first. See [Importing Assets](../editor/importing.md#assets-with-scripts).
+- [Code](../assets/code.md) assets wait for trust the same way.
+
+## Notes
+
+- Press <kbd>Ctrl</kbd>+<kbd>Space</kbd> for suggestions, <kbd>Enter</kbd> to accept one and <kbd>Esc</kbd> to close the list. You can change these keys in **Engine Settings > Keybinds** ([Keyboard Shortcuts](../start/shortcuts.md#code-editor)).
+- On touch screens, the code editor shows a key bar with a **Complete** button, braces, brackets, parentheses, semicolons, quotes, comparison signs and **Tab**. In a text tab, the editor and its key bar move up above the on-screen keyboard while it is open, so the line you are typing stays in view.
+- Only use code you trust, and review it in projects or plugins you import.
+- For most logic, regular nodes are easier to read and debug. Use this node for calculations or text handling that would need many nodes.
+- An Animation Graph's **Preview** never runs Execute Script.

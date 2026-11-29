@@ -1,4 +1,4 @@
-import { classIdForAssetPath, consoleCommandMetadataFromGraph, fnv1a, type TrustGatedNode } from "@haptic/core";
+import { classIdForAssetPath, consoleCommandMetadataFromGraph, findExecuteScriptNodes, fnv1a, type ScriptBodyTransform, type TrustGatedNode } from "@haptic/core";
 import { stripAssetFileSuffix } from "@haptic/assets";
 import {
   displayNodeTitle,
@@ -145,6 +145,8 @@ export function compileGraphDocument(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
+    /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
+    transformScriptBody?: ScriptBodyTransform;
   },
 ): ScriptBundleEntry | null {
   const graphId = options.graphId ?? "event-graph";
@@ -169,13 +171,14 @@ export function compileGraphDocument(
         otherClassGraphs: options.otherClassGraphs,
       })
     : null;
+  const registry = defaultNodeRegistry();
   const latentFunctions =
     options.latentFunctions ??
     collectLatentFunctions(
       serialized
         ? latentSourcesFromSerializedGraph(classId, serialized)
         : [],
-      defaultNodeRegistry(),
+      registry,
       parentOf,
     );
   const isLatentFunction = (targetClassId: string, functionName: string) =>
@@ -200,12 +203,13 @@ export function compileGraphDocument(
       compileGraph(logic, {
         assetGuid: options.path,
         className,
-        registry: defaultNodeRegistry(),
+        registry,
         tagRegistry: options.tagRegistry,
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
         isLatentFunction,
+        transformScriptBody: options.transformScriptBody,
       }),
     );
   }
@@ -227,7 +231,7 @@ export function compileGraphDocument(
         compileGraph(fnLogic, {
           assetGuid: options.path,
           className,
-          registry: defaultNodeRegistry(),
+          registry,
           tagRegistry: options.tagRegistry,
           exportName,
           stripDevelopmentOnly: options.stripDevelopmentOnly,
@@ -235,6 +239,7 @@ export function compileGraphDocument(
           instrumentExecutionTrace: options.instrumentExecutionTrace,
           localPreamble: localVariablePreamble(locals.map((local) => withVariableEnumDefault(local, options.enums))),
           isLatentFunction,
+          transformScriptBody: options.transformScriptBody,
         }),
       );
     }
@@ -244,30 +249,45 @@ export function compileGraphDocument(
       compileGraph(logic, {
         assetGuid: options.path,
         className,
-        registry: defaultNodeRegistry(),
+        registry,
         tagRegistry: options.tagRegistry,
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
         isLatentFunction,
+        transformScriptBody: options.transformScriptBody,
       }),
     );
   }
   if (compiledPieces.length === 0) return null;
-  let source = compiledPieces[0]!.source;
+  const firstSource = compiledPieces[0]!.source;
   const anchors = [...compiledPieces[0]!.anchors];
   const entryPoints = [...compiledPieces[0]!.entryPoints];
-  for (const extra of compiledPieces.slice(1)) {
-    const extraBody = extra.source
-      .split("\n")
-      .filter((line) => !line.startsWith("//# sourceURL"))
-      .join("\n");
-    const offset = source.split("\n").length - (source.endsWith("\n") ? 1 : 0);
-    source = `${source.replace(/\n$/, "")}\n${extraBody}`;
-    for (const anchor of extra.anchors) {
-      anchors.push({ ...anchor, line: anchor.line + offset });
+  let source = firstSource;
+  if (compiledPieces.length > 1) {
+    const parts: string[] = [firstSource.endsWith("\n") ? firstSource.slice(0, -1) : firstSource];
+    let lineOffset = countLines(parts[0]!);
+    for (let i = 1; i < compiledPieces.length; i++) {
+      const extra = compiledPieces[i]!;
+      const extraLines = extra.source.split("\n");
+      const filtered: string[] = [];
+      for (let j = 0; j < extraLines.length; j++) {
+        const line = extraLines[j]!;
+        if (!line.startsWith("//# sourceURL")) filtered.push(line);
+      }
+      // Trim trailing empty element from trailing newline so chunks join cleanly with "\n".
+      const hasTrailingNewline = filtered.length > 0 && filtered[filtered.length - 1] === "";
+      if (hasTrailingNewline) filtered.pop();
+      const chunk = filtered.join("\n");
+      parts.push(chunk);
+      for (let k = 0; k < extra.anchors.length; k++) {
+        const anchor = extra.anchors[k]!;
+        anchors.push({ ...anchor, line: anchor.line + lineOffset });
+      }
+      entryPoints.push(...extra.entryPoints);
+      lineOffset += filtered.length;
     }
-    entryPoints.push(...extra.entryPoints);
+    source = `${parts.join("\n")}\n`;
   }
   const metadata = classMetadataFromGraph(content, options.parentClassId, options.enums);
   const titled = bound ?? serialized;
@@ -283,6 +303,14 @@ export function compileGraphDocument(
     ...(components ? { components } : {}),
     ...trustGatedField(compiledPieces.flatMap((piece) => piece.trustGatedNodes)),
   };
+}
+
+function countLines(text: string): number {
+  let count = 1;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) count++;
+  }
+  return count;
 }
 
 /** The bundle's `trustGatedNodes`, one per node id, left out when the module carries none. */
@@ -424,6 +452,14 @@ function compileEdgeFingerprint(
   return [...edges].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+const functionSliceFingerprints = new WeakMap<
+  NonNullable<SerializedGraph["functionGraphs"]>[string],
+  {
+    nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>;
+    edges: SerializedGraph["edges"];
+  }
+>();
+
 function compileFunctionGraphFingerprint(
   functionGraphs: SerializedGraph["functionGraphs"],
 ): Record<
@@ -433,13 +469,17 @@ function compileFunctionGraphFingerprint(
     edges: SerializedGraph["edges"];
   }
 > {
-  const entries = Object.entries(functionGraphs ?? {}).map(([id, slice]) => [
-    id,
-    {
-      nodes: compileNodeFingerprint(slice.nodes),
-      edges: compileEdgeFingerprint(slice.edges),
-    },
-  ]);
+  const entries = Object.entries(functionGraphs ?? {}).map(([id, slice]) => {
+    let cached = functionSliceFingerprints.get(slice);
+    if (!cached) {
+      cached = {
+        nodes: compileNodeFingerprint(slice.nodes),
+        edges: compileEdgeFingerprint(slice.edges),
+      };
+      functionSliceFingerprints.set(slice, cached);
+    }
+    return [id, cached] as const;
+  });
   entries.sort(([a], [b]) => String(a).localeCompare(String(b)));
   return Object.fromEntries(entries);
 }
@@ -516,6 +556,11 @@ export type GraphCompileCacheOptions = {
   structs?: HydrateGraphOptions["structs"];
   dataDefinitions?: HydrateGraphOptions["dataDefinitions"];
   tagRegistry?: TagRegistry;
+  /**
+   * Strips Execute Script bodies' types (`typeScriptStripperFor`). Every editor compile of graphs
+   * holding a body passes it; without it a body compiles as JavaScript. Part of the cache key.
+   */
+  transformScriptBody?: ScriptBodyTransform;
 };
 
 function typeSchemasFingerprint(
@@ -576,7 +621,23 @@ function graphDocumentCompileCacheKey(
     inputAssets: options.inputAssets ?? [],
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
+    stripsTypeScript: options.transformScriptBody !== undefined,
   });
+}
+
+/** O(N) UTF-16 char estimate for a cached compile result without `JSON.stringify` over compiled JS. */
+function compiledValueChars(value: ScriptBundleEntry | ScriptBundleEntry[] | null): number {
+  if (value === null) return 4;
+  if (Array.isArray(value)) {
+    let total = 2;
+    for (const entry of value) total += compiledBundleChars(entry);
+    return total;
+  }
+  return compiledBundleChars(value);
+}
+
+function compiledBundleChars(entry: ScriptBundleEntry): number {
+  return entry.source.length + entry.assetGuid.length + entry.classId.length + entry.entryPoints.length * 64 + entry.anchors.length * 48 + 128;
 }
 
 /** Unowned editor compiles use bounded retention; scoped Play uses AssetLoadingService. */
@@ -630,7 +691,7 @@ export class GraphScriptCompileCache {
     const token = `${kind}:${key}`;
     this.forget(token);
     // Include both retained key strings, UTF-16 serialized result, and entry overhead.
-    const bytes = (key.length + token.length + JSON.stringify(value).length) * 2 + 128;
+    const bytes = (key.length + token.length + compiledValueChars(value)) * 2 + 128;
     if (!this.maxEntries || bytes > this.maxBytes) return false;
     while (this.recent.size >= this.maxEntries || this.bytes + bytes > this.maxBytes) {
       this.forget(this.recent.keys().next().value!);
@@ -658,6 +719,14 @@ export class GraphScriptCompileCache {
   }
 }
 
+/**
+ * The transform for one document: only one holding Execute Script uses it, so the others keep the
+ * cache entries a compile without it made (Compile on Save, a closure with no TypeScript).
+ */
+function transformFor(document: unknown, transform: ScriptBodyTransform | undefined): ScriptBodyTransform | undefined {
+  return transform && findExecuteScriptNodes(document).length > 0 ? transform : undefined;
+}
+
 function compileGraphDocumentCached(
   doc: {
     path: string;
@@ -676,6 +745,7 @@ function compileGraphDocumentCached(
     throwOnError?: boolean;
   },
 ): ScriptBundleEntry | null {
+  options = { ...options, transformScriptBody: transformFor(doc.content, options.transformScriptBody) };
   const cache = options.cache;
   const key = cache ? graphDocumentCompileCacheKey(doc, options) : null;
   if (cache && key && cache.graphs.has(key)) {
@@ -699,6 +769,7 @@ function compileGraphDocumentCached(
       latentFunctions: options.latentFunctions,
       parentOf: options.parentOf,
       otherClassGraphs: options.otherClassGraphs,
+      transformScriptBody: options.transformScriptBody,
     });
     if (cache && key) cache.retainGraph(key, script);
     return script;
@@ -902,6 +973,7 @@ function animGraphCompileCacheKey(
     types: options.typesFingerprint,
     dataAssets: options.dataFingerprint,
     inputAssets: options.inputAssets,
+    stripsTypeScript: options.transformScriptBody !== undefined,
     document,
   });
 }
@@ -949,6 +1021,7 @@ function compileAnimGraphDocument(
       registry: defaultNodeRegistry(),
       stripDevelopmentOnly: options.stripDevelopmentOnly,
       tagRegistry: options.tagRegistry,
+      transformScriptBody: options.transformScriptBody,
     });
     scripts.push({
       assetGuid: entry.path,
@@ -976,6 +1049,7 @@ function compileAnimGraphDocument(
       registry: defaultNodeRegistry(),
       stripDevelopmentOnly: options.stripDevelopmentOnly,
       tagRegistry: options.tagRegistry,
+      transformScriptBody: options.transformScriptBody,
     });
     if (!compiled) continue;
     scripts.push({
@@ -1013,15 +1087,16 @@ export function compileAnimGraphScripts(
     dataFingerprint: fnv1a(JSON.stringify(options.dataAssets ?? [])),
   };
   for (const entry of documents) {
+    const transformScriptBody = transformFor(entry.document, options.transformScriptBody);
     const cache = options.cache;
-    const key = cache ? animGraphCompileCacheKey(entry, cacheOptions) : null;
+    const key = cache ? animGraphCompileCacheKey(entry, { ...cacheOptions, transformScriptBody }) : null;
     if (cache && key && cache.animGraphs.has(key)) {
       scripts.push(...(cache.getAnimation(key) ?? []));
       continue;
     }
     try {
       if (cache) cache.compiles += 1;
-      const compiled = compileAnimGraphDocument(entry, options);
+      const compiled = compileAnimGraphDocument(entry, { ...options, transformScriptBody });
       if (cache && key) cache.retainAnimation(key, compiled);
       scripts.push(...compiled);
     } catch (error) {

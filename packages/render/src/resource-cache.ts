@@ -1,12 +1,14 @@
-import { installedAssetHeader, installedEnvironmentInfo, environmentTextureContainer, readEnvironmentTextureInfo, isKtx2Bytes, sniffImageSize, sniffKtx2Size } from "@haptic/assets";
+import { installedAssetHeader, installedEnvironmentInfo, environmentTextureContainer, readEnvironmentTextureInfo, isKtx2Bytes, RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader, sniffImageSize, sniffKtx2Size } from "@haptic/assets";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Scene } from "@babylonjs/core/scene";
 import type { MaterialTextureFilter } from "@haptic/shader-graph";
 import { CubeTexture, type ICubeTextureCreationOptions } from "@babylonjs/core/Materials/Textures/cubeTexture";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { InternalTextureSource, type InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
+import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { assetByteFingerprint as contentKey } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { trackMaterialTexture } from "./nearest-textures";
@@ -173,6 +175,8 @@ function textureSourceSize(bytes: Uint8Array): TextureSourceSize | null {
     const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     return { ...ktx2, ktx2MipLevels: Math.max(1, header.getUint32(40, true)) };
   }
+  const rawRgba = readRawRgbaTextureHeader(bytes);
+  if (rawRgba) return rawRgba;
   return ktx2 ?? sniffImageSize(bytes);
 }
 
@@ -362,6 +366,23 @@ export class ResourceCache {
   private totalBytes = 0;
   private handover: TextureHandover | null = null;
   private handoverGeneration = 0;
+
+  /** True when this exact texture variant is already live in `cache` and ready (zero decode work); static to keep the per-handle owner surface unchanged. */
+  static hasReadyTexture(
+    cache: ResourceCache,
+    assetGuid: string,
+    engine: AbstractEngine,
+    bytes: Uint8Array | Blob,
+    options: TextureSamplingOptions = {},
+  ): boolean {
+    const normalized = {
+      ...options,
+      anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)),
+    };
+    const existing = cache.entries.get(`${assetGuid}\0${contentKey(bytes)}`);
+    const texture = existing ? liveTexture(existing, samplingKey(normalized)) : undefined;
+    return Boolean(texture && texture.isReady());
+  }
 
   /** A lease owns one exact generation. Reading its resource never acquires again. */
   acquireTexture(assetGuid: string, engine: AbstractEngine, bytes: Uint8Array | Blob,
@@ -686,9 +707,10 @@ export class ResourceCache {
     const uploadKey = uploadSamplingKey(options);
     const ktx2 = ktx2LoaderHints(bytes);
     const raw = asUint8Array(bytes);
-    // Babylon decodes a 2D KTX2 from the buffer it is given and never fetches its URL; every other upload (a cube, a
-    // Blob input, an image, whose loader fetches the URL and never reads a buffer) loads from the entry's Blob.
-    const fromBuffer = !options.isCube && raw !== null && ktx2.mimeType !== undefined;
+    const rawRgba = !options.isCube && raw !== null ? readRawRgbaTextureHeader(raw) : null;
+    // Babylon decodes a 2D KTX2 from the buffer it is given and never fetches its URL; raw RGBA uploads
+    // directly through RawTexture without any Blob URL or PNG decode. Every other upload loads from Blob.
+    const fromBuffer = !options.isCube && raw !== null && (ktx2.mimeType !== undefined || rawRgba !== null);
     const blobUrl = this.uploadUrl(entry, uploadKey, fromBuffer ? null : bytes);
     // Babylon 9.29 uploads a block-compressed KTX2 without invertY (it sets
     // no UNPACK_FLIP_Y) and, unlike KTX1 and .basis,
@@ -708,6 +730,25 @@ export class ResourceCache {
           prefiltered: !!environment,
           createPolynomials: !!environment,
         }, preparation)
+      : rawRgba && raw !== null
+        ? (() => {
+            const rawTex = new RawTexture(
+              raw.subarray(RAW_RGBA_TEXTURE_HEADER_BYTES),
+              rawRgba.width,
+              rawRgba.height,
+              Constants.TEXTUREFORMAT_RGBA,
+              engine,
+              !(options.noMipmap ?? false),
+              options.invertY !== false,
+              options.samplingMode ?? Texture.TRILINEAR_SAMPLINGMODE,
+              Constants.TEXTURETYPE_UNSIGNED_BYTE,
+              undefined,
+              false,
+            );
+            rawTex.name = blobUrl;
+            rawTex.url = blobUrl;
+            return rawTex;
+          })()
       : new Texture(blobUrl, engine, {
           noMipmap: options.noMipmap ?? false,
           invertY: options.invertY !== false && !flipV,
@@ -715,8 +756,13 @@ export class ResourceCache {
           useSRGBBuffer: false,
           mimeType: ktx2.mimeType,
           forcedExtension: ktx2.forcedExtension,
-          // A copy: the decoder may take ownership of the buffer it is given.
-          buffer: fromBuffer ? raw.slice() : undefined,
+          // Copy only when KTX2 worker threads are active (they transfer and detach the buffer)
+          // or when the view is a slice into a larger ArrayBuffer.
+          buffer: fromBuffer
+            ? (KhronosTextureContainer2.DefaultNumWorkers === 0 && raw.byteOffset === 0 && raw.byteLength === raw.buffer.byteLength
+              ? raw
+              : raw.slice())
+            : undefined,
           onLoad: preparation.onLoad, onError: preparation.onError,
         });
     } catch (error) {

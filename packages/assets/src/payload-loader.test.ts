@@ -60,7 +60,7 @@ describe("bounded catalog and payload loading", () => {
       kind === "blob" && options?.signal ? stalled<Uint8Array>(options.signal) : readBinary(path, options));
     const readRange = storage.readBinaryRange.bind(storage);
     const rangeRead = vi.spyOn(storage, "readBinaryRange").mockImplementation((path, offset, length, revision, options) =>
-      kind === "inline" && offset === locator.payloadOffset && options?.signal
+      ((kind === "inline" && offset === locator.payloadOffset) || (kind === "blob" && path.startsWith("assets/.blobs/"))) && options?.signal
         ? stalled<Awaited<ReturnType<typeof readRange>>>(options.signal)
         : readRange(path, offset, length, revision, options));
     const load = registry.readChunk("asset", "source", locator.revision, { signal: controller.signal });
@@ -229,10 +229,11 @@ describe("bounded catalog and payload loading", () => {
     }));
     const { header: catalog, locator } = await readAssetCatalog(storage, "assets/blob.hasset");
     const selected = catalog.chunks[0]!;
-    const fullReads = vi.spyOn(storage, "readBinary");
+    const rangeReads = vi.spyOn(storage, "readBinaryRange");
     const loader = new AccountedPayloadLoader(storage);
     expect(await loader.loadChunk(locator, selected)).toEqual(new Uint8Array([1, 2]));
-    expect(fullReads.mock.calls.map(([path]) => path)).toEqual([`assets/.blobs/${selected.sha256}`]);
+    const blobRangeReads = rangeReads.mock.calls.filter(([path]) => path.startsWith("assets/.blobs/"));
+    expect(blobRangeReads.map(([path]) => path)).toEqual([`assets/.blobs/${selected.sha256}`]);
     await storage.writeBinary(`assets/.blobs/${selected.sha256}`, new Uint8Array([9, 9]));
     loader.resetAccounting();
     await expect(loader.loadChunk(locator, selected)).rejects.toThrow("Hash mismatch");
@@ -390,5 +391,86 @@ describe("bounded catalog and payload loading", () => {
     const loader = new AccountedPayloadLoader(storage);
     await expect(loader.loadChunk(old.locator, old.header.chunks[0]!)).rejects.toThrow("Asset changed");
     expect(loader.accountedPayloadBytes).toBe(0);
+  });
+
+  it("reads an inline chunk on strong storage in one range read and caches verified hashes per storageRevision", async () => {
+    const storage = await fixture();
+    const path = "assets/inline-fast.hasset";
+    const payload = new Uint8Array([11, 22, 33, 44]);
+    await storage.writeBinary(path, await encodeHasset({ header, chunks: [chunk("source", payload)] }));
+    const { header: catalog, locator } = await readAssetCatalog(storage, path);
+    const entry = catalog.chunks[0]!;
+    const loader = new AccountedPayloadLoader(storage);
+    const rangeSpy = vi.spyOn(storage, "readBinaryRange");
+    const digestSpy = vi.spyOn(crypto.subtle, "digest");
+
+    // First read: exactly 1 range read (no post-read validateAssetSourceLocator) and 1 SHA-256 verification.
+    expect(await loader.loadChunk(locator, entry)).toEqual(payload);
+    expect(rangeSpy).toHaveBeenCalledTimes(1);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+
+    // Second read at the same storageRevision: still 1 range read and 0 SHA-256 calls.
+    expect(await loader.loadChunk(locator, entry)).toEqual(payload);
+    expect(rangeSpy).toHaveBeenCalledTimes(2);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+
+    // A rewritten file bumps storageRevision, forcing re-verification and rejecting corruption.
+    const nextPayload = new Uint8Array([55, 66, 77, 88]);
+    await storage.writeBinary(path, await encodeHasset({ header, chunks: [chunk("source", nextPayload)] }));
+    const next = await readAssetCatalog(storage, path);
+    const badEntry = { ...next.header.chunks[0]!, sha256: "0".repeat(64) };
+    digestSpy.mockClear();
+    await expect(loader.loadChunk(next.locator, badEntry)).rejects.toThrow("Hash mismatch");
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+    rangeSpy.mockRestore();
+    digestSpy.mockRestore();
+  });
+
+  it("caches verified externalized blob hashes per strong blob revision and re-hashes on overwrite", async () => {
+    const storage = await fixture();
+    const blobs = createVfsBlobStore(storage);
+    const payload = new Uint8Array([10, 20, 30, 40, 50]);
+    await storage.writeBinary("assets/blob-fast.hasset", await encodeHasset({
+      header, chunks: [chunk("source", payload)],
+      blobThreshold: 1, writeBlob: (hash, data) => blobs.writeBlob(hash, data),
+    }));
+    const { header: catalog, locator } = await readAssetCatalog(storage, "assets/blob-fast.hasset");
+    const entry = catalog.chunks[0]!;
+    const loader = new AccountedPayloadLoader(storage, { blobs });
+    const digestSpy = vi.spyOn(crypto.subtle, "digest");
+    const rangeSpy = vi.spyOn(storage, "readBinaryRange");
+
+    // First read: single atomic range read for the blob + 1 SHA-256 verification.
+    expect(await loader.loadChunk(locator, entry)).toEqual(payload);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+    expect(rangeSpy.mock.calls.filter(([path]) => path.startsWith("assets/.blobs/"))).toHaveLength(1);
+
+    // Second read at the same strong blob revision: single atomic range read and 0 SHA-256 calls.
+    expect(await loader.loadChunk(locator, entry)).toEqual(payload);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+    expect(rangeSpy.mock.calls.filter(([path]) => path.startsWith("assets/.blobs/"))).toHaveLength(2);
+
+    // Same-size in-place corruption bumps the blob's strong revision, forcing re-hash and rejection.
+    await storage.writeBinary(`assets/.blobs/${entry.sha256}`, new Uint8Array([99, 99, 99, 99, 99]));
+    await expect(loader.loadChunk(locator, entry)).rejects.toThrow("Hash mismatch");
+    expect(digestSpy).toHaveBeenCalledTimes(2);
+    rangeSpy.mockRestore();
+    digestSpy.mockRestore();
+  });
+
+  it("memoizes AssetRegistry.list() across calls until an asset index change occurs", async () => {
+    const storage = await fixture();
+    await storage.writeBinary("assets/one.hasset", await encodeHasset({ header: { ...header, guid: "one" }, chunks: [] }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const first = registry.list();
+    const second = registry.list();
+    expect(second).toBe(first);
+    expect(registry.list({ type: "Model" })).toBe(registry.list({ type: "Model" }));
+    await storage.writeBinary("assets/two.hasset", await encodeHasset({ header: { ...header, guid: "two" }, chunks: [] }));
+    await registry.reindexPath("assets/two.hasset");
+    const after = registry.list();
+    expect(after).not.toBe(first);
+    expect(after).toHaveLength(2);
   });
 });

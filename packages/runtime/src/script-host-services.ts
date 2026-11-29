@@ -53,6 +53,7 @@ import type { RuntimeDataApi } from "./data-catalog";
 import type { LogSeverity } from "./log-ring";
 import type { TweenRequest } from "./tween-runtime";
 import type { RegisteredPostProcess } from "./scene-post-process";
+import type { Text2DAppearOperation } from "./text2d-appear-runtime";
 
 
 /** A compiled script node, as diagnostics locate it. */
@@ -81,6 +82,24 @@ export interface SlotClipLoader {
   loadSlotClip(component: ActorComponent, guid: string, play: SlotClipLoad): void;
 }
 
+export type AnimGraphSlotPlayRequest = {
+  animation: string;
+  slot: string;
+  blendInSeconds: number;
+  blendOutSeconds: number;
+  playRate: number;
+  loopCount: number;
+  startSeconds: number;
+};
+
+export type AnimGraphTargetControl = {
+  getCurrentState(target: unknown): { id: string; name: string } | null;
+  jumpToState(target: unknown, state: string): void;
+  playSlotAnimation(target: unknown, request: AnimGraphSlotPlayRequest, clips?: SlotClipLoader): number;
+  stopSlotAnimation(target: unknown, slot: string, blendOutSeconds: number): void;
+  isSlotActive(target: unknown, slot: string): boolean;
+};
+
 export type AnimGraphControl = {
   getVariable(name: string): unknown;
   setVariable(name: string, value: unknown): void;
@@ -90,15 +109,7 @@ export type AnimGraphControl = {
    * Play Slot Animation: queues the play for the next evaluation, or, when `clips` must load its clip first, once it
    * has loaded; its handle, or 0 when it cannot play.
    */
-  playSlotAnimation(request: {
-    animation: string;
-    slot: string;
-    blendInSeconds: number;
-    blendOutSeconds: number;
-    playRate: number;
-    loopCount: number;
-    startSeconds: number;
-  }, clips?: SlotClipLoader): number;
+  playSlotAnimation(request: AnimGraphSlotPlayRequest, clips?: SlotClipLoader): number;
   stopSlotAnimation(slot: string, blendOutSeconds: number): void;
   isSlotActive(slot: string): boolean;
 };
@@ -247,7 +258,7 @@ export interface ScriptHostServices {
     classId: string,
     transform?: unknown,
   ): unknown;
-  animGraphControl?(target: unknown): AnimGraphControl | null;
+  animGraphs?: AnimGraphTargetControl;
   /** Play Slot Animation's waits: true once the play blends out, or for `completed` once it has played through. */
   waitSlotAnimation?(handle: number, phase: "blendOut" | "completed", owner?: EngineObject | null): PromiseLike<boolean> | boolean;
   spawnActor?(classId: string, transform?: unknown, owner?: EngineObject | null): Actor | null;
@@ -288,6 +299,8 @@ export interface ScriptHostServices {
   reportError(error: unknown): void;
   /** Debugger loop guard; omitted in release players. */
   checkInfiniteLoop?(): void;
+  /** Shared mutable loop-guard counter for inline fast-path checks in compiled scripts. */
+  loopGuard?: import("@haptic/debugger").InfiniteLoopCounter;
   /**
    * Resolve a backend physics actor id to a live Actor. Missing / destroyed
    * actors must return undefined so query nodes never surface string ids.
@@ -512,8 +525,10 @@ export interface ScriptHostServices {
   updateIllumination?(target: unknown): void;
   paint2D?(component: ActorComponent, operation: string, args: Record<string, unknown>): boolean;
   uiControlFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): boolean;
-  text2DAppear?(component: ActorComponent, operation: "triggerAppear" | "play" | "playReverse"): void;
+  text2DAppear?(component: ActorComponent, operation: Text2DAppearOperation): void;
   text2DAppearProgress?(component: ActorComponent): number;
+  /** A MeshComponent's Inside Frustum (`InsideFrustumWatches.read`); false where nothing renders. */
+  insideFrustum?(component: ActorComponent): boolean;
   refreshComponent?(component: ActorComponent, propertyName?: string): void;
   dynamicMeshFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;
   movementFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;

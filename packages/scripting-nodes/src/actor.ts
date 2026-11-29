@@ -11,12 +11,17 @@ import {
 } from "@haptic/scripting";
 import { selfActorPin, subject } from "./self-pin";
 import { liveReferenceCall } from "./live-reference";
+import { pinDefaultClassId } from "./selector-typed-output";
+
+/** The Actor Class picked on the Class pin, or Actor; Out is typed as it. */
+const pickedActorClass = (properties: Record<string, unknown>) => pinDefaultClassId(properties, "classId", "Actor");
 
 /**
  * The Spawn Actor nodes prepare the Class, then create the actor. Async lets
  * gameplay run while the Class prepares; Blocking prepares at High priority and
  * holds the simulation meanwhile, like Load Class (Blocking). The deferred pair
- * stops before Begin Play, for Finish Deferred Spawn Actor.
+ * stops before Begin Play, for Finish Deferred Spawn Actor. Out is typed as
+ * the Class picked on the node, or the Class wired in.
  */
 function spawnNode(
   id: string,
@@ -29,12 +34,12 @@ function spawnNode(
     title,
     category: "actor",
     latent: true,
-    pins: () => [
+    pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       pin("classId", "classId", "in", classRef("Actor")),
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
-      pin("out", "out", "out", objectRef("Actor")),
+      pin("out", "out", "out", objectRef(pickedActorClass(properties))),
     ],
     codegen: (ctx) => {
       const options = blocking ? ", { blocking: true }" : "";
@@ -114,9 +119,9 @@ export const actorNodes: NodeDefinition[] = [
     title: "Get All Actors Of Class",
     category: "actor",
     pure: true,
-    pins: () => [
+    pins: (properties) => [
       pin("classId", "Class", "in", classRef("Actor")),
-      pin("out", "Out", "out", arrayOf(objectRef("Actor"))),
+      pin("out", "Out", "out", arrayOf(objectRef(pickedActorClass(properties)))),
     ],
     codegen: (ctx) => ({
       out: `ctx.getAllActorsOfClass(${ctx.input("classId")})`,
@@ -127,9 +132,9 @@ export const actorNodes: NodeDefinition[] = [
     title: "Get Actor Of Class",
     category: "actor",
     pure: true,
-    pins: () => [
+    pins: (properties) => [
       pin("classId", "Class", "in", classRef("Actor")),
-      pin("out", "Out", "out", objectRef("Actor")),
+      pin("out", "Out", "out", objectRef(pickedActorClass(properties))),
     ],
     codegen: (ctx) => ({
       out: `ctx.getActorOfClass(${ctx.input("classId")})`,

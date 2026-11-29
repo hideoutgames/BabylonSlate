@@ -1,14 +1,34 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { CommandMessage } from "@haptic/bridge";
-import type { SpriteAnimationPayload, SpritePayload } from "@haptic/assets";
-import { flipSpriteAnimationFrame, spriteAnimationFrameAt } from "@haptic/assets";
+import type { SpriteAnimationPayload, SpritePayload, TileUv } from "@haptic/assets";
+import { spriteAnimationFrameAt } from "@haptic/assets";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
 import { applyAlbedoTexture, applySpriteVisibility, type MeshAssetContext } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
-import type { AnimLayerMaskRef } from "@haptic/core";
+import type { AnimBoneModifier, AnimLayerBlend, AnimLayerMaskRef } from "@haptic/core";
 import { applyPose, poseRigFor, type PoseAdditive, type PoseClip, type PoseLayering } from "./anim-pose";
 import { batchedSpriteOf, ejectBatchedSprite } from "./world-sprite-batcher";
+
+const scratchFlipUv: TileUv = { u0: 0, v0: 0, u1: 1, v1: 1 };
+const scratchFlipPivot = { x: 0, y: 0 };
+const scratchBatchedFrame: {
+  textureGuid: string | null;
+  assets: MeshAssetContext | undefined;
+  uv: TileUv | null;
+  width: number;
+  height: number;
+  pivotX: number;
+  pivotY: number;
+} = {
+  textureGuid: null,
+  assets: undefined,
+  uv: null,
+  width: 0,
+  height: 0,
+  pivotX: 0,
+  pivotY: 0,
+};
 
 /**
  * Bind a Sprite Animation asset frame (texture, region, size, pivot) onto the sprite quad; a sheet cell shows its
@@ -29,28 +49,59 @@ export function applySpriteAnimationAssetFrame(
 ): void {
   const authored = spriteAnimationFrameAt(payload, normalisedTime);
   if (!authored) return;
-  const frame = flipSpriteAnimationFrame(authored, options?.flipX, options?.flipY);
+  const flipX = options?.flipX;
+  const flipY = options?.flipY;
+  let uv: TileUv | null;
+  let pivotX: number;
+  let pivotY: number;
+  if (!flipX && !flipY) {
+    uv = authored.uv ?? null;
+    pivotX = authored.pivot.x;
+    pivotY = authored.pivot.y;
+  } else {
+    const srcUv = authored.uv;
+    const u0 = srcUv ? srcUv.u0 : 0;
+    const v0 = srcUv ? srcUv.v0 : 0;
+    const u1 = srcUv ? srcUv.u1 : 1;
+    const v1 = srcUv ? srcUv.v1 : 1;
+    scratchFlipUv.u0 = flipX ? u1 : u0;
+    scratchFlipUv.u1 = flipX ? u0 : u1;
+    scratchFlipUv.v0 = flipY ? v1 : v0;
+    scratchFlipUv.v1 = flipY ? v0 : v1;
+    uv = scratchFlipUv;
+    pivotX = flipX ? 1 - authored.pivot.x : authored.pivot.x;
+    pivotY = flipY ? 1 - authored.pivot.y : authored.pivot.y;
+  }
   const ppu =
     options?.pixelsPerUnit && options.pixelsPerUnit > 0
       ? options.pixelsPerUnit
       : 100;
+  const width = (authored.width ?? 100) / ppu;
+  const height = (authored.height ?? 100) / ppu;
+  const textureGuid = authored.textureGuid || null;
   const batched = batchedSpriteOf(mesh);
   if (batched) {
-    batched.updateFrame(options?.layer ?? "primary", {
-      textureGuid: frame.textureGuid || null,
-      assets: options?.assets,
-      uv: frame.uv ?? null,
-      width: (frame.width ?? 100) / ppu,
-      height: (frame.height ?? 100) / ppu,
-      pivotX: frame.pivot.x,
-      pivotY: frame.pivot.y,
-    });
+    scratchBatchedFrame.textureGuid = textureGuid;
+    scratchBatchedFrame.assets = options?.assets;
+    scratchBatchedFrame.uv = uv;
+    scratchBatchedFrame.width = width;
+    scratchBatchedFrame.height = height;
+    scratchBatchedFrame.pivotX = pivotX;
+    scratchBatchedFrame.pivotY = pivotY;
+    try {
+      batched.updateFrame(options?.layer ?? "primary", scratchBatchedFrame);
+    } finally {
+      scratchBatchedFrame.assets = undefined;
+      scratchBatchedFrame.uv = null;
+    }
     return;
   }
-  options?.applyTexture?.(mesh, frame.textureGuid || null);
-  setSpriteQuadUvs(mesh, frame.uv);
+  options?.applyTexture?.(mesh, textureGuid);
+  setSpriteQuadUvs(mesh, uv);
   // The frame's pivot sits on the actor origin, where the box2d collider is centred.
-  setSpriteQuadSize(mesh, (frame.width ?? 100) / ppu, (frame.height ?? 100) / ppu, frame.pivot);
+  scratchFlipPivot.x = pivotX;
+  scratchFlipPivot.y = pivotY;
+  setSpriteQuadSize(mesh, width, height, scratchFlipPivot);
 }
 
 type AnimStateCommand = Extract<CommandMessage, { type: "animState" }>;
@@ -67,6 +118,36 @@ interface SpriteAnimSlot {
   applyTexture?: (mesh: Mesh, textureGuid: string | null | undefined) => void;
 }
 
+function ensurePlaySpriteOverlayMesh(
+  binding: SnapshotSceneBinding,
+  slotId: number,
+  mesh: Mesh,
+  payload: SpritePayload,
+): Mesh {
+  if (!binding.spriteOverlays) binding.spriteOverlays = new Map();
+  let overlay = binding.spriteOverlays.get(slotId);
+  if (!overlay || overlay.isDisposed()) {
+    overlay = createSpriteQuad(
+      mesh.getScene(),
+      `${mesh.name}-blend`,
+      payload,
+      payload.pixelsPerUnit ?? binding.pixelsPerUnit,
+    );
+    overlay.parent = mesh;
+    overlay.visibility = 0;
+    // Babylon does not inherit `isVisible`: a hidden actor's overlay starts hidden (`setPlayVisualVisibility`).
+    overlay.isVisible = mesh.isVisible;
+    overlay.alphaIndex = mesh.alphaIndex;
+    overlay.renderingGroupId = mesh.renderingGroupId;
+    overlay.metadata = { ...(mesh.metadata ?? {}) };
+    applyAlbedoTexture(overlay, mesh.getScene(), payload.textureGuid, binding, {
+      shadingMode: binding.meshSorting.get(slotId)?.shadingMode ?? "2d",
+    });
+    binding.spriteOverlays.set(slotId, overlay);
+  }
+  return overlay;
+}
+
 export function resolvePlaySpriteSlot(
   binding: SnapshotSceneBinding,
   payloads: ReadonlyMap<string, SpritePayload> | undefined,
@@ -81,30 +162,7 @@ export function resolvePlaySpriteSlot(
     mesh,
     payload,
     overlayMesh: binding.spriteOverlays?.get(slotId),
-    ensureOverlayMesh: () => {
-      if (!binding.spriteOverlays) binding.spriteOverlays = new Map();
-      let overlay = binding.spriteOverlays.get(slotId);
-      if (!overlay || overlay.isDisposed()) {
-        overlay = createSpriteQuad(
-          mesh.getScene(),
-          `${mesh.name}-blend`,
-          payload,
-          payload.pixelsPerUnit ?? binding.pixelsPerUnit,
-        );
-        overlay.parent = mesh;
-        overlay.visibility = 0;
-        // Babylon does not inherit `isVisible`: a hidden actor's overlay starts hidden (`setPlayVisualVisibility`).
-        overlay.isVisible = mesh.isVisible;
-        overlay.alphaIndex = mesh.alphaIndex;
-        overlay.renderingGroupId = mesh.renderingGroupId;
-        overlay.metadata = { ...(mesh.metadata ?? {}) };
-        applyAlbedoTexture(overlay, mesh.getScene(), payload.textureGuid, binding, {
-          shadingMode: binding.meshSorting.get(slotId)?.shadingMode ?? "2d",
-        });
-        binding.spriteOverlays.set(slotId, overlay);
-      }
-      return overlay;
-    },
+    ensureOverlayMesh: () => ensurePlaySpriteOverlayMesh(binding, slotId, mesh, payload),
     assets: binding,
   };
 }
@@ -269,8 +327,11 @@ function findIndexedClip(
   }
   for (;;) {
     let moved = false;
-    // In list order either way: the entries naming the guid as well hold only matches.
-    const named = clipAssetGuid ? index.byClip.get(clipKey(clipName, clipAssetGuid)) : index.byName.get(clipName);
+    // Check `byName` first so unique clip names avoid concatenating a `clipKey` string on every lookup.
+    const byName = index.byName.get(clipName);
+    const named = clipAssetGuid && byName && byName.length > 1
+      ? index.byClip.get(clipKey(clipName, clipAssetGuid))
+      : byName;
     if (named) {
       for (let i = 0; i < named.length; i++) {
         const entry = named[i]!;
@@ -300,6 +361,15 @@ function findClip(
   return undefined;
 }
 
+const scratchSpriteFrameOptions: {
+  applyTexture?: (mesh: Mesh, textureGuid: string | null | undefined) => void;
+  assets?: MeshAssetContext;
+  pixelsPerUnit?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  layer?: "primary" | "secondary";
+} = {};
+
 /** False when the layer names no loaded Sprite Animation: the quad keeps showing what it showed. */
 function applySpriteLayer(
   slot: SpriteAnimSlot,
@@ -311,14 +381,18 @@ function applySpriteLayer(
     ? slot.spriteAnimations?.get(layer.clipAssetGuid)
     : undefined;
   if (!animation) return false;
-  applySpriteAnimationAssetFrame(mesh, animation, layer.normalisedTime, {
-    applyTexture: slot.applyTexture,
-    assets: slot.assets,
-    pixelsPerUnit: slot.payload.pixelsPerUnit,
-    flipX: layer.flipX,
-    flipY: layer.flipY,
-    layer: targetLayer,
-  });
+  scratchSpriteFrameOptions.applyTexture = slot.applyTexture;
+  scratchSpriteFrameOptions.assets = slot.assets;
+  scratchSpriteFrameOptions.pixelsPerUnit = slot.payload.pixelsPerUnit;
+  scratchSpriteFrameOptions.flipX = layer.flipX;
+  scratchSpriteFrameOptions.flipY = layer.flipY;
+  scratchSpriteFrameOptions.layer = targetLayer;
+  try {
+    applySpriteAnimationAssetFrame(mesh, animation, layer.normalisedTime, scratchSpriteFrameOptions);
+  } finally {
+    scratchSpriteFrameOptions.applyTexture = undefined;
+    scratchSpriteFrameOptions.assets = undefined;
+  }
   return true;
 }
 
@@ -367,7 +441,23 @@ const poseFrames: number[] = [];
 const poseWeights: number[] = [];
 const poseMasks: (readonly AnimLayerMaskRef[] | undefined)[] = [];
 const poseAdditive: (PoseAdditive | undefined)[] = [];
+const poseAdditivePool: Array<{ reference: PoseClip | null; frame: number }> = [];
 const poseRootLock: (string | undefined)[] = [];
+const NO_BLENDS: readonly AnimLayerBlend[] = [];
+const NO_MODIFIERS: readonly AnimBoneModifier[] = [];
+const scratchLayering: {
+  masks: ArrayLike<readonly AnimLayerMaskRef[] | undefined>;
+  blends: readonly AnimLayerBlend[];
+  modifiers: readonly AnimBoneModifier[];
+  additive: ArrayLike<PoseAdditive | undefined>;
+  rootLock: ArrayLike<string | undefined>;
+} = {
+  masks: poseMasks,
+  blends: NO_BLENDS,
+  modifiers: NO_MODIFIERS,
+  additive: poseAdditive,
+  rootLock: poseRootLock,
+};
 
 function sameAdditive(a: PoseAdditive | undefined, b: PoseAdditive | undefined): boolean {
   if (!a || !b) return a === b;
@@ -400,6 +490,7 @@ export function applyAnimStateToScene(
   let spritePrimary: AnimClipLayer | undefined;
   let spriteSecondary: AnimClipLayer | undefined;
   let count = 0;
+  let additivePoolUsed = 0;
   const slotClips = scene.getPoseClips(command.slotId);
   try {
     for (let i = 0; i < layers.length; i++) {
@@ -431,7 +522,15 @@ export function applyAnimStateToScene(
         if (base && !reference) {
           scene.onMissingClip?.({ slotId: command.slotId, clipName: base.clipName, clipAssetGuid: base.clipAssetGuid, clipKind: "animation" });
         }
-        additive = { reference, frame: reference && base ? clipFrame(reference, base.normalisedTime) : 0 };
+        let pooled = poseAdditivePool[additivePoolUsed];
+        if (!pooled) {
+          pooled = { reference: null, frame: 0 };
+          poseAdditivePool[additivePoolUsed] = pooled;
+        }
+        pooled.reference = reference;
+        pooled.frame = reference && base ? clipFrame(reference, base.normalisedTime) : 0;
+        additivePoolUsed++;
+        additive = pooled;
       }
       // Layers sharing a clip (under the same Layered Blend inputs, alike additive or not) play it once, at the
       // current state's time, with their weights summed.
@@ -461,12 +560,18 @@ export function applyAnimStateToScene(
       // Additive and root motion clips need the layering too.
       let perClip = false;
       for (let i = 0; i < count; i++) perClip ||= poseAdditive[i] !== undefined || poseRootLock[i] !== undefined;
-      const layering: PoseLayering | null = command.layerBlends?.length || command.boneModifiers?.length || perClip
-        ? { masks: poseMasks, blends: command.layerBlends ?? [], modifiers: command.boneModifiers ?? [], additive: poseAdditive, rootLock: poseRootLock }
-        : null;
+      let layering: PoseLayering | null = null;
+      if (command.layerBlends?.length || command.boneModifiers?.length || perClip) {
+        scratchLayering.blends = command.layerBlends ?? NO_BLENDS;
+        scratchLayering.modifiers = command.boneModifiers ?? NO_MODIFIERS;
+        layering = scratchLayering;
+      }
       applyPose(poseRigFor(slotClips), count, poseClips, poseFrames, poseWeights, layering);
     }
   } finally {
+    scratchLayering.blends = NO_BLENDS;
+    scratchLayering.modifiers = NO_MODIFIERS;
+    for (let i = 0; i < additivePoolUsed; i++) poseAdditivePool[i]!.reference = null;
     for (let i = 0; i < count; i++) {
       poseClips[i] = undefined;
       poseLayers[i] = undefined;
@@ -489,21 +594,36 @@ export function sceneAnimHostFromBinding(
     onMissingClip?: (info: MissingAnimClip) => void;
   } = {},
 ): SceneAnimHost {
+  let boundSlotId = -1;
+  let boundMesh: Mesh | undefined;
+  let boundPayload: SpritePayload | undefined;
+  const ensureOverlayMesh = (): Mesh => ensurePlaySpriteOverlayMesh(binding, boundSlotId, boundMesh!, boundPayload!);
+  const scratchSlot: SpriteAnimSlot = {
+    mesh: undefined as unknown as Mesh,
+    payload: undefined as unknown as SpritePayload,
+    overlayMesh: undefined,
+    ensureOverlayMesh,
+    assets: binding,
+    spriteAnimations: undefined,
+    applyTexture: options.applyTexture,
+  };
   return {
     isPhysicsDriven: (slotId) => binding.ragdoll?.isDriven(slotId) ?? false,
     getPoseClips: (slotId) => binding.slotPoseClips?.get(slotId) ?? NO_CLIPS,
     getSpriteSlot: (slotId) => {
-      const slot = resolvePlaySpriteSlot(
-        binding,
-        options.spritePayloads,
-        slotId,
-      );
-      if (!slot) return undefined;
-      // The resolved slot is a fresh object; complete it in place.
-      slot.spriteAnimations =
-        options.spriteAnimations ?? binding.spriteAnimations;
-      slot.applyTexture = options.applyTexture;
-      return slot;
+      const mesh = binding.meshes.get(slotId);
+      const guid = binding.meshAssetGuids.get(slotId);
+      if (!mesh || !guid || !options.spritePayloads) return undefined;
+      const payload = options.spritePayloads.get(guid);
+      if (!payload) return undefined;
+      boundSlotId = slotId;
+      boundMesh = mesh;
+      boundPayload = payload;
+      scratchSlot.mesh = mesh;
+      scratchSlot.payload = payload;
+      scratchSlot.overlayMesh = binding.spriteOverlays?.get(slotId);
+      scratchSlot.spriteAnimations = options.spriteAnimations ?? binding.spriteAnimations;
+      return scratchSlot;
     },
     onMissingClip: options.onMissingClip,
   };

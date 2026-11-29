@@ -43,6 +43,7 @@ import {
 } from "@haptic/assets";
 import { isCarriedChunk } from "@haptic/assets/hasset";
 import { materialHeaderMeta } from "../lib/material-asset-filters";
+import { EMBEDDED_SCRIPT_HEADER_META, embeddedScriptHeaderMeta } from "../lib/embedded-script-header";
 import { asEnumAsset, asStructureAsset } from "../lib/type-asset-payload";
 
 export function headerMetaForSave(
@@ -67,7 +68,13 @@ export function headerMetaForSave(
   // The registry indexes which clips each Timeline Asset holds from these, without loading the scenes.
   if (type === "Scene" || type === "SceneLayer") {
     const clips = (content as { timelineClips?: SerializedScene["timelineClips"] }).timelineClips;
-    return clips?.length ? { [TIMELINE_CLIPS_META]: timelineClipSummaries(clips) } : undefined;
+    // Add Node offers a SceneLayerScript's members to other graphs from this summary, without loading the layer.
+    const script = type === "SceneLayer" ? embeddedScriptHeaderMeta(content) : undefined;
+    if (!clips?.length && !script) return undefined;
+    return {
+      ...(clips?.length ? { [TIMELINE_CLIPS_META]: timelineClipSummaries(clips) } : {}),
+      ...(script ? { [EMBEDDED_SCRIPT_HEADER_META]: script } : {}),
+    };
   }
   if (isInputAssetType(type)) {
     const input = normalizeInputAssetPayload(type, content);

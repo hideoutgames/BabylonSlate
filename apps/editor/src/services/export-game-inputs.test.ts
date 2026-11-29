@@ -182,6 +182,44 @@ describe("loadExportDocuments", () => {
     );
   });
 
+  it("packs Scenes and Scene Layers with their Class and Prefab instances synced to the saved templates", async () => {
+    const row = (id: string, classId: string, properties: Record<string, unknown>, parentId: string | null = null) => ({ id, classId, properties, parentId });
+    const panel = row("panel", "2DPanelComponent", { marginLeft: 0.1 });
+    const label = row("label", "2DTextComponent", { text: "HP" }, "panel");
+    const box = row("box", "MeshComponent", { meshKind: "box" });
+    const asset = (guid: string, type: string, path: string, extra: Partial<IndexedAsset["header"]> = {}): IndexedAsset => ({
+      rootId: "project", path,
+      header: { dependencyMetadataVersion: 1, requiredDependencies: [], guid, type, name: guid, engineVersion: "0.0.0",
+        version: type === "Scene" ? SCENE_SCHEMA_VERSION : 1, mode: "thin", dependencies: [], payload: {}, chunks: [], ...extra },
+    });
+    // Saved before the Class gained its label and the Prefab its box.
+    const documents = new Map<string, unknown>([
+      ["assets/Hud.scenelayer.hasset", { ...createDefaultSceneLayer(), actors: [{ id: "bar", name: "Bar", classId: "Health_Bar", components: [
+        { id: "bar-2DPanelComponent-1", classId: "2DPanelComponent", sourceId: "panel", properties: { marginLeft: 0.3 }, overrideKeys: ["marginLeft"], parentId: null },
+      ] }] }],
+      ["assets/Main.scene.hasset", { ...createDefaultScene(), actors: [{ id: "rock", name: "Rock", classId: "Actor", prefabGuid: "rock", components: [],
+        transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] }],
+      ["assets/Health Bar.class.hasset", { nodes: [], edges: [], components: [panel, label] }],
+    ]);
+    const loaded = await loadFixtureExportDocuments({
+      assets: [
+        asset("hud", "SceneLayer", "assets/Hud.scenelayer.hasset"),
+        asset("main", "Scene", "assets/Main.scene.hasset"),
+        asset("bar", "Class", "assets/Health Bar.class.hasset", { parentClass: "SceneLayerActor" }),
+        asset("rock", "Prefab", "assets/Rock.prefab.hasset", { payload: { components: [box] } }),
+      ],
+      loadDocument: async (_kind, path) => structuredClone(documents.get(path)),
+      readAssetChunk: async () => null,
+    });
+    const packed = (guid: string) => JSON.parse(new TextDecoder().decode(loaded.bytesByGuid(guid)!)) as
+      { actors: Array<{ components: Array<{ sourceId?: string; properties: Record<string, unknown> }> }> };
+    expect(packed("hud").actors[0]!.components.map((component) => [component.sourceId, component.properties]))
+      .toEqual([["panel", { marginLeft: 0.3 }], ["label", { text: "HP" }]]);
+    expect(packed("main").actors[0]!.components.map((component) => component.sourceId)).toEqual(["box"]);
+    expect(loaded.sceneByGuid("main")?.actors[0]!.components).toHaveLength(1);
+    expect([...loaded.instancesSyncedGuids].sort()).toEqual(["hud", "main"]);
+  });
+
   it("packs PNG pixels when the player transcoder is unavailable", async () => {
     const loaded = await loadFixtureExportDocuments({
       assets: [textureAsset()],

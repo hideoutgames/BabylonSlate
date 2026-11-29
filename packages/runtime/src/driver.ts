@@ -134,6 +134,7 @@ import type { CameraShakes } from "./camera-shakes";
 import { createCameraShakes } from "./runtime-camera-shakes";
 import type { EventDelegate } from "./script-dispatchers";
 import type { RuntimeCamera } from "./runtime-camera";
+import { InsideFrustumWatches } from "./inside-frustum";
 import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import { SimulationBlocks } from "./simulation-blocks";
 import type { SimulationWaits } from "./simulation-waits";
@@ -297,6 +298,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly particleEffects: RuntimeParticleEffects;
   /** Sprite Animation clips actors show, for trace frames and restore. */
   readonly spriteClips = new SpriteClipTrace();
+  /** Each actor's shown sprite frame as last sent with its 2D light casters (`spriteLightKey`). */
+  private readonly spriteLightKeys = new WeakMap<Actor, unknown>();
   readonly assetPreloads = new RuntimeAssetPreloads(command => this.emit(command));
   /** Blocking Scene stream and asset loads hold the simulation here; a settled hold resumes it. */
   readonly blocks = new SimulationBlocks({
@@ -365,6 +368,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly behaviourTrees: BehaviourTreeRuntime;
   readonly actors: ActorRealization;
   readonly camera: RuntimeCamera;
+  readonly insideFrustum: InsideFrustumWatches;
   readonly waits: SimulationWaits;
   readonly simulation: SimulationSession;
   readonly scriptRuntime: ScriptRuntime;
@@ -458,6 +462,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.actors = createActorRealization(this);
     this.particleEffects = createParticleEffects(this, options);
     this.camera = createCamera(this, options);
+    this.insideFrustum = new InsideFrustumWatches({ slot: (actor) => this.actorSlot(actor), emit: (command) => this.emit(command) });
     this.waits = createWaits(this);
 
     // 2. Session identity, scripts and the inspector.
@@ -1134,6 +1139,13 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.spriteClips.set(actor, clip);
     this.physics.forActor(actor)?.setActorSpriteClip(actor, clip &&
       { assetGuid: clip.assetGuid, clipName: clip.clipName, normalisedTime: clip.normalisedTime, flipX: clip.flipX, flipY: clip.flipY });
+    // A new frame may bring other light shapes; only a changed frame or flip re-sends them.
+    if (actor.sceneLayerId) return;
+    const key = this.physics.spriteLightKey(actor);
+    if (this.spriteLightKeys.get(actor) === key) return;
+    this.spriteLightKeys.set(actor, key);
+    const slotId = this.renderSlots.recordedSlot(actor);
+    if (slotId !== undefined) this.renderEmitter.emitActorOccluders2D(actor, slotId);
   }
 
   /** The render slot this actor's own commands target (`RenderSlots.actorSlot`). */
@@ -1349,6 +1361,19 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     if (this.stopped || (this.sceneRealizer.blocked && !this.sceneRealizer.realizationFinished &&
       !this.layers.anyRealized())) return false;
     return this.snapshots.copy(out);
+  }
+
+  sharedSnapshotBuffers() {
+    return this.snapshots.sharedBuffers();
+  }
+
+  setAnimVisibility(visible: Uint32Array, maxSlotId: number): void {
+    this.animGraphs.setVisibility(visible, maxSlotId);
+  }
+
+  /** The renderer's Inside Frustum report (`insideFrustum`); the runtime owns `inside` from now on. */
+  applyInsideFrustum(inside: Uint32Array, serial: number): void {
+    this.insideFrustum.apply(inside, serial);
   }
 
   getWorld(): World {

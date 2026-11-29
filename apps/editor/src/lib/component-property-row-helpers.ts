@@ -16,7 +16,20 @@ export type AssetPickRequest = {
   title?: string;
   /** The Material domain the slot draws: offer only Materials of it, create new ones in it, refuse any other. */
   materialDomain?: MaterialDomain;
+  /** Offer only the assets this accepts (a Code Component's Actor Component classes); a pick it refuses is ignored. */
+  accepts?: (guid: string) => boolean;
 };
+
+/** The assets a picker for `request` offers: those its `accepts` takes, every one without it. */
+export function pickRequestAssets<T extends { guid: string }>(request: AssetPickRequest | null | undefined, assets: readonly T[]): T[] {
+  const accepts = request?.accepts;
+  return accepts ? assets.filter((asset) => accepts(asset.guid)) : [...assets];
+}
+
+/** Whether a pick for `request` may be applied: None, or an asset its `accepts` takes. */
+export function pickRequestTakes(request: AssetPickRequest | null | undefined, guid: string | null): boolean {
+  return !guid || !request?.accepts || request.accepts(guid);
+}
 
 export type ComponentPropertyContext = {
   sortingLayers: readonly string[];
@@ -29,6 +42,8 @@ export type ComponentPropertyContext = {
   materialDomain?: MaterialDomainLookup;
   /** An asset's header payload, for rows that compare assets (a 3D Animation Graph's Skeleton with the Model's). */
   assetPayload?: (guid: string) => Record<string, unknown> | undefined;
+  /** A Class or Code asset's class ancestry (its class id first, its engine base last); empty for other assets. */
+  classAncestry?: (guid: string) => readonly string[];
   modelMaterialSlots?: (guid: string) => readonly ModelMaterialSlot[];
   fontHasFacetype?: (guid: string | null | undefined) => boolean;
   fontHasMsdfJson?: (guid: string | null | undefined) => boolean;
@@ -83,6 +98,7 @@ export function assetRow(
   title?: string,
   placeholder = "None",
   materialDomain?: AssetPickRequest["materialDomain"],
+  accepts?: AssetPickRequest["accepts"],
 ): PropertyRow {
   const value = componentPropertyGuid(component, property);
   const name = value ? context.assetLabel(value) : undefined;
@@ -109,6 +125,7 @@ export function assetRow(
         allowedTypes,
         title,
         ...(materialDomain ? { materialDomain } : {}),
+        ...(accepts ? { accepts } : {}),
       }),
     onChange: (next) => update(property, next),
   };
@@ -185,7 +202,8 @@ export function genericRows(
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
   for (const [key, value] of Object.entries(component.properties)) {
-    if (skip.has(key)) continue;
+    // Slot data and padding have their own rows (`componentSlotPropertyRows`).
+    if (skip.has(key) || key === "layoutSlot" || key === "layoutPadding") continue;
     const id = rowId(actorId, component.id, key);
     if (typeof value === "number") {
       rows.push({

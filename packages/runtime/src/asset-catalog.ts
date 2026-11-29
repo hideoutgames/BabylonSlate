@@ -1,6 +1,7 @@
 import {
   assetFolderOfPath,
   isFolderWithin,
+  isClassAssetType,
   normalizeAssetFolderPath,
   type RuntimeAssetCatalogEntry,
 } from "@haptic/core";
@@ -76,7 +77,7 @@ function textList(value: unknown): string[] {
 }
 
 function isClassAsset(entry: RuntimeAssetCatalogEntry): boolean {
-  return entry.type === "Class";
+  return isClassAssetType(entry.type);
 }
 
 let engineClasses: ClassRegistry | undefined;

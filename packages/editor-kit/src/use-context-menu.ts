@@ -25,12 +25,16 @@ export interface ContextMenuState {
 export interface UseContextMenuOptions {
   /**
    * The menu items, or a function evaluated each time the menu opens, for
-   * items that depend on state the gesture itself changes (a selection).
+   * items that depend on state the gesture itself changes (a selection). A
+   * function is evaluated again after a checkbox or radio pick that keeps the
+   * menu open, so the open menu shows the state the pick made.
    */
   items: ContextMenuItem[] | (() => ContextMenuItem[]);
   enabled?: boolean;
   /** Fixed hold; unset follows the Hold Time setting (`holdDelayMs`). */
   longPressMs?: number;
+  /** Multiplies the Hold Time setting for this surface's touch/pen hold (default 1); `longPressMs` overrides it. */
+  holdScale?: number;
 }
 
 export interface ContextMenuGestureBind {
@@ -59,6 +63,8 @@ export interface UseContextMenuGestureOptions {
   enabled?: boolean;
   /** Fixed hold; unset follows the Hold Time setting (`holdDelayMs`). */
   longPressMs?: number;
+  /** Multiplies the Hold Time setting for this surface's touch/pen hold (default 1); `longPressMs` overrides it. */
+  holdScale?: number;
   /** Consume the click that follows a menu request, so a button bound to it does not also run its action. */
   suppressClickAfterHold?: boolean;
   /**
@@ -132,6 +138,7 @@ export function useContextMenuGesture(
     onMenu,
     enabled = true,
     longPressMs,
+    holdScale = 1,
     suppressClickAfterHold = false,
     exclusive = false,
   } = options;
@@ -300,7 +307,7 @@ export function useContextMenuGesture(
       const timerId = setTimeout(() => {
         clearPress();
         requestMenu(clientX, clientY);
-      }, longPressMs ?? holdDelayMs());
+      }, longPressMs ?? holdDelayMs() * holdScale);
       pressRef.current = {
         pointerId,
         startX: clientX,
@@ -318,7 +325,7 @@ export function useContextMenuGesture(
         },
       };
     },
-    [beginRightPress, clearPress, enabled, exclusive, longPressMs, requestMenu],
+    [beginRightPress, clearPress, enabled, exclusive, holdScale, longPressMs, requestMenu],
   );
 
   const onPointerMove = useCallback(
@@ -379,6 +386,7 @@ export function useContextMenu(
     items,
     enabled = true,
     longPressMs,
+    holdScale,
   } = options;
   const itemsRef = useRef(items);
   useLayoutEffect(() => {
@@ -388,18 +396,36 @@ export function useContextMenu(
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
+  // The open menu's items are a snapshot, so a checkbox or radio pick that keeps it open
+  // (`closeOnClick` unset) builds them again from the items function afterwards; with
+  // nothing left to show the menu closes.
+  const reresolve = useCallback(function reresolve() {
+    const source = itemsRef.current;
+    if (typeof source !== "function") return;
+    const next = source();
+    setMenu((current) => {
+      if (!current) return current;
+      return next.length > 0 ? { ...current, items: liveMenuItems(next, reresolve) } : null;
+    });
+  }, []);
+
   const openAt = useCallback(
     (clientX: number, clientY: number, itemsOverride?: ContextMenuItem[]) => {
       if (!enabled) return;
       const source = itemsOverride ?? itemsRef.current;
       const nextItems = typeof source === "function" ? source() : source;
       if (nextItems.length === 0) return;
-      setMenu({ open: true, x: clientX, y: clientY, items: nextItems });
+      setMenu({
+        open: true,
+        x: clientX,
+        y: clientY,
+        items: typeof source === "function" ? liveMenuItems(nextItems, reresolve) : nextItems,
+      });
     },
-    [enabled],
+    [enabled, reresolve],
   );
 
-  const gesture = useContextMenuGesture({ enabled, longPressMs, onMenu: openAt });
+  const gesture = useContextMenuGesture({ enabled, longPressMs, holdScale, onMenu: openAt });
 
   useEffect(() => {
     if (!enabled) return;
@@ -437,4 +463,24 @@ export function useContextMenu(
       onPointerCancel: gesture.onPointerCancel,
     },
   };
+}
+
+/** `entries` with each checkbox and radio pick that keeps the menu open followed by `after`, submenus included. */
+function liveMenuItems(entries: ContextMenuItem[], after: () => void): ContextMenuItem[] {
+  return entries.map((entry): ContextMenuItem => {
+    switch (entry.type) {
+      case "submenu":
+        return { ...entry, items: liveMenuItems(entry.items, after) };
+      case "checkbox":
+        return entry.closeOnClick
+          ? entry
+          : { ...entry, onCheckedChange: (next: boolean) => { entry.onCheckedChange(next); after(); } };
+      case "radio-group":
+        return entry.closeOnClick
+          ? entry
+          : { ...entry, onValueChange: (value: string) => { entry.onValueChange(value); after(); } };
+      default:
+        return entry;
+    }
+  });
 }

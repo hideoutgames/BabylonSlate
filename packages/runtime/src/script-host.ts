@@ -13,9 +13,10 @@ import {
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
 import { INPUT_EVENT } from "@haptic/scripting";
 import { isInfiniteLoopError } from "@haptic/debugger";
+import { CodeClassTable } from "./code-classes";
 import { loadCompiledModule } from "./module-loader";
 import type { ScriptBreakpoints } from "./script-breakpoints";
-import { createScriptContextClass, type ScriptContextConstructor, type ScriptContextHost } from "./script-context-factory";
+import { createScriptContextClass, type PooledScriptContext, type ScriptContextConstructor, type ScriptContextHost } from "./script-context-factory";
 import type {
   BtScriptExtras,
   CallerFrame,
@@ -40,6 +41,11 @@ import { isThenable } from "./tick-wait";
 export type {
   AnimGraphControl, ScriptAssetLoadResult, ScriptColor, ScriptHostServices, SlotClipLoad, SlotClipLoader, SpawnActorOptions,
 } from "./script-host-services";
+
+const DECISION_TT: AnimTransitionDecision = Object.freeze({ enter: true, exit: true });
+const DECISION_TF: AnimTransitionDecision = Object.freeze({ enter: true, exit: false });
+const DECISION_FT: AnimTransitionDecision = Object.freeze({ enter: false, exit: true });
+const DECISION_FF: AnimTransitionDecision = Object.freeze({ enter: false, exit: false });
 export type {
   CompiledScript,
   HostContextKey,
@@ -106,6 +112,7 @@ export class ScriptHost {
   private readonly lifecycleScriptsByClassId = new Map<string, Map<string, LoadedScript[] | null>>();
   /** `inputScriptsFor` per class; cleared with the other lineage caches. */
   private readonly inputScriptsByClassId = new Map<string, readonly LoadedScript[][]>();
+  private readonly interfaceTargetByClass = new Map<string, Map<string, LoadedScript | null>>();
   /**
    * Each loaded module's dispatchable entry points by event, in declaration
    * order, built on its first dispatch. A reload loads new `LoadedScript`s.
@@ -146,8 +153,12 @@ export class ScriptHost {
   private readonly contextHost: ScriptContextHost;
   /** The class of this host's contexts; built once in the constructor. */
   private readonly Context: ScriptContextConstructor;
+  /** Reentrant stack of pooled synchronous contexts so hot event ticks allocate zero Contexts. */
+  private readonly contextPool: PooledScriptContext[] = [];
   /** Locals of latent frames that are waiting: roots for object lifetime. */
   readonly latentFrames = new LatentFrameRoots();
+  /** The loaded Code assets' classes and their instances. */
+  private readonly code: CodeClassTable;
 
   constructor(services: ScriptHostServices) {
     this.services = services;
@@ -169,8 +180,9 @@ export class ScriptHost {
       writeComponentVariable: (component: ActorComponent, name: string, value: unknown) =>
         this.writeComponentVariable(component, name, value),
     };
+    this.code = new CodeClassTable({ ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId] });
     this.hostMembers = createHostMembers({
-      ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints,
+      ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
       intervalTickDeltaSeconds: () => this.intervalTickDeltaSeconds,
     });
     this.contextHost = {
@@ -186,6 +198,9 @@ export class ScriptHost {
         this.dispatchEvent(loaded, event, self, deltaSeconds, tickIndex, commandArgs, extras, componentId),
       invokeEntry: (owner, script, exportName, fn, ctx) => this.invokeEntry(owner, script, exportName, fn, ctx),
       reportLatentError: (error, owner) => this.reportLatentError(error, owner),
+      acquireContext: (self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner) =>
+        this.acquireContext(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner),
+      releaseContext: (ctx) => this.releaseContext(ctx),
     };
     this.Context = createScriptContextClass(this.contextHost);
   }
@@ -287,6 +302,7 @@ export class ScriptHost {
     if (generation !== this.sourceGeneration) throw new Error("Script preparation was superseded or disposed.");
     this.byClassId.clear();
     for (const [classId, entries] of prepared) this.byClassId.set(classId, entries);
+    this.code.replace([...prepared.values()].flat());
     this.clearLineageCaches();
     const retained = new Set(scripts.map((script) => script.assetGuid));
     for (const key of this.orphanFlowStates.keys()) if (!retained.has(key.split("\0", 1)[0]!)) this.orphanFlowStates.delete(key);
@@ -295,6 +311,7 @@ export class ScriptHost {
   dispose(): void {
     ++this.sourceGeneration;
     this.byClassId.clear();
+    this.code.clear();
     this.clearLineageCaches();
     this.orphanFlowStates.clear();
     this.textChangeDispatches.clear();
@@ -305,6 +322,7 @@ export class ScriptHost {
     this.invokingOwner = null;
     this.finalizingOwner = null;
     this.interfaceCaller = null;
+    this.contextPool.length = 0;
   }
 
   /** Releases the preloads of post-process Material Objects whose pass is gone (`ScriptMaterialOwnership`). */
@@ -319,6 +337,7 @@ export class ScriptHost {
     this.functionScriptsByClassId.clear();
     this.lifecycleScriptsByClassId.clear();
     this.inputScriptsByClassId.clear();
+    this.interfaceTargetByClass.clear();
   }
 
   classIds(): string[] {
@@ -521,7 +540,12 @@ export class ScriptHost {
    */
   fireDispatcher(owner: EngineObject, name: string, values: readonly unknown[]): void {
     if (owner.destroyed) return;
-    this.createContext(null, 0, 0).callDispatcher(owner, name, [...values]);
+    const ctx = this.acquireContext(null, 0, 0);
+    try {
+      ctx.callDispatcher(owner, name, values as unknown[]);
+    } finally {
+      this.releaseContext(ctx);
+    }
   }
 
   /**
@@ -677,9 +701,21 @@ export class ScriptHost {
     this.fireComponentOwnerEvent(component, event, args);
   }
 
+  /** The class id of the loaded Code asset `assetGuid` (a Code Component's asset), or null. */
+  codeClassIdForAsset(assetGuid: string): string | null {
+    if (!assetGuid) return null;
+    for (const [classId, loaded] of this.byClassId) {
+      if (loaded.some((entry) => entry.script.code !== undefined && entry.script.assetGuid === assetGuid)) return classId;
+    }
+    return null;
+  }
+
   hasClass(classId: string): boolean {
     return (this.byClassId.get(classId)?.length ?? 0) > 0;
   }
+
+  /** Tracks whether the most recent `dispatchEvent` call retained a latent continuation (saved per call via local flag). */
+  private lastDispatchLatent = false;
 
   invokeBtEvent(
     classId: string,
@@ -687,10 +723,11 @@ export class ScriptHost {
     self: Actor | null,
     deltaSeconds: number,
     extras: BtScriptExtras,
-  ): void {
+  ): boolean {
     const loaded = this.byClassId.get(classId);
-    if (!loaded || loaded.length === 0) return;
-    this.dispatchEvent(loaded, event, self, deltaSeconds, 0, {}, extras);
+    if (!loaded || loaded.length === 0) return false;
+    this.dispatchEvent(loaded, event, self, deltaSeconds, 0, undefined, extras);
+    return this.lastDispatchLatent;
   }
 
   /**
@@ -701,14 +738,24 @@ export class ScriptHost {
     this.services.teleportActor?.(actor);
   }
 
+  /** True when `classId` has at least one compiled entry point for `event`. */
+  hasAnimEvent(classId: string, event: string): boolean {
+    const loaded = this.byClassId.get(classId);
+    if (!loaded || loaded.length === 0) return false;
+    for (let i = 0; i < loaded.length; i++) {
+      if (this.entryPointsFor(loaded[i]!, event).length > 0) return true;
+    }
+    return false;
+  }
+
   /** Runs an Animation Graph script's event; `args` reaches its nodes (an Animation Event's name and phase). */
   invokeAnimEvent(
     classId: string,
     event: string,
     self: Actor | null,
     deltaSeconds: number,
-    extras: ScriptExtras = {},
-    args: Record<string, unknown> = {},
+    extras?: ScriptExtras,
+    args?: Record<string, unknown>,
   ): void {
     const loaded = this.byClassId.get(classId);
     if (!loaded || loaded.length === 0) return;
@@ -718,27 +765,28 @@ export class ScriptHost {
   invokeAnimRule(
     classId: string,
     self: Actor | null,
-    extras: ScriptExtras = {},
+    extras?: ScriptExtras,
   ): AnimTransitionDecision | undefined {
     const loaded = this.byClassId.get(classId);
     if (!loaded || loaded.length === 0) return undefined;
     const evaluate = loaded[0]?.exports.evaluate;
     if (typeof evaluate !== "function") return undefined;
-    const ctx = this.createContext(
-      self, 0, 0, {}, extras, loaded[0]!.script.assetGuid,
+    const ctx = this.acquireContext(
+      self, 0, 0, undefined, extras, loaded[0]!.script.assetGuid,
     );
     try {
       const result = this.invokeEntry(self, loaded[0]!.script, "evaluate", evaluate as (context: ScriptContext) => unknown, ctx);
       if (!result || typeof result !== "object") return undefined;
       const row = result as { enter?: unknown; exit?: unknown };
-      return {
-        enter: row.enter !== false,
-        exit: row.exit !== false,
-      };
+      const enter = row.enter !== false;
+      const exit = row.exit !== false;
+      return enter ? (exit ? DECISION_TT : DECISION_TF) : (exit ? DECISION_FT : DECISION_FF);
     } catch (error) {
       this.services.reportError(error);
       if (isInfiniteLoopError(error)) throw error;
       return undefined;
+    } finally {
+      this.releaseContext(ctx);
     }
   }
 
@@ -749,14 +797,14 @@ export class ScriptHost {
   invokeAnimPose(
     classId: string,
     self: Actor | null,
-    extras: ScriptExtras = {},
+    extras?: ScriptExtras,
   ): Record<string, Record<string, unknown>> | undefined {
     const loaded = this.byClassId.get(classId);
     if (!loaded || loaded.length === 0) return undefined;
     const evaluate = loaded[0]?.exports.evaluate;
     if (typeof evaluate !== "function") return undefined;
-    const ctx = this.createContext(
-      self, 0, 0, {}, extras, loaded[0]!.script.assetGuid,
+    const ctx = this.acquireContext(
+      self, 0, 0, undefined, extras, loaded[0]!.script.assetGuid,
     );
     try {
       const result = this.invokeEntry(self, loaded[0]!.script, "evaluate", evaluate as (context: ScriptContext) => unknown, ctx);
@@ -765,6 +813,8 @@ export class ScriptHost {
       this.services.reportError(error);
       if (isInfiniteLoopError(error)) throw error;
       return undefined;
+    } finally {
+      this.releaseContext(ctx);
     }
   }
 
@@ -781,10 +831,12 @@ export class ScriptHost {
     for (const entry of loaded) {
       const fn = entry.exports[exportName];
       if (typeof fn !== "function") continue;
-      const ctx = this.createContext(self, 0, 0, args, undefined, entry.script.assetGuid);
+      const ctx = this.acquireContext(self, 0, 0, args, undefined, entry.script.assetGuid);
+      let keepContext = false;
       try {
         const value = this.invokeEntry(self, entry.script, exportName, fn as (context: ScriptContext) => unknown, ctx);
         if (isThenable(value)) {
+          keepContext = true;
           value.then(undefined, (error) => this.reportLatentError(error, self));
           return null;
         }
@@ -792,6 +844,8 @@ export class ScriptHost {
       } catch (error) {
         this.services.reportError(error);
         return null;
+      } finally {
+        if (!keepContext) this.releaseContext(ctx);
       }
     }
     return result;
@@ -827,48 +881,90 @@ export class ScriptHost {
   private boundInterfaceHandler(object: EngineObject, assetGuid: string, classId: string, exportName: string): (args: Record<string, unknown>) => Record<string, unknown> {
     // Keep only identities in the live object's callback; a revised module
     // must not stay rooted through an older interface binding.
+    const cacheKey = `${assetGuid}\0${classId}\0${exportName}`;
     return (args) => {
-      for (const loaded of this.scriptLineage(object.classId)) {
-        const entry = loaded.find((candidate) => candidate.script.assetGuid === assetGuid && candidate.script.classId === classId);
-        if (entry) return this.invokeInterfaceHandler(object, loaded, entry, exportName, args);
-      }
-      return {};
+      const entry = this.resolveInterfaceTarget(object.classId, assetGuid, classId, exportName, cacheKey);
+      return entry !== null ? this.invokeInterfaceHandler(object, entry, exportName, args) : {};
     };
   }
 
   /**
-   * Run an interface implementation on `object`. A class between `object` and
-   * the declaring class that overrides the implementing function runs instead.
+   * Resolves (and caches per receiver class) the `LoadedScript` that handles an
+   * interface implementation: the nearest subclass exporting `exportName` ahead
+   * of the declaring script, or the declaring script itself. Cleared on reload.
+   */
+  private resolveInterfaceTarget(
+    receiverClassId: string,
+    declaringAssetGuid: string,
+    declaringClassId: string,
+    exportName: string,
+    cacheKey: string,
+  ): LoadedScript | null {
+    let byKey = this.interfaceTargetByClass.get(receiverClassId);
+    if (byKey !== undefined) {
+      const cached = byKey.get(cacheKey);
+      if (cached !== undefined) return cached;
+    } else {
+      byKey = new Map();
+      this.interfaceTargetByClass.set(receiverClassId, byKey);
+    }
+    const lineage = this.scriptLineage(receiverClassId);
+    let declaringIndex = -1;
+    let declaringEntry: LoadedScript | null = null;
+    for (let i = 0; i < lineage.length; i++) {
+      const loaded = lineage[i]!;
+      for (let j = 0; j < loaded.length; j++) {
+        const candidate = loaded[j]!;
+        if (candidate.script.assetGuid === declaringAssetGuid && candidate.script.classId === declaringClassId) {
+          declaringIndex = i;
+          declaringEntry = candidate;
+          break;
+        }
+      }
+      if (declaringEntry !== null) break;
+    }
+    if (declaringEntry === null) {
+      byKey.set(cacheKey, null);
+      return null;
+    }
+    let target = declaringEntry;
+    for (let i = 0; i < declaringIndex; i++) {
+      const loaded = lineage[i]!;
+      for (let j = 0; j < loaded.length; j++) {
+        const candidate = loaded[j]!;
+        if (typeof candidate.exports[exportName] === "function") {
+          target = candidate;
+          break;
+        }
+      }
+      if (target !== declaringEntry) break;
+    }
+    byKey.set(cacheKey, target);
+    return target;
+  }
+
+  /**
+   * Run an interface implementation on `object`.
    */
   private invokeInterfaceHandler(
     object: EngineObject,
-    declaringScripts: readonly LoadedScript[],
-    declaringEntry: LoadedScript,
+    entry: LoadedScript,
     exportName: string,
     args: Record<string, unknown>,
   ): Record<string, unknown> {
     if (!this.canInvokeOwner(object)) return {};
-    let entry = declaringEntry;
-    for (const loaded of this.scriptLineage(object.classId)) {
-      if (loaded === declaringScripts) break;
-      const override = loaded.find(
-        (candidate) => typeof candidate.exports[exportName] === "function",
-      );
-      if (override) {
-        entry = override;
-        break;
-      }
-    }
     const fn = entry.exports[exportName];
     if (typeof fn !== "function") return {};
     // The handler runs inside its caller's frame, so input and delta reads match the caller.
     const frame = this.interfaceCaller;
-    const ctx = this.createContext(
+    const ctx = this.acquireContext(
       object, frame?.deltaSeconds ?? 0, frame?.tickIndex ?? 0, args, undefined, entry.script.assetGuid,
     );
+    let keepContext = false;
     try {
       const result = this.invokeEntry(object, entry.script, exportName, fn as (ctx: ScriptContext) => unknown, ctx);
       if (isThenable(result)) {
+        keepContext = true;
         // Call Interface is not latent: a latent implementation's outputs are the pin defaults.
         result.then(undefined, (error) => this.reportLatentError(error, object));
         return {};
@@ -883,6 +979,8 @@ export class ScriptHost {
       if (isInfiniteLoopError(error)) throw error;
       this.services.reportError(error);
       return {};
+    } finally {
+      if (!keepContext) this.releaseContext(ctx);
     }
   }
 
@@ -902,27 +1000,36 @@ export class ScriptHost {
     componentId?: string,
   ): { error: unknown } | null {
     let failure: { error: unknown } | null = null;
+    let anyLatent = false;
     for (const entry of loaded) {
       for (const { point, fn } of this.entryPointsFor(entry, event)) {
         if (!entryMatchesComponentInvoke(point.componentId, componentId, self)) {
           continue;
         }
         // Every call runs, also while an earlier run of a latent entry still waits: each waits on its own.
-        const ctx = this.createContext(
+        const ctx = this.acquireContext(
           self, deltaSeconds, tickIndex, commandArgs, extras, entry.script.assetGuid,
         );
+        let keepContext = false;
         try {
           const result = this.invokeEntry(self, entry.script, point.name, fn, ctx);
           // A latent entry returns its wait: a Promise from hand-written code, else the compiled
           // module's own thenable, which settles inside the tick its last wait ended in.
-          if (isThenable(result)) result.then(undefined, (error) => this.reportLatentError(error, self));
+          if (isThenable(result)) {
+            keepContext = true;
+            anyLatent = true;
+            result.then(undefined, (error) => this.reportLatentError(error, self));
+          }
         } catch (error) {
           this.services.reportError(error);
           if (isInfiniteLoopError(error)) throw error;
           failure ??= { error };
+        } finally {
+          if (!keepContext) this.releaseContext(ctx);
         }
       }
     }
+    this.lastDispatchLatent = anyLatent;
     return failure;
   }
 
@@ -1010,6 +1117,28 @@ export class ScriptHost {
     flowNamespace = "",
   ): ScriptContext {
     return new this.Context(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace);
+  }
+
+  private acquireContext(
+    self: EngineObject | null,
+    deltaSeconds: number,
+    tickIndex: number,
+    commandArgs?: Record<string, unknown>,
+    extras?: ScriptExtras,
+    flowNamespace = "",
+    callerOwner?: EngineObject | null,
+  ): PooledScriptContext {
+    const pooled = this.contextPool.pop();
+    if (pooled) {
+      pooled.reset(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner);
+      return pooled;
+    }
+    return new this.Context(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner);
+  }
+
+  private releaseContext(ctx: PooledScriptContext): void {
+    ctx.release();
+    if (this.contextPool.length < 32) this.contextPool.push(ctx);
   }
 
   /**

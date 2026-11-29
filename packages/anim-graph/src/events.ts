@@ -135,20 +135,40 @@ export function animClipSweep(
 }
 
 /**
+ * Writes the positions in `sweep` where a clip position `at` (0 to 1) is crossed into `out` (cleared first) and
+ * returns the count. Allocation-free when `out` is reused by the caller.
+ */
+export function animSweepCrossingsInto(sweep: AnimClipSweep, at: number, out: number[]): number {
+  out.length = 0;
+  const minBound = sweep.inclusive ? sweep.from - 1e-9 : sweep.from + 1e-9;
+  const maxBound = sweep.to + 1e-9;
+  if (!sweep.loop) {
+    if ((sweep.inclusive ? at >= minBound : at > minBound) && at <= maxBound) {
+      out.push(at);
+      return 1;
+    }
+    return 0;
+  }
+  // An event at the very end of a looping clip is the start of the next pass.
+  const base = at >= 1 ? at - 1 : at;
+  const firstPass = Math.floor(sweep.from - base) - 1;
+  const lastPass = Math.ceil(sweep.to - base);
+  for (let pass = firstPass; pass <= lastPass; pass += 1) {
+    const position = pass + base;
+    if ((sweep.inclusive ? position >= minBound : position > minBound) && position <= maxBound) {
+      out.push(position);
+    }
+  }
+  return out.length;
+}
+
+/**
  * The positions in `sweep` where a clip position `at` (0 to 1) is crossed, in order: once per pass of a looping clip,
  * at most once for a clip that plays through once.
  */
 export function animSweepCrossings(sweep: AnimClipSweep, at: number): number[] {
-  const crossed = (position: number) =>
-    (sweep.inclusive ? position >= sweep.from - 1e-9 : position > sweep.from + 1e-9) && position <= sweep.to + 1e-9;
-  if (!sweep.loop) return crossed(at) ? [at] : [];
-  // An event at the very end of a looping clip is the start of the next pass.
-  const base = at >= 1 ? at - 1 : at;
   const positions: number[] = [];
-  for (let pass = Math.floor(sweep.from - base) - 1; pass <= Math.ceil(sweep.to - base); pass += 1) {
-    const position = pass + base;
-    if (crossed(position)) positions.push(position);
-  }
+  animSweepCrossingsInto(sweep, at, positions);
   return positions;
 }
 

@@ -7,7 +7,6 @@ export function overlayLayoutPropertyRows(actorId: string, component: Serialized
   const number = (key: keyof typeof props, min = 0): PropertyRow => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value: Number(props[key]), min, onChange: value => update(key, value) });
   const select = (key: keyof typeof props, values: string[], label?: string): PropertyRow => ({ kind: "enum", id: id(key), label: label ?? humanizePropertyLabel(key), value: String(props[key]), options: values.map(value => ({ value, label: humanizePropertyLabel(value) })), onChange: value => update(key, value) });
   const bool = (key: keyof typeof props): PropertyRow => ({ kind: "boolean", id: id(key), label: humanizePropertyLabel(key), value: Boolean(props[key]), onChange: value => update(key, value) });
-  if (component.classId === "2DPaddingComponent") return (["paddingLeft", "paddingRight", "paddingTop", "paddingBottom"] as const).map(key => number(key));
   if (component.classId === "2DMaskComponent") return [number("width"), number("height")];
   const rows: PropertyRow[] = [select("widthMode", ["fixed", "content", "fill"]), ...(props.widthMode === "fixed" || component.classId === "2DSpacerComponent" ? [number("width")] : []), select("heightMode", ["fixed", "content", "fill"]), ...(props.heightMode === "fixed" || component.classId === "2DSpacerComponent" ? [number("height")] : []), number("fillWeight")];
   if (component.classId === "2DSpacerComponent") return rows;

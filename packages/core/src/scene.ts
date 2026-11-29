@@ -1,3 +1,4 @@
+import { normalizeOverlayLayoutPadding, normalizeOverlayLayoutSlot, type OverlayLayoutPadding, type OverlayLayoutSlot } from "./overlay-slot";
 import { normalizeCelShadingOverrides } from "./cel-shading";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
 import { normalizeFoliageGroups, normalizeSerializedFoliageProperties, type FoliageGroup } from "./foliage";
@@ -112,6 +113,10 @@ export interface SerializedActor {
    * ignores folders entirely.
    */
   folderId: string | null;
+  /** Scene Layer slot data, read when the actor's parent is a slot parent (`overlaySlotParent`); omitted at defaults. */
+  layoutSlot?: OverlayLayoutSlot;
+  /** Scene Layer padding for this actor's slotted children; omitted at 0. */
+  layoutPadding?: OverlayLayoutPadding;
 }
 
 /**
@@ -383,6 +388,7 @@ export function createActor(
       ? { suppressedComponentSourceIds: normalizeSuppressedComponentSourceIds(overrides.suppressedComponentSourceIds) } : {}),
     ...(overrides.prefabGuid ? { prefabGuid: overrides.prefabGuid } : {}),
     folderId: overrides.folderId ?? null,
+    ...layoutBlocks(overrides),
   };
 }
 
@@ -514,7 +520,13 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
     ...(source.properties && typeof source.properties === "object" && !Array.isArray(source.properties)
       ? { properties: structuredClone(source.properties as Record<string, unknown>) } : {}),
     folderId: asNullableString(source.folderId),
+    ...layoutBlocks(source),
   };
+}
+
+function layoutBlocks(source: { layoutSlot?: unknown; layoutPadding?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutPadding"> {
+  const layoutSlot = normalizeOverlayLayoutSlot(source.layoutSlot), layoutPadding = normalizeOverlayLayoutPadding(source.layoutPadding);
+  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutPadding ? { layoutPadding } : {}) };
 }
 
 /**

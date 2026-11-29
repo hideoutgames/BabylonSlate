@@ -4,8 +4,8 @@ import type { AssetType } from "@haptic/core";
  * How an asset type ships in a game:
  * - `json`: its document, stripped of editor-only fields (`stripEditorOnlyFields`), parsed when loaded.
  * - `bytes`: its binary payload as stored.
- * - `catalog`: a catalog entry with no file. The game never reads the document (a Class runs from its compiled script
- *   sidecars; Input, Save Game and Skeleton data already sit in `game.json` or the Model payload; the rest is
+ * - `catalog`: a catalog entry with no file. The game never reads the document (a Class or Code class runs from its compiled
+ *   script sidecars; Input, Save Game and Skeleton data already sit in `game.json` or the Model payload; the rest is
  *   compile-time or editor data), but its guid stays loadable for dependency edges and scripts that name it.
  * - `omit`: never in an export (editor-only types the closure already drops).
  *
@@ -63,6 +63,7 @@ export const EXPORT_ASSET_FORMS = {
   Texture: "bytes",
   RenderTarget: "json",
   RenderTargetTexture: "json",
+  Code: "catalog",
 } as const satisfies Record<AssetType, "json" | "bytes" | "catalog" | "omit">;
 
 export type ExportAssetForm = (typeof EXPORT_ASSET_FORMS)[AssetType];

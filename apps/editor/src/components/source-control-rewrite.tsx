@@ -4,6 +4,7 @@ import { useDocumentActions, useIntegratedSync, useIntegratedSyncState, useSaveS
 import type { AuthoringHold } from "../context/document-context-types";
 import { transferLabel } from "../lib/source-control-labels";
 import { useTransferBytes } from "../lib/transfer-bytes";
+import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 import type { UnsavedDocumentsDialog } from "./source-control-unsaved-dialog";
 
 /** Where a flow that rewrites working files stands before it runs. */
@@ -30,11 +31,13 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
   reason: string;
   onDone: () => void;
 }) {
-  const { dirtyDocuments, projectDirty } = useSaveState();
-  const { saveAll, confirmExternalChangeReloadDocs, confirmExternalChangeReloadProject, getAuthoringLock, lockAuthoring } = useDocumentActions();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
+  const { saveAll, confirmExternalChangeReloadDocs, confirmExternalChangeReloadProject, discardUnsavedAssets, getAuthoringLock, lockAuthoring } = useDocumentActions();
   const dirty = path === undefined ? dirtyDocuments : dirtyDocuments.filter((doc) => doc.ref.path === path);
   const project = path === undefined && projectDirty;
-  const unsaved = dirty.length > 0 || project;
+  // A whole-project rewrite (pull, branch switch) asks about never-saved assets as it does about edits; one file's does not.
+  const newAssets = path === undefined ? unsavedAssets : [];
+  const unsaved = dirty.length > 0 || newAssets.length > 0 || project;
   const [step, setStep] = useState<Step | RewriteStart>(() => {
     // Open documents could not reload while Play or a Simulation holds them.
     const lock = getAuthoringLock();
@@ -85,7 +88,7 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
       // that refuse the save open their own prompt; the flow waits for another request.
       const outcome = await saveAll();
       if (outcome === "saved") setStep({ kind: "confirm" });
-      else if (outcome !== "locked") done();
+      else if (outcome !== "locked" && outcome !== "assets-failed") done();
     } finally {
       setBusy(false);
     }
@@ -94,8 +97,9 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
   const discardFirst = async () => {
     setBusy(true);
     try {
+      if (newAssets.length > 0) discardUnsavedAssets();
       if (project) await confirmExternalChangeReloadProject();
-      else await confirmExternalChangeReloadDocs(dirty.map((doc) => doc.ref.path));
+      else if (dirty.length > 0) await confirmExternalChangeReloadDocs(dirty.map((doc) => doc.ref.path));
       setStep({ kind: "confirm" });
     } finally {
       setBusy(false);
@@ -105,7 +109,7 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
   /** The props of the flow's `UnsavedDocumentsDialog`, less its description and test ids. */
   const unsavedDialog = {
     open: step.kind === "unsaved",
-    names: [...dirty.map((doc) => doc.ref.label), ...(project ? ["Project Settings"] : [])],
+    names: unsavedWorkLabels({ dirtyDocuments: dirty, unsavedAssets: newAssets, projectDirty: project }),
     busy,
     onCancel: done,
     onDiscard: () => void discardFirst(),

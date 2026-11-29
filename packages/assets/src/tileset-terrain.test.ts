@@ -183,7 +183,7 @@ describe("tilesetTerrainStamp", () => {
     const same = normalizeTilesetPayload({
       ...BORDERED,
       terrains: [...BORDERED.terrains!].reverse().map((terrain) => ({ ...terrain, name: `${terrain.name} 2`, borders: [...(terrain.borders ?? [])].reverse() })),
-      tiles: [...BORDERED.tiles].reverse().map((tile) => ({ ...tile, collision: "full", flags: 3 })),
+      tiles: [...BORDERED.tiles].reverse().map((tile) => ({ ...tile, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }], flags: 3 })),
     });
     expect(tilesetTerrainStamp(same)).toBe(stamp);
     expect(tilesetTerrainStamp(ensureTilesetTiles(BORDERED))).toBe(stamp);
@@ -210,7 +210,7 @@ describe("tilesetTerrainStamp", () => {
   });
 
   it("gives every Tileset without terrains the same stamp", () => {
-    const plain = normalizeTilesetPayload({ atlasWidth: 32, tiles: [{ id: 1, collision: "full" }] });
+    const plain = normalizeTilesetPayload({ atlasWidth: 32, tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] });
     expect(tilesetTerrainStamp(plain)).toBe(tilesetTerrainStamp(normalizeTilesetPayload({})));
     expect(tilesetTerrainStamp(plain)).not.toBe(tilesetTerrainStamp(terrainSheet("sides", [])));
   });

@@ -16,7 +16,6 @@ import {
   createPhysicsBackend,
   createSoftwarePhysicsBackend,
   loadRapier2DBackendFactory,
-  occluder2DShapes,
   type Occluder2DShape,
   preloadPhysicsEngine,
   SoftwarePhysicsBackend,
@@ -190,10 +189,18 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.mainSync.water.setBlendDistance(this.waterBlendDistance);
   }
 
-  /** The outlines a main-Scene body's 2D colliders cast 2D light shadows with, in its body's frame; none in a 3D world. */
-  occluders2D(actor: Actor): Occluder2DShape[] {
-    const colliders = this.worldKind === "2d" ? this.mainSync.publishedColliders(actor) : undefined;
-    return colliders ? occluder2DShapes(colliders.values()) : [];
+  /**
+   * The outlines a main-Scene actor casts 2D light shadows with, in its own frame before its world scale
+   * (`PhysicsWorldSync.lightOutlines`): its Colliders' (2D world only), its Sprite's and its Tilemap's light shapes;
+   * and, in its body's frame, its Movement capsule and Blocking Volume (`bodyLightOutlines`).
+   */
+  occluders2D(actor: Actor): { shapes: Occluder2DShape[]; bodyShapes: Occluder2DShape[] } {
+    return { shapes: this.mainSync.lightOutlines(actor), bodyShapes: this.mainSync.bodyLightOutlines(actor) };
+  }
+
+  /** A token that changes when the actor's shown sprite frame, and so its sprite light casters, may change. */
+  spriteLightKey(actor: Actor): unknown {
+    return this.mainSync.spriteLightKey(actor);
   }
 
   /** Main-Scene physics; replaced by `load`, `installScene` and `prepareScene`. */

@@ -46,6 +46,7 @@ import {
   useIntegratedSync,
   useProjectState,
   useRegistryState,
+  useSaveState,
   useSourceControl,
   useTabOrder,
   useThumbnailVersions,
@@ -88,7 +89,7 @@ import { ForceUnlockDialog } from "./source-control-force-unlock-dialog";
 import { ContentBrowserMoveDialog } from "./content-browser-move-dialog";
 import { ContentBrowserCopyProgressDialog } from "./content-browser-copy-progress-dialog";
 import { ImportProgressDialog } from "./import-progress-dialog";
-import { ExecuteJavaScriptImportDialog } from "./execute-javascript-import-dialog";
+import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
 import { ContentBrowserNewAssetDialog } from "./content-browser-new-asset-dialog";
 import { ContentBrowserSelectionActions } from "./content-browser-selection-actions";
 import { usePhoneLayout, usePhoneTouchSizing } from "../shell/use-platform-layout";
@@ -124,6 +125,8 @@ type ContentBrowserWorkspaceBodyProps = {
   integratedSync: ReturnType<typeof useIntegratedSync>;
   /** Integrated mode's added and modified assets, one map per change in the sync's rows. */
   changeStatuses: ContentBrowserChangeStatuses;
+  /** Assets whose tile shows the unsaved "*": never saved, or with unsaved edits in an open tab. */
+  unsavedPaths: ReadonlySet<string>;
   /** Show Changes, Show History and Revert for the Source Control submenu; null outside the editor route. */
   sourceControlActions: ReturnType<typeof useOptionalSourceControlActions>;
   activeDocumentId: string | null;
@@ -141,6 +144,7 @@ function ContentBrowserWorkspaceBody({
   sourceControl,
   integratedSync,
   changeStatuses,
+  unsavedPaths,
   sourceControlActions,
   activeDocumentId,
   tabOrder,
@@ -590,8 +594,8 @@ function ContentBrowserWorkspaceBody({
     handleImport,
     handleImportInputChange,
     progressDialogProps: importProgressDialogProps,
-    executeJavaScriptReview,
-    answerExecuteJavaScriptReview,
+    executeScriptReview,
+    answerExecuteScriptReview,
   } = useContentBrowserImportFlow({
     assetRegistry,
     selectedRoot,
@@ -908,6 +912,7 @@ function ContentBrowserWorkspaceBody({
       typeVisualFor={typeVisualFor}
       locks={treeLocks}
       changes={changeStatuses}
+      unsavedPaths={unsavedPaths}
       treeSelectedId={treeSelectedId}
       treeSelectedIds={treeSelectedIds}
       onSelect={(id, options) => {
@@ -1042,6 +1047,7 @@ function ContentBrowserWorkspaceBody({
             thumbnailUrls={thumbnailUrls}
             compileErrorGuids={compileErrorGuids}
             encodingTextures={encodingTextures}
+            unsavedPaths={unsavedPaths}
             typeVisualFor={typeVisualFor}
             pluginRootIcons={pluginRootIcons}
             sourceControlEnabled={sourceControl.enabled}
@@ -1118,10 +1124,10 @@ function ContentBrowserWorkspaceBody({
 
 
       <ImportProgressDialog {...importProgressDialogProps} />
-      <ExecuteJavaScriptImportDialog
-        assets={executeJavaScriptReview}
-        onConfirm={() => answerExecuteJavaScriptReview(true)}
-        onCancel={() => answerExecuteJavaScriptReview(false)}
+      <ExecuteScriptImportDialog
+        assets={executeScriptReview}
+        onConfirm={() => answerExecuteScriptReview(true)}
+        onCancel={() => answerExecuteScriptReview(false)}
       />
 
       <AssetPicker
@@ -1206,6 +1212,12 @@ export function ContentBrowserWorkspace({
     return snapshot.active ? snapshot.rows : NO_CHANGE_ROWS;
   });
   const changeStatuses = useMemo(() => assetChangeStatuses(changeRows), [changeRows]);
+  // Both lists keep their identity while the same assets are unsaved, so edits do not rebuild the set.
+  const { dirtyDocuments, unsavedAssets } = useSaveState();
+  const unsavedPaths = useMemo(
+    () => new Set([...unsavedAssets.map((asset) => asset.path), ...dirtyDocuments.map((doc) => doc.ref.path)]),
+    [dirtyDocuments, unsavedAssets],
+  );
   // Read here, so a hidden browser's memo still skips the renders a new actions value starts.
   const sourceControlActions = useOptionalSourceControlActions();
   const activeDocumentId = useActiveDocumentId();
@@ -1222,6 +1234,7 @@ export function ContentBrowserWorkspace({
       sourceControl={sourceControl}
       integratedSync={integratedSync}
       changeStatuses={changeStatuses}
+      unsavedPaths={unsavedPaths}
       sourceControlActions={sourceControlActions}
       activeDocumentId={activeDocumentId}
       tabOrder={tabOrder}

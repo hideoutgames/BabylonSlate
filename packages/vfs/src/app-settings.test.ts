@@ -28,6 +28,8 @@ describe("app settings", () => {
       touchTargetScale: 1, textSizePercent: 100, reduceMotion: "system", holdTimeMs: 500,
       doubleTapTimeMs: 350, numberSnapStrength: 2, graphPinScale: 1, graphPinTypeLetters: false,
       graphSnapNodes: false, graphSnapGridSize: 32, viewportZoomButtons: false,
+      // Auto-Correct on leaves text fields to the platform's own behaviour.
+      textAutoCorrect: true,
     });
     expect(engineSettingsSchema.parse({
       touchTargetScale: 1.4, textSizePercent: 133, holdTimeMs: 820, doubleTapTimeMs: 370,

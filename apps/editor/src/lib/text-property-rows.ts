@@ -368,6 +368,7 @@ export function text2DPropertyRows(
         "appearStart",
         "appearInterval",
         "appearDuration",
+        "appearSizeToRevealed",
         "appearSound",
         "appearSoundAssetGuid",
         "appearSoundPlay",

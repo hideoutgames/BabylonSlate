@@ -85,6 +85,19 @@ export function validateBehaviourTree(
     );
   }
 
+  let knownKeys: Set<string> | null = null;
+  let keyEntryByName: Map<string, BlackboardKey> | null = null;
+  if (ctx.blackboardKeyEntries) {
+    knownKeys = new Set<string>();
+    keyEntryByName = new Map<string, BlackboardKey>();
+    for (const entry of ctx.blackboardKeyEntries) {
+      knownKeys.add(entry.name);
+      if (!keyEntryByName.has(entry.name)) keyEntryByName.set(entry.name, entry);
+    }
+  } else if (ctx.blackboardKeys) {
+    knownKeys = new Set(ctx.blackboardKeys);
+  }
+
   for (const node of doc.nodes) {
     if (node.kind === "task" && node.children.length > 0) {
       out.push(
@@ -119,11 +132,9 @@ export function validateBehaviourTree(
         }),
       );
     }
-    const keyNames = ctx.blackboardKeyEntries?.map((key) => key.name) ?? ctx.blackboardKeys;
-    if (keyNames) {
-      const known = new Set(keyNames);
+    if (knownKeys) {
       for (const key of referencedKeys(node)) {
-        if (known.has(key)) continue;
+        if (knownKeys.has(key)) continue;
         out.push(
           diagnostic({
             code: "bt.missing_blackboard_key",
@@ -137,7 +148,8 @@ export function validateBehaviourTree(
     }
     for (const field of propertyFieldsForClassId(node.classId, node.properties)) {
       if (!field.blackboardKeyKinds) continue;
-      const key = ctx.blackboardKeyEntries?.find((entry) => entry.name === node.properties[field.key]);
+      const rawKey = node.properties[field.key];
+      const key = typeof rawKey === "string" ? keyEntryByName?.get(rawKey) : undefined;
       if (!key || field.blackboardKeyKinds.includes(key.type.kind)) continue;
       out.push(diagnostic({
         code: "bt.invalid_blackboard_key_type",

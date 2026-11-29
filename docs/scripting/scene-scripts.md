@@ -33,7 +33,18 @@ Add Node lists, under **Scene Actors**, one Get node for each actor the Scene or
 
 They always return this copy's own actor, never one with the same name in another Scene or layer copy. Renaming an actor or component renames the nodes. If you delete the actor or component, the node shows an error until you remove it.
 
+The **Script** panel also lists the actors under **Variables**, in a **Scene Actors** folder that starts collapsed. Each row is a read-only reference to one actor, typed as its class, in Outliner order; it follows the Scene or layer as you add, rename, remove or reorder actors, even before you save. Drag a row onto the graph, or choose **Get** from its menu, to add its **Get Scene Actor** node. The rows are not variables: you cannot rename, delete, retype or set them, and a variable of your own can share an actor's name. The folder is hidden while the Scene or layer places no actors.
+
 Under **Scene Timeline Clips**, [Get Scene Timeline Clip](class/get-scene-timeline-clip.md) returns one of the document's [Timeline Clips](../scenes/timeline.md), titled with its name: **Get Intro Timeline Clip**. Connect it to **Play Timeline Clip**, **Stop Timeline Clip** and the other [Timeline Clip nodes](../scenes/timeline.md#control-a-clip-from-a-script), or bind its [events](../scenes/timeline.md#bind-to-a-clips-events).
+
+## Reach a Scene Layer Script from another graph
+
+Another graph reaches a Scene Layer Script's variables and functions through a reference to that layer:
+
+1. Add [Create Scene Layer](class/create-scene-layer.md) and pick the Scene Layer in **Asset**.
+2. Drag from its **Layer** output. **Add Node** lists the script's variables under **Class Variables** (Get and Set) and its functions under **Class Functions** (Call), with **Layer** connected to their **Target**.
+
+They act on that copy of the layer. The pin menu names the reference after the layer, such as **Object Reference (Hud)**. Unsaved changes to an open layer's script show at once; a closed layer shows the variables and functions it had when it was last saved. A Scene Script cannot be reached this way.
 
 ## Related
 

@@ -29,6 +29,7 @@ import {
   type CreateProjectOutcome,
 } from "../lib/create-project";
 import type { ProjectSaveState } from "../lib/project-save-state";
+import { listUnsavedAssets } from "../lib/dirty-document-prompts";
 import {
   EDITOR_UTILITY_EVENTS,
   emitEditorUtilityLifecycle,
@@ -266,13 +267,13 @@ export function useProjectLifecycle({
 
   /**
    * A new project (`newProject`) copies this computer's Engine Plugins library; its plugins not bundled
-   * with Haptic that hold Execute JavaScript are included only when `reviewExecuteJavaScript` confirms them.
+   * with Haptic that hold Execute Script are included only when `reviewExecuteScript` confirms them.
    */
-  const attachEnginePlugins = useCallback(async (newProject?: Pick<CreateProjectOptions, "reviewExecuteJavaScript">) => {
+  const attachEnginePlugins = useCallback(async (newProject?: Pick<CreateProjectOptions, "reviewExecuteScript">) => {
     const storage = newProject
       ? await (await ensureEnginePluginLibrary()).createStorageSnapshot({
         forNewProject: true,
-        ...(newProject.reviewExecuteJavaScript ? { reviewExecuteJavaScript: newProject.reviewExecuteJavaScript } : {}),
+        ...(newProject.reviewExecuteScript ? { reviewExecuteScript: newProject.reviewExecuteScript } : {}),
       })
       : await ensureEnginePluginStorage();
     projectService.setEnginePluginStorage(storage);
@@ -298,7 +299,7 @@ export function useProjectLifecycle({
     async (name: string, options?: CreateProjectOptions): Promise<CreateProjectOutcome> => {
       if (!await documentTransitions.check({ kind: "replace-project" })) return "refused";
       const progress = createStepProgress(starterStepCount(options?.kind, options?.pixelArt), options?.onProgress);
-      await attachEnginePlugins({ reviewExecuteJavaScript: options?.reviewExecuteJavaScript });
+      await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts, created } =
         await projectService.createEmptyProject(name, options, progress);
@@ -325,7 +326,7 @@ export function useProjectLifecycle({
       // Loaded first: the progress counts one step for each of the template's files.
       const templateFiles = await loadSelectedTemplateFiles(template.id);
       const progress = createStepProgress(templateStepCount(templateFiles.length), options?.onProgress);
-      await attachEnginePlugins({ reviewExecuteJavaScript: options?.reviewExecuteJavaScript });
+      await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts } =
         await projectService.createFromTemplate({
@@ -396,12 +397,20 @@ export function useProjectLifecycle({
     [documentTransitions],
   );
 
-  /** Close Project's prompt when documents or project settings are unsaved. */
+  /** Close Project's prompt when documents, never-saved assets or project settings are unsaved. */
   const unsavedProjectWork = useCallback((): CloseProjectResult | null => {
     const dirty = documentService.getDirtyDocuments();
+    const registry = projectService.registry;
+    const unsavedAssets = listUnsavedAssets(projectService.unsavedAssetPaths, (path) => registry?.getByPath(path)?.header.name);
     const projectDirty = projectSaveState.current.isDirty(projectDocumentRef.current);
-    return dirty.length > 0 || projectDirty ? { outcome: "unsaved", dirty, projectDirty } : null;
-  }, [documentService, projectDocumentRef, projectSaveState]);
+    return dirty.length > 0 || unsavedAssets.length > 0 || projectDirty ? { outcome: "unsaved", dirty, unsavedAssets, projectDirty } : null;
+  }, [documentService, projectDocumentRef, projectSaveState, projectService]);
+
+  /** Discard's half for new assets: they leave memory and the Content Browser; nothing on disk changes. */
+  const discardUnsavedAssets = useCallback(() => {
+    projectService.discardUnsavedAssets();
+    bump();
+  }, [bump, projectService]);
 
   /**
    * `clean`: the close keeps no unsaved work. It writes tabs, dock layouts and
@@ -415,6 +424,8 @@ export function useProjectLifecycle({
     const unsaved = clean ? unsavedProjectWork() : null;
     if (unsaved) return unsaved;
     documentService.assertAuthoringWritable();
+    // Discarded: never-saved assets end with the project (releasing the folder drops them too).
+    if (!clean) projectService.discardUnsavedAssets();
     cancelSceneDocumentLoad();
     cancelExclusiveSceneOpen();
     cancelDebouncedSave();
@@ -548,6 +559,7 @@ export function useProjectLifecycle({
       | "closeProject"
       | "releaseSessionsForProjectClose"
       | "forceCloseProject"
+      | "discardUnsavedAssets"
       | "dismissRecovery"
       | "keepRecovery"
       | "dismissRecoveryNotice"
@@ -559,6 +571,7 @@ export function useProjectLifecycle({
       closeProject,
       releaseSessionsForProjectClose,
       forceCloseProject,
+      discardUnsavedAssets,
       dismissRecovery,
       keepRecovery,
       dismissRecoveryNotice,
@@ -571,6 +584,7 @@ export function useProjectLifecycle({
       closeProject,
       releaseSessionsForProjectClose,
       forceCloseProject,
+      discardUnsavedAssets,
       dismissRecovery,
       keepRecovery,
       dismissRecoveryNotice,

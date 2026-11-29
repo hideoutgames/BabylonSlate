@@ -71,6 +71,7 @@ import { simulationSceneDocument, type SimulationViewport } from "../services/si
 import { GameSessionOwner, transitionClosesSessionSource, type GameSessionState, type GameSessionTicket } from "../services/game-session-owner";
 import { automatedSessionReportingHeld, publishPlaySessionClosed } from "../services/runtime-probes";
 import { preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "../services/game-worker-host";
+import { beginPlayBootTimings, markPlayBootPhase } from "../services/play-boot-timings";
 import {
   canonicalPlaySceneGuid,
   editorHavokWasmUrl,
@@ -111,13 +112,13 @@ import {
   PlayDiagnosticsActionsContext,
   PlayFocusedNodeIdContext,
   PlaySimulationDocumentIdContext,
-  dirtyDocumentLabels,
   type PlayContextValue,
   type PlayDiagnosticsActions,
   type PlayOptions,
   type PlayRequestInputs,
   type PlayUnsavedPrompt,
 } from "./play-context-hooks";
+import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 import { usePlayDebuggerDefaults } from "./use-play-debugger-defaults";
 import { playAudioAndNavigation, preparedPlayContent, usePlayContent, type PlayContent } from "./use-play-content";
 import { usePlayAssetSources } from "./use-play-asset-sources";
@@ -303,6 +304,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     cookPlayComplexCollision,
     releaseAllSources,
   } = usePlayAssetSources({ resetContent: playContentActions.reset, setSessionPlayScene });
+  const verifiedPlayRevisionsRef = useRef<{
+    registry: unknown;
+    generation: number;
+    map: Map<string, string>;
+  } | null>(null);
   const releasePlaySources = useCallback(() => {
     releaseAllSources();
     setPlayInputAssets([]);
@@ -347,7 +353,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     [projectBuildNumber, projectName, projectVersion],
   );
   const { assetRegistry, registryEpoch, projectGuid, extensionService } = useRegistryState();
-  const { dirtyDocuments, projectDirty } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const { graphsNeedCompile } = useCompileState();
   // Edits of other kinds leave this list alone; the save, compile and shell
   // slices above still re-render this provider whenever they change.
@@ -474,6 +480,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     projectGuid,
     projectDocument,
     dirtyDocuments,
+    unsavedAssets,
     projectDirty,
     graphsNeedCompile,
     sceneDocuments,
@@ -770,7 +777,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       }
       // Read at call time (see playRequestInputsRef); shadows the render values.
       const {
-        activeDocumentId, assetRegistry, dirtyDocuments, extensionService, graphsNeedCompile,
+        activeDocumentId, assetRegistry, dirtyDocuments, unsavedAssets, extensionService, graphsNeedCompile,
         projectDirty, projectDocument, sceneDocuments,
         hasStartupScene,
         openPlaySceneGuid,
@@ -795,7 +802,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       const inject = Boolean(options?.injectFixtureThrow);
       // Play Without Saving runs the open in-memory documents as they are.
       const skipSave = simulating || options?.saveChoice === "skip";
-      const dirtyLabels = dirtyDocumentLabels(dirtyDocuments, projectDirty);
+      // Never-saved new assets are listed and saved like dirty documents; Play Without Saving reads them from memory.
+      const dirtyLabels = unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty });
       const plan = planPlayPreviewPrepare({
         dirtyDocuments: skipSave ? [] : dirtyLabels.map((label) => ({ label })),
         scriptsStale: graphsNeedCompile,
@@ -811,6 +819,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       const ticket = sessionOwner.begin(simulating ? "simulate" : "play");
       if (!ticket) return;
       sessionTicketRef.current = ticket;
+      beginPlayBootTimings();
       // The session's game worker loads while its content is prepared; the ticket ending first discards it.
       prewarmGameWorker(ticket.signal);
       sessionSourceDocumentRef.current = simulating ? simulationTarget?.id ?? null : playFromScene ? openPlaySceneDocumentId : null;
@@ -873,14 +882,30 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         if (openScene?.content) {
           preloadPrewarmedGameWorkerPhysics(playPhysicsFromOpenDocuments([openScene], openScene.id).physicsWorld, editorHavokWasmUrl());
         }
+        const registryGeneration = typeof assetRegistry.generation === "number" ? assetRegistry.generation : -1;
+        const strongProjectStorage =
+          typeof assetRegistry.storageFor === "function" &&
+          assetRegistry.storageFor("project")?.hasStrongSourceRevisions === true;
+        let verifiedRevisions: Map<string, string>;
+        if (strongProjectStorage && registryGeneration >= 0) {
+          const cached = verifiedPlayRevisionsRef.current;
+          if (cached && cached.registry === assetRegistry && cached.generation === registryGeneration) {
+            verifiedRevisions = cached.map;
+          } else {
+            verifiedRevisions = new Map();
+            verifiedPlayRevisionsRef.current = { registry: assetRegistry, generation: registryGeneration, map: verifiedRevisions };
+          }
+        } else {
+          verifiedRevisions = new Map();
+        }
         const sourceHost: PlayAssetSourceHost = {
           registry: assetRegistry,
           documentOverrides: playDocumentOverrides(assetRegistry, sourceDocuments),
           project: projectDocument,
           // What a session released stays cached by revision, so the next Play reads only what changed.
           createScope: (owner) => createAssetLoadScope(owner, { keep: true }),
-          // Each session checks storage once per asset; its later slot acquisitions trust those checks.
-          verifiedRevisions: new Map(),
+          // Reuse verified revisions across Play launches while the registry generation holds on strong storage.
+          verifiedRevisions,
           // Editor Play and Simulation compile with the breakpoint check and the graph debugger's probes,
           // each a null check per node while nothing is set or followed. Preview Build and exports compile neither.
           traceExecution: true,
@@ -914,6 +939,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         const projectAssets = requiredProjectAssets(assetRegistry, projectDocument);
         const { prepared, persistent } = await acquirePlayStartupSources(sourceHost, effectiveGuid, projectAssets,
           { consumer: `Play ${describePlayAssetForMessage(assetRegistry, effectiveGuid)}`, signal: sourceSignal });
+        markPlayBootPhase("sourcesAcquiredMs");
         if (!sessionOwner.isCurrent(ticket) || playSourceHostRef.current !== sourceHost) {
           persistent?.release();
           prepared.release();
@@ -970,6 +996,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         }
         setPrepareState(null);
         presentationRequested = true;
+        markPlayBootPhase("contentPreparedMs");
         launchPlay({ injectFixtureThrow: inject, scripts: nextScripts });
       } catch (error) {
         if (!sessionOwner.isCurrent(ticket)) return;

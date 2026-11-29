@@ -682,6 +682,7 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Appear Interval", typeId: "float", propertyKey: "appearInterval" },
       { name: "Appear Duration", typeId: "float", propertyKey: "appearDuration" },
       { name: "Appear Start", typeId: "enum", typeClassId: ENGINE_TEXT2D_APPEAR_START_ENUM_ID, propertyKey: "appearStart" },
+      { name: "Appear Size To Revealed", typeId: "bool", propertyKey: "appearSizeToRevealed" },
       { name: "Appear Sound", typeId: "bool", propertyKey: "appearSound" },
       { name: "Appear Sound Asset", typeId: "asset", typeClassId: "Audio", propertyKey: "appearSoundAssetGuid" },
       { name: "Appear Sound Play", typeId: "enum", typeClassId: ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID, propertyKey: "appearSoundPlay" },
@@ -693,6 +694,14 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Trigger Appear", runtime: "triggerAppear", pins: [EXEC_IN, EXEC_OUT] },
       { name: "Play", runtime: "play", pins: [EXEC_IN, EXEC_OUT] },
       { name: "Play Reverse", runtime: "playReverse", pins: [EXEC_IN, EXEC_OUT] },
+      {
+        name: "Set Appear Hidden", runtime: "setAppearHidden", pins: [EXEC_IN, EXEC_OUT],
+        description: "Hides every letter at once and stops the reveal.",
+      },
+      {
+        name: "Set Appear Revealed", runtime: "setAppearRevealed", pins: [EXEC_IN, EXEC_OUT],
+        description: "Shows every letter at once and stops the reveal.",
+      },
       {
         name: "Refresh Text", runtime: "refreshText", pins: [EXEC_IN, EXEC_OUT],
         description: "Runs the Rich Text Decorators of this text's custom tags again, so they show current values.",
@@ -729,6 +738,8 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Layer", typeId: "int", propertyKey: "layer" },
       { name: "Mask", typeId: "int", propertyKey: "mask" },
       { name: "Overlap Mask", typeId: "int", propertyKey: "overlapMask" },
+      // Measured by the renderer on demand (`InsideFrustumWatches` in the runtime), never stored on the component.
+      { name: "Inside Frustum", typeId: "bool", propertyKey: "insideFrustum", getOnly: true },
     ],
     functions: [GET_MATERIAL],
   },
@@ -1203,6 +1214,7 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Dead Zone", typeId: "float", propertyKey: "deadZone" },
       { name: "Horizontal Axis", typeId: "string", propertyKey: "horizontalControl" },
       { name: "Vertical Axis", typeId: "string", propertyKey: "verticalControl" },
+      { name: "Movement Vector 2D", typeId: "vec2", propertyKey: "movementVector2D", getOnly: true },
     ],
   },
   {

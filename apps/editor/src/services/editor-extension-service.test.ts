@@ -16,8 +16,8 @@ import { ProjectWriteAdmission } from "./project-write-admission";
 
 /** Play in the web editor. */
 const WEB_PLAY = { platform: "web", editor: true } as const;
-/** What Play and packaging report for Execute JavaScript in `assets`. */
-const javaScriptIn = (...assets: string[]) => [{ kind: "executeJavaScript" as const, title: "Execute JavaScript", assets }];
+/** What Play and packaging report for Execute Script in `assets`. */
+const scriptIn = (...assets: string[]) => [{ kind: "executeScript" as const, title: "Execute Script", assets }];
 
 const activeServices: EditorExtensionService[] = [];
 
@@ -535,21 +535,21 @@ describe("EditorExtensionService Workspace Trust", () => {
   it("refuses trust-gated nodes until the project is trusted, naming them for the trust prompt", async () => {
     const { service } = await fixture();
     await service.refresh({}, false);
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero", "Level 1"))).toThrow(
-      "This project is not trusted on this computer, so the Execute JavaScript in Hero and Level 1 cannot run.");
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Boss"))).toThrow("Execute JavaScript in Boss cannot run.");
-    expect(service.getSnapshot()).toMatchObject({ untrustedNodes: [{ kind: "executeJavaScript", title: "Execute JavaScript", assets: ["Boss", "Hero", "Level 1"] }], trustRefusals: 2 });
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero", "Level 1"))).toThrow(
+      "This project is not trusted on this computer, so the Execute Script in Hero and Level 1 cannot run.");
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Boss"))).toThrow("Execute Script in Boss cannot run.");
+    expect(service.getSnapshot()).toMatchObject({ untrustedNodes: [{ kind: "executeScript", title: "Execute Script", assets: ["Boss", "Hero", "Level 1"] }], trustRefusals: 2 });
     // Open URL and Extension nodes are refused the same way, in one message naming each, and join the prompt's list.
     // An Extension node titled like a built-in node stays an Extension node, named as one.
     expect(() => service.assertTrustGatedNodesAllowed([
-      { kind: "executeJavaScript", title: "Execute JavaScript", assets: ["Hero"] },
+      { kind: "executeScript", title: "Execute Script", assets: ["Hero"] },
       { kind: "openUrl", title: "Open URL", assets: ["Menu", "Hero"] },
       { kind: "extension", title: "Open URL", assets: ["Shop"] },
       { kind: "extension", title: "Start Discord Rich Presence", assets: ["Game"] },
-    ])).toThrow("so the Execute JavaScript in Hero; the Open URL in Menu and Hero; the Extension node Open URL in Shop; "
+    ])).toThrow("so the Execute Script in Hero; the Open URL in Menu and Hero; the Extension node Open URL in Shop; "
       + "the Extension node Start Discord Rich Presence in Game cannot run.");
     expect(service.getSnapshot()).toMatchObject({ untrustedNodes: [
-      { kind: "executeJavaScript", title: "Execute JavaScript", assets: ["Boss", "Hero", "Level 1"] },
+      { kind: "executeScript", title: "Execute Script", assets: ["Boss", "Hero", "Level 1"] },
       { kind: "openUrl", title: "Open URL", assets: ["Hero", "Menu"] },
       { kind: "extension", title: "Open URL", assets: ["Shop"] },
       { kind: "extension", title: "Start Discord Rich Presence", assets: ["Game"] },
@@ -559,14 +559,14 @@ describe("EditorExtensionService Workspace Trust", () => {
 
     // Trusting lifts the refusal at once, with no reload, and clears the prompt's list.
     await service.refresh(undefined, true);
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).not.toThrow();
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).not.toThrow();
     expect(service.getSnapshot().untrustedNodes).toEqual([]);
 
     await service.refresh(undefined, false);
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).toThrow("Execute JavaScript in Hero cannot run.");
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).toThrow("Execute Script in Hero cannot run.");
     await service.close();
     expect(service.getSnapshot().untrustedNodes).toEqual([]);
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).toThrow("Execute JavaScript in Hero cannot run.");
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).toThrow("Execute Script in Hero cannot run.");
   });
 
   it("reads trust for trust-gated nodes when it checks, so neither a grant nor a revoke waits for a refresh", async () => {
@@ -574,28 +574,28 @@ describe("EditorExtensionService Workspace Trust", () => {
     let settingsTrust = false;
     await service.refresh({}, false);
     service.setTrustSource(() => settingsTrust);
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).toThrow("Execute JavaScript in Hero cannot run.");
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).toThrow("Execute Script in Hero cannot run.");
 
     // Trust, then Play before any refresh: the settings already record it.
     settingsTrust = true;
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).not.toThrow();
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).not.toThrow();
 
     // Revoke, then Play before the settings write lands, and with a refresh queued earlier carrying the old trust.
     const stale = service.refresh(undefined, true);
     service.revokeTrust();
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).toThrow("Execute JavaScript in Hero cannot run.");
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).toThrow("Execute Script in Hero cannot run.");
     await stale;
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).toThrow("Execute JavaScript in Hero cannot run.");
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).toThrow("Execute Script in Hero cannot run.");
 
     // A later grant the settings record lifts it.
     service.clearRevocation();
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).not.toThrow();
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).not.toThrow();
 
     // Closing ends trust at once, before the queue reaches the close.
     service.setTrustSource(null);
     await service.refresh(undefined, true);
     const closing = service.close();
-    expect(() => service.assertTrustGatedNodesAllowed(javaScriptIn("Hero"))).toThrow("Execute JavaScript in Hero cannot run.");
+    expect(() => service.assertTrustGatedNodesAllowed(scriptIn("Hero"))).toThrow("Execute Script in Hero cannot run.");
     await closing;
   });
 

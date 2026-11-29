@@ -36,9 +36,13 @@ import { usePhoneLayout } from "../shell/use-platform-layout";
 import { useOpenHistory, useSourceControlActions } from "./source-control-actions";
 import { BranchMenuItems } from "./source-control-branch-menu";
 
-function saveStateLabel(unsaved: number, projectDirty: boolean, unrecovered: boolean): string {
+const plural = (count: number, one: string, many: string) => `${count} Unsaved ${count === 1 ? one : many}`;
+
+/** `assets`: never-saved new assets without a dirty document of their own. */
+function saveStateLabel(unsaved: number, assets: number, projectDirty: boolean, unrecovered: boolean): string {
   if (unsaved > 0)
-    return `${unsaved} Unsaved ${unsaved === 1 ? "Document" : "Documents"}`;
+    return `${plural(unsaved, "Document", "Documents")}${assets > 0 ? `, ${plural(assets, "Asset", "Assets")}` : ""}`;
+  if (assets > 0) return plural(assets, "Asset", "Assets");
   if (projectDirty) return "Unsaved Project Changes";
   return unrecovered ? "Unrecovered Edits" : "All Changes Saved";
 }
@@ -51,6 +55,7 @@ const JOURNAL_PAUSED_DETAIL = "Storage is full, so edits are no longer recorded 
 function saveProblemLabel(
   autoSave: ReturnType<typeof useSaveState>["autoSaveStatus"],
   unsaved: number,
+  assets: number,
   projectDirty: boolean,
   unrecovered: boolean,
   journalPaused: boolean,
@@ -58,7 +63,7 @@ function saveProblemLabel(
   if (autoSave?.state === "saving") return "Auto-Saving…";
   if (autoSave?.state === "error") return "Auto-Save Failed — Use Save All";
   if (journalPaused) return JOURNAL_PAUSED_LABEL;
-  if (unsaved > 0 || projectDirty || unrecovered) return saveStateLabel(unsaved, projectDirty, unrecovered);
+  if (unsaved > 0 || assets > 0 || projectDirty || unrecovered) return saveStateLabel(unsaved, assets, projectDirty, unrecovered);
   return null;
 }
 
@@ -187,13 +192,15 @@ function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
 }
 
 export function EditorStatusBar() {
-  const { dirtyDocuments, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused } = useSaveState();
   const { errorCount } = useValidation();
   const sync = useIntegratedSyncState();
   const phone = usePhoneLayout();
   if (phone) return null;
+  const dirtyPaths = new Set(dirtyDocuments.map((doc) => doc.ref.path));
+  const assets = unsavedAssets.filter((asset) => !dirtyPaths.has(asset.path)).length;
   // Edits waiting for Recover or Discard are not saved either.
-  const dirty = dirtyDocuments.length > 0 || projectDirty || recoveryAvailable;
+  const dirty = dirtyDocuments.length > 0 || assets > 0 || projectDirty || recoveryAvailable;
   const errors = errorCount > 0 ? (
     <span className="editor-status-errors">
       <CircleAlertIcon aria-hidden="true" />
@@ -201,7 +208,7 @@ export function EditorStatusBar() {
     </span>
   ) : null;
   if (sync.active) {
-    const problem = saveProblemLabel(autoSaveStatus, dirtyDocuments.length, projectDirty, recoveryAvailable, journalPaused);
+    const problem = saveProblemLabel(autoSaveStatus, dirtyDocuments.length, assets, projectDirty, recoveryAvailable, journalPaused);
     return (
       <footer className="editor-statusbar" data-testid="editor-status-bar" data-source-control="integrated">
         <SourceControlStatus snapshot={sync} />
@@ -232,7 +239,7 @@ export function EditorStatusBar() {
                 ? JOURNAL_PAUSED_LABEL
               : autoSaveStatus?.state === "saved" && !dirty
                 ? "All Changes Auto-Saved"
-                : saveStateLabel(dirtyDocuments.length, projectDirty, recoveryAvailable)}
+                : saveStateLabel(dirtyDocuments.length, assets, projectDirty, recoveryAvailable)}
         </span>
         {errors}
       </p>

@@ -1,17 +1,17 @@
 import { useCallback, useMemo, useState } from "react";
-import {
-  CatalogMenu,
-  humanizePropertyLabel,
-} from "@haptic/editor-kit";
+import { CatalogMenu } from "@haptic/editor-kit";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { cn } from "@haptic/ui/lib/utils";
 import type { PaletteNode, SerializedPin } from "./graph-types";
 import {
   filterPaletteForPin,
+  paletteClassMemberCategory,
+  type ClassRelationRule,
   type PinCompatibilityRule,
 } from "./graph-connect";
 import { headerContrastColor, nodeKind, nodeRoleClass, nodeVisualRole, type NodeKindInput } from "./node-theme";
 import { NodeKindIcon } from "./node-icons";
+import { searchPaletteNodes } from "./node-palette-search";
 
 export interface NodePaletteProps {
   open: boolean;
@@ -24,6 +24,11 @@ export interface NodePaletteProps {
   sourcePins?: SerializedPin[];
   /** Host connection rule (material numeric conversion). Defaults to exact kinds. */
   pinCompatibility?: PinCompatibilityRule;
+  /**
+   * Host class hierarchy: with a dragged object or class reference under
+   * Context Sensitive, a Cast To row is listed only for a related class.
+   */
+  classesRelated?: ClassRelationRule;
   /** Reorders the pin-compatible rows (Add Node history); search keeps it within a tier. */
   rankPinSuggestions?: (suggested: PaletteNode[]) => PaletteNode[];
   /**
@@ -33,72 +38,6 @@ export interface NodePaletteProps {
   anchor?: { x: number; y: number } | null;
   /** `modal` fills the viewport like other large catalogs and ignores `anchor`. */
   presentation?: "popup" | "modal";
-}
-
-const compact = (text: string) => text.toLowerCase().replace(/\s+/g, "");
-const wordsOf = (text: string) =>
-  text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const startsAnyWord = (words: readonly string[], word: string) =>
-  words.some((candidate) => candidate.startsWith(word));
-
-/** Search tiers, best first; a node outside every tier is dropped. */
-const MATCH = {
-  exactTitle: 0,
-  titlePrefix: 1,
-  wordPrefixes: 2,
-  wordsInTitle: 3,
-  alias: 4,
-  detail: 5,
-} as const;
-
-/**
- * Ranks nodes for a typed query: exact title, title prefix, every query word
- * starting a title word, every query word inside the title (any order), alias,
- * then category or description. Stable within a tier by catalog order.
- */
-function filterNodes(nodes: PaletteNode[], query: string): PaletteNode[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return nodes;
-  const formula = compact(needle);
-  const symbolsOnly = /^[^\p{L}\p{N}\s]+$/u.test(formula);
-  const queryWords = needle.split(/\s+/);
-
-  const tierOf = (node: PaletteNode): number | null => {
-    if (!symbolsOnly) {
-      // Spaces are optional against the Title Case title, so `BeginPlay`
-      // finds Event Begin Play.
-      const title = compact(node.title);
-      if (title === formula) return MATCH.exactTitle;
-      if (title.startsWith(formula)) return MATCH.titlePrefix;
-      const titleWords = wordsOf(node.title);
-      if (queryWords.every((word) => startsAnyWord(titleWords, word))) {
-        return MATCH.wordPrefixes;
-      }
-      if (queryWords.every((word) => title.includes(word))) return MATCH.wordsInTitle;
-    }
-    const aliasMatch = node.searchAliases?.some((alias) => {
-      const normalized = compact(alias);
-      return symbolsOnly ? normalized === formula : normalized.includes(formula);
-    });
-    if (aliasMatch) return MATCH.alias;
-    if (symbolsOnly) return null;
-    const detail = `${node.title} ${node.category} ${humanizePropertyLabel(node.category)} ${node.description ?? ""}`.toLowerCase();
-    if (detail.includes(needle)) return MATCH.detail;
-    if (queryWords.length > 1) {
-      const detailWords = wordsOf(detail);
-      if (queryWords.every((word) => startsAnyWord(detailWords, word))) return MATCH.detail;
-    }
-    return null;
-  };
-
-  const ranked: Array<{ node: PaletteNode; tier: number; order: number }> = [];
-  nodes.forEach((node, order) => {
-    const tier = tierOf(node);
-    if (tier !== null) ranked.push({ node, tier, order });
-  });
-  return ranked
-    .sort((a, b) => a.tier - b.tier || a.order - b.order)
-    .map((entry) => entry.node);
 }
 
 function paletteVisualInput(node: PaletteNode): NodeKindInput {
@@ -141,6 +80,7 @@ function NodeKindChip({ node }: { node: PaletteNode }) {
  * pin the list is pin-compatible rows, and a row whose Target must be wired
  * only when the drag reaches that Target (`targetPinId`); without one it hides
  * `outOfContext` rows (members reached only through a Target on another object).
+ * From a dragged pin, rows of its own type read `Class Variables` / `Class Functions`.
  */
 export function NodePalette({
   open,
@@ -150,6 +90,7 @@ export function NodePalette({
   filterPin = null,
   sourcePins,
   pinCompatibility,
+  classesRelated,
   rankPinSuggestions,
   anchor,
   presentation = "popup",
@@ -160,13 +101,14 @@ export function NodePalette({
   const allNodes = useMemo(() => {
     const nodes = paletteNodes ?? [];
     if (pinFiltered) {
-      const suggested = filterPaletteForPin(nodes, filterPin!, pinCompatibility, sourcePins);
+      const suggested = filterPaletteForPin(nodes, filterPin!, pinCompatibility, sourcePins, classesRelated);
       return rankPinSuggestions ? rankPinSuggestions(suggested) : suggested;
     }
     return contextSensitive
       ? nodes.filter((node) => node.outOfContext !== true)
       : nodes;
   }, [
+    classesRelated,
     contextSensitive,
     filterPin,
     paletteNodes,
@@ -176,8 +118,27 @@ export function NodePalette({
     sourcePins,
   ]);
 
+  // Rows of the dragged pin's own type read `Class Variables` / `Class Functions`
+  // (their own groups, listed first in the tree); the picked row is still the original node.
+  const { items, originalOf } = useMemo(() => {
+    const originals = new Map<PaletteNode, PaletteNode>();
+    if (!filterPin) return { items: allNodes, originalOf: originals };
+    const shown = allNodes.map((node) => {
+      const category = paletteClassMemberCategory(node, filterPin, pinCompatibility);
+      if (!category) return node;
+      const relabelled = { ...node, category };
+      originals.set(relabelled, node);
+      return relabelled;
+    });
+    return { items: shown, originalOf: originals };
+  }, [allNodes, filterPin, pinCompatibility]);
+  const classCategories = useMemo(
+    () => [...new Set([...originalOf.keys()].map((node) => node.category))].sort(),
+    [originalOf],
+  );
+
   const filterItems = useCallback(
-    (nodes: readonly PaletteNode[], query: string) => filterNodes([...nodes], query),
+    (nodes: readonly PaletteNode[], query: string) => searchPaletteNodes(nodes, query),
     [],
   );
 
@@ -188,13 +149,16 @@ export function NodePalette({
       open={open}
       onOpenChange={onOpenChange}
       title="Add Node"
-      items={allNodes}
-      onSelect={onAddNode}
+      items={items}
+      onSelect={(node) => onAddNode(originalOf.get(node) ?? node)}
       anchor={anchor}
+      // A wire from an input pin runs right of the release point, so the menu opens to its left.
+      anchorAlign={filterPin?.direction === "in" ? "end" : "start"}
       presentation={presentation}
       filterItems={filterItems}
       rankedSearch
       flat={pinFiltered}
+      leadingCategories={classCategories}
       renderLeading={(node) => <NodeKindChip node={node} />}
       headerAccessory={
         <label className="node-palette-context flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">

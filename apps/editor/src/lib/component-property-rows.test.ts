@@ -71,7 +71,8 @@ function rowsFor(
 it("authors a Post Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material"]);
+  // A Post Processing Panel draws a rectangle, so its children get its Padding rows.
+  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding Left", "Padding Right", "Padding Top", "Padding Bottom"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -910,25 +911,41 @@ describe("componentPropertyRows", () => {
     });
   });
 
-  it("disables Box 2D Half Extents with a note while the actor's Sprite has an asset", () => {
-    const box = { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }, collisionPreset: "custom" } };
-    const extentsFor = (sprites: SerializedComponent[], collider: SerializedComponent = box) => {
-      const { rows } = rowsFor(collider, { physicsWorld: "2d", actorComponents: () => [collider, ...sprites] });
-      return rows.find((row) => row.id.endsWith("-shape-half-extents"))!;
-    };
+  it("offers Sprite Collision in 2D, flags a missing Sprite, and shows Blocks for every other 2D shape", () => {
     const sprite = (assetGuid: string) => ({ id: "sprite", classId: "SpriteComponent", properties: { assetGuid } });
+    const rowsOf = (shape: Record<string, unknown>, siblings: SerializedComponent[]) => {
+      const collider = { id: "col", classId: "ColliderComponent", properties: { shape, collisionPreset: "custom" } };
+      return rowsFor(collider, { physicsWorld: "2d", actorComponents: () => [collider, ...siblings] });
+    };
+    const box = rowsOf({ kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }, [sprite("sprite-1")]);
+    const kind = box.rows.find((row) => row.id.endsWith("-shape-kind"));
+    if (kind?.kind !== "enum") throw new Error("Missing shape kind row");
+    expect(kind.options).toContainEqual({ value: "sprite", label: "Sprite Collision" });
+    // A Box 2D keeps its own size beside a Sprite.
+    expect(box.rows.find((row) => row.id.endsWith("-shape-half-extents"))?.disabled).toBeFalsy();
+    const blocks = box.rows.find((row) => row.id.endsWith("-blocks"));
+    if (blocks?.kind !== "enum") throw new Error("Missing Blocks row");
+    expect(blocks.value).toBe("physicsAndLight");
+    expect(blocks.options.map((option) => option.label)).toEqual(["Physics And Light", "Physics Only", "Light Only"]);
+    blocks.onChange("light");
+    expect(box.update).toHaveBeenLastCalledWith("blocks", "light");
+    kind.onChange("sprite");
+    expect(box.update).toHaveBeenLastCalledWith("shape", { kind: "sprite" });
 
-    const driven = extentsFor([sprite("sprite-1")]);
-    expect(driven.disabled).toBe(true);
-    expect(driven.status).toMatch(/Sprite.*Collision/);
-    for (const free of [extentsFor([]), extentsFor([sprite("")])]) {
-      expect(free.disabled).toBeFalsy();
-      expect(free.description).toBeUndefined();
-    }
-    // Circle and capsule keep their size, so they never carry the note.
-    const circle = { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "circle", radius: 0.5 }, collisionPreset: "custom" } };
-    const { rows } = rowsFor(circle, { physicsWorld: "2d", actorComponents: () => [circle, sprite("sprite-1")] });
-    expect(rows.some((row) => row.disabled || row.description)).toBe(false);
+    const navigation = box.rows.find((row) => row.id.endsWith("-affectsNavigation"));
+    if (navigation?.kind !== "enum") throw new Error("Missing Affects Navigation row");
+    expect([navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["auto", "Auto", "Always", "Never"]);
+    navigation.onChange("never");
+    expect(box.update).toHaveBeenLastCalledWith("affectsNavigation", "never");
+    // 3D Colliders have neither 2D row.
+    const box3d = rowsFor({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box" } } }, { physicsWorld: "3d" });
+    expect(box3d.rows.some((row) => row.id.endsWith("-affectsNavigation") || row.id.endsWith("-blocks"))).toBe(false);
+
+    // Sprite Collision's shapes carry their own Blocks, and it needs a Sprite with an asset.
+    const spriteShape = rowsOf({ kind: "sprite" }, [sprite("sprite-1")]);
+    expect(spriteShape.rows.some((row) => row.id.endsWith("-blocks"))).toBe(false);
+    expect(spriteShape.rows.find((row) => row.id.endsWith("-shape-kind"))?.error).toBeUndefined();
+    expect(rowsOf({ kind: "sprite" }, [sprite("")]).rows.find((row) => row.id.endsWith("-shape-kind"))?.error).toMatch(/Sprite/);
   });
 
   it("exposes RigidBody motionType as an enum and Light color as a color row", () => {
@@ -1545,18 +1562,25 @@ describe("applyPrefabPropertyDefaults", () => {
   });
 
   it.each([
-    { modes: [], transition: "bounceOut", disabled: [true, true, true] },
-    { modes: ["instant"], transition: "bounceOut", disabled: [true, false, true] },
-    { modes: ["fade"], transition: "instant", disabled: [false, false, true] },
-    { modes: ["fade", "scale"], transition: "bounceOut", disabled: [false, false, false] },
+    { modes: [], transition: "bounceOut", disabled: [true, true, true, true] },
+    { modes: ["instant"], transition: "bounceOut", disabled: [true, false, true, false] },
+    { modes: ["fade"], transition: "instant", disabled: [false, false, true, false] },
+    { modes: ["fade", "scale"], transition: "bounceOut", disabled: [false, false, false, false] },
   ])("disables only ineffective reveal fields for $modes / $transition", ({ modes, transition, disabled }) => {
     const rich = rowsFor({
       id: "label", classId: "2DRichTextComponent",
-      properties: { appearModes: modes, appearTransition: transition, appearInterval: 0.25, appearDuration: 0.8, appearStart: "hidden" },
+      properties: {
+        appearModes: modes, appearTransition: transition, appearInterval: 0.25, appearDuration: 0.8, appearStart: "hidden",
+        appearSizeToRevealed: true,
+      },
     });
-    const reveal = ["appearTransition", "appearInterval", "appearDuration"].map((key) => rich.rows.find((row) => row.id.endsWith(`-${key}`)));
+    const reveal = ["appearTransition", "appearInterval", "appearDuration", "appearSizeToRevealed"]
+      .map((key) => rich.rows.find((row) => row.id.endsWith(`-${key}`)));
     expect(reveal.map((row) => row?.disabled)).toEqual(disabled);
-    expect(reveal.map((row) => row && "value" in row ? row.value : undefined)).toEqual([transition, 0.25, 0.8]);
+    expect(reveal.map((row) => row && "value" in row ? row.value : undefined)).toEqual([transition, 0.25, 0.8, true]);
+    const typed = reveal[3];
+    if (typed?.kind === "boolean") typed.onChange(false);
+    expect(rich.update).toHaveBeenCalledWith("appearSizeToRevealed", false);
     const start = rich.rows.find((row) => row.id.endsWith("-appearStart"));
     expect(start?.disabled).not.toBe(true);
     if (start?.kind === "enum") start.onChange("play");

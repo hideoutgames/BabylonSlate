@@ -1,7 +1,7 @@
 import { BT_DEBUG_GRAPH_ID, type CommandMessage, type DebugBehaviourTree } from "@haptic/bridge";
 import { eulerDegreesToQuaternion } from "@haptic/core";
 import type { TraceBtState } from "@haptic/debugger";
-import type { Actor, ActorComponent, EngineObject, World } from "@haptic/object-model";
+import { writeObservedRotation, type Actor, type ActorComponent, type EngineObject, type World } from "@haptic/object-model";
 import type { PhysicsWorldKind } from "@haptic/physics";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import {
@@ -33,15 +33,23 @@ import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugTrace, ScriptGraphRecorder } from "./script-debug";
 import type { ScriptHost } from "./script-host";
+import type { BtScriptExtras } from "./script-context-types";
 import type { SpriteClipState } from "./sprite-clip-trace";
-import { walkComponentOwners } from "./world-component-index";
+import { componentOwners, walkComponentOwners } from "./world-component-index";
 
 type SpriteClip = SpriteClipState;
+
+const NOOP = () => undefined;
 
 // Shallow BT memory copies retain this live activation, while trace JSON omits
 // it. A resumed task writes to its current board and cannot finish a later run.
 const BT_TASK_ACTIVATION = Symbol("btTaskActivation");
-type BtTaskActivation = { active: boolean; blackboard: BlackboardValues; result?: "success" | "failure" };
+type BtTaskActivation = {
+  active: boolean;
+  blackboard: BlackboardValues;
+  result?: "success" | "failure";
+  extras: BtScriptExtras;
+};
 /** The fields of a published `btState`, kept to skip unchanged ticks. */
 type BtStatePayload = Pick<BtEvalState, "status" | "btNodeId" | "lastResults" | "blackboard" | "stack">;
 
@@ -57,7 +65,42 @@ type SlotSource = {
   actor: Actor;
   dtSeconds: number;
   options: EvaluateBehaviourTreeOptions;
+  serviceExtrasBoard?: BlackboardValues;
+  serviceExtras?: BtScriptExtras;
 };
+
+interface DecoratorEvalFrame {
+  board: BlackboardValues | null;
+  result: boolean;
+  extras: BtScriptExtras;
+}
+
+const debugTreeNodesCache = new WeakMap<BehaviourTreeDocument, DebugBehaviourTree["nodes"]>();
+const debugBlackboardTypesCache = new WeakMap<BlackboardDocument, Record<string, string> | undefined>();
+
+function debugNodesFor(document: BehaviourTreeDocument): DebugBehaviourTree["nodes"] {
+  let cached = debugTreeNodesCache.get(document);
+  if (!cached) {
+    cached = document.nodes.map((node) => ({
+      id: node.id,
+      kind: node.kind,
+      classId: node.classId,
+      children: [...node.children],
+      decorators: node.decorators.map(({ id, classId }) => ({ id, classId })),
+      services: node.services.map(({ id, classId }) => ({ id, classId })),
+    }));
+    debugTreeNodesCache.set(document, cached);
+  }
+  return cached;
+}
+
+function cachedBlackboardInspectTypes(document: BlackboardDocument | undefined): Record<string, string> | undefined {
+  if (!document) return undefined;
+  if (debugBlackboardTypesCache.has(document)) return debugBlackboardTypesCache.get(document);
+  const types = blackboardInspectTypes(document);
+  debugBlackboardTypesCache.set(document, types);
+  return types;
+}
 
 interface BehaviourTreeRuntimeHost {
   world(): World;
@@ -120,6 +163,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
   private debugTrace: { recorder: ScriptGraphRecorder; trace: BtEvalTrace } | null = null;
   private debug = false;
   private lastDebugMs = -Infinity;
+  /** Reusable synchronous decorator evaluation frame; detached when a decorator goes latent. */
+  private decoratorFrame: DecoratorEvalFrame | null = null;
   private readonly host: BehaviourTreeRuntimeHost;
   private readonly now: () => number;
 
@@ -218,10 +263,12 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
   traceStates(): TraceBtState[] {
     const voicesBySlot = new Map<number, string[]>();
     if (this.voiceByActor.size > 0) {
-      for (const actor of this.host.world().getActors()) {
-        const voices = this.voiceByActor.get(actor.guid);
-        const slotId = voices?.size && !actor.destroyed ? this.host.slot(actor) : undefined;
-        if (voices && slotId !== undefined) voicesBySlot.set(slotId, [...voices]);
+      const world = this.host.world();
+      for (const [actorGuid, voices] of this.voiceByActor) {
+        if (voices.size === 0) continue;
+        const actor = world.findActor(actorGuid);
+        const slotId = actor && !actor.destroyed ? this.host.slot(actor) : undefined;
+        if (slotId !== undefined) voicesBySlot.set(slotId, [...voices]);
       }
     }
     return [...this.evalBySlot.entries()].map(([slotId, state]) => ({
@@ -267,46 +314,49 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     memory: Record<string, unknown>,
   ): BtResult {
     this.nodeId = node.id;
-    if (builtinClassId(node.classId) === "bt.task.moveTo") {
-      return this.host.navigation().tickMoveTo(actor, node, memory, navPointFromUnknown(node.properties?.destination));
-    }
-    if (builtinClassId(node.classId) === "bt.task.moveToBlackboardKey") {
-      const key = typeof node.properties?.key === "string" ? node.properties.key : "";
-      return this.host.navigation().tickMoveTo(actor, node, memory, blackboardTargetPosition(
-        blackboard[key], this.host.world(),
-      ));
-    }
-    if (builtinClassId(node.classId) === "bt.task.rotateToFace") {
-      return this.tickRotateToFace(actor, node);
-    }
-    if (builtinClassId(node.classId) === "bt.task.playAnimation") {
-      return this.tickPlayAnimation(actor, node, dtSeconds, memory);
-    }
-    if (builtinClassId(node.classId) === "bt.task.playSound") {
-      return this.tickPlaySound(actor, node, memory);
+    switch (builtinClassId(node.classId)) {
+      case "bt.task.moveTo":
+        return this.host.navigation().tickMoveTo(actor, node, memory, navPointFromUnknown(node.properties?.destination));
+      case "bt.task.moveToBlackboardKey": {
+        const key = typeof node.properties?.key === "string" ? node.properties.key : "";
+        return this.host.navigation().tickMoveTo(actor, node, memory, blackboardTargetPosition(
+          blackboard[key], this.host.world(),
+        ));
+      }
+      case "bt.task.rotateToFace":
+        return this.tickRotateToFace(actor, node);
+      case "bt.task.playAnimation":
+        return this.tickPlayAnimation(actor, node, dtSeconds, memory);
+      case "bt.task.playSound":
+        return this.tickPlaySound(actor, node, memory);
+      default:
+        break;
     }
     const scripts = this.host.scripts();
     if (!scripts.hasClass(node.classId)) return "failure";
     const liveMemory = memory as Record<string | symbol, unknown>;
     let activation = liveMemory[BT_TASK_ACTIVATION] as BtTaskActivation | undefined;
     if (!activation) {
-      activation = { active: true, blackboard };
+      const created: BtTaskActivation = {
+        active: true,
+        blackboard,
+        extras: {
+          btFinish: (result: "success" | "failure") => {
+            if (created.active && !actor.destroyed && !this.host.stopped()) created.result = result;
+          },
+          btEvaluate: NOOP,
+          getBlackboard: (key: string) => created.blackboard[key],
+          setBlackboard: (key: string, value: unknown) => {
+            if (created.active && !actor.destroyed && !this.host.stopped()) created.blackboard[key] = value;
+          },
+        },
+      };
+      activation = created;
       liveMemory[BT_TASK_ACTIVATION] = activation;
       memory.__activated = false;
     }
     activation.blackboard = blackboard;
-    const current = activation;
-    const isLive = () => current.active && !actor.destroyed && !this.host.stopped();
-    const extras = {
-      btFinish: (result: "success" | "failure") => {
-        if (isLive()) current.result = result;
-      },
-      btEvaluate: () => undefined,
-      getBlackboard: (key: string) => current.blackboard[key],
-      setBlackboard: (key: string, value: unknown) => {
-        if (isLive()) current.blackboard[key] = value;
-      },
-    };
+    const extras = activation.extras;
     if (memory.__activated !== true) {
       memory.__activated = true;
       scripts.invokeBtEvent(
@@ -318,9 +368,9 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
       );
     }
     scripts.invokeBtEvent(node.classId, "onBtTick", actor, dtSeconds, extras);
-    const result = current.result;
+    const result = activation.result;
     if (result === "success" || result === "failure") {
-      current.active = false;
+      activation.active = false;
       memory.__btResult = result;
       return result;
     }
@@ -353,7 +403,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     const local = parentWorld
       ? multiplyQuaternion(inverseQuaternion(parentWorld.rotation), { x, y, z, w })
       : { x, y, z, w };
-    Object.assign(actor.transform.rotation, local);
+    writeObservedRotation(actor.transform, local.x, local.y, local.z, local.w);
     // Trees tick after the physics step: a body must take the new heading too,
     // or its next step writes the old rotation back.
     this.host.scripts().teleportActor(actor);
@@ -536,14 +586,34 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     } else if (this.voiceByActor.has(actor.guid)) {
       this.stopPlaySound(actor.guid);
     }
-    this.host.scripts().invokeBtEvent(node.classId, "onAbort", actor, dtSeconds, {
-      btFinish: () => undefined,
-      btEvaluate: () => undefined,
+    const scripts = this.host.scripts();
+    if (!scripts.hasClass(node.classId)) return;
+    scripts.invokeBtEvent(node.classId, "onAbort", actor, dtSeconds, {
+      btFinish: NOOP,
+      btEvaluate: NOOP,
       getBlackboard: (key) => blackboard[key],
       setBlackboard: (key, value) => {
         blackboard[key] = value;
       },
     });
+  }
+
+  private createDecoratorFrame(): DecoratorEvalFrame {
+    const frame: DecoratorEvalFrame = {
+      board: null,
+      result: true,
+      extras: {
+        btFinish: NOOP,
+        btEvaluate: (value) => {
+          frame.result = Boolean(value);
+        },
+        getBlackboard: (key) => frame.board?.[key],
+        setBlackboard: (key, value) => {
+          if (frame.board) frame.board[key] = value;
+        },
+      },
+    };
+    return frame;
   }
 
   private evaluateDecorator(
@@ -554,18 +624,20 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
   ): boolean {
     const scripts = this.host.scripts();
     if (!scripts.hasClass(classId)) return true;
-    let result = true;
-    scripts.invokeBtEvent(classId, "onEvaluate", actor, dtSeconds, {
-      btFinish: () => undefined,
-      btEvaluate: (value) => {
-        result = Boolean(value);
-      },
-      getBlackboard: (key) => blackboard[key],
-      setBlackboard: (key, value) => {
-        blackboard[key] = value;
-      },
-    });
-    return result;
+    const frame = this.decoratorFrame ?? this.createDecoratorFrame();
+    this.decoratorFrame = null;
+    frame.board = blackboard;
+    frame.result = true;
+    let wasLatent = false;
+    try {
+      wasLatent = scripts.invokeBtEvent(classId, "onEvaluate", actor, dtSeconds, frame.extras);
+      return frame.result;
+    } finally {
+      if (!wasLatent) {
+        frame.board = null;
+        this.decoratorFrame = frame;
+      }
+    }
   }
 
   /** Report once per actor and reason, so a tree that goes missing differently later is still reported. */
@@ -664,20 +736,27 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
       },
       serviceHost: {
         tick: (service, _node, board, serviceDtSeconds) => {
-          // A latent service script may keep its Blackboard accessors past the tick, so each call gets its own.
-          this.host.scripts().invokeBtEvent(
-            service.classId,
-            "onBtTick",
-            source.actor,
-            serviceDtSeconds,
-            {
-              btFinish: () => undefined,
-              btEvaluate: () => undefined,
+          const scripts = this.host.scripts();
+          if (!scripts.hasClass(service.classId)) return;
+          // Reuse accessors bound to this evaluation's Blackboard instance: a latent service keeps the same board
+          // across ticks, while a tree reset creates a fresh board and fresh accessors.
+          if (source.serviceExtrasBoard !== board || !source.serviceExtras) {
+            source.serviceExtrasBoard = board;
+            source.serviceExtras = {
+              btFinish: NOOP,
+              btEvaluate: NOOP,
               getBlackboard: (key) => board[key],
               setBlackboard: (key, value) => {
                 board[key] = value;
               },
-            },
+            };
+          }
+          scripts.invokeBtEvent(
+            service.classId,
+            "onBtTick",
+            source.actor,
+            serviceDtSeconds,
+            source.serviceExtras,
           );
         },
       },
@@ -814,7 +893,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     if (!force && now - this.lastDebugMs < 200) return;
     this.lastDebugMs = now;
     const trees: DebugBehaviourTree[] = [];
-    for (const actor of this.host.world().getActors()) {
+    for (const actor of componentOwners(this.host.world(), "BehaviourTreeComponent")) {
       if (actor.destroyed) continue;
       const slotId = this.host.slot(actor);
       if (slotId === undefined) continue;
@@ -825,7 +904,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
       if (!treeGuid || !document) continue;
       const state = this.evalBySlot.get(slotId);
       const blackboardGuid = this.stringGuid(component.getVariable("blackboardGuid")) ?? document.blackboardGuid;
-      const blackboardTypes = blackboardInspectTypes(blackboardGuid ? this.blackboards.get(blackboardGuid) : undefined);
+      const blackboardTypes = cachedBlackboardInspectTypes(blackboardGuid ? this.blackboards.get(blackboardGuid) : undefined);
       trees.push({
         actorGuid: actor.guid,
         actorName: this.host.actorName(actor),
@@ -838,12 +917,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
         blackboard: snapshotBlackboard(state?.blackboard ?? this.blackboardDefaults(blackboardGuid)),
         ...(blackboardTypes ? { blackboardTypes } : {}),
         stack: state?.stack.map((frame) => ({ ...frame })) ?? [],
-        nodes: document.nodes.map((node) => ({
-          id: node.id, kind: node.kind, classId: node.classId,
-          children: [...node.children],
-          decorators: node.decorators.map(({ id, classId }) => ({ id, classId })),
-          services: node.services.map(({ id, classId }) => ({ id, classId })),
-        })),
+        nodes: debugNodesFor(document),
       });
     }
     this.host.emit({ type: "behaviourTreeSnapshot", trees });

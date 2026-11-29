@@ -273,7 +273,7 @@ describe("collectAndExportGame", () => {
 
   // Each kind of trust-gated node, as Hero's Begin Play would call it, with code its compiled module carries.
   describe.each([
-    { kind: "executeJavaScript", title: "Execute JavaScript", named: "Execute JavaScript", node: { id: "gated", type: "debug.executeJavaScript", data: { body: "ctx.log('hi');", inputs: [], outputs: [] } }, code: "ctx.log('hi');" },
+    { kind: "executeScript", title: "Execute Script", named: "Execute Script", node: { id: "gated", type: "debug.executeScript", data: { body: "ctx.log('hi');", inputs: [], outputs: [] } }, code: "ctx.log('hi');" },
     { kind: "openUrl", title: "Open URL", named: "Open URL", node: { id: "gated", type: "system.openUrl", data: { "default:url": "https://example.com/" } }, code: "ctx.openUrl(" },
     { kind: "extension", title: "Ping Server", named: "Extension node Ping Server", node: { id: "gated", type: "extension.net-guid.ping", data: {} }, code: '__extensionCall("net", "ping")' },
   ] as const)("Workspace Trust for $title", ({ kind, title, named, node, code }) => {
@@ -331,6 +331,70 @@ describe("collectAndExportGame", () => {
       expect(hero?.source).toContain(code);
       // The gate's metadata stays in the editor.
       expect(hero).not.toHaveProperty("trustGatedNodes");
+    });
+  });
+
+  describe("a Code asset", () => {
+    const doorPayload = {
+      source: "export default class Door extends Actor {\n  opened = false;\n  beginPlay() {\n    this.opened = true;\n    this.log(\"door open\");\n  }\n}\n",
+      tickEnabled: true, tickInterval: 0, defaults: {},
+    };
+    const scene = { ...createDefaultScene(), actors: [createActor("door", "Door", { classId: "Door" })] };
+    const exportDoor = (assertTrustGatedNodesAllowed?: (findings: readonly TrustGateFinding[]) => void, payload: unknown = doorPayload) => collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-main",
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main" }),
+        { ...asset({ guid: "code-door", type: "Code", name: "Door", parentClass: "Actor" }), path: "assets/Door.code.hasset" },
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: (id) => id === "Door" ? "Actor" : null,
+      sceneByGuid: (guid) => guid === "scene-main" ? scene : null,
+      graphByGuid: () => null,
+      payloadByGuid: (guid) => guid === "code-door" ? payload : null,
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : payload)),
+      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      previewBuild: false,
+      ...(assertTrustGatedNodesAllowed ? { assertTrustGatedNodesAllowed } : {}),
+    });
+
+    it("is refused for an untrusted project", async () => {
+      const asked: TrustGateFinding[][] = [];
+      expect(await exportDoor((findings) => { asked.push([...findings]); throw new Error("not trusted"); })).toEqual({ ok: false, error: "not trusted" });
+      expect(asked).toEqual([[{ kind: "code", title: "Code", assets: ["Door"] }]]);
+    });
+
+    it("ships as a compiled script sidecar that runs in the exported player's script host", async () => {
+      const result = await exportDoor(() => {});
+      if (!isOk(result)) throw new Error(result.error);
+      const door = compiledScripts(result.value).find((script) => script.classId === "Door")!;
+      expect(door).toMatchObject({ assetGuid: "code-door", parentClassId: "Actor", code: { fields: [{ field: "opened", variable: "Opened" }] } });
+      expect(door).not.toHaveProperty("trustGatedNodes");
+      // Only JavaScript ships: the player never transpiles.
+      expect(door.source).not.toContain(": number");
+      const sidecar = result.value.manifest.assets.find((entry) => entry.type === "CompiledScript" && entry.ownerGuid === "code-door");
+      expect(result.value.manifest.assets.find((entry) => entry.guid === "code-door")?.requiredDependencies).toContain(sidecar?.guid);
+      const { createInProcessRuntime } = await import("@haptic/runtime");
+      const commands: Array<{ type: string; message?: string }> = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command as never) });
+      try {
+        await runtime.loadScripts([door]);
+        runtime.start();
+        const actor = runtime.spawnScriptedActor({ classId: "Door" })!;
+        expect(actor.getVariable("Opened")).toBe(true);
+        expect(commands.filter((command) => command.type === "log").map((command) => command.message)).toContain("door open");
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("fails the export on a source error, naming the asset and line", async () => {
+      const result = await exportDoor(() => {}, { ...doorPayload, source: "\nexport default class Door extends Actor {\n  ctx = 1;\n}\n" });
+      expect(result).toEqual({ ok: false, error: "Door: Line 3: ctx is part of every Code class (this.ctx); give this member another name." });
+    });
+
+    it("exports past a warning: extends naming an old name of the Parent", async () => {
+      const result = await exportDoor(() => {}, { ...doorPayload, source: "export default class Door extends OldActorName {}\n" });
+      expect(result.ok).toBe(true);
     });
   });
 

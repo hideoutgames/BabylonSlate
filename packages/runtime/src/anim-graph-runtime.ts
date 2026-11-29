@@ -5,6 +5,7 @@ import {
   animEvalWithJump,
   animGraphDimension,
   animGraphScriptClassId,
+  animPoseGraphKey,
   animPoseScriptClassId,
   animRuleScriptClassId,
   animTransitionEdgeId,
@@ -48,7 +49,7 @@ interface AnimGraphRuntimeHost {
   hasRenderSlot(actor: Actor): boolean;
   /** A Behaviour Tree Play Animation task owns this slot's animation state. */
   playAnimationOwns(slotId: number): boolean;
-  scripts(): Pick<ScriptHost, "invokeAnimEvent" | "invokeAnimRule" | "invokeAnimPose">;
+  scripts(): Pick<ScriptHost, "invokeAnimEvent" | "invokeAnimRule" | "invokeAnimPose"> & Partial<Pick<ScriptHost, "hasAnimEvent" | "hasClass">>;
   setSpriteClip(actor: Actor, clip: SpriteClip | null): void;
   /** The session's node breakpoints, the State Machine's included. */
   breakpoints(): ScriptBreakpoints;
@@ -78,15 +79,108 @@ interface SlotPlay {
   waits: Array<{ phase: "blendOut" | "completed"; resolve: (value: boolean) => void }>;
 }
 
+/** Cached per document: true only when the graph has no state/clip events or root motion tracks that depend on ticking off-screen. */
+const graphCullableCache = new WeakMap<AnimGraphDocument, boolean>();
+
+function graphCanCullOffscreen(document: AnimGraphDocument): boolean {
+  const cached = graphCullableCache.get(document);
+  if (cached !== undefined) return cached;
+  let cullable = true;
+  for (const state of document.stateMachine.states) {
+    if (state.events?.enter || state.events?.exit || state.events?.fullyBlended) {
+      cullable = false;
+      break;
+    }
+    for (const node of state.stateGraph.nodes) {
+      const data = node.data as Record<string, unknown> | undefined;
+      if (!data) continue;
+      if (data.rootMotion) {
+        cullable = false;
+        break;
+      }
+      if (Array.isArray(data.events) && data.events.length > 0) {
+        cullable = false;
+        break;
+      }
+      const blendSpace = data.blendSpace as { samples?: unknown } | undefined;
+      if (Array.isArray(blendSpace?.samples)) {
+        for (const sample of blendSpace.samples as Array<Record<string, unknown>>) {
+          if (sample?.rootMotion || (Array.isArray(sample?.events) && sample.events.length > 0)) {
+            cullable = false;
+            break;
+          }
+        }
+        if (!cullable) break;
+      }
+    }
+    if (!cullable) break;
+  }
+  graphCullableCache.set(document, cullable);
+  return cullable;
+}
+
+interface RegisteredGraph {
+  readonly document: AnimGraphDocument;
+  readonly objectClassId: string;
+  readonly ruleClassIds: Map<string, string>;
+  readonly poseClassIds: Map<string, string>;
+}
+
+interface CompactAnimRecord {
+  readonly slotId: number;
+  readonly whenVisible: boolean;
+  readonly state: AnimEvalState;
+}
+
+function sameCompactStructure(
+  prev: CompactAnimRecord,
+  slotId: number,
+  whenVisible: boolean,
+  next: AnimEvalState,
+): boolean {
+  if (prev.slotId !== slotId || prev.whenVisible !== whenVisible || prev.state.stateId !== next.stateId) return false;
+  const a = prev.state.layers;
+  const b = next.layers;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const la = a[i]!;
+    const lb = b[i]!;
+    if (
+      la.stateId !== lb.stateId ||
+      la.clipAssetGuid !== lb.clipAssetGuid ||
+      la.clipName !== lb.clipName ||
+      la.clipKind !== lb.clipKind ||
+      Boolean(la.flipX) !== Boolean(lb.flipX) ||
+      Boolean(la.flipY) !== Boolean(lb.flipY) ||
+      Boolean(la.additive) !== Boolean(lb.additive) ||
+      (la.rootMotionBone ?? "") !== (lb.rootMotionBone ?? "")
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** AnimationGraph documents and per-component evaluation state for Play. */
 export class AnimGraphRuntime implements RuntimeSubsystem {
-  private readonly documents = new Map<string, AnimGraphDocument>();
+  private readonly documents = new Map<string, RegisteredGraph>();
   private readonly evalByComponent = new Map<string, AnimEvalState>();
   /** The graph guid each component last ran `onInitializeAnimation` for. */
   private readonly initializedGraphByComponent = new Map<string, string>();
   /** The graph guid of each component the current tick visited. */
   private readonly liveGraphByComponent = new Map<string, string>();
   private readonly pendingJumpByComponent = new Map<string, string>();
+  /** Accumulated dt for `whenVisible` components skipped while off-screen, flushed on re-entry. */
+  private readonly deferredDtByComponent = new Map<string, number>();
+  /** Last emitted structural `animState` descriptor per component so steady-state ticks emit binary `animClocks`. */
+  private readonly lastCompactByComponent = new Map<string, CompactAnimRecord>();
+  /** Components whose last emitted frame set a sprite clip, so 3D graphs never call `setSpriteClip(actor, null)` each tick. */
+  private readonly hadSpriteClip = new Set<string>();
+  /** Reusable per-tick buffer collecting steady-state `[slotId, stateNormTime, layerCount, t0, w0, ...]`. */
+  private readonly pendingClocks: number[] = [];
+  /** Main-thread visibility bitset for `whenVisible` actors (bit `slotId` = 1 when visible). */
+  private visibilityMask: Uint32Array | null = null;
+  private visibilityMaxSlotId = -1;
   /** Play and Stop Slot Animation requests since a component's last evaluation, in order. */
   private readonly slotRequestsByComponent = new Map<string, AnimSlotRequest[]>();
   /** Each Play Slot Animation's handle: its component, whether it began blending out, how it ended, and its waits. */
@@ -98,6 +192,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly clipCatalog = new Map<string, AnimClipCatalogEntry>();
   /** The graph guid a component's evaluation and queued jump belong to. */
   private readonly graphByComponent = new Map<string, string>();
+  /** Per-component maps pruned against `liveGraphByComponent` after a completed tick. */
+  private readonly pruneMaps: readonly Map<string, unknown>[];
   /** The document and variables revision each component's graph variables were last filled at. */
   private readonly seededVariables = new WeakMap<ActorComponent, { document: AnimGraphDocument; revision: number }>();
   private readonly callbacksByComponent = new WeakMap<ActorComponent, EvaluationCallbacks>();
@@ -106,10 +202,33 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private debugSink: ScriptDebugTrace | null = null;
   private readonly host: AnimGraphRuntimeHost;
 
-  constructor(host: AnimGraphRuntimeHost) { this.host = host; }
+  constructor(host: AnimGraphRuntimeHost) {
+    this.host = host;
+    this.pruneMaps = [
+      this.graphByComponent,
+      this.evalByComponent,
+      this.pendingJumpByComponent,
+      this.deferredDtByComponent,
+      this.lastCompactByComponent,
+    ];
+  }
 
   register(guid: string, document: AnimGraphDocument): void {
-    this.documents.set(guid, document);
+    const ruleClassIds = new Map<string, string>();
+    for (const transition of document.stateMachine.transitions) {
+      ruleClassIds.set(transition.id, animRuleScriptClassId(guid, transition.id));
+    }
+    const poseClassIds = new Map<string, string>();
+    for (const state of document.stateMachine.states) {
+      const key = animPoseGraphKey(state.id);
+      poseClassIds.set(key, animPoseScriptClassId(guid, key));
+    }
+    this.documents.set(guid, {
+      document,
+      objectClassId: animGraphScriptClassId(guid),
+      ruleClassIds,
+      poseClassIds,
+    });
   }
 
   replaceAnimClipCatalog(entries: Iterable<AnimClipCatalogEntry>): void {
@@ -217,6 +336,20 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     this.loadingSlotPlays.clear();
   }
 
+  /** Update the main-thread visibility bitset for `whenVisible` Animation Graph actors. */
+  setVisibility(visible: Uint32Array, maxSlotId: number): void {
+    this.visibilityMask = visible;
+    this.visibilityMaxSlotId = maxSlotId;
+  }
+
+  private isSlotVisible(slotId: number): boolean {
+    const mask = this.visibilityMask;
+    if (!mask || slotId < 0 || slotId > this.visibilityMaxSlotId) return true;
+    const word = slotId >>> 5;
+    if (word >= mask.length) return true;
+    return ((mask[word]! >>> (slotId & 31)) & 1) !== 0;
+  }
+
   /** Stop, phase 2: forget every graph, clip, component state and debug follower the session held. */
   dispose(): void {
     this.cancelPending();
@@ -226,6 +359,12 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     this.initializedGraphByComponent.clear();
     this.liveGraphByComponent.clear();
     this.pendingJumpByComponent.clear();
+    this.deferredDtByComponent.clear();
+    this.lastCompactByComponent.clear();
+    this.hadSpriteClip.clear();
+    this.pendingClocks.length = 0;
+    this.visibilityMask = null;
+    this.visibilityMaxSlotId = -1;
     this.graphByComponent.clear();
     this.debugComponent = null;
     this.debugSink = null;
@@ -237,6 +376,9 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       this.dropSlotPlays(component.guid);
       this.evalByComponent.delete(component.guid);
       this.pendingJumpByComponent.delete(component.guid);
+      this.deferredDtByComponent.delete(component.guid);
+      this.lastCompactByComponent.delete(component.guid);
+      this.hadSpriteClip.delete(component.guid);
       this.graphByComponent.delete(component.guid);
       this.initializedGraphByComponent.delete(component.guid);
     }
@@ -278,8 +420,12 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     this.dropSlotPlays(componentGuid);
   }
 
-  /** Script-facing control of one AnimationGraphComponent. */
-  control(target: unknown): AnimGraphControl | null {
+  private resolveControlTarget(target: unknown): {
+    component: ActorComponent;
+    owner: Actor;
+    guid: string | null;
+    document: AnimGraphDocument | undefined;
+  } | null {
     if (
       !(target instanceof ActorComponent) ||
       target.classId !== "AnimationGraphComponent" ||
@@ -289,72 +435,109 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     }
     const owner = target.owner;
     if (!(owner instanceof Actor) || owner.destroyed) return null;
-    const hasSlot = this.host.hasRenderSlot(owner);
     const guid = animGraphGuidOf(target);
-    const document = guid ? this.documents.get(guid) : undefined;
-    const evalKey = target.guid;
+    const document = guid ? this.documents.get(guid)?.document : undefined;
+    return { component: target, owner, guid, document };
+  }
+
+  getCurrentState(target: unknown): { id: string; name: string } | null {
+    const resolved = this.resolveControlTarget(target);
+    if (!resolved) return null;
+    const { component, guid, document } = resolved;
+    const evalKey = component.guid;
+    const evalState = guid && this.graphByComponent.get(evalKey) === guid
+      ? this.evalByComponent.get(evalKey)
+      : undefined;
+    const machine = document?.stateMachine;
+    const stateId = evalState?.stateId ?? machine?.entryStateId;
+    if (!stateId || !machine) return null;
+    const state = machine.states.find((row) => row.id === stateId);
+    return { id: stateId, name: state?.name ?? stateId };
+  }
+
+  jumpToState(target: unknown, state: string): void {
+    const resolved = this.resolveControlTarget(target);
+    if (!resolved || !resolved.document || !resolved.guid || !this.host.hasRenderSlot(resolved.owner)) return;
+    const match = resolved.document.stateMachine.states.find(
+      (row) => row.id === state || row.name === state,
+    );
+    if (!match) return;
+    this.bindGraph(resolved.component.guid, resolved.guid);
+    this.pendingJumpByComponent.set(resolved.component.guid, match.id);
+  }
+
+  playSlotAnimation(
+    target: unknown,
+    request: Parameters<AnimGraphControl["playSlotAnimation"]>[0],
+    clips?: SlotClipLoader,
+  ): number {
+    const resolved = this.resolveControlTarget(target);
+    if (!resolved || !resolved.document || !resolved.guid || !this.host.hasRenderSlot(resolved.owner)) return 0;
+    const { component, guid, document } = resolved;
+    const evalKey = component.guid;
+    const slot = request.slot.trim() || ANIM_DEFAULT_SLOT;
+    const queue = (id: number, clip: AnimSlotClip) => this.queueSlotRequest(evalKey, {
+      kind: "play", id, slot, clip,
+      blendInSeconds: request.blendInSeconds, blendOutSeconds: request.blendOutSeconds,
+      playRate: request.playRate, loopCount: request.loopCount, startSeconds: request.startSeconds,
+    });
+    const asset = request.animation.trim();
+    if (asset && clips?.needsLoad(asset)) return this.loadSlotPlay(component, guid, slot, asset, clips, queue);
+    const clip = this.slotClip(asset, document);
+    if (!clip) return 0;
+    this.bindGraph(evalKey, guid);
+    // The latest request on a slot wins: one still waiting for its clip never starts.
+    this.endLoadingSlotPlay(evalKey, slot);
+    const id = this.nextSlotPlayId++;
+    this.slotPlays.set(id, { component: evalKey, blendedOut: false, waits: [] });
+    queue(id, clip);
+    return id;
+  }
+
+  stopSlotAnimation(target: unknown, slot: string, blendOutSeconds: number): void {
+    const resolved = this.resolveControlTarget(target);
+    if (!resolved || !resolved.guid || !resolved.document) return;
+    const evalKey = resolved.component.guid;
+    const name = slot.trim() || ANIM_DEFAULT_SLOT;
+    this.endLoadingSlotPlay(evalKey, name);
+    this.queueSlotRequest(evalKey, { kind: "stop", slot: name, blendOutSeconds });
+  }
+
+  isSlotActive(target: unknown, slot: string): boolean {
+    const resolved = this.resolveControlTarget(target);
+    if (!resolved) return false;
+    const evalKey = resolved.component.guid;
+    const name = slot.trim() || ANIM_DEFAULT_SLOT;
+    // A play waiting for its clip, or queued since the last evaluation, already counts.
+    if (this.loadingSlotPlays.get(evalKey)?.has(name)) return true;
+    const requests = this.slotRequestsByComponent.get(evalKey);
+    if (requests) {
+      for (let i = requests.length - 1; i >= 0; i--) {
+        const request = requests[i]!;
+        if (request.slot === name) return request.kind === "play";
+      }
+    }
+    const evalState = resolved.guid && this.graphByComponent.get(evalKey) === resolved.guid
+      ? this.evalByComponent.get(evalKey)
+      : undefined;
+    return evalState?.slots?.[name]?.active !== undefined;
+  }
+
+  /** Script-facing control of one AnimationGraphComponent. */
+  control(target: unknown): AnimGraphControl | null {
+    const resolved = this.resolveControlTarget(target);
+    if (!resolved) return null;
+    const { component } = resolved;
     return {
-      getVariable: (name) => target.getVariable(name),
+      getVariable: (name) => component.getVariable(name),
       setVariable: (name, value) => {
-        target.setVariable(name, value);
+        component.setVariable(name, value);
       },
-      getCurrentState: () => {
-        const evalState = guid && this.graphByComponent.get(evalKey) === guid
-          ? this.evalByComponent.get(evalKey)
-          : undefined;
-        const machine = document?.stateMachine;
-        const stateId = evalState?.stateId ?? machine?.entryStateId;
-        if (!stateId || !machine) return null;
-        const state = machine.states.find((row) => row.id === stateId);
-        return { id: stateId, name: state?.name ?? stateId };
-      },
-      jumpToState: (state) => {
-        if (!document || !hasSlot) return;
-        const match = document.stateMachine.states.find(
-          (row) => row.id === state || row.name === state,
-        );
-        if (!match || !guid) return;
-        this.bindGraph(evalKey, guid);
-        this.pendingJumpByComponent.set(evalKey, match.id);
-      },
-      playSlotAnimation: (request, clips) => {
-        if (!document || !guid || !hasSlot) return 0;
-        const slot = request.slot.trim() || ANIM_DEFAULT_SLOT;
-        const queue = (id: number, clip: AnimSlotClip) => this.queueSlotRequest(evalKey, {
-          kind: "play", id, slot, clip,
-          blendInSeconds: request.blendInSeconds, blendOutSeconds: request.blendOutSeconds,
-          playRate: request.playRate, loopCount: request.loopCount, startSeconds: request.startSeconds,
-        });
-        const asset = request.animation.trim();
-        if (asset && clips?.needsLoad(asset)) return this.loadSlotPlay(target, guid, slot, asset, clips, queue);
-        const clip = this.slotClip(asset, document);
-        if (!clip) return 0;
-        this.bindGraph(evalKey, guid);
-        // The latest request on a slot wins: one still waiting for its clip never starts.
-        this.endLoadingSlotPlay(evalKey, slot);
-        const id = this.nextSlotPlayId++;
-        this.slotPlays.set(id, { component: evalKey, blendedOut: false, waits: [] });
-        queue(id, clip);
-        return id;
-      },
-      stopSlotAnimation: (slot, blendOutSeconds) => {
-        if (!guid || !document) return;
-        const name = slot.trim() || ANIM_DEFAULT_SLOT;
-        this.endLoadingSlotPlay(evalKey, name);
-        this.queueSlotRequest(evalKey, { kind: "stop", slot: name, blendOutSeconds });
-      },
-      isSlotActive: (slot) => {
-        const name = slot.trim() || ANIM_DEFAULT_SLOT;
-        // A play waiting for its clip, or queued since the last evaluation, already counts.
-        if (this.loadingSlotPlays.get(evalKey)?.has(name)) return true;
-        const requests = this.slotRequestsByComponent.get(evalKey) ?? [];
-        for (let i = requests.length - 1; i >= 0; i--) {
-          const request = requests[i]!;
-          if (request.slot === name) return request.kind === "play";
-        }
-        const evalState = guid && this.graphByComponent.get(evalKey) === guid ? this.evalByComponent.get(evalKey) : undefined;
-        return evalState?.slots?.[name]?.active !== undefined;
-      },
+      getCurrentState: () => this.getCurrentState(component),
+      jumpToState: (state) => this.jumpToState(component, state),
+      playSlotAnimation: (request, clips) => this.playSlotAnimation(component, request, clips),
+      stopSlotAnimation: (slot, blendOutSeconds) => this.stopSlotAnimation(component, slot, blendOutSeconds),
+      isSlotActive: (slot) => this.isSlotActive(component, slot),
     };
   }
 
@@ -381,7 +564,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       current,
       ready: () => {
         if (!current()) return;
-        const document = this.graphByComponent.get(evalKey) === graphGuid ? this.documents.get(graphGuid) : undefined;
+        const document = this.graphByComponent.get(evalKey) === graphGuid ? this.documents.get(graphGuid)?.document : undefined;
         const clip = document ? this.slotClip(asset, document) : null;
         const play = this.slotPlays.get(id);
         // An asset that is no clip for this graph (another type, or a Sprite Animation in a 3D graph) plays nothing.
@@ -427,25 +610,43 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   }
 
   /** The script callbacks a component's evaluation calls, made once per component and graph. */
-  private evaluationCallbacks(component: ActorComponent, actor: Actor, guid: string): EvaluationCallbacks {
+  private evaluationCallbacks(component: ActorComponent, actor: Actor, guid: string, registered: RegisteredGraph): EvaluationCallbacks {
     const cached = this.callbacksByComponent.get(component);
     if (cached?.guid === guid && cached.actor === actor) return cached;
+    const ruleExtras: { variableStore: ActorComponent; animFacts?: AnimEvalState["facts"] } = {
+      variableStore: component,
+      animFacts: undefined,
+    };
+    const poseExtras: { variableStore: ActorComponent; animFacts?: AnimEvalState["facts"] } = {
+      variableStore: component,
+      animFacts: undefined,
+    };
     const callbacks: EvaluationCallbacks = {
       guid,
       actor,
-      decideTransition: (transition, facts) =>
-        this.host.scripts().invokeAnimRule(
-          animRuleScriptClassId(guid, transition.id),
-          actor,
-          { variableStore: component, animFacts: facts },
-        ),
+      decideTransition: (transition, facts) => {
+        const classId = registered.ruleClassIds.get(transition.id) ?? animRuleScriptClassId(guid, transition.id);
+        const scripts = this.host.scripts();
+        if (scripts.hasClass && !scripts.hasClass(classId)) return undefined;
+        ruleExtras.animFacts = facts;
+        try {
+          return scripts.invokeAnimRule(classId, actor, ruleExtras);
+        } finally {
+          ruleExtras.animFacts = undefined;
+        }
+      },
       // Each state graph's wired data inputs, with its state's facts.
-      poseData: (graphKey, facts) =>
-        this.host.scripts().invokeAnimPose(
-          animPoseScriptClassId(guid, graphKey),
-          actor,
-          { variableStore: component, ...(facts ? { animFacts: facts } : {}) },
-        ),
+      poseData: (graphKey, facts) => {
+        const classId = registered.poseClassIds.get(graphKey) ?? animPoseScriptClassId(guid, graphKey);
+        const scripts = this.host.scripts();
+        if (scripts.hasClass && !scripts.hasClass(classId)) return undefined;
+        poseExtras.animFacts = facts ?? undefined;
+        try {
+          return scripts.invokeAnimPose(classId, actor, poseExtras);
+        } finally {
+          poseExtras.animFacts = undefined;
+        }
+      },
     };
     this.callbacksByComponent.set(component, callbacks);
     return callbacks;
@@ -456,25 +657,41 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     if (this.documents.size === 0) return;
     const live = this.liveGraphByComponent;
     live.clear();
+    this.pendingClocks.length = 0;
     // Only an actor that owns an AnimationGraphComponent has a graph to run.
     const completed = walkComponentOwners(this.host.world(), "AnimationGraphComponent", () => this.host.stopped(),
       (actor) => this.tickActor(actor, dtSeconds));
+    if (this.pendingClocks.length > 0 && !this.host.stopped()) {
+      this.host.emit({ type: "animClocks", data: new Float32Array(this.pendingClocks) });
+    }
+    this.pendingClocks.length = 0;
     if (!completed) return;
     // Deleting the visited entry keeps Map iteration valid, so prune in place.
     // A component the walk missed, or reached with another graph, initializes again when it next runs.
     for (const [evalKey, graphGuid] of this.initializedGraphByComponent) {
       if (live.get(evalKey) !== graphGuid) this.initializedGraphByComponent.delete(evalKey);
     }
-    for (const evalKey of this.slotRequestsByComponent.keys()) {
-      if (!live.has(evalKey)) this.dropSlotPlays(evalKey);
-    }
-    for (const [handle, play] of this.slotPlays) {
-      if (!live.has(play.component)) this.dropSlotPlays(play.component);
-      else if (play.ended && play.waits.length === 0 && (play.endedTicks = (play.endedTicks ?? 0) + 1) > ENDED_SLOT_PLAY_TICKS) {
-        this.slotPlays.delete(handle);
+    if (this.slotRequestsByComponent.size > 0) {
+      for (const evalKey of this.slotRequestsByComponent.keys()) {
+        if (!live.has(evalKey)) this.dropSlotPlays(evalKey);
       }
     }
-    for (const byComponent of [this.graphByComponent, this.evalByComponent, this.pendingJumpByComponent]) {
+    if (this.slotPlays.size > 0) {
+      for (const [handle, play] of this.slotPlays) {
+        if (!live.has(play.component)) this.dropSlotPlays(play.component);
+        else if (play.ended && play.waits.length === 0 && (play.endedTicks = (play.endedTicks ?? 0) + 1) > ENDED_SLOT_PLAY_TICKS) {
+          this.slotPlays.delete(handle);
+        }
+      }
+    }
+    if (this.hadSpriteClip.size > 0) {
+      for (const evalKey of this.hadSpriteClip) {
+        if (!live.has(evalKey)) this.hadSpriteClip.delete(evalKey);
+      }
+    }
+    for (let i = 0; i < this.pruneMaps.length; i++) {
+      const byComponent = this.pruneMaps[i]!;
+      if (byComponent.size === 0) continue;
       for (const evalKey of byComponent.keys()) {
         if (!live.has(evalKey)) byComponent.delete(evalKey);
       }
@@ -566,17 +783,48 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       }
       const guid = animGraphGuidOf(component);
       if (!guid) continue;
-      const document = this.documents.get(guid);
-      if (!document) continue;
+      const registered = this.documents.get(guid);
+      if (!registered) continue;
+      const document = registered.document;
       const evalKey = component.guid;
       this.liveGraphByComponent.set(evalKey, guid);
       this.bindGraph(evalKey, guid);
-      if (!runs || slotId === undefined || !this.host.canTick(actor)) continue;
+      if (!runs || slotId === undefined || !this.host.canTick(actor)) {
+        // When Behaviour Tree Play Animation takes over the slot, the next AnimGraph tick must send a full descriptor.
+        if (slotId !== undefined && this.host.playAnimationOwns(slotId)) {
+          this.lastCompactByComponent.delete(evalKey);
+        }
+        continue;
+      }
       const tickMode = parseAnimationTickMode(component.getVariable(ANIMATION_TICK_MODE_PROPERTY));
       // Never: the graph keeps its state and its actor its pose, and nothing fires, until it runs again.
       if (tickMode === "never") continue;
-      this.seedVariables(component, document);
+      const objectClassId = registered.objectClassId;
+      const scripts = this.host.scripts();
+      const hasUpdateEvent = scripts.hasAnimEvent ? scripts.hasAnimEvent(objectClassId, "onUpdateAnimation") : true;
       const hit = this.stateMachineBreakpoints(guid, component, actor);
+      const previous = this.evalByComponent.get(evalKey) ?? null;
+      if (
+        tickMode === "whenVisible" &&
+        !this.isSlotVisible(slotId) &&
+        previous !== null &&
+        this.initializedGraphByComponent.get(evalKey) === guid &&
+        !this.pendingJumpByComponent.has(evalKey) &&
+        !this.slotRequestsByComponent.has(evalKey) &&
+        !previous.slots &&
+        !hit &&
+        component !== this.debugComponent &&
+        !this.host.frameTrace(component) &&
+        !(scripts.hasAnimEvent?.(objectClassId, "onUpdateAnimation") ?? false) &&
+        graphCanCullOffscreen(document)
+      ) {
+        this.deferredDtByComponent.set(evalKey, (this.deferredDtByComponent.get(evalKey) ?? 0) + dtSeconds);
+        continue;
+      }
+      const deferredDt = this.deferredDtByComponent.get(evalKey) ?? 0;
+      if (deferredDt > 0) this.deferredDtByComponent.delete(evalKey);
+      const effectiveDt = dtSeconds + deferredDt;
+      this.seedVariables(component, document);
       const jumpTo = this.pendingJumpByComponent.get(evalKey);
       if (jumpTo) {
         this.pendingJumpByComponent.delete(evalKey);
@@ -586,37 +834,43 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
           hit?.(jumpTo, "entered");
         }
       }
-      const extras = {
-        variableStore: component,
-        animFacts: this.evalByComponent.get(evalKey)?.facts,
-      };
-      const objectClassId = animGraphScriptClassId(guid);
-      if (this.initializedGraphByComponent.get(evalKey) !== guid) {
-        this.host.scripts().invokeAnimEvent(
-          objectClassId,
-          "onInitializeAnimation",
-          actor,
-          0,
-          extras,
-        );
-        this.initializedGraphByComponent.set(evalKey, guid);
+      const needsInit = this.initializedGraphByComponent.get(evalKey) !== guid;
+      if (needsInit || hasUpdateEvent) {
+        const extras = {
+          variableStore: component,
+          animFacts: this.evalByComponent.get(evalKey)?.facts,
+        };
+        if (needsInit) {
+          if (!scripts.hasAnimEvent || scripts.hasAnimEvent(objectClassId, "onInitializeAnimation")) {
+            scripts.invokeAnimEvent(
+              objectClassId,
+              "onInitializeAnimation",
+              actor,
+              0,
+              extras,
+            );
+          }
+          this.initializedGraphByComponent.set(evalKey, guid);
+        }
+        if (hasUpdateEvent) {
+          scripts.invokeAnimEvent(
+            objectClassId,
+            "onUpdateAnimation",
+            actor,
+            effectiveDt,
+            extras,
+          );
+        }
       }
-      this.host.scripts().invokeAnimEvent(
-        objectClassId,
-        "onUpdateAnimation",
-        actor,
-        dtSeconds,
-        extras,
-      );
-      const previous = this.evalByComponent.get(evalKey) ?? null;
+      const evalPrevious = this.evalByComponent.get(evalKey) ?? null;
       const slotRequests = this.slotRequestsByComponent.get(evalKey);
-      this.slotRequestsByComponent.delete(evalKey);
+      if (slotRequests) this.slotRequestsByComponent.delete(evalKey);
       let taken: AnimTransition | null = null;
-      const callbacks = this.evaluationCallbacks(component, actor, guid);
+      const callbacks = this.evaluationCallbacks(component, actor, guid, registered);
       const next = evaluateAnimGraph(
         document,
-        previous,
-        dtSeconds,
+        evalPrevious,
+        effectiveDt,
         {
           decideTransition: callbacks.decideTransition,
           transitionTaken: hit ? (transition) => { taken = transition; } : undefined,
@@ -625,20 +879,24 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
         },
       );
       this.evalByComponent.set(evalKey, next);
-      if (next.rootMotion) this.host.applyRootMotion(actor, next.rootMotion, dtSeconds);
+      if (next.rootMotion) this.host.applyRootMotion(actor, next.rootMotion, effectiveDt);
       // A play's waits resume their scripts here, in the tick it blended out or ended.
-      for (const event of next.slotEvents ?? []) this.settleSlotEvent(event);
-      if (next.events) this.fireEvents(next.events, objectClassId, actor, dtSeconds, { variableStore: component, animFacts: next.facts });
-      if (hit) this.reportStateBreakpoints(hit, previous, next, taken);
+      if (next.slotEvents) {
+        for (let i = 0; i < next.slotEvents.length; i++) this.settleSlotEvent(next.slotEvents[i]!);
+      }
+      if (next.events) this.fireEvents(next.events, objectClassId, actor, effectiveDt, { variableStore: component, animFacts: next.facts });
+      if (hit) this.reportStateBreakpoints(hit, evalPrevious, next, taken);
       // The followed component reports to the debugger; another, while breakpoints are set, for the frame a stop shows.
       const sink = component === this.debugComponent ? this.debugSink : this.host.frameTrace(component);
-      if (sink) this.reportStateMachine(sink.graph(guid, ANIM_STATE_MACHINE_DEBUG_GRAPH_ID), document, previous, next);
+      if (sink) this.reportStateMachine(sink.graph(guid, ANIM_STATE_MACHINE_DEBUG_GRAPH_ID), document, evalPrevious, next);
       // The frame a 2D graph shows most: its heaviest Sprite Animation layer.
       let sprite: (typeof next.layers)[number] | undefined;
-      for (const layer of next.layers) {
+      for (let i = 0; i < next.layers.length; i++) {
+        const layer = next.layers[i]!;
         if (layer.clipKind === "sprite" && (!sprite || layer.weight > sprite.weight)) sprite = layer;
       }
       if (sprite) {
+        this.hadSpriteClip.add(evalKey);
         this.host.setSpriteClip(actor, {
           assetGuid: sprite.clipAssetGuid,
           clipName: sprite.clipName,
@@ -647,8 +905,38 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
           ...(sprite.flipX ? { flipX: true } : {}),
           ...(sprite.flipY ? { flipY: true } : {}),
         });
-      } else {
+      } else if (this.hadSpriteClip.delete(evalKey)) {
         this.host.setSpriteClip(actor, null);
+      }
+      const whenVisible = tickMode === "whenVisible";
+      let canCompact =
+        !next.facts.justFinished &&
+        !next.facts.justLooped &&
+        !next.layerBlends?.length &&
+        !next.boneModifiers?.length;
+      if (canCompact) {
+        for (let i = 0; i < next.layers.length; i++) {
+          const layer = next.layers[i]!;
+          if (layer.masks?.length || layer.additiveBase) {
+            canCompact = false;
+            break;
+          }
+        }
+      }
+      if (canCompact) {
+        const prevCompact = this.lastCompactByComponent.get(evalKey);
+        if (prevCompact && sameCompactStructure(prevCompact, slotId, whenVisible, next)) {
+          const clocks = this.pendingClocks;
+          clocks.push(slotId, next.normalisedTime, next.layers.length);
+          for (let i = 0; i < next.layers.length; i++) {
+            const layer = next.layers[i]!;
+            clocks.push(layer.normalisedTime, layer.weight);
+          }
+          continue;
+        }
+        this.lastCompactByComponent.set(evalKey, { slotId, whenVisible, state: next });
+      } else {
+        this.lastCompactByComponent.delete(evalKey);
       }
       const currentLayer =
         next.layers.find((layer) => layer.stateId === next.stateId) ??
@@ -668,7 +956,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
         ...(next.layerBlends ? { layerBlends: next.layerBlends } : {}),
         ...(next.boneModifiers ? { boneModifiers: next.boneModifiers } : {}),
         // The graph ran all the same; render poses the actor only while it can be seen.
-        ...(tickMode === "whenVisible" ? { whenVisible: true } : {}),
+        ...(whenVisible ? { whenVisible: true } : {}),
       });
     }
   }

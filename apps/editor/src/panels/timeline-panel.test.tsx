@@ -33,7 +33,7 @@ const harness = vi.hoisted(() => ({
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: "scene:main" }) }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   get openDocuments() {
-    return [{ id: "scene:main", ref: { kind: "scene" }, content: harness.scene }];
+    return [{ id: "scene:main", ref: { kind: "scene", path: "Main.scene.hasset" }, content: harness.scene }];
   },
   applySceneChange: harness.applySceneChange,
 })));
@@ -208,6 +208,24 @@ describe("Timeline window", () => {
     fireEvent.contextMenu(screen.getByTestId("timeline-row-e1"));
     fireEvent.click(screen.getByTestId("timeline-row-menu-delete"));
     expect(lastClip().eventTracks.map((track) => track.id)).toEqual(["e2"]);
+  });
+
+  it("asks before deleting an event track whose dispatcher the script binds, then deletes it", () => {
+    harness.scene = {
+      ...sceneWith({ ...animated(), eventTracks: [{ id: "e1", name: "On Open", inputs: [], keys: [] }] }),
+      script: {
+        nodes: [{ id: "bind", type: "flow.dispatcher.bind", position: { x: 0, y: 0 }, data: { name: "On Open", classId: "TimelineClip:main:intro" } }],
+        edges: [],
+      },
+    } as unknown as SerializedScene;
+    renderPanel();
+    fireEvent.contextMenu(screen.getByTestId("timeline-row-e1"));
+    fireEvent.click(screen.getByTestId("timeline-row-menu-delete"));
+    expect(screen.getByRole("heading", { name: "Delete On Open?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Main (This Asset)1");
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(lastClip().eventTracks).toEqual([]);
   });
 
   it("mutes and deletes tracks from the row menu", () => {

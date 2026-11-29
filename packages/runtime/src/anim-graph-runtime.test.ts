@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  ANIM_CONTROL_LOOK_AT_TYPE,
   ANIM_POSE_OUTPUT_NODE_ID,
+  ANIM_POSE_SEQUENCE_PLAYER_TYPE,
   createDefaultAnimGraph,
   createDefaultTransitionRuleGraph,
   type AnimGraphDocument,
@@ -351,10 +353,11 @@ describe("AnimGraphRuntime slots", () => {
       };
       return { loader, loads };
     }
-    /** The clips the last evaluation showed. */
-    const shown = (emitted: readonly CommandMessage[]) =>
-      ((emitted.at(-1) as Extract<CommandMessage, { type: "animState" }> | undefined)?.layers ?? [])
-        .map((layer) => layer.clipAssetGuid).filter(Boolean);
+    /** The clips the last evaluation showed (structural `animState`, which `animClocks` keeps unchanged). */
+    const shown = (emitted: readonly CommandMessage[]) => {
+      const latest = [...emitted].reverse().find((command): command is Extract<CommandMessage, { type: "animState" }> => command.type === "animState");
+      return (latest?.layers ?? []).map((layer) => layer.clipAssetGuid).filter(Boolean);
+    };
     /** Records how each of a play's waits answers. */
     function outcome(runtime: AnimGraphRuntime, handle: number): string[] {
       const answers: string[] = [];
@@ -468,5 +471,195 @@ describe("AnimGraphRuntime slots", () => {
       session.tick(0.1);
       expect(shown(sessionEmitted)).toEqual([]);
     });
+  });
+
+  it("emits compact binary animClocks on steady-state ticks after the initial structural animState", () => {
+    const document = slottedGraph();
+    const { actors, emitted, runtime } = setup(document);
+    runtime.replaceAnimClipCatalog(catalog);
+    runtime.control(actors[0]!.components[0]!)!.playSlotAnimation({ ...request, loopCount: 0 });
+    runtime.tick(0.05);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]?.type).toBe("animState");
+
+    runtime.tick(0.05);
+    expect(emitted).toHaveLength(2);
+    const clocks = emitted[1];
+    expect(clocks?.type).toBe("animClocks");
+    if (clocks?.type !== "animClocks") throw new Error("expected animClocks");
+    // [slotId, stateNormalisedTime, layerCount, layer0Time, layer0Weight]
+    expect(clocks.data[0]).toBe(0);
+    expect(clocks.data[1]).toBeCloseTo(0.1, 5);
+    expect(clocks.data[2]).toBe(1);
+    expect(clocks.data[3]).toBeCloseTo(100 / 300, 5);
+    expect(clocks.data[4]).toBeCloseTo(1, 5);
+  });
+
+  it("culls off-screen whenVisible evaluation for side-effect-free graphs and catches up with deferredDt on re-entry", () => {
+    const document = createDefaultAnimGraph();
+    const { actors, emitted, runtime } = setup(document);
+    actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    // Initial tick runs while visible (default).
+    runtime.tick(0.1);
+    expect(emitted).toHaveLength(1);
+
+    // Mark slot 0 off-screen: steady-state ticks emit nothing while invisible.
+    runtime.setVisibility(new Uint32Array([0]), 0);
+    runtime.tick(0.1);
+    runtime.tick(0.1);
+    expect(emitted).toHaveLength(1);
+
+    // Return slot 0 to view: accumulated deferredDt (0.2s) + current tick (0.1s) catches phase up to 0.4s.
+    runtime.setVisibility(new Uint32Array([1]), 0);
+    runtime.tick(0.1);
+    expect(emitted).toHaveLength(2);
+    const clocks = emitted[1];
+    expect(clocks?.type).toBe("animClocks");
+    if (clocks?.type === "animClocks") expect(clocks.data[1]).toBeCloseTo(0.4, 5);
+
+    // A graph with state/clip events is never culled off-screen so notifies still fire.
+    const withEvents = createDefaultAnimGraph();
+    withEvents.stateMachine.states[0]!.events = { enter: "Started" };
+    const ev = setup(withEvents);
+    ev.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    ev.runtime.tick(0.1);
+    ev.runtime.setVisibility(new Uint32Array([0]), 0);
+    ev.runtime.tick(0.1);
+    expect(ev.emitted).toHaveLength(2);
+
+    // A Blend Space whose sample carries clip events or root motion must NOT be culled off-screen.
+    const makeBlendSpaceDoc = (sampleExtra: Record<string, unknown>) => {
+      const doc = createDefaultAnimGraph();
+      doc.stateMachine.states[0]!.stateGraph.nodes.push({
+        id: "bs-1",
+        type: "blendSpacePlayer",
+        position: { x: 0, y: 0 },
+        data: {
+          blendSpace: {
+            axes: [{ name: "Speed", min: 0, max: 1 }],
+            samples: [{ x: 0, clipAssetGuid: "clip-1", clipName: "Walk", durationMs: 1000, ...sampleExtra }],
+          },
+        },
+      });
+      return doc;
+    };
+
+    const bsEvents = setup(makeBlendSpaceDoc({ events: [{ name: "Step", time: 0.5 }] }));
+    bsEvents.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    bsEvents.runtime.tick(0.1);
+    bsEvents.runtime.setVisibility(new Uint32Array([0]), 0);
+    bsEvents.runtime.tick(0.1);
+    expect(bsEvents.emitted).toHaveLength(2);
+
+    const bsRootMotion = setup(makeBlendSpaceDoc({ rootMotion: { bone: "Hips", durationMs: 1000, frames: [], positions: [], yaws: [] } }));
+    bsRootMotion.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    bsRootMotion.runtime.tick(0.1);
+    bsRootMotion.runtime.setVisibility(new Uint32Array([0]), 0);
+    bsRootMotion.runtime.tick(0.1);
+    expect(bsRootMotion.emitted).toHaveLength(2);
+
+    // A Blend Space without events or root motion IS still culled off-screen.
+    const bsPlain = setup(makeBlendSpaceDoc({}));
+    bsPlain.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+    bsPlain.runtime.tick(0.1);
+    bsPlain.runtime.setVisibility(new Uint32Array([0]), 0);
+    bsPlain.runtime.tick(0.1);
+    expect(bsPlain.emitted).toHaveLength(1);
+  });
+
+  it("transitions animClocks compaction cleanly across loops, finishes, state changes, modifiers, and playAnimationOwns handovers", () => {
+    const document = createDefaultAnimGraph();
+    const idle = document.stateMachine.states[0]!;
+    idle.stateGraph.nodes = idle.stateGraph.nodes.map((node) =>
+      node.id === "player"
+        ? { ...node, data: { ...node.data, assetGuid: "walk", durationMs: 200, loop: true } }
+        : node);
+    document.stateMachine.states.push({
+      id: "attack",
+      name: "Attack",
+      position: { x: 240, y: 0 },
+      stateGraph: {
+        nodes: [
+          {
+            id: "atk-player",
+            type: ANIM_POSE_SEQUENCE_PLAYER_TYPE,
+            position: { x: 0, y: 0 },
+            data: { assetGuid: "slash", clipName: "slash", durationMs: 100, loop: false },
+          },
+          {
+            id: "atk-mod",
+            type: ANIM_CONTROL_LOOK_AT_TYPE,
+            position: { x: 120, y: 0 },
+            data: { bone: "head", target: [0, 1, 2], alpha: 1 },
+          },
+          { id: ANIM_POSE_OUTPUT_NODE_ID, type: "anim.pose.output", position: { x: 260, y: 0 }, data: { __protected: true } },
+        ],
+        edges: [
+          { id: "e1", source: "atk-player", sourceHandle: "pose", target: "atk-mod", targetHandle: "sourcePose" },
+          { id: "e2", source: "atk-mod", sourceHandle: "pose", target: ANIM_POSE_OUTPUT_NODE_ID, targetHandle: "pose" },
+        ],
+      },
+    });
+
+    const { actors, emitted, gate, runtime } = setup(document);
+    const component = actors[0]!.components[0]!;
+
+    // Tick 1: initial full animState.
+    runtime.tick(0.05);
+    expect(emitted.at(-1)?.type).toBe("animState");
+
+    // Tick 2: steady-state looping clip compacts to animClocks.
+    runtime.tick(0.05);
+    expect(emitted.at(-1)?.type).toBe("animClocks");
+
+    // Tick 3: crossing the 200ms loop boundary sets justLooped -> full animState.
+    runtime.tick(0.15);
+    const looped = emitted.at(-1);
+    expect(looped?.type).toBe("animState");
+    expect(looped?.type === "animState" ? looped.justLooped : false).toBe(true);
+
+    // Tick 4 clears justLooped back to false (emits animState), then Tick 5 compacts to animClocks.
+    runtime.tick(0.02);
+    expect(emitted.at(-1)?.type).toBe("animState");
+    runtime.tick(0.02);
+    expect(emitted.at(-1)?.type).toBe("animClocks");
+
+    // Tick 5: jumping to a state with different clip + boneModifier emits full animState.
+    runtime.jumpToState(component, "Attack");
+    runtime.tick(0.04);
+    const attackState = emitted.at(-1);
+    expect(attackState?.type).toBe("animState");
+    if (attackState?.type === "animState") {
+      expect(attackState.stateId).toBe("attack");
+      expect(attackState.boneModifiers).toHaveLength(1);
+    }
+
+    // Tick 6: states carrying boneModifiers cannot compact into animClocks and keep emitting full animState.
+    runtime.tick(0.04);
+    expect(emitted.at(-1)?.type).toBe("animState");
+
+    // Tick 7: finishing the non-looping clip sets justFinished -> full animState.
+    runtime.tick(0.05);
+    const finished = emitted.at(-1);
+    expect(finished?.type).toBe("animState");
+    expect(finished?.type === "animState" ? finished.justFinished : false).toBe(true);
+
+    // Tick 8..9: jumping back to Idle (no modifiers) re-emits animState then compacts to animClocks.
+    runtime.jumpToState(component, idle.id);
+    runtime.tick(0.02);
+    expect(emitted.at(-1)?.type).toBe("animState");
+    runtime.tick(0.02);
+    expect(emitted.at(-1)?.type).toBe("animClocks");
+
+    // Tick 10..12: playAnimationOwns handover suppresses output, then returning control emits full animState before compacting.
+    const countBeforeOwn = emitted.length;
+    gate.playAnimationOwns = true;
+    runtime.tick(0.02);
+    expect(emitted).toHaveLength(countBeforeOwn);
+    gate.playAnimationOwns = false;
+    runtime.tick(0.02);
+    expect(emitted.at(-1)?.type).toBe("animState");
+    runtime.tick(0.02);
+    expect(emitted.at(-1)?.type).toBe("animClocks");
   });
 });

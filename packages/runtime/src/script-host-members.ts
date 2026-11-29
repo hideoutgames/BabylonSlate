@@ -4,35 +4,49 @@ import {
   clampToRange,
   cloneSaveGameValue,
   combineRotators,
+  combineRotatorsScratch,
   curveTimeRange,
   createDefaultRenderTargetCaptureProperties,
   deltaRotator,
+  deltaRotatorScratch,
   curveKindForAssetType,
+  EULER_SCRATCH,
+  eulerToQuatScratch,
   evaluateCurve,
   evaluateCurveAnyOrder,
   floatCurveValueRange,
   formatValue,
   inverseQuat,
+  inverseQuatScratch,
   inverseRotator,
+  inverseRotatorScratch,
   isInRange,
   lerpFloatRange,
   lerpRotator,
+  lerpRotatorScratch,
   lookAtRotator,
+  lookAtRotatorScratch,
   mapFloatRange,
   multiplyQuats,
+  multiplyQuatsScratch,
   normalizeQuat,
+  normalizeQuatScratch,
+  quatRotateVecScratch,
   quatRotateVector,
+  quatToEulerScratch,
   quatToRotator,
   randomInRange,
   drawRandom,
   drawSeeded,
   normalizeRandomSeed,
+  rotatorAxisScratch,
   rotatorForward,
   rotatorRight,
   rotatorToQuat,
   rotatorUp,
   SaveGameError,
   slerpQuats,
+  slerpQuatsScratch,
   DEFAULT_GAME_ENVIRONMENT,
   localCalendarDate,
   parseEasingCurve,
@@ -86,20 +100,28 @@ import type { LatentFrameRoots } from "./latent-frame-roots";
 /** Get Locale: the JavaScript environment's default locale, which browsers take from the user's language. */
 type VectorWidth = 2 | 3 | 4;
 const VECTOR_KINDS = { 2: "vec2", 3: "vec3", 4: "vec4" } as const;
-const VECTOR_AXES = ["x", "y", "z", "w"] as const;
 
 /** The first `width` components of a vector value, or null when one is not a finite number. */
 function vectorComponents(value: unknown, width: VectorWidth): number[] | null {
   if (!value || typeof value !== "object") return null;
-  const components = VECTOR_AXES.slice(0, width).map((axis) => (value as Record<string, unknown>)[axis]);
-  return components.every((component): component is number => typeof component === "number" && Number.isFinite(component)) ? components : null;
+  const v = value as { x?: unknown; y?: unknown; z?: unknown; w?: unknown };
+  const x = v.x;
+  const y = v.y;
+  if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) return null;
+  if (width === 2) return [x, y];
+  const z = v.z;
+  if (typeof z !== "number" || !Number.isFinite(z)) return null;
+  if (width === 3) return [x, y, z];
+  const w = v.w;
+  if (typeof w !== "number" || !Number.isFinite(w)) return null;
+  return [x, y, z, w];
 }
 
 /** `components` as a vector of `width`; a missing component is 0. */
 function vectorOf<W extends VectorWidth>(components: readonly number[], width: W): W extends 2 ? Vec2 : W extends 3 ? Vec3 : Vec4 {
-  const vector: Record<string, number> = {};
-  VECTOR_AXES.slice(0, width).forEach((axis, index) => { vector[axis] = components[index] ?? 0; });
-  return vector as never;
+  if (width === 2) return { x: components[0] ?? 0, y: components[1] ?? 0 } as never;
+  if (width === 3) return { x: components[0] ?? 0, y: components[1] ?? 0, z: components[2] ?? 0 } as never;
+  return { x: components[0] ?? 0, y: components[1] ?? 0, z: components[2] ?? 0, w: components[3] ?? 0 } as never;
 }
 
 function scriptLocale(): { locale: string; language: string } {
@@ -123,6 +145,8 @@ function webAddress(value: unknown): string | null {
   }
 }
 
+import type { CodeClassTable } from "./code-classes";
+
 /** What `createHostMembers` reads from its `ScriptHost`. */
 export interface HostMembersHost extends ComponentFunctionHost {
   /** The global seed: the normal Random nodes draw from it in call order. */
@@ -134,6 +158,8 @@ export interface HostMembersHost extends ComponentFunctionHost {
   readonly assetLoads: ScriptAssetLoads;
   /** Read on each call because `setBreakpoints` replaces them after construction. */
   breakpoints(): ScriptBreakpoints | null;
+  /** The host's Code classes and their instances. */
+  readonly code: Pick<CodeClassTable, "invoke" | "tick">;
   /**
    * The delta of the Event Tick running now for an actor with a Tick Interval, else null. Get Delta
    * Seconds returns it, so it agrees with that Event Tick's Delta Seconds.
@@ -275,6 +301,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     // Read once per run by instrumented scripts; breakpoints change between runs.
     get breakpoints() { return breakpoints(); },
     formatValue: (value) => formatValue(value),
+    codeInvoke: (ctx, method, args, returnKey) => host.code.invoke(ctx, method, args, returnKey),
+    codeTick: (ctx, interval) => host.code.tick(ctx, interval),
     checkInfiniteLoop: (location) => {
       try {
         services.checkInfiniteLoop?.();
@@ -283,6 +311,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         throw error;
       }
     },
+    loopGuard: services.loopGuard,
     log: (severity, category, message) =>
       services.log(severity, category, message),
     nullAccess: (message) => services.log("error", "Script", message),
@@ -432,21 +461,35 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       host.materials.setMaterialParameter(material, name, { kind: "texture", textureAssetGuid });
     },
+    eulerScratch: EULER_SCRATCH,
     rotatorToQuat,
+    rotatorToQuatScalar: eulerToQuatScratch,
     quatToRotator,
+    quatToRotatorScalar: quatToEulerScratch,
     combineRotators,
+    combineRotatorsScalar: combineRotatorsScratch,
     inverseRotator,
+    inverseRotatorScalar: inverseRotatorScratch,
     deltaRotator,
+    deltaRotatorScalar: deltaRotatorScratch,
     lerpRotator,
+    lerpRotatorScalar: lerpRotatorScratch,
     rotatorForward,
     rotatorRight,
     rotatorUp,
+    rotatorAxisScalar: rotatorAxisScratch,
     lookAtRotator,
+    lookAtRotatorScalar: lookAtRotatorScratch,
     multiplyQuats,
+    multiplyQuatsScalar: multiplyQuatsScratch,
     inverseQuat,
+    inverseQuatScalar: inverseQuatScratch,
     slerpQuats,
+    slerpQuatsScalar: slerpQuatsScratch,
     quatRotateVector,
+    quatRotateVecScalar: quatRotateVecScratch,
     normalizeQuat,
+    normalizeQuatScalar: normalizeQuatScratch,
     randomInRange: (kind, range) => randomInRange(kind, range, host.rng),
     randomDraw: (draw, a, b) => drawRandom(host.rng, draw, a, b),
     seededRandomDraw: (reference, seed, draw, a, b) => {
@@ -611,12 +654,12 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       );
     },
     getAnimGraphCurrentState: (target) =>
-      services.animGraphControl?.(target)?.getCurrentState() ?? null,
+      services.animGraphs?.getCurrentState(target) ?? null,
     jumpAnimGraphState: (target, state) => {
-      services.animGraphControl?.(target)?.jumpToState(String(state ?? ""));
+      services.animGraphs?.jumpToState(target, String(state ?? ""));
     },
     playSlotAnimation: (target, animation, slotName, blendInTime, blendOutTime, playRate, loopCount, startTime) =>
-      services.animGraphControl?.(target)?.playSlotAnimation({
+      services.animGraphs?.playSlotAnimation(target, {
         animation: typeof animation === "string" ? animation : "",
         slot: String(slotName ?? ""),
         blendInSeconds: Number(blendInTime ?? 0.25),
@@ -626,9 +669,9 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         startSeconds: Number(startTime ?? 0),
       }, host.assetLoads) ?? 0,
     stopSlotAnimation: (target, slotName, blendOutTime) => {
-      services.animGraphControl?.(target)?.stopSlotAnimation(String(slotName ?? ""), Number(blendOutTime ?? 0.25));
+      services.animGraphs?.stopSlotAnimation(target, String(slotName ?? ""), Number(blendOutTime ?? 0.25));
     },
-    isSlotActive: (target, slotName) => services.animGraphControl?.(target)?.isSlotActive(String(slotName ?? "")) ?? false,
+    isSlotActive: (target, slotName) => services.animGraphs?.isSlotActive(target, String(slotName ?? "")) ?? false,
     getAnimGraphTickMode: (target) =>
       ANIMATION_TICK_MODE_LABELS[parseAnimationTickMode(animationGraphComponentOf(target)?.getVariable(ANIMATION_TICK_MODE_PROPERTY))],
     setAnimGraphTickMode: (target, tickMode) => {

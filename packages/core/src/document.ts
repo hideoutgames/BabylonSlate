@@ -54,6 +54,7 @@ export const ASSET_DOCUMENT_KINDS = [
   "render-target",
   "render-target-texture",
   "extension-asset",
+  "code",
 ] as const;
 
 export type AssetDocumentKind = (typeof ASSET_DOCUMENT_KINDS)[number];
@@ -198,6 +199,7 @@ const ASSET_TYPE_BY_DOCUMENT_KIND = {
   "render-target": "RenderTarget",
   "render-target-texture": "RenderTargetTexture",
   "extension-asset": "ExtensionAsset",
+  code: "Code",
 } as const satisfies Record<AssetDocumentKind, string>;
 
 /** Every built-in asset header type. Extension asset types (`extension.<guid>.<typeId>`) are not in the union. */
@@ -227,6 +229,8 @@ export function documentKindForAssetType(type: string): AssetDocumentKind | null
       return "scene-layer";
     case "Class":
       return "graph";
+    case "Code":
+      return "code";
     case "Prefab":
       return "prefab";
     case "Font":
@@ -434,6 +438,8 @@ export function documentKindLabel(kind: AssetDocumentKind): string {
       return "Render Target Texture";
     case "extension-asset":
       return "Extension Asset";
+    case "code":
+      return "Code";
   }
 }
 
@@ -493,7 +499,7 @@ export function labelFromPath(path: string): string {
       .split("/")
       .pop()
       ?.replace(
-        /\.(inputaction|inputaxis|scene|scenelayer|prefab|spriteanim|sprite|anim3d|anim2d|blendspace|spriteblend|anim|material|matfunc|matinst|class|tileset|tilemap|datadefinition|datatree|plugin|mixer|channel|atten|shake|emitter|particlegraph|particles|skyboxcreator|rendertargettexture|rendertarget|savegame|bt|blackboard|water|globalparams)\.hasset$/i,
+        /\.(inputaction|inputaxis|scene|scenelayer|prefab|spriteanim|sprite|anim3d|anim2d|blendspace|spriteblend|anim|material|matfunc|matinst|class|code|tileset|tilemap|datadefinition|datatree|plugin|mixer|channel|atten|shake|emitter|particlegraph|particles|skyboxcreator|rendertargettexture|rendertarget|savegame|bt|blackboard|water|globalparams)\.hasset$/i,
         "",
       )
       .replace(/\.hasset$/i, "")

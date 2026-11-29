@@ -1,11 +1,6 @@
 /** Tileset asset payload: atlas grid plus per-tile collision and flags (engineplan §13.3). */
 
-export type TilesetChainCollision = {
-  kind: "chain";
-  points: Array<{ x: number; y: number }>;
-};
-
-export type TilesetCollision = "none" | "full" | TilesetChainCollision;
+import { parseCollision2D, type Collision2D } from "./collision-2d";
 
 /**
  * Autotile style of a terrain: `sides` matches the 4 edge neighbours (16
@@ -44,7 +39,8 @@ export interface TilesetTileTerrain {
 
 export interface TilesetTile {
   id: number;
-  collision: TilesetCollision;
+  /** Collision shapes over the tile cell (`collision-2d.ts`); empty is none. A full box merges with its neighbours'. */
+  collision: Collision2D;
   flags: number;
   animation: number[];
   /** Loop duration per frame; omitted legacy values use 100 ms. */
@@ -108,7 +104,7 @@ export function createDefaultTilesetPayload(): TilesetPayload {
     tileHeight: DEFAULT_TILE,
     margin: 0,
     spacing: 0,
-    tiles: [{ id: 1, collision: "none", flags: 0, animation: [] }],
+    tiles: [{ id: 1, collision: [], flags: 0, animation: [] }],
   };
 }
 
@@ -179,7 +175,7 @@ export function ensureTilesetTiles(tileset: TilesetPayload): TilesetPayload {
   const tiles: TilesetTile[] = [];
   for (let id = 1; id <= count; id++) {
     tiles.push(
-      byId.get(id) ?? { id, collision: "none", flags: 0, animation: [] },
+      byId.get(id) ?? { id, collision: [], flags: 0, animation: [] },
     );
   }
   return { ...tileset, tiles };
@@ -393,7 +389,7 @@ function normalizeTiles(value: unknown, terrainBorders: ReadonlyMap<string, Read
     seen.add(id);
     tiles.push({
       id,
-      collision: normalizeCollision(row.collision),
+      collision: parseCollision2D(row.collision),
       flags: nonNegativeInt(row.flags, 0),
       animation: Array.isArray(row.animation)
         ? row.animation.map((n) => Number(n) || 0).filter((n) => n > 0)
@@ -407,23 +403,6 @@ function normalizeTiles(value: unknown, terrainBorders: ReadonlyMap<string, Read
 
 function withTerrain(terrain: TilesetTileTerrain | null): { terrain?: TilesetTileTerrain } {
   return terrain ? { terrain } : {};
-}
-
-function normalizeCollision(value: unknown): TilesetCollision {
-  if (value === "full") return "full";
-  if (value && typeof value === "object") {
-    const row = value as Record<string, unknown>;
-    if (row.kind === "chain") {
-      const points = Array.isArray(row.points)
-        ? row.points.map((point) => {
-            const pt = (point ?? {}) as { x?: number; y?: number };
-            return { x: Number(pt.x) || 0, y: Number(pt.y) || 0 };
-          })
-        : [];
-      return { kind: "chain", points };
-    }
-  }
-  return "none";
 }
 
 function stringOrNull(value: unknown): string | null {

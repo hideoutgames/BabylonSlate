@@ -12,7 +12,7 @@ import {
   structRef,
   type NodeDefinition,
 } from "@haptic/scripting";
-import { castDefaultClassId } from "./casting";
+import { pinDefaultClassId } from "./selector-typed-output";
 
 /** Asset Registry queries answer from the packaged asset catalog of the running host. */
 export const ASSET_REGISTRY_BY_CLASS_NODE_ID = "assetRegistry.getAssetsByClass";
@@ -103,7 +103,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
       folderPin(),
       recursivePin(true),
       assetsPin(),
-      pin("classes", "Classes", "out", arrayOf(classRef(castDefaultClassId(properties)))),
+      pin("classes", "Classes", "out", arrayOf(classRef(pinDefaultClassId(properties, "class", "Object")))),
     ],
     codegen: (ctx) => {
       const query = `ctx.assetRegistry.getAssetsByClass(${ctx.input("class")}, ${ctx.input("includeSubclasses")}, ${ctx.input("folder")}, ${ctx.input("recursive")})`;

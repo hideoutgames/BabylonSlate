@@ -35,12 +35,12 @@ function registry(): NodeRegistry {
       pin("execOut", "then", "out", EXEC),
     ],
     codegen: (ctx) => {
-      ctx.hoist(`function execJs_n(ctx) {
+      ctx.hoist(`function execScript_n(ctx) {
   while (true) {
     x++;
   }
 }`);
-      ctx.emit(`execJs_n(ctx);`);
+      ctx.emit(`execScript_n(ctx);`);
     },
   });
   return nodes;
@@ -122,7 +122,7 @@ describe("compileGraph instrumentInfiniteLoops", () => {
     expect(locations[1]).toBe(locations[0]);
   });
 
-  it("rewrites hoisted ExecuteJavaScript loop bodies when instrumenting", () => {
+  it("rewrites hoisted ExecuteScript loop bodies when instrumenting", () => {
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
@@ -172,5 +172,31 @@ describe("compileGraph instrumentInfiniteLoops", () => {
       whileAt,
     );
     expect(innerCheck).toBeGreaterThan(whileAt);
+  });
+
+  it("uses the inline loopGuard counter fast path when ctx.loopGuard is provided and skips checkInfiniteLoop while within budget", () => {
+    const compiled = compileGraph(logGraph(), {
+      assetGuid: "a",
+      registry: registry(),
+      instrumentInfiniteLoops: true,
+    });
+    const name = /export function (\w+)\(/.exec(compiled.source)![1]!;
+    const entry = new Function(`${compiled.source.replace(/export function /g, "function ")}\nreturn ${name};`)() as (ctx: unknown) => void;
+    const locations: unknown[] = [];
+    const loopGuard = { n: 0, max: 2 };
+    const ctx = {
+      log: () => {},
+      loopGuard,
+      checkInfiniteLoop: (location: unknown) => {
+        locations.push(location);
+        throw new Error("limit exceeded");
+      },
+    };
+    entry(ctx);
+    entry(ctx);
+    expect(loopGuard.n).toBe(2);
+    expect(locations).toEqual([]);
+    expect(() => entry(ctx)).toThrow("limit exceeded");
+    expect(locations).toEqual([{ assetGuid: "a", graphId: "g", nodeId: "log" }]);
   });
 });

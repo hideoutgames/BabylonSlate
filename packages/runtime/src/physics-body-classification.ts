@@ -115,7 +115,8 @@ export class PhysicsBodyClassifier {
       if (component.destroyed || component.owner !== actor) continue;
       switch (component.classId) {
         case "ColliderComponent":
-          if (component.getVariable("isTrigger") !== true) return true;
+          // A Light Only Collider makes no physics collider.
+          if (component.getVariable("isTrigger") !== true && (is3d || component.getVariable("blocks") !== "light")) return true;
           break;
         case "TilemapComponent":
         case "BlockingVolumeComponent":

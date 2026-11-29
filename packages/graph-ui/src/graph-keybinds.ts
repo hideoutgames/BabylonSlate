@@ -11,10 +11,12 @@ export type GraphCommand =
   | "duplicate"
   | "delete"
   | "breakLinks"
+  | "refreshNodes"
   | "toggleCutLinks"
   | "toggleBreakpoint"
   | "toggleBreakpointEnabled"
-  | "editBreakpoint";
+  | "editBreakpoint"
+  | "format";
 
 /** Chords per graph command, in the canonical form `chordFromEvent` produces. */
 export type GraphKeybinds = Readonly<Record<GraphCommand, readonly KeyChord[]>>;
@@ -25,10 +27,12 @@ export const DEFAULT_GRAPH_KEYBINDS: GraphKeybinds = {
   duplicate: ["Mod+D"],
   delete: ["Delete", "Backspace"],
   breakLinks: ["Alt+L"],
+  refreshNodes: ["Alt+Shift+R"],
   toggleCutLinks: ["Alt+X"],
   toggleBreakpoint: ["F9"],
   toggleBreakpointEnabled: ["Mod+F9"],
   editBreakpoint: ["Shift+F9"],
+  format: ["Alt+Shift+F"],
 };
 
 /**

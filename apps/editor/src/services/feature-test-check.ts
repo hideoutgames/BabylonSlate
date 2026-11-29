@@ -143,7 +143,7 @@ const WATER_DETAIL_FIELDS = ["water.shadingDetail", "water.fft"] as const;
 /**
  * Remove-one (`FEATURE_TEST_BREAKDOWN_BASES["remove-one"]`, the Medium tier): one feature off (or one cost lowered) at
  * a time, so its change against the baselines around it is what that feature saves. At Medium, `shadows medium`,
- * `water detail medium`, `volumetrics off` and `MSAA 2x` already hold and are skipped.
+ * `shadow filter medium`, `water detail medium`, `volumetrics off` and `MSAA 2x` already hold and are skipped.
  */
 export const FEATURE_TEST_BREAKDOWN_STEPS: readonly FeatureTestBreakdownStep[] = [
   { label: "shadows off", commands: ["quality shadows enabled off"], fields: ["shadows", "shadows.filter"] },
@@ -337,11 +337,6 @@ export function possessProfileView(view: FeatureTestProfileViewName): string {
  * or resolution change): `quality reset` would re-create it, a 256 MiB depth texture array, on top of the programs the
  * steps have compiled, and a memory-limited device kills the page. `shadow tiles half` plans its smaller maps in the
  * level's atlas, which stays the same object.
- *
- * Nor does a step switch how Materials compile (`worlddebug materialrecords`): mid-run, that builds a second generation
- * of every Scene Material and links its programs while the first stays bound, and the Play keep holds the old programs
- * after it, on top of what the steps compiled. A Profile of the Material record runs in a session started with it
- * (`materialrecords on`, then reload), against one started without; its fingerprint (`world.debug`) says which.
  *
  * `light` (few draws) takes first one window with the Check's own samplers off (`samplersOff`), right after its first
  * baseline so a run that stops later still has it, then the world hidden, the shadow map passes and their splits, the

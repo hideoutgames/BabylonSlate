@@ -152,13 +152,13 @@ describe("runtime AnimationGraph evaluation", () => {
       sprite.pixelsPerUnit = 100;
       sprite.width = 100;
       sprite.height = 100;
-      sprite.collision = { x: 0, y: 0, width: 1, height: 1 };
+      sprite.collision = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
       const animation = createDefaultSpriteAnimationPayload();
       animation.frames[0] = {
         textureGuid: "tex-walk",
         durationMs: 100,
         pivot: { x: 0.5, y: 0.5 },
-        collision: { x: 0.5, y: 0, width: 0.5, height: 1 },
+        collision: [{ kind: "box", x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" }],
         width: 100,
         height: 100,
       };
@@ -180,7 +180,7 @@ describe("runtime AnimationGraph evaluation", () => {
                 id: "col",
                 classId: "ColliderComponent",
                 properties: {
-                  shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+                  shape: { kind: "sprite" },
                 },
               },
               {

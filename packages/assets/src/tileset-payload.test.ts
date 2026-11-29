@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Collision2D } from "./collision-2d";
 import {
   atlasCellAt,
   createDefaultTilesetPayload,
@@ -11,6 +12,8 @@ import {
   tilesetTileUv,
   tilesetAnimationFrame,
 } from "./tileset-payload";
+
+const FULL: Collision2D = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
 
 describe("tileset payload", () => {
   it("loops atlas frames at the authored duration with a legacy 100ms default", () => {
@@ -29,7 +32,7 @@ describe("tileset payload", () => {
     expect(tilesetAnimationFrame(atlas, atlas.tiles[2]!, 0)).toBe(3);
     expect(tilesetAnimationFrame(atlas, atlas.tiles[2]!, 100)).toBe(1);
     expect(tilesetAnimationFrame(atlas, atlas.tiles[0]!, Number.NaN)).toBe(2);
-    expect(tilesetAnimationFrame(atlas, { id: 1, flags: 0, collision: "full", animation: [2, 3] }, 100)).toBe(3);
+    expect(tilesetAnimationFrame(atlas, { id: 1, flags: 0, collision: FULL, animation: [2, 3] }, 100)).toBe(3);
   });
   it("defaults to a 16px grid with tile 1 and no collision", () => {
     const payload = createDefaultTilesetPayload();
@@ -41,7 +44,7 @@ describe("tileset payload", () => {
     expect(payload.margin).toBe(0);
     expect(payload.spacing).toBe(0);
     expect(payload.tiles).toEqual([
-      { id: 1, collision: "none", flags: 0, animation: [] },
+      { id: 1, collision: [], flags: 0, animation: [] },
     ]);
   });
 
@@ -70,7 +73,7 @@ describe("tileset payload", () => {
       { id: "rock", mask: 0 },
     ]);
     // A Tileset saved before terrains decodes with no terrain keys at all.
-    const legacy = normalizeTilesetPayload({ tiles: [{ id: 1, collision: "full" }] });
+    const legacy = normalizeTilesetPayload({ tiles: [{ id: 1, collision: FULL }] });
     expect("terrains" in legacy).toBe(false);
     expect("terrain" in legacy.tiles[0]!).toBe(false);
   });
@@ -117,7 +120,7 @@ describe("tileset payload", () => {
         { id: 2, terrain: { id: "grass", mask: 4, border: "dirt" } },
         { id: 3, terrain: { id: "grass", mask: 4, border: "sand" } },
         { id: 4, terrain: { id: "dirt", mask: 4, border: "grass" } },
-        { id: 5, collision: "full" },
+        { id: 5, collision: FULL },
       ],
     });
     const withoutDirt = setTilesetTerrains(tileset, tileset.terrains!.filter((terrain) => terrain.id !== "dirt"));
@@ -147,9 +150,9 @@ describe("tileset payload", () => {
       spacing: -2,
       atlasWidth: 0,
       tiles: [
-        { id: 0, collision: "full" },
-        { id: 2, collision: "full", flags: 3 },
-        { id: 2, collision: "none" },
+        { id: 0, collision: FULL },
+        { id: 2, collision: FULL, flags: 3 },
+        { id: 2, collision: [] },
       ],
     });
     expect(payload.tileWidth).toBe(16);
@@ -158,7 +161,7 @@ describe("tileset payload", () => {
     expect(payload.spacing).toBe(0);
     expect(payload.atlasWidth).toBe(16);
     expect(payload.tiles.map((tile) => tile.id)).toEqual([2]);
-    expect(payload.tiles[0]?.collision).toBe("full");
+    expect(payload.tiles[0]?.collision).toEqual(FULL);
     expect(payload.tiles[0]?.flags).toBe(3);
   });
 
@@ -225,19 +228,19 @@ describe("tileset payload", () => {
         atlasHeight: 16,
         tileWidth: 16,
         tileHeight: 16,
-        tiles: [{ id: 1, collision: "full", flags: 2, animation: [1, 2] }],
+        tiles: [{ id: 1, collision: FULL, flags: 2, animation: [1, 2] }],
       }),
     );
     expect(tilesetAtlasRows(tileset)).toBe(1);
     expect(tileset.tiles.map((tile) => tile.id)).toEqual([1, 2]);
     expect(tileset.tiles[0]).toMatchObject({
-      collision: "full",
+      collision: FULL,
       flags: 2,
       animation: [1, 2],
     });
     expect(tileset.tiles[1]).toMatchObject({
       id: 2,
-      collision: "none",
+      collision: [],
       flags: 0,
       animation: [],
     });

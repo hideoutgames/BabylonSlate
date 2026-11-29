@@ -18,6 +18,7 @@ import {
   RICH_TEXT_2D_LETTER_CLASS_ID, RICH_TEXT_DECORATE_FUNCTION, RICH_TEXT_GET_KEYS_FUNCTION, RICH_TEXT_GET_TAG_FUNCTION,
   type EngineOverridableFunction, type EngineScriptFunction,
 } from "@haptic/object-model";
+import { OWNED_COMPONENT_GET_NODE_ID, ownedGetNodeProperties } from "@haptic/scripting-nodes";
 import {
   comp,
   requireRef,
@@ -297,6 +298,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-input", name: "Joystick And Painter", parentFolderId: null },
     { id: "ft-ui-folder-multiply", name: "Multiply", parentFolderId: null },
     { id: "ft-ui-folder-ui-materials", name: "User Interface Materials", parentFolderId: null },
+    { id: "ft-ui-folder-slots", name: "Slots", parentFolderId: null },
   ];
   const add = (actor: SerializedActor) => addLayerActor(layer, actor);
   addHeader(refs, add);
@@ -307,16 +309,69 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   addJoystickAndPainter(add);
   addMultiply(refs, add, "ft-ui-multiply", "Multiply", [-4.9, -2.4], "ft-ui-folder-multiply");
   addUserInterfaceMaterials(refs, add);
+  addSlots(refs, add);
   // The SceneLayerScript of every FT_HUD instance probes its own title.
   const title = layer.actors.find((actor) => actor.id === "ft-ui-title");
   if (!title) throw new Error("FT_HUD has no title for its Scene Layer Script.");
   // Scene Layers keep Timeline Clips too; each FT_HUD instance plays its own Reveal.
   const reveal = createTimelineClip("ft-timeline-clip-hud-reveal", "Reveal");
   layer.timelineClips = [reveal];
-  layer.script = withScalabilityReport(
+  const joystick = layer.actors.find((actor) => actor.id === "ft-ui-joystick");
+  if (!joystick) throw new Error("FT_HUD has no joystick for its Scene Layer Script.");
+  layer.script = withJoystickVectorReport(withScalabilityReport(
     withFeatureTestHudPulse(ownedActorProbeScript("FT_HUD", title, { clip: reveal }), refs.timeline, "report", "get-component"),
-  );
+  ), joystick);
   return layer;
+}
+
+/**
+ * Event Tick reads the joystick's Movement Vector 2D (the stick as a 2D Input Axis reports it) and, while the stick
+ * is pushed, prints it under one key, so the line follows the stick and clears soon after release.
+ */
+function withJoystickVectorReport(graph: SerializedGraph, joystick: SerializedActor): SerializedGraph {
+  const stick = joystick.components.find((component) => component.classId === "2DJoystickComponent");
+  const variable = engineScriptApiFor("2DJoystickComponent")?.variables?.find((entry) => entry.propertyKey === "movementVector2D");
+  if (!stick || !variable) throw new Error("FT_HUD's joystick has no Movement Vector 2D.");
+  const y = 2800;
+  return {
+    ...graph,
+    nodes: [
+      ...graph.nodes,
+      gNode("stick-tick", "flow.event.tick", 0, y),
+      gNode("stick-component", OWNED_COMPONENT_GET_NODE_ID, 0, y + 180, ownedGetNodeProperties({
+        actorId: joystick.id, actorName: joystick.name, actorClassId: joystick.classId ?? "SceneLayerActor",
+        componentId: stick.id, componentName: stick.name || "2D Joystick", componentClassId: stick.classId,
+      })),
+      gNode("stick-vector", "variables.get", 260, y + 180, {
+        variableName: variable.name,
+        variableId: `engine:2DJoystickComponent:var:${variable.propertyKey}`,
+        scope: "member",
+        typeId: variable.typeId,
+        classId: "2DJoystickComponent",
+        propertyKey: variable.propertyKey,
+        getOnly: true,
+      }),
+      gNode("stick-length", "vector.length2", 520, y + 180),
+      gNode("stick-pushed", "math.greater", 780, y + 180, { "default:b": 0 }),
+      gNode("stick-branch", "flow.branch", 1040, y),
+      gNode("stick-axes", "vector.break2", 520, y + 360),
+      gNode("stick-text", "string.format", 1040, y + 360, { "default:format": "FT_HUD joystick Movement Vector 2D ({x}, {y})" }),
+      gNode("stick-print", "debug.printString", 1300, y, { "default:key": "ft-hud-joystick", "default:duration": 0.25 }),
+    ],
+    edges: [
+      ...graph.edges,
+      gWire("stick-tick", "execOut", "stick-branch", "execIn"),
+      gWire("stick-branch", "true", "stick-print", "execIn"),
+      gWire("stick-component", "component", "stick-vector", "target"),
+      gWire("stick-vector", "value", "stick-length", "v"),
+      gWire("stick-length", "out", "stick-pushed", "a"),
+      gWire("stick-pushed", "out", "stick-branch", "condition"),
+      gWire("stick-vector", "value", "stick-axes", "in"),
+      gWire("stick-axes", "x", "stick-text", "arg:x"),
+      gWire("stick-axes", "y", "stick-text", "arg:y"),
+      gWire("stick-text", "out", "stick-print", "inString"),
+    ],
+  };
 }
 
 /**
@@ -454,10 +509,13 @@ const TILT_KEY = "tilt";
 const HINT_TAG = "hint";
 const HINT_SIZE_KEY = "size";
 
-/** The custom `[fx]` word sits in a `[hint]` tag, whose Decorator turns it into a colour and size around that word. */
+/**
+ * The custom `[fx]` word sits in a `[hint]` tag, whose Decorator turns it into a colour and size around that word. The
+ * reveal holds for a moment after the title.
+ */
 function richTextMarkup(imageGuid: string, effectClassId: string): string {
   return [
-    "[b]Rich[/b] [i]Text[/i] [color=orange]color[/color] [size=21.6]size[/size]",
+    "[b]Rich[/b] [i]Text[/i][pause=0.4] [color=orange]color[/color] [size=21.6]size[/size]",
     "[outline=1.8][outline-color=1a0a3a]outline[/outline-color][/outline] [u]under[/u]",
     `[img=${imageGuid} size=16.8] [wave=3 intensity=1.2]wave[/wave] [shake=1]shake[/shake]`,
     "[hover=1]hover[/hover] [rotate=10]tilt[/rotate]",
@@ -595,6 +653,8 @@ async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Pr
       appearInterval: 0.03,
       appearDuration: 0.25,
       appearStart: "play",
+      // Centred: each line grows from the middle as its letters appear.
+      appearSizeToRevealed: true,
       appearSound: true,
       appearSoundAssetGuid: refs.sound,
       appearSoundPlay: "everyFourthLetter",
@@ -618,6 +678,10 @@ async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Pr
       gNode("letters-shown", "math.greaterEqual", 560, 500, { "default:b": 1 }),
       gNode("assert-letters-shown", "debug.assert", 800, 300, { "default:message": "FT_UIRichText finished its reveal before On Letter Shown ran" }),
       printString("print-appear-finished", 1040, 300, "FT_UIRichText heard On Appear Finished (Markup)"),
+      // Hidden and revealed again at once: neither call runs a finish event, so the text rests fully revealed.
+      gNode("markup", "component.getNamed", 1040, 500, { componentClassId: "2DRichTextComponent", implicitSelf: true }),
+      richTextCall("set-appear-hidden", 1300, 300, "Set Appear Hidden"),
+      richTextCall("set-appear-revealed", 1560, 300, "Set Appear Revealed"),
     ],
     edges: [
       gWire("letter-shown", "execOut", "set-last-letter", "execIn"),
@@ -626,6 +690,10 @@ async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Pr
       gWire("get-last-letter", "value", "letters-shown", "a"),
       gWire("letters-shown", "out", "assert-letters-shown", "condition"),
       ...gChain("set-revealed", "assert-letters-shown", "print-appear-finished"),
+      gWire("print-appear-finished", "execOut", "set-appear-hidden", "exec"),
+      gWire("set-appear-hidden", "then", "set-appear-revealed", "exec"),
+      gWire("markup", "out", "set-appear-hidden", "target"),
+      gWire("markup", "out", "set-appear-revealed", "target"),
     ],
     actorDefaults: { eventTick: "disabled" },
   }));
@@ -789,14 +857,13 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
 }
 
 /**
- * Bottom Horizontal Box (Padding helper): Texture, Material, the click
+ * Bottom Horizontal Box (with padding): Texture, Material, the click
  * counter Button, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
  */
 function addWidgetRow(refs: LayerRefs, add: AddActor): void {
   const row = "ft-ui-widget-row";
   add(layerActor(row, "Widget Row", [
-    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, verticalAlignment: "center" }),
-    ui(`${row}-padding`, "2DPaddingComponent", { paddingLeft: 0.18, paddingRight: 0.18 }, undefined, `${row}-box`),
+    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, verticalAlignment: "center", paddingLeft: 0.18, paddingRight: 0.18 }),
   ], { position: [0, -3.93], folderId: "ft-ui-folder-widgets" }));
   // A Post Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
   // benchmark, and an enabled panel adds a target and a pass every frame. See the Feature Test reference's Known gaps.
@@ -916,6 +983,32 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
 }
 
 /** Joystick (own bottom-left Anchor) and a persistent Painter (anchored by a child anchor-only helper). */
+/**
+ * Slotted children: a scaled 9-slice panel with Padding places its header Left / Top, a Fill-width caption and a
+ * nested badge panel Right / Bottom with margins, whose label is centred in it. None inherits a parent's scale.
+ */
+function addSlots(refs: LayerRefs, add: AddActor): void {
+  const folderId = "ft-ui-folder-slots";
+  const slot = (horizontalAlignment?: "left" | "center" | "right" | "fill", verticalAlignment?: "top" | "center" | "bottom" | "fill", margin = 0) => ({
+    ...(horizontalAlignment ? { horizontalAlignment } : {}), ...(verticalAlignment ? { verticalAlignment } : {}),
+    marginLeft: margin, marginRight: margin, marginTop: margin, marginBottom: margin,
+  });
+  add({ ...layerActor("ft-ui-slots", "Slot Panel", [texturePanel("ft-ui-slots-panel", refs.panelTexture)],
+    { position: [8.07, -2.16, BACK_Z], scale: [2.82, 1.62], folderId }), layoutPadding: { left: 0.12, right: 0.12, top: 0.12, bottom: 0.12 } });
+  add({ ...layerActor("ft-ui-slots-header", "Slots Header", [
+    ui("ft-ui-slots-header-text", "2DTextComponent", header(refs, "Slots")),
+  ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("left", "top") });
+  add({ ...layerActor("ft-ui-slots-caption", "Fill Caption", [
+    ui("ft-ui-slots-caption-text", "2DTextComponent", text(refs, "Fill wraps, glyphs keep their size", 13.2, [120, 36], { alignment: "center" })),
+  ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("fill", "center") });
+  add({ ...layerActor("ft-ui-slots-badge", "Slot Badge", [ui("ft-ui-slots-badge-panel", "2DPanelComponent", {
+    source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.4, 0.3, 0.8, 0.8],
+  })], { parentId: "ft-ui-slots", position: [0, 0, -0.45], scale: [0.9, 0.3] }), layoutSlot: slot("right", "bottom", 0.03) });
+  add(layerActor("ft-ui-slots-badge-label", "Badge Label", [
+    ui("ft-ui-slots-badge-label-text", "2DTextComponent", text(refs, "Right", 13.2, [72, 18], { alignment: "center" })),
+  ], { parentId: "ft-ui-slots-badge", position: [0, 0, -0.05] }));
+}
+
 function addJoystickAndPainter(add: AddActor): void {
   const folderId = "ft-ui-folder-input";
   add(layerActor("ft-ui-joystick", "Joystick", [
@@ -1447,6 +1540,18 @@ function setTextNodes(x: number, y: number): GraphNode[] {
 
 function setTextEdges(textSource: string) {
   return [gWire("label", "out", "set-text", "target"), gWire(textSource, "out", "set-text", "text")];
+}
+
+/** A call of 2D Rich Text function `name` on a wired component; `exec` in, `then` out. */
+function richTextCall(id: string, x: number, y: number, name: string): GraphNode {
+  const fn = engineFunction("2DRichTextComponent", name);
+  return gNode(id, "functions.call", x, y, {
+    functionName: fn.name,
+    classId: "2DRichTextComponent",
+    implicitSelf: false,
+    pins: fn.pins.map((pin) => ({ ...pin })),
+    runtime: fn.runtime,
+  });
 }
 
 function engineFunction(classId: string, name: string): EngineScriptFunction {

@@ -158,7 +158,7 @@ export type ScriptBundleEntry = {
   /** Present when the graph is a DebugCommand OnCommandRun handler. */
   command?: ScriptConsoleCommand;
   /**
-   * Trust-gated nodes (Execute JavaScript, Open URL, Extension nodes) whose code `source` carries, as
+   * Trust-gated nodes (Execute Script, Open URL, Extension nodes) whose code `source` carries, as
    * the compiler reported them (omitted for none). The editor refuses to run or package such a script
    * in a project this computer does not trust; the runtime ignores it, and exports leave it out.
    */
@@ -189,6 +189,13 @@ export type ScriptBundleEntry = {
   gameInstanceDefaults?: GameInstanceDefaults;
   /** Effective prefab component templates for runtime Spawn Actor. */
   components?: SerializedComponent[];
+  /**
+   * Present for a compiled Code asset: its module exports `__define(Parent)`, which returns the class
+   * its source declares, and each declared class field is backed by the object's variable `variable`.
+   */
+  code?: {
+    fields: Array<{ field: string; variable: string }>;
+  };
 };
 
 /** Complete currently owned source metadata; omitted collections become empty. */
@@ -482,7 +489,19 @@ export type ControlMessage =
   | { type: "sceneStreamProgress"; actorGuid: string; streamLoadId: number; progress: number }
   | { type: "sceneStreamFailed"; actorGuid: string; streamLoadId: number; message: string }
   | { type: "sceneSourceResponse"; requestId: number; scene?: SerializedScene; error?: string }
-  | { type: "scalabilityStatus"; acknowledgement: ScalabilityAcknowledgement };
+  | { type: "scalabilityStatus"; acknowledgement: ScalabilityAcknowledgement }
+  /**
+   * Main → worker visibility bitset for `whenVisible` Animation Graph actors:
+   * bit `slotId` is 1 when a camera or shadow reach can see that slot, 0 when off-screen.
+   * Sent only when any tracked `whenVisible` slot's bit changes.
+   */
+  | { type: "animVisibility"; visible: Uint32Array; maxSlotId: number }
+  /**
+   * Main → worker answer to `watchInsideFrustum`: bit `watchId` is 1 while that watch's visual meets the frustum of the
+   * camera Play draws the world through. `serial` is the newest watch the renderer had taken when it measured, so a
+   * recycled watch id reads nothing until a report covers it. Sent only when a bit or the serial changed.
+   */
+  | { type: "insideFrustum"; inside: Uint32Array; maxWatchId: number; serial: number };
 
 export type DebugColliderPrimitive = {
   id: string;
@@ -681,9 +700,21 @@ export type CommandMessage =
   | { type: "recaptureReflectionProbes" }
   | { type: "setAreaLights"; slotId: number; lights: import("@haptic/core").AreaRectLightBinding[] }
   | { type: "setLights2D"; slotId: number; lights: import("@haptic/core").Light2DBinding[] }
-  /** A 2D body's collider outlines in its body's frame, which cast 2D light shadows; empty clears them. */
-  | { type: "setOccluders2D"; slotId: number; shapes: Array<{ closed: boolean; points: number[] }> }
-  | { type: "snapshotLayout"; capacity: number; generation: number }
+  /** An actor's 2D light shadow casters (its light-blocking Collider, Sprite and tile shapes) in its own frame before its world scale, which the renderer applies with its pose; empty clears them. */
+  | {
+      type: "setOccluders2D";
+      slotId: number;
+      shapes: Array<{ closed: boolean; points: number[] }>;
+      /** Casters already in the body's frame and scale (Movement's capsule, a Blocking Volume): posed, never scaled. */
+      bodyShapes?: Array<{ closed: boolean; points: number[] }>;
+    }
+  | {
+      type: "snapshotLayout";
+      capacity: number;
+      generation: number;
+      /** SharedArrayBuffer snapshot pair attached when `crossOriginIsolated` enables lock-free main-thread reads. */
+      shared?: import("./seq-lock").SharedSnapshotBuffers;
+    }
   | {
       type: "spawn";
       runtimeIdentity?: import("./runtime-inspector").RuntimeObjectIdentity;
@@ -697,6 +728,12 @@ export type CommandMessage =
       streamLoadId?: number;
     }
   | { type: "despawn"; slotId: number; actorGuid: string }
+  /**
+   * Inside Frustum: from now on, report (`insideFrustum`) whether this component's visual meets the frustum of the
+   * camera Play draws the world through. Sent on a script's first read only, so nothing is measured for components no
+   * script reads. A watch ends with its slot's despawn; `serial` increases with every watch.
+   */
+  | { type: "watchInsideFrustum"; watchId: number; serial: number; slotId: number; componentId: string }
   | {
       /** Update component poses without recreating their visual resources. */
       type: "setComponentTransforms";
@@ -803,8 +840,9 @@ export type CommandMessage =
           appearInterval?: number;
           appearDuration?: number;
           appearStart?: import("@haptic/core").Text2DProperties["appearStart"];
+          appearSizeToRevealed?: boolean;
           appearProgress?: number;
-          letterPoses?: number[];
+          letterPoses?: Float32Array | number[];
           text: string;
           materialGuid?: string | null;
           materialUv?: "text" | "glyph";
@@ -853,8 +891,9 @@ export type CommandMessage =
         appearInterval?: number;
         appearDuration?: number;
         appearStart?: import("@haptic/core").Text2DProperties["appearStart"];
+        appearSizeToRevealed?: boolean;
         appearProgress?: number;
-        letterPoses?: number[];
+        letterPoses?: Float32Array | number[];
         text: string;
         materialGuid?: string | null;
         materialUv?: "text" | "glyph";
@@ -1078,7 +1117,7 @@ export type CommandMessage =
       type: "setText2DLetterPoses";
       slotId: number;
       componentId: string;
-      poses: number[];
+      poses: Float32Array | number[];
     }
   | {
       type: "setOverlayVisualStyle";
@@ -1126,6 +1165,15 @@ export type CommandMessage =
       boneModifiers?: import("@haptic/core").AnimBoneModifier[];
       /** Animation Tick Mode When Visible: render poses the actor only while a camera (or a shadow) can see it. */
       whenVisible?: boolean;
+    }
+  /**
+   * Compact steady-state animation clock/weight updates for slots whose structural `animState`
+   * (state, clips, topology, modifiers) did not change this tick. Packed per slot as:
+   * `[slotId, stateNormalisedTime, layerCount, normTime0, weight0, ...]`.
+   */
+  | {
+      type: "animClocks";
+      data: Float32Array;
     }
   /**
    * The followed Behaviour Tree's live state: sent when it changes, and once as the follow starts.
@@ -1306,11 +1354,6 @@ export type CommandMessage =
   | { type: "setFramesInFlightDebug"; mode: "off" | 2 | 3 }
   /** Debug: store whether the next project Engine keeps its drawing buffer (the `preservebuffer` console command). */
   | { type: "setPreserveDrawingBufferDebug"; enabled: boolean }
-  /**
-   * Debug: store whether the next project Engine starts with graph Materials reading the Material record (the
-   * `materialrecords` console command).
-   */
-  | { type: "setMaterialRecordsStartupDebug"; enabled: boolean }
   | { type: "setFreeCam"; enabled: boolean }
   | { type: "setShowFps"; enabled: boolean }
   | { type: "setStat"; name: string; enabled: boolean }
@@ -1382,5 +1425,7 @@ export type BridgeWorkerMessage =
   /** Plain commands emitted since the worker's last post, in emission order; hosts dispatch each as a lone `command`. */
   | { channel: "commands"; payload: CommandMessage[] }
   | { channel: "snapshot"; payload: ArrayBuffer; generation: number }
+  /** Zero-payload wake-up when a shared-memory snapshot is published while paused or before held markers. */
+  | { channel: "snapshotNotify"; generation: number }
   /** Posted once when the worker's module has evaluated: a host that never receives it reports the worker as not started. */
   | { channel: "ready" };

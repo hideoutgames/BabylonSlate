@@ -21,6 +21,7 @@ import {
   cameraShakeCurveGuids,
   isAnimGraphAssetType,
   normalizeCameraShakePayload,
+  CODE_ASSET_TYPE,
 } from "@haptic/core";
 import {
   materialDependencies,
@@ -143,6 +144,7 @@ const COMPONENT_ASSET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ParticleComponent: ["assetGuid", "particleSystemGuid"],
   AnimationGraphComponent: ["assetGuid", "graphGuid"],
   BehaviourTreeComponent: ["assetGuid", "treeGuid"],
+  CodeComponent: ["codeGuid"],
   SaveGameComponent: ["definitionGuid"],
   GlobalWaterVolumeComponent: ["waterGuid", "assetGuid"],
   WaterOceanComponent: ["waterGuid", "assetGuid"],
@@ -551,6 +553,9 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     components(payload.components);
     graph(payload);
     addMany(areaEmissionTextureGuids(payload), false);
+  } else if (assetType === CODE_ASSET_TYPE) {
+    // A Code class extends its parent; its source names no asset, and its defaults are plain values.
+    addClass(context.parentClass);
   } else if (assetType === "Prefab") {
     components(payload.components);
     addMany(areaEmissionTextureGuids(payload), false);

@@ -10,6 +10,7 @@ import {
 } from "@haptic/behaviour-tree";
 import { BT_DEBUG_GRAPH_ID } from "@haptic/bridge";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
+import { BehaviourTreeDocumentProvider } from "../context/behaviour-tree-document-context";
 import { BehaviourTreeEditingProvider } from "../context/behaviour-tree-editing-context";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
@@ -798,6 +799,23 @@ describe("BehaviourTreeEditor", () => {
     expect(breakpoints.list().map((entry) => [entry.nodeId, entry.enabled])).toEqual([["root", false], ["task", false]]);
   });
 
+  it("ends a tree node's menu with Refresh Node, which redraws the node from the tree without a change", () => {
+    const { container } = renderTree();
+    const commits = () => store.applyAssetDocumentChange.mock.calls.filter((call) => call[0] === DOC_ID).length;
+    const before = commits();
+    fireEvent.contextMenu(screen.getByTestId("bt-node-task"));
+    const rows = [...screen.getByTestId("context-menu-panel").querySelectorAll('[data-testid], .context-menu-separator')];
+    expect(rows.at(-2)?.classList.contains("context-menu-separator")).toBe(true);
+    // Its label, then its key, as the breakpoint items show theirs.
+    expect(rows.at(-1)?.textContent).toMatch(/^Refresh Node/);
+    expect(rows.at(-1)?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+R");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Refresh Node" }));
+    expect(screen.queryByTestId("context-menu-panel")).toBeNull();
+    expect(container.querySelector('.react-flow__node[data-id="task"]')).not.toBeNull();
+    // The tree's canvas is drawn from the tree itself, so there is nothing to rewrite.
+    expect(commits()).toBe(before);
+  });
+
   it("wraps the selected node from the long-press menu", () => {
     renderTree();
     fireEvent.contextMenu(screen.getByTestId("bt-node-task"));
@@ -900,5 +918,30 @@ describe("BehaviourTreeEditor", () => {
     doc.nodes = doc.nodes.filter((node) => node.id !== "task");
     renderTree(doc);
     expect(screen.getByLabelText("1 Error")).toBeTruthy();
+  });
+
+  it("shares one validation pass and document across all panels inside BehaviourTreeDocumentProvider", () => {
+    const doc = createDefaultBehaviourTree();
+    doc.blackboardGuid = "bb-1";
+    store.reset(doc as unknown as Record<string, unknown>);
+    vi.mocked(validateBehaviourTree).mockClear();
+    render(
+      <DocumentWorkspaceProvider documentId={DOC_ID}>
+        <BehaviourTreeEditingProvider>
+          <BehaviourTreeDocumentProvider>
+            <BehaviourTreeGraphPanel {...panelProps} />
+            <BehaviourTreeBlackboardPanel {...panelProps} />
+            <BehaviourTreeCompilerResultsPanel {...panelProps} />
+            <BehaviourTreeDetailsPanel {...panelProps} />
+          </BehaviourTreeDocumentProvider>
+        </BehaviourTreeEditingProvider>
+      </DocumentWorkspaceProvider>,
+    );
+    // One shared validation pass across all four panels instead of one per panel.
+    expect(vi.mocked(validateBehaviourTree)).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("behaviour-tree-editor")).toBeTruthy();
+    expect(screen.getByTestId("behaviour-tree-blackboard")).toBeTruthy();
+    expect(screen.getByTestId("behaviour-tree-compiler-results")).toBeTruthy();
+    expect(screen.getByTestId("bt-details")).toBeTruthy();
   });
 });

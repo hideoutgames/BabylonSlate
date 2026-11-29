@@ -392,4 +392,35 @@ describe("GraphDebugStore Behaviour Tree state", () => {
     store.setTarget(null);
     expect(woken.sort()).toEqual(["blackboard", "root"]);
   });
+
+  it("skips blackboard listener notifications when receiveBtState reports structurally identical values", () => {
+    const store = following("a");
+    const woken = vi.fn();
+    store.subscribeBlackboard(woken);
+
+    store.receiveBtState(state("a", {
+      stack: [{ nodeId: "root" }],
+      blackboard: { hp: 10, target: { x: 1, y: 2 }, tags: ["patrol"] },
+    }));
+    expect(woken).toHaveBeenCalledTimes(1);
+    const firstSnapshot = store.blackboard("guard-tree");
+
+    // Node status changes while blackboard values are structurally identical (fresh object instances).
+    store.receiveBtState(state("a", {
+      lastResults: { root: "running", wait: "running" },
+      stack: [{ nodeId: "root" }, { nodeId: "wait" }],
+      blackboard: { hp: 10, target: { x: 1, y: 2 }, tags: ["patrol"] },
+    }));
+    expect(woken).toHaveBeenCalledTimes(1);
+    expect(store.blackboard("guard-tree")).toBe(firstSnapshot);
+
+    // A nested value change notifies immediately and replaces the snapshot.
+    store.receiveBtState(state("a", {
+      lastResults: { root: "running", wait: "running" },
+      stack: [{ nodeId: "root" }, { nodeId: "wait" }],
+      blackboard: { hp: 10, target: { x: 2, y: 2 }, tags: ["patrol"] },
+    }));
+    expect(woken).toHaveBeenCalledTimes(2);
+    expect(store.blackboard("guard-tree")).toEqual({ hp: 10, target: { x: 2, y: 2 }, tags: ["patrol"] });
+  });
 });

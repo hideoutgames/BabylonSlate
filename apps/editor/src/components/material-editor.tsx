@@ -4,6 +4,7 @@ import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { nodeDiagnosticDetails } from "../lib/diagnostic-details";
 import { MaterialCustomGlsl, renderMaterialNodeBody } from "./material-custom-glsl";
+import { patchMaterialNodeProperties, type MaterialGraphDocument } from "../lib/material-node-properties";
 import { GlobalParameterNodePicker } from "./global-parameter-node-picker";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -58,7 +59,6 @@ import {
   SWIZZLE_AXES,
   VECTOR_MASK_CHANNELS,
   materialNodeDefinition,
-  customGlslInterface,
   hydrateMaterialGraphForEditor,
   MATERIAL_GLOBAL_PARAMETER_NODE_TYPE,
   selectMaterialGlobalParameter,
@@ -142,8 +142,6 @@ function previewMeshIcon(mesh: MaterialPreviewMesh): LucideIcon {
   };
   return icons[mesh];
 }
-
-type MaterialGraphDocument = MaterialDocument | MaterialFunctionDocument;
 
 function materialPinDefaultRows(
   document: MaterialGraphDocument,
@@ -240,9 +238,10 @@ function useMaterialDocument(): {
   const { documentId } = useDocumentWorkspace();
   const { applyAssetDocumentChange } = useDocumentActions();
   const doc = useOpenDocument(documentId);
+  const { normalizedDocument } = useMaterialEditing();
   const document = useMemo(
-    () => normalizeMaterialDocument(doc?.content ?? {}),
-    [doc?.content],
+    () => normalizedDocument ?? normalizeMaterialDocument(doc?.content ?? {}),
+    [doc?.content, normalizedDocument],
   );
   const commit = useCallback(
     (next: MaterialDocument, mergeKey?: string) => {
@@ -265,9 +264,10 @@ function useMaterialFunctionDocument(): {
   const { documentId } = useDocumentWorkspace();
   const { applyAssetDocumentChange } = useDocumentActions();
   const doc = useOpenDocument(documentId);
+  const { normalizedFunctionDocument } = useMaterialEditing();
   const document = useMemo(
-    () => normalizeMaterialFunctionDocument(doc?.content ?? {}),
-    [doc?.content],
+    () => normalizedFunctionDocument ?? normalizeMaterialFunctionDocument(doc?.content ?? {}),
+    [doc?.content, normalizedFunctionDocument],
   );
   const commit = useCallback(
     (next: MaterialFunctionDocument, mergeKey?: string) => {
@@ -1066,19 +1066,8 @@ function setMaterialNodeProperties<T extends MaterialGraphDocument>(
   nodeId: string,
   properties: Record<string, unknown>,
 ) {
-  const document = edit.read();
-  const node = document.nodes.find((entry) => entry.id === nodeId);
-  if (!node) return;
-  const pins = node.type === "custom.glsl" && (properties.inputs || properties.outputs) ? customGlslInterface({ ...node.properties, ...properties }) : null;
-  edit.write({
-    ...document,
-    ...(pins ? { edges: document.edges.filter((edge) => (edge.sourceNodeId !== node.id || pins.outputs.some((pin) => pin.id === edge.sourcePinId)) && (edge.targetNodeId !== node.id || pins.inputs.some((pin) => pin.id === edge.targetPinId))) } : {}),
-    nodes: document.nodes.map((entry) =>
-      entry.id === node.id
-        ? { ...entry, properties: { ...entry.properties, ...properties } }
-        : entry,
-    ),
-  }, `material-node:${node.id}:${Object.keys(properties).sort().join(",")}`);
+  const patched = patchMaterialNodeProperties(edit.read(), nodeId, properties);
+  if (patched) edit.write(patched.document, patched.mergeKey);
 }
 
 /**

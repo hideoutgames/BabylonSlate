@@ -37,6 +37,11 @@ export class MoveNodeCommand implements EditCommand<SerializedGraph> {
   invert(): MoveNodeCommand {
     return new MoveNodeCommand(this.nodeId, this.to, this.from);
   }
+
+  coalesce(next: EditCommand<SerializedGraph>): MoveNodeCommand | undefined {
+    if (!(next instanceof MoveNodeCommand) || next.nodeId !== this.nodeId) return undefined;
+    return new MoveNodeCommand(this.nodeId, this.from, next.to);
+  }
 }
 
 export class AddEdgeCommand implements EditCommand<SerializedGraph> {
@@ -403,6 +408,35 @@ export class SetGraphActorDefaultsCommand implements EditCommand<SerializedGraph
   }
 }
 
+export class SetGraphGameInstanceDefaultsCommand implements EditCommand<SerializedGraph> {
+  readonly type = "graph.setGameInstanceDefaults";
+  readonly from: SerializedGraph["gameInstanceDefaults"];
+  readonly to: SerializedGraph["gameInstanceDefaults"];
+  readonly byteSize: number;
+
+  constructor(
+    from: SerializedGraph["gameInstanceDefaults"],
+    to: SerializedGraph["gameInstanceDefaults"],
+  ) {
+    this.from = from;
+    this.to = to;
+    this.byteSize = snapshotBytes({ from, to });
+  }
+
+  apply(doc: SerializedGraph): SerializedGraph {
+    if (this.to === undefined) {
+      const next = { ...doc };
+      delete next.gameInstanceDefaults;
+      return next;
+    }
+    return { ...doc, gameInstanceDefaults: this.to };
+  }
+
+  invert(): SetGraphGameInstanceDefaultsCommand {
+    return new SetGraphGameInstanceDefaultsCommand(this.to, this.from);
+  }
+}
+
 export class SetGraphOverlayDesignCommand implements EditCommand<SerializedGraph> {
   readonly type = "graph.setOverlayDesign";
   readonly from: SerializedGraph["overlayDesign"];
@@ -521,6 +555,15 @@ export function createSetGraphActorDefaultsCommandFromJson(
   return new SetGraphActorDefaultsCommand(
     payload.from as SerializedGraph["actorDefaults"],
     payload.to as SerializedGraph["actorDefaults"],
+  );
+}
+
+export function createSetGraphGameInstanceDefaultsCommandFromJson(
+  payload: Record<string, unknown>,
+): SetGraphGameInstanceDefaultsCommand {
+  return new SetGraphGameInstanceDefaultsCommand(
+    payload.from as SerializedGraph["gameInstanceDefaults"],
+    payload.to as SerializedGraph["gameInstanceDefaults"],
   );
 }
 

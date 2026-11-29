@@ -8,6 +8,7 @@ export class WorldComponentIndex {
   private readonly byClass = new Map<string, Actor[]>();
   private readonly byActorClass = new Map<string, Actor[]>();
   private byComponentId: Map<string, ActorComponent> | null = null;
+  private byComponentGuid: Map<string, ActorComponent> | null = null;
   private readonly actorList: readonly Actor[];
 
   constructor(actors: readonly Actor[]) {
@@ -64,6 +65,24 @@ export class WorldComponentIndex {
       }
     }
     return byId.get(componentId);
+  }
+
+  /**
+   * The live component whose own `guid` equals `guid` (never matching prefab `sourceId`), built lazily on first use.
+   */
+  componentByGuid(guid: string): ActorComponent | undefined {
+    let byGuid = this.byComponentGuid;
+    if (!byGuid) {
+      byGuid = this.byComponentGuid = new Map();
+      for (const actor of this.actorList) {
+        if (actor.destroyed) continue;
+        for (const component of actor.components) {
+          if (component.destroyed) continue;
+          if (!byGuid.has(component.guid)) byGuid.set(component.guid, component);
+        }
+      }
+    }
+    return byGuid.get(guid);
   }
 }
 

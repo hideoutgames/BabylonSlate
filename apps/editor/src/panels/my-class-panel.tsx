@@ -26,6 +26,7 @@ import {
   type GraphClassMember,
   type GraphClassMemberKind,
   type SerializedGraph,
+  type SerializedScene,
 } from "@haptic/core";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import { isLatentFunctionKey, isTouchEventNodeType } from "@haptic/scripting";
@@ -51,11 +52,18 @@ import {
   dropVariableBinding,
   droppedRowsNotice,
   resolveClassMemberDrop,
+  addOwnedActorGetNode,
+  sceneActorRows,
+  SCENE_ACTORS_FOLDER_KEY,
+  SCENE_ACTORS_FOLDER_LABEL,
   type ClassMemberDropRow,
   type DispatcherDropAction,
   type GraphDropPoint,
+  type OwnedActorGetTarget,
+  type SceneActorRow,
   type VariableAccessKind,
 } from "../lib/class-members";
+import { ownedActorsOfScene } from "../lib/owned-actor-gets";
 import {
   canCopyClassMembers,
   classAncestorGraphs,
@@ -66,6 +74,10 @@ import {
 } from "../lib/class-member-clipboard";
 import { MemberAccessChooser } from "../components/member-access-chooser";
 import { DispatcherActionChooser } from "../components/dispatcher-action-chooser";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
+import { addDispatcherNodes } from "../lib/class-member-nodes";
+import { spawnInView } from "../lib/class-member-view-spawn";
+import { classMemberReferenceTargets } from "../lib/class-member-references";
 import { FolderIcon, PlusIcon } from "lucide-react";
 import { GraphDropHint, NodeKindIcon, nodeKind, type GraphDropHintState, type NodeKind } from "@haptic/graph-ui";
 import {
@@ -129,6 +141,8 @@ export type MyClassMember = {
   componentId?: string;
   /** Class tree folder path; `|` separates subcategories. */
   category?: string;
+  /** A read-only Scene Actors row of a Scene or Scene Layer Script: not a member, drops as Get <Actor>. */
+  sceneActor?: OwnedActorGetTarget;
 };
 
 export type MyClassPanelProps = IDockviewPanelProps;
@@ -151,7 +165,20 @@ function dropRowOf(member: MyClassMember): ClassMemberDropRow {
     typeId: member.typeId,
     typeClassId: member.typeClassId,
     componentId: member.componentId,
+    ...(member.sceneActor ? { sceneActor: member.sceneActor } : {}),
   };
+}
+
+/** Scene Actors rows as tree members: object references typed as each actor's Class. */
+function sceneActorMembers(rows: readonly SceneActorRow[]): MyClassMember[] {
+  return rows.map((row) => ({
+    kind: "variable",
+    name: row.name,
+    detail: row.id,
+    typeId: "object",
+    typeClassId: row.classId,
+    sceneActor: { actorId: row.actorId, actorName: row.name, actorClassId: row.classId },
+  }));
 }
 
 /** How long a floating notice stays up. */
@@ -481,7 +508,13 @@ function memberTreeNode(
 export function blueprintTreeNodes(
   members: MyClassMember[],
   collapsed: ReadonlySet<string>,
-  options?: MembersForGraphOptions & { activeFunctionId?: string | null },
+  options?: MembersForGraphOptions & {
+    activeFunctionId?: string | null;
+    /** Scene Actors rows, listed after the Class's own variables and categories. */
+    sceneActors?: readonly MyClassMember[];
+    /** Folders that start collapsed and are open only once expanded: Scene Actors. */
+    expanded?: ReadonlySet<string>;
+  },
 ): TreeViewNode[] {
   const rows: TreeViewNode[] = [];
   for (const section of sectionsForTree(options?.activeFunctionId, options)) {
@@ -527,6 +560,20 @@ export function blueprintTreeNodes(
       }
     };
     pushFolder(categoryFolderTree(kids), 1);
+    const sceneActors = options?.sceneActors ?? [];
+    if (section.id === "variables" && sceneActors.length > 0) {
+      const open = options?.expanded?.has(SCENE_ACTORS_FOLDER_KEY) === true;
+      rows.push({
+        id: `section-${SCENE_ACTORS_FOLDER_KEY}`,
+        label: SCENE_ACTORS_FOLDER_LABEL,
+        depth: 1,
+        hasChildren: true,
+        expanded: open,
+        icon: <FolderIcon />,
+        draggable: false,
+      });
+      if (open) for (const actor of sceneActors) rows.push(memberTreeNode(actor, section.id, 2));
+    }
   }
   return rows;
 }
@@ -544,6 +591,7 @@ function ClassMembersView({
   classPath,
   canvasDropApi,
   onOpenInherited,
+  sceneActors,
 }: {
   graph: SerializedGraph | null;
   onGraphChange: (next: SerializedGraph) => void;
@@ -559,6 +607,8 @@ function ClassMembersView({
   classPath?: string;
   canvasDropApi?: GraphDropPoint | null;
   onOpenInherited?: (member: MyClassMember) => void;
+  /** A Scene or Scene Layer Script's placed actors (`sceneActorRows`), from the live document. */
+  sceneActors?: readonly SceneActorRow[];
 }) {
   const watchStore = useWatchStore();
   const touchSizing = usePhoneTouchSizing();
@@ -566,6 +616,8 @@ function ClassMembersView({
   const sessionState = useEditorSessionState();
   const treeRef = useRef<HTMLDivElement | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  // Scene Actors starts collapsed: it is open only while it is in this set.
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [interfacePickerOpen, setInterfacePickerOpen] = useState(false);
   const [accessDrop, setAccessDrop] = useState<{
@@ -601,10 +653,14 @@ function ClassMembersView({
     () => membersForGraph(graph, membersOptions),
     [graph, membersOptions],
   );
+  const actorRows = useMemo(() => sceneActorMembers(sceneActors ?? []), [sceneActors]);
+  // Scene Actors rows select, drag and open menus like members, but are not members: they take no names.
   const rowById = useMemo(
-    () => new Map(members.map((member) => [rowIdOf(member), member])),
-    [members],
+    () => new Map([...members, ...actorRows].map((member) => [rowIdOf(member), member])),
+    [members, actorRows],
   );
+  // What a drop can place: the members and the Scene Actors rows.
+  const dropRows = useMemo(() => [...members, ...actorRows].map(dropRowOf), [members, actorRows]);
   // Sections are a fresh array; recomputing them per render would rebuild every tree row.
   const treeSections = useMemo(
     () => sectionsForTree(activeFunctionId, membersOptions),
@@ -796,11 +852,33 @@ function ClassMembersView({
   ) => {
     const row = memberId ? rowById.get(memberId) : undefined;
     if (!graph || !memberId || row?.kind !== "variable") return;
+    if (row.sceneActor) {
+      if (access !== "set") onGraphChange(addOwnedActorGetNode(graph, row.sceneActor, { functionId: activeFunctionId }));
+      return;
+    }
     onGraphChange(
-      addVariableAccessNode(graph, dropVariableBinding(graph, dropRowOf(row)), access, {
-        functionId: activeFunctionId,
-        classId: row.inheritedFrom ?? classId,
-      }),
+      spawnInView(graph, activeFunctionId, canvasDropApi, (position) =>
+        addVariableAccessNode(graph, dropVariableBinding(graph, dropRowOf(row)), access, {
+          functionId: activeFunctionId,
+          classId: row.inheritedFrom ?? classId,
+          position,
+        })),
+    );
+  };
+  /** **Call Event** / **Bind Event**: the dispatcher's node in the open graph, as Get / Set place a variable's. */
+  const spawnDispatcher = (action: "call" | "bind", memberId: string) => {
+    const row = rowById.get(memberId);
+    if (!graph || row?.kind !== "dispatcher") return;
+    const declared = (graph.members ?? []).find(
+      (entry) => entry.kind === "dispatcher" && entry.id === memberId,
+    );
+    onGraphChange(
+      spawnInView(graph, activeFunctionId, canvasDropApi, (position) =>
+        addDispatcherNodes(graph, declared ?? dropRowOf(row), action, {
+          functionId: activeFunctionId,
+          classId: row.inheritedFrom ?? classId,
+          position,
+        })),
     );
   };
   const dropMembers = (ids: readonly string[], clientX: number, clientY: number) => {
@@ -808,7 +886,7 @@ function ClassMembersView({
     const result = resolveClassMemberDrop({
       graph,
       memberIds: ids,
-      members: members.map(dropRowOf),
+      members: dropRows,
       clientX,
       clientY,
       canvas: canvasDropApi ?? null,
@@ -847,7 +925,7 @@ function ClassMembersView({
     const completed = completeClassMemberDrop({
       graph,
       memberIds: dispatcherDrop.memberIds,
-      members: members.map(dropRowOf),
+      members: dropRows,
       position: dispatcherDrop.position,
       dispatcherAction,
       functionId: activeFunctionId,
@@ -861,7 +939,7 @@ function ClassMembersView({
     const completed = completeClassMemberDrop({
       graph,
       memberIds: accessDrop.memberIds,
-      members: members.map(dropRowOf),
+      members: dropRows,
       position: accessDrop.position,
       access,
       dispatcherAction: accessDrop.dispatcherAction,
@@ -879,6 +957,8 @@ function ClassMembersView({
         parentClass: membersOptions?.parentClass,
         parentOf: membersOptions?.parentOf,
         assetType: membersOptions?.assetType,
+        sceneActors: actorRows,
+        expanded,
       }).map((row) => {
         if (!row.id.startsWith("section-")) return row;
         const sectionId = row.id.replace(/^section-/, "");
@@ -967,6 +1047,8 @@ function ClassMembersView({
     [
       activeFunctionId,
       collapsed,
+      expanded,
+      actorRows,
       members,
       membersOptions,
       treeSections,
@@ -1048,7 +1130,7 @@ function ClassMembersView({
   const copyRowsOf = (ids: readonly string[]): ClassMemberCopyRow[] =>
     inTreeOrder(ids).flatMap((id) => {
       const member = rowById.get(id);
-      if (!member) return [];
+      if (!member || member.sceneActor) return [];
       return [
         {
           id,
@@ -1112,7 +1194,7 @@ function ClassMembersView({
       ...(last.functionId ? { functionId: last.functionId } : {}),
     });
   };
-  const deleteMembers = (ids: readonly string[]) => {
+  const removeMembers = (ids: readonly string[]) => {
     if (!graph) return;
     onGraphChange(
       ids.reduce(
@@ -1122,10 +1204,32 @@ function ClassMembersView({
     );
     setMulti(null);
   };
+  // The confirm can outlive this render, so Delete removes from the latest graph.
+  const removeMembersRef = useRef(removeMembers);
+  removeMembersRef.current = removeMembers;
+  const deleteCheck = useDeleteWithReferenceCheck();
+  /** Delete, asking first when something in the project references the members. */
+  const deleteMembers = (ids: readonly string[]) => {
+    if (!graph) return;
+    const references = classMemberReferenceTargets(graph, ids.map((id) => rowById.get(id)), {
+      ...membersOptions,
+      classId,
+    });
+    const named = ids.length === 1 ? rowById.get(ids[0]!)?.name : undefined;
+    deleteCheck.requestDelete({
+      owner: classPath ? { path: classPath, content: graph, selfClassId: classId } : null,
+      targets: references.targets,
+      deletedFunctionIds: references.deletedFunctionIds,
+      label: named ?? `${ids.length} Members`,
+      plural: !named,
+      removesOwnReferences: true,
+      perform: () => removeMembersRef.current(ids),
+    });
+  };
   const canDelete = (ids: readonly string[]) =>
     ids.every((id) => {
       const member = rowById.get(id);
-      return Boolean(member && !member.inherited && !member.componentId);
+      return Boolean(member && !member.inherited && !member.componentId && !member.sceneActor);
     });
 
   const pasteItem = (): ContextMenuItem => ({
@@ -1138,7 +1242,7 @@ function ClassMembersView({
   });
   /** **Add Watch** / **Remove Watch** for a variable of the Class's objects (not a function's local or a component's). */
   const watchItem = (member: MyClassMember | undefined): ContextMenuItem[] => {
-    if (!watchStore || !classPath || member?.kind !== "variable" || member.functionId || member.componentId) return [];
+    if (!watchStore || !classPath || member?.kind !== "variable" || member.functionId || member.componentId || member.sceneActor) return [];
     const entry = { kind: "variable" as const, assetGuid: classPath, name: member.name, label: { className: classId ?? classPath } };
     return watchStore.has(entry)
       ? [{ id: "remove-watch", label: "Remove Watch", onSelect: () => watchStore.remove(entry) }]
@@ -1160,9 +1264,15 @@ function ClassMembersView({
       ...(single && member?.kind === "variable"
         ? [
             { id: "get", label: "Get", onSelect: () => spawnAccess("get", id) },
-            ...(member.componentId
+            ...(member.componentId || member.sceneActor
               ? []
               : [{ id: "set", label: "Set", onSelect: () => spawnAccess("set", id) }]),
+          ]
+        : []),
+      ...(single && member?.kind === "dispatcher"
+        ? [
+            { id: "call-event", label: "Call Event", testId: "class-menu-call-event", onSelect: () => spawnDispatcher("call", id) },
+            { id: "bind-event", label: "Bind Event", testId: "class-menu-bind-event", onSelect: () => spawnDispatcher("bind", id) },
           ]
         : []),
       ...(targets.length > 1
@@ -1248,7 +1358,7 @@ function ClassMembersView({
   const accessVariables = accessDrop
     ? accessDrop.memberIds.flatMap((id) => {
         const row = rowById.get(id);
-        return graph && row?.kind === "variable"
+        return graph && row?.kind === "variable" && !row.sceneActor
           ? [dropVariableBinding(graph, dropRowOf(row))]
           : [];
       })
@@ -1280,7 +1390,8 @@ function ClassMembersView({
           onSelect={selectEntry}
           onToggleExpanded={(id) => {
             const sectionId = id.replace(/^section-/, "");
-            setCollapsed((current) => {
+            const toggle = sectionId === SCENE_ACTORS_FOLDER_KEY ? setExpanded : setCollapsed;
+            toggle((current) => {
               const next = new Set(current);
               if (next.has(sectionId)) next.delete(sectionId);
               else next.add(sectionId);
@@ -1333,6 +1444,7 @@ function ClassMembersView({
         />
       </div>
       <GraphDropHint hint={dropHint} />
+      {deleteCheck.dialog}
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
       {notice === null ? null : (
         <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex justify-center">
@@ -1478,6 +1590,15 @@ export function MyClassPanel(props: MyClassPanelProps) {
     };
   }, [assetRegistry, className, classGraphs, host.parentClass, indexed, interfaceDocuments, parentOf, registryEpoch]);
 
+  // A Scene or Scene Layer Script lists the actors its open (possibly unsaved) document places.
+  const ownerActors = doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer"
+    ? (doc.content as { actors?: SerializedScene["actors"] } | null)?.actors
+    : undefined;
+  const sceneActors = useMemo(
+    () => sceneActorRows({ parentClass: host.parentClass }, ownerActors ? ownedActorsOfScene({ actors: ownerActors }) : undefined),
+    [host.parentClass, ownerActors],
+  );
+
   const focusEvent = (nodeId: string, name: string) => {
     dockApi?.getPanel(EVENT_GRAPH_PANEL_ID)?.api.setActive();
     setActiveFunctionId(null);
@@ -1510,18 +1631,20 @@ export function MyClassPanel(props: MyClassPanelProps) {
         canvasDropApi={canvasDropApi}
         interfaceAssets={pickerInterfaceAssets}
         membersOptions={membersOptions}
+        sceneActors={sceneActors}
         onGraphChange={persistGraph}
         onFocusEventNode={focusEvent}
         onOpenInherited={(member) => {
           const from = member.inheritedFrom;
           if (!from || isLockedEngineClassId(from)) return;
           const asset = (assetRegistry?.list() ?? []).find((entry) => {
-            if (entry.header.type !== "Class") return false;
+            if (entry.header.type !== "Class" && entry.header.type !== "Code") return false;
             return classIdForGraphPath(entry.path) === from;
           });
           if (!asset) return;
+          // A Code parent's members open its Code tab.
           void openDocument({
-            kind: "graph",
+            kind: asset.header.type === "Code" ? "code" : "graph",
             path: asset.path,
             label: asset.header.name,
           });
@@ -1531,7 +1654,8 @@ export function MyClassPanel(props: MyClassPanelProps) {
             setSelectedMemberId(null);
             return;
           }
-          if (member?.inherited) {
+          // Nothing to edit: like an inherited member, the Inspector shows no member.
+          if (member?.inherited || member?.sceneActor) {
             setSelectedMemberId(id);
             setSelectedNodeIds([]);
             return;

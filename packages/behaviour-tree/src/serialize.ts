@@ -94,8 +94,10 @@ function computeBehaviourTreeLayout(
       positions.set(node.id, { x: 0, y: 0 });
     }
   }
-  const xs = [...positions.values()].map((pos) => pos.x);
-  const minX = Math.min(...xs, 0);
+  let minX = 0;
+  for (const pos of positions.values()) {
+    if (pos.x < minX) minX = pos.x;
+  }
   const shiftX = minX < 40 ? 40 - minX : 0;
   for (const pos of positions.values()) {
     pos.x += shiftX;
@@ -107,9 +109,29 @@ function computeBehaviourTreeLayout(
 export function layoutBehaviourTree(
   doc: BehaviourTreeDocument,
 ): Map<string, BtEditorPosition> {
+  const saved = doc.editorPositions;
+  if (saved) {
+    let allSaved = true;
+    for (let i = 0; i < doc.nodes.length; i += 1) {
+      const id = doc.nodes[i]!.id;
+      if (!Object.prototype.hasOwnProperty.call(saved, id)) {
+        allSaved = false;
+        break;
+      }
+    }
+    if (allSaved) {
+      const positions = new Map<string, BtEditorPosition>();
+      for (let i = 0; i < doc.nodes.length; i += 1) {
+        const id = doc.nodes[i]!.id;
+        const pos = saved[id]!;
+        positions.set(id, { x: pos.x, y: pos.y });
+      }
+      return positions;
+    }
+  }
   const positions = computeBehaviourTreeLayout(doc);
-  if (!doc.editorPositions) return positions;
-  for (const [id, pos] of Object.entries(doc.editorPositions)) {
+  if (!saved) return positions;
+  for (const [id, pos] of Object.entries(saved)) {
     if (!positions.has(id)) continue;
     positions.set(id, { x: pos.x, y: pos.y });
   }
@@ -176,18 +198,31 @@ export function reorderSiblingsByPosition(
   doc: BehaviourTreeDocument,
   positions: Readonly<Record<string, { x: number; y?: number }>>,
 ): BehaviourTreeDocument {
-  return {
-    ...doc,
-    nodes: doc.nodes.map((node) => {
-      if (node.children.length < 2) return node;
-      const children = [...node.children].sort((left, right) => {
-        const dx = (positions[left]?.x ?? 0) - (positions[right]?.x ?? 0);
-        if (dx !== 0) return dx;
-        return node.children.indexOf(left) - node.children.indexOf(right);
-      });
-      return { ...node, children };
-    }),
-  };
+  let changed = false;
+  const nodes = doc.nodes.map((node) => {
+    if (node.children.length < 2) return node;
+    const prevIndex = new Map<string, number>();
+    for (let i = 0; i < node.children.length; i += 1) {
+      const id = node.children[i]!;
+      if (!prevIndex.has(id)) prevIndex.set(id, i);
+    }
+    const children = [...node.children].sort((left, right) => {
+      const dx = (positions[left]?.x ?? 0) - (positions[right]?.x ?? 0);
+      if (dx !== 0) return dx;
+      return (prevIndex.get(left) ?? -1) - (prevIndex.get(right) ?? -1);
+    });
+    let same = true;
+    for (let i = 0; i < children.length; i += 1) {
+      if (children[i] !== node.children[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return node;
+    changed = true;
+    return { ...node, children };
+  });
+  return changed ? { ...doc, nodes } : doc;
 }
 
 /**
@@ -198,12 +233,15 @@ export function btEdgeId(parentId: string, childId: string): string {
   return `bt-${parentId}-${childId}`;
 }
 
-function sortIndexFor(doc: BehaviourTreeDocument, nodeId: string): number {
+function buildSortIndexById(doc: BehaviourTreeDocument): Map<string, number> {
+  const sortIndexById = new Map<string, number>();
   for (const node of doc.nodes) {
-    const index = node.children.indexOf(nodeId);
-    if (index >= 0) return index;
+    for (let index = 0; index < node.children.length; index += 1) {
+      const childId = node.children[index]!;
+      if (!sortIndexById.has(childId)) sortIndexById.set(childId, index);
+    }
   }
-  return 0;
+  return sortIndexById;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -235,6 +273,7 @@ export function behaviourTreeToSerialized(
   doc: BehaviourTreeDocument,
 ): SerializedGraph {
   const positions = layoutBehaviourTree(doc);
+  const sortIndexById = buildSortIndexById(doc);
   return {
     nodes: doc.nodes.map((node) => ({
       id: node.id,
@@ -244,7 +283,7 @@ export function behaviourTreeToSerialized(
         title: titleForBtClassId(node.classId),
         kind: node.kind,
         classId: node.classId,
-        sortIndex: sortIndexFor(doc, node.id),
+        sortIndex: sortIndexById.get(node.id) ?? 0,
         decorators: node.decorators.map((row) => ({
           ...row,
           title: titleForBtClassId(row.classId),
@@ -275,6 +314,10 @@ export function serializedToBehaviourTree(
   previous: BehaviourTreeDocument = createDefaultBehaviourTree(),
 ): BehaviourTreeDocument {
   const previousById = new Map(previous.nodes.map((node) => [node.id, node]));
+  const posXById = new Map<string, number>();
+  for (const entry of graph.nodes) {
+    posXById.set(entry.id, entry.position.x);
+  }
   const childrenByParent = new Map<string, string[]>();
   for (const edge of graph.edges) {
     if (edge.sourceHandle && edge.sourceHandle !== BT_CHILDREN_HANDLE) continue;
@@ -283,13 +326,17 @@ export function serializedToBehaviourTree(
     childrenByParent.set(edge.source, list);
   }
   for (const [parentId, childIds] of childrenByParent) {
+    if (childIds.length < 2) continue;
     const previousChildren = previousById.get(parentId)?.children ?? [];
+    const prevChildIndex = new Map<string, number>();
+    for (let i = 0; i < previousChildren.length; i += 1) {
+      const id = previousChildren[i]!;
+      if (!prevChildIndex.has(id)) prevChildIndex.set(id, i);
+    }
     const ordered = [...childIds].sort((left, right) => {
-      const leftNode = graph.nodes.find((entry) => entry.id === left);
-      const rightNode = graph.nodes.find((entry) => entry.id === right);
-      const dx = (leftNode?.position.x ?? 0) - (rightNode?.position.x ?? 0);
+      const dx = (posXById.get(left) ?? 0) - (posXById.get(right) ?? 0);
       if (dx !== 0) return dx;
-      return previousChildren.indexOf(left) - previousChildren.indexOf(right);
+      return (prevChildIndex.get(left) ?? -1) - (prevChildIndex.get(right) ?? -1);
     });
     childrenByParent.set(parentId, ordered);
   }

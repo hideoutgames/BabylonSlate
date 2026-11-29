@@ -28,6 +28,7 @@ import {
 } from "@haptic/scripting";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useBlackboardEditing } from "../context/blackboard-editing-context";
+import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { IconActionButton } from "./icon-action-button";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
@@ -77,6 +78,7 @@ function useBlackboardDocument() {
   const payload = (doc?.content ?? {}) as Record<string, unknown>;
   return {
     payload,
+    path: doc?.ref.path,
     commit: (next: Record<string, unknown>, mergeKey?: string) =>
       void applyAssetDocumentChange(documentId, next, mergeKey),
   };
@@ -84,9 +86,9 @@ function useBlackboardDocument() {
 
 export function BlackboardKeysPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { payload, commit } = useBlackboardDocument();
+  const { payload, path, commit } = useBlackboardDocument();
   const { selected, select } = useBlackboardEditing();
-  return <BlackboardKeys payload={payload} onChange={commit} selected={selected} onSelect={select} />;
+  return <BlackboardKeys payload={payload} documentPath={path} onChange={commit} selected={selected} onSelect={select} />;
 }
 
 export function BlackboardInspectorPanel(_props: IDockviewPanelProps) {
@@ -110,8 +112,11 @@ const commitBoard = (onChange: BlackboardEditorProps["onChange"]) => (next: Blac
   else onChange(record);
 };
 
-/** The keys as rows: type colour, name (double-tap or F2 renames) and a compact type picker. */
-export function BlackboardKeys({ payload, onChange, selected, onSelect }: BlackboardEditorProps) {
+/**
+ * The keys as rows: type colour, name (double-tap or F2 renames) and a compact type picker.
+ * With `documentPath`, Delete Key first checks the Behaviour Trees that use the key.
+ */
+export function BlackboardKeys({ payload, documentPath, onChange, selected, onSelect }: BlackboardEditorProps & { documentPath?: string }) {
   const doc = useMemo(() => asBoard(payload), [payload]);
   const commit = commitBoard(onChange);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -122,6 +127,8 @@ export function BlackboardKeys({ payload, onChange, selected, onSelect }: Blackb
     return typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets: assetRegistry?.list() ?? [], openDocuments }));
   }, [assetRegistry, openDocuments, registryEpoch]);
   const current = selected !== null && selected < doc.keys.length ? selected : null;
+  const deleteCheck = useDeleteWithReferenceCheck();
+  const blackboardGuid = documentPath ? assetRegistry?.getByPath?.(documentPath)?.header.guid : undefined;
   const setType = (index: number, selectedType: string) => {
     const entry = doc.keys[index];
     if (!entry) return;
@@ -158,9 +165,18 @@ export function BlackboardKeys({ payload, onChange, selected, onSelect }: Blackb
             disabled={current === null}
             data-testid="blackboard-delete-key"
             onClick={() => {
-              if (current === null) return;
-              commit({ ...doc, keys: doc.keys.filter((_, index) => index !== current) });
-              onSelect(doc.keys.length > 1 ? Math.max(0, current - 1) : null);
+              const key = current === null ? undefined : doc.keys[current];
+              if (current === null || !key) return;
+              // Behaviour Trees name keys in their node, decorator and service fields.
+              deleteCheck.requestDelete({
+                owner: documentPath && blackboardGuid ? { path: documentPath, content: payload } : null,
+                targets: blackboardGuid ? [{ kind: "blackboardKey", blackboardGuid, keyName: key.name }] : [],
+                label: key.name,
+                perform: () => {
+                  commit({ ...doc, keys: doc.keys.filter((_, index) => index !== current) });
+                  onSelect(doc.keys.length > 1 ? Math.max(0, current - 1) : null);
+                },
+              });
             }}
           >
             <Trash2Icon />
@@ -202,6 +218,7 @@ export function BlackboardKeys({ payload, onChange, selected, onSelect }: Blackb
         aria-label="Blackboard Keys"
         data-testid="blackboard-keys-tree"
       />
+      {deleteCheck.dialog}
     </PanelFrame>
   );
 }
@@ -214,22 +231,34 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
   const [typeAssetPickerOpen, setTypeAssetPickerOpen] = useState(false);
   /** The default row that asked for an asset, so a Structure field pick writes only that field. */
   const [defaultAssetPick, setDefaultAssetPick] = useState<{ rowId: string; assetType: string } | null>(null);
-  const typeCatalog = useMemo(() => {
+  const registryAssets = useMemo(() => {
     void registryEpoch;
-    return collectGraphTypeAssets({ assets: assetRegistry?.list() ?? [], openDocuments });
-  }, [assetRegistry, openDocuments, registryEpoch]);
-  const typeSchemas = typeSchemasFromGraphAssets(typeCatalog);
-  const typeAssets = typeAssetPickerEntries(typeCatalog);
-  const pickerAssets = (assetRegistry?.list() ?? []).map((asset) => ({
-    guid: asset.header.guid,
-    name: asset.header.name,
-    type: asset.header.type,
-    path: asset.path,
-  }));
-  const enumMembers = useMemo(() => {
-    void registryEpoch;
-    return collectEnumMemberNames(openDocuments, assetRegistry?.list() ?? []);
-  }, [assetRegistry, openDocuments, registryEpoch]);
+    return assetRegistry?.list() ?? [];
+  }, [assetRegistry, registryEpoch]);
+  const typeCatalog = useMemo(
+    () => collectGraphTypeAssets({ assets: registryAssets, openDocuments }),
+    [openDocuments, registryAssets],
+  );
+  const typeSchemas = useMemo(() => typeSchemasFromGraphAssets(typeCatalog), [typeCatalog]);
+  const typeAssets = useMemo(() => typeAssetPickerEntries(typeCatalog), [typeCatalog]);
+  const pickerAssets = useMemo(
+    () =>
+      registryAssets.map((asset) => ({
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+      })),
+    [registryAssets],
+  );
+  const assetEntries = useMemo(
+    () => pickerAssets.map((entry) => ({ id: entry.guid, name: entry.name, type: entry.type })),
+    [pickerAssets],
+  );
+  const enumMembers = useMemo(
+    () => collectEnumMemberNames(openDocuments, registryAssets),
+    [openDocuments, registryAssets],
+  );
   const commit = commitBoard(onChange);
   const index = selected !== null && selected < doc.keys.length ? selected : null;
   const key = index === null ? undefined : doc.keys[index];
@@ -283,7 +312,7 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
       typeClassId,
       schemas: typeSchemas,
       enumMembers,
-      assetEntries: pickerAssets.map((entry) => ({ id: entry.guid, name: entry.name, type: entry.type })),
+      assetEntries,
       onPickAsset: (rowId, assetType) => setDefaultAssetPick({ rowId, assetType }),
       unit: key.unit,
     },

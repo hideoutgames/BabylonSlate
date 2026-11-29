@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,7 +13,8 @@ import type {
   DocumentRef,
   ProjectDocument,
 } from "@haptic/core";
-import { normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
+import { CODE_ASSET_TYPE, normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
+import { walkAncestry } from "@haptic/editor-kit";
 import {
   appendJournalLines,
   type AssetLoadScope,
@@ -43,6 +45,7 @@ import { DocumentEditingService } from "../services/document-editing-service";
 import { createPlayContentService, GRAPH_SIGNATURE_KINDS } from "../services/play-content-service";
 import { attachEditGestureBoundaries } from "../services/edit-gesture-boundaries";
 import { ProjectService } from "../services/project-service";
+import { listUnsavedAssets, type UnsavedAsset } from "../lib/dirty-document-prompts";
 import { DocumentTransitionGate } from "../services/document-transition-gate";
 import { setEncodeQueuePauseReason } from "../services/encode-queue-pause";
 import {
@@ -57,6 +60,7 @@ import {
   graphsNeedCompile as compileSignatureIsStale,
 } from "../services/script-compiler";
 import { tryReparentUserClass } from "../lib/reparent-class";
+import { CODE_ENGINE_BASE_CLASSES, classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { ProjectSaveState } from "../lib/project-save-state";
 import { refusingLockedScenes } from "../lib/locked-writes";
 import {
@@ -330,6 +334,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   }), [documentService]);
   /** Set once `closeDocumentsForPaths` exists; reload closes tabs whose file is gone. */
   const closeDocumentsForPathsRef = useRef<(paths: Iterable<string>) => void>(() => {});
+  /** Set once the edit pipeline exists; reload resyncs Class and Prefab instances. */
+  const documentsReloadedRef = useRef<(ids: readonly string[]) => void>(() => {});
   /** The registry epoch a remount that only re-read the files reached; it needs no Integrated status of its own. */
   const rereadEpochRef = useRef<number | null>(null);
   const noteRegistryReread = useCallback(() => {
@@ -367,6 +373,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     noteRegistryReread,
     sourceControlRef,
     journalBuffer,
+    documentsReloadedRef,
   });
   // Asset writes that are not saves (a new asset, an import, a move or delete,
   // a Texture encode) advance the registry: Integrated status follows them too.
@@ -533,6 +540,12 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       }),
     [bump, documentService, ensureDerived, journalBuffer, noteUndoHistoryCleared, projectService, scheduleDebouncedSave, setRecoveryPending],
   );
+  useLayoutEffect(() => {
+    documentsReloadedRef.current = (ids) => {
+      void editing.syncAfterReload(ids)
+        .catch((error) => { console.error("[editor] instance sync after a reload failed", error); });
+    };
+  }, [editing]);
 
   // Its layout effect follows the external-change hook's.
   const {
@@ -770,7 +783,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const reparentClassDocument = useCallback(
     async (id: string, newParentId: string): Promise<string | null> => {
       const doc = documentService.getState().openDocuments.get(id);
-      if (!doc || doc.ref.kind !== "graph" || !doc.content) {
+      if (!doc || (doc.ref.kind !== "graph" && doc.ref.kind !== "code") || !doc.content) {
         return "Class document is not open.";
       }
       if (editing.isApplyBlocked(doc.ref.path)) {
@@ -778,17 +791,25 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       }
       const classId = classIdForGraphPath(doc.ref.path);
       const assets = projectService.registry?.list() ?? [];
-      const preview = tryReparentUserClass({
-        classId,
-        newParentId,
-        assets,
-      });
-      if (preview.ok === false) return preview.error;
+      if (doc.ref.kind === "code") {
+        // A Code asset extends a Code lifecycle engine base or another Code asset, never one of its own children.
+        const parentOf = classParentLookup(assets);
+        const codeParent = assets.some((asset) => asset.header.type === CODE_ASSET_TYPE && classIdFromClassAsset(asset) === newParentId);
+        if (!codeParent && !CODE_ENGINE_BASE_CLASSES.includes(newParentId)) return `A Code asset cannot extend ${newParentId}.`;
+        if (walkAncestry(newParentId, parentOf).includes(classId)) return `${newParentId} already extends this class.`;
+      } else {
+        const preview = tryReparentUserClass({
+          classId,
+          newParentId,
+          assets,
+        });
+        if (preview.ok === false) return preview.error;
+      }
       try {
         // The parent is a file operation like a rename: it goes to disk now with
-        // the saved graph, while the tab's unsaved edits stay unsaved.
-        const saved = await projectService.loadDocument("graph", doc.ref.path);
-        await projectService.saveDocument("graph", doc.ref.path, saved, { parentClass: newParentId });
+        // the saved document, while the tab's unsaved edits stay unsaved.
+        const saved = await projectService.loadDocument(doc.ref.kind, doc.ref.path);
+        await projectService.saveDocument(doc.ref.kind, doc.ref.path, saved, { parentClass: newParentId });
       } catch (error) {
         return error instanceof Error ? error.message : String(error);
       }
@@ -796,6 +817,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       // would otherwise keep the previous parent.
       setLastCompiledSignature(null);
       bump();
+      // Inherited prefab rows changed with the parent: instances of the Class and its subclasses follow.
+      await editing.syncPrefabsForSources([doc.ref]);
       return null;
     },
     [bump, documentService, editing, projectService],
@@ -1073,9 +1096,10 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   );
   const projectDirty = projectSaveState.current.isDirty(projectDocument);
   const journalPaused = projectGuid !== null && journalBuffer.isPaused(projectGuid);
+  const unsavedAssets = useUnsavedAssets(projectService, registryEpoch);
   const saveState = useMemo<SaveState>(
-    () => ({ dirtyDocuments: stableDirtyDocuments, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused }),
-    [stableDirtyDocuments, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused],
+    () => ({ dirtyDocuments: stableDirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused }),
+    [stableDirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused],
   );
   const graphsNeedCompile = compileSignatureIsStale(
     currentGraphSignature,
@@ -1151,4 +1175,27 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       </AppRouteContext.Provider>
     </DocumentActionsContext.Provider>
   );
+}
+
+/**
+ * The project's never-saved new assets with their current names: follows the
+ * pending set (creation, Save All, delete, discard) and renames (the registry
+ * epoch). Keeps its identity while neither changes what it lists.
+ */
+function useUnsavedAssets(projectService: ProjectService, registryEpoch: number): readonly UnsavedAsset[] {
+  const [paths, setPaths] = useState<readonly string[]>(() => projectService.unsavedAssetPaths);
+  useEffect(() => {
+    setPaths(projectService.unsavedAssetPaths);
+    return projectService.onUnsavedAssetsChange(() => setPaths(projectService.unsavedAssetPaths));
+  }, [projectService]);
+  const previous = useRef<readonly UnsavedAsset[]>([]);
+  return useMemo(() => {
+    void registryEpoch;
+    const registry = projectService.registry;
+    const next = listUnsavedAssets(paths, (path) => registry?.getByPath(path)?.header.name);
+    const same = next.length === previous.current.length &&
+      next.every((asset, index) => asset.path === previous.current[index]!.path && asset.label === previous.current[index]!.label);
+    if (!same) previous.current = next;
+    return previous.current;
+  }, [paths, projectService, registryEpoch]);
 }

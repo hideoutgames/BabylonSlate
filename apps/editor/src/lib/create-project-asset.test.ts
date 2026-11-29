@@ -6,7 +6,7 @@ import {
   projectContentRoot,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
-import { MemoryStorageAdapter } from "@haptic/vfs";
+import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import type { IndexedAsset, ImportResult } from "@haptic/assets";
 import type { SerializedScene } from "@haptic/core";
 import { createExtensionAsset, createPickerAsset, createProjectAsset } from "./create-project-asset";
@@ -43,7 +43,9 @@ async function registryWith(
   const storage = new MemoryStorageAdapter("documents");
   await storage.openDocumentsProject("test.hproject");
   for (const file of files) await write(storage, file);
-  const registry = new AssetRegistry(storage);
+  // The editor's project storage: picker creations stay unsaved in its pending writes.
+  const pending = new PendingWriteStorage(storage);
+  const registry = new AssetRegistry(pending, { pendingWrites: pending });
   await registry.mountRoot(projectContentRoot());
   for (const pathPrefix of pluginRoots) {
     await storage.mkdir(pathPrefix, true);
@@ -65,10 +67,11 @@ async function registryWith(
 }
 
 describe("createPickerAsset", () => {
-  it("creates a persisted Save Game definition through the standard asset registry", async () => {
+  it("creates a Save Game definition through the standard asset registry, unsaved until Save All", async () => {
     const registry = await registryWith([]);
     const asset = await createPickerAsset({ registry, ownerPath: null, openDocuments: [], type: "SaveGame", name: "Player Progress" });
     expect(asset.path).toBe("assets/Player_Progress.savegame.hasset");
+    expect(registry.isUnsaved(asset.path)).toBe(true);
     expect(asset.header.type).toBe("SaveGame");
     expect(asset.header.payload).toEqual({ id: asset.header.guid, schemaVersion: 1, fields: [] });
     expect(registry.getByGuid(asset.header.guid)).toBeDefined();
@@ -255,6 +258,44 @@ describe("createProjectAsset", () => {
     };
     expect(await scene({ orthographicSize: 1.8, cameraBounds2D: { width: 6.4, height: 3.6 } })).toEqual({ bounds: { width: 6.4, height: 3.6 }, orthographicSize: 1.8 });
     expect(await scene()).toEqual({ bounds: { width: 16, height: 9 }, orthographicSize: 5 });
+  });
+});
+
+describe("createProjectAsset for Code", () => {
+  const create = async (name: string, parentClass: string, classParentOf?: (id: string) => string | null) => {
+    const createAsset = vi.fn(async (_rootId: string, _path: string, result: ImportResult) => ({ header: { payload: result.payload } }) as unknown as IndexedAsset);
+    await createProjectAsset({ registry: { createAsset }, rootId: "project", folderRelative: "Doors", type: "Code", name, parentClass, classParentOf });
+    return createAsset.mock.calls[0]!;
+  };
+
+  it("writes the Class Name's class with its parent's lifecycle, named after it", async () => {
+    const [, path, result] = await create("SlidingDoor", "Door", (id) => (id === "Door" ? "Actor" : null));
+    expect(path).toBe("Doors/SlidingDoor.code.hasset");
+    expect(result).toMatchObject({ type: "Code", name: "SlidingDoor", parentClass: "Door" });
+    expect(result.payload).toEqual({
+      source: "export default class SlidingDoor extends Door {\n  beginPlay() {\n    super.beginPlay();\n  }\n\n  tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  destroyed() {\n    super.destroyed();\n  }\n}\n",
+      tickEnabled: true, tickInterval: 0, defaults: {},
+    });
+  });
+
+  it("stays unsaved in memory, and reads and compiles from there, until Save All", async () => {
+    const registry = await registryWith([]);
+    const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
+    expect(registry.isUnsaved(created.path)).toBe(true);
+    const document = await registry.readAssetDocument(created.header.guid);
+    const { compileCodeDocuments } = await import("../services/code-compiler");
+    const { bundles, diagnostics } = await compileCodeDocuments(
+      [{ path: created.path, content: document.payload, parentClassId: "Actor" }],
+      { parentOf: () => null, codeClassIds: new Set(["Door"]) },
+    );
+    expect(diagnostics).toEqual([]);
+    expect(bundles.map((bundle) => [bundle.classId, bundle.entryPoints.map((point) => point.name)]))
+      .toEqual([["Door", ["__define", "onBeginPlay", "onTick", "onDestroyed"]]]);
+  });
+
+  it("refuses a Class Name that is not an identifier, or names an engine class", async () => {
+    await expect(create("Sliding Door", "Actor")).rejects.toThrow("A Class Name starts with a letter or _ and holds only letters, digits and _.");
+    await expect(create("Actor", "Actor")).rejects.toThrow('"Actor" is an engine class name. Choose another Class Name.');
   });
 });
 

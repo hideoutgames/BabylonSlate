@@ -1,0 +1,502 @@
+/**
+ * Reading a Code asset's source: its TypeScript types stripped line for line, then the stripped
+ * module parsed to find its one `export default class … extends …`, the class's methods and its
+ * fields with initialisers. Pure: the caller passes Sucrase's transform and acorn's parser
+ * (`code-tools.ts` loads both lazily), so nothing here type checks or transpiles beyond the strip.
+ */
+import { codeLifecycleMethod, humanizePropertyLabel } from "@haptic/core";
+
+type AcornParse = (input: string, options: Record<string, unknown>) => unknown;
+type SucraseTransform = (code: string, options: Record<string, unknown>) => { code: string };
+
+/** A problem in a Code asset's source, at its 1-based line and column. */
+export interface CodeSourceDiagnostic {
+  code: string;
+  message: string;
+  line: number;
+  column: number;
+  /** A warning never stops the class compiling; absent means an error. */
+  severity?: "warning";
+}
+
+/** The `extends` identifier is not the Parent's current class name: harmless (it names the Parent inside the source), so a warning. */
+export const CODE_EXTENDS_PARENT = "code.extends_parent";
+
+/** Whether `diagnostics` hold an error (a warning alone lets the class compile). */
+export function hasCodeSourceErrors(diagnostics: readonly CodeSourceDiagnostic[]): boolean {
+  return diagnostics.some((entry) => entry.severity !== "warning");
+}
+
+/** A source range: 0-based offsets into the authored source. */
+export interface CodeSourceRange {
+  start: number;
+  end: number;
+}
+
+export interface CodeMethodParam {
+  name: string;
+  /** The parameter's annotation as written, or empty. */
+  annotation: string;
+  optional: boolean;
+}
+
+export interface CodeMethod {
+  name: string;
+  params: CodeMethodParam[];
+  /** The return annotation as written, or empty. */
+  returnAnnotation: string;
+  /** Whether a `return <value>` statement is in its body (outside nested functions). */
+  returnsValue: boolean;
+  isAsync: boolean;
+  isGenerator: boolean;
+  line: number;
+  column: number;
+}
+
+export interface CodeField {
+  name: string;
+  /** The variable the field is stored as on the object (Title Case, as graphs and the Inspector show it). */
+  variable: string;
+  /** The field's annotation as written, or empty. */
+  annotation: string;
+  /** The initialiser's value when it is a literal (numbers, strings, booleans, null, arrays and objects of them). */
+  literal?: unknown;
+  /** True when the initialiser is not a literal, so the object takes its value when its instance is made. */
+  computed: boolean;
+  line: number;
+  column: number;
+}
+
+export interface CodeSourceAnalysis {
+  /** The stripped JavaScript, with the authored source's lines; empty when the strip failed. */
+  stripped: string;
+  /** The default class's name and where it is written in the authored source. */
+  className: string;
+  classNameRange: CodeSourceRange | null;
+  /** The `extends` identifier and where it is written in the authored source. */
+  extendsName: string;
+  extendsRange: CodeSourceRange | null;
+  /** Lines (1-based) of `export default` and of the class's closing brace in the stripped code. */
+  exportLine: number;
+  classEndLine: number;
+  /** Offset of `export default` in the stripped code. */
+  exportOffset: number;
+  /** Public methods, lifecycle methods included; static, getter, setter and private members excluded. */
+  methods: CodeMethod[];
+  /** Instance fields with an initialiser and a public name. */
+  fields: CodeField[];
+  diagnostics: CodeSourceDiagnostic[];
+}
+
+/**
+ * Members a Code class may not declare: its base class's own API (`this.self`, `this.owner`,
+ * `this.ctx` and the conveniences), which a field or method of the same name would hide.
+ */
+export const CODE_RESERVED_MEMBERS: readonly string[] = ["self", "owner", "ctx", "deltaSeconds", "log", "print", "destroy"];
+
+type Node = { type: string; start: number; end: number; loc?: { start: { line: number; column: number } } } & Record<string, unknown>;
+
+function emptyAnalysis(stripped: string, diagnostics: CodeSourceDiagnostic[]): CodeSourceAnalysis {
+  return {
+    stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null,
+    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], diagnostics,
+  };
+}
+
+/** Strips TypeScript types from a whole module, keeping every line where it was. */
+export function stripTypeScriptModule(transform: SucraseTransform, source: string):
+  { code: string } | { error: CodeSourceDiagnostic } {
+  let code: string;
+  try {
+    code = transform(source, { transforms: ["typescript"], disableESTransforms: true, keepUnusedImports: true }).code;
+  } catch (error) {
+    const loc = (error as { loc?: { line: number; column: number } }).loc;
+    const message = (error instanceof Error ? error.message : String(error)).replace(/ \(\d+:\d+\)$/, "");
+    // Sucrase's columns are 1-based already.
+    return { error: { code: "code.syntax", message, line: loc?.line ?? 1, column: Math.max(1, loc?.column ?? 1) } };
+  }
+  if (code.split("\n").length !== source.split("\n").length) {
+    return { error: { code: "code.syntax", message: "The TypeScript could not be converted line for line.", line: 1, column: 1 } };
+  }
+  return { code };
+}
+
+/** 0-based offset of the start of each 1-based line. */
+function lineStarts(text: string): number[] {
+  const starts = [0];
+  for (let index = 0; index < text.length; index++) if (text[index] === "\n") starts.push(index + 1);
+  return starts;
+}
+
+function at(node: Node): { line: number; column: number } {
+  return { line: node.loc?.start.line ?? 1, column: (node.loc?.start.column ?? 0) + 1 };
+}
+
+/**
+ * The offset in `source` where `name` is written as a whole word on `line` (1-based), at or after
+ * `fromColumn` (0-based), or -1.
+ */
+function findOnLine(source: string, starts: readonly number[], line: number, name: string, fromColumn = 0): number {
+  const lineStart = starts[line - 1] ?? 0;
+  const lineEnd = starts[line] ?? source.length;
+  const text = source.slice(lineStart, lineEnd);
+  const pattern = new RegExp(`(?<![\\w$#])${name.replace(/[$]/g, "\\$")}(?![\\w$])`, "g");
+  pattern.lastIndex = Math.min(fromColumn, text.length);
+  const match = pattern.exec(text);
+  return match ? lineStart + match.index : -1;
+}
+
+/** The text from `open` (an opening bracket) to its matching closer, and the offset after it. */
+function balanced(source: string, open: number): { inner: string; end: number } | null {
+  const pairs: Record<string, string> = { "(": ")", "<": ">", "[": "]", "{": "}" };
+  const stack: string[] = [];
+  for (let index = open; index < source.length; index++) {
+    const char = source[index]!;
+    if (char === "\"" || char === "'" || char === "`") {
+      const close = source.indexOf(char, index + 1);
+      if (close < 0) return null;
+      index = close;
+      continue;
+    }
+    if (pairs[char]) stack.push(pairs[char]!);
+    else if (char === stack[stack.length - 1]) {
+      stack.pop();
+      if (stack.length === 0) return { inner: source.slice(open + 1, index), end: index + 1 };
+    } else if (char === "=" && source[index + 1] === ">" && stack[stack.length - 1] === ">") {
+      index += 1;
+    }
+  }
+  return null;
+}
+
+/** Splits at commas that are not inside brackets. */
+function splitTopLevel(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of text) {
+    if ("([{<".includes(char)) depth++;
+    else if (")]}>".includes(char)) depth--;
+    if (char === "," && depth === 0) {
+      parts.push(current);
+      current = "";
+    } else current += char;
+  }
+  if (current.trim()) parts.push(current);
+  return parts;
+}
+
+/** Reads `name?: Type = default` (modifiers and decorators aside) into its name, annotation and optionality. */
+function readParam(text: string): CodeMethodParam | null {
+  const match = /^\s*(?:(?:public|private|protected|readonly|override)\s+)*(\.\.\.)?\s*([A-Za-z_$][\w$]*)\s*(\?)?\s*(?::\s*([\s\S]*?))?\s*(=[\s\S]*)?$/.exec(text);
+  if (!match) return null;
+  const annotation = (match[4] ?? "").trim();
+  return { name: match[2]!, annotation, optional: Boolean(match[3] || match[5] || match[1]) };
+}
+
+/** The authored parameter list and return annotation of a method written at `offset` (its name). */
+function authoredSignature(source: string, offset: number, name: string): { params: CodeMethodParam[]; returnAnnotation: string } {
+  let index = offset + name.length;
+  while (/\s/.test(source[index] ?? "")) index++;
+  if (source[index] === "<") {
+    const generic = balanced(source, index);
+    if (!generic) return { params: [], returnAnnotation: "" };
+    index = generic.end;
+    while (/\s/.test(source[index] ?? "")) index++;
+  }
+  if (source[index] !== "(") return { params: [], returnAnnotation: "" };
+  const list = balanced(source, index);
+  if (!list) return { params: [], returnAnnotation: "" };
+  const params = splitTopLevel(list.inner).map(readParam).filter((param): param is CodeMethodParam => param !== null);
+  const rest = source.slice(list.end);
+  const returnMatch = /^\s*:\s*([^{]*?)\s*\{/.exec(rest);
+  return { params, returnAnnotation: returnMatch ? returnMatch[1]!.trim() : "" };
+}
+
+/** The annotation written after a field's name in the authored source, up to its `=` or `;`. */
+function authoredFieldAnnotation(source: string, offset: number, name: string): string {
+  const rest = source.slice(offset + name.length);
+  const match = /^\s*[?!]?\s*:\s*([^=;\n]*?)\s*(?:=|;|\n|$)/.exec(rest);
+  return match ? match[1]!.trim() : "";
+}
+
+const NOT_LITERAL = Symbol("not a literal");
+
+/** The value of a literal initialiser, or `NOT_LITERAL`. */
+function literalValue(node: Node | null | undefined): unknown {
+  if (!node) return NOT_LITERAL;
+  switch (node.type) {
+    case "Literal": {
+      const value = node.value;
+      return value === null || ["number", "string", "boolean"].includes(typeof value) ? value : NOT_LITERAL;
+    }
+    case "UnaryExpression": {
+      if (node.operator !== "-" && node.operator !== "+") return NOT_LITERAL;
+      const value = literalValue(node.argument as Node);
+      return typeof value === "number" ? (node.operator === "-" ? -value : value) : NOT_LITERAL;
+    }
+    case "TemplateLiteral": {
+      const quasis = node.quasis as Array<{ value: { cooked: string } }>;
+      return (node.expressions as unknown[]).length === 0 ? quasis.map((quasi) => quasi.value.cooked).join("") : NOT_LITERAL;
+    }
+    case "ArrayExpression": {
+      const values: unknown[] = [];
+      for (const element of node.elements as Array<Node | null>) {
+        const value = literalValue(element);
+        if (value === NOT_LITERAL) return NOT_LITERAL;
+        values.push(value);
+      }
+      return values;
+    }
+    case "ObjectExpression": {
+      const record: Record<string, unknown> = {};
+      for (const property of node.properties as Node[]) {
+        if (property.type !== "Property" || property.computed || property.kind !== "init" || property.method) return NOT_LITERAL;
+        const key = property.key as Node;
+        const name = key.type === "Identifier" ? String(key.name) : key.type === "Literal" ? String(key.value) : null;
+        if (name === null) return NOT_LITERAL;
+        const value = literalValue(property.value as Node);
+        if (value === NOT_LITERAL) return NOT_LITERAL;
+        record[name] = value;
+      }
+      return record;
+    }
+    default:
+      return NOT_LITERAL;
+  }
+}
+
+/** Whether a `return <value>` appears in `body`, outside nested functions and classes. */
+function returnsValue(body: Node | null | undefined): boolean {
+  let found = false;
+  const visit = (node: unknown): void => {
+    if (found || !node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const item of node) visit(item); return; }
+    const current = node as Node;
+    if (typeof current.type !== "string") return;
+    if (/Function|Class/.test(current.type)) return;
+    if (current.type === "ReturnStatement" && current.argument) { found = true; return; }
+    for (const [key, value] of Object.entries(current)) {
+      if (key === "loc" || key === "start" || key === "end" || key === "type") continue;
+      visit(value);
+    }
+  };
+  visit(body?.body);
+  return found;
+}
+
+function memberName(key: Node): { name: string; private: boolean } | null {
+  if (key.type === "PrivateIdentifier") return { name: `#${String(key.name)}`, private: true };
+  if (key.type === "Identifier") return { name: String(key.name), private: String(key.name).startsWith("_") };
+  return null;
+}
+
+/**
+ * Reads a Code asset's source. `expectedParent` is the class the asset's Parent names: the
+ * `extends` identifier must be it. Every problem is a diagnostic at the authored line and column.
+ */
+export function analyzeCodeSource(
+  source: string,
+  options: { transform: SucraseTransform; parse: AcornParse; expectedParent: string },
+): CodeSourceAnalysis {
+  const strip = stripTypeScriptModule(options.transform, source);
+  if ("error" in strip) return emptyAnalysis("", [strip.error]);
+  const stripped = strip.code;
+  let program: Node;
+  try {
+    program = options.parse(stripped, { ecmaVersion: "latest", sourceType: "module", locations: true }) as Node;
+  } catch (error) {
+    const loc = (error as { loc?: { line: number; column: number } }).loc;
+    const message = (error instanceof Error ? error.message : String(error)).replace(/ \(\d+:\d+\)$/, "");
+    return emptyAnalysis(stripped, [{ code: "code.syntax", message, line: loc?.line ?? 1, column: (loc?.column ?? 0) + 1 }]);
+  }
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  const sourceStarts = lineStarts(source);
+  // Lines match the authored source; a column moves where a stripped type stood before it on its line,
+  // so a named node's column is read from the authored line.
+  const authoredAt = (node: Node): { line: number; column: number } => {
+    const position = at(node);
+    const name = node.type === "Identifier" || node.type === "PrivateIdentifier" ? String(node.name) : "";
+    const offset = name ? findOnLine(source, sourceStarts, position.line, node.type === "PrivateIdentifier" ? `#${name}` : name) : -1;
+    return offset >= 0 ? { line: position.line, column: offset - sourceStarts[position.line - 1]! + 1 } : position;
+  };
+  const report = (code: string, message: string, node: Node) => diagnostics.push({ code, message, ...authoredAt(node) });
+  let declaration: Node | null = null;
+  let exportNode: Node | null = null;
+  for (const statement of program.body as Node[]) {
+    if (statement.type === "ImportDeclaration") {
+      report("code.import", "A Code asset cannot import modules: everything it uses is in its own source or reached through this.ctx.", statement);
+    } else if (statement.type === "ExportDefaultDeclaration") {
+      const inner = statement.declaration as Node;
+      if (inner.type !== "ClassDeclaration" && inner.type !== "ClassExpression") {
+        report("code.default_export", "The default export must be a class: export default class Name extends Parent { … }.", statement);
+      } else if (!declaration) {
+        declaration = inner;
+        exportNode = statement;
+      }
+    } else if (statement.type === "ExportNamedDeclaration" || statement.type === "ExportAllDeclaration") {
+      report("code.named_export", "Only the default class is exported; remove export from this declaration.", statement);
+    }
+  }
+  if (!declaration || !exportNode) {
+    if (!diagnostics.some((entry) => entry.code === "code.default_export")) {
+      diagnostics.push({ code: "code.no_class", message: "Export one class: export default class Name extends Parent { … }.", line: 1, column: 1 });
+    }
+    return emptyAnalysis(stripped, diagnostics);
+  }
+  const strippedStarts = lineStarts(stripped);
+  const id = declaration.id as Node | null;
+  const className = id ? String(id.name) : "";
+  if (!id) report("code.class_name", "Name the default class: export default class Name extends Parent { … }.", declaration);
+  const classNameOffset = id ? findOnLine(source, sourceStarts, at(id).line, className) : -1;
+  const superClass = declaration.superClass as Node | null;
+  let extendsName = "";
+  let extendsRange: CodeSourceRange | null = null;
+  if (!superClass) {
+    report("code.extends_missing", `The class must extend its Parent: export default class ${className || "Name"} extends ${options.expectedParent} { … }.`, declaration);
+  } else if (superClass.type !== "Identifier") {
+    report("code.extends_expression", `The class must extend its Parent by name: extends ${options.expectedParent}.`, superClass);
+  } else {
+    extendsName = String(superClass.name);
+    const offset = findOnLine(source, sourceStarts, at(superClass).line, extendsName);
+    if (offset >= 0) extendsRange = { start: offset, end: offset + extendsName.length };
+    if (extendsName !== options.expectedParent) {
+      // The identifier is the factory's parameter, bound to the Parent whatever it is called; a
+      // renamed Parent leaves the old name working.
+      diagnostics.push({
+        code: CODE_EXTENDS_PARENT,
+        severity: "warning",
+        message: `The class extends ${extendsName}, but its Parent is ${options.expectedParent}. It still runs as a child of ${options.expectedParent}; update the name to match.`,
+        ...authoredAt(superClass),
+      });
+    }
+  }
+  const methods: CodeMethod[] = [];
+  const fields: CodeField[] = [];
+  const variables = new Map<string, string>();
+  const body = (declaration.body as Node).body as Node[];
+  for (const member of body) {
+    if (member.type !== "MethodDefinition" && member.type !== "PropertyDefinition") continue;
+    if (member.computed) continue;
+    const key = memberName(member.key as Node);
+    if (!key) continue;
+    const position = authoredAt(member.key as Node);
+    if (!key.private && CODE_RESERVED_MEMBERS.includes(key.name) && member.static !== true) {
+      report("code.reserved_member", `${key.name} is part of every Code class (this.${key.name}); give this member another name.`, member.key as Node);
+      continue;
+    }
+    if (member.type === "MethodDefinition") {
+      const value = member.value as Node;
+      if (member.kind === "constructor") {
+        const params = value.params as Node[];
+        const required = params.find((param) => param.type === "Identifier" || param.type === "ObjectPattern" || param.type === "ArrayPattern");
+        if (required) report("code.constructor_params", "Haptic creates the class's objects, so its constructor cannot take required parameters. Give them defaults or set them in beginPlay or init.", required);
+        continue;
+      }
+      if (member.static === true || member.kind !== "method" || key.private) continue;
+      const offset = findOnLine(source, sourceStarts, position.line, key.name);
+      const signature = offset >= 0 ? authoredSignature(source, offset, key.name) : { params: [], returnAnnotation: "" };
+      const strippedParams = (value.params as Node[]).map((param): CodeMethodParam => {
+        const target = param.type === "AssignmentPattern" ? param.left as Node : param.type === "RestElement" ? param.argument as Node : param;
+        const name = target.type === "Identifier" ? String(target.name) : "value";
+        const authored = signature.params.find((entry) => entry.name === name);
+        return { name, annotation: authored?.annotation ?? "", optional: param.type !== "Identifier" || authored?.optional === true };
+      });
+      methods.push({
+        name: key.name,
+        params: strippedParams,
+        returnAnnotation: signature.returnAnnotation,
+        returnsValue: returnsValue(value.body as Node),
+        isAsync: value.async === true,
+        isGenerator: value.generator === true,
+        ...position,
+      });
+      continue;
+    }
+    // A field: a variable only when it is a public instance field with an initialiser.
+    if (member.static === true || key.private || !member.value) continue;
+    const variable = humanizePropertyLabel(key.name);
+    const clash = variables.get(variable);
+    if (clash !== undefined) {
+      report("code.variable_name", `${key.name} and ${clash} are both shown as ${variable}; rename one of them.`, member.key as Node);
+      continue;
+    }
+    variables.set(variable, key.name);
+    const offset = findOnLine(source, sourceStarts, position.line, key.name);
+    const literal = literalValue(member.value as Node);
+    fields.push({
+      name: key.name,
+      variable,
+      annotation: offset >= 0 ? authoredFieldAnnotation(source, offset, key.name) : "",
+      ...(literal === NOT_LITERAL ? {} : { literal }),
+      computed: literal === NOT_LITERAL,
+      ...position,
+    });
+  }
+  const methodNames = new Map<string, string>();
+  for (const method of methods) {
+    if (codeLifecycleMethod(method.name)) continue;
+    const label = humanizePropertyLabel(method.name);
+    const clash = methodNames.get(label);
+    if (clash !== undefined) {
+      diagnostics.push({ code: "code.function_name", message: `${method.name} and ${clash} are both shown as ${label}; rename one of them.`, line: method.line, column: method.column });
+    } else methodNames.set(label, method.name);
+    if (method.isGenerator) {
+      diagnostics.push({ code: "code.generator", message: `${method.name} is a generator; graphs cannot call generator methods.`, line: method.line, column: method.column });
+    }
+  }
+  const exportOffset = exportNode.start;
+  return {
+    stripped,
+    className,
+    classNameRange: classNameOffset >= 0 ? { start: classNameOffset, end: classNameOffset + className.length } : null,
+    extendsName,
+    extendsRange,
+    exportLine: at(exportNode).line,
+    classEndLine: lineOfOffset(strippedStarts, declaration.end - 1),
+    exportOffset,
+    methods,
+    fields,
+    diagnostics,
+  };
+}
+
+function lineOfOffset(starts: readonly number[], offset: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid]! <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
+/**
+ * `source` with its default class's `extends from` written `extends to` (a renamed Parent), or
+ * unchanged when the class extends something else. Textual, so it runs without the Code tools; a
+ * class written over several lines still matches.
+ */
+export function renameCodeExtends(source: string, from: string, to: string): string {
+  if (from === to || !isCodeClassName(to)) return source;
+  const escaped = from.replace(/[$]/g, "\\$");
+  const pattern = new RegExp(`(export\\s+default\\s+class(?:\\s+[A-Za-z_$][\\w$]*)?\\s*(?:<[^{]*?>)?\\s+extends\\s+)${escaped}(?![\\w$])`);
+  return source.replace(pattern, (_match, head: string) => `${head}${to}`);
+}
+
+/** `source` with the text in `range` replaced. */
+export function replaceSourceRange(source: string, range: CodeSourceRange, text: string): string {
+  return `${source.slice(0, range.start)}${text}${source.slice(range.end)}`;
+}
+
+/** Whether `name` can name a class: a JavaScript identifier that is not a reserved word. */
+export function isCodeClassName(name: string): boolean {
+  return /^[A-Za-z_$][\w$]*$/.test(name) && !RESERVED_WORDS.has(name);
+}
+
+const RESERVED_WORDS = new Set([
+  "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export",
+  "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
+  "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements",
+  "interface", "package", "private", "protected", "public", "await", "arguments", "eval", "undefined", "NaN", "Infinity",
+]);

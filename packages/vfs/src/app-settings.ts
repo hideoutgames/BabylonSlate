@@ -115,6 +115,7 @@ const DEFAULT_FOCUS_KEEP_PANELS = {
   "audio-channel": ["audio-channel-details"],
   "sound-attenuation": ["sound-attenuation-details"],
   "camera-shake": ["camera-shake-details"],
+  code: ["code-source"],
   "particle-emitter": ["particle-emitter-preview"],
   "particle-graph": ["particle-graph-canvas"],
   "particle-system": ["particle-system-preview"],
@@ -385,6 +386,8 @@ export const engineSettingsSchema = z.object({
   holdTimeMs: steppedNumber(MIN_HOLD_TIME_MS, MAX_HOLD_TIME_MS, HOLD_TIME_MS_STEP, DEFAULT_HOLD_TIME_MS),
   /** Accessibility: the longest gap between the two taps of a double-tap. */
   doubleTapTimeMs: steppedNumber(MIN_DOUBLE_TAP_TIME_MS, MAX_DOUBLE_TAP_TIME_MS, DOUBLE_TAP_TIME_MS_STEP, DEFAULT_DOUBLE_TAP_TIME_MS),
+  /** Accessibility: off turns the on-screen keyboard's auto-correction, auto-capitalisation and spelling suggestions off in the editor's text fields. */
+  textAutoCorrect: z.boolean().default(true),
   /** Accessibility: how long number field scrubs hold on round values. */
   numberSnapStrength: steppedNumber(0, MAX_NUMBER_SNAP_STRENGTH, 1, DEFAULT_NUMBER_SNAP_STRENGTH),
   graphAssistantDistance: z.number().min(8).max(200).default(48),

@@ -4,7 +4,6 @@ import {
   ANIM_STATE_LAYOUT_GAP_X,
   animGraphMembersFromVariables,
   animPaletteNodes,
-  createDefaultAnimGraph,
   createStateGraph,
   defaultAnimStatePosition,
   defaultAnimVariableValue,
@@ -14,14 +13,12 @@ import {
   animTransitionOnSide,
   normalizeAnimConnection,
   transitionAtWire,
-  parseAnimGraphDocument,
   patchPosePlayer,
   patchStateGraph,
   patchStateMachine,
   patchTransition,
   primaryPosePlayer,
   ANIM_POSE_BLEND_SPACE_PLAYER_TYPE,
-  resolveAnimGraphClips,
   serializedToStateMachine,
   setTransitionBidirectional,
   singlePlayerOf,
@@ -69,15 +66,12 @@ import {
 } from "@haptic/graph-ui";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type BreakpointLocation } from "@haptic/bridge";
 import { parseDocumentId, type SerializedGraph } from "@haptic/core";
-import type { IndexedAsset } from "@haptic/assets";
 import type { Diagnostic } from "@haptic/scripting";
 import {
   useActiveDocumentState,
-  useDocumentActions,
-  useOpenDocument,
   useRegistryState,
 } from "../context/document-context";
-import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useSharedAnimGraphDocument } from "../context/anim-graph-document-context";
 import { animStateCanvas, useAnimGraphEditing, type AnimCanvas } from "../context/anim-graph-editing-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { useGraphEditing } from "../context/graph-editing-context";
@@ -103,10 +97,11 @@ import {
   scriptReroutePaletteNode,
   validateSerializedGraph,
   classHierarchyFromParentOf,
+  scriptClassesRelated,
 } from "../services/graph-validation";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
-import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
+import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { useBreakpointStore } from "../context/breakpoints-context";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
 import { stateMachineBreakpointView } from "../lib/state-machine-breakpoints";
@@ -115,11 +110,13 @@ import { IconActionButton } from "./icon-action-button";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
 import { applyDataGraphAssetPicks, collectDataGraphAssets } from "../lib/data-graph";
 import { documentBatch } from "../lib/document-batch";
 
 const DATA_TREE_KINDS = ["data-tree"] as const;
 const NO_SUBSCRIBE = () => () => {};
+const ANIM_PALETTE_NODES = animPaletteNodes();
 
 const VARIABLE_TYPES = [
   "bool",
@@ -131,17 +128,6 @@ const VARIABLE_TYPES = [
   "tag",
   "tagContainer",
 ] as const;
-
-function asAnimGraph(
-  payload: Record<string, unknown>,
-  catalog: Parameters<typeof resolveAnimGraphClips>[1] = [],
-  dimension: AnimGraphDimension = "3d",
-): AnimGraphDocument {
-  return resolveAnimGraphClips(
-    parseAnimGraphDocument(payload, dimension) ?? createDefaultAnimGraph("Locomotion", { dimension }),
-    catalog,
-  );
-}
 
 function nextAnimStatePosition(
   states: readonly Pick<AnimState, "position">[],
@@ -213,20 +199,20 @@ function patchState(
 /** What a state plays, for its card: its single player's clip, the Blend Space its graph plays from, else "State Graph". */
 function stateClipLabel(
   state: AnimState,
-  catalog: readonly AnimClipCatalogEntry[],
+  catalogByGuid: ReadonlyMap<string, AnimClipCatalogEntry>,
 ): string {
   const player = singlePlayerOf(state.stateGraph);
   if (!player) {
     const primary = primaryPosePlayer(state.stateGraph);
     if (primary?.type === ANIM_POSE_BLEND_SPACE_PLAYER_TYPE) {
       const guid = typeof primary.data.assetGuid === "string" ? primary.data.assetGuid : "";
-      return guid ? catalog.find((row) => row.guid === guid)?.name ?? "Missing Blend Space" : "No Blend Space";
+      return guid ? catalogByGuid.get(guid)?.name ?? "Missing Blend Space" : "No Blend Space";
     }
     return primary ? "State Graph" : "No Clip";
   }
   const assetGuid = typeof player.data.assetGuid === "string" ? player.data.assetGuid : "";
   if (!assetGuid) return "No Clip";
-  return catalog.find((row) => row.guid === assetGuid)?.name ?? "Missing Clip";
+  return catalogByGuid.get(assetGuid)?.name ?? "Missing Clip";
 }
 
 function transitionLabel(machine: AnimStateMachine, transition: AnimTransition): string {
@@ -240,63 +226,10 @@ function transitionLabel(machine: AnimStateMachine, transition: AnimTransition):
   return `${from} To ${to}`;
 }
 
-/** Asset types a state clip, its label or its skeleton check (an Animation's Model) can name. */
-const CLIP_CATALOG_TYPES: ReadonlySet<string> = new Set([
-  "Animation",
-  "BlendSpace",
-  "Model",
-  "SpriteBlendSpace",
-  "SpriteAnimation",
-]);
-
 /** The open Animation Graph: its document (clips resolved), catalog, guid and the graph on show. */
 // eslint-disable-next-line react-refresh/only-export-components -- the graph's windows share it
 export function useAnimGraphDocument() {
-  const { documentId } = useDocumentWorkspace();
-  const { applyAssetDocumentChange, getOpenDocuments } = useDocumentActions();
-  const { assetRegistry, registryEpoch } = useRegistryState();
-  const entry = useOpenDocument(documentId);
-  const catalog = useMemo(() => {
-    void registryEpoch; // Registry contents change without replacing its instance.
-    return animClipCatalogFromAssets(
-      (assetRegistry?.list() ?? []).filter((asset) =>
-        CLIP_CATALOG_TYPES.has(asset.header.type),
-      ),
-    );
-  }, [assetRegistry, registryEpoch]);
-  // A 3D graph plays Animations on its Skeleton; a 2D graph plays Sprite Animations.
-  const dimension: AnimGraphDimension = entry?.ref.kind === "anim-graph-2d" ? "2d" : "3d";
-  const doc = useMemo(
-    () =>
-      asAnimGraph((entry?.content ?? {}) as Record<string, unknown>, catalog, dimension),
-    [entry?.content, catalog, dimension],
-  );
-  /**
-   * The stored document now. GraphEditor reports edits while it renders, so
-   * the graph commits a microtask later; it builds on this, not on `doc`.
-   */
-  const latestDoc = () => {
-    const content = getOpenDocuments().find((open) => open.id === documentId)?.content;
-    return content ? asAnimGraph(content as Record<string, unknown>, catalog, dimension) : doc;
-  };
-  /** `mergeKey` groups one scrub's edits into one undo entry. */
-  const commit = (next: AnimGraphDocument, mergeKey?: string) => {
-    void applyAssetDocumentChange(
-      documentId,
-      next as unknown as Record<string, unknown>,
-      mergeKey,
-    );
-  };
-  // The graph's guid names it to the running game; a Simulation's live State Machine is reported under it.
-  const documentPath = entry?.ref.path;
-  const graphHeader = useMemo(() => {
-    void registryEpoch;
-    return documentPath ? assetRegistry?.getByPath(documentPath)?.header : undefined;
-  }, [assetRegistry, registryEpoch, documentPath]);
-  const graphGuid = graphHeader?.guid;
-  const assetName = graphHeader?.name ?? doc.name;
-  const machine = doc.stateMachine;
-  return { doc, latestDoc, commit, assetRegistry, documentId, catalog, graphGuid, assetName, dimension, machine };
+  return useSharedAnimGraphDocument();
 }
 
 /** A state's or transition's breakpoint, named as the State Machine shows it. */
@@ -362,8 +295,9 @@ function TransitionBreakpointButton({
 }
 
 function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanelProps["containerApi"] | undefined }) {
-  const { doc, commit, machine, dimension } = useAnimGraphDocument();
+  const { doc, latestDoc, commit, machine, dimension, documentId, assetName } = useAnimGraphDocument();
   const { selectedIds, setSelectedId, setCanvas } = useAnimGraphEditing();
+  const deleteCheck = useDeleteWithReferenceCheck();
   return (
     <PanelFrame>
       <div className="flex flex-col gap-3 p-2">
@@ -447,12 +381,21 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
                   variant="ghost"
                   data-testid={`anim-graph-variable-remove-${variable.id}`}
                   onClick={() =>
-                    commit(
-                      commitAnimGraphVariables(
-                        doc,
-                        doc.variables.filter((row) => row.id !== variable.id),
-                      ),
-                    )
+                    // Its Get and Set nodes in the graph's own state, rule and Animation Object graphs.
+                    deleteCheck.requestDelete({
+                      owner: { path: documentId, name: assetName, content: doc },
+                      targets: [{ kind: "animVariable", variableId: variable.id }],
+                      label: variable.name,
+                      perform: () => {
+                        const current = latestDoc();
+                        commit(
+                          commitAnimGraphVariables(
+                            current,
+                            current.variables.filter((row) => row.id !== variable.id),
+                          ),
+                        );
+                      },
+                    })
                   }
                 >
                   <Trash2Icon />
@@ -510,6 +453,7 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
             ))}
         </div>
       </div>
+      {deleteCheck.dialog}
     </PanelFrame>
   );
 }
@@ -593,7 +537,8 @@ function useAnimScriptCanvas(doc: AnimGraphDocument) {
     void registryEpoch;
     return classHierarchyFromParentOf(classParentLookup(assetRegistry?.list() ?? []));
   }, [assetRegistry, registryEpoch]);
-  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy };
+  const classesRelated = useMemo(() => scriptClassesRelated(hierarchy), [hierarchy]);
+  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated };
 }
 
 /** The graph's Variables as the validator reads a script's members. */
@@ -624,7 +569,7 @@ function isAnimStateGraphDiagnosticsId(documentId: string, graphId: string): boo
  */
 export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   const claimCanvas = useAnimCanvas("stateMachine", props.api);
-  const { doc, latestDoc, commit, documentId, catalog, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
+  const { doc, latestDoc, commit, documentId, catalog, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
   // While a Simulation debugs this graph, the State Machine shows the states the followed instance samples and its
   // transitions; otherwise, while the Preview window runs, the ones the Preview plays.
   const simulationTrace = useAnimStateMachineRunTrace(graphGuid, true);
@@ -647,7 +592,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   } = useAnimGraphEditing();
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
   const ruleSurface = openTransitionId ? `rule:${openTransitionId}` : "machine";
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(
     documentId,
@@ -746,7 +691,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   const initialGraph = useMemo(() => {
     const graph = hydrateAnimGraphForEditor(stateMachineToSerialized(machine));
     const clipLabels = new Map(
-      machine.states.map((row) => [row.id, stateClipLabel(row, catalog)]),
+      machine.states.map((row) => [row.id, stateClipLabel(row, catalogByGuid)]),
     );
     return {
       ...graph,
@@ -755,7 +700,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
         data: { ...node.data, clipLabel: clipLabels.get(node.id) },
       })),
     };
-  }, [machine, catalog]);
+  }, [machine, catalogByGuid]);
   // The wire of the transition the Inspector shows: a Both Ways pair is one wire under its first row's id.
   const selectedEdgeId = useMemo(() => {
     if (!selectedTransitionId) return undefined;
@@ -858,7 +803,13 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       );
     });
   }, [commit, dataAssets, latestDoc, openTransition, ruleGraph]);
-  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy });
+  // Refresh Node rebuilds the rule's nodes as the hydration above builds them.
+  const refreshRuleNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
+    [dataAssets, typeCatalog.schemas],
+  );
+  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes });
 
   if (openTransition && ruleGraph) {
     return (
@@ -890,6 +841,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             initialGraph={ruleGraph}
             commitPositionsOnDragEnd
             paletteNodes={rulePalette}
+            classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setRulePaletteOpen}
@@ -901,6 +853,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             onAddPin={rulePinActions.onAddPin}
             pinConversion={rulePinActions.pinConversion}
             contextMenuItemsForPin={rulePinActions.contextMenuItemsForPin}
+            onRefreshNodes={rulePinActions.onRefreshNodes}
             onChange={commitRuleGraph}
           />
         </div>
@@ -917,7 +870,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
           runTrace={runTrace}
           breakpoints={breakpoints}
           commitPositionsOnDragEnd
-          paletteNodes={animPaletteNodes()}
+          paletteNodes={ANIM_PALETTE_NODES}
           nodeTypes={animGraphNodeTypes}
           edgeTypes={animGraphEdgeTypes}
           defaultZoom={defaultZoom}
@@ -999,7 +952,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const state = machine.states.find((row) => row.id === stateId);
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId, `state:${stateId}`);
   const { setDiagnostics, diagnostics } = useValidation();
   const [shown, setShown] = useState(() => api.isVisible);
@@ -1086,7 +1039,13 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
       commit(patchStateGraph(latestDoc(), stateId, persistPoseGraph(graph)));
     });
   }, [commit, dataAssets, latestDoc, poseGraph, stateId]);
-  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy });
+  // Refresh Node rebuilds the state graph's nodes as the hydration above builds them.
+  const refreshPoseNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
+    [dataAssets, typeCatalog.schemas],
+  );
+  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes });
   return (
     <PanelFrame className="flex-1">
       <div className="flex h-full min-h-0 flex-col" data-testid="anim-pose-graph" data-state-id={stateId} onPointerDownCapture={claimCanvas}>
@@ -1096,6 +1055,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             initialGraph={poseGraph}
             commitPositionsOnDragEnd
             paletteNodes={posePalette}
+            classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setPosePaletteOpen}
@@ -1107,6 +1067,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             onAddPin={posePinActions.onAddPin}
             pinConversion={posePinActions.pinConversion}
             contextMenuItemsForPin={posePinActions.contextMenuItemsForPin}
+            onRefreshNodes={posePinActions.onRefreshNodes}
             onChange={commitPoseGraph}
           />
         ) : null}
@@ -1246,7 +1207,8 @@ function transitionPropertyRows(
 }
 
 export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
-  const { doc, commit, assetRegistry, catalog, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
+  const { doc, commit, assetRegistry, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
+  const { registryEpoch } = useRegistryState();
   const breakpointStore = useBreakpointStore();
   const {
     canvas,
@@ -1260,6 +1222,41 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
   const [skeletonPick, setSkeletonPick] = useState(false);
   // Transition cards start open; collapsing one is remembered while the document is open.
   const [collapsedTransitionIds, setCollapsedTransitionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const clipAssets = useMemo(() => {
+    void registryEpoch;
+    if (!clipPick) return [];
+    const targetType = dimension === "2d" ? "SpriteAnimation" : "Animation";
+    return (assetRegistry?.list() ?? [])
+      .filter((asset) =>
+        asset.header.type === targetType &&
+        animGraphPlaysAsset(asset.header, { dimension, skeletonGuid: doc.skeletonGuid }))
+      .map((asset) => ({
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+      }));
+  }, [assetRegistry, clipPick, dimension, doc.skeletonGuid, registryEpoch]);
+  const skeletonAssets = useMemo(() => {
+    void registryEpoch;
+    if (!skeletonPick) return [];
+    return (assetRegistry?.list() ?? [])
+      .filter((asset) => asset.header.type === "Skeleton")
+      .map((asset) => ({
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+      }));
+  }, [assetRegistry, registryEpoch, skeletonPick]);
+  const skeletonAsset = useMemo(() => {
+    void registryEpoch;
+    if (!doc.skeletonGuid) return undefined;
+    return (
+      assetRegistry?.getByGuid?.(doc.skeletonGuid) ??
+      assetRegistry?.list().find((asset) => asset.header.guid === doc.skeletonGuid)
+    );
+  }, [assetRegistry, doc.skeletonGuid, registryEpoch]);
   // The Animation Object script, a state's graph or an open rule shows its nodes' details.
   if (canvas !== "stateMachine" || openTransitionId) {
     return <InspectorPanel {...props} />;
@@ -1306,23 +1303,6 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
   const edit = documentBatch(doc, commit);
   const selectedTransition =
     machine.transitions.find((row) => row.id === selectedTransitionId) ?? null;
-  const pickerEntry = (asset: IndexedAsset) => ({
-    guid: asset.header.guid,
-    name: asset.header.name,
-    type: asset.header.type,
-    path: asset.path,
-  });
-  const registryAssets = assetRegistry?.list() ?? [];
-  // A 3D graph's pickers offer only Animations on its Skeleton; a 2D graph's only Sprite Animations.
-  const clipAssets = registryAssets
-    .filter((asset) =>
-      asset.header.type === (dimension === "2d" ? "SpriteAnimation" : "Animation") &&
-      animGraphPlaysAsset(asset.header, { dimension, skeletonGuid: doc.skeletonGuid }))
-    .map(pickerEntry);
-  const skeletonAssets = registryAssets.filter((asset) => asset.header.type === "Skeleton").map(pickerEntry);
-  const skeletonAsset = doc.skeletonGuid
-    ? registryAssets.find((asset) => asset.header.guid === doc.skeletonGuid)
-    : undefined;
   const graphRows: PropertyRow[] = dimension === "3d"
     ? [{
         id: "skeleton",
@@ -1347,7 +1327,7 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
     const state = current.stateMachine.states.find((row) => row.id === stateId);
     const player = state ? singlePlayerOf(state.stateGraph) : null;
     if (!state || !player) return;
-    const entry = catalog.find((row) => row.guid === guid);
+    const entry = catalogByGuid.get(guid);
     edit.write(patchStateGraph(current, stateId, patchPosePlayer(state.stateGraph, player.id, {
       assetGuid: guid,
       ...(entry?.type === "Animation" && entry.clipName ? { clipName: entry.clipName } : {}),

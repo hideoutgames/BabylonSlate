@@ -234,3 +234,19 @@ export function TexturePreviewStatus({
     </Empty>
   );
 }
+
+/** The natural pixel size of the image at `url`, once it loads; null before then or without a url. */
+export function useImageNaturalSize(url: string | null | undefined): { width: number; height: number } | null {
+  const [size, setSize] = useState<{ url: string; width: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!url || typeof Image === "undefined") return;
+    let live = true;
+    const image = new Image();
+    image.onload = () => {
+      if (live && image.naturalWidth > 0 && image.naturalHeight > 0) setSize({ url, width: image.naturalWidth, height: image.naturalHeight });
+    };
+    image.src = url;
+    return () => { live = false; };
+  }, [url]);
+  return size && size.url === url ? { width: size.width, height: size.height } : null;
+}

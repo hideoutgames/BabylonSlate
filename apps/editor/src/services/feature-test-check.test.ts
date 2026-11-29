@@ -177,9 +177,8 @@ function fingerprintAfter(
   let layerSkipClears = "on";
   const waterOff = new Set<string>();
   const shadowOff = new Set<string>();
-  // The parts away from their default: off for most, on for those off by default.
+  // The parts switched off away from their default.
   const worldSwitched = new Set<string>();
-  const worldDefaultOff = new Set(["materialrecords"]);
   for (const line of commands) {
     const [name, first, second, third] = line.split(" ");
     if (name === "quality") {
@@ -194,7 +193,7 @@ function fingerprintAfter(
     else if (name === "layerdebug") { if (first === "skipclears") layerSkipClears = second!; else layerClears = second!; }
     else if (name === "waterdebug") { if (second === "off") waterOff.add(first!); else waterOff.delete(first!); }
     else if (name === "shadowdebug") { if (second === "off") shadowOff.add(first!); else shadowOff.delete(first!); }
-    else if (name === "worlddebug") { if ((second === "off") !== worldDefaultOff.has(first!)) worldSwitched.add(first!); else worldSwitched.delete(first!); }
+    else if (name === "worlddebug") { if (second === "off") worldSwitched.add(first!); else worldSwitched.delete(first!); }
   }
   const quality = session.effective();
   return {
@@ -204,7 +203,7 @@ function fingerprintAfter(
     captures: captures ? "on" : "suspended",
     "water.debug": WATER_DEBUG_PARTS.filter((part) => waterOff.has(part)).join(",") || "none",
     "shadows.debug": SHADOW_DEBUG_PARTS.filter((part) => shadowOff.has(part)).join(",") || "none",
-    "world.debug": WORLD_DEBUG_PARTS.filter((part) => worldSwitched.has(part)).map((part) => worldDefaultOff.has(part) ? `${part} on` : part).join(",") || "none",
+    "world.debug": WORLD_DEBUG_PARTS.filter((part) => worldSwitched.has(part)).join(",") || "none",
     "presentation.framesInFlight": framesInFlight,
     "msaa.discard": discard ? "on" : "off",
     layers: layers ? "shown" : "hidden",
@@ -518,7 +517,7 @@ describe("runFeatureTestCheck", () => {
     });
     const measured = report.scenes[0]!.play.benchmark.filter((sample) => !sample.warmup);
     expect(measured.filter((sample) => !sample.baseline).map((sample) => sample.label)).toEqual([
-      "MSAA 2x", "MSAA 4x", "AA fxaa", "shadow filter high", "post-processing", "AO", "SSR", "water detail medium", "water detail high",
+      "MSAA 2x", "MSAA 4x", "AA fxaa", "shadow filter medium", "post-processing", "AO", "SSR", "water detail medium", "water detail high",
       "water refraction", "screen-space water reflection", "planar water reflection", "captures", "resolution 0.85",
     ]);
     const base = FEATURE_TEST_BREAKDOWN_BASES["add-one"].commands;
@@ -556,19 +555,20 @@ describe("runFeatureTestCheck", () => {
     const measured = report.scenes[0]!.play.benchmark.filter((sample) => !sample.warmup);
     const skipped = measured.filter((sample) => sample.skipped);
     expect(skipped.map((sample) => [sample.label, sample.skipped])).toEqual([
-      ["shadows medium", "already shadows medium 2048, shadows.filter high"],
+      ["shadows medium", "already shadows medium 2048, shadows.filter medium"],
+      ["shadow filter medium", "already shadows.filter medium"],
       ["water detail medium", "already water.shadingDetail medium, water.fft 64x3"],
       ["volumetrics off", "already post.volumetricLighting false"],
       ["MSAA 2x", "already post.antiAliasing msaa2, post.samples 2"],
     ]);
     expect(skipped.every((sample) => sample.frames === null)).toBe(true);
-    // The filter step changes the fingerprint now, so it is measured.
-    expect(measured.find((sample) => sample.label === "shadow filter medium")).toMatchObject({ settings: { "shadows.filter": "medium" } });
-    expect(measured.find((sample) => sample.label === "shadow filter medium")!.skipped).toBeUndefined();
-    // shadows off, its baseline, the skipped step, then straight to the next step: the baseline before it is adjacent.
+    // The water refraction step changes the fingerprint, so it is measured.
+    expect(measured.find((sample) => sample.label === "water refraction off")).toMatchObject({ settings: { "water.refraction": "false" } });
+    expect(measured.find((sample) => sample.label === "water refraction off")!.skipped).toBeUndefined();
+    // shadows off, its baseline, the two skipped steps, then straight to the next measured step: the baseline before them is adjacent.
     const labels = measured.map((sample) => sample.label);
-    expect(labels.slice(labels.indexOf("shadows off"), labels.indexOf("shadows off") + 5))
-      .toEqual(["shadows off", "baseline 2", "shadows medium", "shadow filter medium", "baseline 4"]);
+    expect(labels.slice(labels.indexOf("shadows off"), labels.indexOf("shadows off") + 6))
+      .toEqual(["shadows off", "baseline 2", "shadows medium", "shadow filter medium", "water refraction off", "baseline 5"]);
     expect(editor.sampled.length).toBe(report.scenes[0]!.play.benchmark.filter((sample) => !sample.skipped).length + 2);
   });
 
@@ -724,10 +724,10 @@ describe("breakdown settling", () => {
       await deps.sleep(ms, signal);
     } };
     const report = await runFeatureTestCheck({ mode: "breakdown", scenes: [scene("FT_World")], deps: tracked, signal: new AbortController().signal });
-    const sampledAt = editor.sampled.find((sample) => sample.after === "quality shadows filter high")!.now;
+    const sampledAt = editor.sampled.find((sample) => sample.after === "quality shadows filter medium")!.now;
     // 12 s of first draws and compiles, then the 3 s quiet time.
-    expect(sampledAt - issued.get("quality shadows filter high")!).toBeGreaterThanOrEqual(15_000);
-    const shadows = report.scenes[0]!.play.benchmark.find((sample) => sample.label === "shadow filter high")!;
+    expect(sampledAt - issued.get("quality shadows filter medium")!).toBeGreaterThanOrEqual(15_000);
+    const shadows = report.scenes[0]!.play.benchmark.find((sample) => sample.label === "shadow filter medium")!;
     expect(shadows.unsettled).toMatchObject({ firstDraws: 0, compiling: 0 });
     // 12 s busy, then the 3 s quiet time, within one 250 ms poll.
     expect(shadows.unsettled!.settleMs).toBeGreaterThanOrEqual(14_750);
@@ -1165,8 +1165,8 @@ describe("frame pacing", () => {
   });
 
   it("changes, with every Breakdown step, only that step's fingerprint fields, or skips it where the base already holds its value", () => {
-    // At Medium, Medium's shadows, water detail and volumetrics already hold; the add-one base turns every feature off.
-    const expectedSkips = { "remove-one": ["shadows medium", "water detail medium", "volumetrics off", "MSAA 2x"], "add-one": [] as string[], water: [] as string[],
+    // At Medium, Medium's shadows, shadow filter, water detail, volumetrics and MSAA 2x already hold; the add-one base turns every feature off.
+    const expectedSkips = { "remove-one": ["shadows medium", "shadow filter medium", "water detail medium", "volumetrics off", "MSAA 2x"], "add-one": [] as string[], water: [] as string[],
       // Medium draws neither screen-space nor reflection shadows.
       shadows: ["screen-space shadows off", "reflection shadows off"],
     };
@@ -1232,9 +1232,6 @@ describe("Profile", { timeout: 30_000 }, () => {
     expect(plan.views.flatMap((view) => view.steps).filter((entry) => entry.adds).map((entry) => entry.label))
       .toEqual(["geometry pass drawn twice", "geometry pass drawn twice, scissored"]);
     expect(step("heavy", "geometry effects off").commands).toHaveLength(4);
-    // No step switches how Materials compile: mid-run, that builds every Scene Material again (`worlddebug materialrecords`).
-    expect(plan.views.flatMap((view) => view.steps).flatMap((entry) => [...entry.commands, ...(entry.restore ?? [])])
-      .filter((line) => line.includes("materialrecords"))).toEqual([]);
     expect(step("light", "world hidden")).toMatchObject({
       commands: ["worlddebug world off", "shadowdebug passes off", "rendertargets off", "postprocessing off"],
       restore: ["worlddebug world on", "shadowdebug passes on", "rendertargets on", "postprocessing on"],
@@ -1285,7 +1282,7 @@ describe("Profile", { timeout: 30_000 }, () => {
   });
 
   it("reads the session's state from a baseline's fingerprint, with Play's defaults for what it lacks", () => {
-    expect(profileState({ "post.enabled": "false", captures: "suspended", layers: "hidden", "world.debug": "materialrecords on" }))
+    expect(profileState({ "post.enabled": "false", captures: "suspended", layers: "hidden", "world.debug": "none" }))
       .toEqual({ postProcessing: false, captures: false, layers: false });
     expect(profileState(undefined)).toEqual(SESSION);
   });

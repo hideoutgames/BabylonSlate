@@ -36,9 +36,7 @@ import { isFogVolumeOnlySceneEdit } from "./fog-volume-edit";
 import { isFoliageDistanceOnlySceneEdit } from "./foliage-mesh";
 import { isBuiltInWaterMesh, setSceneWaterDebug, setSceneWaterTime, settleSceneWater } from "./water-mesh";
 import { waterDebugFingerprint } from "./water-debug";
-import { setSceneWorldDebug, startEngineWithMaterialRecords, worldDebugFingerprint, worldDebugOff } from "./world-debug";
-import { recompileEngineDefaultMaterial } from "./default-material";
-import { recompileBuiltInWaterMaterial } from "./water-template";
+import { setSceneWorldDebug, worldDebugFingerprint, worldDebugOff } from "./world-debug";
 import { shadowDebugFingerprint } from "./shadow-debug";
 import { discardsSamples, setDiscardSamples } from "./sample-discard";
 import { RuntimeScalability } from "./runtime-scalability";
@@ -62,7 +60,7 @@ import { isTransformOnlySceneEdit } from "./scene-transform-edit";
 import { isLightValueOnlySceneEdit } from "./light-edit";
 import type { SceneLayerLoadIdentity, SceneLoadCount } from "./scene-load-readiness";
 import { prepareSceneStream } from "./scene-stream-preparation";
-import { captureMeshSourceAssets, mergeSceneSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
+import { captureMeshSourceAssets, isSceneSourceAssetsSubset, mergeSceneSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
 import { releaseInitialSourceOptions } from "./initial-source-options";
 import { acquireGlbContainer, releaseUnownedGlbSources } from "./glb-anim";
 import { warmSpawnables } from "./spawnable-warm";
@@ -81,7 +79,6 @@ import { spawnsLights2D, type SpawnableLight } from "./spawnable-lights";
 import { createStartingStateDraw, type StartingStateDraw } from "./starting-state-draw";
 import { estimateTextureMemory } from "./texture-memory-estimate";
 import { preserveDrawingBufferSetting, setPreserveDrawingBufferSetting } from "./preserve-drawing-buffer-setting";
-import { materialRecordsStartupSetting, setMaterialRecordsStartupSetting } from "./material-records-setting";
 import { nativePreparationForEngine, prepareTogether } from "./native-preparation";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
@@ -164,6 +161,7 @@ import {
   materialTextureSampling,
   MATERIAL_TEXTURE_SAMPLING,
   releaseResourceCacheForEngine,
+  ResourceCache,
   resourceCacheForEngine,
 } from "./resource-cache";
 import { largeWorldEngineOptions } from "./large-world";
@@ -226,6 +224,7 @@ import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } fr
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClip } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
+import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
 import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
 import { pickAtCanvas } from "./picking";
@@ -409,14 +408,9 @@ function projectEngineOptions(largeWorldRendering: boolean): EngineOptions {
   };
 }
 
-/**
- * A new project Engine: `projectEngineOptions`, and the stored debug settings that apply from its creation on (the
- * Material record from the start, `materialRecordsStartupSetting`), before any Scene of it compiles.
- */
+/** A new project Engine built with `projectEngineOptions`. */
 function newProjectEngine(canvas: HTMLCanvasElement, largeWorldRendering: boolean): Engine {
-  const engine = new Engine(canvas, false, projectEngineOptions(largeWorldRendering));
-  startEngineWithMaterialRecords(engine, materialRecordsStartupSetting());
-  return engine;
+  return new Engine(canvas, false, projectEngineOptions(largeWorldRendering));
 }
 
 /** Frames with no layer still presenting share this set instead of building one. */
@@ -512,8 +506,12 @@ function initializeEngine(
   trackFirstDraws(engine);
   const firstDraws = options.playMode ? openFirstDrawStats(engine) : null;
   onRollback(() => firstDraws?.close());
-  // Play's programs outlive it on the editor's Engine, so the next Play, and this load's own rebuilds, link them once.
-  const stopKeepingEffects = options.playMode && !ownsEngine ? keepPlayEffects(engine) : null;
+  // World-view programs (Play and Editor on the shared Engine) outlive their view in the bounded LRU keep
+  // so Play <-> Editor Stop/Restore transitions and rebuilds reuse compiled programs without re-linking.
+  const stopKeepingEffects =
+    !ownsEngine && !presentRtt && !options.previewLighting && (options.playMode || options.editor)
+      ? keepPlayEffects(engine)
+      : null;
   onRollback(() => stopKeepingEffects?.(true));
   configureKtx2DecoderRuntime(KhronosTextureContainer2, {
     mainThread: mainThreadDecoding,
@@ -553,8 +551,8 @@ function initializeEngine(
     compileHolds: true, occlusion: !presentRtt && !options.previewLighting,
     // A game's view only: the editor viewport's depth also holds its helper visuals.
     seedsFromSceneDepth: options.playMode === true,
-    // A game's view only: the editor viewport keeps Babylon's preparation.
-    leanPreparation: options.playMode === true,
+    // World views (both editor viewport and Play/player) use lean render preparation.
+    leanPreparation: !presentRtt && !options.previewLighting,
   });
   onRollback(() => worldRenderer.dispose());
   let disposed = false;
@@ -726,6 +724,8 @@ function initializeEngine(
   };
   /** `presentationStats.held` by why the frame was held (`RenderDiagnostics.presentation.heldReasons`). */
   const heldFrames = new HeldFrameReasons();
+  /** Frame failures already reported (`renderLoop`), so a failure that repeats every frame is said once. */
+  const reportedFrameFailures = new Set<string>();
   /** `presentationStats.attempted` when the current view step began. */
   let attemptedAtStep = 0;
   /** `samplePresentedImage` callers waiting for the next presented frame. */
@@ -853,6 +853,8 @@ function initializeEngine(
     return (worldLoading || runtimeScalability?.canPresent !== false) && !rttPresent?.isPresenting() && ((loadingFrame ?? hasLoadingFrame()) || (hasReadyContent() &&
       (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now) : scheduler.shouldRender(now))));
   };
+  /** Whether this view's canvas had a layout box at its last admission. */
+  let laidOut = true;
   const releaseViewAdmission = registeredView ? admitRegisteredViewFrames(engine, registeredView, () =>
     {
       if (disposed || contextLost) return false;
@@ -875,6 +877,16 @@ function initializeEngine(
       // (the water scene copy is off at that size) and compiles the variants it then draws. Direct
       // presentation does not count such a view either.
       const noLayout = !locked && !viewCanvasHasLayoutBox(canvas);
+      if (noLayout) laidOut = false;
+      else if (!laidOut) {
+        // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
+        // the cameras and ask for a fresh frame now, before it draws, not when a resize observer reports back.
+        laidOut = true;
+        if (!locked) {
+          resize();
+          scheduler.invalidate("camera");
+        }
+      }
       if (!noLayout && (engine.getRenderWidth(true) !== size.width || engine.getRenderHeight(true) !== size.height))
         engine.setSize(size.width, size.height);
       admittedSnapshot = prepareSnapshot();
@@ -1013,7 +1025,8 @@ function initializeEngine(
   // The world view that follows a released one on this Engine (Play after the editor's, the editor's after Play's)
   // claims the textures it held as soon as it installs its texture sources: at construction when its options carry
   // them, else at its first asset install. What it does not name is flushed before it allocates anything.
-  let textureHandoverClaimable = !ownsEngine && !presentRtt && !options.previewLighting && (options.editor === true || options.playMode === true);
+  const sharesWorldViewHandover = !ownsEngine && !presentRtt && !options.previewLighting && (options.editor === true || options.playMode === true);
+  let textureHandoverClaimable = sharesWorldViewHandover;
   const claimTextureHandover = () => {
     if (!textureHandoverClaimable) return;
     textureHandoverClaimable = false;
@@ -1024,7 +1037,7 @@ function initializeEngine(
   binding.fontCssStackByGuid = options.fontCssStackByGuid;
   binding.fontPixelSize = options.fontPixelSize;
   binding.fontPixelSizeByGuid = options.fontPixelSizeByGuid;
-  const fontRegistry = new FontRegistry();
+  const fontRegistry = new FontRegistry(undefined, { parkOnDispose: sharesWorldViewHandover });
   onRollback(() => fontRegistry.dispose());
   binding.modelBytes = options.modelBytes;
   binding.modelSources = installModelSources(options);
@@ -1191,8 +1204,14 @@ function initializeEngine(
   }));
   // Each slot's latest animation state is posed before the next snapshot is applied and before each render, and an
   // unseen When Visible actor's waits until a camera can see it.
-  const animVisibility = new AnimVisibilityGate(scene, binding, (command) => applyAnimStateToScene(animHostReportingMissing, command));
-  scene.onBeforeRenderObservable.add(() => animVisibility.flush());
+  const animVisibility = new AnimVisibilityGate(
+    scene,
+    binding,
+    (command) => applyAnimStateToScene(animHostReportingMissing, command),
+    options.onAnimVisibility,
+  );
+  // Registered with insertFirst after SceneRenderCoordinator so animations pose before updatePoseBounds and culling.
+  scene.onBeforeRenderObservable.add(() => animVisibility.flush(), undefined, true);
   // Play world sprites batch into persistent thin-instanced quads, flushed after animVisibility and LayerImageAtlas.
   // Simulation Edit's transform tools pick and outline meshes, which a batch's sprites are not, and
   // `worlddebug spritebatching off` sizes what batching saves: both eject every sprite to a quad of its own (the
@@ -1578,6 +1597,13 @@ function initializeEngine(
     if (slotId === null || !camera || camera.name === PLAY_FREE_CAM_NAME) return;
     drawnViews.update(camera, slotId);
   }) : null;
+  // Inside Frustum: after each world render, the watched components against the camera the game draws through (the
+  // game's own while the free camera looks, which takes no game input).
+  const insideFrustum = options.playMode && options.onInsideFrustum ? new InsideFrustumWatches(binding, () => {
+    const camera = scene.frameGraph?.findMainCamera() ?? scene.activeCamera;
+    return camera && camera.name === PLAY_FREE_CAM_NAME ? resolvePlayGameCamera(scene, binding) : camera;
+  }, options.onInsideFrustum) : null;
+  const insideFrustumObserver = insideFrustum ? scene.onAfterRenderObservable.add(() => insideFrustum.flush()) : null;
 
   /** A running Possess Camera With Blend and the time of the last frame it advanced on. */
   let viewBlend: { blend: ViewBlend; lastFrame: number | null } | null = null;
@@ -1743,14 +1769,43 @@ function initializeEngine(
       refreshDecalMaterials(scene);
       return { ...assets, modelSources: binding.modelSources, textureBytes: binding.textureBytes, fontMsdfPng: binding.fontMsdfPng };
   };
+  const materialDocumentSignatures = new WeakMap<object, string>();
+  const documentJsonSignature = (doc: object): string => {
+    let cached = materialDocumentSignatures.get(doc);
+    if (cached === undefined) {
+      cached = JSON.stringify(doc);
+      materialDocumentSignatures.set(doc, cached);
+    }
+    return cached;
+  };
+  const sameDocumentMap = <T extends object>(
+    current: ReadonlyMap<string, T>,
+    next: ReadonlyMap<string, T>,
+  ): boolean => {
+    if (current.size !== next.size) return false;
+    for (const [guid, doc] of next) {
+      if (current.get(guid) !== doc) return false;
+    }
+    return true;
+  };
+  const mapSignature = <T extends object>(map: ReadonlyMap<string, T>): string =>
+    [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([guid, doc]) => `${guid}\0${documentJsonSignature(doc)}`)
+      .join("\u0001");
   const installMaterialDocuments = (
     documents: ReadonlyMap<string, MaterialDocument>,
     functions?: ReadonlyMap<string, MaterialFunctionDocument>,
   ) => {
-      const key = JSON.stringify([
-        [...documents].sort(([a], [b]) => a.localeCompare(b)),
-        [...(functions ?? materialFunctions)].sort(([a], [b]) => a.localeCompare(b)),
-      ]);
+      const nextFunctions = functions ?? materialFunctions;
+      if (
+        materialDocumentsKey !== "" &&
+        sameDocumentMap(materialDocuments, documents) &&
+        sameDocumentMap(materialFunctions, nextFunctions)
+      ) {
+        return false;
+      }
+      const key = `${mapSignature(documents)}\u0002${mapSignature(nextFunctions)}`;
       if (key === materialDocumentsKey) return false;
       materialDocumentsKey = key;
       materialRevision += 1;
@@ -1768,18 +1823,30 @@ function initializeEngine(
       refreshDecalMaterials(scene);
       return true;
   };
+  let batchingEditorApply = false;
+  let deferredEditorApply = false;
+  let deferredEditorReselect = false;
+  let deferredRenderTargetRefresh = false;
+  /** After an editor mesh rebuild, so a selected lens previews the live meshes; a batch refreshes once at its end. */
+  const refreshEditorRenderTargets = () => {
+    if (batchingEditorApply) deferredRenderTargetRefresh = true;
+    else debugOverlay?.refreshRenderTargets();
+  };
 
-  const sourceOwners = new Map<number, SceneSourceAssets>([[0, mergeSceneSourceAssets([{
+  const initialSourceOwner = mergeSceneSourceAssets([{
     assets: captureMeshSourceAssets(binding), materialDocuments: new Map(materialDocuments),
     materialFunctions: new Map(materialFunctions), audioLibrary: options.audioLibrary,
     particleLibrary: options.particleLibrary, fonts: options.fontFaceEntries, spawnableLights: options.spawnableLights,
-  }])]]);
+  }]);
+  const sourceOwners = new Map<number, SceneSourceAssets>([[0, initialSourceOwner]]);
+  let installedSources: SceneSourceAssets = initialSourceOwner;
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
   let nextSourceOwner = 0;
   let sourceFontGuids = new Set(options.fontFaceEntries?.map((font) => font.guid));
   const installOwnedSources = () => {
     const union = mergeSceneSourceAssets(sourceOwners.values());
+    installedSources = union;
     installMeshAssets(union.assets!);
     installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
     spawnableLights = union.spawnableLights ?? new Map();
@@ -1824,7 +1891,7 @@ function initializeEngine(
     appliedPostProcessKey = undefined;
     postProcessStack = normalizePostProcessStack(sceneData.settings.postProcessStack);
     try {
-      await editorSync.applyAsync(sceneData, { signal: load.signal, assets, onProgress: load.onProgress });
+      await editorSync.applyAsync(sceneData, { signal: load.signal, assets, onProgress: load.onProgress, budgetMs: load.budgetMs });
       load.signal.throwIfAborted();
       assertCurrent(generation);
     } catch (error) {
@@ -1841,6 +1908,14 @@ function initializeEngine(
   };
 
   const loadScene = (
+    sceneData: SerializedScene,
+    loadOptions?: { sceneAssetGuid?: string },
+  ) => {
+    applyScene(sceneData, loadOptions);
+    // Every editor path applies (and may rebuild) meshes, after its reselect.
+    if (editorSync) refreshEditorRenderTargets();
+  };
+  const applyScene = (
     sceneData: SerializedScene,
     loadOptions?: { sceneAssetGuid?: string },
   ) => {
@@ -1904,9 +1979,15 @@ function initializeEngine(
     postProcessStack = nextPostProcessStack;
     lastSceneAssetGuid = loadOptions?.sceneAssetGuid;
     if (editorSync) {
+      deferredEditorApply = false;
       editorSync.apply(sceneData);
       freezeLibraryMaterials();
       rebuildPostProcessStack();
+      const reselect = selectedActorIds();
+      if (deferredEditorReselect && reselect.length > 0) {
+        deferredEditorReselect = false;
+        editor?.setSelectedActors(reselect);
+      }
       return;
     }
     if (options.playMode) {
@@ -1963,8 +2044,9 @@ function initializeEngine(
           if (canvas.style) canvas.style.imageRendering = next ? "pixelated" : "";
           resize();
         }
-        const css = cssCanvasPixelSize(canvas);
-        return { height: Math.max(1, Math.floor(css.height / viewLevel())), pixelRatio: 1 / viewLevel() };
+        // Hidden, the view has no height yet: its next resize gives the camera one.
+        const height = viewCanvasHasLayoutBox(canvas) ? Math.max(1, Math.floor(canvas.clientHeight / viewLevel())) : null;
+        return { height, pixelRatio: 1 / viewLevel() };
       },
     }));
     editorToolsRef.current = editor;
@@ -1977,6 +2059,10 @@ function initializeEngine(
     if (registeredView && !registeredViewIsEnabled(registeredView)) {
       return;
     }
+    // A canvas with no layout box (a hidden dock tab) measures 1×1: sizing the shared Engine to that would take the
+    // view on screen with it, and fitting the cameras to it would leave a 2D camera's stored ortho bounds at aspect 1.
+    // The resize guard resizes again once the canvas is shown.
+    if ((registeredView || presentRtt) && !viewCanvasHasLayoutBox(canvas)) return;
     scheduler.noteActivity();
     lockedViewSize = null;
     syncPlayOutput();
@@ -2068,8 +2154,23 @@ function initializeEngine(
   // Debug readout (`lastActorPositions`): decoded on read, once per buffered snapshot, never per push or frame.
   // A snapshot that leaves nothing to sample (cleared) keeps the positions of the last one that did; the clears
   // read them first, so a read after a clear sees the snapshot buffered before it, as one after each push would.
+  const syncSharedSnapshot = (): boolean => {
+    if (!snapshots.pollShared()) return false;
+    notePlaySnapshotReceived(binding);
+    appliedSnapshotIdentity = null;
+    const tick = snapshots.latestTickIndex();
+    if (tick !== null) {
+      playDebugDraw?.noteSimTick(tick);
+      options.onSharedSnapshotTick?.(tick);
+    }
+    const frameId = snapshots.latestFrameId();
+    if (frameId !== null && frameId !== lastRenderedSnapshotFrame) scheduler.requestPausedFrame();
+    scheduler.invalidate("snapshot");
+    return true;
+  };
   let positionsRevision = -1;
   const refreshPositions = () => {
+    syncSharedSnapshot();
     if (positionsRevision === snapshots.revision) return;
     positionsRevision = snapshots.revision;
     const sampled = snapshots.sample();
@@ -2358,8 +2459,10 @@ function initializeEngine(
     }
   }
   function prepareSnapshot() {
+    syncSharedSnapshot();
     // What a snapshot places from the pose (bone attachments, the lights and cameras they carry) reads the latest one.
-    animVisibility.flush();
+    // Defer visibility publication to onBeforeRenderObservable after applySnapshotToScene updates cameras and actors.
+    animVisibility.flush(false);
     const sampled = snapshots.sample();
     if (!sampled) return null;
     const layoutGeneration = snapshots.layoutGeneration;
@@ -2512,7 +2615,7 @@ function initializeEngine(
     outlineHost.refreshSettings();
     if (!worldLoading) runtimeScalability?.advance();
     if (!registeredView) syncLockedViewSize();
-    const sampled = snapshotAdmitted && appliedSnapshotIdentity ? admittedSnapshot : prepareSnapshot();
+    const sampled = snapshotAdmitted && appliedSnapshotIdentity && !snapshots.hasNewShared() ? admittedSnapshot : prepareSnapshot();
     streamAdmission?.sync();
     const frameStart = performance.now();
     const loadingFrame = hasLoadingFrame();
@@ -2739,7 +2842,20 @@ function initializeEngine(
       }
     } catch (error) {
       frameReportFeed.cancel(`Frame capture failed: ${String(error)}`);
-      if (!pendingPresentations.size) throw error;
+      if (!pendingPresentations.size) {
+        // Thrown out of this render callback, the error would end Babylon's frame before it queues the next one:
+        // the shared Engine's loop, and every view on it, would stop for good. Hold the frame instead (the view keeps
+        // its last image) and retry on the next; say so once per distinct failure, not every frame.
+        const reason = `Frame failed: ${error instanceof Error ? error.message : String(error)}`;
+        presentationStats.held += 1;
+        heldFrames.count(reason);
+        if (!reportedFrameFailures.has(reason)) {
+          reportedFrameFailures.add(reason);
+          console.error(`[render] A frame failed and was held; the view keeps its last image and retries.`, error);
+        }
+        scheduler.noteActivity();
+        return;
+      }
       cancelPresentation(error instanceof Error ? error : new Error(String(error)));
       return;
     } finally {
@@ -2976,6 +3092,8 @@ function initializeEngine(
       resetJoysticks();
       worldShake?.dispose();
       scene.onBeforeRenderObservable.remove(drawnViewObserver);
+      scene.onAfterRenderObservable.remove(insideFrustumObserver);
+      insideFrustum?.dispose();
       runtimeTransformTools?.dispose();
       runtimeTransformTools = null;
       disposed = true;
@@ -3188,6 +3306,10 @@ function initializeEngine(
       }
       scheduler.invalidate("snapshot");
     },
+    notifySharedSnapshot: () => {
+      if (disposed) return;
+      syncSharedSnapshot();
+    },
     applyCommand: (command: CommandMessage) => {
       // A stopped view keeps its Scene until native release; queued commands
       // must not spawn or rebind visuals in it.
@@ -3203,7 +3325,7 @@ function initializeEngine(
       streamAdmission?.receive(command);
       if (command.type === "snapshotLayout") {
         refreshPositions();
-        snapshots.installLayout(command.capacity, command.generation);
+        snapshots.installLayout(command.capacity, command.generation, command.shared);
         appliedSnapshotIdentity = null;
         scheduler.invalidate("snapshot");
         return;
@@ -3325,6 +3447,7 @@ function initializeEngine(
         pendingOverlayAssign.delete(command.slotId);
         worldPlaySlots.delete(command.slotId);
         sceneLayerCompositor?.noteDespawn(command.slotId);
+        insideFrustum?.releaseSlot(command.slotId);
         const previousCamera = scene.activeCamera;
         despawnPlaySlot(binding, command.slotId);
         refreshPlayActiveCamera(scene, binding);
@@ -3577,7 +3700,6 @@ function initializeEngine(
       }
       if (command.type === "setPostProcessingDebug") setPostProcessingEnabled(command.enabled);
       if (command.type === "setPreserveDrawingBufferDebug") setPreserveDrawingBufferSetting(command.enabled);
-      if (command.type === "setMaterialRecordsStartupDebug") setMaterialRecordsStartupSetting(command.enabled);
       if (command.type === "setFramesInFlightDebug") engineFrameBackpressure(engine).setMode(command.mode);
       if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "resetRenderingDebug") {
@@ -3632,13 +3754,6 @@ function initializeEngine(
       }
       if (command.type === "setWaterDebug" && setSceneWaterDebug(scene, command.part, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "setWorldDebug" && setSceneWorldDebug(scene, command.part, command.enabled)) {
-        // The Material record is how a Material compiles: the Scene's Materials compile again, keeping their values, and
-        // so do the engine default and built-in water, which no library holds.
-        if (command.part === "materialrecords") {
-          materialLibrary.recompileScene(scene);
-          void recompileEngineDefaultMaterial(scene);
-          void recompileBuiltInWaterMaterial(scene);
-        }
         syncWorldSpriteBatching();
         scheduler.invalidate("asset");
       }
@@ -3669,6 +3784,43 @@ function initializeEngine(
         binding.pendingAnimState.set(command.slotId, command);
         animVisibility.offer(command);
         scheduler.invalidate("snapshot");
+      }
+      if (command.type === "watchInsideFrustum") insideFrustum?.watch(command);
+      if (command.type === "animClocks") {
+        const data = command.data;
+        const pendingMap = binding.pendingAnimState;
+        if (pendingMap && data.length > 0) {
+          let any = false;
+          for (let offset = 0; offset + 3 <= data.length; ) {
+            const slotId = data[offset]!;
+            const stateNormTime = data[offset + 1]!;
+            const layerCount = data[offset + 2]!;
+            offset += 3;
+            const end = offset + layerCount * 2;
+            if (end > data.length) break;
+            const pending = pendingMap.get(slotId);
+            if (pending) {
+              pending.normalisedTime = stateNormTime;
+              pending.justFinished = false;
+              pending.justLooped = false;
+              const layers = pending.layers;
+              if (layers && layers.length === layerCount) {
+                for (let i = 0; i < layerCount; i++) {
+                  const layer = layers[i]!;
+                  layer.normalisedTime = data[offset + i * 2]!;
+                  layer.weight = data[offset + i * 2 + 1]!;
+                }
+              }
+              animVisibility.offer(pending);
+              any = true;
+            }
+            offset = end;
+          }
+          if (any) {
+            appliedSnapshotIdentity = null;
+            scheduler.invalidate("snapshot");
+          }
+        }
       }
       streamAdmission?.sync();
     },
@@ -3841,7 +3993,16 @@ function initializeEngine(
     setMeshAssets: (assets: MeshAssetContext) => {
       const installed = installMeshAssets(assets);
       const rebuilt =
-        editorSync?.setMeshAssets(installed) === true;
+        editorSync?.setMeshAssets(installed, {
+          deferApply: batchingEditorApply,
+          onReapplyDeferred: () => { deferredEditorApply = true; },
+        }) === true;
+      if (batchingEditorApply) {
+        if (rebuilt) deferredEditorReselect = true;
+        // The rebuild runs at the batch's apply: the batch refreshes the lens after it.
+        deferredRenderTargetRefresh = true;
+        return;
+      }
       const reselect = selectedActorIds();
       if (rebuilt && reselect.length > 0) {
         editor?.setSelectedActors(reselect);
@@ -3879,24 +4040,27 @@ function initializeEngine(
       preparation?.signal?.throwIfAborted();
       const owner = ++nextSourceOwner;
       const nativeReleases: Array<() => void> = [];
-      sourceOwners.set(owner, mergeSceneSourceAssets([{ ...sources, assets: sources.assets ? {
+      const owned = mergeSceneSourceAssets([{ ...sources, assets: sources.assets ? {
         ...sources.assets, textureBytes: installTextureBytes(sources.assets.textureBytes),
         modelBytes: undefined, modelSources: installModelSources(sources.assets),
         fontMsdfPng: installTextureBytes(sources.assets.fontMsdfPng),
-      } : undefined }]));
+      } : undefined }]);
+      sourceOwners.set(owner, owned);
       const cancel = () => {
         for (const release of nativeReleases.splice(0)) release();
         releaseSceneSources(owner);
       };
       preparation?.signal?.addEventListener("abort", cancel, { once: true });
       try {
-        installOwnedSources();
+        if (!isSceneSourceAssetsSubset(owned, installedSources)) installOwnedSources();
         // Each group (fonts, textures, Materials, models) is scheduled at once: the
         // Engine's queue, shared by simultaneous source scopes and scene-specific
         // model containers, bounds its concurrency and temporary memory. A job
         // pushes its release before it first awaits, and a group settles before it
         // rethrows, so `cancel` always sees every release a failed scope acquired.
-        const fonts = sources.fonts ?? [];
+        // Entries already live and ready in the registry/cache take their leases
+        // directly without queuing behind cold decode/compile admission slots.
+        const fonts = (sources.fonts ?? []).filter((font) => !fontRegistry.isRegistered(font));
         if (fonts.length) await prepareTogether(preparation?.signal, fonts.map((font) => (signal) => nativePreparation.schedule({
           label: `Font ${font.guid}`, temporaryBytes: Math.max(1024, font.bytes.byteLength * 4), signal, priority: preparation?.priority,
         }, async () => {
@@ -3916,29 +4080,42 @@ function initializeEngine(
             const isCube = bytes instanceof Blob
               ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
               : environmentTextureContainer(bytes) !== null;
+            const sampling = isCube ? { isCube } : MATERIAL_TEXTURE_SAMPLING;
+            if (ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, sampling)) {
+              check();
+              const lease = resourceCache.acquireTexture(guid, engine, bytes, sampling);
+              nativeReleases.push(() => lease.release());
+              return lease.ready ?? Promise.resolve();
+            }
             return nativePreparation.schedule({ label: `Texture ${guid}`, signal, priority: preparation.priority,
               temporaryBytes: sourceSize + (size ? size.width * size.height * 8 * (isCube ? 6 : 1) : Math.max(1024 * 1024, sourceSize * 16)),
             }, async () => {
               check();
               // Materials sample a 2D Texture unflipped: preparing that sampling warms the upload they bind, not a second one.
-              const lease = resourceCache.acquireTexture(guid, engine, bytes, isCube ? { isCube } : MATERIAL_TEXTURE_SAMPLING);
+              const lease = resourceCache.acquireTexture(guid, engine, bytes, sampling);
               nativeReleases.push(() => lease.release());
               await lease.ready;
             });
           }));
           const materials = [...prepared.materialDocuments ?? []];
           if (materials.length) check();
+          const acquirePreparedMaterial = async (guid: string, document: MaterialDocument) => {
+            check();
+            const material = materialLibrary.acquire(scene, guid, document);
+            if (!material.ok) throw new Error(`Material ${guid}: ${material.diagnostics.map((entry) => entry.message).join("; ")}`);
+            nativeReleases.push(() => materialLibrary.release(scene, guid));
+            const diagnostics = await material.ready;
+            if (diagnostics.some((entry) => entry.severity === "error"))
+              throw new Error(`Material ${guid}: ${diagnostics.map((entry) => entry.message).join("; ")}`);
+            return document.domain === "surface" ? material.material : null;
+          };
           const spawnableMaterials = (await prepareTogether(preparation.signal, materials.map(([guid, document]) => (signal) =>
-            nativePreparation.schedule({ label: `Material ${guid}`, signal, priority: preparation.priority, temporaryBytes: 1024 * 1024 }, async () => {
-              check();
-              const material = materialLibrary.acquire(scene, guid, document);
-              if (!material.ok) throw new Error(`Material ${guid}: ${material.diagnostics.map((entry) => entry.message).join("; ")}`);
-              nativeReleases.push(() => materialLibrary.release(scene, guid));
-              const diagnostics = await material.ready;
-              if (diagnostics.some((entry) => entry.severity === "error"))
-                throw new Error(`Material ${guid}: ${diagnostics.map((entry) => entry.message).join("; ")}`);
-              return document.domain === "surface" ? material.material : null;
-            })))).flatMap((material) => material ? [material] : []);
+            materialLibrary.isCompiled(scene, guid, document)
+              ? acquirePreparedMaterial(guid, document)
+              : nativePreparation.schedule(
+                  { label: `Material ${guid}`, signal, priority: preparation.priority, temporaryBytes: 1024 * 1024 },
+                  () => acquirePreparedMaterial(guid, document),
+                )))).flatMap((material) => material ? [material] : []);
           const models = [...prepared.assets?.modelSources ?? []];
           if (models.length) check();
           const spawnableContainers: AssetContainer[] = await prepareTogether(preparation.signal, models.map(([guid, source]) => (signal) => {
@@ -4032,10 +4209,46 @@ function initializeEngine(
       if (!installMaterialDocuments(documents, functions)) return;
       for (const root of binding.meshes.values()) { refreshText2DMaterials(root, binding); refreshJoystick2DMaterials(root, binding); refreshUIControl2DMaterials(root, binding); }
       rebuildPostProcessStack();
+      if (batchingEditorApply) {
+        deferredEditorApply = true;
+        return;
+      }
       const serialized = editorSync?.serializedScene();
       if (editorSync && serialized) editorSync.apply(serialized);
       freezeLibraryMaterials();
       scheduler.invalidate("asset");
+    },
+    batchEditorApply: (run) => {
+      if (batchingEditorApply) {
+        run();
+        return;
+      }
+      batchingEditorApply = true;
+      deferredEditorApply = false;
+      deferredEditorReselect = false;
+      deferredRenderTargetRefresh = false;
+      try {
+        run();
+        if (deferredEditorApply && editorSync) {
+          const serialized = editorSync.serializedScene();
+          if (serialized) {
+            editorSync.apply(serialized);
+            freezeLibraryMaterials();
+            const reselect = selectedActorIds();
+            if (deferredEditorReselect && reselect.length > 0) {
+              editor?.setSelectedActors(reselect);
+            }
+            scheduler.invalidate("asset");
+          }
+        }
+        // After any mesh rebuild in the batch, so a resized target re-parents to live meshes.
+        if (deferredRenderTargetRefresh) debugOverlay?.refreshRenderTargets();
+      } finally {
+        batchingEditorApply = false;
+        deferredEditorApply = false;
+        deferredEditorReselect = false;
+        deferredRenderTargetRefresh = false;
+      }
     },
     setEditingMaterialGuids: (guids) => {
       editingMaterialGuids.clear();
@@ -4079,7 +4292,7 @@ function initializeEngine(
           lastProgress = now;
         }
         previous = key;
-        await new Promise((resolve) => setTimeout(resolve, 16));
+        await waitForSceneTextureProgress(scope.target);
       }
       scope.assert();
     },
@@ -4210,6 +4423,37 @@ export function syncEditorPlayState(
     handle.resize();
     handle.scheduler.invalidate("play");
   }
+}
+
+/** Wait until any unready texture settles or a short fallback tick elapses (for RGBD/BRDF post-process decodes). */
+function waitForSceneTextureProgress(scene: Scene): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const cleanups: Array<() => void> = [];
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      for (const cleanup of cleanups) cleanup();
+      cleanups.length = 0;
+      resolve();
+    };
+    const timer = setTimeout(finish, 32);
+    const watch = (texture: BaseTexture) => {
+      if (texture.isRenderTarget || texture.isReady()) return;
+      const withLoad = texture as BaseTexture & { onLoadObservable?: BaseTexture["onDisposeObservable"] };
+      if (withLoad.onLoadObservable) {
+        const loadObs = withLoad.onLoadObservable.addOnce(finish);
+        if (loadObs) cleanups.push(() => loadObs.remove(true));
+      }
+      const disposeObs = texture.onDisposeObservable.addOnce(finish);
+      if (disposeObs) cleanups.push(() => disposeObs.remove(true));
+    };
+    for (const texture of scene.textures) watch(texture);
+    for (const material of scene.materials) {
+      for (const texture of material.getActiveTextures()) watch(texture);
+    }
+  });
 }
 
 /** Texture work the first frame still waits on, named for loading diagnostics. */

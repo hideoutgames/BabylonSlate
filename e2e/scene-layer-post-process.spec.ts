@@ -12,6 +12,7 @@ import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { GAIN_GUID, STEPS_GRAPH } from "./scene-layer-post-process-graph";
+import { placedInstanceRows } from "./class-instance";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -141,7 +142,7 @@ test("Scene Layer post-processing draws every layer into one target its passes g
       guid, type: "SceneLayer", name, version: versions.currentVersion("SceneLayer"), payload: document as unknown as Record<string, unknown>,
     }, { dependencies }));
   };
-  await layer(BACK_LAYER_GUID, "Back", createActor("back", "Back", { classId: "main", components: [backPanel] }), [CLASS_GUID, BLUE_GUID]);
+  await layer(BACK_LAYER_GUID, "Back", createActor("back", "Back", { classId: "main", components: placedInstanceRows([backPanel]) }), [CLASS_GUID, BLUE_GUID]);
   await layer(FRONT_LAYER_GUID, "Front", createActor("front", "Front", { classId: "SceneLayerActor", components: [panel("green", GREEN_GUID, 2)] }), [GREEN_GUID]);
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);

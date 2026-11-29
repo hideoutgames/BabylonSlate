@@ -53,7 +53,7 @@ function isPlainRecord(value: object): value is Record<string, unknown> {
  * changing the graph, and `finish` completes it atomically. Every write to a
  * variable map advances its `variablesRevision`, but containers held in
  * variables (arrays, maps, structures) can change in place unseen, for example
- * from Execute JavaScript. So `finish` re-establishes reachability at that
+ * from Execute Script. So `finish` re-establishes reachability at that
  * moment before it sweeps: it marks the current roots and root sources,
  * rescans every owner scanned by a step whose revision moved, rescans the
  * containers of the others, and drains. Objects created during the cycle get
@@ -302,8 +302,15 @@ export class ObjectCollector {
   }
 
   private scanOwner(object: EngineObject): void {
-    const scalars = this.scalarVariables(object.classId);
     const recording = this.recording;
+    if (!object.hasNonPrimitiveVariables) {
+      if (recording) {
+        this.scannedOwners.push(object);
+        this.scannedRevisions.push(object.variablesRevision);
+      }
+      return;
+    }
+    const scalars = this.scalarVariables(object.classId);
     const ownerIndex = this.scannedOwners.length;
     for (const [name, value] of object.variables) {
       this.work++;
@@ -317,7 +324,7 @@ export class ObjectCollector {
         }
         continue;
       }
-      if (recording) {
+      if (recording && !Object.isFrozen(value)) {
         this.scannedContainers.push(value);
         this.scannedContainerOwners.push(ownerIndex);
       }

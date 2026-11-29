@@ -18,6 +18,7 @@ const COMPONENTS_WITHOUT_SCRIPT_MEMBERS: Readonly<Record<string, string>> = {
   AnimationGraphComponent: "Animation Graph nodes",
   BehaviourTreeComponent: "Behaviour Tree nodes",
   BlockingVolumeComponent: "no settings; its collision is the actor's scale",
+  CodeComponent: "its members are the fields and methods of the Code class it runs",
 };
 
 describe("engine script API catalog", () => {
@@ -30,11 +31,16 @@ describe("engine script API catalog", () => {
     expect(Object.keys(COMPONENTS_WITHOUT_SCRIPT_MEMBERS).filter((classId) => listed.has(classId))).toEqual([]);
   });
 
-  it("exposes NavMesh bake settings read-only and Scene Streaming's Target Scene", () => {
+  it("exposes NavMesh bake settings, the Mesh Component's Inside Frustum and the 2D Joystick's vector read-only, and Scene Streaming's Target Scene", () => {
     const names = (classId: string) =>
       engineScriptApiFor(classId)?.variables?.map((variable) => `${variable.name}${variable.getOnly ? " (get)" : ""}`);
     expect(names("NavMeshComponent")).toContain("Walkable Radius (get)");
     expect(names("NavMeshBlockerComponent")).toEqual(["Dynamic (get)", "Kind", "Area", "Cost"]);
+    // Measured by the renderer, so scripts read it and never write it.
+    expect(names("MeshComponent")).toContain("Inside Frustum (get)");
+    // The joystick's stick, as a 2D Input Axis reports it.
+    expect(engineScriptApiFor("2DJoystickComponent")?.variables).toContainEqual(
+      { name: "Movement Vector 2D", typeId: "vec2", propertyKey: "movementVector2D", getOnly: true });
     expect(engineScriptApiFor("SceneStreamingComponent")?.variables).toEqual([
       { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
     ]);

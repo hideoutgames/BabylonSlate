@@ -44,6 +44,7 @@ interface ContentBrowserAssetPaneProps {
   thumbnailUrls: ContentBrowserGridTilesProps["thumbnailUrls"];
   compileErrorGuids: ContentBrowserGridTilesProps["compileErrors"];
   encodingTextures: ContentBrowserGridTilesProps["encodingTextures"];
+  unsavedPaths: ContentBrowserGridTilesProps["unsavedPaths"];
   typeVisualFor: ContentBrowserGridTilesProps["typeVisualFor"];
   pluginRootIcons: ContentBrowserGridTilesProps["folderIcons"];
   sourceControlEnabled: boolean;
@@ -85,6 +86,7 @@ export function ContentBrowserAssetPane({
   thumbnailUrls,
   compileErrorGuids,
   encodingTextures,
+  unsavedPaths,
   typeVisualFor,
   pluginRootIcons,
   sourceControlEnabled,
@@ -175,6 +177,7 @@ export function ContentBrowserAssetPane({
             thumbnailUrls={thumbnailUrls}
             compileErrors={compileErrorGuids}
             encodingTextures={encodingTextures}
+            unsavedPaths={unsavedPaths}
             typeVisualFor={typeVisualFor}
             folderIcons={pluginRootIcons}
             sourceControlEnabled={sourceControlEnabled}

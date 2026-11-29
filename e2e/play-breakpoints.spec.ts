@@ -59,7 +59,7 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
 
   await page.locator('[data-testid="document-tab"][data-document-kind="graph"]').getByTestId("document-tab-select").click();
   await expect(printNode(page)).toBeVisible({ timeout: 15_000 });
-  await printNode(page).locator("[data-node-role]").click({ button: "right" });
+  await printNode(page).locator("[data-node-title]").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Add Breakpoint" }).click();
   await expect(printNode(page).locator('[data-breakpoint="enabled"]')).toHaveCount(1);
 
@@ -81,14 +81,13 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await expect(island.getByRole("button", { name: "Next Frame" })).toBeVisible();
   // The editor is back and read-only while Play is stopped.
   expect(await editorQuiet(page)).toBe(false);
-  await expect(page.locator('[data-testid="document-authoring-lock-banner"]:visible').first())
-    .toHaveAttribute("title", "Read-only while Play is stopped");
+  await expect(graphPanel(page).getByTestId("graph-editor")).toHaveAttribute("data-readonly", "true");
   const stoppedAt = await tickIndex(page);
   await page.waitForTimeout(300);
   expect(await tickIndex(page)).toBe(stoppedAt);
 
   // Breakpoints still change while stopped; Resume returns to the game, which carries on.
-  await printNode(page).locator("[data-node-role]").click({ button: "right" });
+  await printNode(page).locator("[data-node-title]").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Disable Breakpoint" }).click();
   await expect(printNode(page).locator('[data-breakpoint="disabled"]')).toHaveCount(1);
   await page.getByTestId("play-break-resume").click();

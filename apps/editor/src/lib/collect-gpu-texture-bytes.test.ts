@@ -149,6 +149,36 @@ describe("collectGpuTextureBytes", () => {
     expect(onMissingKtx2).toHaveBeenCalledWith("tex-1");
   });
 
+  it("keys a cached downsample by the chunk whose bytes it resizes", async () => {
+    const pixels = new Uint8Array([1, 2, 3]);
+    const keyFor = async (pixelsSha: string) => {
+      const downsampleSourceCached = vi.fn(async () => new Uint8Array([4, 5]));
+      const chunk = (id: string, sha256: string) =>
+        ({ id, kind: id, mime: "image/png", sha256, byteLength: 3, locator: { inline: { offset: 0, length: 3 } } });
+      const bytes = await collectGpuTextureBytes({
+        assets: [{
+          path: "assets/Hero.texture.hasset",
+          // The original import comes first; the GPU bytes are the `pixels` chunk's.
+          header: textureHeader([chunk("source", "source-sha"), chunk("pixels", pixelsSha)],
+            { usage: "albedo", width: 4096, height: 4096 }),
+        }],
+        guids: ["tex-1"],
+        readChunk: async (_path, chunkId) => (chunkId === "pixels" ? pixels : new Uint8Array([7, 7, 7])),
+        editorLod: { enabled: true, quality: 0.5 },
+        downsampleSourceCached,
+      });
+      expect(bytes.get("tex-1")).toEqual(new Uint8Array([4, 5]));
+      expect(downsampleSourceCached).toHaveBeenCalledOnce();
+      const [resized, edge, key] = downsampleSourceCached.mock.calls[0] as unknown as [Uint8Array, number, string | undefined];
+      expect(resized).toBe(pixels);
+      expect(edge).toBe(2048);
+      return key;
+    };
+    expect(await keyFor("pixels-v1")).toBe("tex-1\0pixels-v1");
+    // Only the resized chunk changed: the cached result must not be reused.
+    expect(await keyFor("pixels-v2")).toBe("tex-1\0pixels-v2");
+  });
+
   it("keeps authored pixels when engine LOD is off", async () => {
     const png = new Uint8Array([1, 2, 3]);
     const downsampleSource = vi.fn(async () => new Uint8Array([9]));
@@ -231,5 +261,37 @@ describe("collectGpuTextureBytes", () => {
     );
     expect(sizes.get("tex-1")).toEqual({ width: 1024, height: 512 });
     expect(sizes.has("missing")).toBe(false);
+  });
+
+  it("never downsamples guids listed in preserveSourceGuids even when editor LOD is active", async () => {
+    const lutBytes = new Uint8Array([10, 20, 30, 40]);
+    const downsampleSourceCached = vi.fn(async () => new Uint8Array([99]));
+    const bytes = await collectGpuTextureBytes({
+      assets: [
+        {
+          path: "assets/Lut.texture.hasset",
+          header: textureHeader(
+            [
+              {
+                id: "pixels",
+                kind: "pixels",
+                mime: "image/png",
+                sha256: "lut-sha",
+                byteLength: 4,
+                locator: { inline: { offset: 0, length: 4 } },
+              },
+            ],
+            { usage: "albedo", width: 1024, height: 32 },
+          ),
+        },
+      ],
+      guids: ["tex-1"],
+      readChunk: async () => lutBytes,
+      editorLod: { enabled: true, quality: 0.25 },
+      downsampleSourceCached,
+      preserveSourceGuids: new Set(["tex-1"]),
+    });
+    expect(bytes.get("tex-1")).toEqual(lutBytes);
+    expect(downsampleSourceCached).not.toHaveBeenCalled();
   });
 });

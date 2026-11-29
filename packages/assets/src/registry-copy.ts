@@ -1,4 +1,4 @@
-import { classIdForAssetPath } from "@haptic/core";
+import { classIdForAssetPath, isClassAssetType } from "@haptic/core";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
 import { stableStringify } from "./bytes";
 import { replaceClassAssetReferences, type ClassAssetReplacement } from "./class-asset-refs";
@@ -63,10 +63,10 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
       : other.path;
     siblingStems.push(stripAssetFileSuffix(otherFile));
   }
-  // A Class's file stem is its class id, which no other Class in any root may use.
-  const classIds = decoded.header.type === "Class"
+  // A Class's or Code asset's file stem is its class id, which no other class in any root may use.
+  const classIds = isClassAssetType(decoded.header.type)
     ? new Set([...host.byGuid.values()]
-      .filter((other) => !other.placeholder && other.header.type === "Class")
+      .filter((other) => !other.placeholder && isClassAssetType(other.header.type))
       .map((other) => classIdForAssetPath(other.path)))
     : null;
   // Pick and claim the copy's name together, skipping names another write
@@ -103,7 +103,11 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
       ? candidate.slice(0, candidate.lastIndexOf("/"))
       : "";
     if (dir) await destStorage.mkdir(dir, true);
-    await destStorage.writeBinary(candidate, encoded);
+    // A copy of an unsaved asset is unsaved too, while it stays on the same storage.
+    const sourceRoot = host.roots.get(asset.rootId);
+    const destPending = host.pendingOf(root);
+    if (destPending && sourceRoot && host.pendingOf(sourceRoot)?.isPending(asset.path)) destPending.stage(candidate, encoded);
+    else await destStorage.writeBinary(candidate, encoded);
     return host.indexCreatedHeader(rootId, candidate, readHassetHeader(encoded), await host.statMtime(destStorage, candidate));
   } finally {
     release();
@@ -227,7 +231,7 @@ async function remapFolderCopyReferences(
 ): Promise<IndexedAsset[]> {
   const guids = new Map(copies.map(({ source, copy }) => [source.header.guid, copy.header.guid]));
   const classes: ClassAssetReplacement[] = copies
-    .filter(({ source }) => source.header.type === "Class")
+    .filter(({ source }) => isClassAssetType(source.header.type))
     .map(({ source, copy }) => ({
       guid: source.header.guid,
       classId: classIdForAssetPath(source.path),

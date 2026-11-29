@@ -21,10 +21,12 @@ Text fields keep the system's own selection, copy and paste menus.
 | Tap | Select an actor. | Select an actor. |
 | One-finger drag | Look around from the camera position. With **Pivot Around Center** on, orbit instead. | Pan the view. |
 | Hold, then drag | — | Draw a selection rectangle. |
+| Hold still about a second | Open the viewport menu (**Reload Scene**, **Frame Selection**). | Open the viewport menu. |
 | Pinch | Zoom toward the view centre. | Zoom around your fingers. |
 | Three-finger drag | Fly: drag sideways to strafe, up and down to move forward and back. | Pan the view. |
 
 - Hold Ctrl, Command or Shift while tapping to add to the selection.
+- The viewport menu waits twice your **Hold Time**, so holding before a drag does not open it.
 - **Drag Select** in the viewport toolbar turns the next one-finger drag into a selection rectangle, in 2D and 3D.
 - Turn on **Joystick** in the viewport's settings menu for an on-screen stick that moves the camera.
 - If pinching is hard for you, turn on **Viewport Zoom Buttons** in **Engine Settings > Accessibility** for **Zoom In** and **Zoom Out** buttons in the corner of viewports and asset previews.
@@ -46,10 +48,10 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Tap a pin, then a pin on the other side | Connect them, when **Tap To Connect Pins** is on in **Engine Settings > Accessibility**. Either side can go first; tap the first pin again, or anything else, to cancel. Panning and zooming keep it. |
 | Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node. |
 | Tap empty space | Clear the selection. |
-| Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted: **Break Links** removes the pin's wires, plus any actions the node offers for that pin. A pin with nothing to offer opens the node menu. Moving your finger before the menu opens draws a wire instead. |
-| Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete** and **Break Links**; holding an unselected node selects only that node. |
+| Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted. Every pin has one: its header names the pin's type, then **Break Links** removes the pin's wires, plus any actions the node offers for that pin. Moving your finger before the menu opens draws a wire instead. |
+| Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete**, **Break Links** and **Refresh Node**, and every editable graph offers **Refresh Node**; holding an unselected node selects only that node. |
 
-Double-tapping does not zoom. Shaking a node back and forth in place while dragging breaks its links; turn this off with **Shake Nodes To Disconnect** in **Engine Settings > Accessibility**. To make pins easier to hit, raise **Large Pins** there.
+Double-tapping does not zoom. Shaking a node back and forth in place while dragging breaks its links, and you can keep dragging it to connect it elsewhere; turn this off with **Shake Nodes To Disconnect** in **Engine Settings > Accessibility**. With the **Node Connection Assistant** on there, dragging a node near pins previews wires to them, even pins that already have wires, and dropping a node with execution pins on both sides onto an execution wire wires it in between. To make pins easier to hit, raise **Large Pins** there.
 
 ## Content Browser
 

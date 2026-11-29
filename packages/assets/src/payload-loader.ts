@@ -83,9 +83,14 @@ export async function readAssetCatalog(
     headerBytes = concatBytes([prefix.bytes, body.bytes]);
   }
   const header = readHassetHeader(headerBytes);
+  // Strong-revision storage guarantees distinct storage revisions on every write, so
+  // the adapter token itself uniquely identifies the catalog without hashing the header.
+  const revision = storage.hasStrongSourceRevisions
+    ? prefix.revision
+    : JSON.stringify([prefix.revision, await sha256Hex(headerBytes)]);
   const locator = {
     path,
-    revision: JSON.stringify([prefix.revision, await sha256Hex(headerBytes)]),
+    revision,
     storageRevision: prefix.revision,
     totalSize: prefix.totalSize,
     payloadOffset,
@@ -152,6 +157,9 @@ export interface PayloadLoaderSnapshot {
  * successfully validated payload requests; actual I/O belongs to storage
  * diagnostics, and retained bytes belong to the session loading service.
  */
+const MAX_VERIFIED_INLINE_CHUNKS = 4096;
+const MAX_VERIFIED_BLOBS = 4096;
+
 export class AccountedPayloadLoader {
   private readonly blobs: BlobStore;
   private readonly storage: ProjectStorage;
@@ -160,10 +168,39 @@ export class AccountedPayloadLoader {
   private succeeded = 0;
   private failed = 0;
   private readonly recentRequests: PayloadChunkRequest[] = [];
+  /** Session-verified inline chunks keyed by `(path, storageRevision, chunkId, sha256)`. */
+  private readonly verifiedInlineChunks = new Set<string>();
+  /**
+   * Session-verified externalized blobs per BlobStore, keyed by `(blobId, blobRevision, byteLength, sha256)`.
+   * Bound to the blob file's strong storage revision so an in-place overwrite always re-verifies SHA-256.
+   */
+  private readonly verifiedBlobs = new WeakMap<BlobStore, Set<string>>();
 
   constructor(storage: ProjectStorage, options: AccountedPayloadLoaderOptions = {}) {
     this.storage = storage;
     this.blobs = options.blobs ?? createVfsBlobStore(storage);
+  }
+
+  /** Record a chunk already hashed by this session (e.g. just written) so immediate read-back skips re-hashing. */
+  markInlineChunkVerified(path: string, storageRevision: string, chunkId: string, sha256: string): void {
+    const key = `${path}\0${storageRevision}\0${chunkId}\0${sha256}`;
+    if (this.verifiedInlineChunks.has(key)) return;
+    if (this.verifiedInlineChunks.size >= MAX_VERIFIED_INLINE_CHUNKS) {
+      const oldest = this.verifiedInlineChunks.values().next().value;
+      if (oldest !== undefined) this.verifiedInlineChunks.delete(oldest);
+    }
+    this.verifiedInlineChunks.add(key);
+  }
+
+  private markBlobVerified(blobs: BlobStore, key: string): void {
+    let table = this.verifiedBlobs.get(blobs);
+    if (!table) this.verifiedBlobs.set(blobs, table = new Set());
+    if (table.has(key)) return;
+    if (table.size >= MAX_VERIFIED_BLOBS) {
+      const oldest = table.values().next().value;
+      if (oldest !== undefined) table.delete(oldest);
+    }
+    table.add(key);
   }
 
   async loadChunk(
@@ -208,6 +245,7 @@ export class AccountedPayloadLoader {
     options.signal?.throwIfAborted();
     validateChunkBounds(asset, entry);
     let data: Uint8Array;
+    let blobCacheKey: string | null = null;
     if ("inline" in entry.locator) {
       const { offset, length } = entry.locator.inline;
       const result = await storage.readBinaryRange(asset.path, asset.payloadOffset + offset, length, asset.storageRevision, options);
@@ -217,25 +255,45 @@ export class AccountedPayloadLoader {
       if (result.bytes.byteLength !== length) throw new Error(`Length mismatch for chunk ${entry.id} in ${asset.path}`);
       data = result.bytes;
     } else {
-      if (blobs.blobByteLength &&
-        await blobs.blobByteLength(entry.locator.blob, options) !== entry.byteLength) {
-        throw new Error(`Length mismatch for chunk ${entry.id} in ${asset.path}`);
+      if (blobs.readBlobWithRevision && storage.hasStrongSourceRevisions === true) {
+        const result = await blobs.readBlobWithRevision(entry.locator.blob, entry.byteLength, options);
+        data = result.data;
+        blobCacheKey = `${entry.locator.blob}\0${result.revision}\0${entry.byteLength}\0${entry.sha256}`;
+      } else {
+        if (blobs.blobByteLength &&
+          await blobs.blobByteLength(entry.locator.blob, options) !== entry.byteLength) {
+          throw new Error(`Length mismatch for chunk ${entry.id} in ${asset.path}`);
+        }
+        options.signal?.throwIfAborted();
+        data = await blobs.readBlob(entry.locator.blob, options);
       }
-      options.signal?.throwIfAborted();
-      data = await blobs.readBlob(entry.locator.blob, options);
     }
     request.payloadBytes = data.byteLength;
     options.signal?.throwIfAborted();
     if (data.byteLength !== entry.byteLength) {
       throw new Error(`Length mismatch for chunk ${entry.id} in ${asset.path}`);
     }
-    const hash = await sha256Hex(data);
-    options.signal?.throwIfAborted();
-    if (hash !== entry.sha256) {
-      throw new Error(`Hash mismatch for chunk ${entry.id} in ${asset.path}`);
+    const isInline = "inline" in entry.locator;
+    const strongInline = isInline && storage.hasStrongSourceRevisions === true;
+    const inlineCacheKey = strongInline ? `${asset.path}\0${asset.storageRevision}\0${entry.id}\0${entry.sha256}` : null;
+    const alreadyVerified = inlineCacheKey
+      ? this.verifiedInlineChunks.has(inlineCacheKey)
+      : blobCacheKey !== null && (this.verifiedBlobs.get(blobs)?.has(blobCacheKey) ?? false);
+    if (!alreadyVerified) {
+      const hash = await sha256Hex(data);
+      options.signal?.throwIfAborted();
+      if (hash !== entry.sha256) {
+        throw new Error(`Hash mismatch for chunk ${entry.id} in ${asset.path}`);
+      }
+      if (inlineCacheKey) this.markInlineChunkVerified(asset.path, asset.storageRevision, entry.id, entry.sha256);
+      else if (blobCacheKey) this.markBlobVerified(blobs, blobCacheKey);
     }
-    // Blobs are content-addressed and hash-verified, so only this check after the read can show the locator went stale.
-    await validateAssetSourceLocator(storage, asset, options);
+    // For inline chunks on strong-revision storage, readBinaryRange already asserted
+    // result.revision === asset.storageRevision && result.totalSize === asset.totalSize atomically.
+    // Blobs and weak-revision storage still validate the locator after the read.
+    if (!strongInline) {
+      await validateAssetSourceLocator(storage, asset, options);
+    }
     this.accounted += data.byteLength;
     return data;
   }

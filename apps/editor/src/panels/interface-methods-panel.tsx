@@ -7,10 +7,11 @@ import {
   EmptyTitle,
 } from "@haptic/ui/components/empty";
 import { PlusIcon, Trash2Icon } from "lucide-react";
-import { useDocumentActions, useOpenDocument } from "../context/document-context";
+import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import {
   addScriptInterfaceMethod,
   removeScriptInterfaceMethod,
@@ -35,6 +36,8 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
   const commit = (next: Record<string, unknown>) => {
     void applyAssetDocumentChange(documentId, next);
   };
+  const { assetRegistry } = useRegistryState();
+  const deleteCheck = useDeleteWithReferenceCheck();
 
   return (
     <PanelFrame
@@ -56,9 +59,18 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
             label="Remove method"
             disabled={selectedIndex === null}
             onClick={() => {
-              if (selectedIndex === null) return;
-              commit(removeScriptInterfaceMethod(asset, selectedIndex));
-              setSelectedMemberId(null);
+              const method = selectedIndex === null ? undefined : asset.methods[selectedIndex];
+              if (selectedIndex === null || !method || !doc) return;
+              const interfaceGuid = assetRegistry?.getByPath?.(doc.ref.path)?.header.guid ?? asset.guid;
+              deleteCheck.requestDelete({
+                owner: { path: doc.ref.path, content: doc.content },
+                targets: [{ kind: "interfaceMethod", interfaceGuid, methodName: method.name }],
+                label: method.name,
+                perform: () => {
+                  commit(removeScriptInterfaceMethod(asset, selectedIndex));
+                  setSelectedMemberId(null);
+                },
+              });
             }}
             data-testid="interface-remove-method"
           >
@@ -96,6 +108,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
           })}
         </div>
       )}
+      {deleteCheck.dialog}
     </PanelFrame>
   );
 }

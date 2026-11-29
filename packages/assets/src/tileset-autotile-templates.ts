@@ -469,7 +469,7 @@ function previewWantTileset(tileset: TilesetPayload, set: AutotilePieceSet): Til
     atlasHeight: tileset.atlasHeight + rows * stride,
     tiles: [
       ...tiles,
-      ...probes.map((terrain, at): TilesetTile => ({ id: atlas + at + 1, collision: "none", flags: 0, animation: [], terrain })),
+      ...probes.map((terrain, at): TilesetTile => ({ id: atlas + at + 1, collision: [], flags: 0, animation: [], terrain })),
     ],
   };
 }

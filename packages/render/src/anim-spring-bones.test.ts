@@ -5,7 +5,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeAnimSpringBoneSettings, type AnimSpringBonesChange } from "@haptic/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyPose, bindPoseClip, poseRigFor, type PoseClip, type PoseRig } from "./anim-pose";
 import { springChainPositions } from "./anim-spring-bones";
 import { attachSkeletalControlPreview } from "./skeletal-control-preview";
@@ -166,5 +166,35 @@ describe("Spring Bones", () => {
     preview.update([]);
     expect(preview.colliderCount).toBe(0);
     preview.dispose();
+  });
+
+  it("handles multi-substep stalls with sphere, capsule, and plane colliders and updates excludeBones without JSON.stringify", () => {
+    const stringifySpy = vi.spyOn(JSON, "stringify");
+    try {
+      // Single 0.1s stall tick = 12 fixed 120 Hz substeps across all three collider kinds.
+      pose(springs({
+        stiffness: 0.05,
+        damping: 0.02,
+        gravity: [0, -9.8, 0],
+        radius: 0.05,
+        colliders: [
+          { kind: "sphere", bone: "hips", offset: [1.5, 0.6, 0], radius: 0.35 },
+          { kind: "capsule", bone: "hips", offset: [1.0, 0.5, 0], axis: "y", length: 0.6, radius: 0.25 },
+          { kind: "plane", bone: "hips", offset: [0, 0.1, 0], axis: "y", radius: 0 },
+        ],
+      }, 0.1), 4);
+      const planeY = actorAt(nodes.hips).y + 0.1;
+      for (const at of chain().slice(1)) {
+        expect(at.y).toBeGreaterThanOrEqual(planeY + 0.05 - 1e-4);
+      }
+      // Updating excludeBones rebuilds the chain cleanly without JSON.stringify.
+      pose(springs({ excludeBones: ["hand"] }));
+      expect(chain()).toHaveLength(2);
+      pose(springs({ excludeBones: [] }));
+      expect(chain()).toHaveLength(3);
+      expect(stringifySpy).not.toHaveBeenCalled();
+    } finally {
+      stringifySpy.mockRestore();
+    }
   });
 });

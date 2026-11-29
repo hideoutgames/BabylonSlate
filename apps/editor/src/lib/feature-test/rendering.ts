@@ -105,6 +105,7 @@ interface RenderingRefs {
   cameraTour: PlacedClass;
   dynamicMesh: PlacedClass;
   decalSpawner: PlacedClass;
+  frustumWatcher: PlacedClass;
   manualCapture: PlacedClass;
   /** Material override that ripples a Mirror's reflection through a Mirror Reflection node. */
   mirrorRipple: string;
@@ -132,6 +133,7 @@ export async function buildFeatureTestRendering(ctx: FeatureTestContext): Promis
   const { tourPath, cameraTour } = await saveCameraTour(ctx);
   const dynamicMesh = await saveDynamicMesh(ctx);
   const decalSpawner = await saveDecalSpawner(ctx);
+  const frustumWatcher = await saveFrustumWatcher(ctx);
   const manualCapture = await saveManualCapture(ctx, targets.WorldNormal.renderTarget);
   const mirrorRipple = (await ctx.createAsset("Material", RENDER_FOLDER, "FT_RenderMirrorRipple", {
     payload: mirrorRippleMaterial("FT_RenderMirrorRipple"),
@@ -139,7 +141,7 @@ export async function buildFeatureTestRendering(ctx: FeatureTestContext): Promis
   await saveScalabilityCommands(ctx);
   await addLightsScene(ctx);
   const chrome = await ctx.createAsset("Material", RENDER_FOLDER, "FT_RenderChrome", { payload: chromeMaterial("FT_RenderChrome") });
-  refsByContext.set(ctx, { targets, springArm, tourPath, cameraTour, dynamicMesh, decalSpawner, manualCapture, mirrorRipple, chrome: chrome.guid });
+  refsByContext.set(ctx, { targets, springArm, tourPath, cameraTour, dynamicMesh, decalSpawner, frustumWatcher, manualCapture, mirrorRipple, chrome: chrome.guid });
 }
 
 /**
@@ -583,6 +585,35 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
 }
 
 /**
+ * A crate that reads its Mesh component's read-only Inside Frustum every tick into its In View variable, so Play
+ * measures that one component against the view (and no other: a Mesh no script reads is never measured).
+ */
+async function saveFrustumWatcher(ctx: FeatureTestContext): Promise<PlacedClass> {
+  const inView = varMember("ft-render-var-in-view", "In View", "bool", false, { category: "Inside Frustum" });
+  const components = [{ ...meshComp("prefab-frustum-crate", "box"), transform: tf([0, 0, 0], { scale: [0.4, 0.4, 0.4] }) }];
+  const graph = classGraph({
+    members: [inView],
+    components,
+    nodes: [
+      gNode("tick", "flow.event.tick", 0, 0),
+      gNode("mesh", "component.getNamed", 0, 160, { componentClassId: "MeshComponent", implicitSelf: true }),
+      gNode("inside-frustum", "variables.get", 240, 160, {
+        variableName: "Inside Frustum", variableId: "engine:MeshComponent:var:insideFrustum", scope: "member",
+        typeId: "bool", classId: "MeshComponent", propertyKey: "insideFrustum", getOnly: true,
+      }),
+      setVar("set-in-view", inView, 480, 0),
+    ],
+    edges: [
+      gWire("tick", "execOut", "set-in-view", "execIn"),
+      gWire("mesh", "out", "inside-frustum", "target"),
+      gWire("inside-frustum", "value", "set-in-view", "value"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: RENDER_FOLDER, name: "FT_RenderFrustumWatcher", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
+/**
  * Every capture renders only this subject group. A full-scene capture warms
  * every main-scene shader for each pass, which misses the first-frame deadline
  * on software GL.
@@ -935,6 +966,10 @@ function placeEffects(ctx: FeatureTestContext, refs: RenderingRefs): void {
   add(actor("ft-render-decal-spawner", "Runtime Decal Spawner", tf(zone.at(2, 0.1, 7.2)),
     instanceComponents("ft-render-decal-spawner", refs.decalSpawner.components), {
     classId: refs.decalSpawner.ref.classId,
+  }));
+  add(actor("ft-render-frustum-watcher", "Frustum Watcher", tf(zone.at(5.5, 0.2, 7.2)),
+    instanceComponents("ft-render-frustum-watcher", refs.frustumWatcher.components), {
+    classId: refs.frustumWatcher.ref.classId,
   }));
 
   // A three-walled, roofed booth: the probe captures its static walls, so the chrome ball inside

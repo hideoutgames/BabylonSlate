@@ -13,6 +13,7 @@ import {
   useReactFlow,
   useStore,
   useStoreApi,
+  useUpdateNodeInternals,
   type Connection,
   type DefaultEdgeOptions,
   type Edge,
@@ -69,8 +70,11 @@ import {
   type SerializedPin,
 } from "./graph-types";
 import type { PinTypeNames } from "./pin-default-preview";
+import { describePin } from "./pin-type-description";
+import { PIN_MENU_OPEN_ATTRIBUTE } from "./use-node-menu";
 import { GraphEditorProvider, type GraphPreviewedNode } from "./graph-editor-context";
 import { GraphNodeBodyContext, GraphNodeStateStore, stablePinDisplayTypes } from "./graph-node-state";
+import { buildReferencePins, buildWiredPins } from "./pin-connections";
 import {
   canonicalGraphSignature,
   createEdgeId,
@@ -92,7 +96,7 @@ import {
   resolveNodeType,
   zipPinRows,
 } from "./graph-nodes";
-import { styleFlowEdges } from "./edge-style";
+import { dimReplacedEdges, styleFlowEdges } from "./edge-style";
 import { edgeStyleForPin } from "./node-theme";
 import { NodePalette } from "./node-palette";
 import {
@@ -122,6 +126,7 @@ import {
   pinsAreCompatible,
   replacesExecOutputWire,
   screenPinsForSafeRefs,
+  type ClassRelationRule,
   type ConnectEndMode,
   type PinCompatibilityRule,
   type OrientedConnection,
@@ -145,6 +150,8 @@ import type { GraphFormatLayout } from "./format-layout";
 import { freeNodePosition } from "./graph-placement";
 import { placeConversion } from "./graph-conversion-placement";
 import { findProximityConnections, pinBox, pinBoxWithinReach, type PinBox, type ProximityPin } from "./graph-proximity";
+import { findWireInsertion, type InsertionWire, type WireInsertion } from "./graph-wire-insert";
+import { connectReplacesEnds } from "./graph-connect";
 import {
   GRAPH_VIRTUALIZE_OVERSCAN_PX,
   estimateGraphNodeSize,
@@ -162,6 +169,7 @@ import {
 } from "./graph-marquee";
 import {
   createGraphCanvasDropApi,
+  freeCanvasViewPosition,
   type GraphCanvasDropApi,
 } from "./graph-canvas-api";
 import {
@@ -382,11 +390,18 @@ export interface GraphEditorProps {
    */
   contextMenuItemsForNode?: (nodeId: string) => NestedMenuItem[];
   /**
-   * Host actions for a pin's menu (a right-click on a script-style pin), read once each time it opens. They
-   * follow the graph's own Break Links (shown when the pin has wires and the graph is editable). With no
-   * items at all the right-click opens the node's menu instead.
+   * Host actions for a pin's menu (a right-click or touch hold on a script-style pin), read once each time it
+   * opens. The menu always opens, read-only too: a header naming the pin's shown type (`describePin`), then
+   * the graph's own Break Links (when the pin has wires and the graph is editable), then these.
    */
   contextMenuItemsForPin?: (nodeId: string, pinId: string) => NestedMenuItem[];
+  /**
+   * The node menu's **Refresh Node** (editable canvases only) for these nodes (the menu's node, or the
+   * selection it opened on): the host re-derives them from their definitions and commits the result as
+   * one change, if anything changed. The canvas then rebuilds its own view of them from the host's graph
+   * either way, so without this it still re-measures and re-renders them.
+   */
+  onRefreshNodes?: (nodeIds: string[]) => void;
   /** The node whose output the host previews, tagged and ringed in the warning colour (Material **Preview Node**). */
   previewedNode?: GraphPreviewedNode | null;
   contextMenuItemsForAttachment?: (
@@ -396,6 +411,11 @@ export interface GraphEditorProps {
   onAttachmentDoubleClick?: (nodeId: string, attachmentId: string) => void;
   /** Host connection rule (material numeric conversion). Defaults to exact kinds. */
   pinCompatibility?: PinCompatibilityRule;
+  /**
+   * Host class hierarchy for Add Node (Script graphs): under Context Sensitive a
+   * dragged object or class reference lists Cast To rows of related classes only.
+   */
+  classesRelated?: ClassRelationRule;
   /**
    * A node to insert between a data output and a data input that `pinCompatibility` refuses (Script graphs: an
    * Actor reference into a Vector3 input inserts Get Actor Location). The wire is then accepted, its live end shows
@@ -744,6 +764,36 @@ function toCanvasNodes(
   );
 }
 
+/**
+ * Refresh Node on the canvas's side: each of `ids` rebuilt from the host's node as a host refresh
+ * builds it (new data and pin objects, its node component re-resolved), keeping where it sits, its
+ * selection and its measured size. New objects render the node again and miss every cache keyed by
+ * them (shown pin types, pin indexes, Node Connection Assistant pins). A node the host graph lacks
+ * gets new objects from its own data. Never a graph change: the content is the host's.
+ */
+function refreshCanvasNodes(
+  current: CanvasNode[],
+  ids: readonly string[],
+  hostNodes: GraphDocument["nodes"],
+  knownTypes: NodeTypes,
+  dragHandle?: string,
+): CanvasNode[] {
+  const targets = new Set(ids);
+  const host = new Map(hostNodes.map((node) => [node.id, node]));
+  return current.map((node) => {
+    if (!targets.has(node.id)) return node;
+    const source = host.get(node.id);
+    const data: Record<string, unknown> = { ...((source?.data ?? node.data) as Record<string, unknown>) };
+    if (hasSerializedPins(data)) data.__pins = data.__pins.map((pin) => ({ ...pin }));
+    if (!source) return { ...node, data };
+    if (typeof data.__nodeType !== "string") data.__nodeType = source.type;
+    return withDragHandle(
+      { ...node, type: resolveNodeType(data.__nodeType as string, data, knownTypes), data },
+      dragHandle,
+    );
+  });
+}
+
 // Node arrays and pin lists are React state: replaced on change, never edited in
 // place. A lookup builds its index once per array instead of scanning for each pin.
 const nodeIndexes = new WeakMap<CanvasNode[], Map<string, CanvasNode>>();
@@ -843,6 +893,53 @@ function stationaryProximityPins(
   const entry = { bounds, pins, box: pinBox(pins) };
   stationaryPins.set(node, entry);
   return entry;
+}
+
+// The drawn bezier wires between two execution pins, worked out once per edges array (one per drag).
+const execWiresByEdges = new WeakMap<Edge[], Edge[]>();
+
+function execWiresOf(
+  edges: Edge[],
+  nodes: CanvasNode[],
+  displayTypes: PinDisplayLookup,
+  defaultType: string | undefined,
+): Edge[] {
+  let wires = execWiresByEdges.get(edges);
+  if (!wires) {
+    wires = edges.filter(
+      (edge) =>
+        (edge.type ?? defaultType ?? "default") === "default" &&
+        !!edge.sourceHandle &&
+        !!edge.targetHandle &&
+        connectPinOnNode(nodes, displayTypes, edge.source, edge.sourceHandle)?.kind === "exec" &&
+        connectPinOnNode(nodes, displayTypes, edge.target, edge.targetHandle)?.kind === "exec",
+    );
+    execWiresByEdges.set(edges, wires);
+  }
+  return wires;
+}
+
+/** A Node Connection Assistant preview: ghost wires, the wires they replace, and a wire insertion. */
+type ProximityPlan = {
+  paths: Array<{ connection: OrientedConnection; path: string }>;
+  /** Ids of the existing wires the plan replaces, sorted. */
+  replaced: string[];
+  insertion: WireInsertion | null;
+  /** The pin-to-pin suggestions, in the order they connect. */
+  connections: OrientedConnection[];
+};
+
+const NO_PROXIMITY: ProximityPlan = { paths: [], replaced: [], insertion: null, connections: [] };
+
+function ghostWirePath(source: { x: number; y: number }, target: { x: number; y: number }): string {
+  return getBezierPath({
+    sourceX: source.x,
+    sourceY: source.y,
+    sourcePosition: Position.Right,
+    targetX: target.x,
+    targetY: target.y,
+    targetPosition: Position.Left,
+  })[0];
 }
 
 type GraphClip = { nodes: CanvasNode[]; edges: Edge[] };
@@ -1097,10 +1194,12 @@ function GraphEditorCanvas({
   nodesFocusable = true,
   contextMenuItemsForNode: hostContextMenuItemsForNode,
   contextMenuItemsForPin: hostContextMenuItemsForPin,
+  onRefreshNodes: hostOnRefreshNodes,
   previewedNode = null,
   contextMenuItemsForAttachment: hostContextMenuItemsForAttachment,
   onAttachmentDoubleClick: hostOnAttachmentDoubleClick,
   pinCompatibility,
+  classesRelated,
   pinConversion,
   addNodeHistoryScope,
   pinTypeNames,
@@ -1124,6 +1223,7 @@ function GraphEditorCanvas({
   const onAttachmentSelect = useStableHostCallback(hostOnAttachmentSelect);
   const contextMenuItemsForNode = useStableHostCallback(hostContextMenuItemsForNode);
   const contextMenuItemsForPin = useStableHostCallback(hostContextMenuItemsForPin);
+  const onRefreshNodes = useStableHostCallback(hostOnRefreshNodes);
   const contextMenuItemsForAttachment = useStableHostCallback(hostContextMenuItemsForAttachment);
   const onAttachmentDoubleClick = useStableHostCallback(hostOnAttachmentDoubleClick);
   const onNodeRenameCommit = useStableHostCallback(hostOnNodeRenameCommit);
@@ -1164,7 +1264,7 @@ function GraphEditorCanvas({
   const [edges, setEdges] = useState<Edge[]>(() =>
     toFlowEdges(initialGraph.edges),
   );
-  const connectedInputs = useMemo(() => {
+  const { connectedInputs, wiredPins } = useMemo(() => {
     const inputs = new Map<string, string[]>();
     for (const edge of edges) {
       if (!edge.targetHandle) continue;
@@ -1172,7 +1272,7 @@ function GraphEditorCanvas({
       ids.push(edge.targetHandle);
       inputs.set(edge.target, ids);
     }
-    return inputs;
+    return { connectedInputs: inputs, wiredPins: buildWiredPins(edges) };
   }, [edges]);
   const [pendingPin, setPendingPin] = useState<{
     nodeId: string;
@@ -1260,10 +1360,19 @@ function GraphEditorCanvas({
   useLayoutEffect(() => {
     proximityPathsRef.current = proximityPaths;
   });
+  // The ids of the wires the previewed suggestions replace, drawn dimmed; never saved.
+  const [proximityReplaced, setProximityReplaced] = useState<readonly string[]>(NO_PROXIMITY.replaced);
+  const proximityInsertionRef = useRef<WireInsertion | null>(null);
+  // Pin pairs a shake just disconnected: not suggested again until seen out of range during the drag.
+  const shakenPairsRef = useRef(new Map<string, OrientedConnection>());
   const [selectPinDisplayNodes] = useState(createPinDisplayNodesSelector);
   const pinNodes = selectPinDisplayNodes(nodes);
   const pinDisplayTypes = useMemo(
     () => displayPinTypesForGraph(pinNodes, edges),
+    [edges, pinNodes],
+  );
+  const referencePins = useMemo(
+    () => buildReferencePins(edges, pinNodes),
     [edges, pinNodes],
   );
   const pinDisplayTypesRef = useRef(pinDisplayTypes);
@@ -1354,6 +1463,8 @@ function GraphEditorCanvas({
     // but let the next movement discover pins against the refreshed graph.
     proximityPathsRef.current = [];
     setProximityPaths([]);
+    proximityInsertionRef.current = null;
+    setProximityReplaced(NO_PROXIMITY.replaced);
     lastEmittedRef.current = initialGraph;
     setNodes(
       next.nodes.map((node) => {
@@ -1594,6 +1705,27 @@ function GraphEditorCanvas({
     [storeApi],
   );
 
+  // The wiring rule every new wire follows, manual or suggested: `edges` with `edge` connected, an
+  // exclusive pin's old wire replaced. Pins connect as they stand in `nodes` and the current display types.
+  const connectOptions = useMemo(
+    () => ({
+      replaceIncoming: replaceIncomingOnConnect,
+      uniqueDirectedPair: uniqueDirectedPairOnConnect,
+      singleExecOutput: singleExecOutputOnConnect,
+    }),
+    [replaceIncomingOnConnect, singleExecOutputOnConnect, uniqueDirectedPairOnConnect],
+  );
+  const connectEdge = useCallback(
+    (edges: Edge[], nodes: CanvasNode[], edge: Edge) =>
+      edgesAfterConnect(
+        edges,
+        edge,
+        (nodeId, pinId) => connectPinOnNode(nodes, pinDisplayTypesRef.current, nodeId, pinId),
+        connectOptions,
+      ),
+    [connectOptions],
+  );
+
   // Connects two pins through the host's converter node, placed by `placeConversion` (which may move the source
   // and its private feeders left to make room): one graph change, the selection unchanged. Nothing changes when either half would not connect.
   const insertConversion = useCallback(
@@ -1647,13 +1779,6 @@ function GraphEditorCanvas({
         }),
         converter,
       ];
-      const pinFor = (nodeId: string, pinId: string) =>
-        connectPinOnNode(nextNodes, pinDisplayTypesRef.current, nodeId, pinId);
-      const options = {
-        replaceIncoming: replaceIncomingOnConnect,
-        uniqueDirectedPair: uniqueDirectedPairOnConnect,
-        singleExecOutput: singleExecOutputOnConnect,
-      };
       const edgeType = defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {};
       const wire = (source: string, sourceHandle: string, target: string, targetHandle: string): Edge => ({
         id: createEdgeId(source, sourceHandle, target, targetHandle),
@@ -1663,25 +1788,22 @@ function GraphEditorCanvas({
         targetHandle,
         ...edgeType,
       });
-      const nextEdges = edgesAfterConnect(
-        edgesAfterConnect(currentEdges, wire(found.source, found.sourceHandle, converter.id, inPinId), pinFor, options),
+      const nextEdges = connectEdge(
+        connectEdge(currentEdges, nextNodes, wire(found.source, found.sourceHandle, converter.id, inPinId)),
+        nextNodes,
         wire(converter.id, outPinId, found.target, found.targetHandle),
-        pinFor,
-        options,
       );
       commitGraph(nextNodes, nextEdges);
     },
     [
       commitGraph,
+      connectEdge,
       defaultEdgeOptions.type,
       knownTypes,
       nodeDragHandle,
       nodeSnapGrid,
       pinCompatibility,
       pinFlowPoint,
-      replaceIncomingOnConnect,
-      singleExecOutputOnConnect,
-      uniqueDirectedPairOnConnect,
     ],
   );
 
@@ -1722,22 +1844,16 @@ function GraphEditorCanvas({
         noteReplacedWire();
       }
       setEdges((current) => {
-        const next = edgesAfterConnect(
-          current,
-          {
-            id,
-            source,
-            target,
-            sourceHandle,
-            targetHandle,
-            ...(defaultEdgeOptions.type
-              ? { type: defaultEdgeOptions.type }
-              : {}),
-          },
-          (nodeId, pinId) =>
-            connectPinOnNode(graphStateRef.current.nodes, pinDisplayTypesRef.current, nodeId, pinId),
-          { replaceIncoming: replaceIncomingOnConnect, uniqueDirectedPair: uniqueDirectedPairOnConnect, singleExecOutput: singleExecOutputOnConnect },
-        );
+        const next = connectEdge(current, graphStateRef.current.nodes, {
+          id,
+          source,
+          target,
+          sourceHandle,
+          targetHandle,
+          ...(defaultEdgeOptions.type
+            ? { type: defaultEdgeOptions.type }
+            : {}),
+        });
         const unchanged =
           next.length === current.length &&
           next.every((edge, index) => {
@@ -1757,13 +1873,12 @@ function GraphEditorCanvas({
       });
     },
     [
+      connectEdge,
       conversionFor,
       defaultEdgeOptions.type,
       emitChange,
       insertConversion,
       noteReplacedWire,
-      replaceIncomingOnConnect,
-      uniqueDirectedPairOnConnect,
       singleExecOutputOnConnect,
     ],
   );
@@ -1893,43 +2008,69 @@ function GraphEditorCanvas({
   );
 
   const collectProximityConnections = useCallback(
-    (dragged: CanvasNode[]) => {
-      if (readOnly || !nodesDraggable || !proximityDragRef.current || !interactions.assistantEnabled || shakenRef.current) return [];
-      // An already-linked single-link exec output is not an unused pin.
-      const linksSingleExecOutput = (
-        edge: { source: string; sourceHandle?: string | null },
-        connection: { source: string; sourceHandle?: string | null },
-      ) =>
-        singleExecOutputOnConnect &&
-        edge.source === connection.source &&
-        (edge.sourceHandle ?? "") === (connection.sourceHandle ?? "") &&
-        connectPinOnNode(graphStateRef.current.nodes, pinDisplayTypesRef.current, connection.source, connection.sourceHandle ?? "")?.kind === "exec";
+    (dragged: CanvasNode[]): ProximityPlan => {
+      if (readOnly || !nodesDraggable || !proximityDragRef.current || !interactions.assistantEnabled) return NO_PROXIMITY;
+      const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
       const moving = new Map(dragged.map((node) => [node.id, node]));
       const pins: ProximityPin[] = [];
       const store = storeApi.getState();
       const maxDistance = interactions.assistantDistance / store.transform[2];
-      const enabledNodes = graphStateRef.current.nodes.filter((node) => !isDisabledNode(node));
+      const enabledNodes = currentNodes.filter((node) => !isDisabledNode(node));
+      const pinFor = (nodeId: string, pinId: string) =>
+        connectPinOnNode(currentNodes, pinDisplayTypesRef.current, nodeId, pinId);
+      let insertInput: ProximityPin | undefined;
+      let insertOutput: ProximityPin | undefined;
       for (const node of enabledNodes) {
         const draggedNode = moving.get(node.id);
         const internal = draggedNode && store.nodeLookup.get(node.id);
         if (!internal) continue;
-        for (const pin of proximityPinsOf(node, internal.internals.handleBounds, draggedNode.position)) pins.push(pin);
+        const nodePins = proximityPinsOf(node, internal.internals.handleBounds, draggedNode.position);
+        for (const pin of nodePins) pins.push(pin);
+        // One dragged node can drop onto an execution wire through its first exec input and output.
+        if (moving.size === 1 && hasSerializedPins(node.data)) {
+          for (const pin of node.data.__pins) {
+            if ((pin.direction === "in" ? insertInput : insertOutput) || pinFor(node.id, pin.id)?.kind !== "exec") continue;
+            const found = nodePins.find((entry) => entry.pinId === pin.id && entry.direction === pin.direction);
+            if (pin.direction === "in") insertInput = found;
+            else insertOutput = found;
+          }
+        }
       }
       const reach = pinBox(pins);
+      const insertable = insertInput !== undefined && insertOutput !== undefined;
+      const stationaryById = new Map<string, ProximityPin[]>();
       for (const node of enabledNodes) {
         if (moving.has(node.id)) continue;
         const internal = store.nodeLookup.get(node.id);
         if (!internal || !reach) continue;
         const stationary = stationaryProximityPins(node, internal.internals.handleBounds);
+        if (insertable) stationaryById.set(node.id, stationary.pins);
         if (!pinBoxWithinReach(stationary.box, reach, maxDistance)) continue;
         for (const pin of stationary.pins) pins.push(pin);
       }
-      const connections = findProximityConnections({
-        pins,
-        edges: graphStateRef.current.edges,
+      const pinKeyOf = (nodeId: string, pinId: string) => `${nodeId}\0${pinId}`;
+      const pinAt = new Map<string, ProximityPin>();
+      for (const pin of pins) pinAt.set(`${pinKeyOf(pin.nodeId, pin.pinId)}\0${pin.direction}`, pin);
+      const pinPosition = (nodeId: string, pinId: string, direction: "in" | "out") =>
+        pinAt.get(`${pinKeyOf(nodeId, pinId)}\0${direction}`);
+      // A pair a shake broke is offered again once its pins have been out of range.
+      const shakenPairs = shakenPairsRef.current;
+      for (const [id, pair] of shakenPairs) {
+        const source = pinPosition(pair.source, pair.sourceHandle, "out");
+        const target = pinPosition(pair.target, pair.targetHandle, "in");
+        if (!source || !target || Math.hypot(target.x - source.x, target.y - source.y) > maxDistance) {
+          shakenPairs.delete(id);
+        }
+      }
+      // A state machine moves its one wire per node pair instead of adding another.
+      const pairLinked = (connection: OrientedConnection) =>
+        uniqueDirectedPairOnConnect &&
+        currentEdges.some((edge) => edge.source === connection.source && edge.target === connection.target);
+      const suggestOptions = {
+        edges: currentEdges,
         movingNodeIds: new Set(moving.keys()),
         maxDistance,
-        resolveConnection: (connection) =>
+        resolveConnection: (connection: OrientedConnection) =>
           finalizeOrientedConnection(
             connection,
             (nodeId, pinId) =>
@@ -1947,117 +2088,150 @@ function GraphEditorCanvas({
                 }
               : undefined,
           ),
-        isValidConnection: (connection) => {
-          // Assistance never invokes host replacement policies on existing wires.
-          if (
-            graphStateRef.current.edges.some(
-              (edge) =>
-                (replaceIncomingOnConnect &&
-                  edge.target === connection.target) ||
-                (uniqueDirectedPairOnConnect &&
-                  edge.source === connection.source &&
-                  edge.target === connection.target) ||
-                linksSingleExecOutput(edge, connection),
-            )
-          )
-            return false;
-          return isDirectConnection(connection);
-        },
+        isValidConnection: (connection: OrientedConnection) =>
+          !shakenPairs.has(createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle)) &&
+          !pairLinked(connection) &&
+          isDirectConnection(connection),
+        // The manual wiring rule: a pin that takes one wire swaps it.
+        replacesEnds: (connection: OrientedConnection) => connectReplacesEnds(connection, pinFor, connectOptions),
+      };
+      let suggestions = findProximityConnections({ ...suggestOptions, pins });
+
+      let insertion: WireInsertion | null = null;
+      const wires = new Map<string, InsertionWire>();
+      if (insertInput && insertOutput) {
+        for (const edge of execWiresOf(currentEdges, currentNodes, pinDisplayTypesRef.current, defaultEdgeOptions.type)) {
+          if (moving.has(edge.source) || moving.has(edge.target)) continue;
+          const source = stationaryById.get(edge.source)?.find((pin) => pin.pinId === edge.sourceHandle && pin.direction === "out");
+          const target = stationaryById.get(edge.target)?.find((pin) => pin.pinId === edge.targetHandle && pin.direction === "in");
+          if (source && target) wires.set(edge.id, { id: edge.id, source, target });
+        }
+        insertion = findWireInsertion({
+          input: insertInput,
+          output: insertOutput,
+          wires: wires.values(),
+          maxDistance,
+          isValidInsertion: (incoming, outgoing) =>
+            [incoming, outgoing].every((half) => !pairLinked(half) && isDirectConnection(half)),
+        });
+      }
+      if (insertion) {
+        // The insertion holds the node's exec pins and the wire's ends; a nearer suggestion on one of them wins.
+        const held = new Set([
+          pinKeyOf(insertion.incoming.source, insertion.incoming.sourceHandle),
+          pinKeyOf(insertion.incoming.target, insertion.incoming.targetHandle),
+          pinKeyOf(insertion.outgoing.source, insertion.outgoing.sourceHandle),
+          pinKeyOf(insertion.outgoing.target, insertion.outgoing.targetHandle),
+        ]);
+        const touchesHeld = ({ connection }: { connection: OrientedConnection }) =>
+          held.has(pinKeyOf(connection.source, connection.sourceHandle)) ||
+          held.has(pinKeyOf(connection.target, connection.targetHandle));
+        const conflicting = suggestions.filter(touchesHeld);
+        if (conflicting.some((suggestion) => suggestion.distance < insertion!.distance)) insertion = null;
+        else if (conflicting.length > 0) {
+          suggestions = findProximityConnections({
+            ...suggestOptions,
+            pins: pins.filter((pin) => !held.has(pinKeyOf(pin.nodeId, pin.pinId))),
+          });
+        }
+      }
+
+      // Resolve the whole proposed batch on the edges as they will be, replaced wires removed, so
+      // two pins in one wildcard group cannot preview mutually incompatible types.
+      const edgeOf = (connection: OrientedConnection): Edge => ({
+        ...connection,
+        id: createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle),
+        ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
       });
-      // Resolve the whole proposed batch, so two unused pins in one wildcard
-      // group cannot preview mutually incompatible types.
       const savedDisplayTypes = pinDisplayTypesRef.current;
-      let proposedEdges = graphStateRef.current.edges;
-      // Wildcards are resolved again only after a suggestion is accepted.
+      let proposedEdges = currentEdges;
+      // Wildcards are resolved again only after the proposed edges change.
       let resolvedEdges: Edge[] | null = null;
+      const resolveProposed = () => {
+        if (resolvedEdges === proposedEdges) return;
+        const rendered = pinDisplaySourceRef.current;
+        pinDisplayTypesRef.current =
+          rendered.nodes === currentNodes && rendered.edges === proposedEdges
+            ? rendered.types
+            : displayPinTypesForGraph(currentNodes, proposedEdges);
+        resolvedEdges = proposedEdges;
+      };
       const accepted: OrientedConnection[] = [];
       try {
-        for (const connection of connections) {
-          if (resolvedEdges !== proposedEdges) {
-            const rendered = pinDisplaySourceRef.current;
-            pinDisplayTypesRef.current =
-              rendered.nodes === graphStateRef.current.nodes &&
-              rendered.edges === proposedEdges
-                ? rendered.types
-                : displayPinTypesForGraph(
-                    graphStateRef.current.nodes,
-                    proposedEdges,
-                  );
-            resolvedEdges = proposedEdges;
+        if (insertion) {
+          const { edgeId, incoming, outgoing } = insertion;
+          proposedEdges = currentEdges.filter((edge) => edge.id !== edgeId);
+          resolveProposed();
+          if (isDirectConnection(incoming) && isDirectConnection(outgoing)) {
+            proposedEdges = connectEdge(connectEdge(proposedEdges, currentNodes, edgeOf(incoming)), currentNodes, edgeOf(outgoing));
+          } else {
+            insertion = null;
+            proposedEdges = currentEdges;
           }
+        }
+        for (const { connection } of suggestions) {
+          resolveProposed();
           if (!isDirectConnection(connection)) continue;
-          if (
-            proposedEdges.some(
-              (edge) =>
-                (replaceIncomingOnConnect &&
-                  edge.target === connection.target) ||
-                (uniqueDirectedPairOnConnect &&
-                  edge.source === connection.source &&
-                  edge.target === connection.target) ||
-                linksSingleExecOutput(edge, connection),
-            )
-          )
-            continue;
-          proposedEdges = [
-            ...proposedEdges,
-            {
-              ...connection,
-              id: createEdgeId(
-                connection.source,
-                connection.sourceHandle,
-                connection.target,
-                connection.targetHandle,
-              ),
-            },
-          ];
+          proposedEdges = connectEdge(proposedEdges, currentNodes, edgeOf(connection));
           accepted.push(connection);
         }
       } finally {
         pinDisplayTypesRef.current = savedDisplayTypes;
       }
-      return accepted.map((connection) => {
-        const source = pins.find(
-          (pin) =>
-            pin.nodeId === connection.source &&
-            pin.pinId === connection.sourceHandle,
-        )!;
-        const target = pins.find(
-          (pin) =>
-            pin.nodeId === connection.target &&
-            pin.pinId === connection.targetHandle,
-        )!;
-        return {
-          connection,
-          path: getBezierPath({
-            sourceX: source.x,
-            sourceY: source.y,
-            sourcePosition: Position.Right,
-            targetX: target.x,
-            targetY: target.y,
-            targetPosition: Position.Left,
-          })[0],
-        };
-      });
+      if (!insertion && accepted.length === 0) return NO_PROXIMITY;
+      const kept = new Set(proposedEdges.map((edge) => edge.id));
+      const replaced = currentEdges.filter((edge) => !kept.has(edge.id)).map((edge) => edge.id).sort();
+      const paths = accepted.map((connection) => ({
+        connection,
+        path: ghostWirePath(
+          pinPosition(connection.source, connection.sourceHandle, "out")!,
+          pinPosition(connection.target, connection.targetHandle, "in")!,
+        ),
+      }));
+      if (insertion) {
+        const wire = wires.get(insertion.edgeId)!;
+        paths.push(
+          { connection: insertion.incoming, path: ghostWirePath(wire.source, insertInput!) },
+          { connection: insertion.outgoing, path: ghostWirePath(insertOutput!, wire.target) },
+        );
+      }
+      return { paths, replaced, insertion, connections: accepted };
     },
     [
+      connectEdge,
+      connectOptions,
+      defaultEdgeOptions.type,
       isDirectConnection,
       interactions,
       nodesDraggable,
       normalizeConnection,
       readOnly,
-      replaceIncomingOnConnect,
       storeApi,
       uniqueDirectedPairOnConnect,
-      singleExecOutputOnConnect,
     ],
   );
+
+  const proximityReplacedRef = useRef<readonly string[]>(NO_PROXIMITY.replaced);
+  // Shows a plan's ghost wires and dims the wires it replaces; a tick with the same plan renders nothing.
+  const showProximity = useCallback((plan: ProximityPlan) => {
+    proximityInsertionRef.current = plan.insertion;
+    if (!sameProximityPaths(proximityPathsRef.current, plan.paths)) {
+      proximityPathsRef.current = plan.paths;
+      setProximityPaths(plan.paths);
+    }
+    const current = proximityReplacedRef.current;
+    if (current.length !== plan.replaced.length || current.some((id, index) => id !== plan.replaced[index])) {
+      proximityReplacedRef.current = plan.replaced;
+      setProximityReplaced(plan.replaced);
+    }
+  }, []);
 
   const cancelProximityConnections = useCallback(() => {
     proximityDragRef.current = false;
     shakenRef.current = false;
-    proximityPathsRef.current = [];
-    setProximityPaths([]);
-  }, []);
+    shakenPairsRef.current.clear();
+    showProximity(NO_PROXIMITY);
+  }, [showProximity]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2101,30 +2275,41 @@ function GraphEditorCanvas({
   // drag bookkeeping once committed.
   const proximityLocked = readOnly || !nodesDraggable;
   if (proximityLocked && proximityPaths.length > 0) setProximityPaths([]);
+  if (proximityLocked && proximityReplaced.length > 0) setProximityReplaced(NO_PROXIMITY.replaced);
   useEffect(() => {
     if (!proximityLocked) return;
     proximityDragRef.current = false;
     shakenRef.current = false;
+    shakenPairsRef.current.clear();
     proximityPathsRef.current = [];
+    proximityReplacedRef.current = NO_PROXIMITY.replaced;
+    proximityInsertionRef.current = null;
   }, [proximityLocked]);
 
   const handleNodeDrag: OnNodeDrag<CanvasNode> = useCallback(
     (_event, node, dragged) => {
       const moving = dragged.length ? dragged : [node];
       const zoom = storeApi.getState().transform[2];
+      const now = performance.now();
       if (
         interactions.shakeEnabled && !readOnly && nodesDraggable &&
-        proximityDragRef.current && !shakenRef.current &&
-        shakeTracker.current.move(node.position.x * zoom, node.position.y * zoom, performance.now())
+        proximityDragRef.current &&
+        shakeTracker.current.move(node.position.x * zoom, node.position.y * zoom, now)
       ) {
-        // Disconnect as soon as the gesture crosses the threshold, and keep
-        // assistance suppressed until release so these pins stay disconnected.
+        // Disconnect as soon as the gesture crosses the threshold. Assistance carries on, but not
+        // for the pairs just broken until they have been apart, and the next shake counts afresh.
         shakenRef.current = true;
+        shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, now);
         const ids = new Set(moving.map((entry) => entry.id));
         const nextEdges = graphStateRef.current.edges.filter(
           (edge) => !ids.has(edge.source) && !ids.has(edge.target),
         );
         if (nextEdges.length !== graphStateRef.current.edges.length) {
+          for (const edge of graphStateRef.current.edges) {
+            if (!ids.has(edge.source) && !ids.has(edge.target)) continue;
+            const pair = { source: edge.source, sourceHandle: edge.sourceHandle ?? "", target: edge.target, targetHandle: edge.targetHandle ?? "" };
+            shakenPairsRef.current.set(createEdgeId(pair.source, pair.sourceHandle, pair.target, pair.targetHandle), pair);
+          }
           const positions = new Map(moving.map((entry) => [entry.id, entry.position]));
           const nextNodes = graphStateRef.current.nodes.map((entry) =>
             positions.has(entry.id) ? { ...entry, position: positions.get(entry.id)! } : entry,
@@ -2132,13 +2317,9 @@ function GraphEditorCanvas({
           commitGraph(nextNodes, nextEdges);
         }
       }
-      const paths = collectProximityConnections(moving);
-      // A drag tick with the same suggestions (usually none) must not render the editor again.
-      const unchanged = sameProximityPaths(proximityPathsRef.current, paths);
-      proximityPathsRef.current = paths;
-      if (!unchanged) setProximityPaths(paths);
+      showProximity(collectProximityConnections(moving));
     },
-    [collectProximityConnections, commitGraph, interactions.shakeEnabled, nodesDraggable, readOnly, storeApi],
+    [collectProximityConnections, commitGraph, interactions.shakeEnabled, nodesDraggable, readOnly, showProximity, storeApi],
   );
 
   const handleNodeDragStop: OnNodeDrag<CanvasNode> = useCallback(
@@ -2147,108 +2328,88 @@ function GraphEditorCanvas({
       const moving = (dragged.length ? dragged : [node]).map((entry) =>
         nodeSnapGrid > 0 ? { ...entry, position: snapPositionToGrid(entry.position, nodeSnapGrid) } : entry,
       );
-      if (shakenRef.current && interactions.shakeEnabled && !readOnly && nodesDraggable) {
-        const nextEdges = graphStateRef.current.edges;
-        const positions = new Map(moving.map((entry) => [entry.id, entry.position]));
-        const nextNodes = graphStateRef.current.nodes.map((entry) => positions.has(entry.id) ? { ...entry, position: positions.get(entry.id)! } : entry);
-        cancelProximityConnections();
-        commitGraph(nextNodes, nextEdges);
+      // A shake already saved the broken wires; the release saves where the nodes landed.
+      const shook = shakenRef.current && interactions.shakeEnabled && !readOnly && nodesDraggable;
+      const idOf = (connection: OrientedConnection) =>
+        createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle);
+      const previewed = new Set(proximityPathsRef.current.map(({ connection }) => idOf(connection)));
+      const previewedInsertion = proximityInsertionRef.current;
+      const plan = collectProximityConnections(moving);
+      cancelProximityConnections();
+      // Only what the last preview showed connects.
+      const insertion =
+        plan.insertion &&
+        previewedInsertion?.edgeId === plan.insertion.edgeId &&
+        previewed.has(idOf(plan.insertion.incoming)) &&
+        previewed.has(idOf(plan.insertion.outgoing))
+          ? plan.insertion
+          : null;
+      const candidates = plan.connections.filter((connection) => previewed.has(idOf(connection)));
+      const positions = new Map(moving.map((entry) => [entry.id, entry.position]));
+      const nextNodes = graphStateRef.current.nodes.map((entry) =>
+        positions.has(entry.id) ? { ...entry, position: positions.get(entry.id)! } : entry,
+      );
+      if (!candidates.length && !insertion) {
+        if (shook) commitGraph(nextNodes, graphStateRef.current.edges);
         return;
       }
-      const previewed = new Set(
-        proximityPathsRef.current.map(({ connection }) =>
-          createEdgeId(
-            connection.source,
-            connection.sourceHandle,
-            connection.target,
-            connection.targetHandle,
-          ),
-        ),
-      );
-      const candidates = collectProximityConnections(moving).filter(
-        ({ connection }) =>
-          previewed.has(
-            createEdgeId(
-              connection.source,
-              connection.sourceHandle,
-              connection.target,
-              connection.targetHandle,
-            ),
-          ),
-      );
-      cancelProximityConnections();
-      if (!candidates.length) return;
-      const positions = new Map(
-        moving.map((entry) => [entry.id, entry.position]),
-      );
-      const nextNodes = graphStateRef.current.nodes.map((entry) =>
-        positions.has(entry.id)
-          ? { ...entry, position: positions.get(entry.id)! }
-          : entry,
-      );
-      let nextEdges = graphStateRef.current.edges;
-      const previousEdges = nextEdges;
+      const previousEdges = graphStateRef.current.edges;
+      let nextEdges = previousEdges;
       let resolvedEdges: Edge[] | null = null;
-      for (const { connection } of candidates) {
-        // Earlier accepted pins may resolve wildcard groups for later suggestions.
+      // Each wire connects by the manual rule on the edges before it, in suggestion order.
+      const connect = (connection: OrientedConnection): { replacedExecWire: boolean } | null => {
+        // Earlier wires may resolve wildcard groups for later suggestions.
         if (resolvedEdges !== nextEdges) {
-          pinDisplayTypesRef.current = displayPinTypesForGraph(
-            nextNodes,
-            nextEdges,
-          );
+          pinDisplayTypesRef.current = displayPinTypesForGraph(nextNodes, nextEdges);
           resolvedEdges = nextEdges;
         }
-        if (!isDirectConnection(connection)) continue;
+        if (!isDirectConnection(connection)) return null;
         if (
-          nextEdges.some(
-            (edge) =>
-              edgeTouchesPin(
-                edge,
-                connection.source,
-                connection.sourceHandle,
-              ) ||
-              edgeTouchesPin(
-                edge,
-                connection.target,
-                connection.targetHandle,
-              ) ||
-              (replaceIncomingOnConnect && edge.target === connection.target) ||
-              (uniqueDirectedPairOnConnect &&
-                edge.source === connection.source &&
-                edge.target === connection.target),
-          )
-        )
-          continue;
-        nextEdges = [
-          ...nextEdges,
-          {
-            ...connection,
-            id: createEdgeId(
-              connection.source,
-              connection.sourceHandle,
-              connection.target,
-              connection.targetHandle,
-            ),
-            ...(defaultEdgeOptions.type
-              ? { type: defaultEdgeOptions.type }
-              : {}),
-          },
-        ];
+          uniqueDirectedPairOnConnect &&
+          nextEdges.some((edge) => edge.source === connection.source && edge.target === connection.target)
+        ) {
+          return null;
+        }
+        const replacedExecWire =
+          singleExecOutputOnConnect === true &&
+          replacesExecOutputWire(nextEdges, connection, (nodeId, pinId) =>
+            connectPinOnNode(nextNodes, pinDisplayTypesRef.current, nodeId, pinId),
+          );
+        nextEdges = connectEdge(nextEdges, nextNodes, {
+          ...connection,
+          id: idOf(connection),
+          ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+        });
+        return { replacedExecWire };
+      };
+      let replacedExecWire = false;
+      if (insertion) {
+        nextEdges = previousEdges.filter((edge) => edge.id !== insertion.edgeId);
+        const incoming = nextEdges.length < previousEdges.length ? connect(insertion.incoming) : null;
+        const outgoing = incoming && connect(insertion.outgoing);
+        if (incoming && outgoing) replacedExecWire = outgoing.replacedExecWire;
+        else nextEdges = previousEdges;
       }
-      if (nextEdges === previousEdges) return;
+      for (const connection of candidates) {
+        if (connect(connection)?.replacedExecWire) replacedExecWire = true;
+      }
+      if (nextEdges === previousEdges && !shook) return;
+      if (replacedExecWire) noteReplacedWire();
       commitGraph(nextNodes, nextEdges);
     },
     [
       cancelProximityConnections,
       collectProximityConnections,
       commitGraph,
+      connectEdge,
       defaultEdgeOptions.type,
       interactions.shakeEnabled,
       nodeSnapGrid,
       nodesDraggable,
+      noteReplacedWire,
       readOnly,
       isDirectConnection,
-      replaceIncomingOnConnect,
+      singleExecOutputOnConnect,
       uniqueDirectedPairOnConnect,
     ],
   );
@@ -2670,28 +2831,10 @@ function GraphEditorCanvas({
       // step by node footprint to a free slot.
       let position = pendingConnect?.position;
       if (!position) {
-        const bounds = wrapperRef.current?.getBoundingClientRect();
-        const center = screenToFlowPosition({
-          x: (bounds?.left ?? 0) + (bounds?.width ?? 0) / 2,
-          y: (bounds?.top ?? 0) + (bounds?.height ?? 0) / 2,
-        });
-        // Canvas overlays (the toolbar) cover part of the view: a node placed under one cannot be
-        // seen or pressed, so those areas count as taken.
-        const covered = [...(wrapperRef.current?.querySelectorAll<HTMLElement>("[data-graph-overlay]") ?? [])].flatMap(
-          (overlay) => {
-            const rect = overlay.getBoundingClientRect();
-            if (rect.width <= 0 || rect.height <= 0) return [];
-            const from = screenToFlowPosition({ x: rect.left, y: rect.top });
-            const to = screenToFlowPosition({ x: rect.right, y: rect.bottom });
-            return [{ x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y }];
-          },
-        );
-        position = freeNodePosition(
-          center,
-          estimateGraphNodeSize(paletteNode.pins, paletteNode.defaultData),
-          graphStateRef.current.nodes,
-          covered,
-        );
+        const size = estimateGraphNodeSize(paletteNode.pins, paletteNode.defaultData);
+        // An unmeasured canvas (tests, a hidden tab) centres on the flow point under the screen origin.
+        position = freeCanvasViewPosition(wrapperRef.current, screenToFlowPosition, size, graphStateRef.current.nodes) ??
+          freeNodePosition(screenToFlowPosition({ x: 0, y: 0 }), size, graphStateRef.current.nodes);
       }
       const takenIds = new Set(graphStateRef.current.nodes.map((node) => node.id));
       const canvasNode = (entry: PaletteNode, at: { x: number; y: number }, selected: boolean): CanvasNode => {
@@ -2894,11 +3037,14 @@ function GraphEditorCanvas({
   const selectionIsOnlyProtected =
     selectedNodes.length > 0 &&
     selectedNodes.every((node) => isProtectedNode(node));
+  const selectionKey = selectedNodes.map((node) => node.id).join("\0");
+  const edgeSelectionKey = selectedEdges.map((edge) => edge.id).join("\0");
   const hasBreakableLinks = useMemo(() => {
-    if (selectedEdges.length > 0) return true;
-    const selected = new Set(selectedNodes.map((node) => node.id));
+    if (edgeSelectionKey !== "") return true;
+    if (selectionKey === "") return false;
+    const selected = new Set(selectionKey.split("\0"));
     return edgesTouchingNodes(edges, selected).length > 0;
-  }, [edges, selectedEdges, selectedNodes]);
+  }, [edges, edgeSelectionKey, selectionKey]);
 
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onEmptyCanvasClickRef = useRef(onEmptyCanvasClick);
@@ -2906,7 +3052,6 @@ function GraphEditorCanvas({
     onSelectionChangeRef.current = onSelectionChange;
     onEmptyCanvasClickRef.current = onEmptyCanvasClick;
   });
-  const selectionKey = selectedNodes.map((node) => node.id).join("\0");
   useEffect(() => {
     onSelectionChangeRef.current?.(
       selectionKey === "" ? [] : selectionKey.split("\0"),
@@ -2917,7 +3062,6 @@ function GraphEditorCanvas({
   useLayoutEffect(() => {
     onEdgeSelectionChangeRef.current = onEdgeSelectionChange;
   });
-  const edgeSelectionKey = selectedEdges.map((edge) => edge.id).join("\0");
   useEffect(() => {
     onEdgeSelectionChangeRef.current?.(
       edgeSelectionKey === "" ? [] : edgeSelectionKey.split("\0"),
@@ -3240,118 +3384,11 @@ function GraphEditorCanvas({
     [breakpoints],
   );
 
-  // The effective chords: the editor's keybinds, except a host that passes
-  // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
-  const commandBindings = useMemo((): GraphKeybinds => {
-    if (deleteKeyCode === undefined) return keybinds;
-    const keys = deleteKeyCode === null ? [] : [deleteKeyCode].flat();
-    return {
-      ...keybinds,
-      delete: keys.flatMap((key) => normalizeChord(key) ?? []),
-    };
-  }, [deleteKeyCode, keybinds]);
-
-  // A toolbar action a host hides has no key either; Duplicate needs both
-  // halves. Returns whether the graph handled the command.
-  const runGraphCommand = useCallback(
-    (command: GraphCommand): boolean => {
-      switch (command) {
-        case "copy":
-          return !hiddenToolbar.has("copy") && copySelection();
-        case "paste":
-          return !hiddenToolbar.has("paste") && pasteClipboard();
-        case "duplicate":
-          if (hiddenToolbar.has("copy") || hiddenToolbar.has("paste")) return false;
-          // The graph owns this chord while it is engaged, even with nothing
-          // selected: the browser's bookmark dialog is never wanted here.
-          duplicateSelection();
-          return true;
-        case "delete": {
-          const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
-          return removeGraphElements(
-            new Set(deletableNodeIds(currentNodes)),
-            new Set(currentEdges.filter((edge) => edge.selected).map((edge) => edge.id)),
-          );
-        }
-        case "breakLinks":
-          return !hiddenToolbar.has("breakLinks") && breakSelectionLinks();
-        case "toggleCutLinks":
-          if (hiddenToolbar.has("cutLinks")) return false;
-          toggleCutTool();
-          return true;
-        case "toggleBreakpoint":
-          return breakpoints ? toggleBreakpoints(breakpoints, selectedBreakableIds()) : false;
-        case "toggleBreakpointEnabled":
-          return breakpoints ? toggleBreakpointsEnabled(breakpoints, selectedBreakableIds()) : false;
-        case "editBreakpoint": {
-          // The settings dialog edits one breakpoint, so the key needs exactly one selected node with one.
-          const set = breakpoints ? selectedBreakableIds().filter((id) => breakpoints.state(id) !== null) : [];
-          if (!breakpoints?.edit || set.length !== 1) return false;
-          breakpoints.edit(set[0]!);
-          return true;
-        }
-      }
-    },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, hiddenToolbar, pasteClipboard, removeGraphElements, selectedBreakableIds, toggleCutTool],
-  );
-  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
-  useLayoutEffect(() => {
-    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand };
-  });
-
-  // React Flow's own delete key listens on the whole document, so hidden tabs
-  // and other panels' keys deleted this graph's selection. Only the graph last
-  // pressed or focused reacts to Copy, Paste, Duplicate and Delete; keys typed
-  // into a text field, menu or foreign dialog keep their meaning, and protected
-  // nodes stay. Deleting takes the selected nodes, their wires and the selected
-  // wires in one graph change. The listener reads everything through refs, so
-  // a host re-render never un-engages the graph.
-  useEffect(() => {
-    const root = wrapperRef.current;
-    if (!root) return;
-    let engaged = false;
-    const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
-    const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
-    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
-    const onKeyDown = (event: KeyboardEvent) => {
-      const { readOnly: locked, bindings, run } = commandRef.current;
-      if (!engaged || event.defaultPrevented || event.isComposing) return;
-      if (event.key === "Escape" && cutToolRef.current) {
-        if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
-        if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-        setCutToolOn(false);
-        return;
-      }
-      const command = graphCommandForEvent(event, bindings);
-      // Breakpoints are not graph data, so a read-only canvas still sets them.
-      if (!command || (locked && !BREAKPOINT_GRAPH_COMMANDS.has(command))) return;
-      if (event.target instanceof Element) {
-        if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
-        const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
-        if (dialog && !dialog.contains(root)) return;
-      }
-      if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-      if (run(command)) event.preventDefault();
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("focusin", onFocusIn, true);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("focusin", onFocusIn, true);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, []);
-
-
-  // Moves the nodes and adds the knots Format asks for as one graph change (one undo step); the
-  // selection stays as it was. A Format that changes nothing emits nothing.
-  const formatSelection = useCallback(() => {
+  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes and
+  // adding the knots it asks for as one graph change (one undo step); the selection stays as it was. A Format that
+  // changes nothing emits nothing.
+  const formatScriptGraph = useCallback((selectedIds: readonly string[]) => {
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
-    // With nothing selected, Format lays out the whole graph.
-    const selected = currentNodes
-      .filter((node) => node.selected)
-      .map((node) => node.id);
     if (currentNodes.length === 0) return;
     const paletteNode = readOnly ? undefined : rerouteRef.current?.paletteNode;
     const displayTypes = pinDisplayTypesRef.current;
@@ -3374,7 +3411,7 @@ function GraphEditorCanvas({
         sourceHandle: edge.sourceHandle ?? undefined,
         targetHandle: edge.targetHandle ?? undefined,
       })),
-      selected,
+      selectedIds,
       {
         displayType: displayTypeLookup(displayTypes),
         insertKnots: Boolean(paletteNode),
@@ -3438,7 +3475,7 @@ function GraphEditorCanvas({
   }, [addPinEnabled, commitGraph, defaultEdgeOptions.type, knownTypes, nodeDragHandle, pinCompatibility, readOnly, storeApi]);
 
   // A host's Format layout: the nodes it returns move as one graph change; nothing else changes.
-  const formatWithLayout = useCallback(() => {
+  const formatWithLayout = useCallback((selectedIds: readonly string[]) => {
     if (!formatLayout || !nodesDraggable) return;
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
     const placed = formatLayout({
@@ -3453,7 +3490,7 @@ function GraphEditorCanvas({
         ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
         ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
       })),
-      selectedIds: currentNodes.filter((node) => node.selected).map((node) => node.id),
+      selectedIds: [...selectedIds],
     });
     const positions = new Map(placed.map((row) => [row.id, row.position]));
     let changed = false;
@@ -3466,7 +3503,181 @@ function GraphEditorCanvas({
     if (changed) commitGraph(nextNodes, currentEdges);
   }, [commitGraph, formatLayout, nodesDraggable]);
 
-  // Copy, Paste, Duplicate, Delete and Break Links for the selection, with their keys.
+  // Format lays out `selectedIds`, or the whole graph when empty, with the host's layout or else the Script graph
+  // formatter. The toolbar button passes the selection; the Format Graph key passes none, so it always formats the
+  // whole graph. A host that hides Format, or a graph Format cannot move, takes neither.
+  const formatUnavailable =
+    hiddenToolbar.has("format") || (formatLayout ? !nodesDraggable : nodes.length === 0);
+  const formatNodes = useCallback(
+    (selectedIds: readonly string[]) => {
+      if (formatLayout) formatWithLayout(selectedIds);
+      else formatScriptGraph(selectedIds);
+    },
+    [formatLayout, formatScriptGraph, formatWithLayout],
+  );
+  const formatSelection = useCallback(() => {
+    formatNodes(graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id));
+  }, [formatNodes]);
+
+  // The effective chords: the editor's keybinds, except a host that passes
+  // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
+  const commandBindings = useMemo((): GraphKeybinds => {
+    if (deleteKeyCode === undefined) return keybinds;
+    const keys = deleteKeyCode === null ? [] : [deleteKeyCode].flat();
+    return {
+      ...keybinds,
+      delete: keys.flatMap((key) => normalizeChord(key) ?? []),
+    };
+  }, [deleteKeyCode, keybinds]);
+
+  // Refresh Node: the host re-derives the nodes from their definitions (`onRefreshNodes`), then, once that
+  // has rendered, the canvas rebuilds its own copies of them from the host's graph, as a host refresh
+  // does (`refreshCanvasNodes`), so a node that stopped following its data renders again from it.
+  const [refreshRequest, setRefreshRequest] = useState<{ ids: readonly string[] } | null>(null);
+  const [measureRequest, setMeasureRequest] = useState<{ ids: readonly string[] } | null>(null);
+  const updateNodeInternals = useUpdateNodeInternals();
+  const refreshNodes = useCallback((nodeIds: string[]) => {
+    if (nodeIds.length === 0) return;
+    onRefreshNodes?.(nodeIds);
+    setRefreshRequest({ ids: nodeIds });
+  }, [onRefreshNodes]);
+  useEffect(() => {
+    if (!refreshRequest) return;
+    setNodes((current) => refreshCanvasNodes(current, refreshRequest.ids, initialGraph.nodes, knownTypes, nodeDragHandle));
+    setMeasureRequest({ ids: refreshRequest.ids });
+    // Only a new request refreshes; the host graph it reads is the one rendered with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshRequest]);
+  // After the rebuilt nodes render: their handles are measured again and a stale pin highlight goes.
+  useEffect(() => {
+    if (!measureRequest) return;
+    updateNodeInternals([...measureRequest.ids]);
+    const ids = new Set(measureRequest.ids);
+    for (const cell of wrapperRef.current?.querySelectorAll(`[${PIN_MENU_OPEN_ATTRIBUTE}]`) ?? []) {
+      const nodeId = cell.closest(".react-flow__node")?.getAttribute("data-id");
+      if (nodeId && ids.has(nodeId)) cell.removeAttribute(PIN_MENU_OPEN_ATTRIBUTE);
+    }
+  }, [measureRequest, updateNodeInternals]);
+  const refreshMenuItem = useCallback(
+    (nodeIds: string[]): NestedMenuItem => ({
+      id: "refresh-node",
+      label: "Refresh Node",
+      shortcut: commandBindings.refreshNodes[0],
+      onSelect: () => { refreshNodes(nodeIds); },
+    }),
+    [commandBindings, refreshNodes],
+  );
+  // A Behaviour Tree node's own menu (`tree-node.tsx`): the selection when it opened on a selected node.
+  const refreshNodeMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
+    const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
+    return [refreshMenuItem(selected.includes(nodeId) ? selected : [nodeId])];
+  }, [refreshMenuItem]);
+
+  // A toolbar action a host hides has no key either; Duplicate needs both
+  // halves. Returns whether the graph handled the command.
+  const runGraphCommand = useCallback(
+    (command: GraphCommand): boolean => {
+      switch (command) {
+        case "copy":
+          return !hiddenToolbar.has("copy") && copySelection();
+        case "paste":
+          return !hiddenToolbar.has("paste") && pasteClipboard();
+        case "duplicate":
+          if (hiddenToolbar.has("copy") || hiddenToolbar.has("paste")) return false;
+          // The graph owns this chord while it is engaged, even with nothing
+          // selected: the browser's bookmark dialog is never wanted here.
+          duplicateSelection();
+          return true;
+        case "delete": {
+          const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
+          return removeGraphElements(
+            new Set(deletableNodeIds(currentNodes)),
+            new Set(currentEdges.filter((edge) => edge.selected).map((edge) => edge.id)),
+          );
+        }
+        case "breakLinks":
+          return !hiddenToolbar.has("breakLinks") && breakSelectionLinks();
+        case "refreshNodes": {
+          const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
+          if (selected.length === 0) return false;
+          refreshNodes(selected);
+          return true;
+        }
+        case "toggleCutLinks":
+          if (hiddenToolbar.has("cutLinks")) return false;
+          toggleCutTool();
+          return true;
+        case "toggleBreakpoint":
+          return breakpoints ? toggleBreakpoints(breakpoints, selectedBreakableIds()) : false;
+        case "toggleBreakpointEnabled":
+          return breakpoints ? toggleBreakpointsEnabled(breakpoints, selectedBreakableIds()) : false;
+        case "editBreakpoint": {
+          // The settings dialog edits one breakpoint, so the key needs exactly one selected node with one.
+          const set = breakpoints ? selectedBreakableIds().filter((id) => breakpoints.state(id) !== null) : [];
+          if (!breakpoints?.edit || set.length !== 1) return false;
+          breakpoints.edit(set[0]!);
+          return true;
+        }
+        case "format":
+          // The whole graph, whatever is selected; the selection stays.
+          if (formatUnavailable) return false;
+          formatNodes([]);
+          return true;
+      }
+    },
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, toggleCutTool],
+  );
+  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
+  useLayoutEffect(() => {
+    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand };
+  });
+
+  // React Flow's own delete key listens on the whole document, so hidden tabs
+  // and other panels' keys deleted this graph's selection. Only the graph last
+  // pressed or focused reacts to Copy, Paste, Duplicate and Delete; keys typed
+  // into a text field, menu or foreign dialog keep their meaning, and protected
+  // nodes stay. Deleting takes the selected nodes, their wires and the selected
+  // wires in one graph change. The listener reads everything through refs, so
+  // a host re-render never un-engages the graph.
+  useEffect(() => {
+    const root = wrapperRef.current;
+    if (!root) return;
+    let engaged = false;
+    const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
+    const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
+    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { readOnly: locked, bindings, run } = commandRef.current;
+      if (!engaged || event.defaultPrevented || event.isComposing) return;
+      if (event.key === "Escape" && cutToolRef.current) {
+        if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
+        if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
+        setCutToolOn(false);
+        return;
+      }
+      const command = graphCommandForEvent(event, bindings);
+      // Breakpoints are not graph data, so a read-only canvas still sets them.
+      if (!command || (locked && !BREAKPOINT_GRAPH_COMMANDS.has(command))) return;
+      if (event.target instanceof Element) {
+        if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
+        const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
+        if (dialog && !dialog.contains(root)) return;
+      }
+      if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
+      if (run(command)) event.preventDefault();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+
+  // Copy, Paste, Duplicate, Delete, Break Links and Refresh Node for the selection, with their keys.
   const graphItems = useCallback(
     (currentNodes: CanvasNode[], currentEdges: Edge[]): NestedMenuItem[] => {
       const selectedIds = new Set(
@@ -3528,7 +3739,10 @@ function GraphEditorCanvas({
           disabled: !hasLinks,
           onSelect: () => { breakSelectionLinks(); },
         });
+      } else if (items.length > 0) {
+        items.push({ type: "separator", id: "refresh-node-separator" });
       }
+      items.push(refreshMenuItem([...selectedIds]));
       return items;
     },
     [
@@ -3539,6 +3753,7 @@ function GraphEditorCanvas({
       duplicateSelection,
       hiddenToolbar,
       pasteClipboard,
+      refreshMenuItem,
     ],
   );
 
@@ -3584,10 +3799,18 @@ function GraphEditorCanvas({
       readOnly,
     ],
   );
-  // The menu of a script-style pin: Break Links (when it has wires and the graph is editable),
-  // then the host's items. It leaves the selection alone.
+  // The menu of a script-style pin: a header naming its shown type (a resolved wildcard's), then Break
+  // Links (when it has wires and the graph is editable), then the host's items. It leaves the selection alone.
   const resolvePinMenu = useCallback(
     (nodeId: string, pinId: string): NestedMenuItem[] => {
+      const pin = pinOnNode(graphStateRef.current.nodes, nodeId, pinId);
+      const header: NestedMenuItem[] = pin
+        ? [{
+          type: "label",
+          id: "pin-type",
+          label: describePin(pin, pinDisplayTypesRef.current.get(pinTypeKey(nodeId, pinId)), pinTypeNames),
+        }]
+        : [];
       const builtIn: NestedMenuItem[] = [];
       if (!readOnly && !hiddenToolbar.has("breakLinks") && pinLinkIds(nodeId, pinId).size > 0) {
         builtIn.push({
@@ -3596,9 +3819,12 @@ function GraphEditorCanvas({
           onSelect: () => { removeGraphElements(new Set(), pinLinkIds(nodeId, pinId)); },
         });
       }
-      return joinMenuGroups([builtIn, contextMenuItemsForPin?.(nodeId, pinId) ?? []]);
+      const actions = joinMenuGroups([builtIn, contextMenuItemsForPin?.(nodeId, pinId) ?? []]);
+      return actions.length > 0 && header.length > 0
+        ? [...header, { type: "separator", id: "pin-type-separator" }, ...actions]
+        : [...header, ...actions];
     },
-    [contextMenuItemsForPin, hiddenToolbar, pinLinkIds, readOnly, removeGraphElements],
+    [contextMenuItemsForPin, hiddenToolbar, pinLinkIds, pinTypeNames, readOnly, removeGraphElements],
   );
 
   // A pin's menu, opened by a right-click or a touch hold on its glyph or name, claims the gesture
@@ -3632,22 +3858,26 @@ function GraphEditorCanvas({
     (nodeId: string, target: EventTarget | null): { items: NestedMenuItem[]; pinCell?: Element } => {
       const pin = pinMenuTargetOf(target);
       if (pin && pin.nodeId === nodeId) {
+        // Every pin has a menu: at least its type header.
         const items = resolvePinMenu(nodeId, pin.pinId);
         if (items.length > 0) {
           claimPinMenuGesture();
           return { items, pinCell: pin.cell };
         }
       }
+      // A read-only canvas with nothing for nodes neither opens a node menu nor moves the selection.
+      if (readOnly && !contextMenuItemsForNode && !breakpoints) return { items: [] };
       return { items: resolveNodeMenu(nodeId) };
     },
-    [claimPinMenuGesture, resolveNodeMenu, resolvePinMenu],
+    [breakpoints, claimPinMenuGesture, contextMenuItemsForNode, readOnly, resolveNodeMenu, resolvePinMenu],
   );
   const nodeMenu = useMemo(
     () => ({
-      enabled: !readOnly || Boolean(contextMenuItemsForNode) || Boolean(contextMenuItemsForPin) || Boolean(breakpoints),
+      // Always: a pin's menu names its type even on a read-only canvas.
+      enabled: true,
       resolve: resolveMenuAt,
     }),
-    [breakpoints, contextMenuItemsForNode, contextMenuItemsForPin, readOnly, resolveMenuAt],
+    [resolveMenuAt],
   );
 
 
@@ -3734,8 +3964,10 @@ function GraphEditorCanvas({
   useEffect(() => {
     if (!onCanvasApi) return;
     onCanvasApi(
-      createGraphCanvasDropApi(wrapperRef.current, (point) =>
-        screenToFlowPositionRef.current(point),
+      createGraphCanvasDropApi(
+        wrapperRef.current,
+        (point) => screenToFlowPositionRef.current(point),
+        () => graphStateRef.current.nodes,
       ),
     );
     return () => onCanvasApi(null);
@@ -3986,8 +4218,25 @@ function GraphEditorCanvas({
   );
 
   const styledEdges = useMemo(
-    () => styleFlowEdges(edges, pinNodes, pinDisplayTypes),
-    [edges, pinNodes, pinDisplayTypes],
+    () => dimReplacedEdges(styleFlowEdges(edges, pinNodes, pinDisplayTypes), proximityReplaced),
+    [edges, pinNodes, pinDisplayTypes, proximityReplaced],
+  );
+  // A preview wire is as thick as the wire it would become (exec or data width).
+  const proximityPreviews = useMemo(
+    () =>
+      styleFlowEdges(
+        proximityPaths.map(({ connection }) => ({
+          ...connection,
+          id: createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle),
+        })),
+        pinNodes,
+        pinDisplayTypes,
+      ).map((edge, index) => ({
+        id: edge.id,
+        path: proximityPaths[index]!.path,
+        strokeWidth: edge.style?.strokeWidth,
+      })),
+    [proximityPaths, pinNodes, pinDisplayTypes],
   );
   const [hostSize, setHostSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -4013,11 +4262,11 @@ function GraphEditorCanvas({
     if (selectedNodeId) ids.add(selectedNodeId);
     // The node being renamed keeps its field, and its focus, while it is scrolled away.
     if (renamingNodeId) ids.add(renamingNodeId);
-    for (const node of nodes) {
-      if (node.selected) ids.add(node.id);
+    if (selectionKey !== "") {
+      for (const id of selectionKey.split("\0")) ids.add(id);
     }
     return [...ids];
-  }, [focusedNodeId, nodes, renamingNodeId, selectedNodeId]);
+  }, [focusedNodeId, renamingNodeId, selectedNodeId, selectionKey]);
   // The mounted nodes and edges follow the pan/zoom transform, but the editor renders
   // again only when that set changes, not on every pan or zoom frame.
   const visibleInputs = useRef<VisibleGraphInputs | null>(null);
@@ -4112,14 +4361,22 @@ function GraphEditorCanvas({
   // Seeded with the first render's state, then kept current after each commit (below).
   const [nodeState] = useState(() => new GraphNodeStateStore({
     pendingPin, nodeErrorCounts, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
-    pinDisplayTypes, connectedInputs,
+    pinDisplayTypes, connectedInputs, wiredPins, referencePins,
   }));
+  const lastRawPinDisplayTypesRef = useRef(pinDisplayTypes);
   useLayoutEffect(() => {
     const current = nodeState.get();
+    const nextPinDisplayTypes =
+      lastRawPinDisplayTypesRef.current === pinDisplayTypes
+        ? current.pinDisplayTypes
+        : stablePinDisplayTypes(current.pinDisplayTypes, pinDisplayTypes);
+    lastRawPinDisplayTypesRef.current = pinDisplayTypes;
     nodeState.set({
       pendingPin, nodeErrorCounts, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
-      pinDisplayTypes: stablePinDisplayTypes(current.pinDisplayTypes, pinDisplayTypes),
+      pinDisplayTypes: nextPinDisplayTypes,
       connectedInputs,
+      wiredPins,
+      referencePins,
     });
   });
 
@@ -4156,6 +4413,7 @@ function GraphEditorCanvas({
       onAttachmentSelect,
       onAttachmentDoubleClick,
       contextMenuItemsForNode,
+      refreshNodeMenuItems: readOnly ? undefined : refreshNodeMenuItems,
       contextMenuItemsForAttachment,
       onEdgeDoubleClick,
       nodeMenu,
@@ -4192,6 +4450,7 @@ function GraphEditorCanvas({
       onAttachmentSelect,
       onAttachmentDoubleClick,
       contextMenuItemsForNode,
+      refreshNodeMenuItems,
       contextMenuItemsForAttachment,
       onEdgeDoubleClick,
       nodeMenu,
@@ -4317,8 +4576,8 @@ function GraphEditorCanvas({
                   ? "Format: Lays Out The Selection, Or The Whole Graph When Nothing Is Selected"
                   : "Format Selection Or Whole Graph: Exec Runs Left To Right, Inputs Flow In From The Left"
               }
-              disabled={formatLayout ? !nodesDraggable : nodes.length === 0}
-              onClick={formatLayout ? formatWithLayout : formatSelection}
+              disabled={formatUnavailable}
+              onClick={formatSelection}
               data-testid="graph-format"
             >
               <WaypointsIcon />
@@ -4345,7 +4604,7 @@ function GraphEditorCanvas({
           edgesReconnectable={false}
           onlyRenderVisibleElements={false}
           onNodesChange={handleNodesChange}
-          onNodeDragStart={(_event, node) => { dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
+          onNodeDragStart={(_event, node) => { dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; shakenPairsRef.current.clear(); const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           onEdgesChange={handleEdgesChange}
@@ -4387,13 +4646,13 @@ function GraphEditorCanvas({
         >
           <ViewportPortal>
             <svg aria-hidden="true" width="1" height="1" style={{ position: "absolute", overflow: "visible", pointerEvents: "none" }}>
-              {proximityPaths.map(({ connection, path }) => (
+              {proximityPreviews.map(({ id, path, strokeWidth }) => (
                 <path
-                  key={createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle)}
+                  key={id}
                   className="graph-proximity-preview"
                   d={path}
                   fill="none"
-                  style={{ stroke: "var(--muted-foreground)", strokeWidth: 2, opacity: 0.5, pointerEvents: "none" }}
+                  style={{ stroke: "var(--muted-foreground)", strokeWidth, opacity: 0.5, pointerEvents: "none" }}
                 />
               ))}
             </svg>
@@ -4491,6 +4750,7 @@ function GraphEditorCanvas({
               : null
           }
           pinCompatibility={pinCompatibility}
+          classesRelated={classesRelated}
           sourcePins={paletteSourcePins}
           rankPinSuggestions={rankPinSuggestions}
           onAddNode={handleAddPaletteNode}

@@ -25,6 +25,7 @@ import {
   environmentTextureGuidsFromScenes,
   postProcessTextureGuidsFromScenes,
   materialInstanceTextureGuidsFromScenes,
+  textureGuidsFromPlayPayloads,
 } from "../lib/play-content";
 import { fontMsdfMapsFromPairs, fontGuidsForSceneRepresentation } from "../lib/play-fonts";
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
@@ -34,6 +35,7 @@ import {
   sceneViewportRequiredAssets,
   sceneViewportTextureEncodings,
   stableViewportPayloadRevisions,
+  viewportOpenDocumentKey,
   viewportPayloadRevisions,
 } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
@@ -45,6 +47,11 @@ import {
   type SceneViewportLoadPhase,
 } from "../lib/scene-viewport-load";
 import { waitForSceneLoadingPaint } from "@haptic/render/scene-load-readiness";
+import {
+  getCachedViewportCollection,
+  putCachedViewportCollection,
+} from "../lib/viewport-collection-cache";
+import { recordEditorViewportLoadTimings } from "../services/play-boot-timings";
 import { useLiveTilemapEdits } from "./use-live-tilemap-edits";
 
 /** The Scene viewport's loading dialog and failure state. */
@@ -100,6 +107,36 @@ export interface ViewportSceneLoadDeps {
  * Texture-encoding swaps. React runs its effects in call order, so the panel
  * calls it where these effects have always run.
  */
+/**
+ * True when two Scene snapshots keep the exact same settings, actor classes,
+ * component arrays and actor properties, so only transforms, names, folders or
+ * visibility/lock flags changed and asset/emission scans produce the same result.
+ */
+function sameSceneAssetReferences(
+  previous: SerializedScene | null,
+  next: SerializedScene | null,
+): boolean {
+  if (previous === next) return true;
+  if (!previous || !next) return false;
+  if (previous.settings !== next.settings || previous.actors.length !== next.actors.length) {
+    return false;
+  }
+  for (let index = 0; index < next.actors.length; index++) {
+    const a = previous.actors[index]!;
+    const b = next.actors[index]!;
+    if (a === b) continue;
+    if (
+      a.id !== b.id ||
+      a.classId !== b.classId ||
+      a.components !== b.components ||
+      a.properties !== b.properties
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function useViewportSceneLoad({
   scene,
   editorScene,
@@ -175,10 +212,19 @@ export function useViewportSceneLoad({
     void registryEpoch;
     return savedMaterialLibraryKey(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
+  // Retain the last scene whose asset-bearing fields (settings, actor classes,
+  // components, actor properties) changed so transform scrubs skip full-scene
+  // asset key and area-emission scans.
+  const assetScanSceneRef = useRef<SerializedScene | null>(scene);
+  if (!sameSceneAssetReferences(assetScanSceneRef.current, scene)) {
+    assetScanSceneRef.current = scene;
+  }
+  const assetScanScene = assetScanSceneRef.current;
+
   const viewportAssetsKey = useMemo(() => {
     void registryEpoch;
     return JSON.stringify([
-      sceneViewportAssetKey(scene, assetRegistry?.list() ?? []),
+      sceneViewportAssetKey(assetScanScene, assetRegistry?.list() ?? []),
       textureLodKey,
       effectsAssetGuidsKey,
       projectDocument?.settings.twoD,
@@ -187,15 +233,15 @@ export function useViewportSceneLoad({
     ]);
   }, [
     assetRegistry,
+    assetScanScene,
     discardedTilemaps,
     registryEpoch,
-    scene,
     textureLodKey,
     effectsAssetGuidsKey,
     projectDocument?.settings.twoD,
     projectDocument?.settings.fonts,
   ]);
-  const areaTextureGuids = useMemo(() => areaEmissionTextureGuids(scene), [scene]);
+  const areaTextureGuids = useMemo(() => areaEmissionTextureGuids(assetScanScene), [assetScanScene]);
   const areaEmissionKey = savedAreaEmissionKey(areaTextureGuids, (guid) => assetRegistry?.getByGuid(guid));
   // An assigned emission Texture without prepared data would leave its light off.
   useEffect(() => {
@@ -216,8 +262,6 @@ export function useViewportSceneLoad({
     // Scene overrides arrive before the coalesced settings transaction. Do not
     // apply them through incremental loadScene while its blocking UI is pending.
     if (requestedRenderSettingsKey !== renderSettingsKey) return;
-    setDropReady(null);
-    setSceneReady(false);
     const controller = new AbortController();
     assetLoadRef.current = controller;
     const transitionId = ++loadTransitionRef.current;
@@ -231,12 +275,17 @@ export function useViewportSceneLoad({
     const rendering = !remount && completedRenderSettingsRef.current !== renderSettingsKey;
     const blocking = remount || rendering;
     if (blocking) {
+      setDropReady(null);
+      setSceneReady(false);
       blockingLoadRef.current = controller;
       handle.setPaused(true);
       setSceneLoad({ open: false, progress: 0, phase: "Preparing Scene", rendering });
     }
     void (async () => {
       let collected: EditorSceneLoadOptions | null = null;
+      let pendingIncrementalInstall: (() => void) | null = null;
+      let collectionCacheHit = false;
+      const round1 = (ms: number) => Math.round(ms * 10) / 10;
       const realize = async () => {
         if (!isCurrent()) return;
         if (appliedRenderSettingsRef.current !== renderSettingsKey) {
@@ -265,68 +314,190 @@ export function useViewportSceneLoad({
         const encodings = textureEncodingsRef.current;
         const catalog = assetRegistry?.list() ?? [];
         // Read before collecting, and again after: a payload whose revision moved meanwhile has none.
-        const payloadRevisionsBefore = viewportPayloadRevisions(catalog, getOpenDocuments());
-        const fontSources = catalog.map((asset) => ({ guid: asset.header.guid, path: asset.path, type: asset.header.type, payload: asset.header.payload }));
-        const bitmapFonts = new Set(fontGuidsForSceneRepresentation([scene], fontSources, "source", projectDocument?.settings.fonts.defaultFontGuid));
-        const required = sceneViewportRequiredAssets(scene, catalog, [
-          ...(JSON.parse(effectsAssetGuidsKey) as string[]),
-          ...bitmapFonts,
-          ...fontGuidsForSceneRepresentation([scene], fontSources, "msdf", projectDocument?.settings.fonts.defaultFontGuid),
+        const openDocsBefore = getOpenDocuments();
+        const payloadRevisionsBefore = viewportPayloadRevisions(catalog, openDocsBefore);
+        const openDocumentKeyBefore = viewportOpenDocumentKey(openDocsBefore);
+        const collectionCacheKey = JSON.stringify([
+          viewportAssetsKey,
+          materialLibraryKey,
+          areaEmissionKey,
+          textureLodKey,
+          effectsAssetGuidsKey,
+          projectDocument?.settings.fonts.defaultFontGuid ?? null,
+          projectDocument?.settings.fonts.globalFallback ?? null,
+          openDocumentKeyBefore,
+          [...payloadRevisionsBefore.entries()].sort(([a], [b]) => a.localeCompare(b)),
         ]);
-        // Independent collectors read at once; Materials wait for the Model payloads and Waters that name
-        // them, and Textures for the Sprites, Tilesets and Materials that sample them. Each is awaited in the
-        // order a serial pass ran them, so its first failure is the one reported.
-        const started = <T,>(work: Promise<T>): Promise<T> => { work.catch(() => undefined); return work; };
-        const spritesWork = started(collectPlaySpritePayloads(scene));
-        const tileContentWork = started(collectPlayTilemapContent(scene));
-        const watersWork = started(collectPlayWaterContent(required));
-        const renderTargetsWork = started(collectPlayRenderTargets(required));
-        const modelBytesWork = started(collectPlayModelBytes(scene, [], required));
-        const modelPayloadsWork = started(collectPlayModelPayloads(scene));
-        const materialsWork = started(Promise.all([modelPayloadsWork, watersWork]).then(([payloads, waterContent]) => collectPlayMaterialLibrary(
-          scene,
-          [],
-          [...modelSlotMaterialGuidsFromPayloads(payloads), ...[...waterContent.values()].flatMap((water) => water.materialGuid ? [water.materialGuid] : [])],
-        )));
-        const texturesWork = started(Promise.all([spritesWork, tileContentWork, materialsWork]).then(async ([spritePayloads, tiles, materialLibrary]) => {
-          const extraTextureGuids = [
-            ...environmentTextureGuidsFromScenes([scene]),
-            ...postProcessTextureGuidsFromScenes([scene]),
-            ...materialInstanceTextureGuidsFromScenes([scene]),
-            ...materialLibrary.textureGuids,
-            ...skyboxFaceGuidsFromScene(scene),
-            ...overlayTextureGuidsFromScene(scene),
-            ...(JSON.parse(effectsAssetGuidsKey) as string[]),
-          ];
-          return {
-            bytes: await collectPlayTextureBytes(spritePayloads, tiles.tilesets, extraTextureGuids),
-            pixelSizes: collectPlayTexturePixelSizes(spritePayloads, tiles.tilesets, extraTextureGuids),
+        const cachedCollection = getCachedViewportCollection(assetRegistry, collectionCacheKey, encodings);
+        let sprites: Awaited<ReturnType<typeof collectPlaySpritePayloads>>;
+        let tileContent: Awaited<ReturnType<typeof collectPlayTilemapContent>>;
+        let waters: Awaited<ReturnType<typeof collectPlayWaterContent>>;
+        let renderTargetAssets: Awaited<ReturnType<typeof collectPlayRenderTargets>>;
+        let modelBytes: Awaited<ReturnType<typeof collectPlayModelBytes>>;
+        let modelPayloads: Awaited<ReturnType<typeof collectPlayModelPayloads>>;
+        let materials: Awaited<ReturnType<typeof collectPlayMaterialLibrary>>;
+        let textureBytes: Map<string, Uint8Array>;
+        let texturePixelSizes: Map<string, { width: number; height: number }>;
+        let fontFacetypeBytes: Map<string, Uint8Array>;
+        let areaEmissions: Awaited<ReturnType<typeof collectPlayAreaEmissions>>;
+        let msdf: ReturnType<typeof fontMsdfMapsFromPairs>;
+        let fontFaceEntries: Awaited<ReturnType<typeof collectPlayFontFaceEntries>>;
+        let resolvedPayloadRevisions: Map<string, string>;
+        if (cachedCollection) {
+          collectionCacheHit = true;
+          sprites = cachedCollection.sprites;
+          tileContent = cachedCollection.tileContent;
+          waters = cachedCollection.waters;
+          renderTargetAssets = cachedCollection.renderTargetAssets;
+          modelBytes = cachedCollection.modelBytes;
+          modelPayloads = cachedCollection.modelPayloads;
+          materials = cachedCollection.materials;
+          textureBytes = cachedCollection.textureBytes;
+          texturePixelSizes = cachedCollection.texturePixelSizes;
+          fontFacetypeBytes = cachedCollection.fontFacetypeBytes;
+          areaEmissions = cachedCollection.areaEmissions;
+          msdf = cachedCollection.msdf;
+          fontFaceEntries = cachedCollection.fontFaceEntries;
+          resolvedPayloadRevisions = cachedCollection.payloadRevisions;
+        } else {
+          const fontSources = catalog.map((asset) => ({ guid: asset.header.guid, path: asset.path, type: asset.header.type, payload: asset.header.payload }));
+          const bitmapFonts = new Set(fontGuidsForSceneRepresentation([scene], fontSources, "source", projectDocument?.settings.fonts.defaultFontGuid));
+          const effectsAssetGuids = JSON.parse(effectsAssetGuidsKey) as string[];
+          const preserveSourceGuids = effectsAssetGuids.length > 0 ? new Set(effectsAssetGuids) : undefined;
+          const required = sceneViewportRequiredAssets(scene, catalog, [
+            ...effectsAssetGuids,
+            ...bitmapFonts,
+            ...fontGuidsForSceneRepresentation([scene], fontSources, "msdf", projectDocument?.settings.fonts.defaultFontGuid),
+          ]);
+          // Independent collectors read at once. When no open Model or Water tab can introduce
+          // unindexed references, Materials and Textures start immediately at t=0 from the
+          // transitive `required` header closure instead of waiting behind a 3-deep waterfall.
+          const started = <T,>(work: Promise<T>): Promise<T> => { work.catch(() => undefined); return work; };
+          const openDocs = getOpenDocuments();
+          const hasOpenModelOrWater = openDocs.some(
+            (doc) => doc.ref.kind === "model" || doc.ref.kind === "water",
+          );
+          const editorLod = {
+            enabled: editorTextureLodEnabled,
+            quality: editorTextureLodQuality,
           };
-        }));
-        const fontFacetypeWork = started(collectPlayFontFacetypeBytes(scene));
-        const areaEmissionsWork = started(collectPlayAreaEmissions([scene]));
-        const msdfWork = started(collectPlayFontMsdfPair(scene));
-        const fontFaceEntriesWork = started(collectPlayFontFaceEntries(bitmapFonts));
-        const sprites = await spritesWork;
-        controller.signal.throwIfAborted();
-        const tileContent = await tileContentWork;
-        const waters = await watersWork;
-        const renderTargetAssets = await renderTargetsWork;
-        controller.signal.throwIfAborted();
-        const modelBytes = await modelBytesWork;
-        controller.signal.throwIfAborted();
-        const modelPayloads = await modelPayloadsWork;
-        controller.signal.throwIfAborted();
-        const materials = await materialsWork;
-        controller.signal.throwIfAborted();
-        const { bytes: textureBytes, pixelSizes: texturePixelSizes } = await texturesWork;
-        controller.signal.throwIfAborted();
-        const fontFacetypeBytes = await fontFacetypeWork;
-        const areaEmissions = await areaEmissionsWork;
-        controller.signal.throwIfAborted();
-        const msdf = fontMsdfMapsFromPairs(await msdfWork);
-        controller.signal.throwIfAborted();
-        const fontFaceEntries = await fontFaceEntriesWork;
+          const catalogByGuid = new Map(catalog.map((asset) => [asset.header.guid, asset] as const));
+          const requiredMaterialGuids: string[] = [];
+          const prefetchedTextureGuids: string[] = [];
+          for (const guid of required) {
+            const asset = catalogByGuid.get(guid);
+            if (!asset) continue;
+            if (asset.header.type === "Material" || asset.header.type === "MaterialInstance") {
+              requiredMaterialGuids.push(guid);
+            } else if (asset.header.type === "Texture") {
+              prefetchedTextureGuids.push(guid);
+            }
+          }
+          const prefetchedTextureSet = new Set(prefetchedTextureGuids);
+          const spritesWork = started(collectPlaySpritePayloads(scene));
+          const tileContentWork = started(collectPlayTilemapContent(scene));
+          const watersWork = started(collectPlayWaterContent(required));
+          const renderTargetsWork = started(collectPlayRenderTargets(required));
+          const modelBytesWork = started(collectPlayModelBytes(scene, [], required));
+          const modelPayloadsWork = started(collectPlayModelPayloads(scene));
+          const materialsWork = started(
+            !hasOpenModelOrWater
+              ? collectPlayMaterialLibrary(scene, [], requiredMaterialGuids)
+              : Promise.all([modelPayloadsWork, watersWork]).then(([payloads, waterContent]) => collectPlayMaterialLibrary(
+                  scene,
+                  [],
+                  [...modelSlotMaterialGuidsFromPayloads(payloads), ...[...waterContent.values()].flatMap((water) => water.materialGuid ? [water.materialGuid] : [])],
+                )),
+          );
+          const prefetchedTexturesWork = prefetchedTextureGuids.length > 0
+            ? started(collectPlayTextureBytes(new Map(), new Map(), prefetchedTextureGuids, undefined, false, editorLod, preserveSourceGuids))
+            : null;
+          const texturesWork = started(Promise.all([spritesWork, tileContentWork, materialsWork]).then(async ([spritePayloads, tiles, materialLibrary]) => {
+            const extraTextureGuids = [
+              ...environmentTextureGuidsFromScenes([scene]),
+              ...postProcessTextureGuidsFromScenes([scene]),
+              ...materialInstanceTextureGuidsFromScenes([scene]),
+              ...materialLibrary.textureGuids,
+              ...skyboxFaceGuidsFromScene(scene),
+              ...overlayTextureGuidsFromScene(scene),
+              ...effectsAssetGuids,
+            ];
+            let bytes: Map<string, Uint8Array>;
+            if (prefetchedTexturesWork) {
+              const prefetched = await prefetchedTexturesWork;
+              const wantedFromPayloads = new Set<string>([
+                ...textureGuidsFromPlayPayloads(spritePayloads, tiles.tilesets),
+                ...extraTextureGuids,
+              ]);
+              const missing = [...wantedFromPayloads].filter((guid) => guid && !prefetchedTextureSet.has(guid));
+              const filtered = new Map<string, Uint8Array>();
+              for (const [guid, data] of prefetched) {
+                if (wantedFromPayloads.has(guid)) filtered.set(guid, data);
+              }
+              if (missing.length === 0) {
+                bytes = filtered;
+              } else {
+                const extra = await collectPlayTextureBytes(new Map(), new Map(), missing, undefined, false, editorLod, preserveSourceGuids);
+                for (const [guid, data] of extra) filtered.set(guid, data);
+                bytes = filtered;
+              }
+            } else {
+              bytes = await collectPlayTextureBytes(spritePayloads, tiles.tilesets, extraTextureGuids, undefined, false, editorLod, preserveSourceGuids);
+            }
+            return {
+              bytes,
+              pixelSizes: collectPlayTexturePixelSizes(spritePayloads, tiles.tilesets, extraTextureGuids),
+            };
+          }));
+          const fontFacetypeWork = started(collectPlayFontFacetypeBytes(scene));
+          const areaEmissionsWork = started(collectPlayAreaEmissions([scene]));
+          const msdfWork = started(collectPlayFontMsdfPair(scene));
+          const fontFaceEntriesWork = started(collectPlayFontFaceEntries(bitmapFonts));
+          sprites = await spritesWork;
+          controller.signal.throwIfAborted();
+          tileContent = await tileContentWork;
+          waters = await watersWork;
+          renderTargetAssets = await renderTargetsWork;
+          controller.signal.throwIfAborted();
+          modelBytes = await modelBytesWork;
+          controller.signal.throwIfAborted();
+          modelPayloads = await modelPayloadsWork;
+          controller.signal.throwIfAborted();
+          materials = await materialsWork;
+          controller.signal.throwIfAborted();
+          ({ bytes: textureBytes, pixelSizes: texturePixelSizes } = await texturesWork);
+          controller.signal.throwIfAborted();
+          fontFacetypeBytes = await fontFacetypeWork;
+          areaEmissions = await areaEmissionsWork;
+          controller.signal.throwIfAborted();
+          msdf = fontMsdfMapsFromPairs(await msdfWork);
+          controller.signal.throwIfAborted();
+          fontFaceEntries = await fontFaceEntriesWork;
+          const openDocsAfter = getOpenDocuments();
+          resolvedPayloadRevisions = stableViewportPayloadRevisions(
+            payloadRevisionsBefore,
+            viewportPayloadRevisions(assetRegistry?.list() ?? [], openDocsAfter),
+          );
+          if (isCurrent() && viewportOpenDocumentKey(openDocsAfter) === openDocumentKeyBefore) {
+            putCachedViewportCollection(assetRegistry, collectionCacheKey, {
+              sprites,
+              tileContent,
+              waters,
+              renderTargetAssets,
+              modelBytes,
+              modelPayloads,
+              materials,
+              textureBytes,
+              texturePixelSizes,
+              fontFacetypeBytes,
+              areaEmissions,
+              msdf,
+              fontFaceEntries,
+              payloadRevisions: resolvedPayloadRevisions,
+              encodings: new Map([...textureBytes.keys()].map((guid): [string, string] => [guid, encodings.get(guid) ?? ""])),
+            });
+          }
+        }
         const fontCss = collectPlayFontCssStacks();
         if (!isCurrent()) return;
         await handle.registerFonts(fontFaceEntries);
@@ -336,10 +507,7 @@ export function useViewportSceneLoad({
           spritePayloads: sprites,
           tilemaps: tileContent.tilemaps,
           waters,
-          payloadRevisions: stableViewportPayloadRevisions(
-            payloadRevisionsBefore,
-            viewportPayloadRevisions(assetRegistry?.list() ?? [], getOpenDocuments()),
-          ),
+          payloadRevisions: resolvedPayloadRevisions,
           ...renderTargetAssets,
           tilesets: tileContent.tilesets,
           textureBytes,
@@ -363,13 +531,16 @@ export function useViewportSceneLoad({
             assets,
             materialDocuments: materials.documents,
             materialFunctions: materials.functions,
+            budgetMs: 24,
             onProgress: (progress) => {
               if (isCurrent()) setSceneLoad({ open: true, progress: 20 + 25 * progress, phase: "Realizing Scene", rendering });
             },
           };
         } else {
-          handle.setMaterialDocuments(materials.documents, materials.functions);
-          handle.setMeshAssets(assets);
+          pendingIncrementalInstall = () => {
+            handle.setMaterialDocuments(materials.documents, materials.functions);
+            handle.setMeshAssets(assets);
+          };
         }
         if (isCurrent()) {
           appliedAssetsRef.current = {
@@ -381,37 +552,93 @@ export function useViewportSceneLoad({
       };
       try {
         if (blocking) {
+          const loadStart = performance.now();
           const canvas = canvasRef.current;
           if (!canvas) return;
           await waitForCanvasSize(canvas, controller.signal);
+          const waitCanvasMs = round1(performance.now() - loadStart);
           if (!isCurrent()) return;
           setSceneLoad({ open: true, progress: 0, phase: "Preparing Scene", rendering });
+          let collectMs = 0;
+          let realizeMs = 0;
+          let modelsReadyMs = 0;
+          let texturesReadyMs = 0;
+          let warmShadersMs = 0;
+          let presentFirstFrameMs = 0;
           await runSceneViewportBlockingLoad({
             signal: controller.signal,
-            realize,
-            collect: applyCollectedAssets,
+            dialogAlreadyPainted: remount,
+            realize: async () => {
+              const t0 = performance.now();
+              await realize();
+              realizeMs = round1(performance.now() - t0);
+            },
+            collect: async () => {
+              const t0 = performance.now();
+              await applyCollectedAssets();
+              collectMs = round1(performance.now() - t0);
+            },
             whenModelsReady: async () => {
               if (!isCurrent()) return;
+              const t0 = performance.now();
               await handle.whenEditorModelsReady();
+              modelsReadyMs = round1(performance.now() - t0);
               if (!isCurrent()) return;
+              const t1 = performance.now();
               await handle.whenMaterialTexturesReady();
+              texturesReadyMs = round1(performance.now() - t1);
             },
             warmShaders: async (onCount) => {
               if (!isCurrent()) return;
+              const t0 = performance.now();
               await handle.prewarmSceneMaterials(undefined, onCount);
+              warmShadersMs = round1(performance.now() - t0);
             },
             presentFirstFrame: async () => {
               if (!isCurrent()) return;
+              const t0 = performance.now();
               await handle.presentFirstFrame();
+              presentFirstFrameMs = round1(performance.now() - t0);
             },
             onProgress: (progress, phase, count) => {
               if (!isCurrent()) return;
               setSceneLoad({ open: true, progress, phase, count, rendering });
             },
           });
+          if (isCurrent()) {
+            recordEditorViewportLoadTimings({
+              blocking: true,
+              remount,
+              cacheHit: collectionCacheHit,
+              waitCanvasMs,
+              collectMs,
+              realizeMs,
+              modelsReadyMs,
+              texturesReadyMs,
+              warmShadersMs,
+              presentFirstFrameMs,
+              totalMs: round1(performance.now() - loadStart),
+            });
+          }
         } else {
-          await realize();
           await applyCollectedAssets();
+          if (!isCurrent()) return;
+          const commitIncremental = () => {
+            pendingIncrementalInstall?.();
+            if (appliedRenderSettingsRef.current !== renderSettingsKey) {
+              handle.setRenderSettings(sceneViewportRenderSettings(renderSettingsKey, environmentSettingsRef.current));
+              appliedRenderSettingsRef.current = renderSettingsKey;
+            }
+            if (appliedSceneRef.current?.scene !== editorScene || appliedSceneRef.current.handle !== handle) {
+              handle.loadScene(editorScene, { sceneAssetGuid: sceneAssetGuidRef.current });
+              appliedSceneRef.current = { scene: editorScene, handle };
+            }
+          };
+          if (pendingIncrementalInstall && handle.batchEditorApply) {
+            handle.batchEditorApply(commitIncremental);
+          } else {
+            commitIncremental();
+          }
           if (isCurrent()) {
             await handle.whenEditorModelsReady();
           }
@@ -457,6 +684,8 @@ export function useViewportSceneLoad({
     materialLibraryKey,
     areaEmissionKey,
     textureLodKey,
+    editorTextureLodEnabled,
+    editorTextureLodQuality,
     effectsAssetGuidsKey,
     collectPlaySpritePayloads,
     collectPlayWaterContent,

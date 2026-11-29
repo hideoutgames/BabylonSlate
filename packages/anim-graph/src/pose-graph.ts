@@ -80,33 +80,77 @@ export function isPoseAssetNodeType(type: string): boolean {
   return isPoseClipNodeType(type) || isBlendSpacePlayerType(type);
 }
 
+const PINS_EMPTY: readonly string[] = Object.freeze([]);
+const PINS_POSE: readonly string[] = Object.freeze(["pose"]);
+const PINS_FRAME: readonly string[] = Object.freeze(["frame"]);
+const PINS_SOURCE: readonly string[] = Object.freeze(["source"]);
+const PINS_SOURCE_POSE: readonly string[] = Object.freeze(["sourcePose"]);
+const PINS_AB: readonly string[] = Object.freeze(["a", "b"]);
+const PINS_BASE_ADDITIVE: readonly string[] = Object.freeze(["base", "additive"]);
+const PINS_TRUE_FALSE_POSE: readonly string[] = Object.freeze(["truePose", "falsePose"]);
+const PINS_TRUE_FALSE_FRAME: readonly string[] = Object.freeze(["trueFrame", "falseFrame"]);
+const PINS_LAYERED_BY_COUNT: Array<readonly string[] | undefined> = [];
+const PINS_POSE_INT_BY_COUNT: Array<readonly string[] | undefined> = [];
+const PINS_FRAME_INT_BY_COUNT: Array<readonly string[] | undefined> = [];
+
 /** The pose (or frame) inputs of a node type, in order; `count` is a Blend Poses By Int / Select By Int's or a Layered Blend Per Bone's. */
-export function poseInputPins(type: string, count?: unknown): string[] {
+export function poseInputPins(type: string, count?: unknown): readonly string[] {
   switch (type) {
-    case ANIM_POSE_LAYERED_BLEND_TYPE:
-      return ["basePose", ...Array.from({ length: layeredBlendInputCount(count) }, (_, index) => `blendPose${index}`)];
+    case ANIM_POSE_LAYERED_BLEND_TYPE: {
+      const n = layeredBlendInputCount(count);
+      let pins = PINS_LAYERED_BY_COUNT[n];
+      if (!pins) {
+        const list = ["basePose"];
+        for (let i = 0; i < n; i++) list.push(`blendPose${i}`);
+        pins = PINS_LAYERED_BY_COUNT[n] = Object.freeze(list);
+      }
+      return pins;
+    }
     case ANIM_POSE_SAVE_CACHED_TYPE:
-      return ["pose"];
+    case ANIM_POSE_OUTPUT_TYPE:
+      return PINS_POSE;
     case ANIM_POSE_APPLY_ADDITIVE_TYPE:
-      return ["base", "additive"];
+      return PINS_BASE_ADDITIVE;
     case ANIM_POSE_SLOT_TYPE:
     case ANIM_FRAME_SLOT_TYPE:
-      return ["source"];
+      return PINS_SOURCE;
     case ANIM_CONTROL_TRANSFORM_BONE_TYPE:
     case ANIM_CONTROL_LOOK_AT_TYPE:
     case ANIM_CONTROL_TWO_BONE_IK_TYPE:
     case ANIM_CONTROL_SPRING_BONES_TYPE:
     case ANIM_CONTROL_FOOT_PLACEMENT_TYPE:
-      return ["sourcePose"];
-    case ANIM_POSE_OUTPUT_TYPE: return ["pose"];
-    case ANIM_FRAME_OUTPUT_TYPE: return ["frame"];
-    case ANIM_POSE_BLEND_TYPE: return ["a", "b"];
-    case ANIM_POSE_BLEND_BY_BOOL_TYPE: return ["truePose", "falsePose"];
-    case ANIM_FRAME_SELECT_BY_BOOL_TYPE: return ["trueFrame", "falseFrame"];
-    case ANIM_POSE_BLEND_BY_INT_TYPE: return Array.from({ length: inputCount(count) }, (_, index) => `pose${index}`);
-    case ANIM_FRAME_SELECT_BY_INT_TYPE: return Array.from({ length: inputCount(count) }, (_, index) => `frame${index}`);
-    case ANIM_FRAME_FLIP_TYPE: return ["frame"];
-    default: return [];
+      return PINS_SOURCE_POSE;
+    case ANIM_FRAME_OUTPUT_TYPE:
+    case ANIM_FRAME_FLIP_TYPE:
+      return PINS_FRAME;
+    case ANIM_POSE_BLEND_TYPE:
+      return PINS_AB;
+    case ANIM_POSE_BLEND_BY_BOOL_TYPE:
+      return PINS_TRUE_FALSE_POSE;
+    case ANIM_FRAME_SELECT_BY_BOOL_TYPE:
+      return PINS_TRUE_FALSE_FRAME;
+    case ANIM_POSE_BLEND_BY_INT_TYPE: {
+      const n = inputCount(count);
+      let pins = PINS_POSE_INT_BY_COUNT[n];
+      if (!pins) {
+        const list: string[] = [];
+        for (let i = 0; i < n; i++) list.push(`pose${i}`);
+        pins = PINS_POSE_INT_BY_COUNT[n] = Object.freeze(list);
+      }
+      return pins;
+    }
+    case ANIM_FRAME_SELECT_BY_INT_TYPE: {
+      const n = inputCount(count);
+      let pins = PINS_FRAME_INT_BY_COUNT[n];
+      if (!pins) {
+        const list: string[] = [];
+        for (let i = 0; i < n; i++) list.push(`frame${i}`);
+        pins = PINS_FRAME_INT_BY_COUNT[n] = Object.freeze(list);
+      }
+      return pins;
+    }
+    default:
+      return PINS_EMPTY;
   }
 }
 
@@ -121,14 +165,24 @@ export function layeredBlendInputCount(value: unknown): number {
   return Number.isFinite(count) ? Math.max(1, Math.min(16, Math.round(count))) : 1;
 }
 
+const layeredBlendFilterCache = new WeakMap<
+  SerializedGraphNode,
+  { count: number; layers: unknown; filters: AnimBranchFilter[][] }
+>();
+
 /** Each blend input's branch filters, as stored on a Layered Blend Per Bone (`layers[i].branches`). */
 export function layeredBlendFilters(node: SerializedGraphNode): AnimBranchFilter[][] {
   const count = layeredBlendInputCount(node.data.count);
-  const layers = Array.isArray(node.data.layers) ? node.data.layers : [];
-  return Array.from({ length: count }, (_, index) => {
+  const layersRaw = node.data.layers;
+  const cached = layeredBlendFilterCache.get(node);
+  if (cached && cached.count === count && cached.layers === layersRaw) return cached.filters;
+  const layers = Array.isArray(layersRaw) ? layersRaw : [];
+  const filters = Array.from({ length: count }, (_, index) => {
     const layer = layers[index] as { branches?: unknown } | undefined;
     return normalizeAnimBranchFilters(layer?.branches);
   });
+  layeredBlendFilterCache.set(node, { count, layers: layersRaw, filters });
+  return filters;
 }
 
 /** Skeletal controls: nodes that change bones of the pose they take, each naming the bone it changes. */
@@ -160,8 +214,8 @@ export function cachedPoseNodeTitle(type: string, name: string): string {
 
 export interface PoseGraphIndex {
   nodes: Map<string, SerializedGraphNode>;
-  /** The node wired into each pose input, keyed `nodeId\0pinId`. */
-  poseSource: Map<string, string>;
+  /** Incoming pose wires per target node: `targetNodeId -> (pinId -> sourceNode)`. */
+  inputsByNode: Map<string, Map<string, SerializedGraphNode>>;
   /** The output node, or undefined in a graph that lost it. */
   output: SerializedGraphNode | undefined;
 }
@@ -172,23 +226,32 @@ const poseIndexes = new WeakMap<SerializedGraph, PoseGraphIndex>();
 export function poseGraphIndex(graph: SerializedGraph): PoseGraphIndex {
   let index = poseIndexes.get(graph);
   if (!index) {
-    const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
-    const poseSource = new Map<string, string>();
-    for (const edge of graph.edges) {
-      const target = nodes.get(edge.target);
-      if (!target || !edge.targetHandle || !nodes.has(edge.source)) continue;
-      if (!poseInputPins(target.type, target.data.count).includes(edge.targetHandle)) continue;
-      poseSource.set(`${edge.target}\u0000${edge.targetHandle}`, edge.source);
+    const nodes = new Map<string, SerializedGraphNode>();
+    let output: SerializedGraphNode | undefined;
+    for (let i = 0; i < graph.nodes.length; i++) {
+      const node = graph.nodes[i]!;
+      nodes.set(node.id, node);
+      if (!output && isPoseOutputType(node.type)) output = node;
     }
-    index = { nodes, poseSource, output: graph.nodes.find((node) => isPoseOutputType(node.type)) };
+    const inputsByNode = new Map<string, Map<string, SerializedGraphNode>>();
+    for (let i = 0; i < graph.edges.length; i++) {
+      const edge = graph.edges[i]!;
+      const target = nodes.get(edge.target);
+      const source = nodes.get(edge.source);
+      if (!target || !source || !edge.targetHandle) continue;
+      if (!poseInputPins(target.type, target.data.count).includes(edge.targetHandle)) continue;
+      let byPin = inputsByNode.get(edge.target);
+      if (!byPin) inputsByNode.set(edge.target, (byPin = new Map()));
+      byPin.set(edge.targetHandle, source);
+    }
+    index = { nodes, inputsByNode, output };
     poseIndexes.set(graph, index);
   }
   return index;
 }
 
 export function poseInputSource(index: PoseGraphIndex, nodeId: string, pin: string): SerializedGraphNode | undefined {
-  const source = index.poseSource.get(`${nodeId}\u0000${pin}`);
-  return source === undefined ? undefined : index.nodes.get(source);
+  return index.inputsByNode.get(nodeId)?.get(pin);
 }
 
 /** A node's stored value for a data input (`default:<pin>`), else `fallback`. */
@@ -232,17 +295,24 @@ export function poseClipRootMotion(node: SerializedGraphNode): AnimClipRootMotio
   return motion ?? undefined;
 }
 
+const clipDataCache = new WeakMap<SerializedGraphNode, PoseClipData>();
+
 export function poseClipData(node: SerializedGraphNode): PoseClipData {
-  const data = node.data;
-  const durationMs = typeof data.durationMs === "number" && Number.isFinite(data.durationMs) && data.durationMs > 0
-    ? data.durationMs
-    : 1000;
-  return {
-    assetGuid: typeof data.assetGuid === "string" ? data.assetGuid : "",
-    clipName: typeof data.clipName === "string" ? data.clipName : "",
-    durationMs,
-    loop: data.loop !== false,
-  };
+  let cached = clipDataCache.get(node);
+  if (!cached) {
+    const data = node.data;
+    const durationMs = typeof data.durationMs === "number" && Number.isFinite(data.durationMs) && data.durationMs > 0
+      ? data.durationMs
+      : 1000;
+    cached = {
+      assetGuid: typeof data.assetGuid === "string" ? data.assetGuid : "",
+      clipName: typeof data.clipName === "string" ? data.clipName : "",
+      durationMs,
+      loop: data.loop !== false,
+    };
+    clipDataCache.set(node, cached);
+  }
+  return cached;
 }
 
 /**
@@ -319,19 +389,30 @@ export interface BlendSpaceNodeSample {
  */
 export type ResolvedClipAdditive = { base: "restPose" } | ({ base: "clip" } & AnimAdditiveBase);
 
+const REST_POSE_ADDITIVE: ResolvedClipAdditive = Object.freeze({ base: "restPose" });
+const resolvedAdditiveCache = new WeakMap<object, ResolvedClipAdditive | null>();
+
 /** A resolved additive base, as stored; undefined for a clip that is not additive. */
 export function parseResolvedClipAdditive(value: unknown): ResolvedClipAdditive | undefined {
   if (!value || typeof value !== "object") return undefined;
+  let cached = resolvedAdditiveCache.get(value);
+  if (cached !== undefined) return cached ?? undefined;
   const record = value as Record<string, unknown>;
-  if (record.base === "restPose") return { base: "restPose" };
-  if (record.base !== "clip" || typeof record.clipAssetGuid !== "string" || !record.clipAssetGuid) return undefined;
-  const time = typeof record.normalisedTime === "number" && Number.isFinite(record.normalisedTime) ? record.normalisedTime : 0;
-  return {
-    base: "clip",
-    clipAssetGuid: record.clipAssetGuid,
-    clipName: typeof record.clipName === "string" ? record.clipName : "",
-    normalisedTime: Math.min(1, Math.max(0, time)),
-  };
+  if (record.base === "restPose") {
+    cached = REST_POSE_ADDITIVE;
+  } else if (record.base !== "clip" || typeof record.clipAssetGuid !== "string" || !record.clipAssetGuid) {
+    cached = null;
+  } else {
+    const time = typeof record.normalisedTime === "number" && Number.isFinite(record.normalisedTime) ? record.normalisedTime : 0;
+    cached = {
+      base: "clip",
+      clipAssetGuid: record.clipAssetGuid,
+      clipName: typeof record.clipName === "string" ? record.clipName : "",
+      normalisedTime: Math.min(1, Math.max(0, time)),
+    };
+  }
+  resolvedAdditiveCache.set(value, cached);
+  return cached ?? undefined;
 }
 
 /** The Blend Space a Blend Space Player names, as `resolveAnimGraphClips` stores it on the node. */

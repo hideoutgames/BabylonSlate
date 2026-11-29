@@ -1,4 +1,4 @@
-import { browserDeviceFacts, classIdForAssetPath, createSaveStorageServer, newGuid, newSessionSeed } from "@haptic/core";
+import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
@@ -39,7 +39,7 @@ import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import { pixelatedExtend, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
-import { playerDecoderPaths } from "./decoder-paths";
+import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
 import {
   createGameAudioSourceLoader,
@@ -199,7 +199,7 @@ function initializePlayer(
   const { canvas, game } = options;
   own(() => game.dispose?.());
   const manifest: GameManifest = game.manifest;
-  const classAssetGuids = new Set(manifest.assets.flatMap((entry) => entry.type === "Class" ? [entry.guid] : []));
+  const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));
   /**
    * The light parts a load's Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a
    * Load On Demand one), as editor Play prepares them: `assets` are the load's catalog entries.
@@ -320,6 +320,7 @@ function initializePlayer(
     navmeshBytes: content.navmeshBytes,
     navBlockers: navDebugBlockersFromActors(scene.actors),
     ...playerDecoderPaths(),
+    workerDecoders: playerCanUseWorkerDecoders(),
     onPostProcessDiagnostic: (diagnostic) => {
       const message = postProcessDiagnosticMessage(diagnostic, (guid) => manifest.assets.find((entry) => entry.guid === guid)?.name);
       options.onConsoleEvent?.({
@@ -445,6 +446,18 @@ function initializePlayer(
       if (worker) worker.postControl(result);
       else runtime?.applyRagdollPoseCaptured(result);
     },
+    onAnimVisibility: (visible, maxSlotId) => {
+      if (worker) worker.postControl({ type: "animVisibility", visible, maxSlotId });
+      else runtime?.setAnimVisibility(visible, maxSlotId);
+    },
+    onInsideFrustum: (inside, maxWatchId, serial) => {
+      if (worker) worker.postControl({ type: "insideFrustum", inside, maxWatchId, serial });
+      else runtime?.applyInsideFrustum(inside, serial);
+    },
+    onSharedSnapshotTick: (tickIndex) => {
+      lastWorkerTickIndex = tickIndex;
+      ticks = tickIndex;
+    },
     onRuntimeOutputChanged: (settings) => { runtimeOutput = settings; outputChanged(settings); options.onRenderOutputChanged?.(settings); },
   });
   own(() => { try { handle.dispose(); } finally { onViewReleased(handle.whenReleased()); } });
@@ -551,7 +564,7 @@ function initializePlayer(
     scenes,
     // Runtime Class lookups use the class id only, as in Editor Play.
     classAssetGuids: Object.fromEntries(manifest.assets.flatMap(entry => {
-      const classId = entry.type === "Class" ? entry.classId ?? (entry.assetPath ? classIdForAssetPath(entry.assetPath) : undefined) : undefined;
+      const classId = isClassAssetType(entry.type) ? entry.classId ?? (entry.assetPath ? classIdForAssetPath(entry.assetPath) : undefined) : undefined;
       return classId ? [[classId, entry.guid]] : [];
     })),
     consoleCommands: manifestConsoleCommands(manifest, game.scripts),
@@ -1097,6 +1110,10 @@ function initializePlayer(
       );
       ticks = lastWorkerTickIndex;
       handle.pushSnapshot(buffer);
+    });
+    worker.onSnapshotNotify?.(() => {
+      if (halted) return;
+      handle.notifySharedSnapshot?.();
     });
     worker.postControl(loadControl);
     publishAssetStates();

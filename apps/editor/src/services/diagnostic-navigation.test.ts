@@ -89,7 +89,7 @@ describe("sessionReportNavigation", () => {
   it.each([
     ["a Class event graph node, reported by path", { assetGuid: "assets/Hero.class.hasset", nodeId: "print" }, "graph"],
     ["a Class function graph node, reported by path", { assetGuid: "assets/Hero.class.hasset", nodeId: "fn-node", graphId: "jump" }, "graph"],
-    ["an Execute JavaScript body line", { assetGuid: "assets/Hero.class.hasset", nodeId: "js", bodyLine: 4 }, "graph"],
+    ["an Execute Script body line", { assetGuid: "assets/Hero.class.hasset", nodeId: "js", bodyLine: 4 }, "graph"],
     ["a Class node in an exported build, reported by guid", { assetGuid: "hero-guid", nodeId: "print" }, "graph"],
     ["a Behaviour Tree node", { assetGuid: "patrol-guid", btNodeId: "task" }, "behaviour-tree"],
     ["an Animation Graph object", { assetGuid: "assets/Locomotion.animgraph.hasset", nodeId: "n", graphId: "animation-object" }, "anim-graph-3d"],

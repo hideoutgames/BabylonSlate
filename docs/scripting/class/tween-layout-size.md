@@ -11,7 +11,7 @@ Resizes a 2D layout component from size A to size B over Duration seconds.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target | ActorComponent Reference | 2D layout component such as a box or scroll box. 2D Padding is not supported. |
+| Target | ActorComponent Reference | 2D layout component such as a box or scroll box. |
 | A | Vector2 |  |
 | B | Vector2 |  |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |

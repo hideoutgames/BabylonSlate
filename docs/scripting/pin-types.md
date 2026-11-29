@@ -31,6 +31,7 @@ A variable can also hold an **Array** or a **Map** of a type, and many nodes hav
 
 - An Int connects to a Float pin directly. Going the other way needs [Float To Int](class/float-to-int.md).
 - An object connects to a pin for its own class or any parent class, so every actor fits an **Actor** pin and every object fits an **Object** pin. To go the other way, use [Cast To](class/cast-to.md).
+- A node with a Class picked on it, such as [Spawn Actor (Async)](class/spawn-actor-async.md), [Get Actor Of Class](class/get-actor-of-class.md), [Get Component](class/get-component.md) or [Create Object](class/create-object.md), returns that Class, and [Create Scene Layer](class/create-scene-layer.md) returns the picked asset's Scene Layer, so their outputs need no Cast To. With the Class input connected, the output takes the Class of what is connected.
 - Class pins accept a class or any of its subclasses, but not an object.
 - Asset pins need the same asset type. A Material Instance also fits a Material pin, and a Render Target Texture fits a Texture pin.
 - Structure and Enum pins need exactly the same Structure or Enum.

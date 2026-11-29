@@ -3,6 +3,8 @@ import {
   cloneSaveGameValue,
   DEFORMER_PROPERTY_KEYS,
   emptyWaterSample,
+  EULER_SCRATCH,
+  eulerToQuatScratch,
   idleDeviceMotion,
   lookAtRotator,
   randomInt,
@@ -26,12 +28,18 @@ import {
   SceneCameraManager,
   SceneLayer,
   dispatchInterface,
+  writeObservedPose,
+  writeObservedPosition,
+  writeObservedRotation,
+  writeObservedScale,
+  writeObservedTransform,
   type InterfaceDispatchTarget,
 } from "@haptic/object-model";
 import { animExitTimeReached } from "@haptic/anim-graph";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { createUnavailableEditorDataApi } from "@haptic/scripting";
 import { RuntimeDataCatalog } from "./data-catalog";
+import { JOYSTICK_2D_VECTOR_KEY } from "./joystick2d-runtime";
 import { captureActorReferences, setCaptureProperty } from "./render-targets";
 import { callNativeComponentFunction, type ComponentFunctionHost } from "./script-component-functions";
 import type {
@@ -80,6 +88,16 @@ const NO_BT_HOOK = (): undefined => undefined;
 /** The arguments of a call that passes none: shared, so nothing may write to it. */
 const NO_ARGS: Record<string, unknown> = Object.freeze({});
 const NO_GAMEPAD_CONNECTIONS: NonNullable<ScriptContext["gamepadConnections"]> = Object.freeze([]);
+const EMPTY_IGNORE_IDS: string[] = Object.freeze([]) as unknown as string[];
+const EMPTY_TRACE_OPTIONS = Object.freeze({ ignoreActorIds: EMPTY_IGNORE_IDS });
+/** Shared COW ownership WeakSet matching compiled script modules (`cow-helpers.ts`). */
+const COW_UNIQUE_KEY = Symbol.for("haptic.cow.unique");
+function markContainerShared(value: unknown): void {
+  if (value !== null && typeof value === "object") {
+    const set = (globalThis as Record<symbol, WeakSet<object> | undefined>)[COW_UNIQUE_KEY];
+    set?.delete(value);
+  }
+}
 
 const ASSET_LOADING_UNAVAILABLE = "Asset loading is unavailable in this host";
 
@@ -117,6 +135,30 @@ export interface ScriptContextHost extends ComponentFunctionHost {
   ): { error: unknown } | null;
   invokeEntry(owner: EngineObject | null, script: CompiledScript, exportName: string, fn: (ctx: ScriptContext) => unknown, ctx: ScriptContext): unknown;
   reportLatentError(error: unknown, owner: EngineObject | null): void;
+  acquireContext(
+    self: EngineObject | null,
+    deltaSeconds: number,
+    tickIndex: number,
+    commandArgs?: Record<string, unknown>,
+    extras?: ScriptExtras,
+    flowNamespace?: string,
+    callerOwner?: EngineObject | null,
+  ): PooledScriptContext;
+  releaseContext(ctx: PooledScriptContext): void;
+}
+
+/** A `ScriptContext` that `ScriptHost` can reset and reuse across synchronous calls. */
+export interface PooledScriptContext extends ScriptContext {
+  reset(
+    self: EngineObject | null,
+    deltaSeconds: number,
+    tickIndex: number,
+    commandArgs?: Record<string, unknown>,
+    extras?: ScriptExtras,
+    flowNamespace?: string,
+    callerOwner?: EngineObject | null,
+  ): void;
+  release(): void;
 }
 
 /** Builds a context for one script call; see `ScriptHost.createContext`. */
@@ -127,7 +169,8 @@ export type ScriptContextConstructor = new (
   commandArgs?: Record<string, unknown>,
   extras?: ScriptExtras,
   flowNamespace?: string,
-) => ScriptContext;
+  callerOwner?: EngineObject | null,
+) => PooledScriptContext;
 
 /** The members a context holds as its own values, set when it is built. */
 type CallValueKey =
@@ -181,16 +224,104 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     worldDirection: hit?.worldDirection ?? { x: 0, y: 0, z: 0 },
   });
 
-  const queryOptions = (channel: string | undefined, actorsToIgnore: readonly (Actor | null)[] | undefined) => ({
-    ignoreActorIds: [
-      ...new Set(
-        (Array.isArray(actorsToIgnore) ? actorsToIgnore : [])
-          .filter((actor): actor is Actor => actor instanceof Actor && !actor.destroyed)
-          .map((actor) => actor.guid),
-      ),
-    ],
-    ...(channel ? { channel } : {}),
-  });
+  const ignoreActorIdsOf = (actorsToIgnore: readonly (Actor | null)[] | undefined): string[] => {
+    if (!Array.isArray(actorsToIgnore) || actorsToIgnore.length === 0) return EMPTY_IGNORE_IDS;
+    const ids: string[] = [];
+    let seen: Set<string> | undefined;
+    for (let i = 0; i < actorsToIgnore.length; i++) {
+      const actor = actorsToIgnore[i];
+      if (!(actor instanceof Actor) || actor.destroyed) continue;
+      if (ids.length === 0) {
+        ids.push(actor.guid);
+      } else {
+        if (!seen) seen = new Set(ids);
+        if (!seen.has(actor.guid)) {
+          seen.add(actor.guid);
+          ids.push(actor.guid);
+        }
+      }
+    }
+    return ids.length > 0 ? ids : EMPTY_IGNORE_IDS;
+  };
+
+  const queryOptions = (channel: string | undefined, actorsToIgnore: readonly (Actor | null)[] | undefined) => {
+    const ignoreActorIds = ignoreActorIdsOf(actorsToIgnore);
+    if (!channel && ignoreActorIds === EMPTY_IGNORE_IDS) return EMPTY_TRACE_OPTIONS;
+    return channel ? { ignoreActorIds, channel } : { ignoreActorIds };
+  };
+
+  const functionRecord = (value: unknown): Record<string, unknown> =>
+    (value && typeof value === "object" && !Array.isArray(value) ? value : NO_ARGS) as Record<string, unknown>;
+
+  const handleFunctionError = (
+    error: unknown,
+    receiver: EngineObject | null,
+    extras: ScriptExtras | undefined,
+  ): void => {
+    if (extras?.saveMigrationData || isInfiniteLoopError(error)) throw error;
+    host.reportLatentError(error, receiver);
+  };
+
+  const runFunctionChain = (
+    scripts: readonly LoadedScript[],
+    start: number,
+    initialResult: unknown,
+    receiver: EngineObject | null,
+    functionName: string,
+    fnArgs: Record<string, unknown>,
+    deltaSeconds: number,
+    tickIndex: number,
+    nestedExtras: ScriptExtras | undefined,
+    nestedCallerOwner: EngineObject | null,
+    contextOwner: EngineObject | null,
+    callerExtras: ScriptExtras | undefined,
+  ): Record<string, unknown> | PromiseLike<Record<string, unknown>> => {
+    if (start > 0 && receiver && !host.canInvokeOwner(receiver)) return functionRecord(initialResult);
+    let result = initialResult;
+    for (let index = start; index < scripts.length; index++) {
+      const entry = scripts[index]!;
+      const fn = entry.exports[functionName];
+      if (typeof fn !== "function") continue;
+      const nested = host.acquireContext(
+        receiver, deltaSeconds, tickIndex, fnArgs, nestedExtras, entry.script.assetGuid, nestedCallerOwner,
+      );
+      let keepNested = false;
+      try {
+        const value = host.invokeEntry(receiver, entry.script, functionName, fn as (ctx: ScriptContext) => unknown, nested);
+        if (isThenable(value)) {
+          keepNested = true;
+          const previous = result;
+          // A `TickWait` chain: the caller resumes in the tick the function finished in.
+          return TickWait.from(value).then(
+            (resolved) => {
+              if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
+              return runFunctionChain(
+                scripts, index + 1, resolved, receiver, functionName, fnArgs,
+                deltaSeconds, tickIndex, nestedExtras, nestedCallerOwner, contextOwner, callerExtras,
+              );
+            },
+            (error) => {
+              // A wait that was replaced, or that Stop ended, ends the caller's graph too:
+              // continuing would run the nodes after the Call at once, with default outputs.
+              if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed") throw error;
+              if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
+              handleFunctionError(error, receiver, callerExtras);
+              return runFunctionChain(
+                scripts, index + 1, previous, receiver, functionName, fnArgs,
+                deltaSeconds, tickIndex, nestedExtras, nestedCallerOwner, contextOwner, callerExtras,
+              );
+            },
+          );
+        }
+        result = value;
+      } catch (error) {
+        handleFunctionError(error, receiver, callerExtras);
+      } finally {
+        if (!keepNested) host.releaseContext(nested);
+      }
+    }
+    return functionRecord(result);
+  };
 
   // The handle's Id is the number in the voice id (`script:<Id>`); 0 when no host names voices.
   /** Set Variable on an object, once any asset it needs is loaded: the property's own write path, then its refresh. */
@@ -263,19 +394,22 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
   };
 
   class Context implements Pick<ScriptContext, CallValueKey> {
-    // A context is built for every script call, so it holds only what differs per call; the rest are
-    // accessors on the prototype.
-    self: ScriptContext["self"];
-    deltaSeconds: number;
-    tickIndex: number;
-    debugTrace: ScriptContext["debugTrace"];
-    commandArgs: ScriptContext["commandArgs"];
+    // A context is pooled across synchronous script calls; `reset` rebinds its
+    // per-call fields and `release` clears object references before pooling.
+    self: ScriptContext["self"] = null;
+    deltaSeconds = 0;
+    tickIndex = 0;
+    debugTrace: ScriptContext["debugTrace"] = null;
+    commandArgs: ScriptContext["commandArgs"] = NO_ARGS;
     /** The instance whose variables the call reads: `self`, or an Animation Graph's component. */
-    readonly #store: NonNullable<ScriptExtras["variableStore"]> | EngineObject | null;
+    #store: NonNullable<ScriptExtras["variableStore"]> | EngineObject | null = null;
+    /** Direct `Map` backing `#store` when it does not override `EngineObject.prototype.getVariable` / `setVariable`. */
+    #directGetVars: Map<string, unknown> | null = null;
+    #directSetVars: Map<string, unknown> | null = null;
     /** Also the Scene query caller: queries answer from this object's world, so a static Function Library call keeps its caller's. */
-    readonly #owner: EngineObject | null;
-    readonly #extras: ScriptExtras | undefined;
-    readonly #flowNamespace: string;
+    #owner: EngineObject | null = null;
+    #extras: ScriptExtras | undefined = undefined;
+    #flowNamespace = "";
 
     constructor(
       self: EngineObject | null,
@@ -284,7 +418,20 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       commandArgs: Record<string, unknown> = NO_ARGS,
       extras?: ScriptExtras,
       flowNamespace = "",
+      callerOwner?: EngineObject | null,
     ) {
+      this.reset(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner);
+    }
+
+    reset(
+      self: EngineObject | null,
+      deltaSeconds: number,
+      tickIndex: number,
+      commandArgs: Record<string, unknown> = NO_ARGS,
+      extras?: ScriptExtras,
+      flowNamespace = "",
+      callerOwner?: EngineObject | null,
+    ): void {
       const store = extras?.variableStore ?? self;
       this.self = self;
       this.deltaSeconds = deltaSeconds;
@@ -294,9 +441,30 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       this.debugTrace = host.debugTraceFor(store);
       this.commandArgs = commandArgs;
       this.#store = store;
-      this.#owner = self ?? extras?.callerOwner ?? null;
+      if (store instanceof EngineObject) {
+        this.#directGetVars = store.getVariable === EngineObject.prototype.getVariable ? store.variables : null;
+        this.#directSetVars = store.setVariable === EngineObject.prototype.setVariable ? store.variables : null;
+      } else {
+        this.#directGetVars = null;
+        this.#directSetVars = null;
+      }
+      this.#owner = self ?? callerOwner ?? extras?.callerOwner ?? null;
       this.#extras = extras;
       this.#flowNamespace = flowNamespace;
+    }
+
+    release(): void {
+      this.self = null;
+      this.deltaSeconds = 0;
+      this.tickIndex = 0;
+      this.debugTrace = null;
+      this.commandArgs = NO_ARGS;
+      this.#store = null;
+      this.#directGetVars = null;
+      this.#directSetVars = null;
+      this.#owner = null;
+      this.#extras = undefined;
+      this.#flowNamespace = "";
     }
 
     get args(): ScriptContext["args"] { return this.commandArgs; }
@@ -312,8 +480,55 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     get setBlackboard(): ScriptContext["setBlackboard"] { return this.#extras?.setBlackboard ?? NO_BT_HOOK; }
 
     static {
+      const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => {
+        if (isReleasedObject(object)) {
+          reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
+          return null;
+        }
+        if (object instanceof ActorComponent && object.classId === "2DRichTextComponent" &&
+          (name === "appearProgress" || name === "isRevealed")) {
+          const progress = services.text2DAppearProgress?.(object) ?? 1;
+          return name === "isRevealed" ? progress === 1 : progress;
+        }
+        if (name === "insideFrustum" && object instanceof ActorComponent && object.classId === "MeshComponent") {
+          return services.insideFrustum?.(object) ?? false;
+        }
+        // Published from the joystick's first tick; a Begin Play before it reads the released stick.
+        if (object instanceof ActorComponent && object.classId === "2DJoystickComponent" && name === JOYSTICK_2D_VECTOR_KEY &&
+          object.getVariable(name) === undefined) return { x: 0, y: 0 };
+        if (object instanceof ActorComponent && object.classId === "RenderTargetCaptureComponent" && name === "actorIds") {
+          return host.canInvokeOwner(object) ? captureActorReferences(object, (id) => services.findActor?.(id)) : [];
+        }
+        if (object instanceof SceneCameraManager) {
+          if (name === "layerCamera") return services.getMainSceneCamera?.() ?? null;
+          if (name === "cameraActor") return services.getCameraActor?.() ?? null;
+          if (name === "cameraComponent") return services.getCameraComponent?.() ?? null;
+        }
+        if (name === "layerCamera") {
+          // A Scene Layer's own camera, or the camera of the layer a Scene Layer Actor belongs to.
+          if (object instanceof SceneLayer) return object.camera;
+          if (object instanceof Actor) return services.getOwningSceneLayer?.(object)?.camera ?? null;
+        }
+        // A Set Variable whose asset is still loading reads back as set; the component shows its earlier value.
+        if (object instanceof ActorComponent) {
+          const pending = host.assetLoads.pendingValue(object, name);
+          if (pending) return pending.value;
+        }
+        const value = object?.getVariable(name);
+        markContainerShared(value);
+        return value;
+      };
+      const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, value: unknown): void => {
+        if (isReleasedObject(object)) {
+          reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
+          return;
+        }
+        // An asset its owner did not load: the component keeps its value until the asset loads (`ScriptAssetLoads`).
+        if (object instanceof ActorComponent && host.assetLoads.deferComponentWrite(object, name, value, callerSelf,
+          () => writeVariable(object, name, value))) return;
+        writeVariable(object, name, value);
+      };
       // The class as scripts see it: its methods and the host members are on the prototype, which the class type omits.
-      const NestedContext = Context as unknown as ScriptContextConstructor;
       const methods: CallMethods & ThisType<Context & ScriptContext> = {
         registerSaveMigration(fromVersion, migrate) {
           const { self } = this;
@@ -387,21 +602,31 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         // Get Layer Camera on Self (a Scene Layer or Scene Layer Actor) is read live, unless the class declares its own.
         getVariable(name) {
+          if (name !== "layerCamera") {
+            const direct = this.#directGetVars;
+            return direct !== null ? direct.get(name) : this.#store?.getVariable(name);
+          }
           const store = this.#store;
-          return name === "layerCamera" && store instanceof EngineObject && !store.variables.has(name)
-            ? this.getVariableFrom(store, name) : store?.getVariable(name);
+          return store instanceof EngineObject && !store.variables.has(name)
+            ? readVariableFrom(store, name) : store?.getVariable(name);
         },
         variableReference(target, name, implicitSelf = false) {
-          const store = this.#store, contextOwner = this.#owner;
+          const store = this.#store, contextOwner = this.#owner, callerSelf = this.self;
           const object = implicitSelf ? store : target;
           if (!object || typeof name !== "string" || !name ||
             (object instanceof EngineObject && (object.destroyed || isReadOnlyTweenProperty(object, name)))) return null;
           return {
             identity: object, property: `variable:${name}`,
             owner: object instanceof EngineObject ? object : contextOwner ?? undefined,
-            get: () => object instanceof EngineObject ? this.getVariableFrom(object, name) : object.getVariable(name),
+            // The reader becomes a second owner of an array or Map, as through `readVariableFrom`.
+            get: () => {
+              if (object instanceof EngineObject) return readVariableFrom(object, name);
+              const value = object.getVariable(name);
+              markContainerShared(value);
+              return value;
+            },
             set: (value) => {
-              if (object instanceof EngineObject) this.setVariableOn(object, name, tweenStorageValue(object, name, value));
+              if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, tweenStorageValue(object, name, value));
               else object.setVariable(name, value);
             },
           };
@@ -418,52 +643,27 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return this.tweenValue(reference, type, a, b, duration, curve);
         },
         setVariable(name, value) {
+          if (name !== "parentId") {
+            const direct = this.#directSetVars;
+            if (direct !== null) {
+              direct.set(name, value);
+              return;
+            }
+            this.#store?.setVariable(name, value);
+            return;
+          }
           const store = this.#store;
-          if (store instanceof Actor && name === "parentId") {
+          if (store instanceof Actor) {
             writeParentId(services, store, value);
             return;
           }
           store?.setVariable(name, value);
         },
         getVariableFrom(object, name) {
-          if (isReleasedObject(object)) {
-            reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
-            return null;
-          }
-          if (object instanceof ActorComponent && object.classId === "2DRichTextComponent" &&
-            (name === "appearProgress" || name === "isRevealed")) {
-            const progress = services.text2DAppearProgress?.(object) ?? 1;
-            return name === "isRevealed" ? progress === 1 : progress;
-          }
-          if (object instanceof ActorComponent && object.classId === "RenderTargetCaptureComponent" && name === "actorIds") {
-            return host.canInvokeOwner(object) ? captureActorReferences(object, (id) => services.findActor?.(id)) : [];
-          }
-          if (object instanceof SceneCameraManager) {
-            if (name === "layerCamera") return services.getMainSceneCamera?.() ?? null;
-            if (name === "cameraActor") return services.getCameraActor?.() ?? null;
-            if (name === "cameraComponent") return services.getCameraComponent?.() ?? null;
-          }
-          if (name === "layerCamera") {
-            // A Scene Layer's own camera, or the camera of the layer a Scene Layer Actor belongs to.
-            if (object instanceof SceneLayer) return object.camera;
-            if (object instanceof Actor) return services.getOwningSceneLayer?.(object)?.camera ?? null;
-          }
-          // A Set Variable whose asset is still loading reads back as set; the component shows its earlier value.
-          if (object instanceof ActorComponent) {
-            const pending = host.assetLoads.pendingValue(object, name);
-            if (pending) return pending.value;
-          }
-          return object?.getVariable(name);
+          return readVariableFrom(object, name);
         },
         setVariableOn(object, name, value) {
-          if (isReleasedObject(object)) {
-            reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
-            return;
-          }
-          // An asset its owner did not load: the component keeps its value until the asset loads (`ScriptAssetLoads`).
-          if (object instanceof ActorComponent && host.assetLoads.deferComponentWrite(object, name, value, this.self,
-            () => writeVariable(object, name, value))) return;
-          writeVariable(object, name, value);
+          writeVariableOnFor(this.self, object, name, value);
         },
         async setMeshMaterialAsync(component, materialGuid) {
           const { self } = this;
@@ -512,34 +712,62 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const target = transformTarget(actor);
           const position = finiteVector(location, 0);
           if (!target || !position) return;
-          Object.assign(target.transform.position, position);
+          writeObservedPosition(target.transform, position.x, position.y, position.z);
+          services.teleportActor?.(target);
+        },
+        setActorLocationXYZ(actor, x, y, z) {
+          const target = transformTarget(actor);
+          if (!target || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+          writeObservedPosition(target.transform, x, y, z);
           services.teleportActor?.(target);
         },
         addActorWorldOffset(actor, offset) {
           const target = transformTarget(actor);
           const delta = finiteVector(offset, 0);
           if (!target || !delta) return;
-          const position = finiteVector({
-            x: target.transform.position.x + delta.x,
-            y: target.transform.position.y + delta.y,
-            z: target.transform.position.z + delta.z,
-          }, 0);
-          if (!position) return;
-          Object.assign(target.transform.position, position);
+          const x = target.transform.position.x + delta.x;
+          const y = target.transform.position.y + delta.y;
+          const z = target.transform.position.z + delta.z;
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+          writeObservedPosition(target.transform, x, y, z);
+          services.teleportActor?.(target);
+        },
+        addActorWorldOffsetXYZ(actor, dx, dy, dz) {
+          const target = transformTarget(actor);
+          if (!target || !Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return;
+          const x = target.transform.position.x + dx;
+          const y = target.transform.position.y + dy;
+          const z = target.transform.position.z + dz;
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+          writeObservedPosition(target.transform, x, y, z);
           services.teleportActor?.(target);
         },
         setActorRotation(actor, rotation) {
           const target = transformTarget(actor);
           const rotator = finiteRotator(rotation);
           if (!target || !rotator) return;
-          Object.assign(target.transform.rotation, rotatorToQuat(rotator));
+          eulerToQuatScratch(rotator.pitch, rotator.yaw, rotator.roll);
+          writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
+          services.teleportActor?.(target);
+        },
+        setActorRotationPYR(actor, pitch, yaw, roll) {
+          const target = transformTarget(actor);
+          if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
+          eulerToQuatScratch(pitch, yaw, roll);
+          writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
           services.teleportActor?.(target);
         },
         setActorScale(actor, scale) {
           const target = transformTarget(actor);
           const next = finiteVector(scale, 1);
           if (!target || !next) return;
-          Object.assign(target.transform.scale, next);
+          writeObservedScale(target.transform, next.x, next.y, next.z);
+          services.teleportActor?.(target);
+        },
+        setActorScaleXYZ(actor, x, y, z) {
+          const target = transformTarget(actor);
+          if (!target || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+          writeObservedScale(target.transform, x, y, z);
           services.teleportActor?.(target);
         },
         setActorTransform(actor, transform, options) {
@@ -550,9 +778,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const rotation = transform.rotation ? finiteQuat(transform.rotation) : undefined;
           const scale = transform.scale ? finiteVector(transform.scale, 1) : undefined;
           if (position === null || rotation === null || scale === null) return;
-          if (position) Object.assign(target.transform.position, position);
-          if (rotation) Object.assign(target.transform.rotation, rotation);
-          if (scale) Object.assign(target.transform.scale, scale);
+          if (position && rotation && scale) {
+            writeObservedTransform(target.transform, { position, rotation, scale });
+          } else if (position && rotation) {
+            writeObservedPose(target.transform, position, rotation);
+          } else {
+            if (position) writeObservedPosition(target.transform, position.x, position.y, position.z);
+            if (rotation) writeObservedRotation(target.transform, rotation.x, rotation.y, rotation.z, rotation.w);
+            if (scale) writeObservedScale(target.transform, scale.x, scale.y, scale.z);
+          }
           services.teleportActor?.(target, options);
         },
         attachToBone(actor, target, boneName) {
@@ -601,11 +835,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         callInterface(target, interfaceGuid, method, args) {
           const { deltaSeconds, tickIndex } = this;
           const registry = services.interfaceRegistry;
-          if (!registry) return {};
+          if (!registry) return NO_ARGS;
+          const callArgs = args ?? NO_ARGS;
           if (isReleasedObject(target)) {
             // No handler runs: the call reads the pin defaults, as for no receiver.
             reportDestroyedTarget(services, host.classDisplayName, "call", method, target);
-            return dispatchInterface(registry, NO_INTERFACE_RECEIVER, String(interfaceGuid), String(method), args ?? {});
+            return dispatchInterface(registry, NO_INTERFACE_RECEIVER, String(interfaceGuid), String(method), callArgs);
           }
           const receiver = target as InterfaceDispatchTarget | null | undefined;
           // A missing or unadmitted receiver runs no handler and reads the pin defaults.
@@ -613,7 +848,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             : !(receiver instanceof EngineObject) || host.canInvokeOwner(receiver) ? receiver
               : { guid: receiver.guid, classId: receiver.classId, implementedInterfaces: receiver.implementedInterfaces };
           return host.withInterfaceCaller({ deltaSeconds, tickIndex }, () =>
-            dispatchInterface(registry, dispatchTarget, String(interfaceGuid), String(method), args ?? {}));
+            dispatchInterface(registry, dispatchTarget, String(interfaceGuid), String(method), callArgs));
         },
         getComponent(actor, classId) {
           const target = String(classId ?? "");
@@ -651,9 +886,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         callComponentFunction(target, name, args) {
           if (isReleasedObject(target)) {
             reportDestroyedTarget(services, host.classDisplayName, "call", name, target);
-            return {};
+            return NO_ARGS;
           }
-          return callNativeComponentFunction(host, target, String(name ?? ""), args ?? {});
+          return callNativeComponentFunction(host, target, String(name ?? ""), args ?? NO_ARGS);
         },
         addComponent(actor, classId, transform) {
           const target = asActor(actor);
@@ -773,7 +1008,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const loaded = host.eventScriptsFor(classId.trim(), eventName, self);
           if (!loaded) return;
           host.dispatchEvent(
-            loaded, eventName, self, deltaSeconds, tickIndex, eventArgs ?? {}, extras,
+            loaded, eventName, self, deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
           );
         },
         invokeFunction(target, functionName, fnArgs) {
@@ -781,7 +1016,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const contextOwner = this.#owner, extras = this.#extras;
           if (typeof functionName !== "string" || !functionName) {
             if (extras?.saveMigrationData) throw new SaveGameError("incompatible", "A save migration called an invalid function.");
-            return {};
+            return NO_ARGS;
           }
           let loaded: LoadedScript[] | undefined;
           let receiver: EngineObject | null = null;
@@ -791,74 +1026,28 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             const object = target as EngineObject | null | undefined;
             if (isReleasedObject(object) && !extras?.saveMigrationData) {
               reportDestroyedTarget(services, host.classDisplayName, "call", functionName, object);
-              return {};
+              return NO_ARGS;
             }
             if (!object || !host.canInvokeOwner(object)) {
               if (extras?.saveMigrationData) throw new SaveGameError("incompatible", "A save migration function's owner is unavailable.");
-              return {};
+              return NO_ARGS;
             }
             receiver = object;
             loaded = host.functionScriptsFor(object.classId, functionName);
           }
           if (!loaded) {
             if (extras?.saveMigrationData) throw new SaveGameError("incompatible", `Save migration function “${functionName}” is missing.`);
-            return {};
+            return NO_ARGS;
           }
-          const scripts = loaded;
           // A function on the caller keeps the call's extras; a static library call also gets its caller as
-          // owner. Another object's function runs on that object's own variables, so only what follows the
-          // whole call chain goes with it.
-          const nestedExtras = !receiver ? { ...extras, callerOwner: contextOwner }
-            : receiver === this.self ? extras : chainExtras(extras);
-          const failed = (error: unknown): void => {
-            if (extras?.saveMigrationData || isInfiniteLoopError(error)) throw error;
-            host.reportLatentError(error, receiver);
-          };
-          const record = (value: unknown): Record<string, unknown> =>
-            (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
-          // A caller destroyed while the function waited does not resume, like after its own Delay.
-          const resumeCaller = (): void => {
-            if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
-          };
-          // Every module exporting the function runs in order. A latent one is
-          // awaited before the next starts; the last result is returned. A
-          // continuation stops once its receiver may no longer run.
-          const run = (start: number, result: unknown): Record<string, unknown> | PromiseLike<Record<string, unknown>> => {
-            if (start > 0 && receiver && !host.canInvokeOwner(receiver)) return record(result);
-            for (let index = start; index < scripts.length; index++) {
-              const entry = scripts[index]!;
-              const fn = entry.exports[functionName];
-              if (typeof fn !== "function") continue;
-              const nested = new NestedContext(receiver, deltaSeconds, tickIndex, fnArgs ?? {}, nestedExtras, entry.script.assetGuid);
-              try {
-                const value = host.invokeEntry(receiver, entry.script, functionName, fn as (ctx: ScriptContext) => unknown, nested as unknown as ScriptContext);
-                if (isThenable(value)) {
-                  const previous = result;
-                  // A `TickWait` chain: the caller resumes in the tick the function finished in.
-                  const settled = TickWait.from(value).then(
-                    (resolved) => {
-                      resumeCaller();
-                      return run(index + 1, resolved);
-                    },
-                    (error) => {
-                      // A wait that was replaced, or that Stop ended, ends the caller's graph too:
-                      // continuing would run the nodes after the Call at once, with default outputs.
-                      if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed") throw error;
-                      resumeCaller();
-                      failed(error);
-                      return run(index + 1, previous);
-                    },
-                  );
-                  return settled;
-                }
-                result = value;
-              } catch (error) {
-                failed(error);
-              }
-            }
-            return record(result);
-          };
-          return run(0, {});
+          // owner without allocating a spread object. Another object's function runs on that object's own
+          // variables, so only what follows the whole call chain goes with it.
+          const nestedExtras = !receiver ? extras : receiver === this.self ? extras : chainExtras(extras);
+          const nestedCallerOwner = !receiver ? contextOwner : null;
+          return runFunctionChain(
+            loaded, 0, NO_ARGS, receiver, functionName, fnArgs ?? NO_ARGS,
+            deltaSeconds, tickIndex, nestedExtras, nestedCallerOwner, contextOwner, extras,
+          );
         },
         getPressedKeys() {
           return input?.getPressedKeys?.() ?? [];
@@ -899,14 +1088,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         lineTrace(start, end, channel, options) {
           const contextOwner = this.#owner;
-          const ignoreActorIds = [
-            ...new Set(
-              (options?.actorsToIgnore ?? [])
-                .filter((actor): actor is Actor => actor instanceof Actor && !actor.destroyed)
-                .map((actor) => actor.guid),
-            ),
-          ];
-          const hit = services.lineTrace?.(start, end, { ignoreActorIds, ...(channel ? { channel } : {}) }, contextOwner) ?? {
+          const hit = services.lineTrace?.(start, end, queryOptions(channel, options?.actorsToIgnore), contextOwner) ?? {
             hit: false,
             location: null,
             actorId: null,

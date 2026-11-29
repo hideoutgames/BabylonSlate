@@ -4,8 +4,10 @@ import {
   blendSpaceAxisValue,
   blendSpaceTriangles,
   blendSpaceWeights,
+  blendSpaceWeightsPrepared,
   delaunayTriangles,
   nearestBlendSpaceSample,
+  prepareBlendSpace,
   type BlendSpaceLayout,
 } from "./blend-space";
 
@@ -184,5 +186,89 @@ describe("nearestBlendSpaceSample", () => {
 
   it("returns -1 without samples", () => {
     expect(nearestBlendSpaceSample({ axes: [{ min: 0, max: 1, wrap: false }], samples: [] }, { x: 0, y: 0 }, null, 0)).toBe(-1);
+  });
+});
+
+describe("blendSpaceWeightsPrepared parity", () => {
+  function seeded(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  }
+
+  const layouts: ReadonlyArray<{ name: string; layout: BlendSpaceLayout }> = [
+    { name: "1D empty", layout: { axes: [speed], samples: [] } },
+    { name: "1D lone", layout: { axes: [speed], samples: [{ x: 2.5, y: 0 }] } },
+    {
+      name: "1D unsorted with duplicates",
+      layout: {
+        axes: [speed],
+        samples: [{ x: 6, y: 0 }, { x: 0, y: 0 }, { x: 3.5, y: 0 }, { x: 1.2, y: 0 }, { x: 3.5, y: 0 }],
+      },
+    },
+    {
+      name: "1D wrapping",
+      layout: {
+        axes: [direction],
+        samples: [{ x: 90, y: 0 }, { x: -135, y: 0 }, { x: 0, y: 0 }, { x: 180, y: 0 }, { x: -45, y: 0 }],
+      },
+    },
+    {
+      name: "2D irregular hull (inside and outside)",
+      layout: {
+        axes: [{ min: -5, max: 5, wrap: false }, { min: -3, max: 7, wrap: false }],
+        samples: [
+          { x: -3, y: -1 },
+          { x: 2, y: -2 },
+          { x: 4, y: 2 },
+          { x: 1, y: 5 },
+          { x: -2, y: 4 },
+          { x: 0, y: 1 },
+          { x: 1.5, y: 0.5 },
+        ],
+      },
+    },
+    {
+      name: "2D collinear",
+      layout: {
+        axes: [{ min: 0, max: 10, wrap: false }, { min: 0, max: 10, wrap: false }],
+        samples: [{ x: 8, y: 8 }, { x: 1, y: 1 }, { x: 4, y: 4 }, { x: 6, y: 6 }],
+      },
+    },
+    {
+      name: "2D wrapping direction axis",
+      layout: {
+        axes: [speed, direction],
+        samples: [
+          { x: 0, y: -180 }, { x: 0, y: 180 }, { x: 6, y: -180 }, { x: 6, y: 180 },
+          { x: 3, y: -90 }, { x: 3, y: 90 }, { x: 0, y: 0 }, { x: 6, y: 0 },
+        ],
+      },
+    },
+  ];
+
+  it.each(layouts)("matches blendSpaceWeights exactly across 200 fuzzed points for $name", ({ layout }) => {
+    const prepared = prepareBlendSpace(layout);
+    const next = seeded(0x5eed1234);
+    const axisX = layout.axes[0]!;
+    const axisY = layout.axes[1] ?? { min: -1, max: 1, wrap: false };
+    const spanX = axisX.max - axisX.min || 1;
+    const spanY = axisY.max - axisY.min || 1;
+
+    for (let i = 0; i < 200; i += 1) {
+      // Sample wider than the axis bounds to hit clamping, wrapping, and outside-hull projection.
+      const point = {
+        x: axisX.min - spanX * 0.4 + next() * spanX * 1.8,
+        y: axisY.min - spanY * 0.4 + next() * spanY * 1.8,
+      };
+      const expected = blendSpaceWeights(layout, point);
+      const actual = blendSpaceWeightsPrepared(prepared, point);
+      expect(actual).toHaveLength(expected.length);
+      for (let k = 0; k < expected.length; k += 1) {
+        expect(actual[k]).toBeCloseTo(expected[k]!, 12);
+      }
+    }
   });
 });

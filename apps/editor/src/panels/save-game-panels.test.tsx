@@ -18,10 +18,15 @@ const harness = vi.hoisted(() => ({
   settings: vi.fn(),
   defaultGuid: null as string | null,
   assets: [] as Array<{ path: string; header: { guid: string; name: string; type: string; payload: Record<string, unknown> } }>,
+  /** A Class tab whose graph uses Save Game fields. */
+  user: null as Record<string, unknown> | null,
 }));
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: "progress" }) }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  openDocuments: [{ id: "progress", ref: { kind: "save-game", path: "Progress.savegame.hasset" }, content: harness.definition }],
+  openDocuments: [
+    { id: "progress", ref: { kind: "save-game", path: "Progress.savegame.hasset" }, content: harness.definition },
+    ...(harness.user ? [{ id: "graph:Hero.class.hasset", ref: { kind: "graph" as const, path: "Hero.class.hasset", label: "Hero" }, content: harness.user }] : []),
+  ],
   assetRegistry: { getByPath: () => ({ header: { guid: "definition" } }), getByGuid: () => undefined, list: () => harness.assets },
   projectDocument: { settings: { saveGame: { definitionGuid: harness.defaultGuid, defaultProfile: "player", defaultSlot: "checkpoint", wipeOnPlay: false } } },
   applyAssetDocumentChange: harness.apply,
@@ -35,6 +40,7 @@ beforeEach(() => {
   harness.definition = { id: "definition", schemaVersion: 1, fields: [{ id: "score-id", name: "Score", type: "int", defaultValue: 5 }] };
   harness.defaultGuid = null;
   harness.assets = [];
+  harness.user = null;
   harness.apply.mockReset(); harness.settings.mockClear();
   harness.apply.mockImplementation(async (_id, definition) => { harness.definition = definition; return true; });
 });
@@ -181,6 +187,18 @@ describe("Save Game authoring", () => {
     await waitFor(() => expect(harness.definition.fields).toHaveLength(1));
     view.rerender(editor());
     expect(screen.getByTestId("property-name-score-id")).toHaveProperty("value", "Score");
+  });
+
+  it("asks before removing a field a Get Save Field node reads, then removes it", async () => {
+    harness.defaultGuid = "definition";
+    harness.user = { nodes: [{ id: "get", type: "saveGame.getField", position: { x: 0, y: 0 }, data: { fieldId: "score-id", fieldName: "Score" } }], edges: [] };
+    render(editor());
+    fireEvent.click(screen.getByRole("button", { name: "Remove Score" }));
+    expect(screen.getByRole("heading", { name: "Delete Score?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");
+    expect(harness.apply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    await waitFor(() => expect(harness.definition.fields).toEqual([]));
   });
 
   it("keeps Map defaults as entries with unique keys", async () => {

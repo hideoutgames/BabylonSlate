@@ -67,6 +67,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     interfaceRegistry: rt.world.interfaceRegistry,
     classRegistry: registry,
     checkInfiniteLoop: () => rt.loopGuard.check(),
+    loopGuard: rt.loopGuard.state,
     traceDebugDraw: options.traceDebugDraw,
     cameraViewHalfHeight: (orthographicSize) => rt.camera.designHalfHeight(orthographicSize),
     ...createOutputHostBindings({
@@ -185,7 +186,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getGlobalParameter: (collection, name, types) => rt.globalParameters.get(collection, name, types),
     ...createNavigationHostBindings({ navigation: () => rt.navigation }),
     ...createSceneStreamHostBindings({ streams: rt.streams, world: () => rt.world }),
-    animGraphControl: (target) => rt.animGraphs.control(target),
+    animGraphs: rt.animGraphs,
     // A slot play's wait resumes in the tick its play blends out or ends, through the session boundary.
     waitSlotAnimation: (handle, phase, owner) => {
       const reached = rt.animGraphs.waitSlot(handle, phase);
@@ -226,6 +227,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     environment: options.environment ?? DEFAULT_GAME_ENVIRONMENT,
     ...(options.extensionLibraries?.length ? { extensionLibraries: options.extensionLibraries } : {}),
     getViewportSize: () => rt.overlay.reportedCanvasSize(),
+    insideFrustum: (component) => rt.insideFrustum.read(component),
     copyToClipboard: (text) => emit({ type: "copyToClipboard", text, frameId: rt.frameId }),
     openUrl: (url) => emit({ type: "openUrl", url, frameId: rt.frameId }),
     ...(getThirdPartyNotices ? { getThirdPartyNotices } : {}),

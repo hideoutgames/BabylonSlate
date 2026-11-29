@@ -5,7 +5,7 @@ const GLSL_KEYWORDS = "return if else for while break continue discard true fals
 const GLSL_TYPES = "float int bool vec2 vec3 vec4 ivec2 ivec3 ivec4 bvec2 bvec3 bvec4 mat2 mat3 mat4".split(" ");
 
 /** Small local completion source; authored code is never executed to get hints. */
-export function codeCompletions(context: CompletionContext, language: "glsl" | "javascript", names: readonly string[]) {
+export function codeCompletions(context: CompletionContext, language: "glsl" | "javascript" | "typescript", names: readonly string[]) {
   const word = context.matchBefore(/[A-Za-z_][A-Za-z0-9_]*/);
   if (!word && !context.explicit) return null;
   const options: Completion[] = names.filter((name) => /^[A-Za-z_$][\w$]*$/.test(name)).map((label) => ({ label, type: "variable", boost: 10 }));

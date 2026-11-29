@@ -269,11 +269,15 @@ export function syncActorComponentsFromPrefab(
   ];
 }
 
-/** Returns `scene` itself when no instance changed. */
-export function syncSceneActorsFromPrefabs(
-  scene: SerializedScene,
+/**
+ * Brings every Class and Prefab instance of a document with actors (a world
+ * Scene, a Scene Layer's editor or saved form) up to its template. Returns
+ * `scene` itself when no instance changed.
+ */
+export function syncSceneActorsFromPrefabs<T extends { actors: SerializedActor[] }>(
+  scene: T,
   prefabsByClassId: Readonly<Record<string, readonly SerializedComponent[]>>,
-): SerializedScene {
+): T {
   let changed = false;
   const actors = scene.actors.map((actor) => {
     const prefab = prefabsByClassId[prefabTemplateKey(actor)];
@@ -333,6 +337,36 @@ export function prefabTemplatesByClassId(options: {
       graphs: options.graphs,
     });
     if (merged) templates[classId] = merged;
+  }
+  return templates;
+}
+
+/**
+ * The templates `syncSceneActorsFromPrefabs` needs for the instances in
+ * `documents`: each actor's Class merged with its ancestors from
+ * `classGraphs`, or the Prefab asset it was placed from. For documents read
+ * from storage rather than an open tab (Play preparation, export).
+ */
+export function instanceTemplatesForDocuments(
+  documents: Iterable<{ actors: ReadonlyArray<Pick<SerializedActor, "classId" | "prefabGuid">> }>,
+  sources: {
+    classGraphs: Readonly<Record<string, { components?: SerializedComponent[] } | undefined>>;
+    parentOf: (classId: string) => string | null | undefined;
+    prefabComponents: (guid: string) => readonly SerializedComponent[] | undefined;
+  },
+): Record<string, readonly SerializedComponent[]> {
+  const templates: Record<string, readonly SerializedComponent[]> = {};
+  const resolved = new Set<string>();
+  for (const document of documents) {
+    for (const actor of document.actors) {
+      const key = prefabTemplateKey(actor);
+      if (resolved.has(key)) continue;
+      resolved.add(key);
+      const template = actor.prefabGuid
+        ? sources.prefabComponents(actor.prefabGuid)
+        : mergedPrefabComponentsForClass({ classId: actor.classId, parentOf: sources.parentOf, graphs: sources.classGraphs });
+      if (template) templates[key] = template;
+    }
   }
   return templates;
 }
@@ -414,12 +448,27 @@ export function stampUserComponentOverrides(
     Record<string, readonly SerializedComponent[]>
   >,
 ): SerializedScene {
+  if (previous === next || previous.actors === next.actors) return next;
+  // Fast exit when no changed actor had its components array modified (e.g., actor
+  // transform scrubs, renames, visibility/lock toggles).
+  if (previous.actors.length === next.actors.length) {
+    let anyComponentListChanged = false;
+    for (let index = 0; index < next.actors.length; index++) {
+      const beforeActor = previous.actors[index]!;
+      const actor = next.actors[index]!;
+      if (actor === beforeActor) continue;
+      if (actor.id !== beforeActor.id || actor.components !== beforeActor.components) {
+        anyComponentListChanged = true;
+        break;
+      }
+    }
+    if (!anyComponentListChanged) return next;
+  }
   const beforeActors = new Map(previous.actors.map((actor) => [actor.id, actor]));
-  return {
-    ...next,
-    actors: next.actors.map((actor) => {
+  let anyActorChanged = false;
+  const actors = next.actors.map((actor) => {
       const beforeActor = beforeActors.get(actor.id);
-      if (!beforeActor || actor === beforeActor) return actor;
+      if (!beforeActor || actor === beforeActor || actor.components === beforeActor.components) return actor;
       const beforeComponents = new Map(
         beforeActor.components.map((component) => [component.id, component]),
       );
@@ -469,11 +518,14 @@ export function stampUserComponentOverrides(
           ? component
           : next;
       });
-      return jsonEqual(actor.suppressedComponentSourceIds ?? [], suppressed) && nextComponents.every(
-        (component, index) => component === actor.components[index],
-      )
-        ? actor
-        : { ...actor, components: nextComponents, ...(suppressed.length ? { suppressedComponentSourceIds: suppressed } : {}) };
-    }),
-  };
+      if (
+        jsonEqual(actor.suppressedComponentSourceIds ?? [], suppressed) &&
+        nextComponents.every((component, index) => component === actor.components[index])
+      ) {
+        return actor;
+      }
+      anyActorChanged = true;
+      return { ...actor, components: nextComponents, ...(suppressed.length ? { suppressedComponentSourceIds: suppressed } : {}) };
+    });
+  return anyActorChanged ? { ...next, actors } : next;
 }

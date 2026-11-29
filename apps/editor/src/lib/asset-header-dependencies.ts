@@ -16,6 +16,7 @@ import {
   normalizeMaterialFunctionDocument,
   normalizeMaterialInstanceDocument,
 } from "@haptic/shader-graph";
+import { isClassAssetType } from "@haptic/core";
 import { defaultNodeRegistry } from "../services/graph-validation";
 import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
 
@@ -53,7 +54,7 @@ export function assetHeaderDependencyMetadata(
   }));
   return collectAssetDependencyMetadata(assetType, payload, {
     parentClass,
-    classes: classes.flatMap(asset => asset.header.guid && asset.header.type === "Class" ? [{
+    classes: classes.flatMap(asset => asset.header.guid && isClassAssetType(asset.header.type) ? [{
       guid: asset.header.guid,
       classId: classIdFromClassAsset(asset),
       parentClassId: asset.header.parentClass,

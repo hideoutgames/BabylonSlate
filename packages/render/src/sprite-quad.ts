@@ -42,7 +42,7 @@ export function populateSpriteQuadGeometry(
 /**
  * XY-plane quad showing a whole texture (not BABYLON.Sprite). Sized from the
  * image's pixels / pixelsPerUnit and offset so the pivot sits at the mesh
- * origin, the same origin `spriteCollisionToBox2d` uses.
+ * origin, the same origin its collision shapes use (`spriteCollision2DFrame`).
  */
 export function createSpriteQuad(
   scene: Scene,
@@ -60,11 +60,33 @@ export function createSpriteQuad(
   return mesh;
 }
 
-const appliedQuads = new WeakMap<Mesh, { positions: Float32Array; uvs: Float32Array; uvKey?: string; width?: number; height?: number; pivotX?: number; pivotY?: number }>();
-function quadState(mesh: Mesh) {
+interface SpriteQuadState {
+  positions: Float32Array;
+  uvs: Float32Array;
+  hasUv: boolean;
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+  width?: number;
+  height?: number;
+  pivotX?: number;
+  pivotY?: number;
+}
+
+const appliedQuads = new WeakMap<Mesh, SpriteQuadState>();
+function quadState(mesh: Mesh): SpriteQuadState {
   let state = appliedQuads.get(mesh);
   if (!state) {
-    state = { positions: new Float32Array(12), uvs: new Float32Array(FULL_TEXTURE_UVS) };
+    state = {
+      positions: new Float32Array(12),
+      uvs: new Float32Array(FULL_TEXTURE_UVS),
+      hasUv: false,
+      u0: 0,
+      v0: 0,
+      u1: 1,
+      v1: 1,
+    };
     appliedQuads.set(mesh, state);
   }
   return state;
@@ -77,9 +99,13 @@ export function setSpriteQuadSize(mesh: Mesh, width: number, height: number, piv
   if (state.width === width && state.height === height && state.pivotX === pivot.x && state.pivotY === pivot.y) return;
   const left = -pivot.x * width; const right = left + width;
   const top = pivot.y * height; const bottom = top - height;
-  state.positions.set([left, bottom, 0, right, bottom, 0, right, top, 0, left, top, 0]);
+  const pos = state.positions;
+  pos[0] = left; pos[1] = bottom; pos[2] = 0;
+  pos[3] = right; pos[4] = bottom; pos[5] = 0;
+  pos[6] = right; pos[7] = top; pos[8] = 0;
+  pos[9] = left; pos[10] = top; pos[11] = 0;
   if (!mesh.getVertexBuffer(VertexBuffer.PositionKind)?.isUpdatable()) mesh.markVerticesDataAsUpdatable(VertexBuffer.PositionKind, true);
-  mesh.updateVerticesData(VertexBuffer.PositionKind, state.positions, true, false);
+  mesh.updateVerticesData(VertexBuffer.PositionKind, pos, true, false);
   // updateVerticesData rebuilds the bounds without the world matrix, which an
   // unchanged (or frozen) transform never recomputes: refresh them against it.
   mesh.refreshBoundingInfo();
@@ -89,11 +115,22 @@ export function setSpriteQuadSize(mesh: Mesh, width: number, height: number, piv
 /** Show one region of the texture (a sheet cell, GL v up), or the whole texture when `uv` is absent. */
 export function setSpriteQuadUvs(mesh: Mesh, uv?: TileUv | null): void {
   const state = quadState(mesh);
-  const key = uv ? `${uv.u0},${uv.v0},${uv.u1},${uv.v1}` : "full";
-  if (state.uvKey === key || (!state.uvKey && key === "full")) return;
-  if (uv) state.uvs.set([uv.u0, uv.v0, uv.u1, uv.v0, uv.u1, uv.v1, uv.u0, uv.v1]);
-  else state.uvs.set(FULL_TEXTURE_UVS);
+  if (!uv) {
+    if (!state.hasUv) return;
+    const uvs = state.uvs;
+    uvs[0] = 0; uvs[1] = 0; uvs[2] = 1; uvs[3] = 0;
+    uvs[4] = 1; uvs[5] = 1; uvs[6] = 0; uvs[7] = 1;
+    state.hasUv = false;
+    state.u0 = 0; state.v0 = 0; state.u1 = 1; state.v1 = 1;
+  } else {
+    const { u0, v0, u1, v1 } = uv;
+    if (state.hasUv && state.u0 === u0 && state.v0 === v0 && state.u1 === u1 && state.v1 === v1) return;
+    const uvs = state.uvs;
+    uvs[0] = u0; uvs[1] = v0; uvs[2] = u1; uvs[3] = v0;
+    uvs[4] = u1; uvs[5] = v1; uvs[6] = u0; uvs[7] = v1;
+    state.hasUv = true;
+    state.u0 = u0; state.v0 = v0; state.u1 = u1; state.v1 = v1;
+  }
   if (!mesh.getVertexBuffer(VertexBuffer.UVKind)?.isUpdatable()) mesh.markVerticesDataAsUpdatable(VertexBuffer.UVKind, true);
   mesh.updateVerticesData(VertexBuffer.UVKind, state.uvs, false, false);
-  state.uvKey = key;
 }

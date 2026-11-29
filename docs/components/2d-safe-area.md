@@ -34,4 +34,3 @@ Make the HUD elements children of this actor. To cover the whole layer, set Widt
 - [Scene Layers](../scenes/scene-layers.md)
 - [Scene Layer](../assets/scene-layer.md)
 - [2D Anchor](2d-anchor.md)
-- [2D Padding](2d-padding.md)

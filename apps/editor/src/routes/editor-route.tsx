@@ -49,8 +49,10 @@ import { profileRegion } from "../lib/render-profile";
 import { useRetainedValue } from "../lib/use-retained-value";
 import {
   shouldPromptBeforeUnload,
-  tabCloseDecision,
+  unsavedWorkCount,
+  unsavedWorkLabels,
 } from "../lib/dirty-document-prompts";
+import { tabCloseRequest } from "../lib/tab-close-request";
 
 // Test builds only (`?gallery` needs test mode), so production editor builds
 // never load the gallery's chunk; the app route's Suspense covers the load.
@@ -253,7 +255,7 @@ function RecoveryDialog() {
  * re-render on every edit. Request handlers read open documents when they run.
  */
 function EditorChromeAndPrompts() {
-  const { dirtyDocuments, projectDirty } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const { pendingExclusiveScene, externalChangePrompt } = useEditorShellState();
   const {
     setAutoSavePaused,
@@ -324,32 +326,19 @@ function EditorChromeAndPrompts() {
   const promptNames = pendingTabClose
     ? dirtyDocuments.filter((doc) => pendingTabClose.includes(doc.id)).map((doc) => doc.ref.label)
     : projectClosePrompt
-      ? [
-          ...dirtyDocuments.map((doc) => doc.ref.label),
-          ...(projectDirty ? ["Project Settings"] : []),
-        ]
+      ? unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty })
       : exclusiveDirtyNames;
 
-  const requestCloseDocument = (id: string) => {
+  const requestCloseTabs = (ids: readonly string[]) => {
     closeRequest.current += 1;
-    const doc = getOpenDocuments().find((entry) => entry.id === id);
-    if (!doc) return;
-    if (tabCloseDecision(doc.dirty) === "prompt") {
-      setPendingTabClose([doc.id]);
-      return;
-    }
-    closeTabs([id]);
+    const request = tabCloseRequest(ids, getOpenDocuments);
+    if (!request) return;
+    if (request.decision === "prompt") setPendingTabClose(request.ids);
+    else closeTabs(request.ids);
   };
-
-  const requestCloseAllDocuments = () => {
-    closeRequest.current += 1;
-    const tabs = getOpenDocuments().filter((doc) => !isChromeDocumentId(doc.id));
-    if (tabs.some((doc) => doc.dirty)) {
-      setPendingTabClose(tabs.map((doc) => doc.id));
-      return;
-    }
-    closeTabs(tabs.map((doc) => doc.id));
-  };
+  const requestCloseDocument = (id: string) => requestCloseTabs([id]);
+  const requestCloseAllDocuments = () =>
+    requestCloseTabs(getOpenDocuments().filter((doc) => !isChromeDocumentId(doc.id)).map((doc) => doc.id));
 
   const closePromptOpen =
     projectClosePrompt ||
@@ -489,18 +478,20 @@ function EditorChromeAndPrompts() {
 
 /** Browser leave protection and the dirty count while anything is unsaved. */
 function UnsavedChangesGuard() {
-  const { dirtyDocuments, projectDirty } = useSaveState();
-  const unsaved = dirtyDocuments.length + Number(Boolean(projectDirty));
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
+  const work = { dirtyDocuments, unsavedAssets, projectDirty };
+  const unsaved = unsavedWorkCount(work);
+  const prompt = shouldPromptBeforeUnload(work);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!shouldPromptBeforeUnload(unsaved)) return;
+      if (!prompt) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [unsaved]);
+  }, [prompt]);
 
   return (
     <span className="sr-only" data-testid="dirty-count">

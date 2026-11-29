@@ -49,6 +49,32 @@ export function viewOfBox(scene: Scene, minX: number, minY: number, minZ: number
   return out;
 }
 
+/** True when an active camera of the scene sees the world box [min, max] this frame (true without a camera). Allocation-free. */
+export function boxInActiveView(
+  scene: Scene,
+  minX: number,
+  minY: number,
+  minZ: number,
+  maxX: number,
+  maxY: number,
+  maxZ: number,
+): boolean {
+  probe.minX = minX; probe.minY = minY; probe.minZ = minZ; probe.maxX = maxX; probe.maxY = maxY; probe.maxZ = maxZ;
+  const cameras = scene.activeCameras;
+  if (cameras && cameras.length > 0) {
+    for (let i = 0; i < cameras.length; i++) {
+      const camera = cameras[i]!;
+      camera.getViewMatrix(); camera.getProjectionMatrix();
+      if (camera.isInFrustum(probe)) return true;
+    }
+    return false;
+  }
+  const camera = scene.activeCamera;
+  if (!camera) return true;
+  camera.getViewMatrix(); camera.getProjectionMatrix();
+  return camera.isInFrustum(probe);
+}
+
 /**
  * True when an active camera of the scene sees the mesh's bounds this frame; a scene without a camera counts as
  * seeing it. Safe to call from before-render observers and allocation-free.

@@ -346,6 +346,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Double-Tap Time", "setting-double-tap-time"],
       ["Number Snap Strength", "setting-number-snap-strength"],
       ["Viewport Zoom Buttons", "setting-viewport-zoom-buttons"],
+      ["Auto-Correct", "setting-auto-correct"],
     ]],
     ["graphPins", "Graph Pins", [
       ["Tap To Connect Pins", "setting-tap-to-connect"],

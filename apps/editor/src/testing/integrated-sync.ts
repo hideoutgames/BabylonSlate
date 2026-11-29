@@ -51,6 +51,8 @@ export async function integratedSync(options: {
   files?: Record<string, string | Uint8Array | null>;
   lookup?: ChangeLookup;
   exclusiveWrites?: TestExclusiveWrites;
+  /** `SyncConfigureInput.assetStorage` over the working copy's storage. */
+  assetStorage?: (storage: ProjectStorage) => ProjectStorage;
 } = {}) {
   const remote = new FakeRemote();
   remote.commit({
@@ -72,6 +74,7 @@ export async function integratedSync(options: {
     settings: { ...DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, mode: "integrated", repositoryUrl: INTEGRATED_REPOSITORY, branch: "main" },
     folder,
     storage,
+    ...(options.assetStorage ? { assetStorage: options.assetStorage(storage) } : {}),
     platform: "web",
     testMode: true,
     lookup: options.lookup ?? INTEGRATED_LOOKUP,

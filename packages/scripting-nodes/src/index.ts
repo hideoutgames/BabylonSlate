@@ -113,6 +113,7 @@ export * from "./variables";
 export * from "./functions";
 export * from "./member-pins";
 export * from "./casting";
+export * from "./selector-typed-output";
 export * from "./timers";
 export * from "./time";
 export * from "./system";

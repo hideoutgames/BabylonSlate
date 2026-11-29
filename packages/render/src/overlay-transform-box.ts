@@ -581,6 +581,25 @@ function stemPoints(length: number): Vector3[] {
   return [new Vector3(0, 0, 0), new Vector3(0, length, 0)];
 }
 
+/**
+ * Which gestures an attached box offers: a slotted Scene Layer child is placed by its parent, so it cannot move and
+ * has no handles on the axes it fills. Omitted, everything is offered.
+ */
+export interface OverlayBoxGestureMask {
+  move: boolean;
+  /** Handles that change the width (east, west and the corners). */
+  resizeX: boolean;
+  /** Handles that change the height (north, south and the corners). */
+  resizeY: boolean;
+}
+
+/** Whether `mask` offers `gesture`. */
+export function overlayBoxAllows(mask: OverlayBoxGestureMask | null | undefined, gesture: OverlayBoxGesture): boolean {
+  if (!mask || gesture === "rotate") return true;
+  if (gesture === "move") return mask.move;
+  return (mask.resizeX || !/[ew]/.test(gesture)) && (mask.resizeY || !/[ns]/.test(gesture));
+}
+
 export interface OverlayTransformBoxOptions {
   scheduler?: Pick<RenderScheduler, "invalidate">;
   onDragStart?: () => void;
@@ -591,7 +610,7 @@ export interface OverlayTransformBoxOptions {
 }
 
 export interface OverlayTransformBox {
-  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[]) => void;
+  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], gestures?: OverlayBoxGestureMask | null) => void;
   attachedMesh: () => AbstractMesh | null;
   isDragging: () => boolean;
   setSnap: (snap: OverlayBoxSnap) => void;
@@ -678,6 +697,7 @@ export function createOverlayTransformBox(
 
   let attached: AbstractMesh | null = null;
   let visuals: AbstractMesh[] = [];
+  let gestures: OverlayBoxGestureMask | null = null;
   let snap: OverlayBoxSnap | undefined;
   let linkedScale = false;
   let session: OverlayBoxDragStart | null = null;
@@ -776,7 +796,7 @@ export function createOverlayTransformBox(
     gesture: OverlayBoxGesture,
     world: Vector3,
   ) => {
-    if (!attached) return;
+    if (!attached || !overlayBoxAllows(gestures, gesture)) return;
     session = {
       gesture,
       bounds: overlayBoxLocalBounds(attached, visuals),
@@ -803,6 +823,8 @@ export function createOverlayTransformBox(
   };
 
   const finish = (world: Vector3) => {
+    // A gesture the mask refused never started, so it has nothing to end.
+    if (!dragging) return;
     if (session && attached) update(world);
     session = null;
     dragging = false;
@@ -839,9 +861,12 @@ export function createOverlayTransformBox(
   root.setEnabled(false);
 
   return {
-    attachTo: (mesh, nextVisuals) => {
+    attachTo: (mesh, nextVisuals, nextGestures) => {
       attached = mesh;
       visuals = nextVisuals ? [...nextVisuals] : [];
+      gestures = mesh ? nextGestures ?? null : null;
+      // A refused move still takes the drag (it moves nothing) so it never pans or marquee-selects instead.
+      for (const [id, handle] of handles) handle.setEnabled(overlayBoxAllows(gestures, id));
       layout();
     },
     attachedMesh: () => attached,

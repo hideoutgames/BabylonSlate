@@ -1,5 +1,5 @@
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalTicks, normalizePlayFrameCap, normalizeRenderProjectSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalTicks, normalizePlayFrameCap, normalizeRenderProjectSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -94,7 +94,12 @@ function shipAssets(assets: readonly ExportAssetBytes[], parse: ParseDocument): 
     if (form !== "json" || encodingFor(asset) !== "json") return [{ ...asset, ...edges }];
     const document = parse(asset);
     const stripped = stripEditorOnlyFields(asset.type, document);
-    return [{ ...asset, ...edges, bytes: stripped === document ? asset.bytes : encoder.encode(JSON.stringify(stripped)) }];
+    return [{
+      ...asset,
+      ...edges,
+      bytes: stripped === document ? asset.bytes : encoder.encode(JSON.stringify(stripped)),
+      ...(stripped === document ? {} : { sha256: undefined }),
+    }];
   });
 }
 
@@ -182,7 +187,9 @@ function inlineCssIntoIndex(files: Map<string, Uint8Array>): void {
 }
 
 /** Asset hashes in flight ahead of the asset being written. */
-const HASH_CONCURRENCY = 4;
+const HASH_CONCURRENCY = 8;
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 function extensionForAudioMime(mime: string): string {
   if (mime === "audio/mpeg") return "mp3";
@@ -239,7 +246,16 @@ async function writeAssetFiles(
   const hashes: Promise<string>[] = [];
   for (const [indexInExport, asset] of assets.entries()) {
     while (hashes.length < Math.min(assets.length, indexInExport + HASH_CONCURRENCY)) {
-      const hash = sha256Hex(prepared[hashes.length]!.bytes);
+      const targetIndex = hashes.length;
+      const targetAsset = assets[targetIndex]!;
+      const targetBytes = prepared[targetIndex]!.bytes;
+      const knownSha =
+        targetBytes === targetAsset.bytes &&
+        typeof targetAsset.sha256 === "string" &&
+        SHA256_HEX_RE.test(targetAsset.sha256)
+          ? targetAsset.sha256
+          : null;
+      const hash = knownSha ? Promise.resolve(knownSha) : sha256Hex(targetBytes);
       // An abandoned hash must not surface as an unhandled rejection.
       hash.catch(() => {});
       hashes.push(hash);
@@ -285,7 +301,7 @@ function dependencyCatalog(assets: readonly ExportAssetBytes[], parse: ParseDocu
     const value = parse(asset);
     return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
   };
-  const classes: AssetDependencyClass[] = assets.filter(asset => asset.type === "Class").map(asset => {
+  const classes: AssetDependencyClass[] = assets.filter(asset => isClassAssetType(asset.type)).map(asset => {
     const payload = document(asset);
     return { guid: asset.guid, classId: classIdOf(asset) ?? asset.guid, parentClassId: asset.parentClass,
       members: Array.isArray(payload?.members) ? payload.members as AssetDependencyClass["members"] : undefined,
@@ -380,7 +396,7 @@ export async function exportGame(
   const scriptByAsset = new Map(options.scripts.map(script => [script.assetGuid, script]));
   const sourceAssets: ExportAssetBytes[] = options.assets.map(asset => {
     const script = scriptByAsset.get(asset.guid);
-    return script && asset.type === "Class" ? { ...asset, classId: script.classId, parentClass: script.parentClassId ?? asset.parentClass,
+    return script && isClassAssetType(asset.type) ? { ...asset, classId: script.classId, parentClass: script.parentClassId ?? asset.parentClass,
       consoleCommand: script.command ?? asset.consoleCommand } : asset;
   });
   for (const script of options.scripts) {
@@ -474,14 +490,18 @@ export async function exportGame(
 
 export { SAFE_ZIP_MTIME };
 
-export function zipExport(artifact: ExportArtifact): Uint8Array {
+export function zipFileMap(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
   const record: Record<string, Uint8Array> = {};
-  for (const [path, data] of [...artifact.files.entries()].sort(([a], [b]) =>
+  for (const [path, data] of [...files.entries()].sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
     record[path] = data;
   }
   return zipSync(record, { level: 6, mtime: SAFE_ZIP_MTIME });
+}
+
+export function zipExport(artifact: ExportArtifact): Uint8Array {
+  return zipFileMap(artifact.files);
 }
 
 const OUTDATED_MANIFEST = "rebuild this game with the current exporter.";

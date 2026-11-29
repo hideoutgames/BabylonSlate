@@ -11,7 +11,7 @@ import { useAppSettings, useCompactMode } from "./app-settings-context";
  * Application theme then overrides the dark tokens once settings load. It
  * also applies Compact Mode: `html.touch-ui` (the touch layout) while it is off,
  * and the root-level Accessibility settings (touch target, text size, Reduce
- * Motion, gesture timing, scrub snapping).
+ * Motion, gesture timing, scrub snapping, Auto-Correct).
  */
 export function EditorThemeProvider({ children }: { children: ReactNode }) {
   const { settings, hydrated } = useAppSettings();
@@ -23,6 +23,7 @@ export function EditorThemeProvider({ children }: { children: ReactNode }) {
     holdTimeMs,
     doubleTapTimeMs,
     numberSnapStrength,
+    textAutoCorrect,
     reduceMotion,
   } = settings;
   const compact = useCompactMode();
@@ -30,8 +31,8 @@ export function EditorThemeProvider({ children }: { children: ReactNode }) {
   // Motion and the default sizes hold until then instead of flashing.
   useLayoutEffect(() => {
     if (!hydrated) return;
-    applyAccessibilityPresentation({ touchTargetScale, textSizePercent, holdTimeMs, doubleTapTimeMs, numberSnapStrength });
-  }, [hydrated, touchTargetScale, textSizePercent, holdTimeMs, doubleTapTimeMs, numberSnapStrength]);
+    applyAccessibilityPresentation({ touchTargetScale, textSizePercent, holdTimeMs, doubleTapTimeMs, numberSnapStrength, textAutoCorrect });
+  }, [hydrated, touchTargetScale, textSizePercent, holdTimeMs, doubleTapTimeMs, numberSnapStrength, textAutoCorrect]);
   useLayoutEffect(() => (hydrated ? followReduceMotion(reduceMotion) : undefined), [hydrated, reduceMotion]);
   useEffect(() => {
     document.documentElement.classList.add("dark");

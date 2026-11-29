@@ -12,9 +12,20 @@ import { CLUSTER_SLICES, CLUSTER_TILES_X, CLUSTER_TILES_Y } from "./light-cluste
  * instead (`cel-shader.ts`).
  */
 
-/** Pre-scaled spherical harmonics of the environment's irradiance (Babylon's PBR evaluation), one uniform each. */
+/** Pre-scaled spherical harmonics of the environment's irradiance (Babylon's PBR evaluation), stored in `HapticEnvironment`. */
 export const HAPTIC_IRRADIANCE_KEYS = ["l00", "l1_1", "l10", "l11", "l2_2", "l2_1", "l20", "l21", "l22"] as const;
-export const HAPTIC_IRRADIANCE_UNIFORMS = HAPTIC_IRRADIANCE_KEYS.map((key) => `hapticIrradiance_${key}`);
+/** The per-environment `std140` uniform block bound at `HapticEnvironment`: 17 `vec4`s (272 bytes). */
+export const HAPTIC_ENVIRONMENT_BLOCK = "HapticEnvironment";
+export const HAPTIC_ENVIRONMENT_FLOATS = 68;
+export const HAPTIC_ENVIRONMENT_GLSL = `layout(std140) uniform ${HAPTIC_ENVIRONMENT_BLOCK} {
+  mat4 hapticEnvironmentMatrix;
+  vec4 hapticEnvironment;
+  vec4 hapticEnvironmentForm;
+  vec4 hapticEnvironmentBoxPosition;
+  vec4 hapticEnvironmentBoxSize;
+  vec4 hapticEnvironmentIrradiance[9];
+};
+`;
 /** The shadow atlas's compare sampler, which the block's shadows read (`shadowAtlasTexture`). */
 export const HAPTIC_SHADOW_ATLAS = "hapticShadowAtlas";
 /**
@@ -122,8 +133,8 @@ float hapticPlaneTap(vec4 tile, float layer, vec2 tap, vec2 origin, float depth,
 // compare taps; 1 without a blocker. With receiver-plane bias (\`gradient\`, a cascade's under automatic bias) each read
 // and tap compares against the receiver's plane there, as the view's PCF does, where Babylon's PCSS compares against the
 // receiver's own depth: a flat receiver does not shadow itself. Without it, the blockers' mean distance is Babylon's.
-// CEL never draws it (\`HAPTIC_SHADOW_NARROW\`), and its programs do not declare the plain read.
-#ifndef HAPTIC_CEL
+// CEL and non-Contact-Hardening programs omit PCSS entirely (\`HAPTIC_SHADOW_CONTACT_HARDENING\`) and do not declare the plain read.
+#ifdef HAPTIC_SHADOW_CONTACT_HARDENING
 ${poissonGlsl("hapticPoisson32", POISSON_32)}${poissonGlsl("hapticPoisson64", POISSON_64)}
 // The atlas's depth at a texel of the tile, read without compare (\`hapticShadowAtlasDepth\`).
 float hapticShadowDepth(vec4 tile, float layer, vec2 texel, float size) {
@@ -198,7 +209,7 @@ float hapticContactLit(vec4 tile, float layer, vec4 shading, vec4 contact, vec4 
   float size = tile.z / tile.w;
   vec2 texels = uv * size;
 ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, dPdx, dPdy, size) : vec2(0.0);
-#ifndef HAPTIC_SHADOW_NARROW
+#ifdef HAPTIC_SHADOW_CONTACT_HARDENING
   if (shading.y > 2.5) return mix(shading.x, 1.0, hapticContactLit(tile, layer, shading, hapticShadowViews[base + 6], clip, depth, texels, size, gradient, maximum));
 #endif
   // Water and CEL (\`HAPTIC_SHADOW_NARROW\`) draw every filter, Contact Hardening's too, as low quality's four taps.
@@ -579,7 +590,13 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   // loop, so the shadow lookup has one call site: the Direct3D compiler inlines every call, and each copy of the
   // filter adds over a second to the program's link. A slot's contribution is summed where its own loop summed it.
   hapticSunLookup sun = hapticSunCascade(P);
-  float sunShadow = 1.0;
+  // Dither cascade transitions in screen space with interleaved gradient noise so every fragment evaluates at most one
+  // directional cascade instead of paying double shadow filter taps across the blend strip.
+  int sunCascade = sun.index;
+  if (sun.blends) {
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (ign >= sun.blend) sunCascade = sun.index + 1;
+  }
   // Whether N faces the shadowed sun: a light behind the surface adds nothing its shadow could change.
   bool sunFacing = false;
   for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
@@ -593,7 +610,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
 #endif
   uint points = hapticClusterLights(clusterMask.x, int(hapticCounts.y));
   uint spots = hapticClusterLights(clusterMask.y & 0xffffu, int(hapticCounts.z));
-  for (int slot = 0; slot < 2 + ${HAPTIC_LIGHT_MAXIMUM.point} + ${HAPTIC_LIGHT_MAXIMUM.spot}; slot++) {
+  for (int slot = 0; slot < 1 + ${HAPTIC_LIGHT_MAXIMUM.point} + ${HAPTIC_LIGHT_MAXIMUM.spot}; slot++) {
     bool spot = false;
     int i = 0;
     vec4 position = vec4(0.0);
@@ -607,10 +624,9 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
     float lightDistance = 0.0;
     vec3 L = vec3(0.0);
     float cone = 1.0;
-    if (slot < 2) {
-      // The sun's cascade, then the next one where it blends into it.
-      if (sun.index >= 0 && (slot == 0 || sun.blends) && sunFacing) {
-        view = sun.first + float(sun.index + slot);
+    if (slot == 0) {
+      if (sunCascade >= 0 && sunFacing) {
+        view = sun.first + float(sunCascade);
         viewDx = dPdx;
         viewDy = dPdy;
       }
@@ -648,12 +664,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
     }
     float lit = hapticShadow(view, P, viewDx, viewDy);
     if (slot == 0) {
-      sunShadow = lit;
-      continue;
-    }
-    if (slot == 1) {
-      if (sun.blends) sunShadow = mix(lit, sunShadow, sun.blend);
-      if (sun.fades) sunShadow = mix(sunShadow, 1.0, sun.fade);
+      float sunShadow = sun.fades ? mix(lit, 1.0, sun.fade) : lit;
       for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
         if (d >= int(hapticCounts.x)) break;
         vec3 L = normalize(-hapticDirectional[d * 2].xyz);
@@ -929,9 +940,9 @@ vec3 hapticEnvironmentDirection(vec3 direction) {
 }
 vec3 hapticIrradiance(vec3 N) {
   vec3 n = hapticEnvironmentDirection(N);
-  return hapticIrradiance_l00.rgb + hapticIrradiance_l1_1.rgb * n.y + hapticIrradiance_l10.rgb * n.z + hapticIrradiance_l11.rgb * n.x +
-    hapticIrradiance_l2_2.rgb * (n.y * n.x) + hapticIrradiance_l2_1.rgb * (n.y * n.z) + hapticIrradiance_l20.rgb * (3.0 * n.z * n.z - 1.0) +
-    hapticIrradiance_l21.rgb * (n.z * n.x) + hapticIrradiance_l22.rgb * (n.x * n.x - n.y * n.y);
+  return hapticEnvironmentIrradiance[0].rgb + hapticEnvironmentIrradiance[1].rgb * n.y + hapticEnvironmentIrradiance[2].rgb * n.z + hapticEnvironmentIrradiance[3].rgb * n.x +
+    hapticEnvironmentIrradiance[4].rgb * (n.y * n.x) + hapticEnvironmentIrradiance[5].rgb * (n.y * n.z) + hapticEnvironmentIrradiance[6].rgb * (3.0 * n.z * n.z - 1.0) +
+    hapticEnvironmentIrradiance[7].rgb * (n.z * n.x) + hapticEnvironmentIrradiance[8].rgb * (n.x * n.x - n.y * n.y);
 }
 // The prefiltered cube along the reflection, box-projected onto a reflection probe's volume.
 vec3 hapticRadiance(vec3 P, vec3 N, vec3 V, float alpha) {

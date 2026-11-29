@@ -57,6 +57,12 @@ export type HeaderReachabilityInput = ExportRootInput & {
 export type ExportReachability = {
   guids: string[];
   bySceneGuid: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * The reached roots every session loads when the game starts, with no Scene naming them: Input assets, subsystem
+   * Classes, the Classes named only by a string (`NAMED_BY_STRING_CLASS_BASES`), the Game Instance Class, the audio
+   * mixer and the render assets. An export marks them `startupRequired`.
+   */
+  startupGuids: ReadonlySet<string>;
 };
 
 export type ExportAssetBytes = {
@@ -78,6 +84,8 @@ export type ExportAssetBytes = {
   /** Scene guid this asset was reached through; boot assets use the startup scene. */
   sceneGuid: string;
   bytes: Uint8Array;
+  /** Verified lowercase SHA-256 hex digest of `bytes` when already known (e.g. from `.hasset` chunk header). */
+  sha256?: string;
   encoding?: "json" | "bytes";
   /** Asset display name; FontFace family falls back to this. */
   name?: string;

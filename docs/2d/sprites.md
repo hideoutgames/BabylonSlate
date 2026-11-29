@@ -8,14 +8,14 @@ A Sprite shows a 2D image in your scene. A Sprite Animation plays a series of im
 2. In the **Content Browser**, choose **New Asset > 2D > Sprite**, then double-tap it.
 3. In the **Inspector**, set **Texture**.
 
-The **Preview** shows the image with a crosshair at the pivot and a dashed collision box. Drag the box or its handles to change the collision.
+The **Preview** shows the image with a crosshair at the pivot and its collision shapes. Drag a shape or its handles to change it; see [Collision shapes](index.md#collision-shapes).
 
 | Setting | Description |
 | --- | --- |
 | Texture | The image to show. |
 | Pixels Per Unit | Scales the sprite in the world: a higher value makes it smaller. Default 100. |
 | Pivot | The point of the image that sits at the actor's position, as fractions of the image: 0.5, 0.5 is the centre and 0, 0 the top-left corner. |
-| Collision | The collision box as fractions of the image (X, Y, width, height). The default covers the whole image. |
+| Collision | The collision shapes. The default is one box over the whole image. |
 
 ## Place a sprite
 
@@ -33,7 +33,7 @@ The [Sprite](../components/sprite.md) component has **Asset**, **Sorting Layer**
 
 Under **Animation** in the **Inspector**, **Frame Duration** sets the length of every frame in milliseconds (default 100). **Add Frame** adds a frame and the remove button deletes the selected one. Each frame has its own **Pivot** and **Collision**, and **Frame Duration Override** gives that frame its own duration.
 
-Use Sprites as frames when you have already set their pivot and collision box: the animation uses the Sprite's, and **Open Sprite** takes you to it. See [Sprite Animation](../assets/sprite-animation.md).
+Use Sprites as frames when you have already set their pivot and collision: the animation uses the Sprite's, and **Open Sprite** takes you to it. See [Sprite Animation](../assets/sprite-animation.md).
 
 The **Preview** has **Play** / **Pause**, **Loop**, a scrubber with the current frame and time, and a strip of frames: tap a frame to select and edit it. In Sheet mode, **Sheet** shows the whole sheet; tap a cell to use it for the selected frame.
 
@@ -47,13 +47,16 @@ Switch states from scripts with [Jump To State](../scripting/class/jump-to-state
 
 ## Collision
 
-Give the actor a [Rigid Body](../components/rigid-body.md) and a [Collider](../components/collider.md) with the box2d shape. The box then takes its size and position from the sprite's collision box and the pivot. While a Sprite Animation plays, it follows each frame's collision box.
+A Sprite's collision is a list of shapes over its image; a new Sprite has one box over the whole image. See [Collision shapes](index.md#collision-shapes).
+
+- To collide, give the actor a [Rigid Body](../components/rigid-body.md) and a [Collider](../components/collider.md) with the **Sprite Collision** shape. It takes every shape that blocks physics, placed by the Sprite's pivot. While a Sprite Animation plays, it follows each frame's shapes.
+- Light Only shapes cast 2D light shadows by themselves, with no Collider. Physics And Light shapes cast only while the Sprite Collision Collider makes them collide, so a decorative Sprite with its default box casts nothing.
 
 ## Things to know
 
 - Sprites sample their textures with nearest-neighbour filtering, so pixel art stays sharp.
 - Transparent parts of the image are cut out.
-- Circle and capsule colliders keep the size you set; only box2d follows the sprite.
+- Box 2D, Circle and Capsule 2D Colliders keep the size you set; only **Sprite Collision** follows the sprite.
 
 ## Related
 

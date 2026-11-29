@@ -17,7 +17,7 @@ For example, an **Enemy** class declares **On Damaged** with a **Damage** input.
 | Copy Signature From | Copies the inputs of a function, a custom event or another Event Dispatcher. The copy is made once; later changes to the source do not follow. |
 | Inputs | The values each Call passes. Integer, Float and Vector inputs can have a **Unit**. |
 
-Changing the inputs updates every Call, Bind and Unbind node for the dispatcher in this class, and the custom events bound to them. Deleting the dispatcher removes those nodes.
+Changing the inputs updates every Call, Bind and Unbind node for the dispatcher in this class, and the custom events bound to them. Deleting the dispatcher removes those nodes; if any of its nodes exist, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 
 Child classes inherit their parents' dispatchers. A child cannot declare a dispatcher with a name its parents already use. Function Libraries have no Event Dispatchers, and [Scene scripts](scene-scripts.md) can bind to other objects' dispatchers but not declare their own.
 
@@ -36,6 +36,8 @@ Drag a dispatcher from the **Class** window onto the graph and choose one of:
 | **Event** | A custom event that takes the dispatcher's inputs, named after it: **Event On Damaged**, or **Event On Damaged_1** when the class already has an event of that name. |
 | **Assign** | A Bind node and such a custom event, already wired together. |
 
+You can also open the dispatcher's menu in the **Class** window: **Call Event** adds the **Call** node and **Bind Event** the **Bind** node, in the graph that is open (the Event Graph, or the function you are editing), in the middle of the graph view at the nearest free spot, as **Get** and **Set** do for a variable. An inherited dispatcher's nodes call the parent class's dispatcher.
+
 **Event** and **Assign** add a custom event, so they are offered only in the Event Graph. **Add Node** lists the same nodes under **Event Dispatchers**, named after the dispatcher, such as **Call On Damaged** and **Assign On Damaged**. To use another object's dispatcher, drag from a pin that holds that object; the nodes get a **Target** pin. For a dispatcher of this class, **Target** shows **Self** while it is unconnected.
 
 ## Bind a custom event
@@ -46,13 +48,13 @@ Every custom event has a square **Output Delegate** pin at the right end of its 
 - A custom event whose outputs do not match the dispatcher cannot be connected. The wire shows why, for example **Delegate (Float, String) does not connect to Delegate (Float)**.
 - While it is connected, the event's **Outputs** in the **Inspector** cannot be edited, and the **Inspector** shows **Signature From: On Damaged (Enemy)**. Disconnect it to edit them again.
 
-To bind a function, or an event of another object, use [Create Event](class/create-event.md) instead. Dragging from a Bind node's **Event** input offers **Add Custom Event for On Damaged**, which adds **Event On Damaged** named like the **Event** choice, and **Create Event for On Damaged**, both connected on release.
+To bind a function, or an event of another object, use [Create Event](class/create-event.md) instead. Dragging from a Bind node's **Event** input offers **Add Custom Event for On Damaged**, which adds **Event On Damaged** named like the **Event** choice, and **Create Event for On Damaged**, both connected on release. With **Context Sensitive** on, these two appear only when you drag from a matching **Event** pin, not from an object.
 
 ## Delegate values
 
 A delegate pin is a square. While it is unconnected it is dark red inside a light red border; once connected the colours swap, light red inside a dark red border.
 
-**Delegate** is also a type you can pick for variables, local variables, function inputs and outputs, custom event outputs, Event Dispatcher inputs, Script Interface pins and Execute JavaScript pins. After picking it, choose its **Signature**: an Event Dispatcher whose inputs it takes, or **No Inputs**. A function can then take a listener as an input and bind it itself. See [Pin Types](pin-types.md).
+**Delegate** is also a type you can pick for variables, local variables, function inputs and outputs, custom event outputs, Event Dispatcher inputs, Script Interface pins and Execute Script pins. After picking it, choose its **Signature**: an Event Dispatcher whose inputs it takes, or **No Inputs**. A function can then take a listener as an input and bind it itself. See [Pin Types](pin-types.md).
 
 ## How a Call runs
 

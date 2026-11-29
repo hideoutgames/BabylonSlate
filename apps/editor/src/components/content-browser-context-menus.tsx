@@ -1,4 +1,5 @@
 import { isThumbnailableAssetType } from "@haptic/assets";
+import { isClassAssetType } from "@haptic/core";
 import { useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { FolderPlusIcon, Grid2x2Icon, PlusIcon, UploadIcon } from "lucide-react";
 import { useContextMenu, useContextMenuGesture, type ContextMenuItem } from "@haptic/editor-kit";
@@ -258,7 +259,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
           }),
           canCreateChildClass: (() => {
             const asset = guids.length === 1 ? assetRegistry?.getByGuid(guids[0]!) : undefined;
-            return asset?.header.type === "Class" && isNewClassParentAllowed(classIdFromClassAsset(asset), assetRegistry?.list() ?? []);
+            return isClassAssetType(asset?.header.type) && isNewClassParentAllowed(classIdFromClassAsset(asset!), assetRegistry?.list() ?? []);
           })(),
           canAssignSkeleton: (() => {
             const asset = guids.length === 1 && folders.length === 0 ? assetRegistry?.getByGuid(guids[0]!) : undefined;

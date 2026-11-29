@@ -67,6 +67,7 @@ export { usePreventDocumentOverscroll } from "./use-prevent-document-overscroll"
 export {
   isCoarsePointerEnvironment,
 } from "./prevent-document-overscroll";
+export { primeSoftKeyboard } from "./soft-keyboard";
 export {
   ChecklistDialog,
   type ChecklistDialogGroup,
@@ -349,6 +350,14 @@ export {
   type AtlasTileGridTool,
   type AtlasTileMark,
 } from "./atlas-tile-grid";
+export { collision2DShapeName, useCollision2DSelection, validCollision2DSelection } from "./collision-2d-selection";
+export {
+  Collision2DOverlay,
+  Collision2DShapeList,
+  type Collision2DOverlayProps,
+  type Collision2DPixels,
+  type Collision2DShapeListProps,
+} from "./collision-2d-editor";
 export {
   zoomViewAbout,
   type PanZoomLimits,

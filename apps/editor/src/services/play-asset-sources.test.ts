@@ -1071,6 +1071,9 @@ describe("Play source ownership", () => {
     const afterRelease = controls();
     expect(afterRelease).not.toBe(first);
     expect(controls()).toBe(afterRelease);
+    // Appending a subset set back onto the union reuses the existing controls reference in O(delta).
+    live.add(sets[2]);
+    expect(controls()).toBe(afterRelease);
     live.clear();
     expect(controls()).toEqual(emptyPlaySourceControls());
     for (const set of sets) set.release();
@@ -1135,7 +1138,13 @@ describe("Play prepared sets", () => {
     const later = await acquirePlayAssetSources(host, ["model", "material"], options("Scene Layer"));
     expect(later.content.materialDocuments.get("material")?.name).toBe("Granite");
     expect(fixture.payloadReadsSince(requests)).toEqual(["assets/material.hasset"]);
-    startup.release(); slot.release(); later.release();
+    // Non-script closures skip host.compile and reuse the cached installed Blob reference for unchanged Model bytes.
+    const compileSpy = vi.spyOn(host, "compile");
+    compileSpy.mockClear();
+    const modelOnly = await acquirePlayAssetSources(host, ["model"], options("Static Prop"));
+    expect(compileSpy).not.toHaveBeenCalled();
+    expect(modelOnly.sources.assets?.modelSources?.get("model")).toBe(startup.sources.assets?.modelSources?.get("model"));
+    startup.release(); slot.release(); later.release(); modelOnly.release();
     fixture.loading.dispose();
   });
 
@@ -1483,13 +1492,67 @@ describe("Play Scene Layer documents", () => {
       expect(normalizeSceneLayer).toHaveBeenCalledTimes(1);
     } finally { runtime.stop(); prepared.release(); loading.dispose(); }
   });
+
+  it("plays closed Scenes and Scene Layers with their Class and Prefab instances as the templates are now", async () => {
+    const row = (id: string, classId: string, properties: Record<string, unknown>, parentId: string | null = null) => ({ id, classId, properties, parentId });
+    const panel = row("panel", "2DPanelComponent", { marginLeft: 0.1, marginRight: 0.1 });
+    const label = row("label", "2DTextComponent", { text: "HP" }, "panel");
+    const box = row("box", "MeshComponent", { meshKind: "box" });
+    // Each instance as saved before its template changed: the Bar had no label, the Crate a box, the Rock nothing.
+    const baked = (actorId: string, source: ReturnType<typeof row>, properties = source.properties) =>
+      ({ id: `${actorId}-${source.classId}-1`, classId: source.classId, sourceId: source.id, properties, parentId: null });
+    const ROCK = { guid: "rock", name: "Rock", type: "Prefab", path: "assets/Rock.prefab.hasset" };
+    const { host, registry, storage, loading } = await missingAssetFixture([
+      { ...MAIN, payload: { name: "Main", actors: [
+        { id: "crate-1", name: "Crate", classId: "Crate", components: [baked("crate-1", box)] },
+        { id: "rock-1", name: "Rock", classId: "Actor", prefabGuid: "rock", components: [] },
+      ], settings: { sceneLayers: [{ assetGuid: "hud", zOrder: 0 }] } }, requires: ["hud", "crate"] },
+      { ...HUD, payload: { name: "HUD", actors: [{ id: "bar-1", name: "Bar", classId: "Health_Bar", components: [
+        { ...baked("bar-1", panel, { marginLeft: 0.3, marginRight: 0.3 }), overrideKeys: ["marginLeft"] },
+      ] }] }, requires: ["bar"] },
+      { guid: "bar", name: "Health Bar", type: "Class", path: "assets/Health Bar.class.hasset", parentClass: "SceneLayerActor",
+        payload: { nodes: [], edges: [], components: [panel, label] } },
+      { guid: "crate", name: "Crate", type: "Class", path: "assets/Crate.class.hasset", payload: { nodes: [], edges: [], components: [{ ...box, properties: { meshKind: "sphere" } }] } },
+      { ...ROCK, payload: { components: [box] } },
+    ]);
+    const acquire = async (documentOverrides?: PlayAssetSourceHost["documentOverrides"]) => {
+      const prepared = await acquirePlayAssetSources({ ...host, documentOverrides }, ["main"], { consumer: "Play Scene", signal: new AbortController().signal });
+      const rows = (actors: ReadonlyArray<{ components: ReadonlyArray<{ sourceId?: string; properties: Record<string, unknown> }> }>) =>
+        actors.map((actor) => actor.components.map((component) => [component.sourceId, component.properties]));
+      const result = { layer: rows(prepared.game.sceneLayers.get("hud")!.actors), scene: rows(prepared.game.scenes.get("main")!.actors) };
+      prepared.release();
+      return result;
+    };
+
+    expect(await acquire()).toEqual({
+      // The instance's own left margin stays.
+      layer: [[["panel", { marginLeft: 0.3, marginRight: 0.1 }], ["label", { text: "HP" }]]],
+      scene: [[["box", { meshKind: "sphere" }]], [["box", { meshKind: "box" }]]],
+    });
+
+    // An open Class tab's unsaved components win over its file, as for any working document.
+    const ref = createDocumentRef("graph", "assets/Health Bar.class.hasset");
+    const open: OpenDocument = { id: documentId(ref), ref, content: { nodes: [], edges: [], components: [panel] }, dirty: true, layout: null };
+    expect((await acquire(playDocumentOverrides(registry, [open]))).layer).toEqual([[["panel", { marginLeft: 0.3, marginRight: 0.1 }]]]);
+
+    // A saved Prefab outside the closure still reaches the next preparation of the same Scene.
+    await storage.writeBinary(ROCK.path, await encodeHasset({ header: {
+      guid: "rock", name: "Rock", type: "Prefab", version: currentFormat("Prefab"), engineVersion: "0.0.0", mode: "thin",
+      payload: { components: [box, row("lid", "MeshComponent", { meshKind: "cylinder" })] }, dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+    }, chunks: [] }));
+    await registry.reindexPath(ROCK.path);
+    expect((await acquire()).scene[1]!.map(([sourceId]) => sourceId)).toEqual(["box", "lid"]);
+    loading.dispose();
+  });
 });
 
 /** One trust-gated node of each kind, as the compiler records it. */
 const TRUST_GATED_NODES: TrustGatedNode[] = [
-  { nodeId: "js", kind: "executeJavaScript", title: "Execute JavaScript" },
+  { nodeId: "js", kind: "executeScript", title: "Execute Script" },
   { nodeId: "url", kind: "openUrl", title: "Open URL" },
   { nodeId: "ext", kind: "extension", title: "Start Discord Rich Presence" },
+  // A Code asset's class, as the Code compiler records it.
+  { nodeId: "source", kind: "code", title: "Code" },
 ];
 
 describe.each(TRUST_GATED_NODES)("Workspace Trust for $title", (gated) => {

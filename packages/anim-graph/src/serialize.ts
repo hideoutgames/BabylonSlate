@@ -184,6 +184,30 @@ export function findReverseTransition(
 const handleSide = (handle: string | undefined, direction: "in" | "out"): string =>
   animStateHandle(handle, direction).split("-")[0]!;
 
+function buildTransitionsByPair(
+  transitions: readonly AnimTransition[],
+): Map<string, AnimTransition> {
+  const byPair = new Map<string, AnimTransition>();
+  for (let i = 0; i < transitions.length; i += 1) {
+    const row = transitions[i]!;
+    const key = transitionPairKey(row.fromStateId, row.toStateId);
+    if (!byPair.has(key)) byPair.set(key, row);
+  }
+  return byPair;
+}
+
+function findMirroredReverseByPair(
+  byPair: ReadonlyMap<string, AnimTransition>,
+  transition: AnimTransition,
+): AnimTransition | undefined {
+  const reverse = byPair.get(transitionPairKey(transition.toStateId, transition.fromStateId));
+  if (!reverse || reverse.id === transition.id) return undefined;
+  return handleSide(reverse.sourceHandle, "out") === handleSide(transition.targetHandle, "in")
+    && handleSide(reverse.targetHandle, "in") === handleSide(transition.sourceHandle, "out")
+    ? reverse
+    : undefined;
+}
+
 /**
  * The reverse of a transition when it runs between the same two sides (B's side out to A's side in, where A→B leaves
  * A's side for B's): the pair is drawn as one Both Ways wire. A reverse on other sides is a wire of its own.
@@ -203,6 +227,7 @@ export function findMirroredReverse(
 /** The transitions drawn as wires: each one, except the second of a mirrored pair, which shares the first's. */
 function visualTransitions(
   transitions: readonly AnimTransition[],
+  byPair: ReadonlyMap<string, AnimTransition> = buildTransitionsByPair(transitions),
 ): AnimTransition[] {
   const skip = new Set<string>();
   const seenPair = new Set<string>();
@@ -213,7 +238,7 @@ function visualTransitions(
     if (seenPair.has(pair)) continue;
     seenPair.add(pair);
     visual.push(row);
-    const mirrored = findMirroredReverse(transitions, row);
+    const mirrored = findMirroredReverseByPair(byPair, row);
     if (mirrored) skip.add(mirrored.id);
   }
   return visual;
@@ -252,10 +277,14 @@ export function animTransitionEdgeId(
   fromStateId: string,
   toStateId: string,
 ): string | undefined {
-  const row = transitions.find((candidate) => candidate.fromStateId === fromStateId && candidate.toStateId === toStateId);
+  const byPair = buildTransitionsByPair(transitions);
+  const row = byPair.get(transitionPairKey(fromStateId, toStateId));
   if (!row) return undefined;
-  if (visualTransitions(transitions).some((visual) => visual.id === row.id)) return row.id;
-  return findMirroredReverse(transitions, row)?.id;
+  const visual = visualTransitions(transitions, byPair);
+  for (let i = 0; i < visual.length; i += 1) {
+    if (visual[i]!.id === row.id) return row.id;
+  }
+  return findMirroredReverseByPair(byPair, row)?.id;
 }
 
 function uniqueTransitionId(doc: AnimGraphDocument): string {
@@ -380,22 +409,25 @@ function mergeTransitions(
   });
   const result = [...merged];
   const ids = new Set(result.map((row) => row.id));
-  const hasPair = (fromStateId: string, toStateId: string) =>
-    result.some((row) => row.fromStateId === fromStateId && row.toStateId === toStateId);
+  const resultPairs = new Set(result.map((row) => transitionPairKey(row.fromStateId, row.toStateId)));
   // The second of a mirrored pair has no wire of its own: it stays while its partner's wire does, keeping its sides,
   // unless a wire of its own was drawn for it.
   const drawn = new Set(visualTransitions(previous).map((row) => row.id));
   for (const prev of previous) {
     if (ids.has(prev.id) || drawn.has(prev.id)) continue;
-    if (hasPair(prev.fromStateId, prev.toStateId) || !hasPair(prev.toStateId, prev.fromStateId)) continue;
+    const forwardKey = transitionPairKey(prev.fromStateId, prev.toStateId);
+    const reverseKey = transitionPairKey(prev.toStateId, prev.fromStateId);
+    if (resultPairs.has(forwardKey) || !resultPairs.has(reverseKey)) continue;
     result.push(prev);
     ids.add(prev.id);
+    resultPairs.add(forwardKey);
   }
   return result;
 }
 
 /** A State Machine as its canvas graph: a node per state and State Alias, an edge per transition pair. */
 export function stateMachineToSerialized(machine: AnimStateMachine): SerializedGraph {
+  const byPair = buildTransitionsByPair(machine.transitions);
   return {
     nodes: [
       ...machine.states.map((state, index) => ({
@@ -418,8 +450,8 @@ export function stateMachineToSerialized(machine: AnimStateMachine): SerializedG
         },
       })),
     ],
-    edges: visualTransitions(machine.transitions).map((transition) => {
-      const mirrored = findMirroredReverse(machine.transitions, transition);
+    edges: visualTransitions(machine.transitions, byPair).map((transition) => {
+      const mirrored = findMirroredReverseByPair(byPair, transition);
       return {
         id: transition.id,
         source: transition.fromStateId,

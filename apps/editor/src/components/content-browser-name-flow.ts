@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import {
   useCallback,
   useEffect,
@@ -13,6 +14,7 @@ import {
   type AssetRegistry,
   type IndexedAsset,
 } from "@haptic/assets";
+import { primeSoftKeyboard } from "@haptic/editor-kit";
 import type { useDocumentActions, useSourceControl } from "../context/document-context";
 import { applyLockTransfers } from "../lib/source-control-file-ops";
 import {
@@ -131,7 +133,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
         return "That name is already used in this folder.";
       }
       const next = renamedAssetPath(asset.path, entry.value);
-      return asset.header.type === "Class" && next !== asset.path
+      return isClassAssetType(asset.header.type) && next !== asset.path
         ? classIdConflict(referenceAssets, next, asset.path)
         : null;
     }
@@ -238,6 +240,9 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
    */
   const createFolder = useCallback(async (place: NewFolderPlace) => {
     if (!assetRegistry || busy || selectedRoot.readOnly) return;
+    // The rename field mounts after the write, outside the tap: iOS would
+    // focus it without its keyboard, so hold the keyboard open from here.
+    primeSoftKeyboard();
     const name = freeFolderName(existingFolderPaths, selectedFolderPath, NEW_FOLDER_NAME);
     const relative = selectedRoot.relative ? `${selectedRoot.relative}/${name}` : name;
     const path = `${selectedRoot.pathPrefix}/${relative}`;

@@ -136,9 +136,76 @@ export async function prewarmSceneMaterials(
 }
 
 /**
+ * Captures every mesh property that can alter a Material's compiled shader defines so
+ * `prewarmMeshMaterials` compiles each distinct `(Material, variant)` once per warm-up
+ * instead of serially re-warming dozens of identical static meshes.
+ */
+function meshShaderVariantKey(mesh: Mesh, material: Material, useInstances: boolean): string {
+  const scene = mesh.getScene();
+  const kinds = mesh.getVerticesDataKinds();
+  kinds.sort();
+  const colorSize = mesh.getVertexBuffer("color")?.getSize() ?? 0;
+  const skeleton = mesh.skeleton
+    ? `${mesh.skeleton.bones.length}:${mesh.numBoneInfluencers}:${mesh.computeBonesUsingShaders ? 1 : 0}:${mesh.skeleton.isUsingTextureForMatrices ? 1 : 0}`
+    : "0";
+  const morphs = mesh.morphTargetManager
+    ? `${mesh.morphTargetManager.numInfluencers}:${mesh.morphTargetManager.supportsNormals ? 1 : 0}:${mesh.morphTargetManager.supportsTangents ? 1 : 0}:${mesh.morphTargetManager.supportsUVs ? 1 : 0}:${mesh.morphTargetManager.isUsingTextureForTargets ? 1 : 0}`
+    : "0";
+  const meta = mesh.metadata as Record<string, unknown> | null | undefined;
+  const clipPlanes =
+    (scene.clipPlane ? 1 : 0) |
+    (scene.clipPlane2 ? 2 : 0) |
+    (scene.clipPlane3 ? 4 : 0) |
+    (scene.clipPlane4 ? 8 : 0) |
+    (scene.clipPlane5 ? 16 : 0) |
+    (scene.clipPlane6 ? 32 : 0);
+  const flags =
+    (useInstances ? 1 : 0) |
+    (mesh.hasThinInstances ? 2 : 0) |
+    (mesh.instances.length > 0 ? 4 : 0) |
+    (mesh.receiveShadows ? 8 : 0) |
+    (mesh.hasVertexAlpha ? 16 : 0) |
+    (mesh.useVertexColors ? 32 : 0) |
+    (mesh.applyFog ? 64 : 0) |
+    (meta?.text2dGlyph ? 128 : 0) |
+    (meta?.latticeDeformer ? 256 : 0) |
+    (meta?.drawBatch ? 512 : 0) |
+    (meta?.overlayStyle ? 1024 : 0) |
+    (mesh.visibility < 1 ? 2048 : 0);
+  const lights = material instanceof NodeMaterial ? "" : mesh.lightSources.map((light) => light.uniqueId).join(",");
+  // Text2D glyph atlases bind per-mesh in TextMaterialBlock.isReady; keep those meshes distinct.
+  const perMeshId = meta?.text2d || meta?.text2dGlyph ? `:${mesh.uniqueId}` : "";
+  return `${flags}|${clipPlanes}|${colorSize}|${mesh.overrideMaterialSideOrientation ?? -1}|${kinds.join(",")}|${skeleton}|${morphs}|${lights}${perMeshId}`;
+}
+
+/** True when every live submesh of `mesh` drawing `material` already holds a ready, clean Effect. */
+function isMaterialVariantAlreadyReady(mesh: Mesh, material: Material, useInstances: boolean): boolean {
+  if (useInstances || !mesh.subMeshes?.length) return false;
+  let matched = false;
+  for (const part of mesh.subMeshes) {
+    const partMaterial = part.getMaterial();
+    if (partMaterial !== material) continue;
+    matched = true;
+    const wrapper = material._storeEffectOnSubMeshes
+      ? part._drawWrapperOverride ?? part._getDrawWrapper()
+      : material._getDrawWrapper();
+    if (!wrapper?.effect?.isReady()) return false;
+    if (wrapper._wasPreviouslyUsingInstances !== useInstances) return false;
+    if (material._storeEffectOnSubMeshes) {
+      const defines = part.materialDefines;
+      if (!defines || defines.isDirty || defines._renderId === -1) return false;
+    } else if (part.materialDefines?.isDirty) {
+      return false;
+    }
+  }
+  return matched;
+}
+
+/**
  * Warm only an additive instance's consumers, without waiting on sibling loads. `onProgress` counts the units (one
- * Material variant for one mesh; units sharing an Effect finish at once) before the first and after each; a mesh added
- * meanwhile raises the total. With `onProgress`, `meshes` must be iterable twice (an array, as `scene.meshes`).
+ * unique Material variant; meshes sharing a Material and shader-define signature share one unit) before the first and
+ * after each; a mesh added meanwhile raises the total. With `onProgress`, `meshes` must be iterable twice (an array, as
+ * `scene.meshes`).
  */
 export async function prewarmMeshMaterials(
   scene: Scene,
@@ -168,19 +235,31 @@ export async function prewarmMeshMaterials(
     () => compiles.renew(),
     createHeldThreadBudget(),
   );
-  // Counted up front for progress; the loop below still reads each mesh's material when it reaches it, since warming
-  // one can replace another's.
-  const variantsOf = (mesh: AbstractMesh) => {
-    // A mesh without vertices draws nothing (empty roots, placeholders, geometry that arrives later).
-    if (!(mesh instanceof Mesh) || !mesh.getTotalVertices() || skipMesh?.(mesh)) return 0;
-    const material = mesh.material ?? scene.defaultMaterial;
-    const materials = material instanceof MultiMaterial ? new Set(material.subMaterials.filter((entry) => entry !== null)).size : 1;
-    const drawn = drawnMaterialVariants(mesh);
-    return materials * ((drawn.plain ? 1 : 0) + (drawn.instanced ? 1 : 0));
-  };
-  // Only with a listener: the count reads `meshes` once more, which a one-shot iterator (a stream's slots) cannot give.
+  // Counted up front for progress, deduplicated by (Material, meshShaderVariantKey) matching the loop below.
   let total = 0;
-  if (onProgress) for (const mesh of meshes) total += variantsOf(mesh);
+  if (onProgress) {
+    const counted = new Map<Material, Set<string>>();
+    for (const mesh of meshes) {
+      if (!(mesh instanceof Mesh) || !mesh.getTotalVertices() || skipMesh?.(mesh)) continue;
+      const material = mesh.material ?? scene.defaultMaterial;
+      const materials = material instanceof MultiMaterial
+        ? new Set(material.subMaterials.filter((entry): entry is Material => entry !== null))
+        : new Set([material]);
+      const drawn = drawnMaterialVariants(mesh);
+      for (const entry of materials) {
+        let keys = counted.get(entry);
+        if (!keys) counted.set(entry, keys = new Set());
+        if (drawn.plain && !isMaterialVariantAlreadyReady(mesh, entry, false)) {
+          const key = meshShaderVariantKey(mesh, entry, false);
+          if (!keys.has(key)) { keys.add(key); total += 1; }
+        }
+        if (drawn.instanced && !isMaterialVariantAlreadyReady(mesh, entry, true)) {
+          const key = meshShaderVariantKey(mesh, entry, true);
+          if (!keys.has(key)) { keys.add(key); total += 1; }
+        }
+      }
+    }
+  }
   let done = 0;
   const compiled = () => {
     done += 1;
@@ -188,37 +267,56 @@ export async function prewarmMeshMaterials(
     total = Math.max(total, done);
     onProgress?.({ done, total });
   };
-  // Units of different Materials compile concurrently, so a driver with parallel compilation
-  // (KHR_parallel_shader_compile) links several programs at once and each unit's 16 ms readiness poll overlaps the
-  // others'. Units of one Material stay in order: Babylon's forceCompilation saves and restores the Material's
-  // `allowShaderHotSwapping` around each compile, and two at once would leave hot swapping off for good.
+  // Units across and within Materials compile concurrently so KHR_parallel_shader_compile links every variant
+  // in parallel. Babylon's `forceCompilation` saves and restores `material.allowShaderHotSwapping` around each call;
+  // holding it `false` in one ref-counted guard per Material prevents concurrent variants from racing on restore.
   const running = new Set<Promise<void>>();
-  const chains = new Map<Material, Promise<void>>();
+  const hotSwapGuards = new Map<Material, { original: boolean; active: number }>();
+  const seenVariants = new Map<Material, Set<string>>();
   /** Units started and not finished, oldest first: the oldest is the one a stall names. */
   const inFlight: string[] = [];
   let failure: { error: unknown } | null = null;
   let first = true;
+  const acquireHotSwapGuard = (material: Material) => {
+    const existing = hotSwapGuards.get(material);
+    if (existing) {
+      existing.active += 1;
+      return;
+    }
+    hotSwapGuards.set(material, { original: material.allowShaderHotSwapping, active: 1 });
+    material.allowShaderHotSwapping = false;
+  };
+  const releaseHotSwapGuard = (material: Material) => {
+    const guard = hotSwapGuards.get(material);
+    if (!guard) return;
+    guard.active -= 1;
+    if (guard.active <= 0) {
+      hotSwapGuards.delete(material);
+      material.allowShaderHotSwapping = guard.original;
+    }
+  };
   const start = (material: Material, mesh: AbstractMesh, unit: string, compile: () => Promise<void>) => {
     // The first unit names the stall window at once, as it opens; later ones as earlier units finish.
     if (first) {
       first = false;
       deadline.advance(unit);
     }
-    const previous = chains.get(material) ?? Promise.resolve();
-    const job = previous.then(async () => {
+    const job = (async () => {
       check(mesh);
       inFlight.push(unit);
+      acquireHotSwapGuard(material);
       try {
         await attributeCompileFailure(unit, () => compileUnlessDisposed(material, mesh, compile));
         check(mesh);
         compiled();
       } finally {
-        inFlight.splice(inFlight.indexOf(unit), 1);
+        releaseHotSwapGuard(material);
+        const at = inFlight.indexOf(unit);
+        if (at >= 0) inFlight.splice(at, 1);
       }
       // Progress renews the stall window; it names the oldest unit still compiling.
       deadline.advance(inFlight[0] ?? unit);
-    });
-    chains.set(material, job.catch(() => {}));
+    })();
     const tracked: Promise<void> = job.then(() => {}, (error: unknown) => { failure ??= { error }; })
       .finally(() => { running.delete(tracked); });
     running.add(tracked);
@@ -235,20 +333,32 @@ export async function prewarmMeshMaterials(
         if (!(mesh instanceof Mesh) || !mesh.getTotalVertices() || skipMesh?.(mesh)) continue;
         const material = mesh.material ?? scene.defaultMaterial;
         // The same material can have different effects for skinned, morphed,
-        // instanced and static meshes. Warm each consumer, including submaterials.
+        // instanced and static meshes. Warm each unique (Material, variant) once.
         const materials = material instanceof MultiMaterial
           ? new Set(material.subMaterials.filter((entry): entry is Material => entry !== null))
           : new Set([material]);
         for (const entry of materials) {
           check(mesh);
+          let seen = seenVariants.get(entry);
+          if (!seen) seenVariants.set(entry, seen = new Set());
           const drawn = drawnMaterialVariants(mesh);
           const units: Array<[string, () => Promise<void>]> = [];
-          if (drawn.plain)
-            units.push([`"${entry.name}" for "${mesh.name}"`,
-              () => entry instanceof NodeMaterial ? prewarmMaterial(entry, mesh) : entry.forceCompilationAsync(mesh)]);
-          if (drawn.instanced)
-            units.push([`"${entry.name}" for instances of "${mesh.name}"`,
-              () => entry.forceCompilationAsync(mesh, { useInstances: true })]);
+          if (drawn.plain && !isMaterialVariantAlreadyReady(mesh, entry, false)) {
+            const key = meshShaderVariantKey(mesh, entry, false);
+            if (!seen.has(key)) {
+              seen.add(key);
+              units.push([`"${entry.name}" for "${mesh.name}"`,
+                () => entry instanceof NodeMaterial ? prewarmMaterial(entry, mesh) : entry.forceCompilationAsync(mesh)]);
+            }
+          }
+          if (drawn.instanced && !isMaterialVariantAlreadyReady(mesh, entry, true)) {
+            const key = meshShaderVariantKey(mesh, entry, true);
+            if (!seen.has(key)) {
+              seen.add(key);
+              units.push([`"${entry.name}" for instances of "${mesh.name}"`,
+                () => entry.forceCompilationAsync(mesh, { useInstances: true })]);
+            }
+          }
           for (const [unit, compile] of units) {
             while (running.size >= SCENE_SHADER_WARM_CONCURRENCY && !failure) await Promise.race(running);
             if (failure) throw (failure as { error: unknown }).error;
@@ -267,8 +377,13 @@ export async function prewarmMeshMaterials(
     check();
   } finally {
     // A timeout cannot cancel Babylon's in-flight GPU compile. Its continuation
-    // must stop before touching any more meshes, freezing, or reporting ready.
+    // must stop before touching any more meshes, freezing, or reporting ready,
+    // and any Material whose hot-swapping guard is still held must be restored.
     finished = true;
+    for (const [material, guard] of hotSwapGuards) {
+      material.allowShaderHotSwapping = guard.original;
+    }
+    hotSwapGuards.clear();
   }
 }
 
@@ -286,6 +401,36 @@ const reportedFailures = new WeakSet<Effect>();
 const probedShadowMaps = new Set<RenderTargetTexture>();
 /** Generators whose caster check a tolerant probe answers while it asks one mesh, with what to restore. */
 const deferredCasters: { generator: ShadowGenerator; own: boolean; isReady: ShadowGenerator["isReady"] }[] = [];
+
+interface CachedInstanceProbe {
+  meshReady: boolean;
+  failed: Effect | undefined;
+  hasDirtySwap: boolean;
+  dirtyMaterialName: string;
+  requestsDesc: string;
+}
+
+/**
+ * Synchronous per-pass probe cache active only inside `withMeshProbePass` (cleared unconditionally on exit).
+ * Avoids repeating `material.getActiveTextures()` and identical `sourceMesh.isReady(true, true)` probes for
+ * hundreds of `InstancedMesh`es sharing the same source mesh and `renderPassId` within one readiness scan.
+ */
+let probePassDepth = 0;
+const probePassRefreshedMaterials = new Set<Material>();
+const probePassInstanced = new Map<AbstractMesh, Map<number, CachedInstanceProbe>>();
+
+export function withMeshProbePass<T>(probe: () => T): T {
+  probePassDepth += 1;
+  try {
+    return probe();
+  } finally {
+    probePassDepth -= 1;
+    if (probePassDepth === 0) {
+      probePassRefreshedMaterials.clear();
+      probePassInstanced.clear();
+    }
+  }
+}
 
 /**
  * Babylon's `Mesh.isReady` asks every map of the mesh's lights for the mesh's caster depth variant. In a tolerant
@@ -405,6 +550,45 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
   // A probe for changes that touched other meshes only: this one's variants are as the last probe found them.
   if (outsideReadinessProbeScope(mesh)) return true;
   const scene = mesh.getScene();
+  const isInstanced = mesh.getClassName() === "InstancedMesh";
+  const drawing = drawingMesh(mesh);
+  const tolerated = variantSwapsTolerated();
+  // Before the probe: a spawn's first request sets its still-compiling Effect on the submesh.
+  // A new instance waits for its actor's other meshes, as a new mesh does, though its batch draws (its group's
+  // variants are ready, so it is revealed in the round that finds them all ready).
+  const fresh = isInstanced ? !hasDrawnItself(mesh) : !hasDrawn(mesh) && !drawsSomething(mesh);
+  const hideable = tolerated && (isRevealPending(mesh) || fresh);
+  const cacheableInstance = probePassDepth > 0 && (isInstanced || (mesh instanceof Mesh && isInstanceSource(mesh)));
+  const cacheKey = cacheableInstance
+    ? scene.getEngine().currentRenderPassId * 4 + (tolerated ? (hideable ? 2 : 1) : 0)
+    : 0;
+  if (cacheableInstance) {
+    const cached = probePassInstanced.get(drawing)?.get(cacheKey);
+    if (cached) {
+      if (hideable) {
+        hideUntilReady(mesh);
+        noteRevealProbe(mesh, cached.meshReady);
+        if (cached.failed) {
+          reportFailure(cached.failed, `Mesh "${mesh.name}" stays hidden: its shader failed to compile.`);
+          noteRevealFailed(mesh);
+        } else if (isRevealPending(mesh)) noteVariantSwap();
+        return true;
+      }
+      if (!cached.meshReady) {
+        noteReadinessBlocker(() => `mesh "${mesh.name}" (Material "${(mesh.material ?? scene.defaultMaterial).name}"): ${cached.requestsDesc}`);
+        return false;
+      }
+      if (isRevealPending(mesh)) noteRevealProbe(mesh, true);
+      noteDrawn(mesh);
+      if (cached.hasDirtySwap) {
+        noteVariantSwap();
+        if (!tolerated)
+          noteReadinessBlocker(() => `mesh "${mesh.name}" (Material "${cached.dirtyMaterialName}"): its new variant is compiling (${cached.requestsDesc})`);
+        return tolerated;
+      }
+      return true;
+    }
+  }
   // Native influence edits become attribute-dirty only when the manager resolves
   // its active targets. Resolve before native readiness can accept old defines.
   void mesh.morphTargetManager?.numInfluencers;
@@ -414,7 +598,10 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
     states.set(material, [material.checkReadyOnEveryCall, material.checkReadyOnlyOnce]);
     // UV transform setters similarly defer texture-define invalidation until
     // getTextureMatrix detects an identity/nonidentity transition at bind time.
-    for (const texture of material.getActiveTextures()) texture.getTextureMatrix();
+    if (probePassDepth === 0 || !probePassRefreshedMaterials.has(material)) {
+      if (probePassDepth > 0) probePassRefreshedMaterials.add(material);
+      for (const texture of material.getActiveTextures()) texture.getTextureMatrix();
+    }
     // The probe evaluates the requested variant now; Material.forceCompilation's
     // temporary submesh bypasses these caches, our live submeshes need public cache flags.
     material.checkReadyOnEveryCall = true;
@@ -425,7 +612,6 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
   try {
     capture(mesh.material ?? scene.defaultMaterial);
     // An instance draws with its source's submeshes, whose draw wrappers hold the cached readiness to reset.
-    const drawing = drawingMesh(mesh);
     if (drawing.subMeshes) {
       for (const part of drawing.subMeshes) {
         const material = part.getMaterial();
@@ -439,7 +625,7 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
           if (defines) defines._renderId = -1;
           // Babylon will not draw a previous Effect after a light was disposed. The light block binds lights as data,
           // never a disposed light, so in a view that tolerates swaps the submesh keeps drawing it.
-          if (defines?._areLightsDisposed && variantSwapsTolerated() && part.effect?.isReady())
+          if (defines?._areLightsDisposed && tolerated && part.effect?.isReady())
             defines._areLightsDisposed = false;
         }
       }
@@ -448,21 +634,42 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
       if (!material._storeEffectOnSubMeshes)
         material._getDrawWrapper()._wasPreviouslyReady = false;
     }
-    const tolerated = variantSwapsTolerated();
-    // Before the probe: a spawn's first request sets its still-compiling Effect on the submesh.
-    // A new instance waits for its actor's other meshes, as a new mesh does, though its batch draws (its group's
-    // variants are ready, so it is revealed in the round that finds them all ready).
-    const fresh = mesh.getClassName() === "InstancedMesh" ? !hasDrawnItself(mesh) : !hasDrawn(mesh) && !drawsSomething(mesh);
-    const hideable = tolerated && (isRevealPending(mesh) || fresh);
     probedMesh = mesh;
     // A mesh to reveal also needs its caster depth variant for every map that has drawn (a map awaiting its first
     // draw waits for its casters itself); a drawn mesh lets the maps wait for theirs.
     if (tolerated) deferCasterChecks(mesh, hideable);
     const meshReady = collectEffectRequests(scene.getEngine(), meshRequests, probeMesh);
+    const failed = meshReady ? undefined : failedRequest();
+    let hasDirtySwap = false;
+    let dirtyMaterialName = "";
+    if (meshReady && !hideable) {
+      // A hot swap keeps the previous, ready effect and leaves the defines unprocessed until the new variant is ready (an
+      // instance's in its source's submeshes).
+      for (const part of drawing.subMeshes ?? []) {
+        const material = part.getMaterial();
+        if (!material?._storeEffectOnSubMeshes) continue;
+        if (part.materialDefines?.isDirty && part.effect?.isReady()) {
+          if (swapFailed(material)) continue;
+          hasDirtySwap = true;
+          dirtyMaterialName = material.name;
+          break;
+        }
+      }
+    }
+    if (cacheableInstance) {
+      let byPass = probePassInstanced.get(drawing);
+      if (!byPass) probePassInstanced.set(drawing, (byPass = new Map()));
+      byPass.set(cacheKey, {
+        meshReady,
+        failed,
+        hasDirtySwap,
+        dirtyMaterialName,
+        requestsDesc: !meshReady || hasDirtySwap ? describeRequests() : "",
+      });
+    }
     if (hideable) {
       hideUntilReady(mesh);
       noteRevealProbe(mesh, meshReady);
-      const failed = meshReady ? undefined : failedRequest();
       if (failed) {
         reportFailure(failed, `Mesh "${mesh.name}" stays hidden: its shader failed to compile.`);
         noteRevealFailed(mesh);
@@ -477,18 +684,11 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
     // round when every other pass agrees. Otherwise only a tolerant round could reveal it, and none follows.
     if (isRevealPending(mesh)) noteRevealProbe(mesh, true);
     noteDrawn(mesh);
-    // A hot swap keeps the previous, ready effect and leaves the defines unprocessed until the new variant is ready (an
-    // instance's in its source's submeshes).
-    for (const part of drawing.subMeshes ?? []) {
-      const material = part.getMaterial();
-      if (!material?._storeEffectOnSubMeshes) continue;
-      if (part.materialDefines?.isDirty && part.effect?.isReady()) {
-        if (swapFailed(material)) continue;
-        noteVariantSwap();
-        if (!variantSwapsTolerated())
-          noteReadinessBlocker(() => `mesh "${mesh.name}" (Material "${material.name}"): its new variant is compiling (${describeRequests()})`);
-        return variantSwapsTolerated();
-      }
+    if (hasDirtySwap) {
+      noteVariantSwap();
+      if (!tolerated)
+        noteReadinessBlocker(() => `mesh "${mesh.name}" (Material "${dirtyMaterialName}"): its new variant is compiling (${describeRequests()})`);
+      return tolerated;
     }
     return true;
   } finally {
@@ -576,23 +776,25 @@ export function isSceneFrameReady(
       ready = unready(() => "depth peeling renderer");
     const renderTargets = new Set([...scene.customRenderTargets, ...targets]);
     const materials = new Set<Material>();
-    for (const mesh of meshes) {
-      if (!mesh.subMeshes?.length) continue;
-      // Start all consumers' compilation even when an earlier one is unready.
-      if (!skipVariant?.(mesh) && !isMeshFrameReady(mesh)) { ready = false; continue; }
-      const instanced = mesh.hasThinInstances || mesh.getClassName() === "InstancedMesh" ||
-        mesh.getClassName() === "InstancedLinesMesh" || Boolean(engine.getCaps().instancedArrays && mesh instanceof Mesh && mesh.instances.length);
-      for (const step of scene._isReadyForMeshStage) {
-        if (!step.action(mesh, instanced)) ready = unready(() => `mesh "${mesh.name}" (a scene component's mesh stage)`);
-      }
-      const material = mesh.material ?? scene.defaultMaterial;
-      if (material._storeEffectOnSubMeshes) {
-        for (const subMesh of mesh.subMeshes) {
-          const entry = subMesh.getMaterial();
-          if (entry) materials.add(entry);
+    withMeshProbePass(() => {
+      for (const mesh of meshes) {
+        if (!mesh.subMeshes?.length) continue;
+        // Start all consumers' compilation even when an earlier one is unready.
+        if (!skipVariant?.(mesh) && !isMeshFrameReady(mesh)) { ready = false; continue; }
+        const instanced = mesh.hasThinInstances || mesh.getClassName() === "InstancedMesh" ||
+          mesh.getClassName() === "InstancedLinesMesh" || Boolean(engine.getCaps().instancedArrays && mesh instanceof Mesh && mesh.instances.length);
+        for (const step of scene._isReadyForMeshStage) {
+          if (!step.action(mesh, instanced)) ready = unready(() => `mesh "${mesh.name}" (a scene component's mesh stage)`);
         }
-      } else materials.add(material);
-    }
+        const material = mesh.material ?? scene.defaultMaterial;
+        if (material._storeEffectOnSubMeshes) {
+          for (const subMesh of mesh.subMeshes) {
+            const entry = subMesh.getMaterial();
+            if (entry) materials.add(entry);
+          }
+        } else materials.add(material);
+      }
+    });
     for (const material of materials) {
       if (material.hasRenderTargetTextures) {
         const textures = material.getRenderTargetTextures?.();

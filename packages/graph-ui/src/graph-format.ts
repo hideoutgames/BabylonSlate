@@ -8,6 +8,7 @@ import {
   graphPinRowCenterY,
   REROUTE_KNOT_SIZE,
 } from "./graph-virtualize";
+import { WIRE_SAMPLES, wireBezierPoints as bezierPoints, wireControlOffset as controlOffset } from "./graph-wire-path";
 
 export const FORMAT_GAP_X = 120;
 export const FORMAT_GAP_Y = 64;
@@ -24,10 +25,6 @@ const WIRE_SPACING = FORMAT_GAP_Y * 0.625;
 const LANE_CANDIDATES = 24;
 /** Spots level with the target pin past the boxes on a blocked wire's way, nearest the target first. */
 const PAST_CANDIDATES = 8;
-// Points sampled along a wire's curve when testing it against node boxes.
-const WIRE_SAMPLES = 24;
-// XYFlow `getBezierPath`'s default curvature.
-const WIRE_CURVATURE = 0.25;
 /** Longer than two columns: a wire this long runs level with short transitions. */
 const LONG_WIRE = 2 * (GRAPH_NODE_FALLBACK_WIDTH + FORMAT_GAP_X);
 /** The longest stretch, across, of a knotted wire's change of height. */
@@ -1136,30 +1133,6 @@ function boxesAcross(obstacles: Obstacles, minX: number, maxX: number): Obstacle
     if (box.x + box.width >= minX) found.push(box);
   }
   return found;
-}
-
-/** XYFlow `calculateControlOffset`. */
-function controlOffset(distance: number): number {
-  return distance >= 0 ? 0.5 * distance : WIRE_CURVATURE * 25 * Math.sqrt(-distance);
-}
-
-/**
- * The wire the editor draws between two pins, sampled: XYFlow's bezier from a right-facing source
- * to a left-facing target (`getBezierPath`, default curvature), `WIRE_SAMPLES` + 1 points.
- */
-function bezierPoints(from: Point, to: Point): Point[] {
-  const offset = controlOffset(to.x - from.x);
-  const points: Point[] = [];
-  for (let sample = 0; sample <= WIRE_SAMPLES; sample++) {
-    const t = sample / WIRE_SAMPLES;
-    const u = 1 - t;
-    points.push({
-      x: u * u * u * from.x + 3 * u * u * t * (from.x + offset) + 3 * u * t * t * (to.x - offset) + t * t * t * to.x,
-      // The controls sit level with each end: written this way a level wire stays exactly level.
-      y: from.y + (to.y - from.y) * (3 * u * t * t + t * t * t),
-    });
-  }
-  return points;
 }
 
 /**

@@ -77,6 +77,75 @@ describe("2D rich text appearance runtime", () => {
     expect(step(2)).toEqual(["onLetterShown:0A", "onLetterShown:1B", "onLetterShown:3C", "onAppearFinished"]);
   });
 
+  it("rests the text hidden or revealed on Set Appear Hidden and Set Appear Revealed, with no sound or finish event", () => {
+    // Four letters 0.1 s apart, each 0.3 s: a 0.6 s reveal that plays on start with a looping sound.
+    const runtime = new Text2DAppearRuntime(), { actor, component } = text({
+      text: "ABCD", appearStart: "play", appearSound: true, appearSoundAssetGuid: "hum", appearSoundPlay: "loop",
+    }), world = worldOf(actor);
+    const { host, take } = eventHost(ALL_EVENTS);
+    runtime.bind(host);
+    const step = (seconds: number) => { runtime.advance(world, seconds, () => true); return take(); };
+    const flushed = () => {
+      const progress: number[] = [], sounds: string[] = [];
+      runtime.flush((_component, value) => progress.push(value), (event) => sounds.push(event.type));
+      return { progress, sounds };
+    };
+    expect(step(0.15)).toEqual(["onLetterShown:0A", "onLetterShown:1B"]);
+    expect(flushed().sounds).toEqual(["play"]);
+    runtime.execute(component, "setAppearHidden");
+    expect(runtime.progress(component)).toBe(0);
+    // The progress goes out at once; the loop stops.
+    expect(flushed()).toEqual({ progress: [0], sounds: ["stop"] });
+    // Nothing plays on: no letter, no finish, no sound.
+    expect(step(1)).toEqual([]);
+    expect(runtime.progress(component)).toBe(0);
+    expect(flushed().sounds).toEqual([]);
+    // Play from there reveals from the start as usual.
+    runtime.execute(component, "play");
+    expect(step(0.05)).toEqual(["onLetterShown:0A"]);
+    expect(step(1)).toEqual(["onLetterShown:1B", "onLetterShown:2C", "onLetterShown:3D", "onAppearFinished"]);
+    expect(flushed().sounds).toEqual(["play", "stop"]);
+    // From fully revealed: hidden at once, without Disappear Finished; revealed again, without Appear Finished.
+    runtime.execute(component, "setAppearHidden");
+    expect(step(0.5)).toEqual([]);
+    runtime.execute(component, "setAppearRevealed");
+    expect(runtime.progress(component)).toBe(1);
+    expect(flushed().progress).toEqual([1]);
+    expect(step(0.5)).toEqual([]);
+    // Mid-reverse, Revealed stops the reverse there; Play Reverse then hides as usual.
+    runtime.execute(component, "playReverse");
+    step(0.3);
+    runtime.execute(component, "setAppearRevealed");
+    expect(step(1)).toEqual([]);
+    expect(runtime.progress(component)).toBe(1);
+    runtime.execute(component, "playReverse");
+    expect(step(1)).toEqual(["onDisappearFinished"]);
+  });
+
+  it("holds the reveal through a pause: the next Letter Shown waits for it and a trailing pause delays Appear Finished", () => {
+    // A starts at 0 s and B at 1.25 s (0.25 s apart plus a 1 s pause); each takes 0.25 s, then 0.5 s of pause: 2 s.
+    const runtime = new Text2DAppearRuntime(), { actor, component } = text({
+      text: "A[pause=1]B[pause=0.5]", appearInterval: 0.25, appearDuration: 0.25, appearTransition: "linear",
+    }), world = worldOf(actor);
+    const { host, take } = eventHost(ALL_EVENTS);
+    runtime.bind(host);
+    const step = (seconds: number) => { runtime.advance(world, seconds, () => true); return take(); };
+    runtime.execute(component, "play");
+    expect(step(0.125)).toEqual(["onLetterShown:0A"]);
+    expect(step(1)).toEqual([]);
+    expect(runtime.progress(component)).toBeCloseTo(1.125 / 2);
+    expect(step(0.25)).toEqual(["onLetterShown:1B"]);
+    // B has appeared at 1.5 s, but the trailing pause holds Appear Finished until 2 s.
+    expect(step(0.5)).toEqual([]);
+    expect(step(0.25)).toEqual(["onAppearFinished"]);
+    // Play Reverse runs the same 2 s timeline backwards, pauses included.
+    runtime.execute(component, "playReverse");
+    expect(step(1)).toEqual([]);
+    expect(runtime.progress(component)).toBeCloseTo(0.5);
+    expect(step(0.9)).toEqual([]);
+    expect(step(0.2)).toEqual(["onDisappearFinished"]);
+  });
+
   it("queues an instant finish to the next reveal step and shows no letters while Appear Modes is Off", () => {
     const runtime = new Text2DAppearRuntime(), { actor, component } = text({ text: "AB", appearModes: [] }), world = worldOf(actor);
     const { host, take } = eventHost(ALL_EVENTS);
@@ -248,8 +317,10 @@ describe("2D rich text appearance runtime", () => {
       playScene: createDefaultScene(), sceneLayerLibrary: { labels: layer }, onCommand: (command) => commands.push(command) });
     try {
       await runtime.loadScripts([{ assetGuid: "label-script", classId: "LabelActor", parentClassId: "SceneLayerActor", anchors: [],
-        entryPoints: ["Play", "Reverse", "Restart", "Edit", "onTick"].map((name) => ({ name, event: name, isAsync: false })),
+        entryPoints: ["Play", "Reverse", "Restart", "Hide", "Reveal", "Edit", "onTick"].map((name) => ({ name, event: name, isAsync: false })),
         source: `
+          export function Hide(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "setAppearHidden", {}); }
+          export function Reveal(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "setAppearRevealed", {}); }
           export function Play(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "play", {}); }
           export function Reverse(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "playReverse", {}); }
           export function Restart(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "triggerAppear", {}); }
@@ -289,6 +360,14 @@ describe("2D rich text appearance runtime", () => {
       expect(actor.getVariable("revealed")).toBe(false);
       runtime.invokeScriptEvent("LabelActor", "Restart", actor);
       expect(commands.filter((command) => command.type === "setText2DAppear").at(-1)).toMatchObject({ progress: 0 });
+      // Outside a tick, Set Appear Revealed and Set Appear Hidden send their progress at once, and the reveal rests there.
+      runtime.tick();
+      runtime.invokeScriptEvent("LabelActor", "Reveal", actor);
+      expect(commands.filter((command) => command.type === "setText2DAppear").at(-1)).toMatchObject({ progress: 1 });
+      runtime.invokeScriptEvent("LabelActor", "Hide", actor);
+      expect(commands.filter((command) => command.type === "setText2DAppear").at(-1)).toMatchObject({ progress: 0 });
+      runtime.tick(); runtime.tick();
+      expect(actor.getVariable("progress")).toBe(0);
     } finally { runtime.stop(); }
   });
 
@@ -324,7 +403,7 @@ describe("2D rich text appearance runtime", () => {
           }` },
       ]);
       runtime.realizePlayWorld(); runtime.createSceneLayer("labels"); runtime.start();
-      const poses = () => commands.filter((command) => command.type === "setText2DLetterPoses").at(-1)?.poses.map((value) => Number(value.toFixed(6)));
+      const poses = () => Array.from(commands.filter((command) => command.type === "setText2DLetterPoses").at(-1)?.poses ?? [], (value) => Number(value.toFixed(6)));
       runtime.tick();
       // 0.1 s into a 0.4 s reveal: A is half revealed, B starts, C has not.
       expect(poses()).toEqual([
@@ -425,7 +504,10 @@ describe("2D rich text appearance runtime", () => {
           }` },
       ]);
       runtime.realizePlayWorld(); runtime.createSceneLayer("labels"); runtime.start();
-      const poses = () => commands.filter((command) => command.type === "setText2DLetterPoses").at(-1)?.poses;
+      const poses = () => {
+        const raw = commands.filter((command) => command.type === "setText2DLetterPoses").at(-1)?.poses;
+        return raw ? Array.from(raw) : undefined;
+      };
       for (let i = 0; i < 3; i++) runtime.tick();
       // A, B and C share Speed 2 and Height 4 (their Moods differ but Mood is not declared): one call of three letters.
       // D has Speed 3: a call of its own, with its Tint clamped to 0..1.

@@ -1,5 +1,6 @@
+import { componentPaddingPropertyRows, componentSlotPropertyRows } from "./overlay-slot-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
-import { isUIControl2DClass } from "@haptic/core";
+import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
 import { waterKindForClass } from "@haptic/core";
 import { isOverlayLayoutClass } from "@haptic/core";
@@ -41,6 +42,7 @@ import {
   animationGraphPropertyRows,
   audioPropertyRows,
   behaviourTreePropertyRows,
+  codeComponentPropertyRows,
   particlePropertyRows,
   sceneStreamingPropertyRows,
   spritePropertyRows,
@@ -117,6 +119,7 @@ const COMPONENT_ROW_BUILDERS = {
   TilemapComponent: tilemapPropertyRows,
   AnimationGraphComponent: animationGraphPropertyRows,
   BehaviourTreeComponent: behaviourTreePropertyRows,
+  CodeComponent: codeComponentPropertyRows,
   AudioComponent: audioPropertyRows,
   ParticleComponent: particlePropertyRows,
   SceneStreamingComponent: sceneStreamingPropertyRows,
@@ -184,7 +187,13 @@ export function componentPropertyRows(
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
-  return builderFor(component.classId)(actorId, component, update, context);
+  // A component placed by its parent component shows its Slot rows first; a slot parent without a box its Padding rows.
+  const siblings = context.actorComponents?.(actorId) ?? [component];
+  return [
+    ...componentSlotPropertyRows(actorId, component, siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component], update),
+    ...builderFor(component.classId)(actorId, component, update, context),
+    ...componentPaddingPropertyRows(actorId, component, update),
+  ];
 }
 
 /** Engine GameInstance plus project Class assets in that lineage. */
@@ -199,7 +208,7 @@ export function gameInstanceClassEntries(
     { id: "GameInstance", name: "Game Instance", group: "Engine" },
   ];
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     const id = classIdFromClassAsset(asset);
     if (id === "GameInstance") continue;
     const ancestry = walkAncestry(id, parentOf);
@@ -246,7 +255,7 @@ export function subclassClassEntries(
   for (const id of ENGINE_BASE_CLASS_IDS) add(id, id, "Engine");
   for (const id of ENGINE_COMPONENT_CLASS_IDS) add(id, id, "Engine");
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     const id = classIdFromClassAsset(asset);
     add(id, id, "Project");
   }

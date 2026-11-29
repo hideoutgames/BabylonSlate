@@ -171,11 +171,12 @@ describe("TilesetEditor", () => {
         ]),
       }),
     );
-    fireEvent.click(screen.getByTestId("property-collision"));
-    await waitFor(() => {
-      expect(screen.getByRole("option", { name: "Chain" })).toBeTruthy();
-    });
-    expect(screen.getByRole("option", { name: "Full" })).toBeTruthy();
+    // Collision is a shape list: add a Light Only polygon to the selected tile.
+    expect(screen.getByTestId("tileset-collision-shapes-empty").textContent).toBe("No Collision");
+    fireEvent.click(screen.getByTestId("tileset-collision-shapes-add"));
+    fireEvent.click(await screen.findByTestId("tileset-collision-shapes-add-polygon"));
+    const added = onChange.mock.lastCall![0].tiles.find((tile: { id: number }) => tile.id === 1);
+    expect(added.collision).toEqual([{ kind: "polygon", points: [{ x: 0.5, y: 0.25 }, { x: 0.75, y: 0.75 }, { x: 0.25, y: 0.75 }], blocks: "physicsAndLight" }]);
     expect((screen.getByTestId("property-animationFrameDurationMs") as HTMLInputElement).value).toBe("100 ms");
     fireEvent.change(screen.getByTestId("property-animationFrameDurationMs"), { target: { value: "250" } });
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
@@ -199,7 +200,7 @@ describe("TilesetEditor", () => {
       <TilesetEditor
         payload={twoTilePayload({
           terrains: [{ id: "grass", name: "Grass", style: "blob" }, { id: "ledge", name: "Ledge", style: "sides" }],
-          tiles: [{ id: 1, collision: "none", flags: 0, animation: [], terrain: { id: "grass", mask: 0 } }],
+          tiles: [{ id: 1, collision: [], flags: 0, animation: [], terrain: { id: "grass", mask: 0 } }],
         })}
         onChange={() => {}}
       />,
@@ -270,12 +271,12 @@ describe("TilesetPreview", () => {
     });
     const tiles = onChange.mock.lastCall![0].tiles as Array<{
       id: number;
-      collision: string;
+      collision: unknown[];
       flags: number;
       animation: number[];
     }>;
     expect(
-      tiles.filter((tile) => tile.collision === "full").map((tile) => tile.id),
+      tiles.filter((tile) => tile.collision.length === 1).map((tile) => tile.id),
     ).toEqual([1, 2, 4, 5]);
     expect(
       tiles.filter((tile) => tile.flags === 1).map((tile) => tile.id),
@@ -361,7 +362,7 @@ describe("TilesetPreview", () => {
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
         tiles: expect.arrayContaining([
-          expect.objectContaining({ id: 2, collision: "full" }),
+          expect.objectContaining({ id: 2, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }),
         ]),
       }),
     );
@@ -382,7 +383,7 @@ describe("TilesetPreview", () => {
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
         tiles: expect.arrayContaining([
-          expect.objectContaining({ id: 2, collision: "full" }),
+          expect.objectContaining({ id: 2, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }),
         ]),
       }),
     );
@@ -413,7 +414,7 @@ describe("TilesetPreview", () => {
     tapAtlasTile("tileset-autotiles-sheet", 3);
     expect(onChange).toHaveBeenCalledTimes(1);
     const tile = normalizeTilesetPayload(onChange.mock.lastCall![0]).tiles.find((entry) => entry.id === 3);
-    expect(tile).toMatchObject({ collision: "none", terrain: { id: "ground" } });
+    expect(tile).toMatchObject({ collision: [], terrain: { id: "ground" } });
   });
 
   it("derives atlas size from the assigned texture", async () => {

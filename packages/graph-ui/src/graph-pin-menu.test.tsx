@@ -49,6 +49,16 @@ function menuEntries(): string[] {
     .map((entry) => entry.getAttribute("data-testid")!.replace("context-menu-item-", ""));
 }
 
+/** The open menu's rows in order, a separator as `|`. */
+function menuShape(): string[] {
+  const panel = screen.queryByTestId("context-menu-panel");
+  if (!panel) return [];
+  return [...panel.querySelectorAll('[data-testid^="context-menu-item-"], .context-menu-separator')]
+    .map((entry) => entry.classList.contains("context-menu-separator")
+      ? "|"
+      : entry.getAttribute("data-testid")!.replace("context-menu-item-", ""));
+}
+
 const item = (id: string) => screen.queryByTestId(`context-menu-item-${id}`) as HTMLButtonElement | null;
 const lastGraph = (onChange: ReturnType<typeof vi.fn>) => onChange.mock.calls.at(-1)?.[0] as GraphDocument;
 
@@ -88,8 +98,11 @@ describe("pin context menu", () => {
     ]);
     const { container } = render(<GraphEditor initialGraph={wiredGraph()} contextMenuItemsForPin={itemsForPin} />);
     fireEvent.contextMenu(pin(container, "log-b", "execOut"));
-    expect(menuEntries()).toEqual(["break-pin-links", "convert-pin"]);
+    expect(menuEntries()).toEqual(["pin-type", "break-pin-links", "convert-pin"]);
+    expect(item("pin-type")!.textContent).toBe("Exec");
     expect(item("break-pin-links")!.textContent).toBe("Break Links");
+    // The header stands apart from the actions; Break Links and the host's items keep their own groups.
+    expect(menuShape()).toEqual(["pin-type", "|", "break-pin-links", "|", "convert-pin"]);
     expect(itemsForPin.mock.calls).toEqual([["log-b", "execOut"]]);
   });
 
@@ -118,13 +131,53 @@ describe("pin context menu", () => {
     expect(lastGraph(onChange).edges.map((edge) => edge.id)).toEqual(["a-c"]);
   });
 
-  it("opens the node menu instead for an unwired pin with no host items", () => {
+  it("opens with only its type header for an unwired pin with no host items", () => {
     const itemsForPin = vi.fn(() => []);
     const { container } = render(<GraphEditor initialGraph={wiredGraph()} contextMenuItemsForPin={itemsForPin} />);
     fireEvent.contextMenu(pin(container, "log-d", "execIn"));
-    expect(menuEntries()).toContain("copy");
-    expect(item("break-pin-links")).toBeNull();
+    expect(menuShape()).toEqual(["pin-type"]);
+    expect(item("pin-type")!.textContent).toBe("Exec");
+    expect(selectedIds(container)).toEqual([]);
     expect(itemsForPin).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an object reference", { kind: "objectRef", classId: "Door" }, "Object Reference (Door)"],
+    ["an enum", { kind: "enumRef", guid: "guid-team" }, "Enum (Team)"],
+    ["a structure", { kind: "structRef", guid: "guid-hit" }, "Structure (Hit Result)"],
+    ["an array of assets", { kind: "array", element: { kind: "assetRef", assetType: "Texture" } }, "Array of Asset Reference (Texture)"],
+  ])("names %s pin's type in its header, with the host's type names", (_, type, header) => {
+    const graph = wiredGraph();
+    graph.nodes.push({
+      id: "typed",
+      type: "debug.log",
+      position: { x: 1120, y: 0 },
+      data: { __pins: [{ id: "value", name: "value", kind: "data", direction: "out", type }] },
+    });
+    const { container } = render(
+      <GraphEditor initialGraph={graph} pinTypeNames={{ "guid-team": "Team", "guid-hit": "Hit Result" }} />,
+    );
+    fireEvent.contextMenu(pin(container, "typed", "value"));
+    expect(menuEntries()).toEqual(["pin-type"]);
+    expect(item("pin-type")!.textContent).toBe(header);
+  });
+
+  it("names the type a wildcard pin resolved to, and Wildcard while it has none", () => {
+    const wildcardIn: SerializedPin = { id: "value", name: "value", kind: "data", direction: "in", type: { kind: "resolvingWildcard" } };
+    const graph: GraphDocument = {
+      nodes: [
+        { id: "source", type: "debug.log", position: { x: 0, y: 0 }, data: { __pins: [{ id: "out", name: "out", kind: "data", direction: "out", type: { kind: "enumRef", guid: "guid-team" } }] } },
+        { id: "bound", type: "debug.log", position: { x: 280, y: 0 }, data: { __pins: [wildcardIn] } },
+        { id: "free", type: "debug.log", position: { x: 560, y: 0 }, data: { __pins: [wildcardIn] } },
+      ],
+      edges: [{ id: "w", source: "source", sourceHandle: "out", target: "bound", targetHandle: "value" }],
+    };
+    const { container } = render(<GraphEditor initialGraph={graph} pinTypeNames={{ "guid-team": "Team" }} />);
+    fireEvent.contextMenu(pin(container, "bound", "value"));
+    expect(item("pin-type")!.textContent).toBe("Enum (Team)");
+    fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+    fireEvent.contextMenu(pin(container, "free", "value"));
+    expect(item("pin-type")!.textContent).toBe("Wildcard");
   });
 
   it("opens with the host's items alone on an unwired pin", () => {
@@ -135,13 +188,18 @@ describe("pin context menu", () => {
       />,
     );
     fireEvent.contextMenu(pin(container, "log-d", "execOut"));
-    expect(menuEntries()).toEqual(["add-pin"]);
+    expect(menuEntries()).toEqual(["pin-type", "add-pin"]);
   });
 
-  it("offers no Break Links on a read-only canvas but keeps the host's items", () => {
+  it("offers no Break Links on a read-only canvas but keeps its header and the host's items", () => {
     const { container, rerender } = render(<GraphEditor initialGraph={wiredGraph()} readOnly />);
     fireEvent.contextMenu(pin(container, "log-a", "execOut"));
-    expect(item("break-pin-links")).toBeNull();
+    expect(menuShape()).toEqual(["pin-type"]);
+    // A node of a read-only canvas with nothing to offer opens no menu and keeps the selection.
+    fireEvent.pointerDown(screen.getByTestId("context-menu-backdrop"));
+    fireEvent.contextMenu(nodeEl(container, "log-d").querySelector("[data-node-role]")!);
+    expect(screen.queryByTestId("context-menu-panel")).toBeNull();
+    expect(selectedIds(container)).toEqual([]);
     rerender(
       <GraphEditor
         initialGraph={wiredGraph()}
@@ -150,7 +208,7 @@ describe("pin context menu", () => {
       />,
     );
     fireEvent.contextMenu(pin(container, "log-a", "execOut"));
-    expect(menuEntries()).toEqual(["inspect-pin"]);
+    expect(menuEntries()).toEqual(["pin-type", "inspect-pin"]);
   });
 
   it("leaves Break Links out when the host hides it from the toolbar", () => {
@@ -167,7 +225,7 @@ describe("pin context menu", () => {
     fireEvent.mouseDown(handle, { button: 2, buttons: 2 });
     const opened = !fireEvent.contextMenu(handle);
     expect(opened).toBe(true);
-    expect(menuEntries()).toEqual(["break-pin-links"]);
+    expect(menuEntries()).toEqual(["pin-type", "break-pin-links"]);
     expect(selectedIds(container)).toEqual(["log-d"]);
     expect(container.querySelector(".react-flow__connectionline")).toBeNull();
     expect(screen.queryByTestId("node-palette")).toBeNull();
@@ -183,7 +241,7 @@ describe("pin context menu", () => {
       />,
     );
     fireEvent.contextMenu(nodeEl(container, "log-a").querySelector('[data-pin-label="then"]')!);
-    expect(menuEntries()).toEqual(["break-pin-links", "about-execOut"]);
+    expect(menuEntries()).toEqual(["pin-type", "break-pin-links", "about-execOut"]);
     expect(selectedIds(container)).toEqual([]);
     fireEvent.click(screen.getByTestId("context-menu-backdrop"));
     const defaultEditor = nodeEl(container, "log-e").querySelector(".graph-pin-default-editor");
@@ -227,11 +285,14 @@ describe("pin context menu", () => {
     expect(held.hasAttribute(OPEN)).toBe(false);
   });
 
-  it("marks nothing when the node menu opens", () => {
+  it("marks nothing when the node menu opens, and a pin with nothing to offer when its menu does", () => {
     const { container } = render(<GraphEditor initialGraph={wiredGraph()} />);
-    fireEvent.contextMenu(pin(container, "log-d", "execIn"));
+    fireEvent.contextMenu(nodeEl(container, "log-d").querySelector("[data-node-role]")!);
     expect(menuEntries()).toContain("copy");
     expect(heldCells(container)).toEqual([]);
+    fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+    fireEvent.contextMenu(pin(container, "log-d", "execIn"));
+    expect(heldCells(container)).toEqual([cell(container, "log-d", "execIn")]);
   });
 
   it("opens the pin menu once for a touch hold, even when Android follows it with contextmenu", () => {
@@ -247,7 +308,7 @@ describe("pin context menu", () => {
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(menuEntries()).toEqual(["break-pin-links", "about-pin"]);
+    expect(menuEntries()).toEqual(["pin-type", "break-pin-links", "about-pin"]);
     expect(heldCells(container)).toEqual([cell(container, "log-a", "execOut")]);
     androidContextMenu(handle);
     expect(itemsForPin).toHaveBeenCalledTimes(1);
@@ -255,17 +316,32 @@ describe("pin context menu", () => {
     expect(selectedIds(container)).toEqual([]);
   });
 
-  it("opens the pin menu from Android's contextmenu alone, and the node menu for a pin with nothing to offer", () => {
+  it("opens the pin menu from Android's contextmenu alone, and for a touch hold on a pin with nothing to offer", () => {
     const { container } = render(<GraphEditor initialGraph={wiredGraph()} />);
     androidContextMenu(pin(container, "log-a", "execOut"));
-    expect(menuEntries()).toEqual(["break-pin-links"]);
-    fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+    expect(menuEntries()).toEqual(["pin-type", "break-pin-links"]);
+    fireEvent.pointerDown(screen.getByTestId("context-menu-backdrop"));
     vi.useFakeTimers();
     touchPress(pin(container, "log-d", "execIn"));
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    expect(menuEntries()).toContain("copy");
-    expect(selectedIds(container)).toEqual(["log-d"]);
+    expect(menuEntries()).toEqual(["pin-type"]);
+    expect(selectedIds(container)).toEqual([]);
+  });
+
+  it("opens no menu for a touch that moves past the hold tolerance, so the press stays a wire drag", () => {
+    vi.useFakeTimers();
+    const { container } = render(<GraphEditor initialGraph={wiredGraph()} />);
+    touchPress(pin(container, "log-d", "execIn"));
+    const move = new MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 25, clientY: 5 });
+    Object.defineProperty(move, "pointerId", { value: 7 });
+    Object.defineProperty(move, "pointerType", { value: "touch" });
+    act(() => {
+      document.dispatchEvent(move);
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.queryByTestId("context-menu-panel")).toBeNull();
+    expect(heldCells(container)).toEqual([]);
   });
 });

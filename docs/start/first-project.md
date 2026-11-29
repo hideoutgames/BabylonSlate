@@ -56,7 +56,7 @@ To work with several projects at once, choose **Select** beside **Sort** and **V
 
 ## Save and close
 
-- Choose **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>) to save every changed document and the project settings. Haptic also auto-saves. See [Undo and Saving](../editor/undo-and-saving.md).
+- Choose **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>) to save every changed document, new assets and the project settings. A new asset is unsaved until then. Haptic also auto-saves your edits. See [Undo and Saving](../editor/undo-and-saving.md).
 - To close the project, choose **Settings > Project Browser** in the toolbar. Haptic returns to the Homepage.
 
 If anything is unsaved, **Unsaved Documents** lists it. Choose **Save All**, **Discard** or **Cancel**.
@@ -101,8 +101,6 @@ Profile shows what each feature costs the GPU at your device's own quality setti
 - mirror view: captures off, mirrors showing no reflection, and the world drawn once
 
 Each row also lists what its change compiled (shaders first drawn, long frames, new programs and how long it took) apart from the frames it measured.
-
-Profile never switches how Materials compile while it runs: that compiles every Material of the scene again on top of everything else, which a device with little memory may not survive. To compare Materials reading their values from a small block of their own, run Profile in a project started with `materialrecords on` (see [the console](../debugging/console.md)) and again after `materialrecords off`, and compare the two reports.
 
 Profile never turns shadows off as a whole or changes the shadow level, so the shadow textures stay as they are and a device with little memory is not asked to allocate them again.
 

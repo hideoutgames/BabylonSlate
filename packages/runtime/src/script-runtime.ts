@@ -9,7 +9,6 @@ import {
   isCreatableObjectChain,
   isLockedEngineClassId,
   hydrateClassVariableValue,
-  SceneLayer,
   type Actor,
   type EngineObject,
   type ClassKind,
@@ -98,6 +97,8 @@ export class ScriptRuntime {
   /** `Get <Subsystem>` matches by class id; cleared when live subsystems change. */
   private readonly subsystemMatches = new Map<string, readonly Subsystem[]>();
   private readonly ambiguousSubsystemWarnings = new Set<string>();
+  /** Reused scratch TickContext for `tickEmbeddedScripts` to avoid per-tick allocations. */
+  private readonly embeddedTickCtx: { dt: number; tickIndex: number; world: World | null } = { dt: 0, tickIndex: 0, world: null };
   private readonly admission: OwnerAdmission;
   private readonly host: ScriptRuntimeHost;
   /** This load's Rich Text Decorators, whose instances live until the next load or Stop. */
@@ -179,19 +180,21 @@ export class ScriptRuntime {
   }
 
   /**
-   * Owned objects alive now, in a fixed order: the collector's roots. The list is
-   * reused by the next call, so a caller reads it at once and keeps nothing.
+   * Owned objects alive now that can hold user references, in a fixed order: the collector's roots.
+   * Locked engine components other than `AnimationGraphComponent` hold only engine scalar/data
+   * properties and never user object references, so skipping them cuts GC root counts by ~4x.
+   * The list is reused by the next call, so a caller reads it at once and keeps nothing.
    */
   liveObjects(): readonly EngineObject[] {
-    return this.fillLiveScriptOwners(this.liveObjectScratch);
+    return this.fillLiveScriptOwners(this.liveObjectScratch, true);
   }
 
   /** Every live object that can own script handlers, in a fresh list. */
   private liveScriptOwners(): EngineObject[] {
-    return this.fillLiveScriptOwners([]);
+    return this.fillLiveScriptOwners([], false);
   }
 
-  private fillLiveScriptOwners(out: EngineObject[]): EngineObject[] {
+  private fillLiveScriptOwners(out: EngineObject[], skipLockedEngineComponents: boolean): EngineObject[] {
     out.length = 0;
     const world = this.host.world();
     const actors = world.getActors();
@@ -199,7 +202,18 @@ export class ScriptRuntime {
     add(world.gameInstance);
     add(world.currentScene);
     for (const actor of actors) add(actor);
-    for (const actor of actors) for (const component of actor.components) add(component);
+    for (const actor of actors) {
+      for (const component of actor.components) {
+        if (
+          skipLockedEngineComponents &&
+          isLockedEngineClassId(component.classId) &&
+          component.classId !== "AnimationGraphComponent"
+        ) {
+          continue;
+        }
+        add(component);
+      }
+    }
     for (const layer of world.getSceneLayers()) add(layer);
     for (const subsystem of world.getGameSubsystems()) add(subsystem);
     for (const subsystem of world.getSceneSubsystems()) add(subsystem);
@@ -254,10 +268,24 @@ export class ScriptRuntime {
   /** While the game is paused, only the SceneLayerScripts of layers with Tick On Pause tick. */
   tickEmbeddedScripts(dt: number, gamePaused = false): void {
     const world = this.host.world();
-    const ctx = { dt, tickIndex: world.clock.tickIndex, world };
-    for (const owner of [world.currentScene, ...world.getSceneLayers()]) {
-      if (gamePaused && !(owner instanceof SceneLayer && owner.tickOnPause)) continue;
-      if (owner && !owner.destroyed && owner.ticks && this.admission.isCreated(owner) && this.admission.canRun(owner)) owner.callOnTick(ctx);
+    const ctx = this.embeddedTickCtx;
+    ctx.dt = dt;
+    ctx.tickIndex = world.clock.tickIndex;
+    ctx.world = world;
+    const tickCtx = ctx as TickContext;
+    if (!gamePaused) {
+      const scene = world.currentScene;
+      if (scene && !scene.destroyed && scene.ticks && this.admission.isCreated(scene) && this.admission.canRun(scene)) {
+        scene.callOnTick(tickCtx);
+      }
+    }
+    const layers = world.getSceneLayers();
+    for (let i = 0; i < layers.length; i++) {
+      const layer = layers[i]!;
+      if (gamePaused && !layer.tickOnPause) continue;
+      if (!layer.destroyed && layer.ticks && this.admission.isCreated(layer) && this.admission.canRun(layer)) {
+        layer.callOnTick(tickCtx);
+      }
     }
   }
 

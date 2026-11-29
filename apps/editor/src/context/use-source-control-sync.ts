@@ -111,6 +111,7 @@ export function useSourceControlSync({
     settings: next,
     folder: projectService.storagePort.getCurrentFolder(),
     storage: projectService.storagePort,
+    assetStorage: projectService.assetReadStorage,
     platform: getHostPlatform(),
     testMode: isTestModeEnabled(),
     lookup: registryLookup(projectService),

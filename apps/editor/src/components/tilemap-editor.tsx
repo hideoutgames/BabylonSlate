@@ -458,6 +458,14 @@ export function TilemapDetails({
         onChange: (collision) => patchLayer({ collision }),
       },
       {
+        id: "layer-blocks-light",
+        kind: "boolean",
+        label: "Blocks Light",
+        value: layer.blocksLight,
+        defaultValue: true,
+        onChange: (blocksLight) => patchLayer({ blocksLight }),
+      },
+      {
         id: "layer-sorting",
         kind: "enum",
         label: "Sorting Layer",

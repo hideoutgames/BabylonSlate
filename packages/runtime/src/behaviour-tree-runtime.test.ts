@@ -240,4 +240,106 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
       expect(quaternionToEulerDegrees([rotation.x, rotation.y, rotation.z, rotation.w])[1]).toBeCloseTo(90, 3);
     } finally { runtime.stop(); }
   });
+
+  it("isolates cached task, service, and decorator blackboard bindings across latent aborts and tree resets", async () => {
+    const commands: CommandMessage[] = [];
+    const latentNode: BtNode = {
+      ...task("latent", "BTTask_Latent"),
+      decorators: [{ id: "gate", classId: "BTDecorator_Allow", abortMode: "none", observedKeys: [], properties: {} }],
+      services: [{ id: "svc", classId: "BTService_Count", intervalMs: 50, randomDeviationMs: 0, properties: {} }],
+    };
+    const waitNode: BtNode = {
+      ...task("wait", "bt.task.wait", { durationMs: 2000 }),
+      services: [{ id: "svc2", classId: "BTService_Count", intervalMs: 50, randomDeviationMs: 0, properties: {} }],
+    };
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
+      behaviourTrees: {
+        "tree-1": { name: "Latent", rootId: "latent", blackboardGuid: "board-1", nodes: [latentNode] },
+        "tree-2": { name: "Fresh", rootId: "wait", blackboardGuid: "board-2", nodes: [waitNode] },
+      },
+      blackboards: {
+        "board-1": {
+          name: "One",
+          keys: [
+            { name: "tag", type: { kind: "string" }, defaultValue: "init-1" },
+            { name: "ticks", type: { kind: "int" }, defaultValue: 0 },
+          ],
+        },
+        "board-2": {
+          name: "Two",
+          keys: [
+            { name: "tag", type: { kind: "string" }, defaultValue: "init-2" },
+            { name: "ticks", type: { kind: "int" }, defaultValue: 0 },
+          ],
+        },
+      },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([
+        {
+          assetGuid: "latent-task", classId: "BTTask_Latent", anchors: [],
+          source: `export async function onActivate(ctx) {
+            ctx.setBlackboard("tag", "started");
+            await ctx.delay(0.15);
+            ctx.setBlackboard("tag", "completed");
+            ctx.btFinish("success");
+          }`,
+          entryPoints: [{ name: "onActivate", event: "onActivate", isAsync: true }],
+        },
+        {
+          assetGuid: "count-service", classId: "BTService_Count", anchors: [],
+          source: `export function onBtTick(ctx) {
+            ctx.setBlackboard("ticks", Number(ctx.getBlackboard("ticks") ?? 0) + 1);
+          }`,
+          entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }],
+        },
+        {
+          assetGuid: "allow-decorator", classId: "BTDecorator_Allow", anchors: [],
+          source: `export function onEvaluate(ctx) {
+            ctx.btEvaluate(typeof ctx.getBlackboard("tag") === "string");
+          }`,
+          entryPoints: [{ name: "onEvaluate", event: "onEvaluate", isAsync: false }],
+        },
+      ]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      followBehaviourTree(runtime, commands, "tree-1");
+
+      // Tick 1: tree-1 activates latent task and service ticks on board-1.
+      runtime.tick();
+      expect(btStates(commands).at(-1)).toMatchObject({
+        status: "running",
+        blackboard: { tag: "started", ticks: 1 },
+      });
+
+      // Switch to tree-2 before the 0.15s delay completes; cached service extras must rebind to board-2,
+      // and the cancelled tree-1 continuation must not pollute board-2.
+      const comp = runtime.getWorld().findActor("guard")!.components
+        .find((component) => component.classId === "BehaviourTreeComponent")!;
+      comp.setVariable("treeGuid", "tree-2");
+      followBehaviourTree(runtime, commands, "tree-2");
+      runtime.tick();
+      runtime.tick();
+      await Promise.resolve();
+      runtime.tick();
+      expect(btStates(commands).at(-1)).toMatchObject({
+        status: "running",
+        blackboard: { tag: "init-2", ticks: 3 },
+      });
+
+      // Switch back to tree-1 and let the latent task run uninterrupted to completion.
+      comp.setVariable("treeGuid", "tree-1");
+      followBehaviourTree(runtime, commands, "tree-1");
+      for (let i = 0; i < 4; i += 1) {
+        runtime.tick();
+        await Promise.resolve();
+      }
+      expect(btStates(commands)).toContainEqual(expect.objectContaining({
+        status: "success",
+        blackboard: expect.objectContaining({ tag: "completed" }),
+      }));
+    } finally { runtime.stop(); }
+  });
 });

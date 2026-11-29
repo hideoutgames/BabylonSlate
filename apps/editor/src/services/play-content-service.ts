@@ -1,4 +1,5 @@
 import {
+  CODE_ASSET_TYPE,
   documentId,
   isInputAssetType,
   normalizeInputAssetPayload,
@@ -18,10 +19,10 @@ import {
   type AnimGraphDocumentKind,
 } from "@haptic/core";
 import {
-  decodeSourceToRgba,
   mapBounded,
   normalizeModelPayload,
   refreshStaleTilemaps,
+  type EditorTextureLod,
   type IndexedAsset,
   type ModelPayload,
   type SpriteAnimationPayload,
@@ -33,6 +34,7 @@ import { animPoseGraphs, parseAnimGraphDocument } from "@haptic/anim-graph";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { sceneAssetClassId } from "@haptic/object-model";
 import { embeddedScriptHost } from "../lib/embedded-script";
+import { extensionNodesFingerprint } from "./extension-nodes";
 import {
   ownedActorsOfScene,
   ownedGetDiagnostics,
@@ -42,8 +44,12 @@ import {
   type OwnedTimelineClipEntry,
 } from "../lib/owned-actor-gets";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
+import { typeScriptStripperFor } from "../lib/typescript-strip";
 import { timelineGraphDiagnostics, timelineScriptAssets, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
-import { encodeRgbaPng } from "@haptic/render/png-encode";
+import {
+  downsampleTextureToRawRgba,
+  supportsWorkerTextureDownsample,
+} from "../lib/texture-downsample-client";
 import type { Diagnostic } from "@haptic/scripting";
 import {
   materializeMaterialInstances,
@@ -98,6 +104,7 @@ import {
   validateSerializedGraph,
 } from "./graph-validation";
 import type { ProjectService } from "./project-service";
+import { compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import {
   classIdForGraphPath,
   compileAnimGraphScripts,
@@ -106,6 +113,24 @@ import {
   GraphScriptCompileCache,
   type GraphCompileDocument,
 } from "./script-compiler";
+
+/** Fast 64-bit two-lane FNV-1a hex digest (zero BigInt allocations) for collision-resistant validation catalog keys. */
+function fnv1a64(value: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ ((code << 7) | (code >>> 1)) ^ i, 0x85ebca6b);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 0x85ebca6b);
+  h1 = Math.imul(h1 ^ (h1 >>> 13), 0xc2b2ae35);
+  h1 = (h1 ^ (h1 >>> 16)) >>> 0;
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 0xc2b2ae35);
+  h2 = Math.imul(h2 ^ (h2 >>> 13), 0x27d4eb2f);
+  h2 = (h2 ^ (h2 >>> 16)) >>> 0;
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+}
 
 /** Class graphs, Animation Graphs and the typed asset catalogs their compilation reads. */
 export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
@@ -197,6 +222,19 @@ function openAnimGraphSignatureSlices(
     });
 }
 
+/**
+ * Open Code assets as signature slices: a Code asset's payload (source, Tick settings, defaults)
+ * is all its compile reads besides its parent, so an edit to it needs Compile like a graph edit.
+ */
+function openCodeSignatureSlices(openDocuments: readonly OpenDocument[]): Array<{ path: string; content: SerializedGraph }> {
+  return openDocuments
+    .filter((doc) => doc.ref.kind === "code" && doc.content)
+    .map((doc) => ({
+      path: `${doc.ref.path}#code`,
+      content: { nodes: [{ id: "code", type: "code", position: { x: 0, y: 0 }, data: doc.content as Record<string, unknown> }], edges: [] },
+    }));
+}
+
 /** A Play session needs every asset in its closure; a whole-project pass logs and skips. */
 function reportLoadFailure(label: string, path: string, error: unknown, required: boolean): void {
   if (required) {
@@ -215,6 +253,16 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
 export function createPlayContentService(options: PlayContentServiceOptions) {
   const { documents: documentService, project: projectService, readAssetChunk } = options;
   const compileCache = new GraphScriptCompileCache();
+  // Memoize graph validation per SerializedGraph object & validation catalog fingerprint so
+  // repeat Play starts with unchanged graphs skip re-running validateSerializedGraph.
+  const validationCache = new WeakMap<SerializedGraph, { key: string; diagnostics: readonly Diagnostic[] }>();
+  const classGraphContentIds = new WeakMap<object, number>();
+  let nextClassGraphContentId = 0;
+  const objectIdentity = (value: object): number => {
+    let id = classGraphContentIds.get(value);
+    if (id === undefined) classGraphContentIds.set(value, id = ++nextClassGraphContentId);
+    return id;
+  };
 
   const collectGraphTypeSchemas = (
     assets = projectService.registry?.list() ?? [],
@@ -230,7 +278,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   const graphSignatureOf = (tags: ProjectDocument["settings"]["tags"] | undefined, openDocuments: readonly OpenDocument[]) => {
     const assets = projectService.registry?.list() ?? [];
     return graphCompileSignature(
-      [...openGraphCompileDocuments(openDocuments, assets), ...openAnimGraphSignatureSlices(openDocuments)],
+      [...openGraphCompileDocuments(openDocuments, assets), ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssetCatalog(assets, openDocuments),
       tags,
       collectDataGraphAssets(assets, openDocuments),
@@ -248,7 +296,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * the caller records as compiled. Play still runs `collectPlayPreviewScripts`
    * for its closure and reuses each graph whose compile key matches.
    */
-  const compileOpenGraphs = (tags: ProjectDocument["settings"]["tags"] | undefined): string => {
+  const compileOpenGraphs = async (tags: ProjectDocument["settings"]["tags"] | undefined): Promise<string> => {
     const assets = projectService.registry?.list() ?? [];
     const openDocuments = documentService.getOpenDocumentsOrdered();
     const graphs = openDocuments
@@ -271,6 +319,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const typeSchemas = collectGraphTypeSchemas();
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
+    const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     compileGraphDocuments(graphs, {
       ...EDITOR_PLAY_COMPILE,
       inputAssets,
@@ -280,10 +329,16 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       structs: typeSchemas.structs,
       dataDefinitions: typeSchemas.dataDefinitions,
       tagRegistry: tags,
+      transformScriptBody,
     });
-    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, dataAssets, ...typeSchemas, tagRegistry: tags });
+    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
+    // Open Code assets are read and checked too, so Play reuses their analysis.
+    const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
+    await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
+      path: doc.ref.path, content: doc.content, parentClassId: codeAssets.get(doc.ref.path)?.header.parentClass ?? null,
+    })), codeCompileOptions(registryClassParentLookup(projectService.registry)));
     return graphCompileSignature(
-      [...graphs, ...openAnimGraphSignatureSlices(openDocuments)],
+      [...graphs, ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssets,
       tags,
       dataAssets,
@@ -293,7 +348,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /** A closed document's content: from `stored` when the caller read it already, else read now. */
   const closedDocumentContent = async (
-    kind: "graph" | "scene" | "scene-layer" | AnimGraphDocumentKind,
+    kind: "graph" | "code" | "scene" | "scene-layer" | AnimGraphDocumentKind,
     path: string,
     guid: string | undefined,
     stored: ReadonlyMap<string, StoredPlayDocument> | undefined,
@@ -311,21 +366,20 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const guidByPath = new Map(assets.map((asset) => [asset.path, asset.header.guid]));
     const paths = classAssetPaths(assets);
     const open = sourceDocuments ? new Map(sourceDocuments.map(document => [document.id, document])) : documentService.getState().openDocuments;
-    const documents: Array<{ path: string; content: SerializedGraph }> = [];
-    for (const path of paths) {
+    const loaded = await mapBounded(paths, COLLECTOR_READS, async (path): Promise<{ path: string; content: SerializedGraph } | null> => {
       const openDoc = open.get(documentId({ kind: "graph", path }));
       if (openDoc?.content) {
-        documents.push({ path, content: openDoc.content as SerializedGraph });
-        continue;
+        return { path, content: openDoc.content as SerializedGraph };
       }
       try {
         const content = (await closedDocumentContent("graph", path, guidByPath.get(path), stored)) as SerializedGraph;
-        documents.push({ path, content });
+        return { path, content };
       } catch (error) {
         reportLoadFailure("Class", path, error, strict);
+        return null;
       }
-    }
-    return documents;
+    });
+    return loaded.filter((entry): entry is { path: string; content: SerializedGraph } => entry !== null);
   };
 
   const loadProjectGraphDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
@@ -366,31 +420,61 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       (asset.header.type === "Scene" || asset.header.type === "SceneLayer") &&
       (!requiredGuids || requiredGuids.has(asset.header.guid)));
     const open = sourceDocuments ? new Map(sourceDocuments.map(document => [document.id, document])) : documentService.getState().openDocuments;
-    const documents: EmbeddedScriptDocument[] = [];
-    for (const asset of assets) {
+    const loaded = await mapBounded(assets, COLLECTOR_READS, async (asset): Promise<EmbeddedScriptDocument | null> => {
       const kind = asset.header.type === "Scene" ? "scene" : "scene-layer";
       const host = embeddedScriptHost(kind, asset);
-      if (!host) continue;
+      if (!host) return null;
       let content = open.get(documentId({ kind, path: asset.path }))?.content as EmbeddedScriptOwner | null | undefined;
       if (!content) {
         try {
           content = await closedDocumentContent(kind, asset.path, asset.header.guid, stored) as EmbeddedScriptOwner;
         } catch (error) {
           reportLoadFailure(kind === "scene" ? "Scene" : "Scene Layer", asset.path, error, strict);
-          continue;
+          return null;
         }
       }
       const script = normalizeEmbeddedScript(content?.script);
-      if (!script) continue;
-      documents.push({
+      if (!script) return null;
+      return {
         path: asset.path, content: script, documentKind: kind,
         classId: host.classId, className: host.className, parentClassId: host.parentClass,
         ownedActors: ownedActorsOfScene({ actors: Array.isArray(content?.actors) ? content.actors : [] }),
         ownedTimelineClips: ownedTimelineClipsOfScene(host.assetGuid, { timelineClips: Array.isArray(content?.timelineClips) ? content.timelineClips : [] }),
-      });
-    }
-    return documents;
+      };
+    });
+    return loaded.filter((entry): entry is EmbeddedScriptDocument => entry !== null);
   };
+
+  /**
+   * Code assets (all of them without `requiredGuids`) as the Code compiler reads them: open tabs win
+   * over saved files, and each keeps its header parent.
+   */
+  const loadCodeDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
+    stored?: ReadonlyMap<string, StoredPlayDocument>): Promise<CodeCompileDocument[]> => {
+    const assets = (projectService.registry?.list() ?? []).filter((asset) =>
+      asset.header.type === CODE_ASSET_TYPE && (!requiredGuids || requiredGuids.has(asset.header.guid)));
+    const open = sourceDocuments ? new Map(sourceDocuments.map(document => [document.id, document])) : documentService.getState().openDocuments;
+    const loaded = await mapBounded(assets, COLLECTOR_READS, async (asset): Promise<CodeCompileDocument | null> => {
+      let content: unknown = open.get(documentId({ kind: "code", path: asset.path }))?.content;
+      if (!content) {
+        try {
+          content = await closedDocumentContent("code", asset.path, asset.header.guid, stored);
+        } catch (error) {
+          reportLoadFailure("Code asset", asset.path, error, strict);
+          return null;
+        }
+      }
+      return { path: asset.path, content, parentClassId: asset.header.parentClass ?? null, className: asset.header.name };
+    });
+    return loaded.filter((entry): entry is CodeCompileDocument => entry !== null);
+  };
+
+  /** Code classes compile against every Code asset's class id, so a graph Class parent is refused. */
+  const codeCompileOptions = (parentOf: (id: string) => string | null): CodeCompileOptions => ({
+    parentOf,
+    codeClassIds: new Set((projectService.registry?.list() ?? [])
+      .filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
+  });
 
   const loadProjectAnimGraphDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
     stored?: ReadonlyMap<string, StoredPlayDocument>) => {
@@ -398,28 +482,29 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       (asset) => isAnimGraphAssetType(asset.header.type) && (!requiredGuids || requiredGuids.has(asset.header.guid)),
     );
     const open = sourceDocuments ? new Map(sourceDocuments.map(document => [document.id, document])) : documentService.getState().openDocuments;
-    const entries: PlayAnimGraphEntry[] = [];
-    for (const asset of assets) {
+    const loaded = await mapBounded(assets, COLLECTOR_READS, async (asset): Promise<PlayAnimGraphEntry | null> => {
       const kind: AnimGraphDocumentKind = asset.header.type === "AnimationGraph2D" ? "anim-graph-2d" : "anim-graph-3d";
       const openDoc = open.get(
         documentId({ kind, path: asset.path }),
       );
       if (openDoc?.content) {
-        entries.push({ guid: asset.header.guid, document: openDoc.content });
-        continue;
+        return { guid: asset.header.guid, document: openDoc.content };
       }
       try {
-        entries.push({
+        return {
           guid: asset.header.guid,
           document: await closedDocumentContent(kind, asset.path, asset.header.guid, stored),
-        });
+        };
       } catch (error) {
         reportLoadFailure("Animation Graph", asset.path, error, strict);
+        return null;
       }
-    }
+    });
+    const entries = loaded.filter((entry): entry is PlayAnimGraphEntry => entry !== null);
+    const pathByGuid = new Map(assets.map((asset) => [asset.header.guid, asset.path]));
     return collectAnimGraphCompileDocuments(
       entries,
-      (guid) => assets.find((asset) => asset.header.guid === guid)?.path ?? null,
+      (guid) => pathByGuid.get(guid) ?? null,
     );
   };
 
@@ -453,7 +538,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       registeredClassIds: registered,
     });
     const typeSchemas = collectGraphTypeSchemas();
+    const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
     return compileGraphDocuments(selected, {
+      transformScriptBody,
       inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       cache: compileCache,
@@ -481,8 +568,19 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const embeddedDocuments = await loadEmbeddedScriptDocuments(requiredGuids, openDocuments, strict, stored);
     const documents = [...classDocuments, ...embeddedDocuments];
     const animDocuments = await loadProjectAnimGraphDocuments(requiredGuids, openDocuments, strict, stored);
+    const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
+    if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
+      return { bundles: [], diagnostics: [] };
+    }
     const parentOf = registryClassParentLookup(projectService.registry);
+    // Code assets compile on their own path (stripped and parsed, not code generated from a graph) into the same entries.
+    const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
     const assets = projectService.registry?.list() ?? [];
+    // Loaded only when a body needs it; the same transform validates and compiles every document.
+    const transformScriptBody = await typeScriptStripperFor([
+      documents.map((doc) => doc.content),
+      animDocuments.map((doc) => doc.document),
+    ]);
     // Every document validates and compiles against the same catalogs: build each once.
     const inputAssets = inputAssetCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
@@ -523,11 +621,32 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...ownedClips.map((clip) => clip.classId),
       ...timelineScriptClassIds(timelineAssets),
     ]);
-    const diagnostics = documents.flatMap((doc) =>
-      validateSerializedGraph(doc.content, {
-        assetGuid: doc.path,
-        graphId: documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path }),
-        classId: doc.classId ?? classIdForGraphPath(doc.path),
+    const validationCatalogKey = fnv1a64(JSON.stringify({
+      members: memberSymbols,
+      knownClassIds: [...knownClassIds].sort(),
+      inputAssets,
+      dataAssets,
+      enums: typeSchemas.enums,
+      structs: typeSchemas.structs,
+      dataDefinitions: typeSchemas.dataDefinitions,
+      materialDomains: Object.entries(materialDomains).sort(([a], [b]) => a.localeCompare(b)),
+      subsystemClasses: [...subsystemClasses].sort(),
+      extensionNodes: extensionNodesFingerprint(),
+      classGraphIds: Object.entries(classGraphs)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, graph]) => [id, parentOf(id) ?? null, objectIdentity(graph)]),
+    }));
+    const diagnostics = documents.flatMap((doc) => {
+      const assetGuid = doc.path;
+      const graphId = documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path });
+      const classId = doc.classId ?? classIdForGraphPath(doc.path);
+      const cacheKey = `${validationCatalogKey}\0${assetGuid}\0${graphId}\0${classId}`;
+      const cached = validationCache.get(doc.content);
+      if (cached && cached.key === cacheKey) return [...cached.diagnostics];
+      const computed = validateSerializedGraph(doc.content, {
+        assetGuid,
+        graphId,
+        classId,
         hierarchy,
         members: memberSymbols,
         knownClassIds,
@@ -540,8 +659,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         parentOf,
         otherClassGraphs: classGraphs,
         subsystemClasses,
-      }),
-    );
+        transformScriptBody,
+      });
+      validationCache.set(doc.content, { key: cacheKey, diagnostics: computed });
+      return [...computed];
+    });
     for (const doc of documents) {
       diagnostics.push(...timelineGraphDiagnostics(doc.content, timelineAssets, {
         assetGuid: doc.path,
@@ -565,6 +687,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
         instrumentExecutionTrace: compileOptions?.traceExecution,
         cache: compileCache,
+        transformScriptBody,
       }),
       ...compileAnimGraphScripts(animDocuments, {
         cache: compileCache,
@@ -573,8 +696,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         dataAssets,
         ...typeSchemas,
         tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
+        transformScriptBody,
       }),
     ];
+    bundles.push(...code.bundles);
+    diagnostics.push(...code.diagnostics);
     // `openDocuments` are the tabs the compile read, so an edit made while it loaded files stays uncompiled.
     if (!requiredGuids) options.onPreviewScriptsCompiled(graphSignatureOf(options.projectDocument()?.settings.tags, openDocuments));
     return { bundles, diagnostics };
@@ -756,9 +882,18 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     extraGuids: readonly string[] = [],
     spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>,
     includeMaterialParameterTextures = false,
+    editorLodOverride?: EditorTextureLod | null,
+    preserveSourceGuids?: ReadonlySet<string>,
   ): Promise<Map<string, Uint8Array>> => {
     const assets = projectService.registry?.list() ?? [];
-    const settings = await createAppSettingsStore().load();
+    const editorLod: EditorTextureLod = editorLodOverride ?? await createAppSettingsStore().load().then((settings) => ({
+      enabled: settings.editorTextureLodEnabled,
+      quality: settings.editorTextureLodQuality,
+    }));
+    const projectLut = options.projectDocument()?.settings.render?.effects?.colorGrading?.lutTextureGuid;
+    const preserved = projectLut
+      ? new Set([...(preserveSourceGuids ?? []), projectLut])
+      : preserveSourceGuids;
     const guids = [
       ...textureGuidsFromPlayPayloads(sprites, tilesets, spriteAnimations),
       ...extraGuids,
@@ -773,14 +908,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         : undefined,
       readChunk: (path, chunkId) =>
         readAssetChunk(path, chunkId),
-      editorLod: {
-        enabled: settings.editorTextureLodEnabled,
-        quality: settings.editorTextureLodQuality,
-      },
-      downsampleSource: async (bytes, targetEdge) => {
-        const decoded = await decodeSourceToRgba(bytes, targetEdge);
-        return encodeRgbaPng(decoded.width, decoded.height, decoded.rgba);
-      },
+      editorLod,
+      downsampleConcurrency: supportsWorkerTextureDownsample() ? 4 : 1,
+      downsampleSourceCached: (bytes, targetEdge, cacheKey) =>
+        downsampleTextureToRawRgba(bytes, targetEdge, cacheKey),
+      preserveSourceGuids: preserved,
       onMissingKtx2: (guid) => {
         void projectService.retryTextureEncoding(guid).catch((error: unknown) =>
           console.warn(`[play] Texture ${guid} could not be queued for KTX2 encoding`, error));

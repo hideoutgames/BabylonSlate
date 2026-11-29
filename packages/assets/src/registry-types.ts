@@ -1,4 +1,4 @@
-import type { ProjectStorage } from "@haptic/core";
+import type { PendingWrites, ProjectStorage } from "@haptic/core";
 import type { AreaEmissionProgress } from "./area-emission";
 import type { BlobStore } from "./blob-store";
 import type { ContentRoot } from "./content-root";
@@ -105,6 +105,11 @@ export interface AssetRegistryOptions {
    * formats on a Web Worker.
    */
   runImport?: ImportRunner;
+  /**
+   * Where `createAsset(..., { pending: true })` holds new assets until they
+   * are saved: the pending writes of the storage passed to the constructor.
+   */
+  pendingWrites?: PendingWrites;
 }
 
 /** Progress and cancellation for one `importFile` or HDR reconversion. */
@@ -177,6 +182,8 @@ export interface RegistryHost extends Pick<
   getRootOrThrow(rootId: string): ContentRoot;
   assertWritable(root: ContentRoot): void;
   storageOf(root: ContentRoot): ProjectStorage;
+  /** The pending writes of a root on the registry's own storage, else null. */
+  pendingOf(root: ContentRoot): PendingWrites | null;
   blobsOf(root: ContentRoot): BlobStore;
   storageForAsset(asset: IndexedAsset): ProjectStorage;
   blobsForAsset(asset: IndexedAsset): BlobStore;

@@ -12,6 +12,7 @@ import {
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import type { GraphDebugStore } from "../services/graph-debug-store";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
+import { AnimGraphDocumentProvider } from "../context/anim-graph-document-context";
 import { AnimGraphEditingProvider } from "../context/anim-graph-editing-context";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
@@ -25,6 +26,7 @@ import {
   AnimGraphGraphPanel,
   AnimStateGraphPanel,
   AnimGraphVariablesPanel,
+  useAnimGraphDocument,
 } from "./anim-graph-editor";
 
 if (typeof window !== "undefined") {
@@ -393,6 +395,30 @@ describe("AnimGraphEditor", () => {
     expect(lastCommit().variables).toEqual([
       expect.objectContaining({ name: "Variable", typeId: "bool" }),
     ]);
+  });
+
+  it("asks before removing a variable a transition rule reads, then removes it", () => {
+    const doc = locoGraph();
+    doc.variables = [{ id: "var-speed", name: "Speed", typeId: "float", defaultValue: 0 }];
+    machineOf(doc).transitions[0]!.ruleGraph.nodes.push({
+      id: "get-speed-rule",
+      type: "variables.get",
+      position: { x: 0, y: 0 },
+      data: { variableId: "var-speed", variableName: "Speed", typeId: "float" },
+    });
+    store.reset(doc as unknown as Record<string, unknown>);
+    store.applyAssetDocumentChange.mockClear();
+    render(
+      <DocumentWorkspaceProvider documentId={DOC_ID}>
+        <AnimGraphEditingProvider><AnimGraphVariablesPanel {...panelProps} /></AnimGraphEditingProvider>
+      </DocumentWorkspaceProvider>,
+    );
+    fireEvent.click(screen.getByTestId("anim-graph-variable-remove-var-speed"));
+    expect(screen.getByRole("heading", { name: "Delete Speed?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Loco (This Asset)1");
+    expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(lastCommit().variables).toEqual([]);
   });
 
   it("stores TagContainer selection on an Animation Graph variable", () => {
@@ -1025,5 +1051,37 @@ describe("AnimGraphEditor while a Simulation debugs the graph", () => {
     runFrames();
     expect(animated).toContain(runState);
     expect(animated).not.toContain(container.querySelector('[data-id="idle"] [data-node-role="anim-state"]'));
+  });
+
+  it("shares one parsed document and clip catalog across panels inside AnimGraphDocumentProvider", () => {
+    store.reset(createDefaultAnimGraph("Shared") as unknown as Record<string, unknown>);
+    const observedDocs: Array<ReturnType<typeof useAnimGraphDocument>> = [];
+    function DocProbe() {
+      observedDocs.push(useAnimGraphDocument());
+      return null;
+    }
+    render(
+      <ValidationProvider>
+        <DocumentWorkspaceProvider documentId={DOC_ID}>
+          <AnimGraphEditingProvider>
+            <AnimGraphDocumentProvider>
+              <PrefabEditingProvider>
+                <GraphEditingProvider>
+                  <DocProbe />
+                  <DocProbe />
+                  <AnimGraphGraphPanel {...panelProps} />
+                  <AnimGraphDetailsPanel {...panelProps} />
+                  <AnimGraphVariablesPanel {...panelProps} />
+                </GraphEditingProvider>
+              </PrefabEditingProvider>
+            </AnimGraphDocumentProvider>
+          </AnimGraphEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>,
+    );
+    expect(observedDocs.length).toBeGreaterThanOrEqual(2);
+    expect(observedDocs[0]!.doc).toBe(observedDocs[1]!.doc);
+    expect(observedDocs[0]!.catalog).toBe(observedDocs[1]!.catalog);
+    expect(observedDocs[0]!.catalogByGuid).toBe(observedDocs[1]!.catalogByGuid);
   });
 });

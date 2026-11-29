@@ -4,6 +4,7 @@ import {
   registerValidationRule,
   listValidationRules,
 } from "./type-context";
+import type { ScriptBodyTransform } from "@haptic/core";
 import { validateGraphs } from "./validate";
 import {
   type GraphEdge,
@@ -151,7 +152,7 @@ describe("validateGraphs", () => {
     { async: false, body: "with (ctx) { doubled = speed; }", parseError: true },
     { async: false, body: "let doubled = speed;", parseError: true },
     { async: false, body: "doubled = speed * 2;", parseError: false },
-  ])("validates ExecuteJavaScript with its authored async flag ($async, $body)", ({ async, body, parseError }) => {
+  ])("validates Execute Script with its authored async flag ($async, $body)", ({ async, body, parseError }) => {
     const graph: LogicGraph = {
       id: "g",
       kind: "function",
@@ -165,7 +166,7 @@ describe("validateGraphs", () => {
         },
         {
           id: "js",
-          typeId: "debug.executeJavaScript",
+          typeId: "debug.executeScript",
           position: { x: 200, y: 0 },
           pins: [
             pin("execIn", "exec", "in", EXEC),
@@ -182,7 +183,48 @@ describe("validateGraphs", () => {
       edges: [execThen("in", "js")],
     };
     const diags = validateGraphs([graph], { assetGuid: "a" });
-    expect(diags.some((d) => d.code === "js.parse")).toBe(parseError);
+    expect(diags.some((d) => d.code === "ts.parse")).toBe(parseError);
+  });
+
+  describe("checks an Execute Script body as its transform leaves it", () => {
+    const graphWith = (body: string): LogicGraph => ({
+      id: "g",
+      kind: "function",
+      nodes: [
+        { id: "in", typeId: "flow.function.input", position: { x: 0, y: 0 }, pins: [pin("execOut", "then", "out", EXEC)], properties: {} },
+        {
+          id: "ts",
+          typeId: "debug.executeScript",
+          position: { x: 200, y: 0 },
+          pins: [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
+          properties: { body, inputs: [], outputs: [] },
+        },
+      ],
+      edges: [execThen("in", "ts")],
+    });
+    const parseDiagnostics = (body: string, transformScriptBody?: ScriptBodyTransform) =>
+      validateGraphs([graphWith(body)], { assetGuid: "a" }, transformScriptBody ? { transformScriptBody } : {})
+        .filter((d) => d.code === "ts.parse")
+        .map(({ message, bodyLine, bodyColumn }) => ({ message, bodyLine, bodyColumn }));
+    // Stands in for the editor's type stripper: removes `: number` annotations in place.
+    const stripNumberAnnotations = (source: string) => ({ code: source.replace(/: number/g, "") });
+
+    it("reads TypeScript-only syntax as a parse error without a transform", () => {
+      expect(parseDiagnostics("const n: number = 1;\nctx.log(n);")).toHaveLength(1);
+    });
+
+    it("parses the transformed code, so stripped TypeScript is valid", () => {
+      expect(parseDiagnostics("const n: number = 1;\nctx.log(n);", stripNumberAnnotations)).toEqual([]);
+    });
+
+    it("still reports JavaScript the transform leaves invalid", () => {
+      expect(parseDiagnostics("const n: number = 1;\nn +;", stripNumberAnnotations)).toHaveLength(1);
+    });
+
+    it("reports a transform error at the body line and column it names", () => {
+      expect(parseDiagnostics("const a = 1;\nconst b = 2;\nconst c: = 3;", () => ({ error: { message: "Unexpected token", line: 3, column: 10 } })))
+        .toEqual([{ message: "Execute Script parse error: Unexpected token", bodyLine: 3, bodyColumn: 10 }]);
+    });
   });
 
   it("does not warn pin.missing_input when a default: property is authored", () => {
@@ -678,6 +720,34 @@ describe("validateGraphs", () => {
     expect(diags.some((d) => d.code === "member.missing_variable")).toBe(true);
     expect(diags.some((d) => d.code === "member.missing_function")).toBe(true);
     expect(diags.some((d) => d.code === "member.missing_event")).toBe(true);
+  });
+
+  it("errors member.read_only_variable for a Set of a read-only variable, never for its Get", () => {
+    const variableId = "engine:2DJoystickComponent:var:movementVector2D";
+    const properties = { variableId, variableName: "Movement Vector 2D", classId: "2DJoystickComponent", propertyKey: "movementVector2D" };
+    const vec2 = { kind: "vec2" } as const;
+    const graph: LogicGraph = {
+      id: "main",
+      kind: "event",
+      nodes: [
+        flowEntry(),
+        { id: "get", typeId: "variables.get", position: { x: 0, y: 80 }, pins: [pin("value", "Movement Vector 2D", "out", vec2)], properties },
+        { id: "set", typeId: "variables.set", position: { x: 200, y: 0 }, properties, pins: [
+          pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), pin("value", "Movement Vector 2D", "in", vec2),
+        ] },
+      ],
+      edges: [
+        execThen("entry", "set"),
+        { id: "data", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "set", targetPinId: "value" },
+      ],
+    };
+    const diags = (getOnly: boolean) => validateGraphs([graph], {
+      assetGuid: "a",
+      classId: "Hero",
+      members: [{ id: variableId, name: "Movement Vector 2D", kind: "variable", classId: "2DJoystickComponent", getOnly }],
+    }).filter((d) => d.code === "member.read_only_variable");
+    expect(diags(true).map((d) => d.nodeId)).toEqual(["set"]);
+    expect(diags(false)).toEqual([]);
   });
 
   it("errors event.missing_component when a bound event's component is gone", () => {
@@ -1618,7 +1688,7 @@ describe("validateGraphs", () => {
         },
         {
           id: "js",
-          typeId: "debug.executeJavaScript",
+          typeId: "debug.executeScript",
           position: { x: 200, y: 80 },
           pins: [
             pin("execIn", "exec", "in", EXEC),
@@ -1645,7 +1715,7 @@ describe("validateGraphs", () => {
     expect(diags.some((d) => d.nodeId === "js")).toBe(false);
     expect(diags.some((d) => d.nodeId === "add")).toBe(false);
     expect(diags.some((d) => d.code === "pin.missing_input")).toBe(false);
-    expect(diags.some((d) => d.code === "js.parse")).toBe(false);
+    expect(diags.some((d) => d.code === "ts.parse")).toBe(false);
   });
 
   it("still diagnoses the same leftover nodes once they sit on a compiled exec chain", () => {

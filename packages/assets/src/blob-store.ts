@@ -36,6 +36,17 @@ export interface BlobStore {
   hasBlob(sha256: string): Promise<boolean>;
   /** Metadata-only size lookup: a blob whose size differs from its chunk's recorded byteLength is rejected before it is read. */
   blobByteLength?(sha256: string, options?: StorageReadOptions): Promise<number>;
+  /**
+   * Atomic read + strong storage revision lookup for immutable blobs on strong-revision storage.
+   * Rejects before returning if the blob's total size differs from `expectedByteLength`.
+   * Lets `AccountedPayloadLoader` skip re-hashing a blob already verified at the exact same revision
+   * without a TOCTOU gap or extra storage round-trip.
+   */
+  readBlobWithRevision?(
+    sha256: string,
+    expectedByteLength: number,
+    options?: StorageReadOptions,
+  ): Promise<{ data: Uint8Array; revision: string }>;
 }
 
 /**
@@ -84,5 +95,28 @@ export function createVfsBlobStore(
       if (stat.isDir || stat.size === null) throw new Error(`Blob size is unavailable: ${sha256}`);
       return stat.size;
     },
+    ...(storage.hasStrongSourceRevisions
+      ? {
+          async readBlobWithRevision(
+            sha256: string,
+            expectedByteLength: number,
+            options?: StorageReadOptions,
+          ) {
+            options?.signal?.throwIfAborted();
+            const result = await storage.readBinaryRange(
+              pathFor(sha256),
+              0,
+              expectedByteLength,
+              undefined,
+              options,
+            );
+            options?.signal?.throwIfAborted();
+            if (result.totalSize !== expectedByteLength || result.bytes.byteLength !== expectedByteLength) {
+              throw new Error(`Length mismatch for blob ${sha256}: expected ${expectedByteLength}, got ${result.totalSize}`);
+            }
+            return { data: result.bytes, revision: result.revision };
+          },
+        }
+      : {}),
   };
 }

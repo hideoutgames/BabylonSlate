@@ -67,7 +67,7 @@ import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
 import { sceneOutputScale } from "./scene-output-scale";
 import type { RenderPerformanceSample } from "./render-performance";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, type ParticleLibraryEmitter } from "@haptic/assets";
+import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, normalizeTilesetPayload, setTile, type ParticleLibraryEmitter } from "@haptic/assets";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import { encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { nativePreparationForEngine } from "./native-preparation";
@@ -588,6 +588,10 @@ describe("Play createEngine view", () => {
         await play.assign(2);
         play.handle.applyCommand({ type: "sceneLoading", sceneAssetGuid: "second", sceneLoadId: 2 });
         await play.assign(3);
+        // Give slot 3 a distinct shader variant so warm-up compiles both slots independently.
+        for (const part of visualMeshes(play.handle.scene.getMeshByName("actor-3")!)) {
+          part.receiveShadows = !part.receiveShadows;
+        }
         // Its lights and their shadow maps are final only once the load warms up.
         expect([play.phases(2), play.phases(3)]).toEqual([[], []]);
         play.enter("warm-up");
@@ -1932,6 +1936,90 @@ describe("Play createEngine view", () => {
     frame();
     expect(setSize).toHaveBeenLastCalledWith(320, 200);
     expect(frames).toBeGreaterThan(shown);
+  });
+
+  it.each(["registered", "rtt"] as const)("keeps a hidden %s 2D view from resizing the shared Engine or refitting its camera", async (present) => {
+    const engine = sharedEngine();
+    const { handle: shown } = editorHandle(engine);
+    await shown.prewarmSceneMaterials();
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    const layer = createEngine(canvas, {
+      sharedEngine: engine, editor: true, viewportMode: "2d", overlayTransformBox: true,
+      ...(present === "rtt" ? { present: "rtt" as const } : { fullQuality: true }),
+    });
+    handles.push(layer);
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    layer.resize();
+    const camera = layer.editor!.camera.camera;
+    const bounds = () => [camera.orthoLeft, camera.orthoRight, camera.orthoTop, camera.orthoBottom];
+    const framed = bounds();
+    expect((framed[1]! - framed[0]!) / (framed[2]! - framed[3]!)).toBeCloseTo(2);
+    // A hidden dock tab: Stop Play resizes every mounted viewport, this one included.
+    const setSize = vi.spyOn(engine, "setSize");
+    Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+    layer.resize();
+    expect(setSize).not.toHaveBeenCalled();
+    expect(bounds()).toEqual(framed);
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    layer.resize();
+    expect(bounds()).toEqual(framed);
+  });
+
+  it("holds a frame whose draw throws, reports the failure once and keeps the shared Engine's frames going", async () => {
+    const engine = sharedEngine();
+    const { handle } = editorHandle(engine);
+    await handle.prewarmSceneMaterials();
+    let failing = true;
+    let drawn = 0;
+    handle.scene.onBeforeRenderObservable.add(() => { if (failing) throw new Error("outline pass failed"); });
+    handle.scene.onAfterRenderObservable.add(() => { drawn += 1; });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const frame = () => {
+      handle.scheduler.invalidate("manual");
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    // Thrown out of the view's render callback, it would end Babylon's frame before the next one is queued.
+    expect(frame).not.toThrow();
+    expect(frame).not.toThrow();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(handle.renderDiagnostics().presentation!.heldReasons).toMatchObject({ "Frame failed: outline pass failed": 2 });
+    failing = false;
+    frame();
+    expect(drawn).toBe(1);
+  });
+
+  it("refits a 2D view's backbuffer and camera on its first frame after it is shown again, before it draws", async () => {
+    const engine = sharedEngine();
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    const layer = createEngine(canvas, { sharedEngine: engine, editor: true, viewportMode: "2d", overlayTransformBox: true, fullQuality: true });
+    handles.push(layer);
+    await layer.prewarmSceneMaterials();
+    const camera = layer.editor!.camera.camera;
+    const aspect = () => (camera.orthoRight! - camera.orthoLeft!) / (camera.orthoTop! - camera.orthoBottom!);
+    let aspectAtDraw: number | null | undefined;
+    layer.scene.onBeforeRenderObservable.add(() => { aspectAtDraw = aspect(); });
+    const frame = () => {
+      layer.scheduler.invalidate("manual");
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    layer.resize();
+    frame();
+    expect(aspect()).toBeCloseTo(2);
+    Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+    frame();
+    // Whatever reached the camera while hidden, and with no resize observer reporting the canvas shown again.
+    layer.editor!.camera.updateOrthoBounds(1);
+    aspectAtDraw = null;
+    const setSize = vi.spyOn(engine, "setSize");
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    frame();
+    expect(setSize).toHaveBeenCalledWith(400, 200);
+    expect(aspectAtDraw).toBeCloseTo(2);
   });
 
   // Software GL can take longer than the shader stall budget to produce a heavy scene's first valid frame.
@@ -3337,6 +3425,42 @@ describe("Play createEngine view", () => {
     expect(visual?.material?.name).toContain("mat-1");
   });
 
+  it("coalesces setMaterialDocuments, setMeshAssets, and loadScene into one apply inside batchEditorApply", () => {
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    const handle = createEngine(canvas, {
+      sharedEngine: sharedEngine(),
+      editor: true,
+    });
+    handles.push(handle);
+    const mesh = createMeshComponent("c1", "box");
+    const initialScene = {
+      ...createDefaultScene(),
+      actors: [createActor("a", "A", { components: [mesh] })],
+    };
+    handle.loadScene(initialScene);
+    const applySpy = vi.spyOn(handle.editor!.sync, "apply");
+    const matDoc = createDefaultMaterialDocument();
+    const updatedMesh = createMeshComponent("c1", "box");
+    updatedMesh.properties.materialGuid = "mat-batched";
+    const nextScene = {
+      ...createDefaultScene(),
+      actors: [createActor("a", "A", { components: [updatedMesh] })],
+    };
+
+    handle.batchEditorApply!(() => {
+      handle.setMaterialDocuments(new Map([["mat-batched", matDoc]]));
+      handle.setMeshAssets({ pixelsPerUnit: 64 });
+      handle.loadScene(nextScene);
+    });
+
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(handle.editor!.sync.meshForActor("a")?.material?.name).toContain("mat-batched");
+    // Re-sending the exact same MaterialDocument reference skips re-applying.
+    applySpy.mockClear();
+    handle.setMaterialDocuments(new Map([["mat-batched", matDoc]]));
+    expect(applySpy).not.toHaveBeenCalled();
+  });
+
   it("syncEditorPlayState unpauses, resizes, and invalidates when Play ends", () => {
     const engine = sharedEngine();
     const resize = vi.spyOn(engine, "resize");
@@ -3812,6 +3936,126 @@ describe("Play createEngine view", () => {
       expect(preview()).toEqual({ width: 320, height: 160 });
       editor.setMeshAssets({ renderTargets: target(8, 16) });
       expect(preview()).toEqual({ width: 90, height: 180 });
+    } finally {
+      previewRenders.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-lists the camera preview's meshes after a batched setMeshAssets rebuilds them", () => {
+    const engine = sharedEngine();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    // The preview RTT is not in the scene's texture list: read it from the draw that refreshes it.
+    const previewRenders = vi.spyOn(RenderTargetTexture.prototype, "render");
+    try {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+      handles.push(handle);
+      const camera = createActor("cam", "Camera", {
+        components: [{ id: "camera", classId: "CameraComponent", properties: { fieldOfView: 60 } }],
+      });
+      const sceneData = { ...createDefaultScene(), actors: [camera, createActor("a", "A", { components: [createMeshComponent("c1", "box")] })] };
+      handle.loadScene(sceneData);
+      handle.editor!.syncSelectionDebug({ sceneData, selectedActorIds: [camera.id] });
+      const preview = previewRenders.mock.contexts.at(-1) as RenderTargetTexture;
+      const previous = handle.editor!.sync.meshForActor("a")!;
+      expect(preview.renderList).toContain(previous);
+
+      // A Texture install rebuilds every mesh; inside the batch the rebuild waits for the batch's apply.
+      handle.batchEditorApply!(() => {
+        handle.setMeshAssets({ textureBytes: new Map([["tex-1", new Uint8Array([1, 2, 3, 4])]]) });
+      });
+
+      const rebuilt = handle.editor!.sync.meshForActor("a")!;
+      expect(previous.isDisposed()).toBe(true);
+      expect(rebuilt.isDisposed()).toBe(false);
+      expect(preview.renderList).toContain(rebuilt);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
+    } finally {
+      previewRenders.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-lists the camera preview's meshes after a loadScene rebuilds them", () => {
+    const engine = sharedEngine();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    // The preview RTT is not in the scene's texture list: read it from the draw that refreshes it.
+    const previewRenders = vi.spyOn(RenderTargetTexture.prototype, "render");
+    try {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+      handles.push(handle);
+      const camera = createActor("cam", "Camera", {
+        components: [{ id: "camera", classId: "CameraComponent", properties: { fieldOfView: 60 } }],
+      });
+      const withMesh = (meshKind: string) =>
+        ({ ...createDefaultScene(), actors: [camera, createActor("a", "A", { components: [createMeshComponent("c1", meshKind)] })] });
+      const sceneData = withMesh("box");
+      handle.loadScene(sceneData);
+      // The editor re-syncs the selection for a new scene before its apply reaches the viewport.
+      handle.editor!.syncSelectionDebug({ sceneData, selectedActorIds: [camera.id] });
+      const preview = previewRenders.mock.contexts.at(-1) as RenderTargetTexture;
+      const previous = handle.editor!.sync.meshForActor("a")!;
+      expect(preview.renderList).toContain(previous);
+
+      handle.loadScene(withMesh("sphere"));
+
+      const rebuilt = handle.editor!.sync.meshForActor("a")!;
+      expect(previous.isDisposed()).toBe(true);
+      expect(rebuilt.isDisposed()).toBe(false);
+      expect(preview.renderList).toContain(rebuilt);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
+    } finally {
+      previewRenders.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-lists the camera preview's meshes on its next draw after a live Tilemap edit rebuilds them", async () => {
+    const engine = sharedEngine();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    // The preview RTT is not in the scene's texture list: read it from the draw that refreshes it.
+    const previewRenders = vi.spyOn(RenderTargetTexture.prototype, "render");
+    try {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+      handles.push(handle);
+      // No atlas image: the Tileset draws one placeholder colour per tile. Chunks of 2x2 cells.
+      const tileset = normalizeTilesetPayload({ textureGuid: null, atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16 });
+      const tilemap = setTile({ ...createDefaultTilemapPayload(), chunkSize: 2, tilesets: [{ guid: "tileset", firstGid: 1, tileCount: 2 }] },
+        "layer-1", 0, 0, 1);
+      handle.setMeshAssets({ tilemaps: new Map([["tilemap", tilemap]]), tilesets: new Map([["tileset", tileset]]) });
+      const camera = createActor("cam", "Camera", {
+        components: [{ id: "camera", classId: "CameraComponent", properties: { fieldOfView: 60 } }],
+      });
+      const ground = createActor("ground", "Ground", {
+        components: [{ id: "tilemap-component", classId: "TilemapComponent", properties: { assetGuid: "tilemap" } }],
+      });
+      const sceneData = { ...createDefaultScene(), actors: [camera, ground] };
+      handle.loadScene(sceneData);
+      handle.editor!.syncSelectionDebug({ sceneData, selectedActorIds: [camera.id] });
+      const preview = previewRenders.mock.contexts.at(-1) as RenderTargetTexture;
+      const root = handle.editor!.sync.meshForActor("ground")!;
+      const chunk = root.getChildMeshes()[0]!;
+      expect(preview.renderList).toContain(chunk);
+      const nextDraw = () => vi.advanceTimersByTime(1000 / DEFAULT_CAMERA_PREVIEW_FRAME_RATE);
+
+      // A painted cell rebuilds its chunk mesh at once; nothing calls refreshRenderTargets.
+      const painted = setTile(tilemap, "layer-1", 1, 0, 2);
+      handle.setLiveTilemap("tilemap", painted, "open:1");
+      const repainted = root.getChildMeshes()[0]!;
+      expect(chunk.isDisposed()).toBe(true);
+      nextDraw();
+      expect(preview.renderList).toContain(repainted);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
+
+      // Hiding the layer rebuilds the actor's whole visual once its models settle.
+      handle.setLiveTilemap("tilemap", { ...painted, layers: painted.layers.map((layer) => ({ ...layer, visible: false })) }, "open:2");
+      await handle.whenEditorModelsReady();
+      const rebuilt = handle.editor!.sync.meshForActor("ground")!;
+      expect(rebuilt).not.toBe(root);
+      expect(root.isDisposed()).toBe(true);
+      nextDraw();
+      expect(preview.renderList).toContain(rebuilt);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
     } finally {
       previewRenders.mockRestore();
       vi.useRealTimers();

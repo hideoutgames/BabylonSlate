@@ -131,24 +131,21 @@ describe("ScriptHost Object receivers", () => {
     const queried: unknown[] = [];
     const ctx = new ScriptHost(
       stubServices({
-        animGraphControl: (target) => {
-          if (target !== first && target !== second) return null;
-          return {
-            getVariable: () => undefined,
-            setVariable: () => {},
-            playSlotAnimation: () => 0,
-            stopSlotAnimation: () => {},
-            isSlotActive: () => false,
-            getCurrentState: () => {
-              queried.push(target);
-              return target === second
-                ? { id: "run", name: "Run" }
-                : { id: "idle", name: "Idle" };
-            },
-            jumpToState: (state) => {
-              jumped.push({ target, state });
-            },
-          };
+        animGraphs: {
+          playSlotAnimation: () => 0,
+          stopSlotAnimation: () => {},
+          isSlotActive: () => false,
+          getCurrentState: (target) => {
+            if (target !== first && target !== second) return null;
+            queried.push(target);
+            return target === second
+              ? { id: "run", name: "Run" }
+              : { id: "idle", name: "Idle" };
+          },
+          jumpToState: (target, state) => {
+            if (target !== first && target !== second) return;
+            jumped.push({ target, state });
+          },
         },
       }),
     ).createContext(actor, 0, 0);

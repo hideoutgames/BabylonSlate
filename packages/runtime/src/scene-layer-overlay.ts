@@ -28,6 +28,7 @@ import {
   type World,
 } from "@haptic/object-model";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
+import { Joystick2DVectors, type Joystick2DAxisSource } from "./joystick2d-runtime";
 import { overlayAnchorBindings } from "./overlay-anchor-layout";
 import type { OwnerAdmission } from "./owner-admission";
 import { liveOverlayButtons, overlayButtonChildren, type RenderCommandEmitter } from "./render-command-emitter";
@@ -98,6 +99,7 @@ export class SceneLayerOverlay {
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
+  private readonly joysticks: Joystick2DVectors;
   private readonly switchers: SceneLayerActorSwitchers;
   private readonly designPose = new Map<string, { x: number; y: number }>();
   private readonly anchoredActors = new Set<string>();
@@ -121,6 +123,7 @@ export class SceneLayerOverlay {
     this.deps = deps;
     this.host = host;
     const { world, admission, uiControls } = deps;
+    this.joysticks = new Joystick2DVectors(world, admission);
     this.postProcessPanels = new SceneLayerPostProcessPanels({
       world,
       slot: (actor) => host.slot(actor),
@@ -291,6 +294,13 @@ export class SceneLayerOverlay {
           return slotId === undefined ? [] : [{ ...entry, slotId, transform: transforms.get(key) }];
         }) });
       }
+      // A Fill slot resized a text box, control or panel: send those visuals again with their laid-out size.
+      for (const actor of this.layout.takeResized()) {
+        if (actor.destroyed) continue;
+        for (const component of actor.components) if (!component.destroyed && isUIControl2DClass(component.classId)) this.deps.uiControls.refresh(component);
+        const slotId = this.host.slot(actor);
+        if (slotId !== undefined) this.deps.render.emitMeshAssignment(actor, slotId);
+      }
       // After layout: virtualization may have spawned or retired panel content.
       this.postProcessPanels.sync();
     } finally { this.applyingLayouts = false; }
@@ -410,6 +420,11 @@ export class SceneLayerOverlay {
       {},
       resolved.button?.guid,
     );
+  }
+
+  /** This tick's 2D Joystick vectors, read from the resolved touch controls. */
+  tickJoysticks(input: Joystick2DAxisSource): void {
+    this.joysticks.tick(input);
   }
 
   /** This tick's focus navigation input. */

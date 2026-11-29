@@ -1,26 +1,63 @@
 import { describe, expect, it } from "vitest";
-import { tilemapCollisionChains, tilemapLayerChains } from "./tilemap-chains";
+import type { Collision2DGeometry } from "./collision-2d";
+import {
+  tilemapLayerLightOutlines,
+  tilemapLayerPhysicsShapes,
+  tilemapLightOutlines,
+  tilemapPhysicsShapes,
+} from "./tilemap-chains";
 import { emptyChunkTiles, normalizeTilemapPayload } from "./tilemap-payload";
 import { normalizeTilesetPayload } from "./tileset-payload";
+
+const box = (blocks: string) => ({ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks });
 
 function fullTileset() {
   return normalizeTilesetPayload({
     tiles: [
-      { id: 1, collision: "full" },
-      { id: 2, collision: "none" },
+      { id: 1, collision: [box("physicsAndLight")] },
+      { id: 2, collision: [] },
       {
         id: 3,
-        collision: {
+        // Tile units, Y down from the top edge: bottom-left, bottom-right, top-right.
+        collision: [{
           kind: "chain",
           points: [
-            { x: 0, y: 0 },
-            { x: 1, y: 0 },
+            { x: 0, y: 1 },
             { x: 1, y: 1 },
+            { x: 1, y: 0 },
           ],
-        },
+          blocks: "physicsAndLight",
+        }],
       },
+      { id: 4, collision: [box("physics")] },
+      { id: 5, collision: [box("light")] },
+      // A full Physics Only box and a Light Only circle in one cell.
+      { id: 6, collision: [box("physics"), { kind: "circle", x: 0.5, y: 0.5, radius: 0.25, blocks: "light" }] },
     ],
   });
+}
+
+type Chain = { points: Array<{ x: number; y: number }>; loop: boolean };
+
+/** The layer's physics shapes, all of which these tiles make chains. */
+function tilemapLayerChains(options: Parameters<typeof tilemapLayerPhysicsShapes>[0]): Chain[] {
+  return tilemapLayerPhysicsShapes(options).map((shape: Collision2DGeometry) => {
+    if (shape.kind !== "chain") throw new Error(`expected a chain, got ${shape.kind}`);
+    return { points: shape.points, loop: shape.loop };
+  });
+}
+
+function tilemapCollisionChains(...args: Parameters<typeof tilemapPhysicsShapes>): Chain[] {
+  return tilemapPhysicsShapes(...args).map(({ geometry }) => {
+    if (geometry.kind !== "chain") throw new Error(`expected a chain, got ${geometry.kind}`);
+    return { points: geometry.points, loop: geometry.loop };
+  });
+}
+
+/** Min x, max x, min y, max y of flat outline points. */
+function outlineBounds(points: number[]): number[] {
+  const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
 }
 
 describe("tilemapLayerChains", () => {
@@ -125,10 +162,10 @@ describe("tilemapLayerChains", () => {
 
   it("resolves collision from the tileset that owns each GID", () => {
     const solid = normalizeTilesetPayload({
-      tiles: [{ id: 1, collision: "full" }],
+      tiles: [{ id: 1, collision: [box("physicsAndLight")] }],
     });
     const empty = normalizeTilesetPayload({
-      tiles: [{ id: 1, collision: "none" }],
+      tiles: [{ id: 1, collision: [] }],
     });
     const tiles = emptyChunkTiles(2);
     tiles[0] = 1;
@@ -207,5 +244,64 @@ describe("tilemapCollisionChains", () => {
     const ys = chains[0]!.points.map((point) => point.y);
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([-1, 1, -5, -3]);
     expect(chains[1]).toEqual({ loop: false, points: [{ x: 1, y: -5 }, { x: 3, y: -5 }, { x: 3, y: -3 }] });
+  });
+});
+
+describe("tile shapes per Blocks", () => {
+  const row = (ids: number[]) => {
+    const tiles = emptyChunkTiles(4);
+    ids.forEach((id, index) => { tiles[index] = id; });
+    return { chunks: [{ cx: 0, cy: 0, tiles }], chunkSize: 4, tileset: fullTileset(), worldTileWidth: 1, worldTileHeight: 1 };
+  };
+
+  it("merges full cells with physics neighbours for physics and with light neighbours for light", () => {
+    // Physics And Light, Physics Only, Light Only side by side.
+    const options = row([1, 4, 5]);
+    const physics = tilemapLayerChains(options);
+    expect(physics).toHaveLength(1);
+    expect(physics[0]!.points).toHaveLength(4);
+    expect(outlineBounds(physics[0]!.points.flatMap((p) => [p.x, p.y]))).toEqual([0, 2, 0, 1]);
+    const light = tilemapLayerLightOutlines(options);
+    // Cells 0 and 2 are not neighbours, so each is its own loop; the Physics Only cell between casts nothing.
+    expect(light.map((outline) => outlineBounds(outline.points))).toEqual([[0, 1, 0, 1], [2, 3, 0, 1]]);
+    expect(light.every((outline) => outline.closed)).toBe(true);
+  });
+
+  it("merges a Light Only cell with a Physics And Light neighbour for light only", () => {
+    const options = row([1, 5]);
+    expect(tilemapLayerLightOutlines(options).map((outline) => outlineBounds(outline.points))).toEqual([[0, 2, 0, 1]]);
+    expect(tilemapLayerChains(options).map((chain) => outlineBounds(chain.points.flatMap((p) => [p.x, p.y])))).toEqual([[0, 1, 0, 1]]);
+    // With collision switched off only Light Only shapes cast.
+    expect(tilemapLayerLightOutlines({ ...options, lightOnly: true }).map((outline) => outlineBounds(outline.points))).toEqual([[1, 2, 0, 1]]);
+  });
+
+  it("splits a mixed cell: its full Physics Only box merges for physics, its Light Only circle casts alone", () => {
+    const options = row([4, 6]);
+    const physics = tilemapLayerChains(options);
+    expect(physics.map((chain) => outlineBounds(chain.points.flatMap((p) => [p.x, p.y])))).toEqual([[0, 2, 0, 1]]);
+    const light = tilemapLayerLightOutlines(options);
+    expect(light).toHaveLength(1);
+    expect(light[0]!.closed).toBe(true);
+    expect(light[0]!.points).toHaveLength(32);
+    const [minX, maxX, minY, maxY] = outlineBounds(light[0]!.points);
+    expect([minX, maxX, minY, maxY].map((value) => Math.round(value * 1000) / 1000)).toEqual([1.25, 1.75, 0.25, 0.75]);
+  });
+
+  it("leaves Light Only tiles out of physics and Collision layers, and Blocks Light off layers out of light", () => {
+    const tiles = emptyChunkTiles(2);
+    tiles[0] = 5;
+    tiles[1] = 4;
+    const map = normalizeTilemapPayload({
+      tileWidth: 1, tileHeight: 1, chunkSize: 2,
+      layers: [
+        { id: "lit", name: "Lit", collision: false, chunks: [{ cx: 0, cy: 0, tiles }] },
+        { id: "dark", name: "Dark", collision: true, blocksLight: false, chunks: [{ cx: 0, cy: 2, tiles }] },
+      ],
+    });
+    const physics = tilemapPhysicsShapes(map, fullTileset(), 1, 1);
+    expect(physics.map(({ layerId }) => layerId)).toEqual(["dark"]);
+    expect(outlineBounds((physics[0]!.geometry as Chain).points.flatMap((p) => [p.x, p.y]))).toEqual([1, 2, 4, 5]);
+    const light = tilemapLightOutlines(map, fullTileset(), 1, 1);
+    expect(light.map((outline) => outlineBounds(outline.points))).toEqual([[0, 1, 0, 1]]);
   });
 });

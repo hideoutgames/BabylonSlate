@@ -40,6 +40,15 @@ export function parentOf(node: unknown): BoneNode | null {
   return parent && typeof parent === "object" && "position" in parent ? (parent as BoneNode) : null;
 }
 
+const IDENTITY_QUATERNION = Quaternion.Identity();
+const scratchEulerQuat = new Quaternion();
+
+/** Copies `TRS_LENGTH` floats from `src` to `dst` without subarray allocation. */
+export function copyTrs(src: Float64Array, dst: Float64Array): void {
+  if (src === dst) return;
+  for (let i = 0; i < TRS_LENGTH; i++) dst[i] = src[i]!;
+}
+
 /** Reads a node's local translation, rotation and scale into `out` at `offset`. */
 export function readNodeTrs(node: BoneNode, out: Float64Array, offset = 0): void {
   const p = node.position;
@@ -54,7 +63,9 @@ export function readNodeTrs(node: BoneNode, out: Float64Array, offset = 0): void
     out[offset + 6] = q.w;
   } else {
     const euler = node.rotation;
-    const fromEuler = euler ? Quaternion.RotationYawPitchRoll(euler.y, euler.x, euler.z) : Quaternion.Identity();
+    const fromEuler = euler
+      ? Quaternion.RotationYawPitchRollToRef(euler.y, euler.x, euler.z, scratchEulerQuat)
+      : IDENTITY_QUATERNION;
     out[offset + 3] = fromEuler.x;
     out[offset + 4] = fromEuler.y;
     out[offset + 5] = fromEuler.z;
@@ -110,8 +121,8 @@ const chain: BoneNode[] = [];
 
 export function localMatrixOf(node: BoneNode, out: Matrix): void {
   const q = node.rotationQuaternion ?? (node.rotation
-    ? Quaternion.RotationYawPitchRoll(node.rotation.y, node.rotation.x, node.rotation.z)
-    : Quaternion.Identity());
+    ? Quaternion.RotationYawPitchRollToRef(node.rotation.y, node.rotation.x, node.rotation.z, scratchEulerQuat)
+    : IDENTITY_QUATERNION);
   Matrix.ComposeToRef(node.scaling, q, node.position, out);
 }
 
@@ -200,8 +211,10 @@ const CHANNELS: readonly ChannelName[] = ["scale", "rotation", "translation"];
  * now) into `out`, not yet blended by alpha.
  */
 export function modifiedLocalTrs(node: BoneNode, modifier: AnimTransformBoneChange, values: Float64Array, out: Float64Array): void {
-  out.set(values.subarray(0, TRS_LENGTH));
-  for (const name of CHANNELS) {
+  copyTrs(values, out);
+  let hasParentActor = false;
+  for (let i = 0; i < CHANNELS.length; i++) {
+    const name = CHANNELS[i]!;
     const channel = modifier[name];
     if (!channel) continue;
     loadTrs(out);
@@ -211,13 +224,16 @@ export function modifiedLocalTrs(node: BoneNode, modifier: AnimTransformBoneChan
       changeInBoneSpace(name, channel);
     } else {
       // Actor space: the bone relative to the actor's root, changed there, then back under its parent.
-      parentActorMatrix(node, parentActor);
+      if (!hasParentActor) {
+        parentActorMatrix(node, parentActor);
+        parentActor.invertToRef(inverseParent);
+        hasParentActor = true;
+      }
       Matrix.ComposeToRef(scale, rotation, position, local);
       local.multiplyToRef(parentActor, actor);
       actor.decompose(scale, rotation, position);
       changeChannel(name, channel, true);
       Matrix.ComposeToRef(scale, rotation, position, actor);
-      parentActor.invertToRef(inverseParent);
       actor.multiplyToRef(inverseParent, local);
       local.decompose(scale, rotation, position);
     }
@@ -227,9 +243,12 @@ export function modifiedLocalTrs(node: BoneNode, modifier: AnimTransformBoneChan
 
 /** `out = a + (b - a) * t` on a transform: translation and scale linearly, rotation by the shorter arc. */
 export function blendTrs(a: Float64Array, b: Float64Array, t: number, out: Float64Array): void {
-  for (const at of [TRANSLATION, SCALE]) {
-    for (let c = 0; c < 3; c++) out[at + c] = a[at + c]! + (b[at + c]! - a[at + c]!) * t;
-  }
+  out[TRANSLATION] = a[TRANSLATION]! + (b[TRANSLATION]! - a[TRANSLATION]!) * t;
+  out[TRANSLATION + 1] = a[TRANSLATION + 1]! + (b[TRANSLATION + 1]! - a[TRANSLATION + 1]!) * t;
+  out[TRANSLATION + 2] = a[TRANSLATION + 2]! + (b[TRANSLATION + 2]! - a[TRANSLATION + 2]!) * t;
+  out[SCALE] = a[SCALE]! + (b[SCALE]! - a[SCALE]!) * t;
+  out[SCALE + 1] = a[SCALE + 1]! + (b[SCALE + 1]! - a[SCALE + 1]!) * t;
+  out[SCALE + 2] = a[SCALE + 2]! + (b[SCALE + 2]! - a[SCALE + 2]!) * t;
   Quaternion.SlerpToRef(
     rotation.set(a[ROTATION]!, a[ROTATION + 1]!, a[ROTATION + 2]!, a[ROTATION + 3]!),
     channelRotation.set(b[ROTATION]!, b[ROTATION + 1]!, b[ROTATION + 2]!, b[ROTATION + 3]!),
@@ -247,34 +266,42 @@ export function modifierChannels(modifier: AnimTransformBoneChange): number {
   return (modifier.translation ? WRITE_TRANSLATION : 0) | (modifier.rotation ? WRITE_ROTATION : 0) | (modifier.scale ? WRITE_SCALE : 0);
 }
 
-/** The node and its parents' names, the node's own first: what branch filters match against. */
-export function nodeChainNames(node: unknown): string[] {
-  const names: string[] = [];
+/** Writes the node and its parents' names into `out` (cleared first), the node's own first: what branch filters match against. */
+export function nodeChainNamesInto(node: unknown, out: string[]): string[] {
+  out.length = 0;
   let current = node as { name?: unknown; parent?: unknown; getParent?: () => unknown } | null;
   for (let depth = 0; current && depth < 256; depth++) {
-    if (typeof current.name === "string") names.push(current.name);
+    if (typeof current.name === "string") out.push(current.name);
     current = (current.parent ?? current.getParent?.() ?? null) as typeof current;
   }
-  return names;
+  return out;
+}
+
+/** The node and its parents' names, the node's own first: what branch filters match against. */
+export function nodeChainNames(node: unknown): string[] {
+  return nodeChainNamesInto(node, []);
 }
 
 // ---------------------------------------------------------------------------
 // Look At and Two Bone IK. Both solve in actor space (the bone relative to the actor's root node, as Transform Bone's
 // Actor Space), through matrices, so a rig that mirrors an axis (a glTF root) solves the same as one that does not.
 
-const IDENTITY_QUATERNION = Quaternion.Identity();
 const EPSILON = 1e-6;
 const rootMatrix = new Matrix();
 const worldToActor = new Matrix();
-const turn = new Matrix();
-const shift = new Matrix();
-const unshift = new Matrix();
 const pivot = new Matrix();
 const inverse = new Matrix();
 const solved = new Matrix();
 const v1 = new Vector3();
 const v2 = new Vector3();
 const v3 = new Vector3();
+const unitA = new Vector3();
+const unitB = new Vector3();
+const aimedVec = new Vector3();
+const upVec = new Vector3();
+const projCurrent = new Vector3();
+const projWanted = new Vector3();
+const crossVec = new Vector3();
 const q1 = new Quaternion();
 const q2 = new Quaternion();
 
@@ -302,20 +329,24 @@ function actorPoint(node: BoneNode, value: readonly number[], space: "actor" | "
   return Vector3.TransformCoordinatesToRef(out, worldToActor, out);
 }
 
-/** `matrix` turned by `rotation` about `point`, both in the space `matrix` maps into, into `out`. */
-export function turnAbout(matrix: Matrix, rotation: Quaternion, point: Vector3, out: Matrix): void {
-  Matrix.TranslationToRef(-point.x, -point.y, -point.z, shift);
-  rotation.toRotationMatrix(turn);
-  Matrix.TranslationToRef(point.x, point.y, point.z, unshift);
-  shift.multiplyToRef(turn, pivot);
-  pivot.multiplyToRef(unshift, pivot);
+/** `matrix` turned by `rot` about `point`, both in the space `matrix` maps into, into `out`. */
+export function turnAbout(matrix: Matrix, rot: Quaternion, point: Vector3, out: Matrix): void {
+  rot.toRotationMatrix(pivot);
+  const m = pivot.m;
+  const px = point.x, py = point.y, pz = point.z;
+  // Babylon row-vector convention: p' = (p - point) * R + point = p * R + (point - point * R).
+  pivot.setTranslationFromFloats(
+    px - (px * m[0]! + py * m[4]! + pz * m[8]!),
+    py - (px * m[1]! + py * m[5]! + pz * m[9]!),
+    pz - (px * m[2]! + py * m[6]! + pz * m[10]!),
+  );
   matrix.multiplyToRef(pivot, out);
 }
 
 /** The rotation of `local` (a bone's new local matrix) into `out`'s rotation, keeping `base`'s translation and scale. */
 export function storeRotation(local: Matrix, base: Float64Array, out: Float64Array): void {
   local.decompose(scale, rotation, position);
-  out.set(base.subarray(0, TRS_LENGTH));
+  copyTrs(base, out);
   out[ROTATION] = rotation.x;
   out[ROTATION + 1] = rotation.y;
   out[ROTATION + 2] = rotation.z;
@@ -329,9 +360,9 @@ export function composeTrs(values: Float64Array, out: Matrix): Matrix {
 
 /** The shortest turn from direction `from` to `to` (neither need be unit length), into `out`. */
 function turnBetween(from: Vector3, to: Vector3, out: Quaternion): Quaternion {
-  const a = from.normalizeToNew();
-  const b = to.normalizeToNew();
-  return Quaternion.FromUnitVectorsToRef(a, b, out);
+  unitA.copyFrom(from).normalize();
+  unitB.copyFrom(to).normalize();
+  return Quaternion.FromUnitVectorsToRef(unitA, unitB, out);
 }
 
 const lookMatrix = new Matrix();
@@ -344,7 +375,7 @@ const lookActor = new Matrix();
  * rolled about the aim so that axis leans toward the actor's up. Unchanged when the target is at the bone.
  */
 export function lookAtLocalTrs(node: BoneNode, change: AnimLookAtChange, values: Float64Array, out: Float64Array): void {
-  out.set(values.subarray(0, TRS_LENGTH));
+  copyTrs(values, out);
   parentActorMatrix(node, lookParent);
   composeTrs(values, lookMatrix).multiplyToRef(lookParent, lookActor);
   const origin = lookActor.getTranslationToRef(v1);
@@ -357,14 +388,18 @@ export function lookAtLocalTrs(node: BoneNode, change: AnimLookAtChange, values:
   const limit = (Math.max(0, change.limitDegrees) * Math.PI) / 180;
   if (angle > limit && angle > EPSILON) Quaternion.SlerpToRef(IDENTITY_QUATERNION, q1, limit / angle, q1);
   if (change.upAxis) {
-    const aimed = aim.normalizeToNew().applyRotationQuaternionInPlace(q1);
-    const up = Vector3.TransformNormal(Vector3.FromArray(change.upAxis), lookActor).normalize().applyRotationQuaternionInPlace(q1);
-    const along = (value: Vector3) => value.subtract(aimed.scale(Vector3.Dot(value, aimed)));
-    const current = along(up);
-    const wanted = along(Vector3.UpReadOnly);
-    if (current.lengthSquared() > EPSILON && wanted.lengthSquared() > EPSILON) {
-      const roll = Math.atan2(Vector3.Dot(Vector3.Cross(current, wanted), aimed), Vector3.Dot(current, wanted));
-      Quaternion.RotationAxisToRef(aimed, roll, q2);
+    aimedVec.copyFrom(aim).normalize().applyRotationQuaternionInPlace(q1);
+    Vector3.FromArrayToRef(change.upAxis, 0, upVec);
+    Vector3.TransformNormalToRef(upVec, lookActor, upVec);
+    upVec.normalize().applyRotationQuaternionInPlace(q1);
+    const curDot = Vector3.Dot(upVec, aimedVec);
+    projCurrent.set(upVec.x - aimedVec.x * curDot, upVec.y - aimedVec.y * curDot, upVec.z - aimedVec.z * curDot);
+    const wantDot = aimedVec.y;
+    projWanted.set(-aimedVec.x * wantDot, 1 - aimedVec.y * wantDot, -aimedVec.z * wantDot);
+    if (projCurrent.lengthSquared() > EPSILON && projWanted.lengthSquared() > EPSILON) {
+      Vector3.CrossToRef(projCurrent, projWanted, crossVec);
+      const roll = Math.atan2(Vector3.Dot(crossVec, aimedVec), Vector3.Dot(projCurrent, projWanted));
+      Quaternion.RotationAxisToRef(aimedVec, roll, q2);
       // The roll after the aim.
       q2.multiplyToRef(q1, q1);
     }
@@ -404,6 +439,23 @@ const pointB = new Vector3();
 const pointC = new Vector3();
 const goal = new Vector3();
 const pole = new Vector3();
+const ikDir = new Vector3();
+const ikBend = new Vector3();
+const ikJointGoal = new Vector3();
+const ikEndGoal = new Vector3();
+const ikJointAt = new Vector3();
+const ikEndAt = new Vector3();
+const ikFrom = new Vector3();
+const ikTo = new Vector3();
+const ikWrites: IkWrites = [0, 0, 0];
+
+function projectBendFrom(point: Vector3, out: Vector3): void {
+  point.subtractToRef(pointA, out);
+  const dot = Vector3.Dot(out, ikDir);
+  out.x -= ikDir.x * dot;
+  out.y -= ikDir.y * dot;
+  out.z -= ikDir.z * dot;
+}
 
 function chainMatrices(bases: readonly Float64Array[]): void {
   composeTrs(bases[0]!, rootLocal).multiplyToRef(rootParent, rootActor);
@@ -420,8 +472,9 @@ export type IkWrites = [number, number, number];
 /**
  * Two Bone IK on `chain`, from `bases` (root, joint and end's poses now) into `outs`, not yet blended by alpha: the
  * end bone's origin reaches the effector (as near as the chain's length allows, stretched up to Max Stretch), the
- * joint bending toward the Joint Target, else the way it bends already. Returns the channels each bone changes, or
- * null when the chain has no length or the effector sits on its root.
+ * joint bending toward the Joint Target, else the way it bends already. Returns a shared scratch tuple of the channels
+ * each bone changes (consumed synchronously before any next call), or null when the chain has no length or the
+ * effector sits on its root.
  */
 export function twoBoneIkLocalTrs(
   chain: IkChain,
@@ -429,7 +482,9 @@ export function twoBoneIkLocalTrs(
   bases: readonly [Float64Array, Float64Array, Float64Array],
   outs: readonly [Float64Array, Float64Array, Float64Array],
 ): IkWrites | null {
-  for (let i = 0; i < 3; i++) outs[i]!.set(bases[i]!.subarray(0, TRS_LENGTH));
+  copyTrs(bases[0], outs[0]);
+  copyTrs(bases[1], outs[1]);
+  copyTrs(bases[2], outs[2]);
   parentActorMatrix(chain.root, rootParent);
   chainMatrices(bases);
   actorPoint(chain.end, change.effector, change.effectorSpace, goal);
@@ -437,42 +492,59 @@ export function twoBoneIkLocalTrs(
   let lower = Vector3.Distance(pointB, pointC);
   const reach = Vector3.Distance(pointA, goal);
   if (upper < EPSILON || lower < EPSILON || reach < EPSILON) return null;
-  const writes: IkWrites = [WRITE_ROTATION, WRITE_ROTATION, 0];
+  ikWrites[0] = WRITE_ROTATION;
+  ikWrites[1] = WRITE_ROTATION;
+  ikWrites[2] = 0;
   // Out of reach, the chain stretches: the joint and end move along their parents' axes.
   const stretch = Math.min(Math.max(1, change.maxStretch), reach / (upper + lower));
   if (stretch > 1) {
-    for (const out of [outs[1], outs[2]]) for (let c = 0; c < 3; c++) out[TRANSLATION + c]! *= stretch;
-    writes[1] |= WRITE_TRANSLATION;
-    writes[2] |= WRITE_TRANSLATION;
+    for (let c = 0; c < 3; c++) {
+      outs[1][TRANSLATION + c]! *= stretch;
+      outs[2][TRANSLATION + c]! *= stretch;
+    }
+    ikWrites[1] |= WRITE_TRANSLATION;
+    ikWrites[2] |= WRITE_TRANSLATION;
     chainMatrices(outs);
     upper *= stretch;
     lower *= stretch;
   }
-  const direction = goal.subtract(pointA).scaleInPlace(1 / reach);
+  goal.subtractToRef(pointA, ikDir).scaleInPlace(1 / reach);
   // The joint bends toward the Joint Target, else the way it bends now, else any way.
-  const bendFrom = (point: Vector3) => {
-    const offset = point.subtract(pointA);
-    return offset.subtractInPlace(direction.scale(Vector3.Dot(offset, direction)));
-  };
-  let bend = change.jointTarget ? bendFrom(actorPoint(chain.end, change.jointTarget, change.jointTargetSpace, pole)) : bendFrom(pointB);
-  if (bend.lengthSquared() < EPSILON * EPSILON) bend = bendFrom(pointB);
-  if (bend.lengthSquared() < EPSILON * EPSILON) {
-    bend = Vector3.Cross(direction, Math.abs(direction.y) < 0.9 ? Vector3.UpReadOnly : Vector3.RightReadOnly);
+  if (change.jointTarget) {
+    projectBendFrom(actorPoint(chain.end, change.jointTarget, change.jointTargetSpace, pole), ikBend);
+  } else {
+    projectBendFrom(pointB, ikBend);
   }
-  bend.normalize();
+  if (ikBend.lengthSquared() < EPSILON * EPSILON) projectBendFrom(pointB, ikBend);
+  if (ikBend.lengthSquared() < EPSILON * EPSILON) {
+    Vector3.CrossToRef(ikDir, Math.abs(ikDir.y) < 0.9 ? Vector3.UpReadOnly : Vector3.RightReadOnly, ikBend);
+  }
+  ikBend.normalize();
   const span = Math.min(upper + lower - EPSILON, Math.max(Math.abs(upper - lower) + EPSILON, reach));
   const along = (upper * upper - lower * lower + span * span) / (2 * span);
   const height = Math.sqrt(Math.max(0, upper * upper - along * along));
-  const jointGoal = pointA.add(direction.scale(along)).addInPlace(bend.scale(height));
-  const endGoal = pointA.add(direction.scale(span));
+  ikJointGoal.set(
+    pointA.x + ikDir.x * along + ikBend.x * height,
+    pointA.y + ikDir.y * along + ikBend.y * height,
+    pointA.z + ikDir.z * along + ikBend.z * height,
+  );
+  ikEndGoal.set(
+    pointA.x + ikDir.x * span,
+    pointA.y + ikDir.y * span,
+    pointA.z + ikDir.z * span,
+  );
   // The root turns the joint onto its goal, then the joint turns the end onto its own.
-  turnBetween(pointB.subtract(pointA), jointGoal.subtract(pointA), q1);
+  pointB.subtractToRef(pointA, ikFrom);
+  ikJointGoal.subtractToRef(pointA, ikTo);
+  turnBetween(ikFrom, ikTo, q1);
   turnAbout(rootActor, q1, pointA, rootSolved);
   jointLocal.multiplyToRef(rootSolved, jointSolved);
-  const jointAt = jointSolved.getTranslation();
+  jointSolved.getTranslationToRef(ikJointAt);
   endLocal.multiplyToRef(jointSolved, endSolved);
-  turnBetween(endSolved.getTranslation().subtractInPlace(jointAt), endGoal.subtract(jointAt), q2);
-  turnAbout(jointSolved, q2, jointAt, jointSolved);
+  endSolved.getTranslationToRef(ikFrom).subtractInPlace(ikJointAt);
+  ikEndGoal.subtractToRef(ikJointAt, ikTo);
+  turnBetween(ikFrom, ikTo, q2);
+  turnAbout(jointSolved, q2, ikJointAt, jointSolved);
   rootParent.invertToRef(inverse);
   rootSolved.multiplyToRef(inverse, rootLocal);
   storeRotation(rootLocal, outs[0], outs[0]);
@@ -482,12 +554,12 @@ export function twoBoneIkLocalTrs(
   if (change.keepEffectorRotation) {
     // The end keeps its turn relative to the actor: its pose's actor rotation, at its new origin.
     endLocal.multiplyToRef(jointSolved, endSolved);
-    const at = endSolved.getTranslation();
-    endActor.setTranslation(at);
+    endSolved.getTranslationToRef(ikEndAt);
+    endActor.setTranslation(ikEndAt);
     jointSolved.invertToRef(inverse);
     endActor.multiplyToRef(inverse, endLocal);
     storeRotation(endLocal, outs[2], outs[2]);
-    writes[2] |= WRITE_ROTATION;
+    ikWrites[2] |= WRITE_ROTATION;
   }
-  return writes;
+  return ikWrites;
 }

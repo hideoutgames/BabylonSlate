@@ -36,6 +36,7 @@ import {
   SCENE_DRIVER_COMPILE_TIMEOUT_MS,
   SCENE_SHADER_WARM_CONCURRENCY,
   SCENE_SHADER_WARM_TIMEOUT_MS,
+  withMeshProbePass,
 } from "./scene-perf";
 import { probeVariantSwaps } from "./variant-swaps";
 
@@ -487,21 +488,22 @@ describe("prewarmSceneMaterials", () => {
     const scene = new Scene(engine);
     const perVariant = SCENE_SHADER_WARM_TIMEOUT_MS / 2;
     const compiles: string[] = [];
-    // One Material: its units compile one after another, each within budget, the whole run beyond it.
-    const material = new PBRMaterial("slow-material", scene);
-    vi.spyOn(material, "forceCompilationAsync").mockImplementation(
-      (mesh) => new Promise((resolve) => setTimeout(() => { compiles.push(mesh.name); resolve(); }, perVariant)),
-    );
-    for (let index = 0; index < 4; index++) {
+    // More distinct variants than SCENE_SHADER_WARM_CONCURRENCY: batches run back-to-back beyond the per-variant budget.
+    const total = SCENE_SHADER_WARM_CONCURRENCY * 3;
+    for (let index = 0; index < total; index++) {
       const mesh = MeshBuilder.CreateBox(`slow-mesh-${index}`, {}, scene);
+      const material = new PBRMaterial(`slow-material-${index}`, scene);
+      vi.spyOn(material, "forceCompilationAsync").mockImplementation(
+        (target) => new Promise((resolve) => setTimeout(() => { compiles.push(target.name); resolve(); }, perVariant)),
+      );
       mesh.material = material;
     }
     let settled: "ready" | "failed" | null = null;
     const done = prewarmSceneMaterials(scene).then(() => { settled = "ready"; }, () => { settled = "failed"; });
-    await vi.advanceTimersByTimeAsync(perVariant * 4);
+    await vi.advanceTimersByTimeAsync(perVariant * 3);
     await done;
-    expect(compiles).toEqual(["slow-mesh-0", "slow-mesh-1", "slow-mesh-2", "slow-mesh-3"]);
-    expect(perVariant * 4).toBeGreaterThan(SCENE_SHADER_WARM_TIMEOUT_MS);
+    expect(compiles).toHaveLength(total);
+    expect(perVariant * 3).toBeGreaterThan(SCENE_SHADER_WARM_TIMEOUT_MS);
     expect(settled).toBe("ready");
     scene.dispose();
     engine.dispose();
@@ -584,7 +586,7 @@ describe("prewarmSceneMaterials", () => {
     }
   });
 
-  it("compiles different Materials at once, bounded, and one Material's units in order", async () => {
+  it("compiles distinct variants of the same and different Materials concurrently up to the concurrency bound and restores allowShaderHotSwapping", async () => {
     const engine = new NullEngine();
     const scene = new Scene(engine);
     try {
@@ -595,19 +597,31 @@ describe("prewarmSceneMaterials", () => {
         finish.set(mesh.name, resolve);
       });
       const shared = new PBRMaterial("shared", scene);
+      shared.allowShaderHotSwapping = true;
       vi.spyOn(shared, "forceCompilationAsync").mockImplementation(unit);
-      for (const name of ["shared-a", "shared-b"]) MeshBuilder.CreateBox(name, {}, scene).material = shared;
-      for (let index = 0; index < SCENE_SHADER_WARM_CONCURRENCY + 1; index++) {
+      const sharedA = MeshBuilder.CreateBox("shared-a", {}, scene);
+      sharedA.receiveShadows = true;
+      sharedA.material = shared;
+      const sharedB = MeshBuilder.CreateBox("shared-b", {}, scene);
+      sharedB.receiveShadows = false;
+      sharedB.material = shared;
+      for (let index = 0; index < SCENE_SHADER_WARM_CONCURRENCY; index++) {
         const mesh = MeshBuilder.CreateBox(`own-${index}`, {}, scene);
         mesh.material = new PBRMaterial(`own-material-${index}`, scene);
         vi.spyOn(mesh.material, "forceCompilationAsync").mockImplementation(unit);
       }
       const done = prewarmSceneMaterials(scene);
-      await vi.waitFor(() => expect(started).toHaveLength(SCENE_SHADER_WARM_CONCURRENCY - 1));
-      // "shared-b" waits for "shared-a"; the bound holds back the last Material until a slot frees.
-      expect(started).toEqual(["shared-a", ...Array.from({ length: SCENE_SHADER_WARM_CONCURRENCY - 2 }, (_, index) => `own-${index}`)]);
+      await vi.waitFor(() => expect(started).toHaveLength(SCENE_SHADER_WARM_CONCURRENCY));
+      // Both variants of the shared Material start in parallel instead of serializing behind one another.
+      expect(started).toContain("shared-a");
+      expect(started).toContain("shared-b");
+      expect(shared.allowShaderHotSwapping).toBe(false);
+      // Completing one variant keeps hot-swapping disabled until the sibling variant also completes.
       finish.get("shared-a")!();
-      await vi.waitFor(() => expect(started).toContain("shared-b"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(shared.allowShaderHotSwapping).toBe(false);
+      finish.get("shared-b")!();
+      await vi.waitFor(() => expect(shared.allowShaderHotSwapping).toBe(true));
       for (;;) {
         const pending = [...finish].filter(([name]) => started.includes(name));
         if (pending.length === 0) break;
@@ -615,10 +629,36 @@ describe("prewarmSceneMaterials", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       await done;
-      expect(new Set(started)).toEqual(new Set(["shared-a", "shared-b", ...Array.from({ length: SCENE_SHADER_WARM_CONCURRENCY + 1 }, (_, index) => `own-${index}`)]));
+      expect(shared.allowShaderHotSwapping).toBe(true);
+      expect(new Set(started)).toEqual(new Set(["shared-a", "shared-b", ...Array.from({ length: SCENE_SHADER_WARM_CONCURRENCY }, (_, index) => `own-${index}`)]));
     } finally {
       scene.dispose();
       engine.dispose();
+    }
+  });
+
+  it("restores allowShaderHotSwapping when a parallel same-Material compile rejects or times out", async () => {
+    vi.useFakeTimers();
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    try {
+      const shared = new PBRMaterial("shared-timeout", scene);
+      shared.allowShaderHotSwapping = true;
+      vi.spyOn(shared, "forceCompilationAsync").mockReturnValue(new Promise(() => {}));
+      const a = MeshBuilder.CreateBox("a", {}, scene);
+      a.receiveShadows = true;
+      a.material = shared;
+      const b = MeshBuilder.CreateBox("b", {}, scene);
+      b.receiveShadows = false;
+      b.material = shared;
+      const rejected = expect(prewarmSceneMaterials(scene)).rejects.toThrow("Stalled compiling");
+      await vi.advanceTimersByTimeAsync(SCENE_SHADER_WARM_TIMEOUT_MS);
+      await rejected;
+      expect(shared.allowShaderHotSwapping).toBe(true);
+    } finally {
+      scene.dispose();
+      engine.dispose();
+      vi.useRealTimers();
     }
   });
 
@@ -640,5 +680,62 @@ describe("prewarmSceneMaterials", () => {
     scene.dispose();
     engine.dispose();
     vi.useRealTimers();
+  });
+
+  it("deduplicates identical (Material, shader-variant) static meshes to one compile while compiling distinct variants", async () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    try {
+      const material = new PBRMaterial("wall", scene);
+      const compile = vi.spyOn(material, "forceCompilationAsync").mockResolvedValue();
+      for (let index = 0; index < 12; index++) {
+        const box = MeshBuilder.CreateBox(`wall-${index}`, {}, scene);
+        box.material = material;
+      }
+      // One mesh with a distinct shader flag must still compile separately (default receiveShadows is false).
+      const shadowReceiver = MeshBuilder.CreateBox("wall-shadow", {}, scene);
+      shadowReceiver.receiveShadows = true;
+      shadowReceiver.material = material;
+      const counts: Array<{ done: number; total: number }> = [];
+      await prewarmSceneMaterials(scene, undefined, undefined, (count) => counts.push({ ...count }));
+      expect(compile).toHaveBeenCalledTimes(2);
+      expect(counts[0]).toEqual({ done: 0, total: 2 });
+      expect(counts.at(-1)).toEqual({ done: 2, total: 2 });
+    } finally {
+      scene.dispose();
+      engine.dispose();
+    }
+  });
+});
+
+describe("withMeshProbePass", () => {
+  it("deduplicates InstancedMesh probes per sourceMesh and renderPassId within a single pass", () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    try {
+      const material = new StandardMaterial("instanced-mat", scene);
+      const source = MeshBuilder.CreateBox("source", { size: 1 }, scene);
+      source.material = material;
+      const instances = Array.from({ length: 12 }, (_, index) => source.createInstance(`inst-${index}`));
+      const spy = vi.spyOn(material, "isReadyForSubMesh");
+
+      withMeshProbePass(() => {
+        for (const inst of instances) expect(isMeshFrameReady(inst)).toBe(true);
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      // A different renderPassId inside the same pass must still probe once for that pass.
+      spy.mockClear();
+      withMeshProbePass(() => {
+        engine.currentRenderPassId = 1;
+        for (const inst of instances) expect(isMeshFrameReady(inst)).toBe(true);
+        engine.currentRenderPassId = 2;
+        for (const inst of instances) expect(isMeshFrameReady(inst)).toBe(true);
+      });
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      scene.dispose();
+      engine.dispose();
+    }
   });
 });

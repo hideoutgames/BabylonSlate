@@ -131,11 +131,22 @@ function isExactTransformNode(target: {
   return target.getClassName?.() === "TransformNode";
 }
 
-/** Clone a group so Mesh (and InstancedMesh) targets become same-name TransformNode proxies. */
+const NOOP_DISPOSE = () => {};
+
+/** Clone a group so Mesh (and InstancedMesh) targets become same-name TransformNode proxies; zero-clone when none need proxying. */
 export function withTransformNodeAnimationTargets(group: AnimationGroup): {
   group: AnimationGroup;
   dispose: () => void;
 } {
+  let needsProxy = false;
+  for (let i = 0; i < group.targetedAnimations.length; i++) {
+    const target = group.targetedAnimations[i]!.target;
+    if (target && !isExactTransformNode(target) && target instanceof TransformNode) {
+      needsProxy = true;
+      break;
+    }
+  }
+  if (!needsProxy) return { group, dispose: NOOP_DISPOSE };
   const proxies: TransformNode[] = [];
   const cloned = group.clone(
     `${group.name}__tn`,
@@ -164,13 +175,16 @@ export function withTransformNodeAnimationTargets(group: AnimationGroup): {
 }
 
 /** Name-match retarget that first proxies Mesh clip targets for AnimatorAvatar. */
-/**
- * Binds another file's clip to a Model on the same Skeleton: each channel drives the node (or morph target) of the
- * same name under `targetRoot`, with its keys unchanged. Channels with no such node are dropped; null when none bind.
- */
-export function bindAnimationGroupByName(source: AnimationGroup, targetRoot: TransformNode): AnimationGroup | null {
+export interface AnimationTargetLookup {
+  readonly nodes: ReadonlyMap<string, TransformNode>;
+  readonly morphTargets: ReadonlyMap<string, MorphTarget>;
+}
+
+/** Pre-indexes `targetRoot`'s transform nodes and morph targets once when binding multiple clips by name. */
+export function buildAnimationTargetLookup(targetRoot: TransformNode): AnimationTargetLookup {
   const nodes = new Map<string, TransformNode>();
-  for (const node of [targetRoot, ...targetRoot.getChildTransformNodes(false)]) {
+  nodes.set(targetRoot.name, targetRoot);
+  for (const node of targetRoot.getChildTransformNodes(false)) {
     if (!nodes.has(node.name)) nodes.set(node.name, node);
   }
   const morphTargets = new Map<string, MorphTarget>();
@@ -181,6 +195,19 @@ export function bindAnimationGroupByName(source: AnimationGroup, targetRoot: Tra
       if (!morphTargets.has(target.name)) morphTargets.set(target.name, target);
     }
   }
+  return { nodes, morphTargets };
+}
+
+/**
+ * Binds another file's clip to a Model on the same Skeleton: each channel drives the node (or morph target) of
+ * the same name under `targetRoot`, with its keys unchanged. Channels with no such node are dropped; null when none bind.
+ */
+export function bindAnimationGroupByName(
+  source: AnimationGroup,
+  targetRoot: TransformNode,
+  lookup?: AnimationTargetLookup,
+): AnimationGroup | null {
+  const { nodes, morphTargets } = lookup ?? buildAnimationTargetLookup(targetRoot);
   const group = new AnimationGroup(source.name, targetRoot.getScene());
   for (const { animation, target } of source.targetedAnimations) {
     const name = (target as { name?: unknown } | null)?.name;
@@ -197,12 +224,17 @@ export function bindAnimationGroupByName(source: AnimationGroup, targetRoot: Tra
   return group;
 }
 
-export function retargetAnimationGroupWithMeshProxy(
-  source: AnimationGroup,
-  targetRoot: TransformNode,
-  options?: Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1],
-): AnimationGroup | null {
-  const { group: proxied, dispose } = withTransformNodeAnimationTargets(source);
+/** Reusable retargeting target holding one `AnimatorAvatar` (and synthetic linked skeleton if unskinned) across a batch of clips. */
+export interface RetargetTarget {
+  retarget(
+    source: AnimationGroup,
+    options?: Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1],
+  ): AnimationGroup | null;
+  dispose(): void;
+}
+
+/** Builds a reusable retargeting avatar for `targetRoot` once so multi-clip retargeting avoids rebuilding skeletons and avatars per clip. */
+export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget {
   const synthesized = findSkinnedMesh(targetRoot)
     ? null
     : createLinkedSkeletonFromNodeRig(targetRoot, { createMesh: true });
@@ -213,35 +245,58 @@ export function retargetAnimationGroupWithMeshProxy(
     false,
   );
   avatar.showWarnings = false;
+  let disposed = false;
+  return {
+    retarget(source, options) {
+      const { group: proxied, dispose } = withTransformNodeAnimationTargets(source);
+      try {
+        const retargeted = avatar.retargetAnimationGroup(proxied, {
+          fixRootPosition: false,
+          fixGroundReference: false,
+          ...options,
+        });
+        if (retargeted.targetedAnimations.length === 0) {
+          retargeted.dispose();
+          return null;
+        }
+        retargeted.name = source.name;
+        retargeted.from = source.from;
+        retargeted.to = source.to;
+        if (retargeted.getScene() === targetRoot.getScene()) return retargeted;
+        // Babylon clones into the source Scene. Own the result in the target Scene
+        // so releasing temporary source previews cannot dispose the playable clip.
+        const targetGroup = new AnimationGroup(source.name, targetRoot.getScene());
+        for (const channel of retargeted.targetedAnimations) {
+          targetGroup.addTargetedAnimation(channel.animation.clone(), channel.target);
+        }
+        targetGroup.from = source.from;
+        targetGroup.to = source.to;
+        retargeted.dispose();
+        return targetGroup;
+      } finally {
+        dispose();
+      }
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      avatar.dispose();
+      synthesized?.overlay?.dispose();
+      synthesized?.skeleton.dispose();
+    },
+  };
+}
+
+export function retargetAnimationGroupWithMeshProxy(
+  source: AnimationGroup,
+  targetRoot: TransformNode,
+  options?: Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1],
+): AnimationGroup | null {
+  const target = createRetargetTarget(targetRoot);
   try {
-    const retargeted = avatar.retargetAnimationGroup(proxied, {
-      fixRootPosition: false,
-      fixGroundReference: false,
-      ...options,
-    });
-    if (retargeted.targetedAnimations.length === 0) {
-      retargeted.dispose();
-      return null;
-    }
-    retargeted.name = source.name;
-    retargeted.from = source.from;
-    retargeted.to = source.to;
-    if (retargeted.getScene() === targetRoot.getScene()) return retargeted;
-    // Babylon clones into the source Scene. Own the result in the target Scene
-    // so releasing temporary source previews cannot dispose the playable clip.
-    const targetGroup = new AnimationGroup(source.name, targetRoot.getScene());
-    for (const channel of retargeted.targetedAnimations) {
-      targetGroup.addTargetedAnimation(channel.animation.clone(), channel.target);
-    }
-    targetGroup.from = source.from;
-    targetGroup.to = source.to;
-    retargeted.dispose();
-    return targetGroup;
+    return target.retarget(source, options);
   } finally {
-    dispose();
-    avatar.dispose();
-    synthesized?.overlay?.dispose();
-    synthesized?.skeleton.dispose();
+    target.dispose();
   }
 }
 

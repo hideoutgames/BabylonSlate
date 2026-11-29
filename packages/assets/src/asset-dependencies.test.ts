@@ -212,6 +212,19 @@ describe("typed asset dependencies", () => {
     expect(metadata.dependencies).toEqual(["decal-material"]);
   });
 
+  it("requires a Code Component's Code asset, and a Code asset its Code parent", () => {
+    const scene = collectAssetDependencyMetadata("Scene", { actors: [{ id: "spinner", components: [
+      { id: "code", classId: "CodeComponent", properties: { codeGuid: "spin-code", Speed: 5 } },
+    ] }] });
+    expect(scene.dependencies).toEqual(["spin-code"]);
+    expect(scene.requiredDependencies).toEqual(["spin-code"]);
+    const child = collectAssetDependencyMetadata("Code", { source: "export default class SlidingDoor extends Door {}\n" }, {
+      parentClass: "Door",
+      classes: [{ guid: "door-code", classId: "Door", parentClassId: "Actor" }],
+    });
+    expect(child.dependencies).toEqual(["door-code"]);
+  });
+
   it("loads the Material a Register post-processing node attaches with its owner, and only ships an Unregister node's", () => {
     for (const type of ["scene.registerPostProcess", "scene-layer.registerPostProcess"]) {
       const metadata = collectAssetDependencyMetadata("Class", {

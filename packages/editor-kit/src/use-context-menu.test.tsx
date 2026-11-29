@@ -15,13 +15,16 @@ import { dispatchPointerEvent } from "./test-support/pointer-events";
 function TestHost({
   items,
   enabled = true,
+  holdScale,
 }: {
   items: ContextMenuItem[];
   enabled?: boolean;
+  holdScale?: number;
 }) {
   const { menu, closeMenu, bind, openMenuAt } = useContextMenu({
     items,
     enabled,
+    holdScale,
   });
   return (
     <div data-testid="target" {...bind}>
@@ -106,6 +109,40 @@ describe("useContextMenu", () => {
     expect(state()).toBe("open");
   });
 
+  it("shows a kept-open checkbox pick at once, in submenus too, when the items are built on open", () => {
+    const watched = new Set<string>();
+    const toggle = (id: string): ContextMenuItem => ({
+      type: "checkbox",
+      id,
+      label: id,
+      checked: watched.has(id),
+      onCheckedChange: (next) => { if (next) watched.add(id); else watched.delete(id); },
+    });
+    function LiveHost() {
+      const { menu, closeMenu, bind } = useContextMenu({
+        items: () => [toggle("top"), { type: "submenu", id: "more", label: "More", items: [toggle("nested")] }],
+      });
+      return (
+        <div data-testid="target" {...bind}>
+          <ContextMenuOverlay menu={menu} onClose={closeMenu} />
+        </div>
+      );
+    }
+    const utils = render(<LiveHost />);
+    fireEvent.contextMenu(utils.getByTestId("target"), { clientX: 10, clientY: 20 });
+    const checked = (id: string) => utils.getByTestId(`context-menu-item-${id}`).getAttribute("aria-checked");
+    fireEvent.click(utils.getByTestId("context-menu-item-top"));
+    expect(checked("top")).toBe("true");
+    // The next click reads the new state, so it turns the pick off again.
+    fireEvent.click(utils.getByTestId("context-menu-item-top"));
+    expect(watched.has("top")).toBe(false);
+    expect(checked("top")).toBe("false");
+    fireEvent.click(utils.getByTestId("context-menu-item-more"));
+    fireEvent.click(utils.getByTestId("context-menu-item-nested"));
+    expect(checked("nested")).toBe("true");
+    expect(utils.getByTestId("context-menu-panel")).toBeTruthy();
+  });
+
   it("dismisses on a fresh outside press without waiting for a synthesized click", () => {
     const { target, state } = renderHost();
     fireEvent.contextMenu(target, { clientX: 10, clientY: 20 });
@@ -159,6 +196,36 @@ describe("useContextMenu", () => {
     } finally {
       setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 350 });
     }
+  });
+
+  it("scales the Hold Time by holdScale for a stationary touch hold", async () => {
+    vi.useFakeTimers();
+    setGestureTiming({ holdMs: 600, doubleTapMs: 350 });
+    try {
+      const utils = render(<TestHost items={[{ id: "a", label: "Action", onSelect: vi.fn() }]} holdScale={2} />);
+      const state = () => utils.getByTestId("state").textContent;
+      dispatchPointerEvent(utils.getByTestId("target"), "pointerdown", ORIGIN);
+      await advancePastLongPress(600);
+      expect(state()).toBe("closed");
+      await advancePastLongPress(599);
+      expect(state()).toBe("closed");
+      await advancePastLongPress(1);
+      expect(state()).toBe("open");
+    } finally {
+      setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 350 });
+    }
+  });
+
+  it("still cancels a scaled hold when the finger moves past tolerance, as a hold-then-drag marquee does", async () => {
+    vi.useFakeTimers();
+    const utils = render(<TestHost items={[{ id: "a", label: "Action", onSelect: vi.fn() }]} holdScale={2} />);
+    const target = utils.getByTestId("target");
+    dispatchPointerEvent(target, "pointerdown", ORIGIN);
+    // The marquee arms during the hold, then the drag starts.
+    await advancePastLongPress(CONTEXT_MENU_LONG_PRESS_MS + 100);
+    dispatchPointerEvent(target, "pointermove", { clientX: ORIGIN.clientX + CONTEXT_MENU_MOVE_TOLERANCE_PX + 1, clientY: ORIGIN.clientY });
+    await advancePastLongPress(CONTEXT_MENU_LONG_PRESS_MS * 2);
+    expect(utils.getByTestId("state").textContent).toBe("closed");
   });
 
   it("keeps a held menu open through its retargeted release click and closes on the next backdrop tap", async () => {

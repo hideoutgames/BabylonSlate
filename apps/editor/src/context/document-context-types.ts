@@ -41,6 +41,7 @@ import type { Diagnostic } from "@haptic/scripting";
 import type { MaterialDocument, MaterialFunctionDocument } from "@haptic/shader-graph";
 import type { GitConfigPrefill } from "@haptic/source-control";
 import type { CreateProjectOptions } from "../lib/create-project";
+import type { UnsavedAsset } from "../lib/dirty-document-prompts";
 import type { ListedProject, UpdateListedProjectOptions } from "../lib/listed-projects";
 import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revision";
 import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, OpenDocument } from "../services/document-service";
@@ -88,18 +89,20 @@ export type AppRoute = "home" | "editor";
  */
 export type CloseProjectResult =
   | { outcome: "closed" }
-  | { outcome: "unsaved"; dirty: OpenDocument[]; projectDirty: boolean }
+  | { outcome: "unsaved"; dirty: OpenDocument[]; unsavedAssets: readonly UnsavedAsset[]; projectDirty: boolean }
   | { outcome: "refused" };
 
 /**
  * How a Save All ended. `saved` wrote everything; `locked` wrote everything
  * except documents someone else holds a source control lock on, which stay
- * unsaved. Nothing was written for `authoring-locked` (Play or a Simulation
+ * unsaved; `assets-failed` wrote everything except new assets whose files
+ * could not be written, which stay unsaved (both list what was left in Save
+ * Failed when the user asked for the save). Nothing was written for `authoring-locked` (Play or a Simulation
  * holds the project), `recovery-pending` (the recovery choice is still open:
  * a save now would move the saved base the recovered edits replay onto) or
  * `no-document` (no project is open).
  */
-export type SaveAllOutcome = "saved" | "locked" | "authoring-locked" | "recovery-pending" | "no-document";
+export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "authoring-locked" | "recovery-pending" | "no-document";
 
 /** What a Save All the user asked for was for: Play and Preview Build cannot start while documents stay unsaved. */
 export type SaveFailedPurpose = "save" | "play" | "preview";
@@ -107,9 +110,11 @@ export type SaveFailedPurpose = "save" | "play" | "preview";
 /** `recoveryNotice`: documents changed since the project opened (by label), or a journal that could not be read. */
 export type RecoveryNotice = { kind: "changed"; documents: string[] } | { kind: "unreadable" };
 
-/** The documents a Save All left unsaved because someone else has locked them, each with its lock's holder. */
+/** What a Save All left unsaved: documents someone else has locked (with the lock's holder) and new assets whose files could not be written. */
 export interface SaveFailed {
   documents: readonly { id: string; path: string; label: string; holder: string }[];
+  /** New assets whose files could not be written, with why; they stay unsaved in memory. */
+  assets: readonly { path: string; label: string; error: string }[];
   purpose: SaveFailedPurpose;
 }
 
@@ -169,7 +174,7 @@ export interface DocumentContextValue {
   createProjectPlugin: (displayName: string) => Promise<PluginDescriptor>;
   deleteProjectPlugin: (guid: string) => Promise<void>;
   exportPlugin: (guid: string) => Promise<Uint8Array>;
-  /** Returns `executeJavaScript` without writing unless `options.allowExecuteJavaScript` confirms the plugin's Execute JavaScript. */
+  /** Returns `executeScript` without writing unless `options.allowExecuteScript` confirms the plugin's Execute Script. */
   importPlugin: (
     bytes: Uint8Array,
     decision?: "keep" | "replace",
@@ -252,6 +257,12 @@ export interface DocumentContextValue {
   journalPaused: boolean;
   /** Open documents with unsaved edits. */
   dirtyDocuments: OpenDocument[];
+  /**
+   * New assets never saved (Content Browser, picker Create New): Save All
+   * writes them, Auto-Save does not, and leaving the project discards them
+   * unless saved. Sorted by path; keeps its identity until the set or a name changes.
+   */
+  unsavedAssets: readonly UnsavedAsset[];
   projectDirty: boolean;
   autoSaveStatus: { state: "saving" | "saved" | "error"; message?: string } | null;
   /** Documents a Save All the user asked for left unsaved because someone else has locked them. */
@@ -289,6 +300,11 @@ export interface DocumentContextValue {
    * Failed): documents someone else has locked are listed in Save Failed.
    */
   saveAll: (purpose?: SaveFailedPurpose) => Promise<SaveAllOutcome>;
+  /**
+   * Drops every unsaved new asset from memory and from the Content Browser
+   * (Discard in a prompt that lists them); nothing on disk changes.
+   */
+  discardUnsavedAssets: () => void;
   /** Save Failed's **Ignore**: the documents stay unsaved in the editor. */
   dismissSaveFailed: () => void;
   /**
@@ -328,7 +344,8 @@ export interface DocumentContextValue {
   keepRecovery: (options?: { replaceChanged?: boolean }) => void;
   /** Closes `recoveryNotice` (its Cancel or OK). */
   dismissRecoveryNotice: () => void;
-  openDocument: (ref: DocumentRef) => Promise<void>;
+  /** Opens (or activates) an asset tab; `activate: false` opens it behind the active tab. */
+  openDocument: (ref: DocumentRef, options?: { activate?: boolean }) => Promise<void>;
   /** Loads a canonical working document without creating or activating a tab. */
   ensureAssetDocument: (ref: DocumentRef) => Promise<string>;
   /**
@@ -532,6 +549,8 @@ export interface DocumentContextValue {
     extraGuids?: readonly string[],
     spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>,
     includeMaterialParameterTextures?: boolean,
+    editorLodOverride?: import("@haptic/assets").EditorTextureLod | null,
+    preserveSourceGuids?: ReadonlySet<string>,
   ) => Promise<Map<string, Uint8Array>>;
   /** Authored Texture payload pixels for overlay 2DTexture world size. */
   collectPlayTexturePixelSizes: (
@@ -652,7 +671,7 @@ export type ActiveDocumentState = Pick<
  * (with the same labels) are dirty, so further edits of an already dirty
  * document do not change it.
  */
-export type SaveState = Pick<DocumentContextValue, "dirtyDocuments" | "projectDirty" | "autoSaveStatus" | "recoveryAvailable" | "journalPaused">;
+export type SaveState = Pick<DocumentContextValue, "dirtyDocuments" | "unsavedAssets" | "projectDirty" | "autoSaveStatus" | "recoveryAvailable" | "journalPaused">;
 /** `useCompileState()`: compile staleness. */
 export type CompileState = Pick<DocumentContextValue, "graphsNeedCompile">;
 /** `useEditorShellState()`: Homepage, recovery, prompts and thumbnails. */

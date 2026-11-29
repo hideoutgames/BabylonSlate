@@ -255,6 +255,27 @@ describe("ContentBrowserAssetTile", () => {
     expect(screen.getByRole("img", { name: "Modified" }).textContent).toBe("M");
   });
 
+  it("shows the unsaved star beside the name, named Unsaved Changes, only while unsaved", () => {
+    const { rerender } = renderTile({ unsaved: true });
+    const star = screen.getByLabelText("Unsaved Changes");
+    expect(star.textContent).toBe("*");
+    // In the title row with the name, not over the thumbnail with the badges.
+    expect(star.closest("[data-slot=card-title]")?.textContent).toBe("hero*");
+    const item = asset();
+    rerender(
+      <ContentBrowserAssetTile
+        asset={item}
+        selected={false}
+        thumbnailUrl={null}
+        typeVisual={resolveTypeVisual({ assetType: item.header.type })}
+        onOpen={() => {}}
+        onSelect={() => {}}
+        onLongPressMenu={() => {}}
+      />,
+    );
+    expect(screen.queryByLabelText("Unsaved Changes")).toBeNull();
+  });
+
   it("shows no change marker for an unchanged asset", () => {
     renderTile({ sourceControlEnabled: true, changeStatus: null });
     expect(screen.queryByRole("img", { name: /Added|Modified/ })).toBeNull();

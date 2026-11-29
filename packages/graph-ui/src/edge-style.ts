@@ -10,6 +10,17 @@ import {
 /** A behaviour tree canvas's org-chart wires (`defaultEdgeOptions`): a trunk from the parent splits into square drops to each child. */
 export const treeEdgeOptions = { type: "smoothstep", pathOptions: { borderRadius: 8 } };
 
+/** The Node Connection Assistant's preview: the wires its suggestions would replace, drawn dimmed (`graph-proximity-replaced`). */
+export function dimReplacedEdges(edges: Edge[], replaced: readonly string[]): Edge[] {
+  if (replaced.length === 0) return edges;
+  const ids = new Set(replaced);
+  return edges.map((edge) =>
+    ids.has(edge.id)
+      ? { ...edge, className: edge.className ? `${edge.className} graph-proximity-replaced` : "graph-proximity-replaced" }
+      : edge,
+  );
+}
+
 export function styleFlowEdges(
   edges: readonly Edge[],
   nodes: readonly PinDisplayNode[],

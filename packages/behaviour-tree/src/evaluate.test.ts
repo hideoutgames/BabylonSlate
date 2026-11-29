@@ -1564,4 +1564,80 @@ describe("evaluation breakpoints", () => {
     evaluateBehaviourTree(doc, first, 0.02);
     expect(first).toEqual(before);
   });
+
+  it("skips inactive pure built-in observers while preserving lower-priority arming, time limits, and service order", () => {
+    // High-priority branch has two observers (one self-only on an inactive node, one lowerPriority).
+    // Low-priority branch runs under a selector child that also carries a service and nested Time Limit.
+    const high = node("high", "task", "bt.task.succeed");
+    high.decorators.push(
+      { id: "selfOnly", classId: "bt.decorator.blackboardIsSet", abortMode: "self", observedKeys: ["selfKey"], properties: { key: "selfKey" } },
+      { id: "lowerGate", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority", observedKeys: ["alert"], properties: { key: "alert" } },
+    );
+
+    const wait = node("wait", "task", "bt.task.wait");
+    wait.properties = { durationMs: 10_000 };
+    wait.decorators.push({ id: "innerLimit", classId: "bt.decorator.timeLimit", abortMode: "none", observedKeys: [], properties: { durationMs: 100 } });
+    wait.services.push({ id: "leafSvc", classId: "bt.service.custom", intervalMs: 20, randomDeviationMs: 0, properties: {} });
+
+    const low = node("low", "sequence", "bt.composite.sequence", ["wait"]);
+    low.decorators.push({ id: "outerLimit", classId: "bt.decorator.timeLimit", abortMode: "none", observedKeys: [], properties: { durationMs: 100 } });
+    low.services.push({ id: "branchSvc", classId: "bt.service.custom", intervalMs: 20, randomDeviationMs: 0, properties: {} });
+
+    const root = node("root", "selector", "bt.composite.selector", ["high", "low"]);
+    const doc = tree([root, high, low, wait], "root");
+
+    let selfKeyReads = 0;
+    const serviceOrder: string[] = [];
+    const board: Record<string, unknown> = { alert: undefined };
+    Object.defineProperty(board, "selfKey", {
+      enumerable: true,
+      configurable: true,
+      get: () => {
+        selfKeyReads += 1;
+        return undefined;
+      },
+    });
+
+    const options = {
+      blackboard: board,
+      serviceHost: {
+        tick: (service: { id: string }) => {
+          serviceOrder.push(service.id);
+        },
+      },
+    };
+
+    // Tick 1: high fails on entry (selfKey read once), arming lowerGate; low/wait start running.
+    let state = stepBehaviourTree(doc, initialBehaviourTreeState(board), 0.04, options);
+    expect(state.status).toBe("running");
+    expect(state.lastResults.wait).toBe("running");
+    expect(serviceOrder).toEqual(["branchSvc", "leafSvc"]);
+
+    // Tick 2: selfOnly is pure built-in and inactive, so its blackboard key is NOT read during aborts.
+    selfKeyReads = 0;
+    serviceOrder.length = 0;
+    state = stepBehaviourTree(doc, state, 0.04, options);
+    expect(selfKeyReads).toBe(0);
+    expect(serviceOrder).toEqual(["branchSvc", "leafSvc"]);
+
+    // Tick 3: when both outerLimit (100ms) and innerLimit (100ms) expire together, outer frame fires first.
+    const aborted: string[] = [];
+    state = stepBehaviourTree(doc, state, 0.04, {
+      ...options,
+      host: { tick: () => "running", abort: (n) => { aborted.push(n.id); } },
+    });
+    expect(state.status).toBe("failure");
+    expect(state.lastResults.low).toBe("failure");
+    expect(aborted).toEqual(["wait"]);
+
+    // Lower-priority abort triggers immediately when alert flips true while low is running.
+    board.alert = undefined;
+    let state2 = stepBehaviourTree(doc, initialBehaviourTreeState(board), 0.02, options);
+    expect(state2.lastResults.wait).toBe("running");
+    board.alert = true;
+    Object.defineProperty(board, "selfKey", { enumerable: true, configurable: true, value: true });
+    state2 = stepBehaviourTree(doc, state2, 0.02, options);
+    expect(state2.status).toBe("success");
+    expect(state2.lastResults.high).toBe("success");
+  });
 });

@@ -31,24 +31,26 @@ export interface AnimRootMotionDelta {
   yaw: number;
 }
 
-function trackAt(track: AnimClipRootMotionTrack, normalised: number): AnimRootMotionDelta {
-  const last = track.x.length - 1;
-  if (last < 0) return { x: 0, z: 0, yaw: 0 };
-  const position = Math.min(last, (Math.min(1, Math.max(0, normalised)) * track.durationMs) / Math.max(1e-6, track.stepMs));
-  const low = Math.floor(position);
-  const high = Math.min(last, low + 1);
-  const t = high > low ? position - low : 0;
-  const lerp = (values: readonly number[]) => values[low]! + (values[high]! - values[low]!) * t;
-  return { x: lerp(track.x), z: lerp(track.z), yaw: lerp(track.yaw) };
-}
+const rootMotionScratch = { x: 0, z: 0, yaw: 0 };
 
-/** Where the track has carried the bone at sweep position `p`: whole passes of a looping clip, then into the next. */
-function travelled(track: AnimClipRootMotionTrack, p: number, loop: boolean): AnimRootMotionDelta {
-  if (!loop) return trackAt(track, p);
-  const passes = Math.floor(p);
-  const end = trackAt(track, 1);
-  const into = trackAt(track, p - passes);
-  return { x: passes * end.x + into.x, z: passes * end.z + into.z, yaw: passes * end.yaw + into.yaw };
+function sampleTrackInto(
+  track: AnimClipRootMotionTrack,
+  normalised: number,
+  last: number,
+  invStep: number,
+  out: { x: number; z: number; yaw: number },
+): void {
+  const clamped = normalised <= 0 ? 0 : normalised >= 1 ? 1 : normalised;
+  const position = Math.min(last, clamped * track.durationMs * invStep);
+  const low = Math.floor(position);
+  const high = low < last ? low + 1 : last;
+  const t = high > low ? position - low : 0;
+  const x0 = track.x[low]!;
+  const z0 = track.z[low]!;
+  const y0 = track.yaw[low]!;
+  out.x = x0 + (track.x[high]! - x0) * t;
+  out.z = z0 + (track.z[high]! - z0) * t;
+  out.yaw = y0 + (track.yaw[high]! - y0) * t;
 }
 
 /**
@@ -56,16 +58,50 @@ function travelled(track: AnimClipRootMotionTrack, p: number, loop: boolean): An
  * completed. A pass's travel turns with the turn the passes before it made, so a clip that turns as it walks curves.
  */
 export function animRootMotionDelta(track: AnimClipRootMotionTrack, sweep: AnimClipSweep): AnimRootMotionDelta {
-  const from = travelled(track, sweep.from, sweep.loop);
-  const to = travelled(track, sweep.to, sweep.loop);
+  const last = track.x.length - 1;
+  if (last < 0) return { x: 0, z: 0, yaw: 0 };
+  const invStep = 1 / Math.max(1e-6, track.stepMs);
+  let fromX: number;
+  let fromZ: number;
+  let fromYaw: number;
+  let toX: number;
+  let toZ: number;
+  let toYaw: number;
+  if (!sweep.loop) {
+    sampleTrackInto(track, sweep.from, last, invStep, rootMotionScratch);
+    fromX = rootMotionScratch.x;
+    fromZ = rootMotionScratch.z;
+    fromYaw = rootMotionScratch.yaw;
+    sampleTrackInto(track, sweep.to, last, invStep, rootMotionScratch);
+    toX = rootMotionScratch.x;
+    toZ = rootMotionScratch.z;
+    toYaw = rootMotionScratch.yaw;
+  } else {
+    sampleTrackInto(track, 1, last, invStep, rootMotionScratch);
+    const endX = rootMotionScratch.x;
+    const endZ = rootMotionScratch.z;
+    const endYaw = rootMotionScratch.yaw;
+    const fromPasses = Math.floor(sweep.from);
+    sampleTrackInto(track, sweep.from - fromPasses, last, invStep, rootMotionScratch);
+    fromX = fromPasses * endX + rootMotionScratch.x;
+    fromZ = fromPasses * endZ + rootMotionScratch.z;
+    fromYaw = fromPasses * endYaw + rootMotionScratch.yaw;
+    const toPasses = Math.floor(sweep.to);
+    sampleTrackInto(track, sweep.to - toPasses, last, invStep, rootMotionScratch);
+    toX = toPasses * endX + rootMotionScratch.x;
+    toZ = toPasses * endZ + rootMotionScratch.z;
+    toYaw = toPasses * endYaw + rootMotionScratch.yaw;
+  }
   // Travel since the sweep's start, in the actor's axes at its start.
-  const radians = (-from.yaw * Math.PI) / 180;
-  const dx = to.x - from.x;
-  const dz = to.z - from.z;
+  const radians = (-fromYaw * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const dx = toX - fromX;
+  const dz = toZ - fromZ;
   return {
-    x: dx * Math.cos(radians) + dz * Math.sin(radians),
-    z: -dx * Math.sin(radians) + dz * Math.cos(radians),
-    yaw: to.yaw - from.yaw,
+    x: dx * cos + dz * sin,
+    z: -dx * sin + dz * cos,
+    yaw: toYaw - fromYaw,
   };
 }
 

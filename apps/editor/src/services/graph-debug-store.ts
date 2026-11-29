@@ -61,6 +61,8 @@ type StepTick = {
   steps: readonly DebugStep[];
   truncated: boolean;
   chars: number;
+  /** Pin values accumulated before this tick started, so `moveTo` replays only this tick. */
+  startValues: ReadonlyMap<string, string>;
 };
 
 const EMPTY: GraphDebugSnapshot = { target: null, instances: null, selectedId: null };
@@ -365,9 +367,14 @@ export class GraphDebugStore {
     for (const [nodeId, status] of next) if (this.statuses.get(nodeId) !== status) changed.push(nodeId);
     for (const nodeId of this.statuses.keys()) if (!next.has(nodeId)) changed.push(nodeId);
     this.statuses = next;
-    this.blackboardValues = message.blackboard;
+    const blackboardChanged = !sameDebugValue(this.blackboardValues, message.blackboard);
+    if (blackboardChanged) {
+      this.blackboardValues = message.blackboard;
+    }
     this.notifyStatuses(changed);
-    for (const listener of [...this.blackboardListeners]) listener();
+    if (blackboardChanged) {
+      for (const listener of [...this.blackboardListeners]) listener();
+    }
   }
 
   /**
@@ -403,32 +410,56 @@ export class GraphDebugStore {
       chars += nodeId.length + (via?.length ?? 0);
       for (const [valueNode, pinId, , text] of values) chars += valueNode.length + pinId.length + text.length;
     }
-    this.stepTicks.push({ tickIndex, graphs: graphs.map(({ assetGuid, graphId }) => ({ assetGuid, graphId })), steps, truncated, chars });
+    const previous = this.stepTicks[this.stepTicks.length - 1];
+    const startValues = new Map<string, string>(previous?.startValues);
+    if (previous) {
+      for (const [graphIndex, , , stepValues] of previous.steps) {
+        const graph = previous.graphs[graphIndex]!;
+        for (const [nodeId, pinId, direction, text] of stepValues) {
+          startValues.set(valueKey(graph.assetGuid, graph.graphId, nodeId, pinId, direction), text);
+        }
+      }
+    }
+    this.stepTicks.push({ tickIndex, graphs: graphs.map(({ assetGuid, graphId }) => ({ assetGuid, graphId })), steps, truncated, chars, startValues });
     let total = this.stepTicks.reduce((sum, tick) => sum + tick.chars, 0);
     while (this.stepTicks.length > 1 && (this.stepTicks.length > STEP_HISTORY_TICKS || total > STEP_HISTORY_CHARS)) {
       total -= this.stepTicks.shift()!.chars;
+    }
+    // Keep the oldest kept tick's starting baseline empty so evicted ticks do not leak old pin texts.
+    if (this.stepTicks.length > 0 && this.stepTicks[0]!.startValues.size > 0) {
+      const oldest = this.stepTicks[0]!;
+      if (oldest.startValues.size > 0) {
+        // Rebase only when the oldest tick was evicted.
+        const rebased = new Map<string, string>();
+        for (let index = 0; index < this.stepTicks.length; index++) {
+          const entry = this.stepTicks[index]!;
+          entry.startValues = new Map(rebased);
+          for (const [graphIndex, , , stepValues] of entry.steps) {
+            const graph = entry.graphs[graphIndex]!;
+            for (const [nodeId, pinId, direction, text] of stepValues) {
+              rebased.set(valueKey(graph.assetGuid, graph.graphId, nodeId, pinId, direction), text);
+            }
+          }
+        }
+      }
     }
   }
 
   /** Reviews one recorded visit: pin texts as of it, and the tick's path up to it for the canvases. */
   private moveTo(position: { tick: number; step: number }): void {
     this.review = position;
-    const values = new Map<string, string>();
-    for (let index = 0; index <= position.tick; index++) {
-      const { graphs, steps } = this.stepTicks[index]!;
-      const last = index === position.tick ? position.step : steps.length - 1;
-      for (let step = 0; step <= last; step++) {
-        const [graphIndex, , , stepValues] = steps[step]!;
-        const graph = graphs[graphIndex]!;
-        for (const [nodeId, pinId, direction, text] of stepValues) {
-          values.set(valueKey(graph.assetGuid, graph.graphId, nodeId, pinId, direction), text);
-        }
+    const tick = this.stepTicks[position.tick]!;
+    const values = new Map<string, string>(tick.startValues);
+    for (let step = 0; step <= position.step; step++) {
+      const [graphIndex, , , stepValues] = tick.steps[step]!;
+      const graph = tick.graphs[graphIndex]!;
+      for (const [nodeId, pinId, direction, text] of stepValues) {
+        values.set(valueKey(graph.assetGuid, graph.graphId, nodeId, pinId, direction), text);
       }
     }
     this.reviewValues = values;
     // The canvases let the path they hold go, then hold the one up to this visit.
     if (this.held) for (const listener of [...this.holdListeners]) { listener(false); listener(true); }
-    const tick = this.stepTicks[position.tick]!;
     const paths = new Map<number, { nodes: Set<string>; edges: Set<string> }>();
     for (const [graphIndex, nodeId, via] of tick.steps.slice(0, position.step + 1)) {
       let path = paths.get(graphIndex);
@@ -471,4 +502,33 @@ export class GraphDebugStore {
     const message = this.request();
     for (const listener of [...this.requestListeners]) listener(message);
   }
+}
+
+/** Structural equality for sanitized Blackboard debug snapshots (no allocations on steady ticks). */
+function sameDebugValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!sameDebugValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  let countA = 0;
+  for (const key in recA) {
+    if (!Object.prototype.hasOwnProperty.call(recA, key)) continue;
+    countA += 1;
+    if (!Object.prototype.hasOwnProperty.call(recB, key) || !sameDebugValue(recA[key], recB[key])) {
+      return false;
+    }
+  }
+  let countB = 0;
+  for (const key in recB) {
+    if (Object.prototype.hasOwnProperty.call(recB, key)) countB += 1;
+  }
+  return countA === countB;
 }
