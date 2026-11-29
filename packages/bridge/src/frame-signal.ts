@@ -57,7 +57,11 @@ export class FrameDeltaSmoother {
   private residual = 0;
   private misses = 0;
 
-  /** The measured refresh interval in milliseconds; 0 while it is being measured. */
+  /**
+   * The measured refresh interval in milliseconds; 0 while it is being measured. A display that slows to a whole
+   * multiple of it (ProMotion 120 to 60 Hz, Low Power Mode halving the frame rate) keeps it, as frames of that many
+   * intervals; only a faster or unrelated rate is measured again.
+   */
   get intervalMs(): number {
     return this.interval;
   }
@@ -297,7 +301,7 @@ export class HostFrameDriver implements GameFrameSource {
     return this.lastSerial;
   }
 
-  /** The measured display refresh interval, in milliseconds (0 while measuring). */
+  /** The measured display refresh interval, in milliseconds (0 while measuring; see `FrameDeltaSmoother.intervalMs`). */
   get refreshIntervalMs(): number {
     return this.smoother.intervalMs;
   }
