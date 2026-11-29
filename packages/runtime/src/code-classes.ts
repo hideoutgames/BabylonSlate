@@ -371,7 +371,7 @@ export class CodeClassTable {
     const Root = this.root();
     base = { [engineClassId]: class extends Root {} }[engineClassId] as unknown as CodeClass;
     const members = codeBaseMembersFor(engineClassId).members;
-    // A base that ticks has `tickEnabled` (on) and `tickInterval` (0: every step), read by `tick` each step.
+    // A base that ticks has `tickEnabled` (on) and `tickInterval` (seconds; 0: every frame), read by `tick` each frame.
     if (members.some((member) => member.eventType === CODE_TICK_EVENT_TYPE)) defineTickProperties(base.prototype);
     for (const member of members) {
       const fallback = member.fallback;

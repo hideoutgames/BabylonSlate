@@ -167,6 +167,68 @@ describe("Code assets compiled and run", () => {
     }
   });
 
+  it("paces tickInterval in seconds exactly as a graph Class's Tick Interval, actors spread by spawn order", async () => {
+    const dt = 0.2;
+    const run = async (scripts: ScriptBundleEntry[], classId: string) => {
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt, onCommand: (command) => commands.push(command),
+        playSceneGuid: "code-scene", playScene: createDefaultScene() });
+      await runtime.loadScripts(scripts);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      try {
+        const actors = [0, 1, 2].map(() => runtime.spawnScriptedActor({ classId })!);
+        for (let frame = 0; frame < 12; frame++) runtime.tick();
+        return actors.map((actor) => (actor.getVariable("deltas") as number[] | undefined ?? []).map((delta) => delta.toFixed(3)));
+      } finally {
+        runtime.stop();
+      }
+    };
+    // A graph Class with Tick Interval 0.5 (its Actor Defaults), each Event Tick recording its Delta Seconds.
+    const graph = await run([{
+      assetGuid: "graph", classId: "GraphTicker", parentClassId: "Actor", anchors: [],
+      entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+      source: "export function onTick(ctx) { ctx.self.setVariable(\"deltas\", [...(ctx.self.getVariable(\"deltas\") ?? []), ctx.deltaSeconds]); }",
+      actorDefaults: { tickInterval: 0.5 },
+    }], "GraphTicker");
+    const { bundles, diagnostics } = await compile([{ name: "CodeTicker", parent: "Actor", source: `export default class CodeTicker extends Actor {
+  constructor() {
+    super();
+    this.tickInterval = 0.5;
+  }
+  override tick(deltaSeconds: number) {
+    this.self.setVariable("deltas", [...(this.self.getVariable("deltas") ?? []), deltaSeconds]);
+  }
+}` }]);
+    expect(diagnostics).toEqual([]);
+    const code = await run(bundles, "CodeTicker");
+    // Frames of 0.2 s: a tick on the first frame at or past each 0.5 s, with the game time since the last one.
+    expect(graph[0]).toEqual(["0.600", "0.400", "0.600", "0.400"]);
+    expect(graph.flat().length).toBeGreaterThan(0);
+    expect(code).toEqual(graph);
+  });
+
+  it("runs physicsTick at every physics step, whatever tickEnabled and tickInterval say", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "Floater", parent: "Actor", source: `export default class Floater extends Actor {
+  constructor() {
+    super();
+    this.tickEnabled = false;
+  }
+  override tick(deltaSeconds: number) { this.log("tick", deltaSeconds); }
+  override physicsTick(deltaSeconds: number) { this.log("physics", deltaSeconds.toFixed(4)); }
+}` }]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Floater" });
+      for (let frame = 0; frame < 3; frame++) runtime.tick();
+      expect(logs().filter((line) => line.startsWith("tick"))).toEqual([]);
+      expect(logs().filter((line) => line.startsWith("physics")).length).toBeGreaterThanOrEqual(3);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("runs the constructor once, before Begin Play, and applies tick changes made at run time from the next step", async () => {
     const { bundles } = await compile([{
       name: "Pulse", parent: "Actor", source: `const made: string[] = [];

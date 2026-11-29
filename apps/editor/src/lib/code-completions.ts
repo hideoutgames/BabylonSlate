@@ -17,10 +17,10 @@ export const CODE_BASE_MEMBERS: readonly Completion[] = [
   { label: "destroy", type: "method", detail: "() the actor" },
 ];
 
-/** What a class of a base that ticks also has: its Tick settings, read every step. */
+/** What a class of a base that ticks also has: its Tick settings, read every frame. */
 export const CODE_TICK_MEMBERS: readonly Completion[] = [
   { label: "tickEnabled", type: "property", detail: "whether tick runs" },
-  { label: "tickInterval", type: "property", detail: "seconds between ticks, 0 every step" },
+  { label: "tickInterval", type: "property", detail: "seconds of game time between ticks, 0 every frame" },
 ];
 
 let contextMembers: readonly string[] | null = null;

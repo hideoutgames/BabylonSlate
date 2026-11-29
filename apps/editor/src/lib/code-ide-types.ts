@@ -147,9 +147,9 @@ function engineTypeAliases(input: CodeIdeTypesInput): string[] {
 
 /** The Tick settings a ticking base adds. */
 const TICK_MEMBERS: readonly string[] = [
-  "/** Whether tick runs; set it in the constructor or any method, read every step. */",
+  "/** Whether tick runs; set it in the constructor or any method, read every frame; physicsTick ignores it. */",
   "tickEnabled: boolean;",
-  "/** Seconds between ticks; 0 ticks every step. */",
+  "/** Seconds of game time between ticks, as a graph Class's Tick Interval; 0 ticks every frame. physicsTick ignores it. */",
   "tickInterval: number;",
 ];
 

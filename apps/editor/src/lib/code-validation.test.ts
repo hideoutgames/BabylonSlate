@@ -108,6 +108,19 @@ describe("the override keyword against the Parent", () => {
     expect(await problems(source, parent)).toEqual({ compiled, diagnostics: expected });
   });
 
+  it("accepts override on physicsTick, which no template writes, and asks for it without", async () => {
+    expect(await problems(`export default class Made extends Actor {
+  override physicsTick(deltaSeconds: number) { void deltaSeconds; }
+}`, "Actor")).toEqual({ compiled: true, diagnostics: [] });
+    expect((await problems(`export default class Made extends Actor {
+  physicsTick(deltaSeconds: number) { void deltaSeconds; }
+}`, "Actor")).diagnostics.map((entry) => entry[5])).toEqual(["Line 2: physicsTick overrides Actor's physicsTick; mark it override."]);
+    // A base without physics steps has none to override.
+    expect((await problems(`export default class Made extends GameInstance {
+  override physicsTick(deltaSeconds: number) { void deltaSeconds; }
+}`, "GameInstance")).diagnostics.map((entry) => entry[1])).toEqual(["code.foreign_member"]);
+  });
+
   it("treats the engine members a base gives this as members it overrides", async () => {
     // getActorLocation is Engine.Transform.getActorLocation on this actor: a method of that name replaces it for this class.
     expect((await problems(`export default class Made extends Actor {

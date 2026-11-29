@@ -97,9 +97,9 @@ describe("haptic.d.ts", () => {
       "declare class Actor {",
       "  constructor();",
       ...COMMON,
-      "  /** Whether tick runs; set it in the constructor or any method, read every step. */",
+      "  /** Whether tick runs; set it in the constructor or any method, read every frame; physicsTick ignores it. */",
       "  tickEnabled: boolean;",
-      "  /** Seconds between ticks; 0 ticks every step. */",
+      "  /** Seconds of game time between ticks, as a graph Class's Tick Interval; 0 ticks every frame. physicsTick ignores it. */",
       "  tickInterval: number;",
       "  beginPlay(): void;",
       "  tick(deltaSeconds: number): void;",
@@ -157,6 +157,9 @@ describe("haptic.d.ts", () => {
     expect(real.bases.map((base) => base.id)).toEqual([...ENGINE_BASE_CLASSES]);
     expect(Object.keys(real.baseMembers!)).toEqual([...ENGINE_BASE_CLASSES]);
     expect(hapticDts(real)).toContain("declare class BTTask {");
+    // Event Physics Tick is a member of the bases that have it, which `override physicsTick` type-checks against.
+    expect(hapticDts(real)).toMatch(/declare class Actor \{[^}]*\n {2}physicsTick\(deltaSeconds: number\): void;/);
+    expect(hapticDts(real)).not.toMatch(/declare class GameInstance \{[^}]*physicsTick/);
   });
 
   it("writes a tsconfig.json that reads the Code sources and haptic.d.ts and emits nothing", () => {
