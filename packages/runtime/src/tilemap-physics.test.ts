@@ -119,7 +119,7 @@ describe("tilemap chain colliders", () => {
   it("makes colliders only of shapes that block physics, and sends light casters only of shapes that block light", () => {
     const shape = (blocks: string) => [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks }];
     // Tile 1 blocks physics only, tile 2 light only; a gap keeps them from merging.
-    const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: shape("physics") }, { id: 2, collision: shape("light") }] });
+    const tileset = normalizeTilesetPayload({ atlasWidth: 32, tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: shape("physics") }, { id: 2, collision: shape("light") }] });
     let tilemap: TilemapPayload = {
       ...createDefaultTilemapPayload(),
       tilesets: [{ guid: "tileset-1", firstGid: 1, tileCount: 2 }],

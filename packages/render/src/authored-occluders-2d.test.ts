@@ -38,7 +38,7 @@ describe("authoredOccluders2D", () => {
   it("builds the casters Play sends for the same actor", () => {
     const sprite: SpritePayload = { ...createDefaultSpritePayload(), width: 64, height: 32, pixelsPerUnit: 32,
       collision: [box("physicsAndLight", 0, 0.25), { kind: "circle", x: 0.75, y: 0.5, radius: 0.1, blocks: "light" }] };
-    const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [
+    const tileset = normalizeTilesetPayload({ atlasWidth: 32, tileWidth: 16, tileHeight: 16, tiles: [
       { id: 1, collision: [box("physicsAndLight")] },
       { id: 2, collision: [{ kind: "polygon", points: [{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 0.5, y: 0 }], blocks: "light" }] },
     ] });

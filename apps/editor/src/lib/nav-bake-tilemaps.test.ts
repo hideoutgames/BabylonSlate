@@ -81,7 +81,7 @@ describe("navBakeTilemapChains", () => {
     tiles[0] = 1;
     tiles[1] = 2;
     const map = normalizeTilemapPayload({ ...oneTileMap(), tilesets: [{ guid: "set", firstGid: 1, tileCount: 2 }], layers: [{ id: "ground", collision: true, chunks: [{ cx: 0, cy: 0, tiles }] }] });
-    const tilesets = new Map([["set", normalizeTilesetPayload({ tiles: [
+    const tilesets = new Map([["set", normalizeTilesetPayload({ atlasWidth: 32, tiles: [
       { id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "light" }] },
       { id: 2, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physics" }] },
     ] })]]);
