@@ -201,6 +201,39 @@ describe("SceneLayer layout runtime", () => {
     } finally { runtime.stop(); }
   });
 
+  it("keeps runtime writes to a free actor's and a free root component's transforms through later layouts of a slotted layer", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("free", "Free", { classId: "SceneLayerActor", transform: { position: [-8, -3, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] },
+        components: [{ id: "quad", classId: "2DMaterialComponent", properties: {}, transform: { position: [1, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] }),
+      // A slot parent with a slotted child elsewhere in the layer, so its layout runs on every change.
+      createActor("button", "Button", { classId: "SceneLayerActor", transform: { position: [6, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] },
+        components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("label", "Label", { classId: "SceneLayerActor", parentId: "button", components: [{ id: "text", classId: "2DTextComponent", properties: { wrapWidth: 100, wrapHeight: 50 } }] }),
+    ];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: () => {} });
+    try {
+      runtime.realizePlayWorld();
+      const liveLayer = runtime.createSceneLayer("hud")!;
+      runtime.start(); runtime.tick();
+      const world = runtime.getWorld();
+      const free = world.findActor(liveLayer.guid + ":free")!, quad = free.components[0]!;
+      const button = world.findActor(liveLayer.guid + ":button")!;
+      free.transform.position.x = 8;
+      quad.transform.position.x = 3;
+      quad.transform.scale.x = 2;
+      for (let pass = 0; pass < 3; pass++) {
+        runtime.tick();
+        // Another layout input changes, so the layer is laid out again.
+        button.transform.scale.x += 1;
+      }
+      runtime.tick();
+      expect(free.transform.position).toMatchObject({ x: 8, y: -3 });
+      expect(quad.transform.position).toMatchObject({ x: 3, y: 1 });
+      expect(quad.transform.scale.x).toBe(2);
+    } finally { runtime.stop(); }
+  });
+
   it("converts browser safe insets using each layer's bounds and reapplies them after resize", () => {
     const layer = (id: string, extent: number) => {
       const document = createDefaultSceneLayer();
