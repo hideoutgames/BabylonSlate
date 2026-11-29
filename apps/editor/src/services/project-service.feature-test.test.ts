@@ -62,6 +62,7 @@ import {
 } from "../lib/content-browser-helpers";
 import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
+import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
 import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
@@ -388,7 +389,8 @@ describe("FeatureTest starter", () => {
       });
     }
     expect(loadErrors).toEqual([]);
-    // Event Physics Tick stays opt-in: only the spring implements it, and the Delta Seconds meters tick per frame.
+    // Event Physics Tick stays opt-in: only the spring and the Code component (its physicsTick) implement it, and the
+    // Delta Seconds meters tick per frame.
     const events = (name: string) => {
       const asset = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === name);
       expect(asset, name).toBeDefined();
@@ -401,7 +403,7 @@ describe("FeatureTest starter", () => {
     expect(events("FT_UIFrameMeter")).toEqual(["onTick"]);
     const spring = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === "FT_PhysSpring")!;
     expect(bundles.filter((bundle) => bundle.entryPoints.some((point) => point.event === "onPhysicsTick")).map((bundle) => bundle.classId))
-      .toEqual([classIdFromClassAsset(spring)]);
+      .toEqual([classIdFromClassAsset(spring), FEATURE_TEST_CODE_CLASSES.spin]);
   });
 
   it("places the frame and physics tick showcase beside a plain stack, and the frame meter in FT_HUD", async () => {
