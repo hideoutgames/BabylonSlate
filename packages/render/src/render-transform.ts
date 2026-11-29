@@ -30,8 +30,9 @@ import {
  * - `actor`: the actor's render transform in the node's TRS frame about the actor's drawn rectangle, times what it
  *   `inherit`s: a flat Play root follows its parent actor root's actor transform (Play's actor roots are not Babylon
  *   children of their parents; the editor's are, so they inherit through Babylon).
- * The frame of each is the node's unit space scaled by its laid-out world scale, so translation is in layer units and
- * rotation stays rigid on a non-uniformly scaled visual. The pivot is recomputed on every Scene frame before render
+ * The frame of each is the node's unit space scaled by its laid-out world scale (X negated in a mirrored frame), so
+ * translation is in layer units, rotation stays rigid on a non-uniformly scaled visual and turns counter-clockwise on
+ * screen under any mirror, and the pivot's top-left is the drawn element's. The pivot is recomputed on every Scene frame before render
  * (`onBeforeRenderObservable`), as scale and drawn rectangles may move; it is written only when it changes.
  */
 export interface NodeRenderTransformSpec {
@@ -252,9 +253,16 @@ function rectIn(frameWorld: Matrix, sources: readonly Node[]): RenderTransformRe
  * the transform about its pivot on the rectangle scaled into layer units, in Babylon's row-vector layout.
  */
 function unitPivotToRef(transform: RenderTransform2D, frameWorld: Matrix, unitRect: RenderTransformRect, out: Matrix): Matrix {
-  const [sx, sy] = frameScale(frameWorld);
-  if (!(sx > 1e-12) || !(sy > 1e-12)) return out.copyFrom(Matrix.IdentityReadOnly);
-  const scaled: RenderTransformRect = { minX: unitRect.minX * sx, maxX: unitRect.maxX * sx, minY: unitRect.minY * sy, maxY: unitRect.maxY * sy };
+  const [lengthX, lengthY] = frameScale(frameWorld);
+  if (!(lengthX > 1e-12) || !(lengthY > 1e-12)) return out.copyFrom(Matrix.IdentityReadOnly);
+  // A mirrored frame (negative determinant) takes its mirror on X, so S⁻¹ leaves a proper rotation: the transform then
+  // turns counter-clockwise on screen, and its pivot and translation follow the element as drawn, whatever mirrors it.
+  const m = frameWorld.m;
+  const sx = m[0]! * m[5]! - m[1]! * m[4]! < 0 ? -lengthX : lengthX, sy = lengthY;
+  const scaled: RenderTransformRect = {
+    minX: Math.min(unitRect.minX * sx, unitRect.maxX * sx), maxX: Math.max(unitRect.minX * sx, unitRect.maxX * sx),
+    minY: unitRect.minY * sy, maxY: unitRect.maxY * sy,
+  };
   const a: Affine2D = composeRenderTransform(transform, scaled);
   // Column form S⁻¹ A S with A's linear part [[a, c], [b, d]]: b scales by sx / sy, c by sy / sx, translation by 1 / S.
   return writeAffine(out, a[0], a[1] * sx / sy, a[2] * sy / sx, a[3], a[4] / sx, a[5] / sy);

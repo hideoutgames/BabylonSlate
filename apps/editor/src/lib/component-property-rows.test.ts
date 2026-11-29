@@ -72,7 +72,7 @@ it("authors a Post Processing Panel with Enabled and a post-process Material pic
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
   // A Post Processing Panel draws a rectangle, so its children get its Container rows; it is scale-sized, so it may size to them.
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding", "Size To Content", "Render Translation", "Render Rotation", "Render Scale", "Render Shear", "Render Pivot"]);
+  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding", "Size To Content"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");

@@ -565,7 +565,9 @@ function worldToParentXy(
   const parent = mesh.parent;
   if (!parent) return { x: world.x, y: world.y };
   parent.computeWorldMatrix(true);
-  parent.getWorldMatrix().invertToRef(scratchInv);
+  // The parent's laid-out frame: drags write laid-out poses, whatever a render transform draws.
+  if (parent instanceof TransformNode) renderLayoutWorldMatrix(parent, scratchLayoutWorld).invertToRef(scratchInv);
+  else parent.getWorldMatrix().invertToRef(scratchInv);
   Vector3.TransformCoordinatesToRef(world, scratchInv, scratchLocal);
   return { x: scratchLocal.x, y: scratchLocal.y };
 }
