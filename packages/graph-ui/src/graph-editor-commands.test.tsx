@@ -278,6 +278,112 @@ describe("graph keyboard shortcuts", () => {
   });
 });
 
+describe("Format Graph key", () => {
+  // Option+Shift+F types "Ï" on a Mac: the physical key still names the chord.
+  const formatKey = { key: "Ï", code: "KeyF", altKey: true, shiftKey: true };
+
+  const placed = (id: string, x: number, y: number) => ({ ...logNode(id, x), position: { x, y } });
+  const execWire = (source: string, target: string) => ({
+    id: `e:${source}:execOut:${target}:execIn`,
+    source,
+    target,
+    sourceHandle: "execOut",
+    targetHandle: "execIn",
+  });
+
+  /** Two exec chains: log-a -> log-b in place, and log-c -> log-d with log-d far out of line. */
+  function twoChains(): GraphDocument {
+    return {
+      nodes: [placed("log-a", 0, 0), placed("log-b", 280, 0), placed("log-c", 0, 400), placed("log-d", 37, 913)],
+      edges: [execWire("log-a", "log-b"), execWire("log-c", "log-d")],
+    };
+  }
+
+  const position = (graph: GraphDocument, id: string) => graph.nodes.find((node) => node.id === id)!.position;
+
+  it("formats the whole graph in one change whatever is selected, and keeps the selection", () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={twoChains()} onChange={onChange} />);
+    engage();
+    selectNodes(container, "log-a");
+    // The toolbar button formats only the selection's chain, so log-d stays put.
+    fireEvent.click(screen.getByTestId("graph-format"));
+    expect(onChange.mock.calls.every(([graph]) => position(graph as GraphDocument, "log-d").y === 913)).toBe(true);
+    onChange.mockClear();
+
+    expect(browserKeepsKey(formatKey)).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const formatted = lastGraph(onChange);
+    expect(position(formatted, "log-d")).not.toEqual({ x: 37, y: 913 });
+    expect(position(formatted, "log-d").y).toBe(position(formatted, "log-c").y);
+    expect(position(formatted, "log-d").x).toBeGreaterThan(position(formatted, "log-c").x);
+    expect(selectedIds(container)).toEqual(["log-a"]);
+  });
+
+  it("hands a host's Format layout no selection, so it lays out the whole graph", () => {
+    const onChange = vi.fn();
+    const formatLayout = vi.fn(() => [{ id: "log-d", position: { x: 300, y: 400 } }]);
+    const { container } = render(
+      <GraphEditor initialGraph={twoChains()} onChange={onChange} formatLayout={formatLayout} />,
+    );
+    engage();
+    selectNodes(container, "log-a", "log-c");
+    expect(browserKeepsKey(formatKey)).toBe(false);
+    expect(formatLayout).toHaveBeenCalledTimes(1);
+    expect((formatLayout.mock.calls[0] as unknown as [{ selectedIds: string[] }])[0].selectedIds).toEqual([]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(position(lastGraph(onChange), "log-d")).toEqual({ x: 300, y: 400 });
+    expect(selectedIds(container)).toEqual(["log-a", "log-c"]);
+  });
+
+  it("formats only the graph last pressed", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    render(
+      <>
+        <GraphEditor initialGraph={twoChains()} onChange={first} />
+        <GraphEditor initialGraph={twoChains()} onChange={second} />
+      </>,
+    );
+    // Nothing engaged: the key belongs to no graph.
+    expect(browserKeepsKey(formatKey)).toBe(true);
+    fireEvent.pointerDown(screen.getAllByTestId("graph-editor")[1]!);
+    expect(browserKeepsKey(formatKey)).toBe(false);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(position(lastGraph(second), "log-d")).not.toEqual({ x: 37, y: 913 });
+  });
+
+  it("does nothing where Format is unavailable, and follows a rebound key", () => {
+    const onChange = vi.fn();
+    const formatLayout = vi.fn(() => [{ id: "log-d", position: { x: 300, y: 400 } }]);
+    const cases: Array<Partial<Parameters<typeof GraphEditor>[0]>> = [
+      { readOnly: true },
+      { hiddenToolbarActions: ["format"] },
+      { formatLayout, nodesDraggable: false },
+    ];
+    for (const props of cases) {
+      const { unmount } = render(<GraphEditor initialGraph={twoChains()} onChange={onChange} {...props} />);
+      engage();
+      expect(browserKeepsKey(formatKey)).toBe(true);
+      unmount();
+    }
+    expect(formatLayout).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+
+    render(
+      <GraphKeybindsContext.Provider value={{ ...DEFAULT_GRAPH_KEYBINDS, format: ["Mod+Alt+F"] }}>
+        <GraphEditor initialGraph={twoChains()} onChange={onChange} />
+      </GraphKeybindsContext.Provider>,
+    );
+    engage();
+    expect(browserKeepsKey(formatKey)).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(browserKeepsKey({ key: "f", code: "KeyF", ctrlKey: true, altKey: true })).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("node context menu", () => {
   const item = (id: string) => screen.queryByTestId(`context-menu-item-${id}`) as HTMLButtonElement | null;
 
