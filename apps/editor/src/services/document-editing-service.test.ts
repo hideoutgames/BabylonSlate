@@ -480,7 +480,7 @@ describe("DocumentEditingService", () => {
       documents.replaceLoadedContent(LAYER_ID, sceneLayerToEditorScene(normalizeSceneLayer(layerWith(placed(0.05)))));
       editSession.dropDocument(LAYER_ID);
       await editing.syncAfterReload([LAYER_ID]);
-      expect(rowsOf(documents).map(([sourceId, properties]) => [sourceId, properties?.marginLeft])).toEqual([["panel", 0.1], ["label", undefined]]);
+      expect(instanceRows(documents).map((row) => [row.sourceId, row.properties.marginLeft])).toEqual([["panel", 0.1], ["label", undefined]]);
       expect(editSession.getStack(LAYER_ID).canUndo).toBe(false);
     });
   });
