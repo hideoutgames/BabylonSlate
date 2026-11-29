@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { nearestTextureFiltering, type ProjectDocument } from "@haptic/core";
 import {
   AssetPickerControl,
@@ -88,7 +89,7 @@ export function ProjectGameSettings({
                 ?.list()
                 .find(
                   (asset) =>
-                    asset.header.type === "Class" &&
+                    isClassAssetType(asset.header.type) &&
                     classIdFromClassAsset(asset) ===
                       projectDocument.settings.gameInstanceClass,
                 )?.header.guid

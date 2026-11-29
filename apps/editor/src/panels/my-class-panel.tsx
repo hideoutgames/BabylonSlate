@@ -1567,12 +1567,13 @@ export function MyClassPanel(props: MyClassPanelProps) {
           const from = member.inheritedFrom;
           if (!from || isLockedEngineClassId(from)) return;
           const asset = (assetRegistry?.list() ?? []).find((entry) => {
-            if (entry.header.type !== "Class") return false;
+            if (entry.header.type !== "Class" && entry.header.type !== "Code") return false;
             return classIdForGraphPath(entry.path) === from;
           });
           if (!asset) return;
+          // A Code parent's members open its Code tab.
           void openDocument({
-            kind: "graph",
+            kind: asset.header.type === "Code" ? "code" : "graph",
             path: asset.path,
             label: asset.header.name,
           });

@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { useMemo } from "react";
 import { isEditorGraphHost } from "@haptic/core";
 import { useProjectState, useRegistryState } from "../context/document-context";
@@ -70,7 +71,7 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
       })),
       objectClassEntries: subclassClassEntries("Object", assets, { editorGraph }),
       projectClasses: assets
-        .filter((asset) => asset.header.type === "Class")
+        .filter((asset) => isClassAssetType(asset.header.type))
         .map((asset) => ({
           id: classIdFromClassAsset(asset),
           name: asset.header.name,

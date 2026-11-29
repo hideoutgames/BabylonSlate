@@ -4,6 +4,8 @@ import { createActor, createDefaultScene, type SerializedActor } from "@haptic/c
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import { compileCodeDocumentsWith, codeHeaderMeta, type CodeCompileDocument } from "./code-compiler";
+import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "./graph-validation";
+import { compileGraphDocuments } from "./script-compiler";
 
 type CodeDoc = { name: string; parent: string; source: string; tickEnabled?: boolean; tickInterval?: number; defaults?: Record<string, unknown> };
 
@@ -301,6 +303,60 @@ export default class Leaky extends Actor {
     } finally {
       runtime.stop();
       delete (globalThis as { __codeError?: string }).__codeError;
+    }
+  });
+});
+
+describe("a graph Class extending a Code class", () => {
+  it("calls the Code parent's beginPlay and methods, and reads and writes its fields as variables", async () => {
+    const code = await compile([{
+      name: "Door", parent: "Actor", source: `export default class Door extends Actor {
+  openings = 0;
+  beginPlay() { this.log("Door.beginPlay", this.openings); }
+  open(by: number): number {
+    this.openings += by;
+    return this.openings * 10;
+  }
+}`,
+    }]);
+    const parentOf = (id: string) => (id === "Door" ? "Actor" : id === "GraphDoor" ? "Door" : null);
+    const seeded = createDefaultLogicGraphSerialized(defaultNodeRegistry(), { parentClass: "Door", parentOf });
+    const callParent = seeded.nodes.find((node) => node.type === "flow.event.callParent" && node.data.eventType === "flow.event.beginPlay")!;
+    const pins = [
+      { name: "By", typeId: "float", direction: "in" as const },
+      { name: "Return Value", typeId: "float", direction: "out" as const },
+    ];
+    const call = (id: string, by: number) => ({
+      id, type: "functions.call", position: { x: 0, y: 0 },
+      data: { functionName: "Open", classId: "Door", implicitSelf: true, pins, "default:By": by },
+    });
+    const set = (id: string, variableName: string, value?: number) => ({
+      id, type: "variables.set", position: { x: 0, y: 0 },
+      data: { variableName, typeId: "float", implicitSelf: true, ...(value === undefined ? {} : { "default:value": value }) },
+    });
+    const graph = {
+      ...seeded,
+      members: [{ id: "result", kind: "variable" as const, name: "Result", typeId: "float", defaultValue: 0 }],
+      nodes: [...seeded.nodes, call("first", 2), set("setOpenings", "Openings", 5), call("second", 1), set("setResult", "Result")],
+      edges: [
+        ...seeded.edges.filter((edge) => edge.source !== callParent.id),
+        { id: "e1", source: callParent.id, sourceHandle: "execOut", target: "first", targetHandle: "execIn" },
+        { id: "e2", source: "first", sourceHandle: "execOut", target: "setOpenings", targetHandle: "execIn" },
+        { id: "e3", source: "setOpenings", sourceHandle: "execOut", target: "second", targetHandle: "execIn" },
+        { id: "e4", source: "second", sourceHandle: "execOut", target: "setResult", targetHandle: "execIn" },
+        { id: "e5", source: "second", sourceHandle: "Return Value", target: "setResult", targetHandle: "value" },
+      ],
+    };
+    const graphScripts = compileGraphDocuments([{ path: "assets/GraphDoor.class.hasset", content: graph, parentClassId: "Door" }]);
+    const { runtime, logs } = await session([...code.bundles, ...graphScripts]);
+    try {
+      const door = runtime.spawnScriptedActor({ classId: "GraphDoor" })!;
+      expect(logs()).toEqual(["Door.beginPlay 0"]);
+      // Open(2) made it 2; the graph set 5; Open(1) made it 6 and returned 60.
+      expect(door.getVariable("Openings")).toBe(6);
+      expect(door.getVariable("Result")).toBe(60);
+    } finally {
+      runtime.stop();
     }
   });
 });

@@ -460,6 +460,7 @@ type ContentBrowserContextAction =
   | "create-actor"
   | "create-particle-system"
   | "create-child-class"
+  | "create-child-code"
   | "create-data-definition"
   | "create-data-tree"
   | "create-linked-save-game"
@@ -511,7 +512,9 @@ function createActionsForTypes(types: readonly string[], canCreateChildClass: bo
   if (all((type) => type === "Model")) actions.push("create-prefab");
   if (all((type) => ACTOR_TYPES.has(type))) actions.push("create-actor");
   if (all((type) => EMITTER_TYPES.has(type)) && types.length <= PARTICLE_SYSTEM_MAX_EMITTERS) actions.push("create-particle-system");
-  if (single === "Class" && canCreateChildClass) actions.push("create-child-class");
+  // A graph Class may extend a Class or a Code asset; a Code asset only another Code asset.
+  if ((single === "Class" || single === "Code") && canCreateChildClass) actions.push("create-child-class");
+  if (single === "Code" && canCreateChildClass) actions.push("create-child-code");
   if (single === "Structure") actions.push("create-data-definition");
   if (single === "DataDefinition") actions.push("create-data-tree", "create-linked-save-game");
   if (single === "RenderTarget") actions.push("create-render-target-texture");

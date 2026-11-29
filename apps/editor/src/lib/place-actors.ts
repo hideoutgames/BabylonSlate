@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { remapScenePropertyReferences } from "@haptic/core";
 import {
   createActor,
@@ -373,6 +374,7 @@ export function featuredPlaceActors(
 
 const PLACEABLE_PROJECT_TYPES = new Set([
   "Class",
+  "Code",
   "Prefab",
   "Model",
   "Audio",
@@ -479,14 +481,15 @@ export function projectPlaceActors(
   return assets
     .filter((asset) => PLACEABLE_PROJECT_TYPES.has(asset.header.type ?? "") && !(overlay && asset.header.type === "Water"))
     .filter((asset) => {
-      if (asset.header.type !== "Class") return true;
+      if (!isClassAssetType(asset.header.type)) return true;
       const classId = classIdFromClassAsset({
         path: asset.path,
-        header: { type: "Class", name: asset.header.name },
+        header: { type: asset.header.type ?? "Class", name: asset.header.name },
       });
-      const overlayClass = walkAncestry(classId, parentOf).includes(
-        "SceneLayerActor",
-      );
+      const ancestry = walkAncestry(classId, parentOf);
+      // A Code asset is placed only when it is an Actor (a component one is added to actors instead).
+      if (asset.header.type === "Code" && !ancestry.includes("Actor")) return false;
+      const overlayClass = ancestry.includes("SceneLayerActor");
       return overlay ? overlayClass : !overlayClass;
     })
     .map((asset) => ({
@@ -500,10 +503,10 @@ export function projectPlaceActors(
         path: asset.path,
         assetType: asset.header.type,
         classId:
-          asset.header.type === "Class"
+          isClassAssetType(asset.header.type)
             ? classIdFromClassAsset({
                 path: asset.path,
-                header: { type: "Class", name: asset.header.name },
+                header: { type: asset.header.type ?? "Class", name: asset.header.name },
               })
             : undefined,
         components: prefabForGuid?.(asset.header.guid),
@@ -844,7 +847,7 @@ export function spawnPlacedActor(
     }));
   }
   if (kind.type === "asset") {
-    if (kind.assetType === "Class") {
+    if (isClassAssetType(kind.assetType)) {
       return finish(createActor(id, kind.name, {
         classId: kind.classId ?? kind.name,
         transform,

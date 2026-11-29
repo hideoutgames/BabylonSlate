@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import {
   documentKindForAssetType,
@@ -140,7 +141,7 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   if (nextPath !== before.path && registry.getByPath(nextPath)) {
     throw new Error(`Target path already exists: ${nextPath}`);
   }
-  if (before.header.type !== "Class") {
+  if (!isClassAssetType(before.header.type)) {
     await options?.beforeWrite?.([before.path, nextPath]);
     return registry.renameAsset(guid, newName);
   }
@@ -154,7 +155,7 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     throw new Error(`"${nextClassId}" is an engine class name. Choose another Class name.`);
   }
   if (registry.list().some((asset) => asset.header.guid !== guid &&
-    asset.header.type === "Class" && classIdFromClassAsset(asset) === nextClassId)) {
+    isClassAssetType(asset.header.type) && classIdFromClassAsset(asset) === nextClassId)) {
     throw new Error("A Class with that name already exists.");
   }
   const replacements = [{ guid, classId, replacement: { guid, classId: nextClassId } }];
@@ -264,7 +265,7 @@ export async function clearDeletedAssetReferences(
         return header && ["DataDefinition", "Structure"].includes(header.type) && Array.isArray(header.payload.fields) ? header.payload.fields : undefined;
       },
     );
-    const isClass = asset.header.type === "Class";
+    const isClass = isClassAssetType(asset.header.type);
     const nextParent = isClass
       ? fallbackParentClass(asset.header.parentClass, deletedClassNames)
       : undefined;

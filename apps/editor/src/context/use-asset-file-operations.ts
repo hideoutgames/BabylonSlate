@@ -1,3 +1,4 @@
+import { isClassAssetType } from "@haptic/core";
 import { useCallback, useMemo, type RefObject } from "react";
 import type { AssetDocumentKind, ProjectDocument } from "@haptic/core";
 import { documentId, removeAlwaysPackageFolders, isAssetDocumentKind } from "@haptic/core";
@@ -172,7 +173,7 @@ export function useAssetFileOperations({
       const before = registry?.getByGuid(guid);
       if (!registry || !before) throw new Error("The asset is unavailable.");
       const nextPath = renamedAssetPath(before.path, newName);
-      const replacements: ClassAssetReplacement[] = before.header.type === "Class"
+      const replacements: ClassAssetReplacement[] = isClassAssetType(before.header.type)
         ? [{ guid, classId: classIdFromClassAsset(before), replacement: { guid, classId: classIdFromClassAsset({ ...before, path: nextPath }) } }]
         : [];
       const schemas = collectGraphTypeSchemas();
