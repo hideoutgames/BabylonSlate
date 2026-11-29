@@ -8,10 +8,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createActor, createDefaultScene, renderTransformOf, resolveOverlayLayout, type SerializedActor } from "@haptic/core";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { applyRenderTransformsCommand, forgetPlayRenderTransforms, syncPlayRenderTransforms } from "./play-render-transforms";
-import { renderLayoutWorldBounds, renderLayoutWorldMatrix, setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
+import { renderActorEffectToRef, renderLayoutWorldBounds, renderLayoutWorldMatrix, setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
 import { notePlayVisualAttachment, rememberPlayVisualAncestors, rememberPlayVisualComponents } from "./snapshot-component-commands";
 import { editorComponentMeshName } from "./scene-loader";
+import { overlayClipAllowsPoint } from "./overlay-layout-render";
 
 const at = (matrix: Matrix, x: number, y: number) => {
   const point = Vector3.TransformCoordinates(new Vector3(x, y, 0), matrix);
@@ -219,6 +220,65 @@ describe("editor render transforms", () => {
       const inner = at(laidOut.c!, x, y);
       close(at(mesh("card", "c").computeWorldMatrix(true), x, y), quarter([inner[0]! + 0.5, inner[1]!], centre));
     }
+  });
+
+  it.each(["2DScrollBoxComponent", "2DMaskPanelComponent"])("turns a %s's contents with its own transform but clips them to its untransformed rectangle", (classId) => {
+    const clipper = actor("clipper", { components: [
+      { id: "box", classId, properties: { width: 4, height: 3, renderTransform: renderTransformOf({ rotation: 45, scale: [1.5, 1.5] }) } },
+      { id: "content", classId: "2DMaterialComponent", parentId: "box", properties: {} },
+    ] });
+    sync.apply({ ...createDefaultScene("2d"), actors: [clipper] });
+    syncSceneRenderTransforms(scene);
+    const content = mesh("clipper", "content");
+    // Drawn turned 45° and enlarged 1.5 about the box's centre, the origin.
+    for (const [x, y] of [[0.5, 0.5], [-0.5, 0.25]] as const) {
+      const [lx, ly] = at(renderLayoutWorldMatrix(content), x, y), c = Math.SQRT1_2 * 1.5;
+      close(at(content.computeWorldMatrix(true), x, y), [c * (lx! - ly!), c * (lx! + ly!)]);
+    }
+    // The clip is the untransformed 4 × 3 rectangle: the drawn corner (beyond x 2) is clipped, the laid-out area kept.
+    expect(overlayClipAllowsPoint(content, 1.9, 1.4)).toBe(true);
+    expect(overlayClipAllowsPoint(content, 2.1, 0)).toBe(false);
+    expect(overlayClipAllowsPoint(content, 0, 1.6)).toBe(false);
+  });
+
+  it("turns a Post Processing Panel's whole actor by the panel component's transform, as the same transform on the actor would", () => {
+    const transform = renderTransformOf({ rotation: 30, shear: [10, 0], pivot: [0.2, 0.8] });
+    const panelActor = (onComponent: boolean) => actor("panel", {
+      transform: { position: [1, 0.5, 0], rotation: rollZ(0), scale: [6, 4, 1] },
+      ...(onComponent ? {} : { renderTransform: transform }),
+      components: [
+        { id: "pp", classId: "2DPostProcessingPanelComponent", properties: { enabled: true, ...(onComponent ? { renderTransform: transform } : {}) } },
+        { id: "backdrop", classId: "2DMaterialComponent", properties: {} },
+      ],
+    });
+    const child = actor("child", { parentId: "panel", transform: { position: [0, 0, 0], rotation: rollZ(0), scale: [0.5, 0.5, 1] },
+      components: [{ id: "fill", classId: "2DMaterialComponent", properties: {} }] });
+    const picture = (onComponent: boolean) => {
+      sync.apply({ ...createDefaultScene("2d"), actors: [panelActor(onComponent), child] });
+      syncSceneRenderTransforms(scene);
+      return [mesh("panel", "backdrop"), sync.visualMeshesForActor("child")[0]!].flatMap((visual) =>
+        [[0.5, 0.5], [-0.5, 0.25]].map(([x, y]) => at(visual.computeWorldMatrix(true), x!, y!)));
+    };
+    const onActor = picture(false), onComponent = picture(true);
+    onComponent.forEach((point, index) => close(point, onActor[index]!));
+    expect(onComponent[0]).not.toEqual(at(renderLayoutWorldMatrix(mesh("panel", "backdrop")), 0.5, 0.5));
+
+    // Play: a single-visual panel root and its flat child, the panel's transform sent as its component's.
+    const playPanel = MeshBuilder.CreatePlane("play-panel", { size: 1 }, scene);
+    playPanel.position.set(1, 0.5, 0); playPanel.scaling.set(6, 4, 1);
+    const playChild = MeshBuilder.CreatePlane("play-child", { size: 1 }, scene);
+    playChild.position.set(1, 0.5, 0); playChild.scaling.set(0.5, 0.5, 1);
+    const binding = { meshes: new Map<number, Mesh>([[1, playPanel], [2, playChild]]) } as unknown as SnapshotSceneBinding;
+    applyRenderTransformsCommand(binding, { type: "setRenderTransforms", slotId: 1, components: [{ componentId: "pp", transform, wholeActor: true }] });
+    applyRenderTransformsCommand(binding, { type: "setRenderTransforms", slotId: 2, inheritSlotId: 1 });
+    syncSceneRenderTransforms(scene);
+    const editorChild = sync.visualMeshesForActor("child")[0]!;
+    for (const [x, y] of [[0.5, 0.5], [-0.5, 0.25]] as const) close(at(playChild.computeWorldMatrix(true), x, y), at(editorChild.computeWorldMatrix(true), x, y));
+    // The picture's effect is the same affine as the actor transform's.
+    const effect = new Matrix();
+    expect(renderActorEffectToRef(playPanel, effect)).toBe(true);
+    const viaEffect = Vector3.TransformCoordinates(new Vector3(0.5, 0.5, 0), renderLayoutWorldMatrix(playChild).multiply(effect));
+    close([viaEffect.x, viaEffect.y], at(editorChild.computeWorldMatrix(true), 0.5, 0.5));
   });
 
   it("draws a layout box's contents and the child actors it places the same in Play as in the editor", () => {

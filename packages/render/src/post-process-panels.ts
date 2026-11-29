@@ -164,6 +164,23 @@ export function postProcessPanelRect(root: AbstractMesh, camera: Camera, width: 
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
 }
 
+/** A panel's target holds at most this many times the output's pixels. */
+export const POST_PROCESS_PANEL_MAX_OUTPUT_PIXELS = 4;
+
+/**
+ * The size of a panel's target for its rectangle: the rectangle's own pixels, unless that passes the engine's largest
+ * texture on a side or `POST_PROCESS_PANEL_MAX_OUTPUT_PIXELS` times the output's pixel count (a large rectangle a
+ * render transform scales down onto the screen can): then the same aspect at the largest scale that fits. The view
+ * still frames the whole rectangle and the result quad still covers it, at the lower resolution.
+ */
+export function postProcessPanelTargetSize(rect: PostProcessPanelRect, outputWidth: number, outputHeight: number, maxTextureSize: number): { width: number; height: number } {
+  const budget = POST_PROCESS_PANEL_MAX_OUTPUT_PIXELS * Math.max(1, outputWidth * outputHeight);
+  const scale = Math.min(1, maxTextureSize / rect.width, maxTextureSize / rect.height, Math.sqrt(budget / (rect.width * rect.height)));
+  if (!(scale < 1)) return { width: rect.width, height: rect.height };
+  const side = (pixels: number) => Math.max(1, Math.min(maxTextureSize, Math.floor(pixels * scale)));
+  return { width: side(rect.width), height: side(rect.height) };
+}
+
 /**
  * A Scene Layer's Post Processing Panels. Each enabled panel with a Material draws its content (the meshes of its
  * content slots) through its own camera, which frames exactly the panel's on-screen rectangle of the layer camera's
@@ -269,8 +286,9 @@ export class ScenePostProcessPanels {
         if (panel.view) panel.view.quad.setEnabled(false);
         continue;
       }
-      if (panel.view && !panel.view.failed && (panel.view.width !== panel.rect.width || panel.view.height !== panel.rect.height)) this.dropView(panel);
-      if (!panel.view) panel.view = this.createView(panel);
+      const target = postProcessPanelTargetSize(panel.rect, outputWidth, outputHeight, this.scene.getEngine().getCaps().maxTextureSize);
+      if (panel.view && !panel.view.failed && (panel.view.width !== target.width || panel.view.height !== target.height)) this.dropView(panel);
+      if (!panel.view) panel.view = this.createView(panel, target);
       if (!panel.view.failed) this.frame(panel.view, panel.rect, root, layerCamera, outputWidth, outputHeight, panel.effect);
     }
     const presented = (panel: PanelState) => !!panel.rect && !!panel.view?.presented && !panel.view.failed;
@@ -380,8 +398,7 @@ export class ScenePostProcessPanels {
     }
   }
 
-  private createView(panel: PanelState): PanelGpuView {
-    const { width, height } = panel.rect!;
+  private createView(panel: PanelState, { width, height }: { width: number; height: number }): PanelGpuView {
     const scene = this.scene;
     const previous = scene.activeCamera;
     const camera = new TargetCamera(`postProcessPanelCamera:${panel.spec.slotId}`, Vector3.Zero(), scene, false);

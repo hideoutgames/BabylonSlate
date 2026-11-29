@@ -41,6 +41,12 @@ export interface NodeRenderTransformSpec {
   componentRect?: RenderTransformRect;
   actor?: RenderTransform2D | null;
   /**
+   * A component whose render transform turns its whole actor (a Post Processing Panel's: it transforms the panel's
+   * picture), about its own rectangle in its own laid-out frame; applied first in the actor part, as a component's
+   * transform comes before its actor's.
+   */
+  wholeActorComponent?: RenderTransformBoxFollow | null;
+  /**
    * Layout boxes of the parent actor this actor root is placed in, innermost first: each turns the actor about the
    * box's rectangle as if it were the box's child, after its own actor transform and before what it `inherit`s.
    */
@@ -195,7 +201,8 @@ function sceneStateOf(scene: Scene): SceneState {
 function hasSpec(spec: NodeRenderTransformSpec): boolean {
   return !!(spec.component && !isIdentityRenderTransform(spec.component)) ||
     !!(spec.actor && !isIdentityRenderTransform(spec.actor)) || !!spec.inherit ||
-    !!spec.boxes?.some((box) => !isIdentityRenderTransform(box.transform));
+    !!spec.boxes?.some((box) => !isIdentityRenderTransform(box.transform)) ||
+    !!(spec.wholeActorComponent && !isIdentityRenderTransform(spec.wholeActorComponent.transform));
 }
 
 /**
@@ -353,6 +360,25 @@ function writePivot(node: TransformNode, pivot: Matrix): void {
   }
 }
 
+/**
+ * A framed transform (a box the actor is placed in, a whole-actor component) moved into the TRS frame `trsWorld`:
+ * `F(n) · F(b)⁻¹ · U(b) · F(b) · F(n)⁻¹`, its transform about its rectangle in its laid-out frame `F(b)`, so the node
+ * draws as a Babylon child of that frame's node would. False when it changes nothing.
+ */
+function framePartToRef(follow: RenderTransformBoxFollow, trsWorld: Matrix, out: Matrix): boolean {
+  if (isIdentityRenderTransform(follow.transform)) return false;
+  const frame = follow.frame(scratchBoxFrame);
+  if (!frame) return false;
+  unitPivotToRef(follow.transform, frame, follow.rect, scratchBoxPivot);
+  frame.invertToRef(scratchBoxInverse);
+  trsWorld.multiplyToRef(scratchBoxInverse, out);
+  out.multiplyToRef(scratchBoxPivot, out);
+  out.multiplyToRef(frame, out);
+  trsWorld.invertToRef(scratchBoxInverse);
+  out.multiplyToRef(scratchBoxInverse, out);
+  return true;
+}
+
 function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   const state = states.get(node)!;
   if (state.stamp === stamp) return state.actorPart;
@@ -364,27 +390,18 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   const trsWorld = scratchTrs.clone();
   if (isTransformNode(parent)) trsWorld.multiplyToRef(renderLayoutWorldMatrix(parent), trsWorld);
   else if (parent) trsWorld.multiplyToRef(parent.getWorldMatrix(), trsWorld);
-  // Actor part: own actor transform, then what a flat root inherits.
+  // Actor part: a whole-actor component's transform, the own actor transform, the boxes it is placed in, then what a
+  // flat root inherits.
   const actorPart = state.actorPart;
   actorPart.copyFrom(Matrix.IdentityReadOnly);
+  if (spec.wholeActorComponent && framePartToRef(spec.wholeActorComponent, trsWorld, scratchBoxPart)) actorPart.copyFrom(scratchBoxPart);
   if (spec.actor && !isIdentityRenderTransform(spec.actor)) {
     const sources = spec.actorRectSources?.() ?? [node];
-    unitPivotToRef(spec.actor, trsWorld, rectIn(trsWorld, sources.length ? sources : [node]), actorPart);
-  }
-  // Boxes it is placed in: X = F(n) · F(b)⁻¹ · U(b) · F(b) · F(n)⁻¹, the box's transform about its rectangle moved into
-  // this frame, so the actor draws as a Babylon child of the box node would.
-  for (const box of spec.boxes ?? []) {
-    if (isIdentityRenderTransform(box.transform)) continue;
-    const frame = box.frame(scratchBoxFrame);
-    if (!frame) continue;
-    unitPivotToRef(box.transform, frame, box.rect, scratchBoxPivot);
-    frame.invertToRef(scratchBoxInverse);
-    trsWorld.multiplyToRef(scratchBoxInverse, scratchBoxPart);
-    scratchBoxPart.multiplyToRef(scratchBoxPivot, scratchBoxPart);
-    scratchBoxPart.multiplyToRef(frame, scratchBoxPart);
-    trsWorld.invertToRef(scratchBoxInverse);
-    scratchBoxPart.multiplyToRef(scratchBoxInverse, scratchBoxPart);
+    unitPivotToRef(spec.actor, trsWorld, rectIn(trsWorld, sources.length ? sources : [node]), scratchBoxPart);
     actorPart.multiplyToRef(scratchBoxPart, actorPart);
+  }
+  for (const box of spec.boxes ?? []) {
+    if (framePartToRef(box, trsWorld, scratchBoxPart)) actorPart.multiplyToRef(scratchBoxPart, actorPart);
   }
   const inherit = spec.inherit && !spec.inherit.isDisposed() && states.has(spec.inherit) ? spec.inherit : null;
   if (inherit) {

@@ -3,7 +3,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { CommandMessage } from "@haptic/bridge";
 import { normalizeRenderTransform, type RenderTransform2D, type RenderTransformRect } from "@haptic/core";
-import { renderLayoutFrameWorld, setNodeRenderTransform, type NodeRenderTransformSpec, type RenderTransformBoxFollow } from "./render-transform";
+import { renderLayoutFrameWorld, renderLayoutWorldMatrix, setNodeRenderTransform, type NodeRenderTransformSpec, type RenderTransformBoxFollow } from "./render-transform";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
 import { playVisualAttachmentRevision, playVisualAttachmentsOf, playVisualComponentsOf } from "./snapshot-component-commands";
 
@@ -13,6 +13,8 @@ interface ComponentRenderTransform {
   transform: RenderTransform2D;
   /** A layout box's rectangle in its node's units: it draws nothing, so its attachment nodes carry it. */
   rect: RenderTransformRect | null;
+  /** A Post Processing Panel's: it turns its whole actor about the panel's unit square. */
+  wholeActor: boolean;
 }
 
 /** A box of the parent actor this slot is placed in: its pose under the parent root, fixed until the next command. */
@@ -43,6 +45,7 @@ const scratchPosition = new Vector3();
 const scratchRotation = new Quaternion();
 const scratchPose = new Matrix();
 
+const UNIT_RECT: RenderTransformRect = { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 const centredRect = (size: readonly [number, number]): RenderTransformRect =>
   ({ minX: -size[0] / 2, maxX: size[0] / 2, minY: -size[1] / 2, maxY: size[1] / 2 });
 const validSize = (size: unknown): size is [number, number] =>
@@ -71,7 +74,7 @@ export function applyRenderTransformsCommand(binding: SnapshotSceneBinding, comm
   const components = new Map<string, ComponentRenderTransform>();
   for (const entry of command.components ?? []) {
     const transform = normalizeRenderTransform(entry.transform);
-    if (transform) components.set(entry.componentId, { transform, rect: validSize(entry.size) ? centredRect(entry.size) : null });
+    if (transform) components.set(entry.componentId, { transform, rect: validSize(entry.size) ? centredRect(entry.size) : null, wholeActor: entry.wholeActor === true });
   }
   const boxes: BoxFollow[] = [];
   for (const entry of command.boxes ?? []) {
@@ -157,12 +160,22 @@ export function syncPlayRenderTransforms(binding: SnapshotSceneBinding): void {
     const specs = new Map<TransformNode, NodeRenderTransformSpec>();
     if (root && !root.isDisposed()) {
       const parts = componentMeshes ? [...componentMeshes.values()] : [root];
+      // A Post Processing Panel's transform turns the whole actor, about the panel's square in the panel node's frame.
+      let wholeActorComponent: RenderTransformBoxFollow | null = null;
+      for (const [componentId, { transform, wholeActor }] of entry.components) {
+        const panel = wholeActor ? componentMeshes?.get(componentId) ?? (componentMeshes ? undefined : root) : undefined;
+        if (!panel) continue;
+        wholeActorComponent = { transform, rect: UNIT_RECT, frame: (out) => panel.isDisposed() ? null : renderLayoutWorldMatrix(panel, out) };
+        break;
+      }
       specs.set(root, {
         actor: entry.actor, inherit: inheritRoot, actorRectSources: () => parts.filter((mesh) => !mesh.isDisposed()),
+        ...(wholeActorComponent ? { wholeActorComponent } : {}),
         ...(entry.boxes.length ? { boxes: entry.boxes.map((box) => boxFollow(binding, box)) } : {}),
       });
       let attachments: Map<string, TransformNode[]> | undefined;
-      for (const [componentId, { transform, rect }] of entry.components) {
+      for (const [componentId, { transform, rect, wholeActor }] of entry.components) {
+        if (wholeActor) continue;
         const mesh = componentMeshes?.get(componentId) ?? (componentMeshes ? undefined : root);
         if (mesh && !mesh.isDisposed()) {
           specs.set(mesh, { ...specs.get(mesh), component: transform });

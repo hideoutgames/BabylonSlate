@@ -1,5 +1,5 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { isOverlaySlotBoxClass, isSceneLayerAnchorActor, normalizeRenderTransform, overlayActorRootBox, type RenderTransform2D, type Transform } from "@haptic/core";
+import { isOverlaySlotBoxClass, isSceneLayerAnchorActor, POST_PROCESSING_PANEL_CLASS_ID, normalizeRenderTransform, overlayActorRootBox, type RenderTransform2D, type Transform } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
 import { actorVirtualItem } from "./scene-layer-layout-inputs";
@@ -20,7 +20,11 @@ export const actorRenderTransform = (actor: Actor): RenderTransform2D | undefine
 const componentRenderTransform = (component: ActorComponent): RenderTransform2D | undefined =>
   normalizeRenderTransform(component.getVariable("renderTransform"));
 
-const holdsRenderTransform = (actor: Actor): boolean =>
+/** A Post Processing Panel component's render transform, which turns its whole actor (its processed picture). */
+const wholeActorTransform = (actor: Actor): boolean => actor.components.some((component) =>
+  !component.destroyed && component.classId === POST_PROCESSING_PANEL_CLASS_ID && !!componentRenderTransform(component));
+
+const holdsRenderTransform =(actor: Actor): boolean =>
   actor.getVariable("renderTransform") !== undefined ||
   actor.components.some((component) => !component.destroyed && component.getVariable("renderTransform") !== undefined);
 
@@ -179,7 +183,7 @@ export class SceneLayerRenderTransforms {
     let inheritSlotId: number | undefined;
     for (const ancestor of this.followers.get(actor) ?? []) {
       if (ancestor.destroyed) continue;
-      if (!actorRenderTransform(ancestor) && !this.boxes(ancestor)?.length) continue;
+      if (!actorRenderTransform(ancestor) && !wholeActorTransform(ancestor) && !this.boxes(ancestor)?.length) continue;
       inheritSlotId = this.host.slot(ancestor);
       break;
     }
@@ -190,7 +194,10 @@ export class SceneLayerRenderTransforms {
       if (!transform) continue;
       // A box draws nothing: the renderer turns its contents about its laid-out rectangle.
       const size = isOverlaySlotBoxClass(component.classId) ? overlayBoxLayoutSize.get(component) : undefined;
-      components.push({ componentId: component.guid, transform, ...(size ? { size: [size[0], size[1]] as [number, number] } : {}) });
+      components.push({
+        componentId: component.guid, transform, ...(size ? { size: [size[0], size[1]] as [number, number] } : {}),
+        ...(component.classId === POST_PROCESSING_PANEL_CLASS_ID ? { wholeActor: true as const } : {}),
+      });
     }
     return {
       type: "setRenderTransforms", slotId,

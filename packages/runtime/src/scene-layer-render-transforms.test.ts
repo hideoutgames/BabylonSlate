@@ -59,6 +59,55 @@ describe("Scene Layer render transforms", () => {
     } finally { runtime.stop(); }
   });
 
+  it.each(["2DVirtualizedListComponent", "2DVirtualizedGridComponent"])("puts every realized item of a %s under the list's own render transform", async (classId) => {
+    const transform = renderTransformOf({ rotation: 12, scale: [0.9, 0.9] });
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("list", "List", { classId: "SceneLayerActor", components: [{ id: "items", classId, properties: {
+        width: 4, height: 3, itemClassId: "Row", itemCount: 50, itemWidth: 1, itemHeight: 1, overscan: 0, renderTransform: transform,
+      } }] }),
+    ];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "row-class", classId: "Row", parentClassId: "SceneLayerActor", source: "", anchors: [], entryPoints: [],
+        components: [{ id: "surface", classId: "2DMaterialComponent", properties: {} }] }]);
+      runtime.realizePlayWorld();
+      const liveLayer = runtime.createSceneLayer("hud")!;
+      runtime.start(); runtime.tick(); runtime.tick();
+      const world = runtime.getWorld();
+      const list = world.findActor(liveLayer.guid + ":list")!;
+      const slots = new Map(commands.flatMap((command) => command.type === "spawn" ? [[command.actorGuid, command.slotId] as const] : []));
+      const items = world.getActors().filter((actor) => !actor.destroyed && actor.getVariable("virtualizedContainerId") === "items");
+      expect(items.length).toBeGreaterThan(2);
+      for (const item of items) {
+        const sent = commands.filter((command): command is RenderTransforms => command.type === "setRenderTransforms" && command.slotId === slots.get(item.guid)).at(-1);
+        expect(sent?.boxes).toEqual([{ componentId: "items", transform, slotId: slots.get(list.guid), poses: [expect.any(Object)], size: [4, 3] }]);
+      }
+    } finally { runtime.stop(); }
+  });
+
+  it("sends a Post Processing Panel's own transform as its whole actor's, which its child actors follow", () => {
+    const transform = renderTransformOf({ rotation: 30 });
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("panel", "Panel", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] },
+        components: [{ id: "pp", classId: "2DPostProcessingPanelComponent", properties: { enabled: true, renderTransform: transform } }] }),
+      createActor("fill", "Fill", { classId: "SceneLayerActor", parentId: "panel", components: [{ id: "quad", classId: "2DMaterialComponent", properties: {} }] }),
+    ];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const liveLayer = runtime.createSceneLayer("hud")!;
+      runtime.start(); runtime.tick();
+      const slotOf = (id: string) => commands.find((command): command is Extract<CommandMessage, { type: "spawn" }> => command.type === "spawn" && command.actorGuid === `${liveLayer.guid}:${id}`)!.slotId;
+      const lastFor = (id: string) => commands.filter((command): command is RenderTransforms => command.type === "setRenderTransforms" && command.slotId === slotOf(id)).at(-1);
+      expect(lastFor("panel")).toEqual({ type: "setRenderTransforms", slotId: slotOf("panel"), components: [{ componentId: "pp", transform, wholeActor: true }] });
+      expect(lastFor("fill")).toEqual({ type: "setRenderTransforms", slotId: slotOf("fill"), inheritSlotId: slotOf("panel") });
+    } finally { runtime.stop(); }
+  });
+
   it("turns a layout box's contents about its laid-out rectangle: its components with its size, child actors it places with its pose", () => {
     const boxTransform = renderTransformOf({ rotation: 30, scale: [1.5, 1.5] });
     const identity = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };

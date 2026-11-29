@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   POST_PROCESS_PANEL_CONTENT_MASK,
   POST_PROCESS_PANEL_HIDDEN_MASK,
+  postProcessPanelTargetSize,
   ScenePostProcessPanels,
 } from "./post-process-panels";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
@@ -326,5 +327,33 @@ describe("Post Processing Panels under a render transform", () => {
     // Hits stay on the laid-out rectangle, as every render-transformed element's do.
     expect(panels.allowsPick(visual, 400, 50, 100)).toBe(true);
     expect(panels.allowsPick(visual, 100, 50, 100)).toBe(false);
+  });
+
+  it("renders a very large laid-out rectangle at a lower resolution over the whole rectangle instead of cropping it", () => {
+    const { panels, actor, views, frame } = layer();
+    // Laid out 60 × 30 units (600 × 300 pixels of a 200 × 100 output), drawn at a tenth of that size, on screen.
+    const { root } = actor(1, [0, 0], [60, 30]);
+    setNodeRenderTransform(root, { actor: renderTransformOf({ scale: [0.1, 0.1] }) });
+    panels.set([panel(1, [1])]);
+    frame();
+    const view = panels.views()[0]!;
+    expect(view.rect).toEqual({ x: -200, y: -100, width: 600, height: 300 });
+    // 180 000 pixels is 9 outputs; 4 allow 80 000: the same aspect at 2 / 3 scale, 400 × 200.
+    expect([view.width, view.height]).toEqual([400, 200]);
+    const camera = views[0]!.camera;
+    expect(camera.outputRenderTarget?.getSize()).toEqual({ width: 400, height: 200 });
+    expect([camera.orthoLeft, camera.orthoRight, camera.orthoBottom, camera.orthoTop].map((value) => Number(value!.toFixed(6)))).toEqual([-30, 30, -15, 15]);
+  });
+});
+
+describe("postProcessPanelTargetSize", () => {
+  it("keeps the rectangle's own pixels while it fits, and scales both sides down by one factor when it does not", () => {
+    // Fits: exactly the rectangle, as without the cap.
+    expect(postProcessPanelTargetSize({ x: 0, y: 0, width: 640, height: 360 }, 1280, 720, 4096)).toEqual({ width: 640, height: 360 });
+    expect(postProcessPanelTargetSize({ x: -10, y: 5, width: 2560, height: 1440 }, 1280, 720, 4096)).toEqual({ width: 2560, height: 1440 });
+    // Past the largest texture on a side: that side at the limit, the other by the same factor.
+    expect(postProcessPanelTargetSize({ x: 0, y: 0, width: 8192, height: 1024 }, 4096, 4096, 4096)).toEqual({ width: 4096, height: 512 });
+    // Past four outputs' pixels: 1600 × 900 is 1 440 000, four 320 × 180 outputs 230 400, so 0.4 of each side.
+    expect(postProcessPanelTargetSize({ x: 0, y: 0, width: 1600, height: 900 }, 320, 180, 4096)).toEqual({ width: 640, height: 360 });
   });
 });

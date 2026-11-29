@@ -1207,7 +1207,11 @@ export type CommandMessage =
       slotId: number;
       actor?: import("@haptic/core").RenderTransform2D;
       inheritSlotId?: number;
-      components?: Array<{ componentId: string; transform: import("@haptic/core").RenderTransform2D; size?: [number, number] }>;
+      /**
+       * `wholeActor`: a Post Processing Panel's, which turns its whole actor (child actors following) about the panel,
+       * so the panel's processed picture turns as one.
+       */
+      components?: Array<{ componentId: string; transform: import("@haptic/core").RenderTransform2D; size?: [number, number]; wholeActor?: true }>;
       boxes?: Array<{
         componentId: string;
         transform: import("@haptic/core").RenderTransform2D;

@@ -10,7 +10,7 @@ import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
-  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox,
+  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
   resolveOverlayLayout, type OverlayLayoutOptions,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
@@ -1228,11 +1228,23 @@ export class EditorSceneSync {
       const visuals = origin ? parts.filter((mesh) => names.has(mesh.name)) : parts;
       const actorTransform = actor.renderTransform && !isIdentityRenderTransform(actor.renderTransform) ? actor.renderTransform : null;
       const boxes = this.boxFollows(actor, actorsById);
-      if (actorTransform || boxes.length) {
-        setNodeRenderTransform(root, { actor: actorTransform, boxes, actorRectSources: () => visuals.filter((mesh) => !mesh.isDisposed()) });
+      // A Post Processing Panel's transform turns the whole actor, its picture, about the panel's square.
+      let wholeActorComponent: RenderTransformBoxFollow | null = null;
+      const panel = origin ? actor.components.find((component) => component.classId === POST_PROCESSING_PANEL_CLASS_ID &&
+        !isIdentityRenderTransform(componentRenderTransformOf(component))) : undefined;
+      const panelMesh = panel && parts.find((part) => part.name === editorComponentMeshName(actor.id, panel.id));
+      if (panel && panelMesh) {
+        wholeActorComponent = {
+          transform: componentRenderTransformOf(panel), rect: { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 },
+          frame: (out) => panelMesh.isDisposed() ? null : renderLayoutWorldMatrix(panelMesh, out),
+        };
+      }
+      if (actorTransform || boxes.length || wholeActorComponent) {
+        setNodeRenderTransform(root, { actor: actorTransform, wholeActorComponent, boxes, actorRectSources: () => visuals.filter((mesh) => !mesh.isDisposed()) });
         next.add(root);
       }
       for (const component of origin ? actor.components : []) {
+        if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) continue;
         const transform = componentRenderTransformOf(component);
         if (isIdentityRenderTransform(transform)) continue;
         const mesh = parts.find((part) => part.name === editorComponentMeshName(actor.id, component.id));

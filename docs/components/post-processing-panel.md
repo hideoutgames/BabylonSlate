@@ -24,12 +24,13 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 - The [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing) passes run afterwards over every layer, the panel's result included, as they do without panels.
 - Taps and clicks reach the content where it shows: inside the rectangle, as if the Material were not there.
 - Part of the panel off screen: only the part on screen is drawn. All of it off screen: nothing of it is drawn.
-- A [Render Transform](../scenes/scene-layers.md#render-transform) on the panel's actor, or on an actor above it, transforms the processed picture as one: the content draws into the image untransformed, and the result is drawn moved, turned, scaled and slanted, so the effect covers the transformed rectangle with the content. Whether it is on screen follows where it is drawn. Taps and clicks still reach the content inside the untransformed rectangle.
+- A [Render Transform](../scenes/scene-layers.md#render-transform) on the panel component, on the panel's actor or on an actor above it transforms the processed picture as one (the component's moves everything on the actor and under it, as the actor's would, about the panel's rectangle): the content draws into the image untransformed, and the result is drawn moved, turned, scaled and slanted, so the effect covers the transformed rectangle with the content. Whether it is on screen follows where it is drawn. Taps and clicks still reach the content inside the untransformed rectangle.
 
 ## Notes
 
 - Scene Layers only.
 - The editor viewport draws the content without the Material. It runs only in the game.
+- A panel scaled down a long way by a render transform keeps its image within about four screens' worth of pixels: past that, the image covers the same rectangle at a lower resolution.
 - Each enabled panel with a Material costs an image of its size and one pass every frame, and its content no longer shares draw calls with the rest of the layer. Resizing the panel makes a new image. Leave **Enabled** off, or the Material empty, when you do not need it.
 - Child actors inherit the actor's scale, as under any scaled actor.
 - Change the Material's parameters while the game runs: call **Get Material** on the component, or read its **Material Object** variable, and use [Set Material Float Parameter](../scripting/class/set-material-float-parameter.md) or the other Set Material Parameter nodes. **Get Material** is empty while the panel has no Material.
