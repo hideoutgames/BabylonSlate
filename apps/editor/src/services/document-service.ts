@@ -30,7 +30,13 @@ import { recordDocumentDirty } from "../lib/dirty-trace";
 import { documentContentIdentity } from "../lib/document-content-identity";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import type { ProjectService } from "./project-service";
-import { removeTextEditorSession, clearTextEditorSessions, textEditorSourceDocumentId } from "./text-editor-sessions";
+import {
+  clearTextEditorSessions,
+  getTextEditorSession,
+  removeTextEditorSession,
+  repathTextEditorSessions,
+  textEditorSourceDocumentId,
+} from "./text-editor-sessions";
 
 export type DocumentContent =
   | SerializedScene
@@ -416,7 +422,7 @@ export class DocumentService {
     this.pendingLoads.clear();
     for (const scope of this.assetScopes.values()) scope.dispose();
     this.assetScopes.clear();
-    // Text Editor tabs belong to the fields of the documents being dropped.
+    // Text Editor tabs edit the documents of the project being dropped.
     clearTextEditorSessions();
     const closedKinds = [...this.state.openDocuments.values()].map(
       (doc) => doc.ref.kind,
@@ -698,8 +704,35 @@ export class DocumentService {
     for (const controller of this.pendingLoads.get(oldId) ?? []) controller.abort();
     this.pendingLoads.delete(oldId);
     this.retargetOpenDocument(kind, oldId, newId, newPath);
+    this.retargetTextEditorTabs(oldId, newId, newPath);
     this.emitIdentity({ type: "repathed", oldId, newId });
     return { oldId, newId };
+  }
+
+  /** Text Editor tabs on a moved document keep editing it: their sessions and tab ids follow the path. */
+  private retargetTextEditorTabs(oldSourceId: string, newSourceId: string, newPath: string): void {
+    const moved = repathTextEditorSessions(oldSourceId, newSourceId, newPath);
+    if (moved.length === 0) return;
+    for (const { oldId: oldSession, newId: newSession } of moved) {
+      const oldId = documentId({ kind: "text-editor", path: oldSession });
+      const doc = this.state.openDocuments.get(oldId);
+      if (!doc) continue;
+      const newId = documentId({ kind: "text-editor", path: newSession });
+      this.state.openDocuments.delete(oldId);
+      // Named after the field and its document, as when it opened.
+      const title = getTextEditorSession(newSession)?.title;
+      const source = this.state.openDocuments.get(newSourceId)?.ref.label;
+      const label = title && source ? `${title}: ${source}` : doc.ref.label;
+      this.state.openDocuments.set(newId, { ...doc, id: newId, ref: { ...doc.ref, path: newSession, label } });
+      this.state.tabOrder = this.state.tabOrder.map((id) => id === oldId ? newId : id);
+      if (this.state.activeDocumentId === oldId) this.state.activeDocumentId = newId;
+      const placements = this.state.panelPlacements[oldId];
+      if (placements) {
+        this.state.panelPlacements[newId] = placements;
+        delete this.state.panelPlacements[oldId];
+      }
+    }
+    this.advanceKinds(["text-editor"]);
   }
 
   private retargetOpenDocument(
