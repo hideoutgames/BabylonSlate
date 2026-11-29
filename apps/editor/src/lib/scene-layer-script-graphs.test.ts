@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
+import { createDefaultSceneLayer, type GraphClassMember, type SerializedGraph } from "@haptic/core";
+import { MemoryStorageAdapter } from "@haptic/vfs";
+import { paletteClassMemberCategory, type SerializedPin } from "@haptic/graph-ui";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { ProjectService } from "../services/project-service";
+import { headerMetaForSave } from "../services/project-document-meta";
+import {
+  classHierarchyFromParentOf,
+  classMemberSymbolsFromGraphs,
+  knownClassIdSet,
+  scriptPaletteNodes,
+  scriptPinCompatibility,
+  validateSerializedGraph,
+} from "../services/graph-validation";
+import { compileGraphDocuments } from "../services/script-compiler";
+import { classParentLookup } from "./class-asset-lookup";
+import { createSceneLayerScriptGraphsSelector } from "./scene-layer-script-graphs";
+
+const registry = createDefaultNodeRegistry();
+const parentOf = classParentLookup([]);
+const rule = scriptPinCompatibility(classHierarchyFromParentOf(parentOf));
+
+const SCORE: GraphClassMember = { id: "score", kind: "variable", name: "Score", typeId: "int" };
+const SHOW: GraphClassMember = {
+  id: "show", kind: "function", name: "Show Message",
+  pins: [{ name: "Text", typeId: "string", direction: "in" }],
+};
+const script = (members: GraphClassMember[]): SerializedGraph => ({ nodes: [], edges: [], members });
+const layerContent = (members: GraphClassMember[], name = "Hud") => ({ ...createDefaultSceneLayer(), name, script: script(members) });
+
+/** A saved Scene Layer as the registry lists it, with the header meta a save writes. */
+const savedLayer = (guid: string, name: string, members: GraphClassMember[]) => ({
+  path: `assets/${name}.scenelayer.hasset`,
+  header: { guid, type: "SceneLayer", name, payload: headerMetaForSave("SceneLayer", layerContent(members, name)) },
+});
+
+const output = (classId: string): SerializedPin => ({
+  id: "out", name: "Layer", kind: "data", direction: "out", type: { kind: "objectRef", classId },
+});
+
+describe("Scene Layer Script graphs", () => {
+  it("reads each saved layer's script members from its header, and none from a header saved without them", () => {
+    const select = createSceneLayerScriptGraphsSelector();
+    const bare = { path: "assets/Old.scenelayer.hasset", header: { guid: "old", type: "SceneLayer", name: "Old", payload: {} } };
+    const result = select([savedLayer("hud", "Hud", [SCORE, SHOW]), bare], []);
+    expect(Object.keys(result.graphs)).toEqual(["SceneLayer:hud"]);
+    expect(result.names).toEqual({ "SceneLayer:hud": "Hud" });
+    expect(result.graphs["SceneLayer:hud"]!.members?.map((member) => [member.kind, member.name])).toEqual([
+      ["function", "Show Message"],
+      ["variable", "Score"],
+    ]);
+  });
+
+  it("keeps its result while an open layer's edits leave the script members alone, and rebuilds on a member change", () => {
+    const select = createSceneLayerScriptGraphsSelector();
+    const assets = [savedLayer("hud", "Hud", [SCORE])];
+    const open = (content: unknown) => [{ ref: { kind: "scene-layer", path: "assets/Hud.scenelayer.hasset" }, content }];
+    const first = select(assets, open(layerContent([SCORE])));
+    // A Design edit: an actor added and the canvas changed, members as before.
+    const designed = { ...layerContent([SCORE]), actors: [{ id: "panel", name: "Panel", components: [] }], physicsEnabled: true };
+    expect(select(assets, open(designed))).toBe(first);
+    const added = select(assets, open(layerContent([SCORE, SHOW])));
+    expect(added).not.toBe(first);
+    expect(added.graphs["SceneLayer:hud"]!.members?.map((member) => member.name)).toEqual(["Show Message", "Score"]);
+    const renamed = select(assets, open(layerContent([{ ...SCORE, name: "Points" }, SHOW])));
+    expect(renamed.graphs["SceneLayer:hud"]!.members?.map((member) => member.name)).toEqual(["Show Message", "Points"]);
+  });
+
+  it("writes the summary on save and reads it back from the registry without opening the layer", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("Layers.hproject");
+    await installMinimalProject(storage);
+    const service = new ProjectService(storage);
+    await service.loadCurrentProject();
+    await service.saveDocument("scene-layer", "assets/Hud.scenelayer.hasset", layerContent([SCORE, SHOW]));
+    const reopened = new ProjectService(storage);
+    await reopened.loadCurrentProject();
+    const asset = reopened.registry!.getByPath("assets/Hud.scenelayer.hasset")!;
+    const graphs = createSceneLayerScriptGraphsSelector()(reopened.registry!.list(), []).graphs;
+    expect(graphs[`SceneLayer:${asset.header.guid}`]!.members?.map((member) => member.name)).toEqual(["Show Message", "Score"]);
+  });
+});
+
+describe("Scene Layer Script members in Add Node", () => {
+  const layers = createSceneLayerScriptGraphsSelector()([
+    savedLayer("hud", "Hud", [SCORE, SHOW]),
+    savedLayer("pause", "Pause", [{ id: "paused", kind: "variable", name: "Paused", typeId: "bool" }]),
+  ], []);
+
+  it("lists a dragged layer's script variables and functions as Class members, and not another layer's", () => {
+    const nodes = scriptPaletteNodes(registry, { classId: "Player", parentClass: "Actor", parentOf, graph: script([]), otherClassGraphs: layers.graphs });
+    const category = (id: string) => {
+      const node = nodes.find((entry) => entry.id === id);
+      expect(node, id).toBeDefined();
+      return paletteClassMemberCategory(node!, output("SceneLayer:hud"), rule);
+    };
+    expect(category("variables.get:SceneLayer:hud:Score")).toBe("Class Variables");
+    expect(category("variables.set:SceneLayer:hud:Score")).toBe("Class Variables");
+    expect(category("functions.call:SceneLayer:hud:Show Message")).toBe("Class Functions");
+    expect(category("variables.get:SceneLayer:pause:Paused")).toBeUndefined();
+    // They need the layer as their Target.
+    const call = nodes.find((entry) => entry.id === "functions.call:SceneLayer:hud:Show Message")!;
+    expect(call.defaultData).toMatchObject({ classId: "SceneLayer:hud", implicitSelf: false });
+  });
+
+  it("gives the layer's own script its members once, as its own", () => {
+    const nodes = scriptPaletteNodes(registry, {
+      classId: "SceneLayer:hud", parentClass: "SceneLayer", parentOf, graph: script([SCORE, SHOW]), otherClassGraphs: layers.graphs,
+    });
+    const ids = nodes.map((entry) => entry.id).filter((id) => id.includes("Score") || id.includes("Show Message"));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(nodes.find((entry) => entry.id === "functions.call:SceneLayer:hud:Show Message")?.defaultData).toMatchObject({ implicitSelf: true });
+    expect(nodes.find((entry) => entry.id === "variables.get:SceneLayer:hud:Score")?.defaultData).toMatchObject({ implicitSelf: true });
+  });
+
+  it("validates a graph that calls the layer script and reads and writes its variable through Create Scene Layer", () => {
+    const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data });
+    const memberData = { classId: "SceneLayer:hud", implicitSelf: false };
+    const graph: SerializedGraph = {
+      nodes: [
+        node("begin", "flow.event.beginPlay", {}),
+        node("create", "scene-layer.create", { "default:asset": "hud" }),
+        node("show", "functions.call", { ...memberData, functionName: "Show Message", pins: SHOW.pins }),
+        node("set", "variables.set", { ...memberData, variableName: "Score", variableId: "score", typeId: "int", scope: "member" }),
+        node("get", "variables.get", { ...memberData, variableName: "Score", variableId: "score", typeId: "int", scope: "member" }),
+      ],
+      edges: [
+        { id: "x1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" },
+        { id: "x2", source: "create", sourceHandle: "execOut", target: "show", targetHandle: "execIn" },
+        { id: "x3", source: "show", sourceHandle: "execOut", target: "set", targetHandle: "execIn" },
+        { id: "d1", source: "create", sourceHandle: "out", target: "show", targetHandle: "target" },
+        { id: "d2", source: "create", sourceHandle: "out", target: "set", targetHandle: "target" },
+        { id: "d3", source: "create", sourceHandle: "out", target: "get", targetHandle: "target" },
+        { id: "d4", source: "get", sourceHandle: "value", target: "set", targetHandle: "value" },
+      ],
+    };
+    const errors = (graphs: Record<string, SerializedGraph>) => validateSerializedGraph(graph, {
+      assetGuid: "player", graphId: "main", classId: "Player", parentOf,
+      hierarchy: classHierarchyFromParentOf(parentOf),
+      members: classMemberSymbolsFromGraphs(graphs, { parentOf }),
+      knownClassIds: knownClassIdSet(parentOf, Object.keys(graphs)),
+    }).filter((entry) => entry.severity === "error").map((entry) => entry.code);
+    expect(errors({ ...layers.graphs, Player: graph })).toEqual([]);
+    // Without the layer's script the same members are missing.
+    expect(errors({ Player: graph }).length).toBeGreaterThan(0);
+    // Play and export compile the layer's script as its `SceneLayer:<guid>` class beside the caller.
+    const bundles = compileGraphDocuments([
+      { path: "assets/Hud.scenelayer.hasset", classId: "SceneLayer:hud", className: "Hud", parentClassId: "SceneLayer", content: script([SCORE, SHOW]) },
+      { path: "assets/Player.class.hasset", classId: "Player", parentClassId: "Actor", content: graph },
+    ]);
+    const player = bundles.find((bundle) => bundle.classId === "Player")!;
+    expect(player.source).toContain('ctx.invokeFunction(');
+    expect(player.source).toContain('"Show_Message"');
+    expect(player.source).toContain('ctx.getVariableFrom(');
+  });
+});
