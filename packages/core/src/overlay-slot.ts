@@ -111,6 +111,26 @@ export function overlaySlotParentUsesPadding(actor: SlotActor): boolean {
     !components.some((component) => SLOT_BOX_CLASSES.has(component.classId));
 }
 
+type SlotComponent = { classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> };
+const boxAlignment = (value: unknown): "start" | "center" | "end" | "stretch" => value === "center" || value === "end" || value === "stretch" ? value : "start";
+const PROXY_CLASSES: ReadonlySet<string> = new Set<string>([...OVERLAY_SLOT_BOX_CLASS_IDS, "2DSpacerComponent"]);
+
+/** The alignment a slot parent gives children whose own is unset: its root layout box's alignment, else Center. */
+export function overlaySlotDefaultAlignment(parent: { components: readonly SlotComponent[] }): { horizontal: OverlaySlotHorizontalAlignment; vertical: OverlaySlotVerticalAlignment } {
+  const box = parent.components.find((component) => !component.destroyed && !component.parentId && PROXY_CLASSES.has(component.classId));
+  if (!box || box.classId === "2DVirtualizedListComponent" || box.classId === "2DVirtualizedGridComponent") return { horizontal: "center", vertical: "center" };
+  return {
+    horizontal: overlaySlotAlignmentFromBox("horizontal", boxAlignment(box.properties?.horizontalAlignment)),
+    vertical: overlaySlotAlignmentFromBox("vertical", boxAlignment(box.properties?.verticalAlignment)),
+  };
+}
+
+/** A slotted actor's alignment as the layout applies it: its own, or its parent's default. */
+export function resolvedOverlaySlotAlignment(actor: { layoutSlot?: unknown }, parent: { components: readonly SlotComponent[] }): { horizontal: OverlaySlotHorizontalAlignment; vertical: OverlaySlotVerticalAlignment } {
+  const slot = overlayLayoutSlotOf(actor), defaults = overlaySlotDefaultAlignment(parent);
+  return { horizontal: slot.horizontalAlignment ?? defaults.horizontal, vertical: slot.verticalAlignment ?? defaults.vertical };
+}
+
 const isAnchorCarrier = (actor: SlotActor): boolean => {
   const components = live(actor);
   return components.length > 0 && components.every((component) => component.classId === "2DAnchorComponent");

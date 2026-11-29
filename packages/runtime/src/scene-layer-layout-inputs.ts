@@ -1,4 +1,4 @@
-import type { VirtualizedItem } from "@haptic/core";
+import { normalizeOverlayLayoutPadding, normalizeOverlayLayoutSlot, type OverlayLayoutPadding, type OverlayLayoutSlot, type VirtualizedItem } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
 /**
@@ -36,6 +36,20 @@ export const actorLayoutName = (actor: Actor): string => String(actor.getVariabl
 export function actorLayoutParentId(actor: Actor): string | null {
   const parentId = actor.getVariable("parentId");
   return typeof parentId === "string" ? parentId : null;
+}
+
+/** An actor's slot data as the layout reads it (`normalizeOverlayLayoutSlot`), undefined at defaults. */
+export const actorLayoutSlot = (actor: Actor): OverlayLayoutSlot | undefined => normalizeOverlayLayoutSlot(actor.getVariable("layoutSlot"));
+
+/** An actor's padding for its slotted children as the layout reads it, undefined at 0. */
+export const actorLayoutPadding = (actor: Actor): OverlayLayoutPadding | undefined => normalizeOverlayLayoutPadding(actor.getVariable("layoutPadding"));
+
+/** Whether two read slot or padding blocks hold the same values. */
+export function sameLayoutBlock(a: object | undefined, b: object | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>, keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
 }
 
 export const actorLayoutVisible = (actor: Actor): boolean =>

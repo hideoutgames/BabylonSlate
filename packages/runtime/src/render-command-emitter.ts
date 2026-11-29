@@ -39,6 +39,7 @@ import {
 } from "@haptic/core";
 import { MaterialObject, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
+import { overlayPanelLayoutDest } from "./scene-layer-layout";
 import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
@@ -294,10 +295,10 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       const overlayPanel = panelComp
         ? {
             ...parseOverlayPanelProperties(overlayPanelVariables(panelComp)),
-            ...overlayPanelDestFromScale(
+            ...(overlayPanelLayoutDest.get(panelComp) ?? overlayPanelDestFromScale(
               actor.transform.scale.x,
               actor.transform.scale.y,
-            ),
+            )),
           }
         : null;
       const componentAssetGuid =

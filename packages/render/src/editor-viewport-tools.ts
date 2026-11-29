@@ -29,6 +29,7 @@ import {
   type ViewportShadingMode,
 } from "./viewport-shading-mode";
 import { isText2DOverlayMesh } from "./overlay-transform-box";
+import { OverlaySlotDrag, overlaySlotGestures, sameOverlayGestures } from "./overlay-slot-edit";
 import { createGizmoHost, type GizmoHost } from "./gizmo-host";
 import { createWaterHandles } from "./water-handles";
 import { createSplineHandles } from "./spline-handles";
@@ -143,6 +144,8 @@ export function createEditorViewportTools({
   const selection = outlineHost.selection;
   onRollback(() => selection.dispose());
   let multiSelectDrag: GizmoMultiSelectDrag | null = null;
+  /** The running 2D box drag's slotted roots, which it lays out again and never moves. */
+  let slotDrag: OverlaySlotDrag | null = null;
   let pointDrag: ShapeHandlesHost<never> | null = null;
   /** Actors whose Inspector Scale is linked; the gizmo links the group only when every selected root is. */
   let linkedScaleActorIds: ReadonlySet<string> = new Set();
@@ -171,7 +174,7 @@ export function createEditorViewportTools({
     for (const actorId of roots) {
       const mesh = editorSync.meshForActor(actorId);
       if (!mesh) continue;
-      const liveTransform = readMeshLocalTransform(mesh);
+      const liveTransform = slotDrag?.authoredTransform(actorId, readMeshLocalTransform(mesh)) ?? readMeshLocalTransform(mesh);
       const meta = mesh.metadata as {
         text2dPendingWrap?: { wrapWidth: number; wrapHeight: number };
         text2dDragStartScale?: [number, number, number];
@@ -258,7 +261,11 @@ export function createEditorViewportTools({
       pointDrag = (attached && pointHandles().find((handles) => attached === handles.selectedNode() && handles.beginSelectionDrag())) || null;
       if (pointDrag) return;
       const roots = selectionGizmoRoots(lastSelectedActorIds, parentIdOf);
+      slotDrag = options.overlayTransformBox
+        ? new OverlaySlotDrag((id) => editorSync.lastSceneActor(id), roots, (id) => editorSync.meshForActor(id))
+        : null;
       const followers = roots
+        .filter((id) => !slotDrag?.slotted(id))
         .map((id) => editorSync.meshForActor(id))
         .filter(
           (mesh): mesh is NonNullable<typeof mesh> =>
@@ -279,6 +286,10 @@ export function createEditorViewportTools({
       followSelection(attached);
       relinkMixedScale(attached);
       const sceneData = editorSync.serializedScene();
+      if (slotDrag && sceneData) {
+        slotDrag.relayout(sceneData.actors, selectionGizmoRoots(lastSelectedActorIds, parentIdOf), (id) => editorSync.meshForActor(id),
+          readMeshLocalTransform, editorSync.overlayLayoutOptions());
+      }
       syncAuthoredAreaLightsFromMeshes(scene, (id) => editorSync.meshForActor(id));
       if (sceneData) {
         syncAuthoredCamerasFromMeshes(scene, sceneData, (id) =>
@@ -304,6 +315,7 @@ export function createEditorViewportTools({
       }
       if (attached instanceof Mesh) freezeStaticActorWorldMatrix(attached);
       options.onGizmoDragEnd?.();
+      slotDrag = null;
     },
   });
   gizmosRef.host = gizmos;
@@ -345,15 +357,21 @@ export function createEditorViewportTools({
   // Locked actors are not pickable; keep the gizmo off them so lock is
   // more than a pick filter. Attach to the first pickable selection root
   // so a selected child is not the group handle when its parent is too.
-  const selectionAttachId = () => pickGizmoAttachActorId(lastSelectedActorIds, parentIdOf, (id) => {
+  const attachable = (id: string) => {
     const mesh = editorSync.meshForActor(id);
     if (!mesh) return false;
     const locked = editorSync.lastSceneActor(id)?.locked;
     if (locked) return false;
     return mesh.isPickable || isEditorModelPlaceholder(mesh);
-  });
+  };
+  const slotGestures = (id: string | null) => id && options.overlayTransformBox
+    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId)) : null;
+  // A selection that mixes free and slotted actors moves by a free one, so the slotted ones stay put.
+  const selectionAttachId = () => pickGizmoAttachActorId(lastSelectedActorIds, parentIdOf, (id) => attachable(id) && !slotGestures(id)) ??
+    pickGizmoAttachActorId(lastSelectedActorIds, parentIdOf, attachable);
   /** The visuals the gizmo was last attached with; the 2D box reads their bounds every frame. */
   let attachedVisuals: readonly AbstractMesh[] = [];
+  let attachedGestures: ReturnType<typeof slotGestures> = null;
   const attachSelectionGizmo = () => {
     const point = splineHandles.selectedNode() ?? deformerHandles.selectedNode();
     if (point) {
@@ -363,7 +381,8 @@ export function createEditorViewportTools({
     }
     const attachId = selectionAttachId();
     attachedVisuals = attachId ? selectionBoxVisuals(attachId) : [];
-    gizmos.attachTo(attachId ? editorSync.meshForActor(attachId) : null, [...attachedVisuals]);
+    attachedGestures = slotGestures(attachId);
+    gizmos.attachTo(attachId ? editorSync.meshForActor(attachId) : null, [...attachedVisuals], { overlayGestures: attachedGestures });
   };
   // An async visual (a texture, a model) replaces an actor's root mesh after the
   // scene applied: reattach so the gizmo moves and frames the live mesh, not the
@@ -375,7 +394,7 @@ export function createEditorViewportTools({
     const mesh = attachId ? editorSync.meshForActor(attachId) : null;
     const visuals = attachId ? selectionBoxVisuals(attachId) : [];
     const same = mesh === gizmos.attachedMesh() && visuals.length === attachedVisuals.length &&
-      visuals.every((visual, index) => visual === attachedVisuals[index]);
+      visuals.every((visual, index) => visual === attachedVisuals[index]) && sameOverlayGestures(slotGestures(attachId), attachedGestures);
     if (!same) attachSelectionGizmo();
   };
   onRollback(() => splineHandles.dispose());

@@ -9,7 +9,7 @@ import { applyMaterialBounds } from "./material-bounds";
 import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
-import { DEFAULT_SORTING_LAYERS, isSceneLayerAnchorActor, resolveOverlayLayout } from "@haptic/core";
+import { DEFAULT_SORTING_LAYERS, isSceneLayerAnchorActor, resolveOverlayLayout, type OverlayLayoutOptions } from "@haptic/core";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
@@ -971,6 +971,11 @@ export class EditorSceneSync {
 
   serializedScene(): SerializedScene | null {
     return this.lastScene;
+  }
+
+  /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */
+  overlayLayoutOptions(): OverlayLayoutOptions {
+    return { pixelsPerUnit: this.assets?.pixelsPerUnit, textureSize: (guid) => this.assets?.texturePixelSizes?.get(guid) };
   }
 
   meshForActor(actorId: string): Mesh | null {

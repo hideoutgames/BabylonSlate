@@ -2,6 +2,7 @@ import type { SceneLayerCanvasDesign } from "@haptic/core";
 import { describe, expect, it } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
+import { actorWorldTransform } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
 
 /** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
@@ -126,6 +127,50 @@ describe("SceneLayer layout runtime", () => {
       expect(ticked(() => {})).toBe(0);
       expect(ticked(() => { label.transform.scale.x = 2; })).toBe(1);
       expect(ticked(() => {})).toBe(0);
+    } finally { runtime.stop(); }
+  });
+
+  it("places a slotted text by its slot without the parent's scale, again after a parent resize, a slot edit and a Fill", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("button", "Button", { classId: "SceneLayerActor", transform: { position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] },
+        components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("label", "Label", { classId: "SceneLayerActor", parentId: "button", transform: { position: [5, 5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.5, marginTop: 0, marginBottom: 0 },
+        components: [{ id: "text", classId: "2DTextComponent", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50 } }] }),
+    ];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const liveLayer = runtime.createSceneLayer("hud")!;
+      runtime.start(); runtime.tick();
+      const world = runtime.getWorld();
+      const button = world.findActor(liveLayer.guid + ":button")!, label = world.findActor(liveLayer.guid + ":label")!;
+      const pose = () => actorWorldTransform(label, world.liveActorsByGuid())!;
+      expect(pose().scale).toMatchObject({ x: 1, y: 1 });
+      expect(pose().position.x).toBeCloseTo(1 + 2 - 0.5 - 0.5);
+      expect(pose().position.y).toBeCloseTo(0);
+      button.transform.scale.x = 8; button.transform.scale.y = 4;
+      runtime.tick();
+      expect(pose().scale.x).toBeCloseTo(1);
+      expect(pose().scale.y).toBeCloseTo(1);
+      expect(pose().position.x).toBeCloseTo(1 + 4 - 0.5 - 0.5);
+      label.setVariable("layoutSlot", { verticalAlignment: "top", marginLeft: 0, marginRight: 0, marginTop: 0.25, marginBottom: 0 });
+      runtime.tick();
+      expect(pose().position.x).toBeCloseTo(1);
+      expect(pose().position.y).toBeCloseTo(2 - 0.25 - 0.25);
+      const text = label.components[0]!;
+      const assigned = () => commands.filter(command => command.type === "assignMesh" && command.actorGuid === label.guid).length;
+      const before = assigned();
+      label.setVariable("layoutSlot", { horizontalAlignment: "fill", marginLeft: 1, marginRight: 1, marginTop: 0, marginBottom: 0 });
+      runtime.tick();
+      expect(text.getVariable("wrapWidth")).toBe(600);
+      expect(pose().scale.x).toBeCloseTo(1);
+      expect(assigned()).toBe(before + 1);
+      label.setVariable("layoutSlot", undefined);
+      runtime.tick();
+      expect(text.getVariable("wrapWidth")).toBe(100);
     } finally { runtime.stop(); }
   });
 
