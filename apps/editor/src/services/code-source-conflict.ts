@@ -14,6 +14,3 @@ export class CodeSourceChangedError extends Error {
   }
 }
 
-export function isCodeSourceChangedError(error: unknown): error is CodeSourceChangedError {
-  return error instanceof CodeSourceChangedError;
-}

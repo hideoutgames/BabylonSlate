@@ -1,5 +1,5 @@
 import { isProjectOpenElsewhere, isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
-import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
 import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
@@ -1808,15 +1808,30 @@ export class ProjectService {
    */
   private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>): Promise<void> {
     const key = this.codeSourceKey(path);
-    const current = await readCodeSource(storage, path);
-    // A document read while the file was missing writes none until its source is created.
-    const writeSource = !code.sourceMissing && (current === null || current.source !== code.source);
-    const known = this.codeSourceRevisions.get(key);
-    if (writeSource && known !== undefined && (current?.revision ?? null) !== known) throw new CodeSourceChangedError(path);
+    const { current, writeSource, conflict } = await this.codeSourceWrite(path, storage, code);
+    if (conflict) throw new CodeSourceChangedError(path);
     const { sourceRevision } = await writeCodeAsset(storage, path, { source: writeSource ? code.source : undefined, writeAsset });
     this.codeSourceRevisions.set(key, writeSource ? sourceRevision : current?.revision ?? null);
     // The asset's mtime covers its `.ts`: the index takes this write's, so the change snapshot does not see it as external.
     if (writeSource) await this.assetRegistry?.reindexPath(path);
+  }
+
+  /** What saving `code` would do to its `.ts`: whether it writes it, and whether that would overwrite an outside change. */
+  private async codeSourceWrite(path: string, storage: ProjectStorage, code: CodeAssetPayload) {
+    const current = await readCodeSource(storage, path);
+    // A document read while the file was missing writes none until its source is created.
+    const writeSource = !code.sourceMissing && (current === null || current.source !== code.source);
+    const known = this.codeSourceRevisions.get(this.codeSourceKey(path));
+    return { current, writeSource, conflict: writeSource && known !== undefined && (current?.revision ?? null) !== known };
+  }
+
+  /**
+   * Whether saving this Code document now would overwrite its `.ts` as changed outside the editor since
+   * the document read it (until Keep Edits or a reload). Save All leaves such a document unsaved.
+   */
+  async codeSourceChangedOnDisk(path: string, content: unknown): Promise<boolean> {
+    if (!isCodeAssetPath(path)) return false;
+    return (await this.codeSourceWrite(path, this.storageForPath(path), normalizeCodeAsset(content))).conflict;
   }
 
   /** Resolve a queued write's location after earlier moves/deletions finish. */

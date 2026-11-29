@@ -34,7 +34,6 @@ import {
 } from "../lib/dirty-trace";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
 import { tileThumbnailJobs } from "../lib/tile-asset-thumbnails";
-import { isCodeSourceChangedError } from "../services/code-source-conflict";
 import type { DocumentService, OpenDocument } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
@@ -237,22 +236,20 @@ export function useProjectSave({
             doc.ref.kind !== "trace" &&
             doc.content
           ) {
-            try {
-              await writer.saveDocument(
-                doc.ref.kind,
-                doc.ref.path,
-                persistableDocumentContent(doc.ref.kind, doc.content) as
-                  | SerializedScene
-                  | SerializedSceneLayer
-                  | SerializedGraph
-                  | Record<string, unknown>,
-              );
-            } catch (error) {
-              // A Code document whose `.ts` changed on disk stays unsaved: the external-change prompt decides.
-              if (!isCodeSourceChangedError(error)) throw error;
+            // A Code document whose `.ts` changed on disk stays unsaved: the external-change prompt decides.
+            if (doc.ref.kind === "code" && await projectService.codeSourceChangedOnDisk(doc.ref.path, doc.content)) {
               codeConflicts.push(doc.ref.path);
               continue;
             }
+            await writer.saveDocument(
+              doc.ref.kind,
+              doc.ref.path,
+              persistableDocumentContent(doc.ref.kind, doc.content) as
+                | SerializedScene
+                | SerializedSceneLayer
+                | SerializedGraph
+                | Record<string, unknown>,
+            );
           }
           // Settled as soon as its file is written, so a later document's failure
           // never leaves this one dirty with journal records that a crash would
