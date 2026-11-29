@@ -13,6 +13,8 @@ export type EngineFunction = {
   description: string;
   /** Written for code: no node has it. */
   handWritten?: boolean;
+  /** Code classes of this class (and its subclasses) also have it on `this`. */
+  thisOf?: string;
 };
 
 export type EngineFunctionManifest = { functions: EngineFunction[]; excluded: Array<{ id: string; reason: string }> };
@@ -98,7 +100,7 @@ export function engineFunctionsPage(manifest: EngineFunctionManifest, pages: Rea
       const signature = codeCell(parameterList(fn));
       const label = page ? `[\`${name}\`](${page.path})\`${signature}\`` : `\`${name}${signature}\``;
       // The node's tooltip, else the summary of its page.
-      const notes = [textCell(fn.description || page?.summary || ""), fn.async ? "Waits: use `await`." : "", fn.trust ? "Needs a trusted project." : "", fn.handWritten ? "Code only: no node." : ""].filter(Boolean).join(" ");
+      const notes = [textCell(fn.description || page?.summary || ""), fn.async ? "Waits: use `await`." : "", fn.trust ? "Needs a trusted project." : "", fn.handWritten ? "Code only: no node." : "", fn.thisOf ? `Also \`this.${fn.call.split(".")[2]}()\` in Code classes of ${fn.thisOf}.` : ""].filter(Boolean).join(" ");
       lines.push(`| ${label} | \`${codeCell(returns(fn))}\` | ${notes} |`.replace(/ {2,}\|$/, " |"));
     }
   }

@@ -68,6 +68,12 @@ export interface NodeApiFunction {
   passesScope?: true;
   /** Its TypeScript declaration as written, for a hand-written generic the signature types cannot say. */
   declaration?: string;
+  /**
+   * The parameter of the object the node acts on (its pin that reads Self when unwired, else a first input that is the
+   * node's subject object), and the class it takes: a Code class of that class gets the function as a method on
+   * `this`, that parameter bound to its object.
+   */
+  selfParam?: { index: number; classId: string };
   /** Whether its code holds the project's Tag table (a Tags node): each project compiles its own (`NodeApiOptions.tagRegistry`). */
   projectTags?: true;
 }
@@ -478,6 +484,12 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
       type: nodeApiTypeName(pin.type),
       optional: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
     }));
+  const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
+  // The object a node acts on: its pin that reads Self when unwired, else its first input when that is the object it
+  // reads, writes, calls or moves (a subject object reference, such as a component node's Target).
+  const selfWired = inputs.findIndex((pin) => pin.selfWhenUnwired === true && pin.type.kind === "objectRef");
+  const selfIndex = selfWired >= 0 ? selfWired : inputs[0]?.subject === true && inputs[0].type.kind === "objectRef" ? 0 : -1;
+  const selfPin = selfIndex >= 0 ? inputs[selfIndex]! : undefined;
   const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
   const fields = outputs.length > 1 ? outputs.map((pin) => pinFieldName(pin.name)) : [];
   const returns = outputs.length === 0
@@ -499,6 +511,34 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
     source: compiled.source,
     usesContext: readsContext(compiled.source),
     ...(compiled.strippedSource !== undefined ? { strippedSource: compiled.strippedSource } : {}),
+    ...(selfPin && selfPin.type.kind === "objectRef" ? { selfParam: { index: selfIndex, classId: selfPin.type.classId || "Object" } } : {}),
+  };
+}
+
+/**
+ * Compiles one node with the given properties as a node function, as the API's own are: for a Code class's engine
+ * catalog members (a Get or Set of an engine class's variable, a Call of its function), which no default-properties
+ * node covers. Returns the function's expression and what its wrapper needs.
+ */
+export function nodeApiCompiler(source: NodeRegistry): (typeId: string, properties: Record<string, unknown>, label: string) => {
+  source: string; async: boolean; usesContext: boolean; params: number; outputs: string[];
+} {
+  const registry = new NodeRegistry();
+  registry.registerAll(source.list());
+  registry.registerAll(API_NODES);
+  const latent = { driver: "" };
+  return (typeId, properties, label) => {
+    const def = registry.get(typeId);
+    if (!def) throw new Error(`No node ${typeId}.`);
+    const pins = def.pins(properties);
+    const compiled = compileNodeFunction(registry, def, properties, label, latent);
+    return {
+      source: compiled.source,
+      async: compiled.async,
+      usesContext: readsContext(compiled.source),
+      params: pins.filter((pin) => pin.kind === "data" && pin.direction === "in").length,
+      outputs: pins.filter((pin) => pin.kind === "data" && pin.direction === "out").map((pin) => pinFieldName(pin.name)),
+    };
   };
 }
 
@@ -542,6 +582,8 @@ export interface NodeApiManifestFunction {
   description: string;
   /** Written by hand rather than generated from a node. */
   handWritten?: true;
+  /** The class whose Code classes (and their subclasses') also have it on `this`, the object bound. */
+  thisOf?: string;
 }
 
 /** The node API's names and signatures, and each excluded node's reason: what completions and the reference page show. */
@@ -561,6 +603,7 @@ export function nodeApiManifest(api: NodeApi): NodeApiManifest {
       ...(fn.trust ? { trust: fn.trust } : {}),
       description: fn.description,
       ...(fn.handWritten ? { handWritten: true as const } : {}),
+      ...(fn.selfParam ? { thisOf: fn.selfParam.classId } : {}),
     })),
     excluded: api.excluded.map(({ id, reason }) => ({ id, reason })),
   };

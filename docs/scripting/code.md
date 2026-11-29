@@ -103,6 +103,26 @@ On an empty line in the class body (not inside a method), start typing a method 
 
 Inside a method, typing `super.` lists the parents' methods.
 
+## Members you inherit
+
+A class also has the engine's functions for its own kind of object on `this`, as a graph of that Parent has them with **Self**:
+
+```ts
+export default class Door extends Actor {
+  tick(deltaSeconds: number) {
+    super.tick(deltaSeconds);
+    this.addActorLocalRotation({ pitch: 0, yaw: 90 * deltaSeconds, roll: 0 });
+    if (this.getActorLocation().y < -10) this.destroyActor();
+  }
+}
+```
+
+- **Which:** every [engine function](engine-functions.md) that acts on an object of the Parent's kind (its **Target** shows **Self**, or is the object it reads, writes or moves), with that object as `this`: an Actor class has `this.getActorLocation()`, `this.setActorLocation(location)`, `this.teleport(…)` and the rest; an Actor Component class has `this.getComponentRelativeLocation()`, `this.setVisibility(…)` and the rest; every class with an object has `this.getDisplayName()`. Engine classes' own variables and functions come too, such as a Scene Layer Actor Switcher's `this.currentIndex` (read-only) and `this.initialIndex`. Classes with no object, such as a Function Library or a Debug Command, have none.
+- **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
+- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. A field with an inherited member's name is reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
+- They work in every method, after an `await` and in a Global Event handler, as the engine functions do. In a constructor there is no call in progress yet, so they throw.
+- They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind, so `other.getActorLocation()` also works on another class's Actor. Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
+
 ## Calling engine functions
 
 The engine's nodes are also functions you call from code, under `Engine`, by category:

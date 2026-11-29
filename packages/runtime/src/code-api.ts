@@ -21,6 +21,8 @@ export interface CodeApiScope {
    * the object of the call in progress. Returns the unbind, or null when that call has no object.
    */
   bindGlobalEvent(guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
+  /** The shared base class of engine base `classId`, whose prototype holds the engine members Code calls on `this`. */
+  engineBase(classId: string): abstract new () => object;
 }
 
 /** A Code call: its context and the instance it runs on. */
@@ -37,6 +39,8 @@ export interface CodeApiCalls {
   running(call: CodeApiCall): boolean;
   /** Binds `handler` for `call`'s object; null when it has none. */
   bindGlobalEvent?(call: CodeApiCall, guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
+  /** The table's base class for an engine class (`CodeClassTable.engineBase`). */
+  engineBase?(classId: string): abstract new () => object;
 }
 
 export const CODE_API_OUTSIDE_CALL =
@@ -88,6 +92,10 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
       const call = current();
       if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
       return calls.bindGlobalEvent?.(call, guid, handler) ?? null;
+    },
+    engineBase(classId) {
+      if (!calls.engineBase) throw new Error("This script host has no engine base classes.");
+      return calls.engineBase(classId);
     },
     wait(thenable) {
       return new Promise((resolve, reject) => {

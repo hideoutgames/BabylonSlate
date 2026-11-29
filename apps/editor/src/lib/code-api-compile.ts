@@ -14,6 +14,8 @@ import { findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry,
 import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
 import type { GlobalEventField } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
+import { codeApiMemberNames, codeApiMembers, codeApiMembersOf } from "./code-api-members";
+import { engineClassDisplayName } from "./code-members";
 import type { CodeCompileResult } from "./code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
 
@@ -39,6 +41,10 @@ interface CodeApiReferences {
   /** Each `for await`, where it is. */
   forAwaits: Array<{ line: number; column: number }>;
   declared: Set<ApiName>;
+  /** Every name read as a member of anything (`this.x`, `other.x`, `a?.x`, `super.x`): the engine members it may use. */
+  memberNames: Set<string>;
+  /** Where the source first reads a member of `this` by a computed name (`this[name]`). */
+  thisDynamic?: { line: number; column: number };
 }
 
 function isNode(value: unknown): value is AstNode {
@@ -97,6 +103,7 @@ function findReferences(program: AstNode): CodeApiReferences {
     dynamic: new Map(),
     awaits: [],
     forAwaits: [],
+    memberNames: new Set(),
     declared: new Set(NAMES.filter((name) => declared.has(name))),
   };
   const consumed = new Set<AstNode>();
@@ -111,6 +118,14 @@ function findReferences(program: AstNode): CodeApiReferences {
       refs.awaits.push({ start: node.start, end: node.end, argumentStart: argument.start, argumentEnd: argument.end });
     }
     if (node.type === "ForOfStatement" && node.await === true) refs.forAwaits.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
+    if (node.type === "MemberExpression") {
+      if (!node.computed) {
+        const property = identifierName(node.property);
+        if (property) refs.memberNames.add(property);
+      } else if (isNode(node.object) && node.object.type === "ThisExpression" && !refs.thisDynamic) {
+        refs.thisDynamic = { line: node.loc.start.line, column: node.loc.start.column + 1 };
+      }
+    }
     if (node.type === "MemberExpression" && !consumed.has(node)) {
       const object = identifierName(node.object);
       if (object === "Engine" && !refs.declared.has("Engine")) {
@@ -155,6 +170,38 @@ function insertAll(source: string, edits: ReadonlyArray<{ at: number; text: stri
   let out = source;
   for (const edit of ordered) out = out.slice(0, edit.at) + edit.text + out.slice(edit.at);
   return out;
+}
+
+/** Whether a source may read an engine member: some `.name` is a member's, or it reads `this[…]`. */
+function mayUseEngineMembers(source: string): boolean {
+  if (/\bthis\s*\[/.test(source)) return true;
+  const names = codeApiMemberNames();
+  for (const match of source.matchAll(/\.\s*([A-Za-z_$][\w$]*)/g)) if (names.has(match[1]!)) return true;
+  return false;
+}
+
+/** Warnings about this class's engine members: `this[…]` includes them all, and a field hides one. */
+function memberWarnings(refs: CodeApiReferences, fields: readonly { name: string; line: number; column: number }[], base: string): CodeSourceDiagnostic[] {
+  const own = new Map(codeApiMembersOf(base).map((member) => [member.name, member]));
+  const warnings: CodeSourceDiagnostic[] = [];
+  if (refs.thisDynamic && own.size > 0) {
+    warnings.push({
+      code: "code.engine_member_value", severity: "warning",
+      message: `Using this[…] includes every engine member of ${engineClassDisplayName(base)} in this class's compiled code.`,
+      ...refs.thisDynamic,
+    });
+  }
+  for (const field of fields) {
+    const member = own.get(field.name);
+    if (member) {
+      warnings.push({
+        code: "code.engine_member_hidden", severity: "warning",
+        message: `${field.name} hides ${engineClassDisplayName(member.ownerClass)}'s ${field.name}.`,
+        line: field.line, column: field.column,
+      });
+    }
+  }
+  return warnings;
 }
 
 /** How the class compiles, besides its source: as the graphs of the same build compile. */
@@ -339,12 +386,12 @@ function loadAssetCalls(
  */
 export function applyCodeApi(
   result: CodeCompileResult,
-  analysis: Pick<CodeSourceAnalysis, "stripped">,
+  analysis: Pick<CodeSourceAnalysis, "stripped"> & Partial<Pick<CodeSourceAnalysis, "fields">>,
   parse: CodeApiParse,
-  options: CodeApiCompileOptions & { source?: string } = {},
+  options: CodeApiCompileOptions & { source?: string; engineBase?: string } = {},
 ): CodeCompileResult {
   const entry = result.entry;
-  if (!entry || !/\b(?:Engine|Math)\b/.test(analysis.stripped)) return result;
+  if (!entry || !(/\b(?:Engine|Math)\b/.test(analysis.stripped) || mayUseEngineMembers(analysis.stripped))) return result;
   const refs = findReferences(parse(analysis.stripped) as AstNode);
   const api = codeNodeApi();
   const byKey = new Map<string, NodeApiFunction>(api.functions.map((fn) => [`${fn.namespace}.${fn.name}`, fn]));
@@ -378,7 +425,12 @@ export function applyCodeApi(
     engine: refs.dynamic.has("Engine") ? "all" as const : engineKeys,
     math: refs.dynamic.has("Math") ? "all" as const : new Set([...refs.math].filter((name) => math.has(name))),
   };
-  const usesApi = used.engine === "all" || used.engine.size > 0 || used.math === "all" || used.math.size > 0;
+  // Engine members on `this`: every member named as any object's member (another class's object may be of another
+  // base), and every member of this class's base when it reads `this[…]`.
+  const base = options.engineBase ?? "Object";
+  const members = codeApiMembers().all.filter((member) =>
+    refs.memberNames.has(member.name) || (refs.thisDynamic !== undefined && member.bases.includes(base)));
+  const usesApi = used.engine === "all" || used.engine.size > 0 || used.math === "all" || used.math.size > 0 || members.length > 0;
   if (usesApi) {
     for (const at of refs.forAwaits) {
       diagnostics.push({ code: "code.engine_for_await", message: "for await is not supported in Code that calls engine functions; await each value in a loop instead.", line: at.line, column: at.column });
@@ -393,13 +445,14 @@ export function applyCodeApi(
       : "Using Math as a value includes every engine Math function in this class's compiled code.",
     line: at.line,
     column: at.column,
-  }))];
+  })), ...memberWarnings(refs, analysis.fields ?? [], base)];
   const tags = api.functions.some((fn) => fn.projectTags && (used.engine === "all" || used.engine.has(`${fn.namespace}.${fn.name}`)))
     ? codeNodeApiTagSources(options.tagRegistry)
     : undefined;
   const module = nodeApiModule(api, used, JS_MATH_MEMBERS, {
     ...(options.stripDevelopmentOnly ? { stripDevelopmentOnly: true } : {}),
     ...(tags ? { projectTagSources: tags } : {}),
+    ...(members.length > 0 ? { members: members.map(({ name, bases, fn, get, set, call }) => ({ name, bases, fn, get, set, call })) } : {}),
   });
   if (!module) return result;
 

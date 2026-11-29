@@ -1,6 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import type { NodeApiFunction } from "@haptic/scripting";
+import { codeApiMembersOf } from "./code-api-members";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 
 const MEMBER = /^[\w$]*$/;
@@ -90,4 +91,33 @@ export function codeApiCompletions(context: CompletionContext): CompletionResult
   };
   if (codeNodeApiReady()) return list();
   return Promise.resolve().then(() => (context.aborted ? null : list()));
+}
+
+const memberCompletions = new Map<string, Completion[]>();
+
+/** The engine members of base `base` as `this.` lists them: after the class's own and the base API (lower boost). */
+function engineMemberCompletions(base: string): Completion[] {
+  let list = memberCompletions.get(base);
+  if (!list) {
+    list = codeApiMembersOf(base).map((member): Completion => ({
+      label: member.name,
+      type: member.kind === "method" ? "method" : "property",
+      detail: member.kind === "method" && member.async ? member.detail.replace(/=> (.*)$/, "=> Promise<$1>") : member.detail,
+      info: member.description,
+      boost: -1,
+      ...(member.kind === "method" && member.fn ? { apply: applyCall({ name: member.name, params: member.fn.params.slice(1) }) } : {}),
+    }));
+    memberCompletions.set(base, list);
+  }
+  return list;
+}
+
+/** `result` with base `base`'s engine members added after its own options; a turn later before the API is built. */
+export function withEngineMembers(result: CompletionResult, base: string | undefined): CompletionResult | Promise<CompletionResult> {
+  if (!base) return result;
+  const add = (): CompletionResult => {
+    const labels = new Set(result.options.map((option) => option.label));
+    return { ...result, options: [...result.options, ...engineMemberCompletions(base).filter((option) => !labels.has(option.label))] };
+  };
+  return codeNodeApiReady() ? add() : Promise.resolve().then(add);
 }

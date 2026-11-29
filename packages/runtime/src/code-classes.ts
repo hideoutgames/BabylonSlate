@@ -75,6 +75,7 @@ export class CodeClassTable {
   private readonly api = createCodeApiScope({
     stack: this.stack,
     running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
+    engineBase: (classId) => this.engineBase(classId),
     // A handler bound by a call runs on that call's instance, as a call of its own.
     bindGlobalEvent: (call, guid, handler) => {
       const self = call.ctx.self;

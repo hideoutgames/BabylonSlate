@@ -146,3 +146,52 @@ export function engineApiDeclarations(api: NodeApi, mathFunctions: ReadonlyMap<s
   lines.push("}");
   return `${lines.join("\n")}\n`;
 }
+
+/** A catalog member's engine type id as a signature type, for `translate`. */
+const CATALOG_TYPES: Readonly<Record<string, string>> = {
+  float: "Float", int: "Int", bool: "Bool", string: "String", name: "String", text: "String", tag: "Tag",
+  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color",
+};
+
+/** The members one engine base gives `this`, as `engineMemberDeclarations` writes them. */
+export interface EngineMemberDeclaration {
+  name: string;
+  kind: "method" | "property";
+  async: boolean;
+  readOnly?: boolean;
+  /** A node function member: the function, its Self parameter is left out. */
+  fn?: NodeApiFunction;
+  /** A catalog member: its type id (and container) or its inputs and outputs. */
+  typeId?: string;
+  container?: string;
+}
+
+/**
+ * One interface per engine base, `<Base>EngineMembers`, declaring the engine members its Code classes have on `this`
+ * (`this.getActorLocation()`): the base class declarations merge it (`interface Actor extends ActorEngineMembers {}`).
+ */
+export function engineMemberDeclarations(
+  byBase: ReadonlyMap<string, readonly EngineMemberDeclaration[]>,
+  assetTypes: readonly string[],
+): string {
+  const types = new Set([...assetTypes, "Class"]);
+  const lines: string[] = [];
+  for (const [base, members] of byBase) {
+    lines.push(`/** What a Code class of ${base} has on \`this\` from the engine. */`, `interface ${base}EngineMembers {`);
+    for (const member of members) {
+      if (member.fn) {
+        const fn = member.fn;
+        const params = fn.params.filter((_, index) => index !== fn.selfParam?.index);
+        lines.push(`  ${signature({ ...fn, params }, types)}`);
+      } else if (member.kind === "property") {
+        const single = translate(CATALOG_TYPES[member.typeId ?? ""] ?? "any", types);
+        const type = member.container === "array" ? `Array<${single}>` : member.container === "map" ? `Map<any, ${single}>` : single;
+        lines.push(`  ${member.readOnly ? "readonly " : ""}${member.name}: ${type};`);
+      } else {
+        lines.push(`  ${member.name}(...args: any[]): ${member.async ? "Promise<any>" : "any"};`);
+      }
+    }
+    lines.push("}");
+  }
+  return `${lines.join("\n")}\n`;
+}

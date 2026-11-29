@@ -11,38 +11,38 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`getSelf`](class/get-self.md)`()` | `Actor` | Returns a reference to the actor that is running this graph. |
-| [`destroyActor`](class/destroy-actor.md)`(target?: Actor)` | `void` | Removes an actor, and all of its components, from the game. |
-| [`getActorName`](class/get-actor-name.md)`(target?: Actor)` | `String` | Returns the name of an actor as text. |
+| [`destroyActor`](class/destroy-actor.md)`(target?: Actor)` | `void` | Removes an actor, and all of its components, from the game. Also `this.destroyActor()` in Code classes of Actor. |
+| [`getActorName`](class/get-actor-name.md)`(target?: Actor)` | `String` | Returns the name of an actor as text. Also `this.getActorName()` in Code classes of Actor. |
 | [`isValid`](class/is-valid.md)`(object: Object)` | `Bool` | True for an object that exists and is not destroyed. |
 | [`spawnActorAsync`](class/spawn-actor-async.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Loads the Class without holding the game, then spawns. Waits: use `await`. |
 | [`spawnActorBlocking`](class/spawn-actor-blocking.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Holds the game while the Class loads, then spawns. Waits: use `await`. |
 | [`spawnActorDeferredAsync`](class/spawn-actor-deferred-async.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates the actor without starting it. Finish with Finish Deferred Spawn Actor. Waits: use `await`. |
 | [`spawnActorDeferredBlocking`](class/spawn-actor-deferred-blocking.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates the actor without starting it. Finish with Finish Deferred Spawn Actor. Waits: use `await`. |
-| [`finishDeferredSpawnActor`](class/finish-deferred-spawn-actor.md)`(actor: Actor)` | `Actor` | Starts a deferred actor and runs its Begin Play. |
+| [`finishDeferredSpawnActor`](class/finish-deferred-spawn-actor.md)`(actor: Actor)` | `Actor` | Starts a deferred actor and runs its Begin Play. Also `this.finishDeferredSpawnActor()` in Code classes of Actor. |
 | [`getAllActorsOfClass`](class/get-all-actors-of-class.md)`(classValue: Class<Actor>)` | `Actor[]` | Every actor of Class or a subclass. |
 | [`getActorOfClass`](class/get-actor-of-class.md)`(classValue: Class<Actor>)` | `Actor` | The first actor of Class or a subclass. |
-| [`attachActor`](class/attach-actor.md)`(target?: Actor, parent: Actor)` | `void` | Makes the actor a child that follows Parent. |
-| [`attachToBone`](class/attach-to-bone.md)`(actor?: Actor, target: Actor, boneName: String)` | `void` | Makes the actor follow a bone of Target's model. |
-| [`detachActor`](class/detach-actor.md)`(target?: Actor)` | `void` | Removes the actor's parent. |
-| [`getParent`](class/get-parent.md)`(target?: Actor)` | `Actor` | Returns the actor that another actor is attached to. |
-| [`setOwner`](class/set-owner.md)`(target?: Actor, owner: Actor)` | `void` | Records an actor as the owner of another actor, without attaching or moving it. |
-| [`getOwner`](class/get-owner.md)`(target?: Actor)` | `Actor` | Returns the actor that owns another actor. |
-| [`setActorHiddenInGame`](class/set-actor-hidden-in-game.md)`(target?: Actor, newHidden?: Bool)` | `void` | Hides or shows the actor and all its components. Actors attached to it keep their own visibility; collision is unchanged. |
-| [`isActorHiddenInGame`](class/is-actor-hidden-in-game.md)`(target?: Actor)` | `Bool` | True while the actor is hidden. |
-| [`getDistanceTo`](class/get-distance-to.md)`(target?: Actor, otherActor: Actor)` | `Float` | Returns the distance between the two actors' world locations, or 0 when either is missing. |
+| [`attachActor`](class/attach-actor.md)`(target?: Actor, parent: Actor)` | `void` | Makes the actor a child that follows Parent. Also `this.attachActor()` in Code classes of Actor. |
+| [`attachToBone`](class/attach-to-bone.md)`(actor?: Actor, target: Actor, boneName: String)` | `void` | Makes the actor follow a bone of Target's model. Also `this.attachToBone()` in Code classes of Actor. |
+| [`detachActor`](class/detach-actor.md)`(target?: Actor)` | `void` | Removes the actor's parent. Also `this.detachActor()` in Code classes of Actor. |
+| [`getParent`](class/get-parent.md)`(target?: Actor)` | `Actor` | Returns the actor that another actor is attached to. Also `this.getParent()` in Code classes of Actor. |
+| [`setOwner`](class/set-owner.md)`(target?: Actor, owner: Actor)` | `void` | Records an actor as the owner of another actor, without attaching or moving it. Also `this.setOwner()` in Code classes of Actor. |
+| [`getOwner`](class/get-owner.md)`(target?: Actor)` | `Actor` | Returns the actor that owns another actor. Also `this.getOwner()` in Code classes of Actor. |
+| [`setActorHiddenInGame`](class/set-actor-hidden-in-game.md)`(target?: Actor, newHidden?: Bool)` | `void` | Hides or shows the actor and all its components. Actors attached to it keep their own visibility; collision is unchanged. Also `this.setActorHiddenInGame()` in Code classes of Actor. |
+| [`isActorHiddenInGame`](class/is-actor-hidden-in-game.md)`(target?: Actor)` | `Bool` | True while the actor is hidden. Also `this.isActorHiddenInGame()` in Code classes of Actor. |
+| [`getDistanceTo`](class/get-distance-to.md)`(target?: Actor, otherActor: Actor)` | `Float` | Returns the distance between the two actors' world locations, or 0 when either is missing. Also `this.getDistanceTo()` in Code classes of Actor. |
 
 ## Animation
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getAnimGraphVariable`](class/get-anim-graph-variable.md)`(target: AnimationGraphComponent, name: String)` | `any` | Returns the value of a variable on an Animation Graph component. |
-| [`setAnimGraphVariable`](class/set-anim-graph-variable.md)`(target: AnimationGraphComponent, name: String, value: any)` | `void` | Sets a variable on an Animation Graph component. |
-| [`getCurrentState`](class/get-current-state.md)`(target: AnimationGraphComponent)` | `{ name: String, id: String }` | Returns the name and ID of the state an Animation Graph is in. |
-| [`jumpToState`](class/jump-to-state.md)`(target: AnimationGraphComponent, state: String)` | `void` | Switches an Animation Graph to a named state, skipping its transitions. |
-| [`stopSlotAnimation`](class/stop-slot-animation.md)`(target: AnimationGraphComponent, slotName?: String, blendOutTime?: Float)` | `void` | Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out but not On Completed. |
-| [`isSlotActive`](class/is-slot-active.md)`(target: AnimationGraphComponent, slotName?: String)` | `Bool` | Whether a slot is playing an Animation, blending out included. |
-| [`getAnimationTickMode`](class/get-animation-tick-mode.md)`(target: AnimationGraphComponent)` | `AnimationTickMode` | Returns when an Animation Graph runs: Always, When Visible or Never. |
-| [`setAnimationTickMode`](class/set-animation-tick-mode.md)`(target: AnimationGraphComponent, tickMode?: AnimationTickMode)` | `void` | Changes when an Animation Graph runs, for example to stop animating characters nobody can see. |
+| [`getAnimGraphVariable`](class/get-anim-graph-variable.md)`(target: AnimationGraphComponent, name: String)` | `any` | Returns the value of a variable on an Animation Graph component. Also `this.getAnimGraphVariable()` in Code classes of AnimationGraphComponent. |
+| [`setAnimGraphVariable`](class/set-anim-graph-variable.md)`(target: AnimationGraphComponent, name: String, value: any)` | `void` | Sets a variable on an Animation Graph component. Also `this.setAnimGraphVariable()` in Code classes of AnimationGraphComponent. |
+| [`getCurrentState`](class/get-current-state.md)`(target: AnimationGraphComponent)` | `{ name: String, id: String }` | Returns the name and ID of the state an Animation Graph is in. Also `this.getCurrentState()` in Code classes of AnimationGraphComponent. |
+| [`jumpToState`](class/jump-to-state.md)`(target: AnimationGraphComponent, state: String)` | `void` | Switches an Animation Graph to a named state, skipping its transitions. Also `this.jumpToState()` in Code classes of AnimationGraphComponent. |
+| [`stopSlotAnimation`](class/stop-slot-animation.md)`(target: AnimationGraphComponent, slotName?: String, blendOutTime?: Float)` | `void` | Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out but not On Completed. Also `this.stopSlotAnimation()` in Code classes of AnimationGraphComponent. |
+| [`isSlotActive`](class/is-slot-active.md)`(target: AnimationGraphComponent, slotName?: String)` | `Bool` | Whether a slot is playing an Animation, blending out included. Also `this.isSlotActive()` in Code classes of AnimationGraphComponent. |
+| [`getAnimationTickMode`](class/get-animation-tick-mode.md)`(target: AnimationGraphComponent)` | `AnimationTickMode` | Returns when an Animation Graph runs: Always, When Visible or Never. Also `this.getAnimationTickMode()` in Code classes of AnimationGraphComponent. |
+| [`setAnimationTickMode`](class/set-animation-tick-mode.md)`(target: AnimationGraphComponent, tickMode?: AnimationTickMode)` | `void` | Changes when an Animation Graph runs, for example to stop animating characters nobody can see. Also `this.setAnimationTickMode()` in Code classes of AnimationGraphComponent. |
 
 ## Array
 
@@ -149,13 +149,13 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setCameraShakeScale`](class/set-camera-shake-scale.md)`(handle: CameraShakeHandle, scale?: Float)` | `void` | Changes how strongly the playing shake moves the view: 0 holds it still, 2 doubles it. |
 | [`isCameraShakePlaying`](class/is-camera-shake-playing.md)`(handle: CameraShakeHandle)` | `Bool` | True from Play until the shake ends or is stopped, including while it is paused or blending out. |
 | [`isCameraShakePaused`](class/is-camera-shake-paused.md)`(handle: CameraShakeHandle)` | `Bool` | True while the shake is paused. |
-| [`possessCamera`](class/possess-camera.md)`(target?: Actor)` | `void` | Views the Scene through Target's first Camera component. None, or an actor without a Camera component, returns the view to the Scene's Layer Camera. |
-| [`possessCameraWithBlend`](class/possess-camera-with-blend.md)`(target?: Actor, blendTime?: Float, blendFunction?: EasingCurve)` | `void` | Views the Scene through Target's first Camera component, easing the view from where it is over Blend Time seconds along Blend Function. Blend Time 0 cuts at once, as Possess Camera does. |
+| [`possessCamera`](class/possess-camera.md)`(target?: Actor)` | `void` | Views the Scene through Target's first Camera component. None, or an actor without a Camera component, returns the view to the Scene's Layer Camera. Also `this.possessCamera()` in Code classes of Actor. |
+| [`possessCameraWithBlend`](class/possess-camera-with-blend.md)`(target?: Actor, blendTime?: Float, blendFunction?: EasingCurve)` | `void` | Views the Scene through Target's first Camera component, easing the view from where it is over Blend Time seconds along Blend Function. Blend Time 0 cuts at once, as Possess Camera does. Also `this.possessCameraWithBlend()` in Code classes of Actor. |
 | [`getSceneCameraManager`](class/get-scene-camera-manager.md)`()` | `SceneCameraManager` | The Scene's camera view: its Layer Camera, and the Camera Actor and Camera Component in view (None while the Layer Camera is in view). |
-| [`getFieldOfView`](class/get-field-of-view.md)`(target: CameraComponent)` | `Float` | Returns a camera's field of view in degrees. |
-| [`setFieldOfView`](class/set-field-of-view.md)`(target: CameraComponent, fov: Float)` | `void` | Sets a camera's field of view in degrees. |
-| [`getOrthographicSize`](class/get-orthographic-size.md)`(target: CameraComponent)` | `Float` | Returns half the height of an orthographic camera's view, in world units. |
-| [`setOrthographicSize`](class/set-orthographic-size.md)`(target: CameraComponent, size: Float)` | `void` | Sets half the height of an orthographic camera's view, in world units. |
+| [`getFieldOfView`](class/get-field-of-view.md)`(target: CameraComponent)` | `Float` | Returns a camera's field of view in degrees. Also `this.getFieldOfView()` in Code classes of CameraComponent. |
+| [`setFieldOfView`](class/set-field-of-view.md)`(target: CameraComponent, fov: Float)` | `void` | Sets a camera's field of view in degrees. Also `this.setFieldOfView()` in Code classes of CameraComponent. |
+| [`getOrthographicSize`](class/get-orthographic-size.md)`(target: CameraComponent)` | `Float` | Returns half the height of an orthographic camera's view, in world units. Also `this.getOrthographicSize()` in Code classes of CameraComponent. |
+| [`setOrthographicSize`](class/set-orthographic-size.md)`(target: CameraComponent, size: Float)` | `void` | Sets half the height of an orthographic camera's view, in world units. Also `this.setOrthographicSize()` in Code classes of CameraComponent. |
 
 ## Casting
 
@@ -192,11 +192,11 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | --- | --- | --- |
 | [`getFirstComponentOfType`](class/get-first-component-of-type.md)`(classValue: Class<ActorComponent>)` | `ActorComponent` | Returns the first component of a type found on any actor in the game. |
 | [`getAllComponentsOfType`](class/get-all-components-of-type.md)`(classValue: Class<ActorComponent>)` | `ActorComponent[]` | Returns every component of a type across all actors in the game. |
-| [`getComponent`](class/get-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `ActorComponent` | The first component of Class or a subclass. |
-| [`hasComponent`](class/has-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `Bool` | True when Target has a component of Class or a subclass. |
-| [`addComponent`](class/add-component.md)`(actor?: Actor, classId: Class<ActorComponent>, transform?: Transform)` | `ActorComponent` | Adds a new component of a chosen type to an actor and returns it. |
-| [`setVisibility`](class/set-visibility.md)`(target: ActorComponent, newVisibility?: Bool, propagateToChildren?: Bool)` | `void` | Shows or hides what the component draws. It keeps its place, so attached components follow it; Propagate To Children applies the same to them. |
-| [`isVisible`](class/is-visible.md)`(target: ActorComponent)` | `Bool` | True while the component draws, unless Set Visibility turned it off. |
+| [`getComponent`](class/get-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `ActorComponent` | The first component of Class or a subclass. Also `this.getComponent()` in Code classes of Actor. |
+| [`hasComponent`](class/has-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `Bool` | True when Target has a component of Class or a subclass. Also `this.hasComponent()` in Code classes of Actor. |
+| [`addComponent`](class/add-component.md)`(actor?: Actor, classId: Class<ActorComponent>, transform?: Transform)` | `ActorComponent` | Adds a new component of a chosen type to an actor and returns it. Also `this.addComponent()` in Code classes of Actor. |
+| [`setVisibility`](class/set-visibility.md)`(target: ActorComponent, newVisibility?: Bool, propagateToChildren?: Bool)` | `void` | Shows or hides what the component draws. It keeps its place, so attached components follow it; Propagate To Children applies the same to them. Also `this.setVisibility()` in Code classes of ActorComponent. |
+| [`isVisible`](class/is-visible.md)`(target: ActorComponent)` | `Bool` | True while the component draws, unless Set Visibility turned it off. Also `this.isVisible()` in Code classes of ActorComponent. |
 
 ## Curve
 
@@ -322,12 +322,12 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`isLightEnabled`](class/is-light-enabled.md)`(target: LightComponent)` | `Bool` | Returns whether a light is on. |
-| [`getLightColor`](class/get-light-color.md)`(target: LightComponent)` | `Color` | Returns the colour of a light. |
-| [`getLightIntensity`](class/get-light-intensity.md)`(target: LightComponent)` | `Float` | Returns how bright a light is. |
-| [`setLightEnabled`](class/set-light-enabled.md)`(target: LightComponent, enabled: Bool)` | `void` | Turns a light on or off. |
-| [`setLightColor`](class/set-light-color.md)`(target: LightComponent, color: Color)` | `void` | Sets the colour of a light. |
-| [`setLightIntensity`](class/set-light-intensity.md)`(target: LightComponent, intensity: Float)` | `void` | Sets how bright a light is. |
+| [`isLightEnabled`](class/is-light-enabled.md)`(target: LightComponent)` | `Bool` | Returns whether a light is on. Also `this.isLightEnabled()` in Code classes of LightComponent. |
+| [`getLightColor`](class/get-light-color.md)`(target: LightComponent)` | `Color` | Returns the colour of a light. Also `this.getLightColor()` in Code classes of LightComponent. |
+| [`getLightIntensity`](class/get-light-intensity.md)`(target: LightComponent)` | `Float` | Returns how bright a light is. Also `this.getLightIntensity()` in Code classes of LightComponent. |
+| [`setLightEnabled`](class/set-light-enabled.md)`(target: LightComponent, enabled: Bool)` | `void` | Turns a light on or off. Also `this.setLightEnabled()` in Code classes of LightComponent. |
+| [`setLightColor`](class/set-light-color.md)`(target: LightComponent, color: Color)` | `void` | Sets the colour of a light. Also `this.setLightColor()` in Code classes of LightComponent. |
+| [`setLightIntensity`](class/set-light-intensity.md)`(target: LightComponent, intensity: Float)` | `void` | Sets how bright a light is. Also `this.setLightIntensity()` in Code classes of LightComponent. |
 
 ## Literal
 
@@ -361,27 +361,27 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`setMaterialInstance`](class/set-material-instance.md)`(target: ActorComponent, instance: Asset<MaterialInstance>)` | `Promise<MaterialObject>` | Prepares a Material Instance and assigns it to a mesh component. The existing material remains valid until the replacement is ready. Waits: use `await`. |
-| [`getMaterialAsset`](class/get-material-asset.md)`(material: MaterialObject)` | `Asset<Material>` | The Material or Material Instance asset a Material Object renders. |
-| [`getPostProcessEntry`](class/get-post-process-entry.md)`(owner: Object, entryId?: String)` | `MaterialObject` | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. |
-| [`getMaterialFloatParameter`](class/get-material-float-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Float, found: Bool }` | Returns the current value of a named Float parameter on a Material Object. |
-| [`getMaterialVector2Parameter`](class/get-material-vector2-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector2, found: Bool }` | Returns the current value of a named Vector2 parameter on a Material Object. |
-| [`getMaterialVector3Parameter`](class/get-material-vector3-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector3, found: Bool }` | Returns the current value of a named Vector3 parameter on a Material Object. |
-| [`getMaterialVector4Parameter`](class/get-material-vector4-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector4, found: Bool }` | Returns the current value of a named Vector4 parameter on a Material Object. |
-| [`getMaterialColorParameter`](class/get-material-color-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Color, found: Bool }` | Returns the current value of a named Color parameter on a Material Object. |
-| [`getMaterialTextureParameter`](class/get-material-texture-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Asset<Texture>, found: Bool }` | Returns the Texture assigned to a named Texture parameter on a Material Object. |
-| [`resetMaterialFloatParameter`](class/reset-material-float-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Float parameter on a Material Object to its original value. |
-| [`resetMaterialVector2Parameter`](class/reset-material-vector2-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector2 parameter on a Material Object to its original value. |
-| [`resetMaterialVector3Parameter`](class/reset-material-vector3-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector3 parameter on a Material Object to its original value. |
-| [`resetMaterialVector4Parameter`](class/reset-material-vector4-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector4 parameter on a Material Object to its original value. |
-| [`resetMaterialColorParameter`](class/reset-material-color-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Color parameter on a Material Object to its original value. |
-| [`resetMaterialTextureParameter`](class/reset-material-texture-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Texture parameter on a Material Object to its original Texture. |
-| [`setMaterialFloatParameter`](class/set-material-float-parameter.md)`(material: MaterialObject, name?: String, value: Float)` | `void` | Sets a named Float parameter on a Material Object. |
-| [`setMaterialVector2Parameter`](class/set-material-vector2-parameter.md)`(material: MaterialObject, name?: String, value: Vector2)` | `void` | Sets a named Vector2 parameter on a Material Object. |
-| [`setMaterialVector3Parameter`](class/set-material-vector3-parameter.md)`(material: MaterialObject, name?: String, value: Vector3)` | `void` | Sets a named Vector3 parameter on a Material Object. |
-| [`setMaterialVector4Parameter`](class/set-material-vector4-parameter.md)`(material: MaterialObject, name?: String, value: Vector4)` | `void` | Sets a named Vector4 parameter on a Material Object. |
-| [`setMaterialColorParameter`](class/set-material-color-parameter.md)`(material: MaterialObject, name?: String, value: Color)` | `void` | Sets a named Color parameter on a Material Object. |
-| [`setMaterialTextureParameter`](class/set-material-texture-parameter.md)`(material: MaterialObject, name?: String, value: Asset<Texture>)` | `Promise<void>` | Sets a named Texture parameter on a Material Object, loading the Texture first. Waits: use `await`. |
+| [`setMaterialInstance`](class/set-material-instance.md)`(target: ActorComponent, instance: Asset<MaterialInstance>)` | `Promise<MaterialObject>` | Prepares a Material Instance and assigns it to a mesh component. The existing material remains valid until the replacement is ready. Waits: use `await`. Also `this.setMaterialInstance()` in Code classes of ActorComponent. |
+| [`getMaterialAsset`](class/get-material-asset.md)`(material: MaterialObject)` | `Asset<Material>` | The Material or Material Instance asset a Material Object renders. Also `this.getMaterialAsset()` in Code classes of MaterialObject. |
+| [`getPostProcessEntry`](class/get-post-process-entry.md)`(owner: Object, entryId?: String)` | `MaterialObject` | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. Also `this.getPostProcessEntry()` in Code classes of Object. |
+| [`getMaterialFloatParameter`](class/get-material-float-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Float, found: Bool }` | Returns the current value of a named Float parameter on a Material Object. Also `this.getMaterialFloatParameter()` in Code classes of MaterialObject. |
+| [`getMaterialVector2Parameter`](class/get-material-vector2-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector2, found: Bool }` | Returns the current value of a named Vector2 parameter on a Material Object. Also `this.getMaterialVector2Parameter()` in Code classes of MaterialObject. |
+| [`getMaterialVector3Parameter`](class/get-material-vector3-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector3, found: Bool }` | Returns the current value of a named Vector3 parameter on a Material Object. Also `this.getMaterialVector3Parameter()` in Code classes of MaterialObject. |
+| [`getMaterialVector4Parameter`](class/get-material-vector4-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector4, found: Bool }` | Returns the current value of a named Vector4 parameter on a Material Object. Also `this.getMaterialVector4Parameter()` in Code classes of MaterialObject. |
+| [`getMaterialColorParameter`](class/get-material-color-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Color, found: Bool }` | Returns the current value of a named Color parameter on a Material Object. Also `this.getMaterialColorParameter()` in Code classes of MaterialObject. |
+| [`getMaterialTextureParameter`](class/get-material-texture-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Asset<Texture>, found: Bool }` | Returns the Texture assigned to a named Texture parameter on a Material Object. Also `this.getMaterialTextureParameter()` in Code classes of MaterialObject. |
+| [`resetMaterialFloatParameter`](class/reset-material-float-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Float parameter on a Material Object to its original value. Also `this.resetMaterialFloatParameter()` in Code classes of MaterialObject. |
+| [`resetMaterialVector2Parameter`](class/reset-material-vector2-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector2 parameter on a Material Object to its original value. Also `this.resetMaterialVector2Parameter()` in Code classes of MaterialObject. |
+| [`resetMaterialVector3Parameter`](class/reset-material-vector3-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector3 parameter on a Material Object to its original value. Also `this.resetMaterialVector3Parameter()` in Code classes of MaterialObject. |
+| [`resetMaterialVector4Parameter`](class/reset-material-vector4-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector4 parameter on a Material Object to its original value. Also `this.resetMaterialVector4Parameter()` in Code classes of MaterialObject. |
+| [`resetMaterialColorParameter`](class/reset-material-color-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Color parameter on a Material Object to its original value. Also `this.resetMaterialColorParameter()` in Code classes of MaterialObject. |
+| [`resetMaterialTextureParameter`](class/reset-material-texture-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Texture parameter on a Material Object to its original Texture. Also `this.resetMaterialTextureParameter()` in Code classes of MaterialObject. |
+| [`setMaterialFloatParameter`](class/set-material-float-parameter.md)`(material: MaterialObject, name?: String, value: Float)` | `void` | Sets a named Float parameter on a Material Object. Also `this.setMaterialFloatParameter()` in Code classes of MaterialObject. |
+| [`setMaterialVector2Parameter`](class/set-material-vector2-parameter.md)`(material: MaterialObject, name?: String, value: Vector2)` | `void` | Sets a named Vector2 parameter on a Material Object. Also `this.setMaterialVector2Parameter()` in Code classes of MaterialObject. |
+| [`setMaterialVector3Parameter`](class/set-material-vector3-parameter.md)`(material: MaterialObject, name?: String, value: Vector3)` | `void` | Sets a named Vector3 parameter on a Material Object. Also `this.setMaterialVector3Parameter()` in Code classes of MaterialObject. |
+| [`setMaterialVector4Parameter`](class/set-material-vector4-parameter.md)`(material: MaterialObject, name?: String, value: Vector4)` | `void` | Sets a named Vector4 parameter on a Material Object. Also `this.setMaterialVector4Parameter()` in Code classes of MaterialObject. |
+| [`setMaterialColorParameter`](class/set-material-color-parameter.md)`(material: MaterialObject, name?: String, value: Color)` | `void` | Sets a named Color parameter on a Material Object. Also `this.setMaterialColorParameter()` in Code classes of MaterialObject. |
+| [`setMaterialTextureParameter`](class/set-material-texture-parameter.md)`(material: MaterialObject, name?: String, value: Asset<Texture>)` | `Promise<void>` | Sets a named Texture parameter on a Material Object, loading the Texture first. Waits: use `await`. Also `this.setMaterialTextureParameter()` in Code classes of MaterialObject. |
 
 ## Math
 
@@ -461,8 +461,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`findPathTo`](class/find-path-to.md)`(from: Vector3, to: Vector3)` | `Vector3[]` | Finds a walkable route between two points on the navigation mesh. |
-| [`moveTo`](class/move-to.md)`(target?: Actor, destination: Vector3)` | `void` | Walks the actor to Destination along the navigation mesh. |
-| [`stopMovement`](class/stop-movement.md)`(target?: Actor)` | `void` | Stops an actor that is walking along a navigation path. |
+| [`moveTo`](class/move-to.md)`(target?: Actor, destination: Vector3)` | `void` | Walks the actor to Destination along the navigation mesh. Also `this.moveTo()` in Code classes of Actor. |
+| [`stopMovement`](class/stop-movement.md)`(target?: Actor)` | `void` | Stops an actor that is walking along a navigation path. Also `this.stopMovement()` in Code classes of Actor. |
 | [`isPathValid`](class/is-path-valid.md)`(from: Vector3, to: Vector3)` | `Bool` | Checks whether a walkable route exists between two points. |
 | [`getClosestNavigablePoint`](class/get-closest-navigable-point.md)`(point: Vector3)` | `{ closest: Vector3, found: Bool }` | Finds the point on the navigation mesh nearest to a position. |
 | [`getRandomPointInRadius`](class/get-random-point-in-radius.md)`(center: Vector3, radius: Float)` | `{ point: Vector3, found: Bool }` | Picks a random walkable point within a radius of a position. |
@@ -477,7 +477,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`collectGarbage`](class/collect-garbage.md)`()` | `void` | Collects objects made by Create Object that nothing references any more, at the end of the current tick. Haptic also does this on its own, about once a second. |
 | [`getClass`](class/get-class.md)`(object: Object)` | `Class<Object>` | Returns the object's Class, or None for a missing object. |
 | [`classIsChildOf`](class/class-is-child-of.md)`(testClass: Class<Object>, parentClass: Class<Object>)` | `Bool` | True when Test Class is Parent Class or one of its child Classes. |
-| [`getDisplayName`](class/get-display-name.md)`(object: Object)` | `String` | Returns an actor's or component's name, or the Class of any other object. |
+| [`getDisplayName`](class/get-display-name.md)`(object: Object)` | `String` | Returns an actor's or component's name, or the Class of any other object. Also `this.getDisplayName()` in Code classes of Object. |
 
 ## Particles
 
@@ -493,24 +493,24 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`lineTrace`](class/line-trace.md)`(start: Vector3, end: Vector3, channel?: CollisionChannel, drawDebug?: Bool, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | The first hit along the line from Start to End. |
 | [`sphereOverlapActors`](class/sphere-overlap-actors.md)`(center: Vector3, radius?: Float, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | The actors whose colliders touch the sphere. |
 | [`sphereShapeSweep`](class/sphere-shape-sweep.md)`(start: Vector3, end: Vector3, radius?: Float, channel?: CollisionChannel)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | The first hit of a sphere moved from Start to End. |
-| [`addImpulse`](class/add-impulse.md)`(target?: Actor, impulse: Vector3, strength?: Float)` | `void` | An instant push on a Dynamic Rigid Body. |
-| [`getPhysicsLinearVelocity`](class/get-physics-linear-velocity.md)`(target?: Actor)` | `Vector3` | Target's Rigid Body velocity in units per second, at its center of mass. Zero without a body. |
-| [`setPhysicsLinearVelocity`](class/set-physics-linear-velocity.md)`(target?: Actor, velocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body velocity, in units per second, or adds to it with Add To Current. Only a Dynamic body moves by its velocity. |
-| [`getPhysicsAngularVelocityInDegrees`](class/get-physics-angular-velocity-in-degrees.md)`(target?: Actor)` | `Vector3` | Target's Rigid Body spin in degrees per second about each world axis. Zero without a body. |
-| [`setPhysicsAngularVelocityInDegrees`](class/set-physics-angular-velocity-in-degrees.md)`(target?: Actor, angularVelocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body spin, in degrees per second about each world axis, or adds to it with Add To Current. In 2D only Z turns. |
-| [`addForce`](class/add-force.md)`(target?: Actor, force: Vector3)` | `void` | Pushes Target's Rigid Body for this frame: an impulse of Force times the frame's Delta Seconds, so calling it every frame accelerates the body steadily. |
-| [`addTorque`](class/add-torque.md)`(target?: Actor, torque: Vector3)` | `void` | Twists Target's Rigid Body for this frame about its center of mass: Torque is a world axis whose length is the strength, applied for the frame's Delta Seconds. |
-| [`getMotionType`](class/get-motion-type.md)`(target?: Actor)` | `MotionType` | The Motion Type of Target's Rigid Body. Static when Target has none. |
-| [`setMotionType`](class/set-motion-type.md)`(target?: Actor, motionType?: MotionType)` | `void` | Sets the Motion Type of Target's Rigid Body: Dynamic simulates, Kinematic follows the actor's transform and pushes Dynamic bodies, Static never moves. |
-| [`setActorEnableCollision`](class/set-actor-enable-collision.md)`(target?: Actor, enabled?: Bool)` | `void` | Turns all of Target's collision off or back on. While off, its shapes block and overlap nothing and traces and overlaps skip it; its Rigid Body keeps simulating. |
-| [`getActorEnableCollision`](class/get-actor-enable-collision.md)`(target?: Actor)` | `Bool` | False while Set Actor Enable Collision has turned Target's collision off. |
+| [`addImpulse`](class/add-impulse.md)`(target?: Actor, impulse: Vector3, strength?: Float)` | `void` | An instant push on a Dynamic Rigid Body. Also `this.addImpulse()` in Code classes of Actor. |
+| [`getPhysicsLinearVelocity`](class/get-physics-linear-velocity.md)`(target?: Actor)` | `Vector3` | Target's Rigid Body velocity in units per second, at its center of mass. Zero without a body. Also `this.getPhysicsLinearVelocity()` in Code classes of Actor. |
+| [`setPhysicsLinearVelocity`](class/set-physics-linear-velocity.md)`(target?: Actor, velocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body velocity, in units per second, or adds to it with Add To Current. Only a Dynamic body moves by its velocity. Also `this.setPhysicsLinearVelocity()` in Code classes of Actor. |
+| [`getPhysicsAngularVelocityInDegrees`](class/get-physics-angular-velocity-in-degrees.md)`(target?: Actor)` | `Vector3` | Target's Rigid Body spin in degrees per second about each world axis. Zero without a body. Also `this.getPhysicsAngularVelocityInDegrees()` in Code classes of Actor. |
+| [`setPhysicsAngularVelocityInDegrees`](class/set-physics-angular-velocity-in-degrees.md)`(target?: Actor, angularVelocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body spin, in degrees per second about each world axis, or adds to it with Add To Current. In 2D only Z turns. Also `this.setPhysicsAngularVelocityInDegrees()` in Code classes of Actor. |
+| [`addForce`](class/add-force.md)`(target?: Actor, force: Vector3)` | `void` | Pushes Target's Rigid Body for this frame: an impulse of Force times the frame's Delta Seconds, so calling it every frame accelerates the body steadily. Also `this.addForce()` in Code classes of Actor. |
+| [`addTorque`](class/add-torque.md)`(target?: Actor, torque: Vector3)` | `void` | Twists Target's Rigid Body for this frame about its center of mass: Torque is a world axis whose length is the strength, applied for the frame's Delta Seconds. Also `this.addTorque()` in Code classes of Actor. |
+| [`getMotionType`](class/get-motion-type.md)`(target?: Actor)` | `MotionType` | The Motion Type of Target's Rigid Body. Static when Target has none. Also `this.getMotionType()` in Code classes of Actor. |
+| [`setMotionType`](class/set-motion-type.md)`(target?: Actor, motionType?: MotionType)` | `void` | Sets the Motion Type of Target's Rigid Body: Dynamic simulates, Kinematic follows the actor's transform and pushes Dynamic bodies, Static never moves. Also `this.setMotionType()` in Code classes of Actor. |
+| [`setActorEnableCollision`](class/set-actor-enable-collision.md)`(target?: Actor, enabled?: Bool)` | `void` | Turns all of Target's collision off or back on. While off, its shapes block and overlap nothing and traces and overlaps skip it; its Rigid Body keeps simulating. Also `this.setActorEnableCollision()` in Code classes of Actor. |
+| [`getActorEnableCollision`](class/get-actor-enable-collision.md)`(target?: Actor)` | `Bool` | False while Set Actor Enable Collision has turned Target's collision off. Also `this.getActorEnableCollision()` in Code classes of Actor. |
 | [`boxTrace`](class/box-trace.md)`(start: Vector3, end: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a box of Half Size, turned by Orientation, from Start to End and returns the first thing it hits. |
 | [`capsuleTrace`](class/capsule-trace.md)`(start: Vector3, end: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a capsule from Start to End and returns the first thing it hits. Half Height is the straight part's half length along the capsule's Up axis, which Orientation turns. |
 | [`multiLineTrace`](class/multi-line-trace.md)`(start: Vector3, end: Vector3, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hits: HitResult[], hit: Bool }` | Traces a line from Start to End and returns every actor it passes through as a Hit Result, nearest first, one per actor. |
 | [`multiSphereTrace`](class/multi-sphere-trace.md)`(start: Vector3, end: Vector3, radius?: Float, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hits: HitResult[], hit: Bool }` | Sweeps a sphere from Start to End and returns every actor it touches as a Hit Result, nearest first, one per actor. |
 | [`boxOverlapActors`](class/box-overlap-actors.md)`(center: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | The actors whose collision a box of Half Size at Center, turned by Orientation, overlaps. |
 | [`capsuleOverlapActors`](class/capsule-overlap-actors.md)`(center: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | The actors whose collision a capsule at Center overlaps. Half Height is the straight part's half length along the capsule's Up axis, which Orientation turns. |
-| [`moveCharacter`](class/move-character.md)`(target?: Actor, translation: Vector3, offset?: Float)` | `void` | Moves by a distance, sliding along solid colliders. |
+| [`moveCharacter`](class/move-character.md)`(target?: Actor, translation: Vector3, offset?: Float)` | `void` | Moves by a distance, sliding along solid colliders. Also `this.moveCharacter()` in Code classes of Actor. |
 | [`sampleWaterSurface`](class/sample-water-surface.md)`(worldPosition: Vector3, waterActor?: Actor)` | `{ found: Bool, surfaceHeight: Float, immersionDepth: Float, surfaceNormal: Vector3, waterVelocity: Vector3, bankDistance: Float, waterActor: Actor }` | Samples the rendered water surface at a world position, including Gerstner wave motion. Water Velocity is the current plus, in X and Z, the waves' orbital motion (it rocks back and forth and averages to zero at a fixed point) and, in Y, how fast the surface height changes at this X/Z. |
 
 ## Project
@@ -573,24 +573,24 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`spawnDecal`](class/spawn-decal.md)`(material: Asset<Material>, location: Vector3, rotation: Rotator, size?: Vector3, tint?: Color, opacity?: Float, lifetime?: Float, fadeOutDuration?: Float)` | `void` | Projects a pooled runtime decal of a Decal Material onto world surfaces at a location and orientation. Tint and Opacity multiply the Material's own. Set Lifetime above 0 to expire and optionally fade out automatically. |
 | [`getRenderTargetMode`](class/get-render-target-mode.md)`(renderTarget: Asset<RenderTarget>)` | `RenderTargetMode` | Returns what a Render Target records: Scene Color, Depth Pass or World Normal. |
 | [`getTextureRenderTarget`](class/get-texture-render-target.md)`(texture: Asset<RenderTargetTexture>)` | `Asset<RenderTarget>` | Returns the Render Target that a Render Target Texture displays. |
-| [`captureRenderTarget`](class/capture-render-target.md)`(capture: RenderTargetCapture)` | `void` | Requests one capture now. |
+| [`captureRenderTarget`](class/capture-render-target.md)`(capture: RenderTargetCapture)` | `void` | Requests one capture now. Also `this.captureRenderTarget()` in Code classes of RenderTargetCapture. |
 | [`recaptureReflectionProbes`](class/recapture-reflection-probes.md)`()` | `void` | Recaptures every Reflection Probe in the play world. |
-| [`getCaptureRenderTarget`](class/get-capture-render-target.md)`(capture: RenderTargetCapture)` | `Asset<RenderTarget>` | Returns the Render Target that a Render Target Capture actor draws into. |
-| [`setCaptureRenderTarget`](class/set-capture-render-target.md)`(capture: RenderTargetCapture, renderTarget: Asset<RenderTarget>)` | `void` | Changes the Render Target that a Render Target Capture actor draws into. |
-| [`getCaptureEnabled`](class/get-capture-enabled.md)`(capture: RenderTargetCapture)` | `Bool` | Returns whether a Render Target Capture actor is allowed to capture. |
-| [`setCaptureEnabled`](class/set-capture-enabled.md)`(capture: RenderTargetCapture, enabled: Bool)` | `void` | Turns a Render Target Capture actor on or off. |
-| [`getCaptureEveryFrame`](class/get-capture-every-frame.md)`(capture: RenderTargetCapture)` | `Bool` | Returns whether a Render Target Capture actor updates every frame. |
-| [`setCaptureEveryFrame`](class/set-capture-every-frame.md)`(capture: RenderTargetCapture, everyFrame: Bool)` | `void` | Sets whether a Render Target Capture actor updates every frame. |
-| [`getCaptureOnlyActors`](class/get-capture-only-actors.md)`(capture: RenderTargetCapture)` | `Bool` | Returns whether a capture draws only the actors in its list. |
-| [`setCaptureOnlyActors`](class/set-capture-only-actors.md)`(capture: RenderTargetCapture, onlyActors: Bool)` | `void` | Sets whether a capture draws only the actors in its list. |
-| [`getCaptureActors`](class/get-capture-actors.md)`(capture: RenderTargetCapture)` | `Actor[]` | Returns the list of actors that a capture is limited to. |
-| [`setCaptureActors`](class/set-capture-actors.md)`(capture: RenderTargetCapture, actors: Actor[])` | `void` | Sets the list of actors that a capture is limited to. |
-| [`getCaptureFieldOfView`](class/get-capture-field-of-view.md)`(capture: RenderTargetCapture)` | `Float` | Returns the field of view of a capture actor's camera, in degrees. |
-| [`setCaptureFieldOfView`](class/set-capture-field-of-view.md)`(capture: RenderTargetCapture, fieldOfView: Float)` | `void` | Sets the field of view of a capture actor's camera, in degrees. |
-| [`getCaptureNearClip`](class/get-capture-near-clip.md)`(capture: RenderTargetCapture)` | `Float` | Returns the near clip distance of a capture actor's camera. |
-| [`setCaptureNearClip`](class/set-capture-near-clip.md)`(capture: RenderTargetCapture, nearClip: Float)` | `void` | Sets the near clip distance of a capture actor's camera. |
-| [`getCaptureFarClip`](class/get-capture-far-clip.md)`(capture: RenderTargetCapture)` | `Float` | Returns the far clip distance of a capture actor's camera. |
-| [`setCaptureFarClip`](class/set-capture-far-clip.md)`(capture: RenderTargetCapture, farClip: Float)` | `void` | Sets the far clip distance of a capture actor's camera. |
+| [`getCaptureRenderTarget`](class/get-capture-render-target.md)`(capture: RenderTargetCapture)` | `Asset<RenderTarget>` | Returns the Render Target that a Render Target Capture actor draws into. Also `this.getCaptureRenderTarget()` in Code classes of RenderTargetCapture. |
+| [`setCaptureRenderTarget`](class/set-capture-render-target.md)`(capture: RenderTargetCapture, renderTarget: Asset<RenderTarget>)` | `void` | Changes the Render Target that a Render Target Capture actor draws into. Also `this.setCaptureRenderTarget()` in Code classes of RenderTargetCapture. |
+| [`getCaptureEnabled`](class/get-capture-enabled.md)`(capture: RenderTargetCapture)` | `Bool` | Returns whether a Render Target Capture actor is allowed to capture. Also `this.getCaptureEnabled()` in Code classes of RenderTargetCapture. |
+| [`setCaptureEnabled`](class/set-capture-enabled.md)`(capture: RenderTargetCapture, enabled: Bool)` | `void` | Turns a Render Target Capture actor on or off. Also `this.setCaptureEnabled()` in Code classes of RenderTargetCapture. |
+| [`getCaptureEveryFrame`](class/get-capture-every-frame.md)`(capture: RenderTargetCapture)` | `Bool` | Returns whether a Render Target Capture actor updates every frame. Also `this.getCaptureEveryFrame()` in Code classes of RenderTargetCapture. |
+| [`setCaptureEveryFrame`](class/set-capture-every-frame.md)`(capture: RenderTargetCapture, everyFrame: Bool)` | `void` | Sets whether a Render Target Capture actor updates every frame. Also `this.setCaptureEveryFrame()` in Code classes of RenderTargetCapture. |
+| [`getCaptureOnlyActors`](class/get-capture-only-actors.md)`(capture: RenderTargetCapture)` | `Bool` | Returns whether a capture draws only the actors in its list. Also `this.getCaptureOnlyActors()` in Code classes of RenderTargetCapture. |
+| [`setCaptureOnlyActors`](class/set-capture-only-actors.md)`(capture: RenderTargetCapture, onlyActors: Bool)` | `void` | Sets whether a capture draws only the actors in its list. Also `this.setCaptureOnlyActors()` in Code classes of RenderTargetCapture. |
+| [`getCaptureActors`](class/get-capture-actors.md)`(capture: RenderTargetCapture)` | `Actor[]` | Returns the list of actors that a capture is limited to. Also `this.getCaptureActors()` in Code classes of RenderTargetCapture. |
+| [`setCaptureActors`](class/set-capture-actors.md)`(capture: RenderTargetCapture, actors: Actor[])` | `void` | Sets the list of actors that a capture is limited to. Also `this.setCaptureActors()` in Code classes of RenderTargetCapture. |
+| [`getCaptureFieldOfView`](class/get-capture-field-of-view.md)`(capture: RenderTargetCapture)` | `Float` | Returns the field of view of a capture actor's camera, in degrees. Also `this.getCaptureFieldOfView()` in Code classes of RenderTargetCapture. |
+| [`setCaptureFieldOfView`](class/set-capture-field-of-view.md)`(capture: RenderTargetCapture, fieldOfView: Float)` | `void` | Sets the field of view of a capture actor's camera, in degrees. Also `this.setCaptureFieldOfView()` in Code classes of RenderTargetCapture. |
+| [`getCaptureNearClip`](class/get-capture-near-clip.md)`(capture: RenderTargetCapture)` | `Float` | Returns the near clip distance of a capture actor's camera. Also `this.getCaptureNearClip()` in Code classes of RenderTargetCapture. |
+| [`setCaptureNearClip`](class/set-capture-near-clip.md)`(capture: RenderTargetCapture, nearClip: Float)` | `void` | Sets the near clip distance of a capture actor's camera. Also `this.setCaptureNearClip()` in Code classes of RenderTargetCapture. |
+| [`getCaptureFarClip`](class/get-capture-far-clip.md)`(capture: RenderTargetCapture)` | `Float` | Returns the far clip distance of a capture actor's camera. Also `this.getCaptureFarClip()` in Code classes of RenderTargetCapture. |
+| [`setCaptureFarClip`](class/set-capture-far-clip.md)`(capture: RenderTargetCapture, farClip: Float)` | `void` | Sets the far clip distance of a capture actor's camera. Also `this.setCaptureFarClip()` in Code classes of RenderTargetCapture. |
 
 ## RichText
 
@@ -623,7 +623,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`loadGame`](class/load-game.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String, save: SaveGameInfo }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
 | [`listSaves`](class/list-saves.md)`(profile?: String)` | `Promise<{ error: String, errorCode: String, saves: SaveGameInfo[] }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
 | [`deleteSave`](class/delete-save.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
-| [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Register a spawned actor for persistence. Use a stable custom ID to reconnect it across loads; its Save Game Component selects saved state. |
+| [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Register a spawned actor for persistence. Use a stable custom ID to reconnect it across loads; its Save Game Component selects saved state. Also `this.registerSaveActor()` in Code classes of Actor. |
 | [`registerSaveMigration`](class/register-save-migration.md)`(fromVersion?: Int)` | `void` | Register during On Init or Begin Play, before Load Game. Event On Save Migration receives each registered From Version and can update staged fields. Register every step to the current schema version. |
 
 ## Scalability
@@ -659,25 +659,25 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`changeScene`](class/change-scene.md)`(scene: Asset<Scene>)` | `void` | Leaves the current Scene and loads another. |
 | [`registerScenePostProcessing`](class/register-scene-post-processing.md)`(material: Asset<Material>)` | `MaterialObject` | Adds a post-process Material after the current Scene's post-process passes and returns the new pass's Material Object. |
 | [`unregisterScenePostProcessing`](class/unregister-scene-post-processing.md)`(material: Asset<Material>)` | `void` | Removes the first of the current Scene's post-process passes that uses a Material. |
-| [`getTargetSceneName`](class/get-target-scene-name.md)`(target: SceneStreamingActor)` | `String` | Returns the target Scene asset name of this Scene Streaming Actor. |
-| [`loadSceneAsync`](class/load-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts loading this scene instance while game simulation and the Then pin continue. |
-| [`unloadSceneAsync`](class/unload-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts unloading only this scene instance while game simulation and the Then pin continue. |
-| [`loadSceneBlocking`](class/load-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Pauses game simulation until this scene instance is fully ready, then executes Then. Waits: use `await`. |
-| [`unloadSceneBlocking`](class/unload-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Pauses game simulation until this scene instance is unloaded, then executes Then. Waits: use `await`. |
-| [`isSceneLoaded`](class/is-scene-loaded.md)`(target: SceneStreamingActor)` | `Bool` | True only after all runtime actors and render resources for this scene instance are ready. |
-| [`getSceneLoadProgress`](class/get-scene-load-progress.md)`(target: SceneStreamingActor)` | `Float` | Loading progress from 0 to 1. Fully loaded is 1; unloaded is 0. |
-| [`getSceneState`](class/get-scene-state.md)`(target: SceneStreamingActor)` | `SceneStreamingState` | Returns this instance's Scene Streaming State: Unloaded, Loading, Loaded, or Unloading. |
+| [`getTargetSceneName`](class/get-target-scene-name.md)`(target: SceneStreamingActor)` | `String` | Returns the target Scene asset name of this Scene Streaming Actor. Also `this.getTargetSceneName()` in Code classes of SceneStreamingActor. |
+| [`loadSceneAsync`](class/load-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts loading this scene instance while game simulation and the Then pin continue. Also `this.loadSceneAsync()` in Code classes of SceneStreamingActor. |
+| [`unloadSceneAsync`](class/unload-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts unloading only this scene instance while game simulation and the Then pin continue. Also `this.unloadSceneAsync()` in Code classes of SceneStreamingActor. |
+| [`loadSceneBlocking`](class/load-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Pauses game simulation until this scene instance is fully ready, then executes Then. Waits: use `await`. Also `this.loadSceneBlocking()` in Code classes of SceneStreamingActor. |
+| [`unloadSceneBlocking`](class/unload-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Pauses game simulation until this scene instance is unloaded, then executes Then. Waits: use `await`. Also `this.unloadSceneBlocking()` in Code classes of SceneStreamingActor. |
+| [`isSceneLoaded`](class/is-scene-loaded.md)`(target: SceneStreamingActor)` | `Bool` | True only after all runtime actors and render resources for this scene instance are ready. Also `this.isSceneLoaded()` in Code classes of SceneStreamingActor. |
+| [`getSceneLoadProgress`](class/get-scene-load-progress.md)`(target: SceneStreamingActor)` | `Float` | Loading progress from 0 to 1. Fully loaded is 1; unloaded is 0. Also `this.getSceneLoadProgress()` in Code classes of SceneStreamingActor. |
+| [`getSceneState`](class/get-scene-state.md)`(target: SceneStreamingActor)` | `SceneStreamingState` | Returns this instance's Scene Streaming State: Unloaded, Loading, Loaded, or Unloading. Also `this.getSceneState()` in Code classes of SceneStreamingActor. |
 
 ## SceneLayer
 
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`createSceneLayer`](class/create-scene-layer.md)`(asset: Asset<SceneLayer>, zOrder: Int)` | `Promise<SceneLayer>` | Creates a Scene Layer from an asset and waits until it is ready. Waits: use `await`. |
-| [`removeSceneLayer`](class/remove-scene-layer.md)`(layer: SceneLayer)` | `void` | Removes a Scene Layer and all of its actors. |
+| [`removeSceneLayer`](class/remove-scene-layer.md)`(layer: SceneLayer)` | `void` | Removes a Scene Layer and all of its actors. Also `this.removeSceneLayer()` in Code classes of SceneLayer. |
 | [`clearSceneLayer`](class/clear-scene-layer.md)`()` | `void` | Removes every Scene Layer and its actors. |
 | [`registerSceneLayerPostProcessing`](class/register-scene-layer-post-processing.md)`(material: Asset<Material>)` | `MaterialObject` | Adds a post-process Material after the passes every Scene Layer shares and returns the new pass's Material Object. |
 | [`unregisterSceneLayerPostProcessing`](class/unregister-scene-layer-post-processing.md)`(material: Asset<Material>)` | `void` | Removes the first pass that uses a Material from the post-processing every Scene Layer shares. |
-| [`getOwningSceneLayer`](class/get-owning-scene-layer.md)`(actor?: Actor)` | `SceneLayer` | Returns the Scene Layer an actor belongs to. |
+| [`getOwningSceneLayer`](class/get-owning-scene-layer.md)`(actor?: Actor)` | `SceneLayer` | Returns the Scene Layer an actor belongs to. Also `this.getOwningSceneLayer()` in Code classes of Actor. |
 
 ## String
 
@@ -726,10 +726,10 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getActorTags`](class/get-actor-tags.md)`(target?: Actor)` | `TagContainer` | Returns the actor's Tags: its Class's Tags, the placed actor's own, or what scripts set since. |
-| [`actorHasTag`](class/actor-has-tag.md)`(target?: Actor, tag?: Tag, exactMatch?: Bool)` | `Bool` | True when one of the actor's Tags is Tag or, unless Exact Match is on, a child of it. |
-| [`addActorTag`](class/add-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Gives the actor Tag for the rest of its life, unless removed. |
-| [`removeActorTag`](class/remove-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Takes Tag off the actor; its child Tags stay. |
+| [`getActorTags`](class/get-actor-tags.md)`(target?: Actor)` | `TagContainer` | Returns the actor's Tags: its Class's Tags, the placed actor's own, or what scripts set since. Also `this.getActorTags()` in Code classes of Actor. |
+| [`actorHasTag`](class/actor-has-tag.md)`(target?: Actor, tag?: Tag, exactMatch?: Bool)` | `Bool` | True when one of the actor's Tags is Tag or, unless Exact Match is on, a child of it. Also `this.actorHasTag()` in Code classes of Actor. |
+| [`addActorTag`](class/add-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Gives the actor Tag for the rest of its life, unless removed. Also `this.addActorTag()` in Code classes of Actor. |
+| [`removeActorTag`](class/remove-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Takes Tag off the actor; its child Tags stay. Also `this.removeActorTag()` in Code classes of Actor. |
 | [`getAllActorsWithTag`](class/get-all-actors-with-tag.md)`(tag?: Tag, exactMatch?: Bool)` | `Actor[]` | Returns every actor with Tag or, unless Exact Match is on, a child of it, in spawn order. |
 | [`makeTag`](class/make-tag.md)`(tag?: Tag)` | `Tag` | A Tag selected from the project registry. |
 | [`makeTagContainer`](class/make-tagcontainer.md)`(tags?: TagContainer)` | `TagContainer` | A collection of explicitly selected Tags. |
@@ -773,21 +773,21 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`playTimelineClip`](class/play-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays the clip forwards from where it is. A Once clip at its end starts over. |
-| [`playTimelineClipFromStart`](class/play-timeline-clip-from-start.md)`(target: TimelineClip)` | `void` | Plays the clip forwards from its start. |
-| [`reverseTimelineClip`](class/reverse-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays the clip backwards from where it is. A Once clip at its start starts over from the end. |
-| [`pauseTimelineClip`](class/pause-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops the clip where it is. |
-| [`stopTimelineClip`](class/stop-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops the clip and returns it to the start, or to the end while it plays in reverse. |
-| [`setTimelineClipPosition`](class/set-timeline-clip-position.md)`(target: TimelineClip, time?: Float, fireEvents?: Bool)` | `void` | Moves the clip to Time, in seconds, and applies its values there. With Fire Events, the event keys it passes over fire. |
-| [`setTimelineClipPlayRate`](class/set-timeline-clip-play-rate.md)`(target: TimelineClip, playRate?: Float)` | `void` | Sets how fast the clip plays: 1 is its authored speed in seconds. A negative rate counts as 0; use Reverse to play backwards. |
-| [`setTimelineClipLoopMode`](class/set-timeline-clip-loop-mode.md)`(target: TimelineClip, loopMode?: TimelineLoopMode)` | `void` | Sets whether the clip stops at its end, starts over or turns around. |
-| [`getTimelineClipPosition`](class/get-timeline-clip-position.md)`(target: TimelineClip)` | `Float` | Returns where the clip is, in seconds. |
-| [`getTimelineClipLength`](class/get-timeline-clip-length.md)`(target: TimelineClip)` | `Float` | Returns the clip's Length, in seconds. |
-| [`getTimelineClipPlayRate`](class/get-timeline-clip-play-rate.md)`(target: TimelineClip)` | `Float` | Returns the clip's current Play Rate. |
-| [`isTimelineClipPlaying`](class/is-timeline-clip-playing.md)`(target: TimelineClip)` | `Bool` | Returns true while the clip plays, forwards or in reverse. |
-| [`isTimelineClipReversed`](class/is-timeline-clip-reversed.md)`(target: TimelineClip)` | `Bool` | Returns true when the clip plays, or last played, in reverse. |
-| [`getLoadedTimelineClips`](class/get-loaded-timeline-clips.md)`(target: Timeline)` | `TimelineClip[]` | Every loaded scene clip of the Timeline's asset: the main Scene's first, then the Scene Layer copies' in the order they were created. |
-| [`unbindAllTimelineProxies`](class/unbind-all-timeline-proxies.md)`(target: TimelineClip)` | `void` | Clears every proxy of a Timeline Clip asset instance. |
+| [`playTimelineClip`](class/play-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays the clip forwards from where it is. A Once clip at its end starts over. Also `this.playTimelineClip()` in Code classes of TimelineClip. |
+| [`playTimelineClipFromStart`](class/play-timeline-clip-from-start.md)`(target: TimelineClip)` | `void` | Plays the clip forwards from its start. Also `this.playTimelineClipFromStart()` in Code classes of TimelineClip. |
+| [`reverseTimelineClip`](class/reverse-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays the clip backwards from where it is. A Once clip at its start starts over from the end. Also `this.reverseTimelineClip()` in Code classes of TimelineClip. |
+| [`pauseTimelineClip`](class/pause-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops the clip where it is. Also `this.pauseTimelineClip()` in Code classes of TimelineClip. |
+| [`stopTimelineClip`](class/stop-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops the clip and returns it to the start, or to the end while it plays in reverse. Also `this.stopTimelineClip()` in Code classes of TimelineClip. |
+| [`setTimelineClipPosition`](class/set-timeline-clip-position.md)`(target: TimelineClip, time?: Float, fireEvents?: Bool)` | `void` | Moves the clip to Time, in seconds, and applies its values there. With Fire Events, the event keys it passes over fire. Also `this.setTimelineClipPosition()` in Code classes of TimelineClip. |
+| [`setTimelineClipPlayRate`](class/set-timeline-clip-play-rate.md)`(target: TimelineClip, playRate?: Float)` | `void` | Sets how fast the clip plays: 1 is its authored speed in seconds. A negative rate counts as 0; use Reverse to play backwards. Also `this.setTimelineClipPlayRate()` in Code classes of TimelineClip. |
+| [`setTimelineClipLoopMode`](class/set-timeline-clip-loop-mode.md)`(target: TimelineClip, loopMode?: TimelineLoopMode)` | `void` | Sets whether the clip stops at its end, starts over or turns around. Also `this.setTimelineClipLoopMode()` in Code classes of TimelineClip. |
+| [`getTimelineClipPosition`](class/get-timeline-clip-position.md)`(target: TimelineClip)` | `Float` | Returns where the clip is, in seconds. Also `this.getTimelineClipPosition()` in Code classes of TimelineClip. |
+| [`getTimelineClipLength`](class/get-timeline-clip-length.md)`(target: TimelineClip)` | `Float` | Returns the clip's Length, in seconds. Also `this.getTimelineClipLength()` in Code classes of TimelineClip. |
+| [`getTimelineClipPlayRate`](class/get-timeline-clip-play-rate.md)`(target: TimelineClip)` | `Float` | Returns the clip's current Play Rate. Also `this.getTimelineClipPlayRate()` in Code classes of TimelineClip. |
+| [`isTimelineClipPlaying`](class/is-timeline-clip-playing.md)`(target: TimelineClip)` | `Bool` | Returns true while the clip plays, forwards or in reverse. Also `this.isTimelineClipPlaying()` in Code classes of TimelineClip. |
+| [`isTimelineClipReversed`](class/is-timeline-clip-reversed.md)`(target: TimelineClip)` | `Bool` | Returns true when the clip plays, or last played, in reverse. Also `this.isTimelineClipReversed()` in Code classes of TimelineClip. |
+| [`getLoadedTimelineClips`](class/get-loaded-timeline-clips.md)`(target: Timeline)` | `TimelineClip[]` | Every loaded scene clip of the Timeline's asset: the main Scene's first, then the Scene Layer copies' in the order they were created. Also `this.getLoadedTimelineClips()` in Code classes of Timeline. |
+| [`unbindAllTimelineProxies`](class/unbind-all-timeline-proxies.md)`(target: TimelineClip)` | `void` | Clears every proxy of a Timeline Clip asset instance. Also `this.unbindAllTimelineProxies()` in Code classes of TimelineClip. |
 
 ## Timers
 
@@ -809,41 +809,41 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getActorLocation`](class/get-actor-location.md)`(target?: Actor)` | `Vector3` | Returns an actor's location as a vector. |
-| [`setActorLocation`](class/set-actor-location.md)`(target?: Actor, location: Vector3)` | `void` | Moves an actor to a new location. |
-| [`getActorRotation`](class/get-actor-rotation.md)`(target?: Actor)` | `Rotator` | Returns an actor's rotation as a rotator in degrees. |
-| [`setActorRotation`](class/set-actor-rotation.md)`(target?: Actor, rotation: Rotator)` | `void` | Sets an actor's rotation from pitch, yaw and roll angles in degrees. |
-| [`getActorScale`](class/get-actor-scale.md)`(target?: Actor)` | `Vector3` | Returns an actor's scale on each axis as a vector. |
-| [`setActorScale`](class/set-actor-scale.md)`(target?: Actor, scale: Vector3)` | `void` | Sets the scale of an actor on each axis. |
-| [`getActorTransform`](class/get-actor-transform.md)`(target?: Actor)` | `Transform` | Returns an actor's location, rotation and scale as one transform. |
-| [`setActorTransform`](class/set-actor-transform.md)`(target?: Actor, transform: Transform)` | `void` | Sets an actor's location, rotation and scale from one transform. |
-| [`getActorForwardVector`](class/get-actor-forward-vector.md)`(target?: Actor)` | `Vector3` | Returns the direction an actor faces, as a unit vector along its forward axis. |
-| [`getActorRightVector`](class/get-actor-right-vector.md)`(target?: Actor)` | `Vector3` | Returns the direction to an actor's right, as a unit vector along its right axis. |
-| [`getActorUpVector`](class/get-actor-up-vector.md)`(target?: Actor)` | `Vector3` | Returns the direction above an actor, as a unit vector along its up axis. |
-| [`addActorWorldOffset`](class/add-actor-world-offset.md)`(target?: Actor, offset: Vector3)` | `void` | Moves an actor by adding an offset to its current location. |
-| [`getComponentRelativeLocation`](class/get-component-relative-location.md)`(target: ActorComponent)` | `Vector3` | Returns the component's location relative to the component it is attached to, or to its actor. |
-| [`setComponentRelativeLocation`](class/set-component-relative-location.md)`(target: ActorComponent, newLocation?: Vector3)` | `void` | Sets the component's location relative to the component it is attached to, or to its actor. |
-| [`getComponentRelativeRotation`](class/get-component-relative-rotation.md)`(target: ActorComponent)` | `Rotator` | Returns the component's rotation relative to the component it is attached to, or to its actor. |
-| [`setComponentRelativeRotation`](class/set-component-relative-rotation.md)`(target: ActorComponent, newRotation?: Rotator)` | `void` | Sets the component's rotation relative to the component it is attached to, or to its actor. |
-| [`getComponentRelativeScale`](class/get-component-relative-scale.md)`(target: ActorComponent)` | `Vector3` | Returns the component's scale relative to the component it is attached to, or to its actor. |
-| [`setComponentRelativeScale`](class/set-component-relative-scale.md)`(target: ActorComponent, newScale?: Vector3)` | `void` | Sets the component's scale relative to the component it is attached to, or to its actor. |
-| [`getComponentRelativeTransform`](class/get-component-relative-transform.md)`(target: ActorComponent)` | `Transform` | Returns the component's transform relative to the component it is attached to, or to its actor. |
-| [`setComponentRelativeTransform`](class/set-component-relative-transform.md)`(target: ActorComponent, newTransform: Transform)` | `void` | Sets the component's transform relative to the component it is attached to, or to its actor. |
-| [`getComponentWorldLocation`](class/get-component-world-location.md)`(target: ActorComponent)` | `Vector3` | Returns the component's location in the world. |
-| [`setComponentWorldLocation`](class/set-component-world-location.md)`(target: ActorComponent, newLocation?: Vector3)` | `void` | Sets the component's location in the world; it stays attached and keeps that place until its parent moves. |
-| [`getComponentWorldRotation`](class/get-component-world-rotation.md)`(target: ActorComponent)` | `Rotator` | Returns the component's rotation in the world. |
-| [`setComponentWorldRotation`](class/set-component-world-rotation.md)`(target: ActorComponent, newRotation?: Rotator)` | `void` | Sets the component's rotation in the world; it stays attached and keeps that place until its parent moves. |
-| [`getComponentWorldScale`](class/get-component-world-scale.md)`(target: ActorComponent)` | `Vector3` | Returns the component's scale in the world. |
-| [`setComponentWorldScale`](class/set-component-world-scale.md)`(target: ActorComponent, newScale?: Vector3)` | `void` | Sets the component's scale in the world; it stays attached and keeps that place until its parent moves. |
-| [`getComponentWorldTransform`](class/get-component-world-transform.md)`(target: ActorComponent)` | `Transform` | Returns the component's transform in the world. |
-| [`setComponentWorldTransform`](class/set-component-world-transform.md)`(target: ActorComponent, newTransform: Transform)` | `void` | Sets the component's transform in the world; it stays attached and keeps that place until its parent moves. |
-| [`getComponentForwardVector`](class/get-component-forward-vector.md)`(target: ActorComponent)` | `Vector3` | Returns the component's forward direction in the world, of length 1. |
-| [`getComponentRightVector`](class/get-component-right-vector.md)`(target: ActorComponent)` | `Vector3` | Returns the component's right direction in the world, of length 1. |
-| [`getComponentUpVector`](class/get-component-up-vector.md)`(target: ActorComponent)` | `Vector3` | Returns the component's up direction in the world, of length 1. |
-| [`addActorLocalOffset`](class/add-actor-local-offset.md)`(target?: Actor, deltaLocation?: Vector3)` | `void` | Moves the actor along its own axes, as its rotation turns them; its scale does not stretch the move. |
-| [`addActorLocalRotation`](class/add-actor-local-rotation.md)`(target?: Actor, deltaRotation?: Rotator)` | `void` | Turns the actor about its own axes. |
-| [`addActorWorldRotation`](class/add-actor-world-rotation.md)`(target?: Actor, deltaRotation?: Rotator)` | `void` | Turns the actor about the world's axes. |
-| [`teleport`](class/teleport.md)`(target?: Actor, destLocation?: Vector3, destRotation?: Rotator, resetVelocity?: Bool)` | `void` | Moves and turns the actor at once, without sweeping through what lies between. |
+| [`getActorLocation`](class/get-actor-location.md)`(target?: Actor)` | `Vector3` | Returns an actor's location as a vector. Also `this.getActorLocation()` in Code classes of Actor. |
+| [`setActorLocation`](class/set-actor-location.md)`(target?: Actor, location: Vector3)` | `void` | Moves an actor to a new location. Also `this.setActorLocation()` in Code classes of Actor. |
+| [`getActorRotation`](class/get-actor-rotation.md)`(target?: Actor)` | `Rotator` | Returns an actor's rotation as a rotator in degrees. Also `this.getActorRotation()` in Code classes of Actor. |
+| [`setActorRotation`](class/set-actor-rotation.md)`(target?: Actor, rotation: Rotator)` | `void` | Sets an actor's rotation from pitch, yaw and roll angles in degrees. Also `this.setActorRotation()` in Code classes of Actor. |
+| [`getActorScale`](class/get-actor-scale.md)`(target?: Actor)` | `Vector3` | Returns an actor's scale on each axis as a vector. Also `this.getActorScale()` in Code classes of Actor. |
+| [`setActorScale`](class/set-actor-scale.md)`(target?: Actor, scale: Vector3)` | `void` | Sets the scale of an actor on each axis. Also `this.setActorScale()` in Code classes of Actor. |
+| [`getActorTransform`](class/get-actor-transform.md)`(target?: Actor)` | `Transform` | Returns an actor's location, rotation and scale as one transform. Also `this.getActorTransform()` in Code classes of Actor. |
+| [`setActorTransform`](class/set-actor-transform.md)`(target?: Actor, transform: Transform)` | `void` | Sets an actor's location, rotation and scale from one transform. Also `this.setActorTransform()` in Code classes of Actor. |
+| [`getActorForwardVector`](class/get-actor-forward-vector.md)`(target?: Actor)` | `Vector3` | Returns the direction an actor faces, as a unit vector along its forward axis. Also `this.getActorForwardVector()` in Code classes of Actor. |
+| [`getActorRightVector`](class/get-actor-right-vector.md)`(target?: Actor)` | `Vector3` | Returns the direction to an actor's right, as a unit vector along its right axis. Also `this.getActorRightVector()` in Code classes of Actor. |
+| [`getActorUpVector`](class/get-actor-up-vector.md)`(target?: Actor)` | `Vector3` | Returns the direction above an actor, as a unit vector along its up axis. Also `this.getActorUpVector()` in Code classes of Actor. |
+| [`addActorWorldOffset`](class/add-actor-world-offset.md)`(target?: Actor, offset: Vector3)` | `void` | Moves an actor by adding an offset to its current location. Also `this.addActorWorldOffset()` in Code classes of Actor. |
+| [`getComponentRelativeLocation`](class/get-component-relative-location.md)`(target: ActorComponent)` | `Vector3` | Returns the component's location relative to the component it is attached to, or to its actor. Also `this.getComponentRelativeLocation()` in Code classes of ActorComponent. |
+| [`setComponentRelativeLocation`](class/set-component-relative-location.md)`(target: ActorComponent, newLocation?: Vector3)` | `void` | Sets the component's location relative to the component it is attached to, or to its actor. Also `this.setComponentRelativeLocation()` in Code classes of ActorComponent. |
+| [`getComponentRelativeRotation`](class/get-component-relative-rotation.md)`(target: ActorComponent)` | `Rotator` | Returns the component's rotation relative to the component it is attached to, or to its actor. Also `this.getComponentRelativeRotation()` in Code classes of ActorComponent. |
+| [`setComponentRelativeRotation`](class/set-component-relative-rotation.md)`(target: ActorComponent, newRotation?: Rotator)` | `void` | Sets the component's rotation relative to the component it is attached to, or to its actor. Also `this.setComponentRelativeRotation()` in Code classes of ActorComponent. |
+| [`getComponentRelativeScale`](class/get-component-relative-scale.md)`(target: ActorComponent)` | `Vector3` | Returns the component's scale relative to the component it is attached to, or to its actor. Also `this.getComponentRelativeScale()` in Code classes of ActorComponent. |
+| [`setComponentRelativeScale`](class/set-component-relative-scale.md)`(target: ActorComponent, newScale?: Vector3)` | `void` | Sets the component's scale relative to the component it is attached to, or to its actor. Also `this.setComponentRelativeScale()` in Code classes of ActorComponent. |
+| [`getComponentRelativeTransform`](class/get-component-relative-transform.md)`(target: ActorComponent)` | `Transform` | Returns the component's transform relative to the component it is attached to, or to its actor. Also `this.getComponentRelativeTransform()` in Code classes of ActorComponent. |
+| [`setComponentRelativeTransform`](class/set-component-relative-transform.md)`(target: ActorComponent, newTransform: Transform)` | `void` | Sets the component's transform relative to the component it is attached to, or to its actor. Also `this.setComponentRelativeTransform()` in Code classes of ActorComponent. |
+| [`getComponentWorldLocation`](class/get-component-world-location.md)`(target: ActorComponent)` | `Vector3` | Returns the component's location in the world. Also `this.getComponentWorldLocation()` in Code classes of ActorComponent. |
+| [`setComponentWorldLocation`](class/set-component-world-location.md)`(target: ActorComponent, newLocation?: Vector3)` | `void` | Sets the component's location in the world; it stays attached and keeps that place until its parent moves. Also `this.setComponentWorldLocation()` in Code classes of ActorComponent. |
+| [`getComponentWorldRotation`](class/get-component-world-rotation.md)`(target: ActorComponent)` | `Rotator` | Returns the component's rotation in the world. Also `this.getComponentWorldRotation()` in Code classes of ActorComponent. |
+| [`setComponentWorldRotation`](class/set-component-world-rotation.md)`(target: ActorComponent, newRotation?: Rotator)` | `void` | Sets the component's rotation in the world; it stays attached and keeps that place until its parent moves. Also `this.setComponentWorldRotation()` in Code classes of ActorComponent. |
+| [`getComponentWorldScale`](class/get-component-world-scale.md)`(target: ActorComponent)` | `Vector3` | Returns the component's scale in the world. Also `this.getComponentWorldScale()` in Code classes of ActorComponent. |
+| [`setComponentWorldScale`](class/set-component-world-scale.md)`(target: ActorComponent, newScale?: Vector3)` | `void` | Sets the component's scale in the world; it stays attached and keeps that place until its parent moves. Also `this.setComponentWorldScale()` in Code classes of ActorComponent. |
+| [`getComponentWorldTransform`](class/get-component-world-transform.md)`(target: ActorComponent)` | `Transform` | Returns the component's transform in the world. Also `this.getComponentWorldTransform()` in Code classes of ActorComponent. |
+| [`setComponentWorldTransform`](class/set-component-world-transform.md)`(target: ActorComponent, newTransform: Transform)` | `void` | Sets the component's transform in the world; it stays attached and keeps that place until its parent moves. Also `this.setComponentWorldTransform()` in Code classes of ActorComponent. |
+| [`getComponentForwardVector`](class/get-component-forward-vector.md)`(target: ActorComponent)` | `Vector3` | Returns the component's forward direction in the world, of length 1. Also `this.getComponentForwardVector()` in Code classes of ActorComponent. |
+| [`getComponentRightVector`](class/get-component-right-vector.md)`(target: ActorComponent)` | `Vector3` | Returns the component's right direction in the world, of length 1. Also `this.getComponentRightVector()` in Code classes of ActorComponent. |
+| [`getComponentUpVector`](class/get-component-up-vector.md)`(target: ActorComponent)` | `Vector3` | Returns the component's up direction in the world, of length 1. Also `this.getComponentUpVector()` in Code classes of ActorComponent. |
+| [`addActorLocalOffset`](class/add-actor-local-offset.md)`(target?: Actor, deltaLocation?: Vector3)` | `void` | Moves the actor along its own axes, as its rotation turns them; its scale does not stretch the move. Also `this.addActorLocalOffset()` in Code classes of Actor. |
+| [`addActorLocalRotation`](class/add-actor-local-rotation.md)`(target?: Actor, deltaRotation?: Rotator)` | `void` | Turns the actor about its own axes. Also `this.addActorLocalRotation()` in Code classes of Actor. |
+| [`addActorWorldRotation`](class/add-actor-world-rotation.md)`(target?: Actor, deltaRotation?: Rotator)` | `void` | Turns the actor about the world's axes. Also `this.addActorWorldRotation()` in Code classes of Actor. |
+| [`teleport`](class/teleport.md)`(target?: Actor, destLocation?: Vector3, destRotation?: Rotator, resetVelocity?: Bool)` | `void` | Moves and turns the actor at once, without sweeping through what lies between. Also `this.teleport()` in Code classes of Actor. |
 | [`makeTransform`](class/make-transform.md)`(location: Vector3, rotation: Rotator, scale?: Vector3)` | `Transform` | Builds a transform from a location, a rotation and an optional scale. |
 | [`breakTransform`](class/break-transform.md)`(value: Transform)` | `{ location: Vector3, rotation: Rotator, scale: Vector3 }` | Splits a transform into its location, rotation and scale. |
 
@@ -851,27 +851,27 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`tweenActorLocation`](class/tween-actor-location.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenActorRotation`](class/tween-actor-rotation.md)`(target?: Actor, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenActorScale`](class/tween-actor-scale.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenActorTransform`](class/tween-actor-transform.md)`(target?: Actor, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenComponentLocation`](class/tween-component-location.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenComponentRotation`](class/tween-component-rotation.md)`(target: ActorComponent, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenComponentScale`](class/tween-component-scale.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenComponentTransform`](class/tween-component-transform.md)`(target: ActorComponent, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tween2dOpacity`](class/tween-2d-opacity.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tween2dTint`](class/tween-2d-tint.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenAnchorOffset`](class/tween-anchor-offset.md)`(target: 2DAnchorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenScrollOffset`](class/tween-scroll-offset.md)`(target: 2DScrollBoxComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenLayoutSize`](class/tween-layout-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenTextFontSize`](class/tween-text-font-size.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenTextColor`](class/tween-text-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenTextOutline`](class/tween-text-outline.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenTextOutlineColor`](class/tween-text-outline-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenTextWrapSize`](class/tween-text-wrap-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenLayerCameraLocation`](class/tween-layer-camera-location.md)`(target: LayerCamera, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenLayerCameraRotation`](class/tween-layer-camera-rotation.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenLayerCameraZoom`](class/tween-layer-camera-zoom.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
+| [`tweenActorLocation`](class/tween-actor-location.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorLocation()` in Code classes of Actor. |
+| [`tweenActorRotation`](class/tween-actor-rotation.md)`(target?: Actor, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorRotation()` in Code classes of Actor. |
+| [`tweenActorScale`](class/tween-actor-scale.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorScale()` in Code classes of Actor. |
+| [`tweenActorTransform`](class/tween-actor-transform.md)`(target?: Actor, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorTransform()` in Code classes of Actor. |
+| [`tweenComponentLocation`](class/tween-component-location.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentLocation()` in Code classes of ActorComponent. |
+| [`tweenComponentRotation`](class/tween-component-rotation.md)`(target: ActorComponent, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentRotation()` in Code classes of ActorComponent. |
+| [`tweenComponentScale`](class/tween-component-scale.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentScale()` in Code classes of ActorComponent. |
+| [`tweenComponentTransform`](class/tween-component-transform.md)`(target: ActorComponent, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentTransform()` in Code classes of ActorComponent. |
+| [`tween2dOpacity`](class/tween-2d-opacity.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tween2dOpacity()` in Code classes of ActorComponent. |
+| [`tween2dTint`](class/tween-2d-tint.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tween2dTint()` in Code classes of ActorComponent. |
+| [`tweenAnchorOffset`](class/tween-anchor-offset.md)`(target: 2DAnchorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenAnchorOffset()` in Code classes of 2DAnchorComponent. |
+| [`tweenScrollOffset`](class/tween-scroll-offset.md)`(target: 2DScrollBoxComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenScrollOffset()` in Code classes of 2DScrollBoxComponent. |
+| [`tweenLayoutSize`](class/tween-layout-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenLayoutSize()` in Code classes of ActorComponent. |
+| [`tweenTextFontSize`](class/tween-text-font-size.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextFontSize()` in Code classes of ActorComponent. |
+| [`tweenTextColor`](class/tween-text-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextColor()` in Code classes of ActorComponent. |
+| [`tweenTextOutline`](class/tween-text-outline.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextOutline()` in Code classes of ActorComponent. |
+| [`tweenTextOutlineColor`](class/tween-text-outline-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextOutlineColor()` in Code classes of ActorComponent. |
+| [`tweenTextWrapSize`](class/tween-text-wrap-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextWrapSize()` in Code classes of ActorComponent. |
+| [`tweenLayerCameraLocation`](class/tween-layer-camera-location.md)`(target: LayerCamera, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenLayerCameraLocation()` in Code classes of LayerCamera. |
+| [`tweenLayerCameraRotation`](class/tween-layer-camera-rotation.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenLayerCameraRotation()` in Code classes of LayerCamera. |
+| [`tweenLayerCameraZoom`](class/tween-layer-camera-zoom.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenLayerCameraZoom()` in Code classes of LayerCamera. |
 
 ## Vector
 

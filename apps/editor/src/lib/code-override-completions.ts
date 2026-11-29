@@ -21,6 +21,8 @@ export interface CodeParentMembers {
   members: readonly CodeBaseMember[];
   /** Its Code ancestors' public methods, nearest first. */
   ancestorMethods: readonly CodeAncestorMethod[];
+  /** The engine base it extends, whose engine members `this.` also lists (`code-api-members.ts`). */
+  engineBase?: string;
 }
 
 type StubMember = Pick<CodeBaseMember, "name" | "params" | "returns"> & { description?: string };

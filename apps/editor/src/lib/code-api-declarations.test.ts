@@ -5,12 +5,19 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { ASSET_TYPES } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath } from "./code-api";
-import { engineApiDeclarations } from "./code-api-declarations";
+import { engineApiDeclarations, engineMemberDeclarations } from "./code-api-declarations";
+import { codeApiMembersOf } from "./code-api-members";
 
 /** Type-checks `source` against the declarations; the problems' messages. */
 function check(source: string): string[] {
   const dir = mkdtempSync(path.join(tmpdir(), "haptic-api-types-"));
-  writeFileSync(path.join(dir, "haptic.d.ts"), engineApiDeclarations(codeNodeApi(), codeNodeApiMath(), ASSET_TYPES));
+  const members = new Map(["Actor", "ActorComponent", "SceneLayerActorSwitcher"].map((base) => [base, codeApiMembersOf(base).map((member) => ({
+    name: member.name, kind: member.kind, async: member.async, readOnly: member.readOnly, fn: member.fn,
+  }))]));
+  writeFileSync(path.join(dir, "haptic.d.ts"), engineApiDeclarations(codeNodeApi(), codeNodeApiMath(), ASSET_TYPES) +
+    engineMemberDeclarations(members, ASSET_TYPES) +
+    // What the base class declarations will say, merging each base's engine members.
+    "declare class Actor { readonly self: any; }\ninterface Actor extends ActorEngineMembers {}\n");
   writeFileSync(path.join(dir, "door.ts"), source);
   const program = ts.createProgram([path.join(dir, "haptic.d.ts"), path.join(dir, "door.ts")], {
     strict: true, noEmit: true, target: ts.ScriptTarget.ES2022, lib: ["lib.es2022.d.ts"], types: [],
@@ -31,6 +38,27 @@ Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#s
 const unbind: () => void = Engine.GlobalEvents.bind<{ Points: number }>("assets/Scored.globalevent.hasset#scored", (fields) => { const points: number = fields.Points; void points; });
 void spawn; void at; void half; void unbind;
 `)).toEqual([]);
+  });
+
+  it("type the engine members a class has on this", () => {
+    expect(check(`
+class Mover extends Actor {
+  step(): number {
+    this.setActorLocation({ x: 1, y: 2, z: 3 });
+    const at: { x: number; y: number; z: number } = this.getActorLocation();
+    this.addActorWorldOffset(at);
+    return this.getDistanceTo(this.self);
+  }
+}
+void Mover;
+`)).toEqual([]);
+    expect(check(`
+class Wrong extends Actor { step() { this.setActorLocation("here"); this.getComponentRelativeLocation(); } }
+void Wrong;
+`)).toEqual([
+      expect.stringMatching(/Argument of type 'string' is not assignable/),
+      expect.stringMatching(/Property 'getComponentRelativeLocation' does not exist on type 'Wrong'/),
+    ]);
   });
 
   it("type a Global Event's fields as the code declares them", () => {

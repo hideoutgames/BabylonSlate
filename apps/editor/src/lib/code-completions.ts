@@ -3,7 +3,7 @@ import type { CodeBaseMember } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import type { CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
-import { codeApiCompletions } from "./code-api-completions";
+import { codeApiCompletions, withEngineMembers } from "./code-api-completions";
 
 /** What every Code class has from its base class (`CodeClassTable`'s root class). */
 export const CODE_BASE_MEMBERS: readonly Completion[] = [
@@ -71,6 +71,8 @@ export function codeCompletionSource(
       ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10 })),
     ];
     const options = [...new Map([...own, ...CODE_BASE_MEMBERS].map((option) => [option.label, option])).values()];
-    return { from: ownMember.from + "this.".length, options, validFor: /^[\w$]*$/ };
+    const result = { from: ownMember.from + "this.".length, options, validFor: /^[\w$]*$/ };
+    // Then the engine members the class's base gives `this` (`this.getActorLocation()`), after its own and the base API.
+    return withEngineMembers(result, parents?.engineBase);
   };
 }
