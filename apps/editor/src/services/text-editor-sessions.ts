@@ -86,6 +86,36 @@ export function patchTextEditorSession(id: string, patch: Partial<Omit<TextEdito
   if (current) upsertTextEditorSession({ ...current, ...patch });
 }
 
+/**
+ * Follows the owning document to a new path (a rename or move): every session
+ * of `oldSourceId` takes `newSourceId` and its binding the new path. Returns the
+ * old and new session ids, so their tabs can follow too.
+ */
+export function repathTextEditorSessions(
+  oldSourceId: string,
+  newSourceId: string,
+  newPath: string,
+): Array<{ oldId: string; newId: string }> {
+  const moved: Array<{ oldId: string; newId: string }> = [];
+  const next = new Map<string, TextEditorSession>();
+  for (const session of sessions.values()) {
+    if (session.sourceDocumentId !== oldSourceId) {
+      next.set(session.id, session);
+      continue;
+    }
+    const id = textEditorSessionId(newSourceId, session.id.slice(oldSourceId.length + 1));
+    moved.push({ oldId: session.id, newId: id });
+    next.set(id, Object.freeze({
+      ...session,
+      id,
+      sourceDocumentId: newSourceId,
+      binding: { ...session.binding, source: { ...session.binding.source, path: newPath } },
+    }));
+  }
+  if (moved.length > 0) publish(next);
+  return moved;
+}
+
 export function removeTextEditorSession(id: string): void {
   if (!sessions.has(id)) return;
   const next = new Map(sessions);
