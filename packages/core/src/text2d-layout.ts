@@ -685,13 +685,14 @@ export function measureText2DFontMetricsTable(source: Text2DFontSource, requests
   for (const { stack, pixelSize, ch, variant } of requests) {
     const bold = variant >= 2, italic = variant % 2 === 1;
     if (pixelSize > 0) {
+      const raw = source.pixelGlyph(stack, pixelSize, ch, bold, italic);
+      if (!raw) continue;
       const face = table.pixel[`${stack}|${pixelSize}`] ??= { lines: [null, null, null, null], glyphs: [{}, {}, {}, {}] };
       if (!face.lines[variant]) {
         const line = source.pixelLine(stack, pixelSize, bold, italic);
         if (line) face.lines[variant] = [line.ascent, line.descent];
       }
-      const raw = source.pixelGlyph(stack, pixelSize, ch, bold, italic);
-      if (raw) face.glyphs[variant]![ch] = [raw.advance, raw.left, raw.right];
+      face.glyphs[variant]![ch] = [raw.advance, raw.left, raw.right];
       continue;
     }
     const raw = source.glyph(stack, ch, bold, italic);

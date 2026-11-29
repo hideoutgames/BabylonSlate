@@ -145,7 +145,8 @@ export function overlayTextSize(properties: Record<string, unknown>, classId: st
   const wrap = width !== undefined ? width * ppu : parsed.wrapWidth;
   const layout = cachedTextLayout(properties, rich, ppu, options.text, width !== undefined ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
-  const extent = rich && parsed.appearSizeToRevealed && parsed.appearModes.length > 0 && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
+  // The runtime sets the key only while a Size To Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
+  const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
   return [wrap > 0 ? wrap / ppu : extent.width, parsed.wrapHeight > 0 ? parsed.wrapHeight / ppu : extent.height];
 }
 
