@@ -316,14 +316,14 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 
 ## Input
 
-- One normalised stream from touch/pointer, gamepad, keyboard and mouse. Gamepads are polled once per frame on the main thread into the same tick-stamped ring buffer; the worker sees only actions and axes.
+- One normalised stream from touch/pointer, gamepad, keyboard and mouse. Gamepads are polled once per frame on the main thread into the same ring buffer, which each frame signal drains and carries; the worker sees only actions and axes.
 - Mappings live in InputAction / InputAxis assets with stable binding ids so player overrides survive renames. Only the Basic 3D template ships starter Input assets.
 - Touch axes come from SceneLayer `2DJoystickComponent` controls. There is no Set Input Mode.
 - Every finger, pen tip and left mouse button is a touch with a stable finger slot, read by the touch nodes; the first one is still Mouse Left and the cursor. Pointers that SceneLayer joysticks, 2D controls or scroll drags own never reach game input.
 - Gestures (tap, double tap, long press, swipes, pinch, two-finger rotate and drag) are `touch` binding codes recognized in the resolver with fixed thresholds; there are no gesture nodes or settings.
 - Device motion (Tilt X/Y, Shake, Get Device Motion, Calibrate Tilt) starts only when a game uses it; iOS permission is asked on the next tap, never at load.
 - Vibrate Device uses the Web Vibration API only: Android browsers and the Android app vibrate, iOS never does. Named haptic styles wait for a native game export.
-- Every event is stamped with the tick it applies to; input is tested by feeding synthetic streams to the deterministic harness.
+- Every event is stamped with the frame it travels in (the frame signal's serial); input is tested by feeding synthetic streams to the deterministic harness.
 - The game canvas uses pointer capture and `touch-action: none`. Focused UI (text fields, buttons, modals) owns keys before gameplay.
 - Text: 3D Text is a flat TypeFace mesh (`CreateTextShapePaths` + `CreatePolygon` + `earcut`); 2D text uses Bitmap FontFace quads with optional MSDF; CSS FontFace registration from bytes is the only way custom fonts reach rendering. Fonts load before the text that uses them is built, and a face that cannot load fails its Scene or Scene Layer load instead of drawing a fallback. Font metrics are main-thread only.
 

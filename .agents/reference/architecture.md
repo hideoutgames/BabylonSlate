@@ -49,9 +49,9 @@ React UI ── edit commands ──▶ DocumentEditingService / DocumentService
    │  light UI → viewport messages: engineCommandBus ──▶ editor viewport (render)
    │  Play: PlayContentService collects the open scene, assets and compiled scripts
    ▼
-bridge host (game-worker-host.ts) ── control msgs + tick-stamped input ring ──▶ game worker
+bridge host (game-worker-host.ts) ── control msgs + one frame signal per presented frame (with its input) ──▶ game worker
                                                          (driver, once per frame: input → scripts → 0–4 fixed physics steps → publish)
-   ◀── pose snapshots (SAB or transferable)  +  ordered commands (spawn, assignMesh, playSound, print, …)
+   ◀── pose snapshots (SAB or transferable)  +  ordered commands (spawn, assignMesh, playSound, print, …)  +  frameDone
    ▼
 render: snapshot apply + command handlers on the Play Scene of the shared Engine ──▶ registerView canvas
 ```
@@ -59,7 +59,7 @@ render: snapshot apply + command handlers on the Play Scene of the shared Engine
 - One Engine per open project; editor viewports, Prefab/Material previews and overlay Play are Scenes or views on it. Preview Build runs `apps/player` in an iframe with its own Engine.
 - The game worker owns simulation: scripts, physics (direct `@babylonjs/havok` WASM and Rapier2D WASM), navigation, Animation Graph and behaviour-tree evaluation. The main thread owns rendering, audio and fonts. Zero `@babylonjs/core` code crosses into the worker.
 - Poses travel only through the snapshot buffer; structural changes travel only as ordered commands. Graph execution emits commands and never touches Babylon.
-- The worker runs one game frame per scheduler callback (`RuntimeDriver.frame`, [`tick-pipeline.ts`](../../packages/runtime/src/tick-pipeline.ts)): logic once with the frame's clamped real delta × time dilation, physics at the fixed step from a real-time accumulator, one snapshot per frame stamped with the frame's host time. In-process hosts call `frame` from their own animation-frame loop; `tick()` (Step, tests) is one fixed-step frame with one physics step.
+- The page paces the game: the Play view's game-frame cadence (the frame cap on the frame clock, apart from draw admission) drives one `HostFrameDriver` ([`frame-signal.ts`](../../packages/bridge/src/frame-signal.ts)), shared by editor Play and the player. A worker gets one `frame` signal per tick, at most one in flight, and runs one game frame for it (`RuntimeDriver.frame`, [`tick-pipeline.ts`](../../packages/runtime/src/tick-pipeline.ts)): logic once with the frame's clamped, smoothed delta × time dilation, physics at the fixed step from a real-time accumulator, one snapshot per frame stamped with the signal's frame time, then `frameDone`. Frame k + 1 shows logic frame k as it is (paired); in-process, the tick runs the frame before the view samples, so a frame shows its own logic. `tick()` (Step, tests) is one fixed-step frame with one physics step. Details: [bridge.md](architecture/bridge.md#frame-signals), [render.md](architecture/render.md#play-presentation-and-editor-views).
 - Owners: worker hosts in [apps/editor/src/services](../../apps/editor/src/services/) (`game-worker-host.ts`, `play-session.ts` with its `play-session-*.ts` and `play-scene-readiness.ts` modules, `input-capture.ts`), worker side [worker-entry.ts](../../packages/runtime/src/worker-entry.ts) and [driver.ts](../../packages/runtime/src/driver.ts), main-thread apply [snapshot-apply.ts](../../packages/render/src/snapshot-apply.ts).
 
 ### Core routing rules
