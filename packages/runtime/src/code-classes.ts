@@ -3,6 +3,7 @@ import { ActorComponent, codeBaseMembersFor, type Actor, type EngineObject } fro
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
 import { isThenable } from "./tick-wait";
+import { createCodeApiScope, type CodeApiScope } from "./code-api";
 
 /**
  * The export of a compiled Code asset that defines its class: `__define(Parent)` returns the
@@ -14,7 +15,7 @@ export const CODE_DEFINE_EXPORT = "__define";
 export const CODE_RETURN_VALUE = "Return Value";
 export type { CodeCall } from "./code-results";
 
-type CodeDefine = (parent: abstract new () => object) => unknown;
+type CodeDefine = (parent: abstract new () => object, api: CodeApiScope) => unknown;
 type CodeClass = new () => Record<string, unknown>;
 
 type CodeEntry = {
@@ -68,6 +69,8 @@ export class CodeClassTable {
   /** The object an instance is being constructed for, which the base constructor binds. */
   private constructing: Constructing | null = null;
   private readonly host: CodeClassHost;
+  /** The node API's view of the calls in progress (`code-api.ts`), passed to every `__define`. */
+  private readonly api = createCodeApiScope({ stack: this.stack, running: (ctx) => this.asyncContexts.get(ctx.self!)?.includes(ctx) === true });
 
   constructor(host: CodeClassHost) {
     this.host = host;
@@ -299,7 +302,7 @@ export class CodeClassTable {
     const parent = this.entries.has(entry.parentClassId)
       ? this.build(entry.parentClassId, building)
       : this.engineBase(entry.parentClassId);
-    const Class = entry.define(parent);
+    const Class = entry.define(parent, this.api);
     if (typeof Class !== "function" || !(Class.prototype instanceof parent)) {
       throw new Error(`${entry.className}: its default export is not a class that extends ${entry.parentClassId}.`);
     }

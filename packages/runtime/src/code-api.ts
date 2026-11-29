@@ -1,0 +1,72 @@
+import type { ScriptContext } from "./script-context-types";
+
+/**
+ * What a compiled Code asset's node API functions (`Engine.<Namespace>.<function>`, the engine
+ * additions on `Math`) reach the call in progress through. The module receives it as the second
+ * argument of `__define` and binds each function to it; generated code only calls these members.
+ */
+export interface CodeApiScope {
+  /** The context of the Code call in progress; throws outside one. */
+  ctx(): ScriptContext;
+  /** Before an `await` in Code: the context the code runs with, or null. */
+  save(): ScriptContext | null;
+  /** First thing after an `await` resumes: the code runs with `saved` again until it returns or waits. */
+  resume<T>(saved: ScriptContext | null, value: T): T;
+  /** A latent node function's wait as a Promise, so code can `await` it or chain on it. */
+  wait(thenable: PromiseLike<unknown>): Promise<unknown>;
+}
+
+/** What the scope reads from the Code class table that owns it. */
+export interface CodeApiCalls {
+  /** Contexts of the Code calls running synchronously, innermost last. */
+  readonly stack: readonly ScriptContext[];
+  /** Whether `ctx` is the dedicated context of an `async` Code call that has not finished. */
+  running(ctx: ScriptContext): boolean;
+}
+
+export const CODE_API_OUTSIDE_CALL =
+  "Engine functions are only available while a Code method runs (beginPlay, tick, a function a graph calls, …), and after an await in one.";
+
+/**
+ * The scope of one `CodeClassTable`. A synchronous call is the innermost one on the table's stack,
+ * as for `this.ctx`. An `async` method has none once it awaits, and its object is unknown to a
+ * function called as `Engine.Actor.…`, so the compiler rewrites each `await x` in a Code module that
+ * uses the API into `resume(save(), await x)`: the context the code ran with before it waited is the
+ * one it continues with, for as long as that call is still running (its context is kept until it
+ * settles). The resumed context is dropped at the end of the microtask it resumed in, so a promise
+ * callback that runs later has none, and calling the API from it throws, as `this.ctx` does.
+ */
+export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
+  let resumed: ScriptContext | null = null;
+  let clearQueued = false;
+  const clear = () => {
+    resumed = null;
+    clearQueued = false;
+  };
+  const current = (): ScriptContext | null => {
+    const innermost = calls.stack[calls.stack.length - 1];
+    if (innermost) return innermost;
+    return resumed && calls.running(resumed) ? resumed : null;
+  };
+  return {
+    ctx() {
+      const ctx = current();
+      if (!ctx) throw new Error(CODE_API_OUTSIDE_CALL);
+      return ctx;
+    },
+    save: current,
+    resume(saved, value) {
+      resumed = saved;
+      if (!clearQueued) {
+        clearQueued = true;
+        queueMicrotask(clear);
+      }
+      return value;
+    },
+    wait(thenable) {
+      return new Promise((resolve, reject) => {
+        thenable.then(resolve, reject);
+      });
+    },
+  };
+}
