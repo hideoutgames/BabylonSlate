@@ -33,7 +33,7 @@ The Settings above are also variables with the same names, which scripts can get
 
 1. Make a 2D [Input Axis](../assets/input-axis.md), such as Move, and choose **Add Preset > WASD**.
 2. In the script that moves your character, add a Vector2 variable, such as Keys. Add the Move axis's [Event Input Axis](../scripting/class/event-input-axis.md): its **Held** sets Keys to **Value**, and its **Released** sets Keys to zero.
-3. In **Event Tick**, get the joystick component (in a Scene Layer Script, **Add Node > Scene Actors** has **Get 2D Joystick (<Actor>)**), wire it into **Get Movement Vector 2D**, and [Add](../scripting/class/add.md) Keys to it.
+3. In **Event Tick**, get the joystick component (in a Scene Layer Script, **Add Node > Scene Actors** has its Get node, such as **Get 2D Joystick (Move Stick)**), wire it into **Get Movement Vector 2D**, and [Add](../scripting/class/add.md) Keys to it.
 4. A WASD diagonal is (1, 1), because each key gives a full axis. To keep the total no faster than straight ahead, **Normalize Vector2** it when **Length Vector2** is above 1. Use the result to move your character.
 
 To read the stick only through the Input Axis, add **Joystick X** and **Joystick Y** Touch controls to it instead, as described below.
