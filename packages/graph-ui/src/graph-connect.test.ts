@@ -31,6 +31,7 @@ import {
   oppositeSideHandleId,
   orientConnectionByPins,
   finalizeOrientedConnection,
+  paletteClassMemberCategory,
   paletteConnectPin,
   pinWithDisplayType,
   type PinCompatibilityRule,
@@ -992,6 +993,42 @@ describe("filterPaletteForPin", () => {
       expect(paletteConnectPin(attach, cableOut, assignable)?.id).toBe("target");
       expect(paletteConnectPin(attach, execOut, assignable)?.id).toBe("execIn");
       expect(paletteConnectPin({ ...attach, targetPinId: undefined }, cableOut, assignable)?.id).toBe("other");
+    });
+  });
+
+  describe("paletteClassMemberCategory", () => {
+    // Hero inherits Actor.
+    const hierarchy = {
+      isSubclassOf: (child: string, parent: string) =>
+        child === parent || parent === "Object" || (child === "Hero" && parent === "Actor"),
+    };
+    const assignable: PinCompatibilityRule = (outgoing, incoming) =>
+      isAssignable(outgoing.type as PinType, incoming.type as PinType, { hierarchy });
+    const objectPin = (direction: "in" | "out", classId: string): SerializedPin =>
+      ({ id: "target", name: "Target", kind: "data", direction, type: { kind: "objectRef", classId } });
+    const row = (category: string, targetClass: string, memberOfClassId?: string): PaletteNode => ({
+      id: `${category}:${targetClass}:${memberOfClassId ?? "none"}`,
+      title: "Row",
+      category,
+      pins: [objectPin("in", targetClass)],
+      targetPinId: "target",
+      ...(memberOfClassId ? { memberOfClassId } : {}),
+    });
+    const heroOut = objectPin("out", "Hero");
+
+    it.each([
+      ["a member of the dragged class", row("eventDispatchers", "Hero", "Hero"), "Class Event Dispatchers"],
+      ["an inherited engine member", row("functions", "Actor", "Actor"), "Class Functions"],
+      ["a row taking any object (Create Event)", row("eventDispatchers", "Object"), undefined],
+      ["a member whose Target is typed broader than its owner", row("functions", "Object", "Lamp"), undefined],
+      ["an unrelated class's member", row("variables", "Lamp", "Lamp"), undefined],
+      ["a non-member category", row("transform", "Actor", "Actor"), undefined],
+    ])("labels %s", (_, node, expected) => {
+      expect(paletteClassMemberCategory(node, heroOut, assignable)).toBe(expected);
+    });
+
+    it("never labels a member for an input-side drag", () => {
+      expect(paletteClassMemberCategory(row("variables", "Hero", "Hero"), objectPin("in", "Hero"), assignable)).toBeUndefined();
     });
   });
 

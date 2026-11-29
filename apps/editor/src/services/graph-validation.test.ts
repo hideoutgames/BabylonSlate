@@ -3235,6 +3235,46 @@ describe("Add Node from a dragged pin", () => {
     expect(category("variables.get:target:MyDoor:Health", "Door")).toBeUndefined();
   });
 
+  it("labels only the dragged class's own dispatcher rows Class Event Dispatchers, never Create Event", () => {
+    const dispatcher = (id: string, name: string) =>
+      ({ id, kind: "dispatcher" as const, name, pins: [{ name: "Amount", typeId: "float", direction: "in" as const }] });
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Door",
+      classId: "MyDoor",
+      parentOf,
+      graph: { nodes: [], edges: [] },
+      otherClassGraphs: {
+        Hero: {
+          nodes: [],
+          edges: [],
+          members: [
+            { id: "note", kind: "variable", name: "Note", typeId: "string" },
+            { id: "describe", kind: "function", name: "Describe" },
+            dispatcher("hit", "On Hit"),
+          ],
+        },
+        Lamp: { nodes: [], edges: [], members: [dispatcher("lit", "On Lit")] },
+      },
+    });
+    const heroOut = output({ kind: "objectRef", classId: "Hero" });
+    const tagged = (label: string) =>
+      nodes.filter((node) => paletteClassMemberCategory(node, heroOut, rule) === label).map((node) => node.id).sort();
+    expect(tagged("Class Variables")).toEqual(["variables.get:Hero:Note", "variables.set:Hero:Note"]);
+    expect(tagged("Class Functions")).toEqual(["functions.call:Hero:Describe"]);
+    const dispatcherRows = tagged("Class Event Dispatchers");
+    expect(dispatcherRows).toEqual(expect.arrayContaining([
+      "flow.dispatcher.call:Hero:On Hit",
+      "flow.dispatcher.bind:Hero:On Hit",
+    ]));
+    expect(dispatcherRows.every((id) => id.includes(":Hero:On Hit"))).toBe(true);
+    // Create Event (bare or for any dispatcher) and Add Custom Event take any object: never a member.
+    for (const id of ["flow.delegate.create:for:Hero:On Hit", "flow.delegate.create:for:Lamp:On Lit", "flow.event.custom:for:Lamp:On Lit"]) {
+      const row = nodes.find((node) => node.id === id);
+      expect(row, id).toBeDefined();
+      expect(paletteClassMemberCategory(row!, heroOut, rule), id).toBeUndefined();
+    }
+  });
+
   it("still offers a custom event and Create Event for a dispatcher from its dragged Event pin", () => {
     const onDamaged = { id: "d", kind: "dispatcher" as const, name: "On Damaged", pins: [{ name: "Damage", typeId: "float", direction: "in" as const }] };
     const nodes = scriptPaletteNodes(registry, {

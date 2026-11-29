@@ -419,6 +419,7 @@ export function callFunctionPaletteNodes(
     return {
       id: `functions.call:${classId}:${fn.name}`,
       nodeType: "functions.call",
+      memberOfClassId: classId,
       title: `Call ${fn.name}`,
       description: fn.description,
       searchAliases: fn.searchAliases,
@@ -699,6 +700,7 @@ export function variableAccessPaletteNodes(
         pure: def.pure,
         latent: def.latent,
         defaultData,
+        memberOfClassId: classId,
         ...(targetVariant ? { outOfContext: true } : {}),
       });
     }
@@ -1080,6 +1082,7 @@ export function dispatcherPaletteNodes(
         category: def.category,
         pins: def.pins(defaultData),
         defaultData,
+        memberOfClassId: row.classId,
       });
     }
     if (!inEventGraph) continue;
@@ -1102,6 +1105,7 @@ export function dispatcherPaletteNodes(
       category: bindDef.category,
       pins: bindDef.pins(bindData),
       defaultData: bindData,
+      memberOfClassId: row.classId,
       bundle: {
         nodes: [{ key: "event", node: eventNode, offset: { x: -40, y: 200 } }],
         edges: [{ source: "event", sourceHandle: OUTPUT_DELEGATE_PIN_ID, target: "main", targetHandle: "event" }],
