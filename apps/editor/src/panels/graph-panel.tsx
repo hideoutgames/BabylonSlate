@@ -34,8 +34,9 @@ import { GraphPinDefaultHostContext } from "../context/graph-pin-defaults-provid
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { usePlay } from "../context/play-context";
 import { useBreakpointStore } from "../context/breakpoints-context";
-import { watchablePins, watchPinMenuItems } from "../lib/watch-menu";
+import { watchablePins, watchPinMenuItems, watchPinToggleItem, type WatchablePin } from "../lib/watch-menu";
 import { useWatchStore } from "../context/watch-store-context";
+import type { PinWatch } from "../services/watch-store";
 import { conditionPins } from "../lib/breakpoint-settings";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
@@ -825,6 +826,14 @@ export function GraphPanel(
     const paletteNode = scriptReroutePaletteNode(defaultNodeRegistry());
     return paletteNode ? { paletteNode } : undefined;
   }, []);
+  // The watch a node menu's Watch Pin submenu and a pin menu's Watch Pin add for one pin.
+  const pinWatch = useCallback(
+    (nodeId: string, pin: WatchablePin): PinWatch => ({
+      kind: "pin", assetGuid: watchAsset ?? "", graphId: runGraphId, nodeId, pinId: pin.id, direction: pin.direction,
+      label: { ...breakpointLabel(nodeId), className: classId ?? watchAsset ?? "", pinName: pin.name },
+    }),
+    [breakpointLabel, classId, runGraphId, watchAsset],
+  );
   // The canvas commit, for node menu actions that replace nodes (declared below the menu).
   const commitConversionRef = useRef<((next: SerializedGraph) => void) | null>(null);
   const contextMenuItemsForNode = useCallback(
@@ -867,16 +876,13 @@ export function GraphPanel(
       }
       if (watchStore && watchAsset) {
         const pins = watchablePins(node?.data, (pinId) => isInputWired({ nodes, edges }, nodeId, pinId));
-        items.push(...watchPinMenuItems(watchStore, pins, (pin) => ({
-          kind: "pin", assetGuid: watchAsset, graphId: runGraphId, nodeId, pinId: pin.id, direction: pin.direction,
-          label: { ...breakpointLabel(nodeId), className: classId ?? watchAsset, pinName: pin.name },
-        })));
+        items.push(...watchPinMenuItems(watchStore, pins, (pin) => pinWatch(nodeId, pin)));
       }
       // The canvas adds the breakpoint items for the whole selection.
       return withExtensions(items);
     },
-    [activeFunctionId, breakpointLabel, classId, doc, documentActions, documentId, graphContent, nodeExtensionItems, renameChord,
-      renameEvent, runGraphId, selectedNodeIds, watchAsset, watchStore],
+    [activeFunctionId, doc, documentActions, documentId, graphContent, nodeExtensionItems, pinWatch, renameChord,
+      renameEvent, selectedNodeIds, watchAsset, watchStore],
   );
 
   // In a function graph, a wire dropped on the Input or Output node's body adds a pin of its type.
@@ -964,6 +970,20 @@ export function GraphPanel(
   commitConversionRef.current = commitCanvasGraph;
   // Add Pin, Convert to <Type> wires and the pin menu, each one change through the canvas's commit.
   const pinActions = useScriptGraphPinActions({ graph, commit: commitCanvasGraph, hierarchy, refreshNodes });
+  // A pin's menu: the pin actions (none on a read-only canvas), then Watch Pin for a pin the node
+  // menu's submenu lists, under the same conditions, so it stays while a Simulation locks the graph.
+  const pinActionItems = pinActions.contextMenuItemsForPin;
+  const contextMenuItemsForPin = useCallback((nodeId: string, pinId: string): NestedMenuItem[] => {
+    const actions = pinActionItems?.(nodeId, pinId) ?? [];
+    if (!watchStore || !watchAsset) return actions;
+    const { nodes, edges } = latestGraph.current;
+    const node = nodes.find((candidate) => candidate.id === nodeId);
+    const pins = watchablePins(node?.data, (id) => isInputWired({ nodes, edges }, nodeId, id));
+    const watch = watchPinToggleItem(watchStore, pins, pinId, (pin) => pinWatch(nodeId, pin));
+    return actions.length > 0 && watch.length > 0
+      ? [...actions, { type: "separator", id: "watch-pin-separator" }, ...watch]
+      : [...actions, ...watch];
+  }, [pinActionItems, pinWatch, watchAsset, watchStore]);
 
   const showLibraryEmpty = functionLibraryShowsEventGraphEmpty({
     parentClass,
@@ -1024,7 +1044,7 @@ export function GraphPanel(
             // An empty click in a function's tab selects the function itself.
             onEmptyCanvasClick={functionMember ? () => setSelectedMemberId(functionMember.id) : undefined}
             contextMenuItemsForNode={contextMenuItemsForNode}
-            contextMenuItemsForPin={pinActions.contextMenuItemsForPin}
+            contextMenuItemsForPin={contextMenuItemsForPin}
             onRefreshNodes={pinActions.onRefreshNodes}
             preparePaste={preparePaste}
             preparePaletteNode={preparePaletteNode}

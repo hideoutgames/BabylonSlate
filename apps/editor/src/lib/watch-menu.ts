@@ -50,3 +50,27 @@ export function watchPinMenuItems(
       : [...inputs, ...outputs],
   }];
 }
+
+/**
+ * A pin menu's **Watch Pin** checkbox for one pin of the node, checked while watched; empty when the pin is not
+ * among the node's `watchablePins`. It adds and removes the same entry as that pin's row in the node menu's
+ * submenu, so the two stay in step through the store.
+ */
+export function watchPinToggleItem(
+  store: WatchStore,
+  pins: readonly WatchablePin[],
+  pinId: string,
+  watch: (pin: WatchablePin) => PinWatch,
+): NestedMenuItem[] {
+  const pin = pins.find((candidate) => candidate.id === pinId);
+  if (!pin) return [];
+  const entry = watch(pin);
+  return [{
+    type: "checkbox",
+    id: "watch-pin-toggle",
+    label: "Watch Pin",
+    testId: "graph-pin-watch",
+    checked: store.has(entry),
+    onCheckedChange: (next) => (next ? store.add(entry) : store.remove(entry)),
+  }];
+}
