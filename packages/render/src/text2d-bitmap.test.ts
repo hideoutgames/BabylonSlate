@@ -182,6 +182,32 @@ describe("rasterizeBitmapGlyph", () => {
     });
   });
 
+  it("keeps the face's own narrow solid glyphs (a bold I, l, |, .) in every variant, never the 5x7 bitmap", () => {
+    // As Chromium paints a bold sans "I" at 44 px: a solid bar 8 of the 13 inner columns wide and 31 of the 50 inner
+    // rows tall. A narrower glyph or a shorter one ("." or "i") is the same bar, smaller.
+    const bar = (columns: number, rows: number) => (w: number, h: number) => {
+      const data = new Uint8ClampedArray(w * h * 4), pad = 2, top = pad + Math.round((h - pad * 2) * 0.2);
+      for (let y = top; y < top + Math.round((h - pad * 2) * rows); y++) {
+        for (let x = pad; x < pad + Math.max(1, Math.round((w - pad * 2) * columns)); x++) data[(y * w + x) * 4 + 3] = 255;
+      }
+      return data;
+    };
+    const glyphs: Array<[string, number, number]> = [["I", 0.62, 0.62], ["l", 0.54, 0.64], ["i", 0.54, 0.64], ["1", 0.76, 0.62], ["|", 0.46, 0.84], [".", 0.54, 0.14]];
+    for (const [ch, columns, rows] of glyphs) {
+      for (const [bold, italic] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+        withMockCanvas(bar(columns, rows), () => {
+          forgetRasterizedGlyphs();
+          const style = { ...STYLE, size: 44, bold, italic };
+          const cell = rasterizeBitmapGlyph(ch, style);
+          // The face's cell (its 0.28 em advance and line box), with the bar's pixels: not the 5x7 face's 27 × 37 cell.
+          const raw = { width: 28, ascent: 50, descent: 12.5 };
+          expect([cell.width, cell.height], `${ch} bold ${bold} italic ${italic}`).toEqual([Math.ceil(raw.width * 0.44 + 4), Math.ceil((raw.ascent + raw.descent) * 0.44 + 4)]);
+          expect(opaqueCount(cell.pixels)).toBe(opaqueCount(bar(columns, rows)(cell.width, cell.height)));
+        }, () => 28 * 32 / 100);
+      }
+    }
+  });
+
   it("falls back to the 5x7 bitmap when canvas paints a solid glyph box with padding", () => {
     withMockCanvas((w, h) => {
       const data = new Uint8ClampedArray(w * h * 4);

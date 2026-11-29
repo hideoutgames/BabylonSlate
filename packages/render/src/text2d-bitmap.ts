@@ -261,7 +261,12 @@ function channel(color: [number, number, number], index: number): number {
   return Math.max(0, Math.min(255, Math.round(color[index]! * 255)));
 }
 
-function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: number): BitmapGlyphCell["inkBounds"] | null {
+/**
+ * A cell's ink bounds about its centre, or null when the canvas painted no letter: nothing, nearly the whole cell, or a
+ * solid block filling the cell inside its `pad` (a canvas that draws boxes for text). A solid glyph that leaves part of
+ * that box empty is a letter: a bold "I" or "l", a "|" or a "." stays the face's own glyph.
+ */
+function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: number, pad = 0): BitmapGlyphCell["inkBounds"] | null {
   const total = width * height;
   if (total <= 0) return null;
   let opaque = 0;
@@ -283,8 +288,8 @@ function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: nu
   const bboxW = maxX - minX + 1;
   const bboxH = maxY - minY + 1;
   const solid = opaque >= bboxW * bboxH * 0.95;
-  const thin = bboxW < width * 0.45 || bboxH < height * 0.45;
-  return solid && !thin ? null : { top: height / 2 - minY, bottom: height / 2 - maxY - 1 };
+  const filling = bboxW >= Math.max(1, width - pad * 2) * 0.95 && bboxH >= Math.max(1, height - pad * 2) * 0.95;
+  return solid && filling ? null : { top: height / 2 - minY, bottom: height / 2 - maxY - 1 };
 }
 
 function nextPowerOfTwo(value: number): number {
@@ -510,7 +515,7 @@ function tryCanvasRasterize(
   ctx.fillStyle = cssRgb(style.color);
   ctx.fillText(ch, x, y);
   const image = ctx.getImageData(0, 0, width, height);
-  const inkBounds = letterShapedBounds(image.data, width, height);
+  const inkBounds = letterShapedBounds(image.data, width, height, pad);
   if (!inkBounds) return null;
   return { key, width, height, pixels: image.data, inkBounds };
 }
