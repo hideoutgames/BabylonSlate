@@ -306,6 +306,20 @@ describe("AssetRegistry", () => {
       expect((await registry.readAssetDocument("rock")).payload).toEqual({ roughness: 0.25 });
     });
 
+    it("leaves a folder it needs uncreated until flushed, so discarding it leaves nothing", async () => {
+      const { disk, storage, registry } = await pendingRegistry();
+      await registry.createAsset("project", "Fresh/Rock.hasset", material("rock"), { pending: true });
+      await registry.createAsset("project", "Other/Gem.hasset", material("gem"), { pending: true });
+
+      expect(await disk.exists("assets/Fresh")).toBe(false);
+      expect(await storage.exists("assets/Fresh")).toBe(true);
+      storage.discard(["assets/Other/Gem.hasset"]);
+      await storage.flush();
+
+      expect(readHassetHeader(await disk.readBinary("assets/Fresh/Rock.hasset")).guid).toBe("rock");
+      expect(await disk.exists("assets/Other")).toBe(false);
+    });
+
     it("becomes an ordinary asset once flushed", async () => {
       const { disk, storage, registry } = await pendingRegistry();
       await registry.createAsset("project", "Rock.hasset", material("rock"), { pending: true });
