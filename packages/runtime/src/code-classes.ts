@@ -70,7 +70,7 @@ export class CodeClassTable {
   private constructing: Constructing | null = null;
   private readonly host: CodeClassHost;
   /** The node API's view of the calls in progress (`code-api.ts`), passed to every `__define`. */
-  private readonly api = createCodeApiScope({ stack: this.stack, running: (ctx) => this.asyncContexts.get(ctx.self!)?.includes(ctx) === true });
+  private readonly api = createCodeApiScope({ stack: this.stack, running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true });
 
   constructor(host: CodeClassHost) {
     this.host = host;

@@ -8,20 +8,26 @@ import type { ScriptContext } from "./script-context-types";
 export interface CodeApiScope {
   /** The context of the Code call in progress; throws outside one. */
   ctx(): ScriptContext;
-  /** Before an `await` in Code: the context the code runs with, or null. */
-  save(): ScriptContext | null;
-  /** First thing after an `await` resumes: the code runs with `saved` again until it returns or waits. */
-  resume<T>(saved: ScriptContext | null, value: T): T;
+  /** Before an `await` in Code: the call the code runs in, or null. */
+  save(): CodeApiCall | null;
+  /** First thing after an `await` resumes: the code runs in `saved` again until it returns or waits. */
+  resume<T>(saved: CodeApiCall | null, value: T): T;
   /** A latent node function's wait as a Promise, so code can `await` it or chain on it. */
   wait(thenable: PromiseLike<unknown>): Promise<unknown>;
 }
 
+/** A Code call: its context and the instance it runs on. */
+export interface CodeApiCall {
+  ctx: ScriptContext;
+  instance: object;
+}
+
 /** What the scope reads from the Code class table that owns it. */
 export interface CodeApiCalls {
-  /** Contexts of the Code calls running synchronously, innermost last. */
-  readonly stack: readonly ScriptContext[];
-  /** Whether `ctx` is the dedicated context of an `async` Code call that has not finished. */
-  running(ctx: ScriptContext): boolean;
+  /** The Code calls running synchronously, innermost last. */
+  readonly stack: readonly CodeApiCall[];
+  /** Whether `call` is an `async` Code call that has not finished (the host keeps its context). */
+  running(call: CodeApiCall): boolean;
 }
 
 export const CODE_API_OUTSIDE_CALL =
@@ -37,22 +43,22 @@ export const CODE_API_OUTSIDE_CALL =
  * callback that runs later has none, and calling the API from it throws, as `this.ctx` does.
  */
 export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
-  let resumed: ScriptContext | null = null;
+  let resumed: CodeApiCall | null = null;
   let clearQueued = false;
   const clear = () => {
     resumed = null;
     clearQueued = false;
   };
-  const current = (): ScriptContext | null => {
+  const current = (): CodeApiCall | null => {
     const innermost = calls.stack[calls.stack.length - 1];
     if (innermost) return innermost;
     return resumed && calls.running(resumed) ? resumed : null;
   };
   return {
     ctx() {
-      const ctx = current();
-      if (!ctx) throw new Error(CODE_API_OUTSIDE_CALL);
-      return ctx;
+      const call = current();
+      if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
+      return call.ctx;
     },
     save: current,
     resume(saved, value) {
