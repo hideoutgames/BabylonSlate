@@ -266,7 +266,7 @@ describe("compiled Code with the node API", () => {
 });
 
 describe("containers passed to node functions", () => {
-  it("are never changed in place: a node returns a changed copy", async () => {
+  it("are never changed in place, and results leave shared: a node returns a changed copy", async () => {
     const { bundles, diagnostics } = await compile("Lists", `export default class Lists extends Actor {
   beginPlay() {
     const items = [3, 1, 2];
@@ -275,13 +275,16 @@ describe("containers passed to node functions", () => {
     const scores = new Map([["a", 1]]);
     const updated = Engine.Map.setMapValue(scores, "b", 2);
     this.log(items.join(","), more.join(","), sorted.join(","), scores.size, updated.size, updated === scores);
+    // A result leaves shared: code may keep it, so no graph's Set Variable may later change it in place.
+    const unique = globalThis[Symbol.for("haptic.cow.unique")];
+    this.log(unique.has(more), unique.has(updated));
   }
 }`);
     expect(diagnostics).toEqual([]);
     const { runtime, logs } = await session(bundles);
     try {
       runtime.spawnScriptedActor({ classId: "Lists" });
-      expect(logs()).toEqual(["3,1,2 3,1,2,4 1,2,3 1 2 false"]);
+      expect(logs()).toEqual(["3,1,2 3,1,2,4 1,2,3 1 2 false", "false false"]);
     } finally {
       runtime.stop();
     }
