@@ -1,6 +1,6 @@
 import { componentCastsShadows, defaultCastShadows, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
 import type { ModelMaterialSlot } from "@haptic/assets";
-import { assetRowIdentity, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
+import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
 import { materialSlotRowState, type MaterialDomainLookup } from "./material-asset-filters";
 
@@ -194,6 +194,34 @@ export function sliderRow(
   };
 }
 
+/**
+ * One Margin row over four numeric properties, keyed Left, Top, Right, Bottom. An edit writes only the sides it
+ * changed, in one update, so a prefab instance overrides just those sides.
+ */
+export function marginRow(
+  actorId: string,
+  componentId: string,
+  key: string,
+  label: string,
+  keys: readonly [left: string, top: string, right: string, bottom: string],
+  value: MarginValue,
+  update: ComponentPropertyUpdate,
+  limits: { min?: number; max?: number; defaultValue?: MarginValue } = {},
+): PropertyRow {
+  return {
+    kind: "margin",
+    id: rowId(actorId, componentId, key),
+    label,
+    value,
+    ...limits,
+    onChange: (next) => {
+      const changed = keys.flatMap((property, side) => (next[side] !== value[side] ? [[property, next[side]] as const] : []));
+      const [first, ...rest] = changed;
+      if (first) update(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
+    },
+  };
+}
+
 export function genericRows(
   actorId: string,
   component: SerializedComponent,
@@ -202,8 +230,8 @@ export function genericRows(
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
   for (const [key, value] of Object.entries(component.properties)) {
-    // Layout blocks have their own rows (`componentSlotPropertyRows`).
-    if (skip.has(key) || (OVERLAY_LAYOUT_BLOCK_KEYS as readonly string[]).includes(key)) continue;
+    // Layout blocks and the render transform have their own rows (`componentSlotPropertyRows`, `componentRenderTransformPropertyRows`).
+    if (skip.has(key) || (OVERLAY_LAYOUT_BLOCK_KEYS as readonly string[]).includes(key) || key === "renderTransform") continue;
     const id = rowId(actorId, component.id, key);
     if (typeof value === "number") {
       rows.push({

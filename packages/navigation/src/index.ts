@@ -30,6 +30,7 @@ export {
 export { mergeNavBakeMeshes, type NavBakeGeometry, type NavBakeMeshPart } from "./geometry";
 export {
   blockerWorldMatrix,
+  colliderBakePart,
   rotatedBoxWorldAabb,
   recastMeshesFromCollider2d,
   recastWalkableQuadFromXy,
@@ -39,6 +40,7 @@ export {
   xyBoundsFromActors,
   type Collider2dPose,
   type NavBakeBounds,
+  type NavColliderShape,
   type SolidBlockerInput,
   type XyBounds,
   type XyChain,

@@ -323,6 +323,29 @@ describe("PropertyGrid", () => {
     expect(onChange).toHaveBeenCalledWith(1);
   });
 
+  it("renders Alignment and Margin rows, which reset like any row: an unset alignment, and the margin's four sides at once", () => {
+    const onAlign = vi.fn(), onMargin = vi.fn(), onMarginCommit = vi.fn();
+    const rows: PropertyRow[] = [
+      {
+        kind: "alignment", id: "align", label: "Horizontal Alignment", axis: "horizontal", value: "right", inheritedValue: "center", defaultValue: null,
+        options: [{ value: "left", label: "Left", glyph: "start" }, { value: "center", label: "Center", glyph: "center" }, { value: "right", label: "Right", glyph: "end" }],
+        onChange: onAlign,
+      },
+      { kind: "alignment", id: "unset", label: "Vertical Alignment", axis: "vertical", value: null, inheritedValue: "top", defaultValue: null,
+        options: [{ value: "top", label: "Top", glyph: "start" }], onChange: () => {} },
+      { kind: "margin", id: "margin", label: "Margin", value: [1, 2, 3, 4], defaultValue: [0, 0, 0, 0], onChange: onMargin, onCommit: onMarginCommit },
+    ];
+    render(<PropertyGrid rows={rows} />);
+    expect(screen.getByRole("group", { name: "Horizontal Alignment" })).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Margin" }) as HTMLInputElement).value).toBe("1, 2, 3, 4");
+    expect((screen.getByTestId("property-unset-reset") as HTMLButtonElement).disabled).toBe(true);
+    screen.getByTestId("property-align-reset").click();
+    expect(onAlign).toHaveBeenCalledWith(null);
+    screen.getByTestId("property-margin-reset").click();
+    expect(onMargin).toHaveBeenCalledWith([0, 0, 0, 0]);
+    expect(onMarginCommit).toHaveBeenCalledWith([0, 0, 0, 0]);
+  });
+
   it("omits reset for rows without a default", () => {
     render(
       <PropertyGrid

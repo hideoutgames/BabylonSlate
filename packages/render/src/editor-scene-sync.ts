@@ -9,7 +9,8 @@ import { applyMaterialBounds } from "./material-bounds";
 import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
-import { DEFAULT_SORTING_LAYERS, isSceneLayerAnchorActor, resolveOverlayLayout, type OverlayLayoutOptions } from "@haptic/core";
+import { DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isSceneLayerAnchorActor, resolveOverlayLayout, type OverlayLayoutOptions } from "@haptic/core";
+import { setNodeRenderTransform } from "./render-transform";
 import { overlayLayoutTextOf } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
@@ -117,6 +118,8 @@ function actorAffectsIlluminationOnMove(actor: SerializedActor): boolean {
  */
 export class EditorSceneSync {
   private readonly meshes = new Map<string, Mesh>();
+  /** Per actor, the meshes `applyRenderTransforms` gave a render transform. */
+  private readonly renderTransformNodes = new Map<string, Set<Mesh>>();
   /**
    * Each registered actor root with its actor id and its place in `meshes`'
    * insertion order, so a root's child actors are found through Babylon's own
@@ -752,6 +755,8 @@ export class EditorSceneSync {
       }
       yield 0.6 + 0.1 * ++index / actorCount;
     }
+    // Render transforms after parenting, so each pivot reads its laid-out world scale before the freeze below.
+    for (const actor of sceneData.actors) this.applyRenderTransforms(actor);
     // Editor cables simulate per frame from the live actor roots (no collision).
     syncEditorCablePreviews(this.scene, sceneData.actors, {
       rootForActor: (actorId) => this.meshes.get(actorId) ?? null,
@@ -1159,6 +1164,38 @@ export class EditorSceneSync {
         applyFoliageDistances(visual, component.properties);
       }
     }
+  }
+
+  /**
+   * The actor's render transform on its root (carried to its components and child actors through Babylon parenting)
+   * and its components' on their own visuals (`render-transform.ts`); nodes that no longer have one are cleared.
+   */
+  private applyRenderTransforms(actor: SerializedActor): void {
+    const root = this.meshes.get(actor.id);
+    const previous = this.renderTransformNodes.get(actor.id);
+    const next = new Set<Mesh>();
+    if (root && !root.isDisposed()) {
+      const origin = isEditorActorOrigin(root);
+      const parts = origin ? visualMeshesOfActorRoot(root) : [root];
+      const names = new Set(actor.components.map((component) => editorComponentMeshName(actor.id, component.id)));
+      const visuals = origin ? parts.filter((mesh) => names.has(mesh.name)) : parts;
+      const actorTransform = actor.renderTransform && !isIdentityRenderTransform(actor.renderTransform) ? actor.renderTransform : null;
+      if (actorTransform) {
+        setNodeRenderTransform(root, { actor: actorTransform, actorRectSources: () => visuals.filter((mesh) => !mesh.isDisposed()) });
+        next.add(root);
+      }
+      for (const component of origin ? actor.components : []) {
+        const transform = componentRenderTransformOf(component);
+        if (isIdentityRenderTransform(transform)) continue;
+        const mesh = parts.find((part) => part.name === editorComponentMeshName(actor.id, component.id));
+        if (!mesh) continue;
+        setNodeRenderTransform(mesh, { component: transform });
+        next.add(mesh);
+      }
+    }
+    for (const node of previous ?? []) if (!next.has(node) && !node.isDisposed()) setNodeRenderTransform(node, null);
+    if (next.size) this.renderTransformNodes.set(actor.id, next);
+    else this.renderTransformNodes.delete(actor.id);
   }
 
   private prepareActorVisual(actor: SerializedActor, mesh: Mesh): void {

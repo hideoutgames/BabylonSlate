@@ -100,6 +100,8 @@ export function createActorFromSerialized(
       ...(serialized.layoutSlot ? { layoutSlot: structuredClone(serialized.layoutSlot) } : {}),
       ...(serialized.layoutContainer ? { layoutContainer: structuredClone(serialized.layoutContainer) } : {}),
       ...(serialized.layoutSize ? { layoutSize: structuredClone(serialized.layoutSize) } : {}),
+      // Scene Layer Render Transform: drawn only, never read by the layout.
+      ...(serialized.renderTransform ? { renderTransform: structuredClone(serialized.renderTransform) } : {}),
     },
     transform: runtimeTransformFromSerialized(serialized.transform),
     hooks: hooksFor?.(serialized.classId),

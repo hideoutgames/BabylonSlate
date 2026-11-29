@@ -12,10 +12,10 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Pan
 | --- | --- |
 | Source | Texture (default) or Material. Decides which picker shows below. |
 | Texture or Material | The [Texture](../assets/texture.md) to slice, or the [Material](../assets/material.md) or Material Instance to draw: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
-| Margin Left, Margin Right, Margin Top, Margin Bottom | How much of each edge of the source stays unstretched, from 0 to 1. 0.5 is half of that edge. Default 0. |
+| Margin | How much of each edge of the source stays unstretched, Left, Top, Right, Bottom, each from 0 to 1. 0.5 is half of that edge. Default 0. |
 | Hit Test | Whether taps hit the panel. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
-The Inspector also shows a preview of the source with the margins marked as dashed lines. Drag the sliders and watch the lines move.
+The Inspector also shows a preview of the source with the margins marked as dashed lines. Open the arrow beside **Margin** and drag a side to watch its line move.
 
 ## Notes
 

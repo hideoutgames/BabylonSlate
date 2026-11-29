@@ -4,74 +4,60 @@ import {
   overlayActorSizesToContent,
   overlaySlotParent,
   overlaySlotParentComponent,
-  resolvedOverlayActorSlot,
   resolveOverlayLayout,
   type OverlayLayoutOptions,
   type SerializedActor,
   type SerializedTransform,
 } from "@haptic/core";
-import type { OverlayBoxGestureMask } from "./overlay-transform-box";
-import { isText2DOverlayMesh } from "./overlay-transform-box";
+import type { OverlayBoxGestures } from "./overlay-transform-box";
 
 type ActorLookup = (id: string) => SerializedActor | undefined;
-type Vec3 = [number, number, number];
 
 /**
- * What the 2D box offers an actor whose size layout decides: a slotted actor (no move, no handles on its Fill axes) and
- * a Size To Content one (no handles: its children size it); null for a free actor the box resizes.
+ * What the 2D box offers: only the selection outline for a slotted actor, which its slot places and sizes; move and
+ * rotate without resize handles for a free actor sized to its content, whose children size it; every gesture otherwise.
  */
-export function overlaySlotGestures(actor: SerializedActor | undefined, lookup: ActorLookup): OverlayBoxGestureMask | null {
-  if (!actor) return null;
-  const sized = normalizeOverlayLayoutContainer(actor.layoutContainer)?.sizeToContent === true && overlayActorSizesToContent(actor);
-  const parent = overlaySlotParent(actor, lookup);
-  if (!parent) return sized ? { move: true, resizeX: false, resizeY: false } : null;
-  const slot = resolvedOverlayActorSlot(actor, parent);
-  return { move: false, resizeX: !sized && slot.horizontalAlignment !== "fill", resizeY: !sized && slot.verticalAlignment !== "fill" };
+export function overlaySlotGestures(actor: SerializedActor | undefined, lookup: ActorLookup): OverlayBoxGestures {
+  if (!actor) return "edit";
+  if (overlaySlotParent(actor, lookup)) return "outline";
+  return normalizeOverlayLayoutContainer(actor.layoutContainer)?.sizeToContent === true && overlayActorSizesToContent(actor) ? "move" : "edit";
 }
 
-export const sameOverlayGestures = (a: OverlayBoxGestureMask | null, b: OverlayBoxGestureMask | null): boolean =>
-  a === b || !!a && !!b && a.move === b.move && a.resizeX === b.resizeX && a.resizeY === b.resizeY;
-
 /**
- * One 2D box drag over a selection with slotted actors. A slotted actor's mesh carries its laid-out pose (a local scale
- * that cancels its parent's), so the drag's commit writes back only its own scale, changed by the drag's factor, and
- * never a position; and while the drag runs, slotted actors are laid out again each step so they keep their size and
- * slot as a parent's box changes.
+ * One 2D box drag over a selection with slotted actors. The box never drags a slotted actor (it is only outlined), but
+ * its mesh carries its laid-out pose (a local scale that cancels its parent's), so the drag's commit writes back its
+ * authored transform unchanged; and while the drag runs, slotted actors are laid out again each step so they keep
+ * their size and slot as a parent's box changes.
  */
 export class OverlaySlotDrag {
-  /** Each slotted selection root's mesh scale when the drag began. */
-  private readonly start = new Map<string, Vec3>();
+  /** The selection roots that were slotted when the drag began. */
+  private readonly roots = new Set<string>();
   private readonly lookup: ActorLookup;
 
-  constructor(lookup: ActorLookup, roots: readonly string[], meshForActor: (id: string) => AbstractMesh | null) {
+  constructor(lookup: ActorLookup, roots: readonly string[]) {
     this.lookup = lookup;
     for (const id of roots) {
-      const actor = lookup(id), mesh = meshForActor(id);
-      if (actor && mesh && overlaySlotParent(actor, lookup)) this.start.set(id, [mesh.scaling.x, mesh.scaling.y, mesh.scaling.z]);
+      const actor = lookup(id);
+      if (actor && overlaySlotParent(actor, lookup)) this.roots.add(id);
     }
   }
 
   /** Whether `actorId` was a slotted root when the drag began. */
   slotted(actorId: string): boolean {
-    return this.start.has(actorId);
+    return this.roots.has(actorId);
   }
 
-  /** The authored transform a slotted root's live mesh pose stands for; the live pose itself for any other actor. */
+  /** The authored transform for a slotted root, whatever pose its mesh shows; the live pose itself for any other actor. */
   authoredTransform(actorId: string, live: SerializedTransform): SerializedTransform {
-    const start = this.start.get(actorId), actor = this.lookup(actorId);
-    if (!start || !actor) return live;
-    const factor = (axis: 0 | 1 | 2) => start[axis] !== 0 ? live.scale[axis] / start[axis] : 1;
-    const scale = actor.transform.scale;
-    return {
-      position: [...actor.transform.position],
-      rotation: live.rotation,
-      scale: [scale[0] * factor(0), scale[1] * factor(1), scale[2] * factor(2)],
-    };
+    const actor = this.roots.has(actorId) ? this.lookup(actorId) : undefined;
+    if (!actor) return live;
+    const { position, rotation, scale } = actor.transform;
+    return { position: [...position], rotation: [...rotation], scale: [...scale] };
   }
 
   /**
    * Lay the Scene Layer out again with the selection's live poses and write the slotted actors' laid-out poses to their
-   * meshes, and those of slotted components. A slotted text being resized keeps the box's live preview of its wrap.
+   * meshes, and those of slotted components.
    */
   relayout(actors: readonly SerializedActor[], roots: readonly string[], meshForActor: (id: string) => AbstractMesh | null,
     readLive: (mesh: AbstractMesh) => SerializedTransform, options: OverlayLayoutOptions,
@@ -110,7 +96,7 @@ export class OverlaySlotDrag {
       }
       if (!overlaySlotParent(authored, (id) => byId.get(id))) continue;
       const mesh = meshForActor(actor.id);
-      if (mesh && !(this.start.has(actor.id) && isText2DOverlayMesh(mesh))) write(mesh, actor.transform);
+      if (mesh) write(mesh, actor.transform);
     }
     const depth = (mesh: AbstractMesh) => { let count = 0; for (let at = mesh.parent; at; at = at.parent) count++; return count; };
     for (const mesh of written.sort((a, b) => depth(a) - depth(b))) mesh.computeWorldMatrix(true);

@@ -21,6 +21,7 @@ import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
 import { linkedAxisScale } from "./linked-axis-scale";
+import { renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 
 const OVERLAY_BOX_HANDLES = [
   "n",
@@ -289,6 +290,7 @@ const scratchRotation = new Quaternion();
 const scratchWriteEuler = new Vector3();
 const scratchPosition = new Vector3();
 const scratchLocal = new Vector3();
+const scratchLayoutWorld = new Matrix();
 const scratchWorld = new Vector3();
 const scratchEuler = new Vector3();
 const scratchInv = Matrix.Identity();
@@ -344,7 +346,8 @@ function boundsOfSources(
     return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
   }
   origin.computeWorldMatrix(true);
-  origin.getWorldMatrix().invertToRef(scratchInv);
+  // The laid-out rectangle: a render transform moves only what is drawn, never the box or the hit area.
+  renderLayoutWorldMatrix(origin, scratchLayoutWorld).invertToRef(scratchInv);
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
@@ -352,7 +355,7 @@ function boundsOfSources(
   for (const visual of sources) {
     visual.computeWorldMatrix(true);
     visual.refreshBoundingInfo(false, false);
-    for (const corner of visual.getBoundingInfo().boundingBox.vectorsWorld) {
+    for (const corner of renderLayoutWorldCorners(visual)) {
       Vector3.TransformCoordinatesToRef(corner, scratchInv, scratchLocal);
       minX = Math.min(minX, scratchLocal.x);
       maxX = Math.max(maxX, scratchLocal.x);
@@ -582,23 +585,12 @@ function stemPoints(length: number): Vector3[] {
 }
 
 /**
- * Which gestures an attached box offers: a slotted Scene Layer child is placed by its parent, so it cannot move and
- * has no handles on the axes it fills. Omitted, everything is offered.
+ * What an attached box offers. `"edit"` is every gesture: move, the eight resize handles and rotate. `"outline"` draws
+ * only the frame: a slotted Scene Layer element is placed and sized by its parent, so its box shows that it is
+ * selected and takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else). `"move"`
+ * offers move and rotate but no resize handle: a free element sized to its content takes its size from its children.
  */
-export interface OverlayBoxGestureMask {
-  move: boolean;
-  /** Handles that change the width (east, west and the corners). */
-  resizeX: boolean;
-  /** Handles that change the height (north, south and the corners). */
-  resizeY: boolean;
-}
-
-/** Whether `mask` offers `gesture`. */
-export function overlayBoxAllows(mask: OverlayBoxGestureMask | null | undefined, gesture: OverlayBoxGesture): boolean {
-  if (!mask || gesture === "rotate") return true;
-  if (gesture === "move") return mask.move;
-  return (mask.resizeX || !/[ew]/.test(gesture)) && (mask.resizeY || !/[ns]/.test(gesture));
-}
+export type OverlayBoxGestures = "edit" | "move" | "outline";
 
 export interface OverlayTransformBoxOptions {
   scheduler?: Pick<RenderScheduler, "invalidate">;
@@ -610,7 +602,8 @@ export interface OverlayTransformBoxOptions {
 }
 
 export interface OverlayTransformBox {
-  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], gestures?: OverlayBoxGestureMask | null) => void;
+  /** `gestures` defaults to `"edit"`. */
+  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], gestures?: OverlayBoxGestures) => void;
   attachedMesh: () => AbstractMesh | null;
   isDragging: () => boolean;
   setSnap: (snap: OverlayBoxSnap) => void;
@@ -697,7 +690,7 @@ export function createOverlayTransformBox(
 
   let attached: AbstractMesh | null = null;
   let visuals: AbstractMesh[] = [];
-  let gestures: OverlayBoxGestureMask | null = null;
+  let gestures: OverlayBoxGestures = "edit";
   let snap: OverlayBoxSnap | undefined;
   let linkedScale = false;
   let session: OverlayBoxDragStart | null = null;
@@ -740,7 +733,9 @@ export function createOverlayTransformBox(
     }
     attached.computeWorldMatrix(true);
     const bounds = boundsOfSources(attached, sources);
-    attached.getWorldMatrix().decompose(
+    // The box frames the laid-out pose, not what a render transform draws.
+    const attachedWorld = renderLayoutWorldMatrix(attached, scratchLayoutWorld);
+    attachedWorld.decompose(
       scratchScale,
       scratchRotation,
       scratchPosition,
@@ -750,7 +745,7 @@ export function createOverlayTransformBox(
     scratchLocal.set(localCx, localCy, 0);
     Vector3.TransformCoordinatesToRef(
       scratchLocal,
-      attached.getWorldMatrix(),
+      attachedWorld,
       scratchWorld,
     );
     root.position.set(scratchWorld.x, scratchWorld.y, scratchWorld.z);
@@ -762,14 +757,14 @@ export function createOverlayTransformBox(
       bounds.maxX - bounds.minX,
       0,
       0,
-      attached.getWorldMatrix(),
+      attachedWorld,
       scratchWorld,
     ).length();
     const worldHeight = Vector3.TransformNormalFromFloatsToRef(
       0,
       bounds.maxY - bounds.minY,
       0,
-      attached.getWorldMatrix(),
+      attachedWorld,
       scratchWorld,
     ).length();
     const halfW = Math.max(worldWidth / 2, 1e-4);
@@ -796,7 +791,7 @@ export function createOverlayTransformBox(
     gesture: OverlayBoxGesture,
     world: Vector3,
   ) => {
-    if (!attached || !overlayBoxAllows(gestures, gesture)) return;
+    if (!attached || gestures === "outline") return;
     session = {
       gesture,
       bounds: overlayBoxLocalBounds(attached, visuals),
@@ -823,7 +818,7 @@ export function createOverlayTransformBox(
   };
 
   const finish = (world: Vector3) => {
-    // A gesture the mask refused never started, so it has nothing to end.
+    // An outline-only box never starts a gesture, so it has nothing to end.
     if (!dragging) return;
     if (session && attached) update(world);
     session = null;
@@ -864,9 +859,15 @@ export function createOverlayTransformBox(
     attachTo: (mesh, nextVisuals, nextGestures) => {
       attached = mesh;
       visuals = nextVisuals ? [...nextVisuals] : [];
-      gestures = mesh ? nextGestures ?? null : null;
-      // A refused move still takes the drag (it moves nothing) so it never pans or marquee-selects instead.
-      for (const [id, handle] of handles) handle.setEnabled(overlayBoxAllows(gestures, id));
+      gestures = mesh ? nextGestures ?? "edit" : "edit";
+      // An outline is the frame alone: no handles, no rotate knob and no pickable interior, so the
+      // viewport's own tap, pan and marquee handle pointers over it.
+      // `"move"` keeps the interior and rotate knob but no resize handle (a free element sized to its content).
+      const edit = gestures === "edit", moves = gestures !== "outline";
+      for (const handle of handles.values()) handle.setEnabled(edit);
+      stem.setEnabled(moves);
+      knob.setEnabled(moves);
+      interior.setEnabled(moves);
       layout();
     },
     attachedMesh: () => attached,

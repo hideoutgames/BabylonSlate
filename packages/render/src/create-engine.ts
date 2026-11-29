@@ -183,6 +183,7 @@ import {
   createPlayDebugDraw,
   type PlayDebugDrawController,
 } from "./play-debug-draw";
+import { applyRenderTransformsCommand, forgetPlayRenderTransforms, hasPlayRenderTransforms, syncPlayRenderTransforms } from "./play-render-transforms";
 import {
   SnapshotSampler,
   writeSampledAudioPoses,
@@ -1211,6 +1212,8 @@ function initializeEngine(
   );
   // Registered with insertFirst after SceneRenderCoordinator so animations pose before updatePoseBounds and culling.
   scene.onBeforeRenderObservable.add(() => animVisibility.flush(), undefined, true);
+  // Visuals adopted outside a snapshot apply get their slots' render transforms before the world and its layers draw.
+  scene.onBeforeRenderObservable.add(() => { if (hasPlayRenderTransforms(binding)) syncPlayRenderTransforms(binding); });
   // Play world sprites batch into persistent thin-instanced quads, flushed after animVisibility and LayerImageAtlas.
   // Simulation Edit's transform tools pick and outline meshes, which a batch's sprites are not, and
   // `worlddebug spritebatching off` sizes what batching saves: both eject every sprite to a quad of its own (the
@@ -2471,6 +2474,8 @@ function initializeEngine(
     const previousCamera = scene.activeCamera;
     // The snapshot's spawns, rebuilt visuals and despawns publish their outlines once, not once each.
     outlineHost.batch(() => applySnapshotToScene(scene, binding, sampled));
+    // A rebuilt or adopted visual draws its slot's render transforms again.
+    syncPlayRenderTransforms(binding);
     findWorldSpriteBatcher(scene)?.flush();
     playViz?.refresh();
     rebuildIfActiveCameraChanged(previousCamera);
@@ -3380,6 +3385,10 @@ function initializeEngine(
         applyOverlayVisualStyleCommand(binding, command);
         scheduler.invalidate("asset");
       }
+      if (command.type === "setRenderTransforms") {
+        applyRenderTransformsCommand(binding, command);
+        scheduler.invalidate("snapshot");
+      }
       if (command.type === "setComponentTransforms") {
         const pending = pendingOverlayAssign.get(command.slotId);
         if (pending) retainAssignMeshComponentTransforms(pending, command);
@@ -3437,6 +3446,7 @@ function initializeEngine(
         pendingOverlayAssign.delete(command.slotId);
         worldPlaySlots.delete(command.slotId);
         sceneLayerCompositor?.noteDespawn(command.slotId);
+        forgetPlayRenderTransforms(binding, command.slotId);
         const previousCamera = scene.activeCamera;
         despawnPlaySlot(binding, command.slotId);
         refreshPlayActiveCamera(scene, binding);

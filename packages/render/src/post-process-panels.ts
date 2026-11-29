@@ -1,3 +1,4 @@
+import { renderLayoutWorldMatrix } from "./render-transform";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -82,6 +83,7 @@ const scratchPosition = new Vector3();
 
 /** Quads drawing panel results; a Desired layer's content bounds leave them out. */
 const resultQuads = new WeakSet<AbstractMesh>();
+const scratchPanelWorld = new Matrix();
 
 /** Whether `mesh` draws a Post Processing Panel's result rather than layer content. */
 export function isPostProcessPanelResult(mesh: AbstractMesh): boolean {
@@ -95,7 +97,9 @@ export function isPostProcessPanelResult(mesh: AbstractMesh): boolean {
  */
 export function postProcessPanelRect(root: AbstractMesh, camera: Camera, width: number, height: number): PostProcessPanelRect | null {
   // Moved since the last frame drew it: a pose read before the frame recomputes it.
-  const world = root.computeWorldMatrix(true);
+  root.computeWorldMatrix(true);
+  // The laid-out square: a render transform moves what the panel's content draws, never the panel's rectangle.
+  const world = renderLayoutWorldMatrix(root, scratchPanelWorld);
   camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchViewProjection);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of corners) {

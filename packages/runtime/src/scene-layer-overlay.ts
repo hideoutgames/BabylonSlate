@@ -1,3 +1,4 @@
+import { SceneLayerRenderTransforms } from "./scene-layer-render-transforms";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import {
   identityTransform,
@@ -103,6 +104,7 @@ export class SceneLayerOverlay {
   private readonly textLayout: SceneLayerTextLayout;
   private readonly virtualization = new SceneLayerVirtualization();
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
+  private readonly renderTransforms: SceneLayerRenderTransforms;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
   private readonly switchers: SceneLayerActorSwitchers;
@@ -136,6 +138,7 @@ export class SceneLayerOverlay {
       resend: (material) => deps.materialParameters().resend(material),
       emit: (command) => host.emit(command),
     });
+    this.renderTransforms = new SceneLayerRenderTransforms({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
     this.switchers = new SceneLayerActorSwitchers({
       classes: world.classRegistry,
       alive: (actor) => !host.stopped() && !actor.destroyed && !host.removing(actor) &&
@@ -271,6 +274,12 @@ export class SceneLayerOverlay {
     this.textLayout.add(fonts);
   }
 
+  /** A write gave a layer actor, or one of its components, a render transform: the next publish sends it. */
+  noteRenderTransform(object: Actor | ActorComponent): void {
+    const actor = object instanceof Actor ? object : object.owner;
+    if (actor) this.renderTransforms.note(actor);
+  }
+
   /** Lay out every Scene Layer, creating or retiring virtualized actors, and emit each layer's layout. */
   applyLayouts(): void {
     // Virtual layout creates and retires ordinary UI actors. Their lifecycle
@@ -314,6 +323,8 @@ export class SceneLayerOverlay {
       }
       // After layout: virtualization may have spawned or retired panel content.
       this.postProcessPanels.sync();
+      // Drawn only: never an input of the layout above.
+      this.renderTransforms.sync();
     } finally { this.applyingLayouts = false; }
   }
 

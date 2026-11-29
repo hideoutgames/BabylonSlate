@@ -1,11 +1,12 @@
 import { componentPaddingPropertyRows, componentSlotPropertyRows } from "./overlay-slot-property-rows";
+import { componentRenderTransformPropertyRows } from "./render-transform-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
 import { waterKindForClass } from "@haptic/core";
 import { isOverlayLayoutClass } from "@haptic/core";
 import { overlayLayoutPropertyRows } from "./overlay-layout-property-rows";
-import type { PropertyRow } from "@haptic/editor-kit";
+import type { MarginValue, PropertyRow } from "@haptic/editor-kit";
 import {
   walkAncestry,
   type ClassPickerEntry,
@@ -193,6 +194,8 @@ export function componentPropertyRows(
     ...componentSlotPropertyRows(actorId, component, siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component], update),
     ...builderFor(component.classId)(actorId, component, update, context),
     ...componentPaddingPropertyRows(actorId, component, update),
+    // Render Transform (drawn only), last.
+    ...componentRenderTransformPropertyRows(actorId, component, update),
   ];
 }
 
@@ -262,6 +265,13 @@ export function subclassClassEntries(
   return entries;
 }
 
+/** The four properties (Left, Top, Right, Bottom) a component Margin row edits, by its row id's last part. */
+const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
+  margin: ["marginLeft", "marginTop", "marginRight", "marginBottom"],
+  padding: ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"],
+  inset: ["insetLeft", "insetTop", "insetRight", "insetBottom"],
+};
+
 /** Point Details Reset at the Class prefab value for a sourced instance row. */
 export function applyPrefabPropertyDefaults(
   rows: PropertyRow[],
@@ -271,6 +281,17 @@ export function applyPrefabPropertyDefaults(
   // Save Game rows end in user variable names, not property keys.
   if (prefab.classId === "SaveGameComponent") return rows;
   return rows.map((row) => {
+    if (row.kind === "margin") {
+      // A Margin row edits four properties; slot margins and component padding live in one object property instead.
+      const suffix = row.id.endsWith("-slot-margin") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
+      const keys = suffix ? MARGIN_ROW_PROPERTY_KEYS[suffix] : undefined;
+      if (!keys || !keys.some((key) => key in prefab.properties)) return row;
+      const side = (key: string, index: number) => {
+        const value = prefab.properties[key];
+        return typeof value === "number" ? value : row.defaultValue?.[index] ?? 0;
+      };
+      return { ...row, defaultValue: keys.map(side) as MarginValue };
+    }
     if (prefab.classId === "DeformerComponent" && row.kind === "vector3") {
       const index = /-offset-(\d+)$/.exec(row.id)?.[1];
       if (index !== undefined) {

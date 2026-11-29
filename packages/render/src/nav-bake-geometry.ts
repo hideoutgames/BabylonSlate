@@ -13,6 +13,7 @@ import {
   type Transform,
 } from "@haptic/core";
 import {
+  colliderBakePart,
   mergeNavBakeMeshes,
   recastMeshesFromCollider2d,
   recastWalkableQuadFromXy,
@@ -21,11 +22,13 @@ import {
   xyBoundsFromActors,
   type NavBakeBounds,
   type NavBakeMeshPart,
+  type NavColliderShape,
   type XyChain,
 } from "@haptic/navigation";
 import {
   bakeColliderLocal,
   colliderAffectsNavigation,
+  meshAffectsNavigation,
   multiplyQuat,
   parseColliderProperties,
   placedShape2DCollider,
@@ -50,12 +53,15 @@ export type NavBakeCollectExtras = {
 };
 
 /**
- * Recast bake input. 3D uses MeshComponent world meshes plus static blockers.
+ * Recast bake input. 3D uses the world meshes of MeshComponents that affect
+ * navigation (`meshAffectsNavigation`: by default those on actors that stay in
+ * place), the shapes of
+ * Colliders set to Affects Navigation Always, and static blockers.
  * 2D uses an XY walkable quad, collider/tilemap walls, and remapped blockers
  * (engineplan §14.2). Lights, cameras, and NavMesh proxies stay out.
  */
 export function collectNavBakeGeometry(
-  sync: Pick<EditorSceneSync, "meshForActor">,
+  sync: Pick<EditorSceneSync, "meshForActor"> & Partial<Pick<EditorSceneSync, "meshForComponent">>,
   sceneData: SerializedScene,
   extras?: NavBakeCollectExtras,
 ): { positions: number[]; indices: number[] } {
@@ -89,20 +95,25 @@ export function collectNavBakeGeometry(
     if (clipped) parts.push(recastWalkableQuadFromXy(clipped));
     parts.push(...walls);
   } else {
+    let actorsById: Map<string, SerializedActor> | undefined;
     for (const actor of sceneData.actors) {
-      if (
-        !actor.components.some((component) => component.classId === "MeshComponent")
-      ) {
-        continue;
-      }
+      const meshes = actor.components.filter((component) => component.classId === "MeshComponent");
+      if (meshes.length === 0) continue;
+      actorsById ??= new Map(sceneData.actors.map((entry) => [entry.id, entry]));
+      const left = meshes.filter((component) => !meshAffectsNavigation(actor, component, actorsById));
+      // Affects Navigation: a moving actor's Meshes (Auto) and Never Meshes carve nothing.
+      if (left.length === meshes.length) continue;
       const root = sync.meshForActor(actor.id);
       if (!root) continue;
+      const leftRoots = left.flatMap((component) => sync.meshForComponent?.(actor.id, component.id) ?? []);
       for (const mesh of bakeVisualMeshes(root)) {
+        if (leftRoots.some((leftRoot) => mesh === leftRoot || mesh.isDescendantOf(leftRoot))) continue;
         if (bounds && !meshAabbIntersects(mesh, bounds)) continue;
         const part = meshPart(mesh, scratch);
         if (part) parts.push(part);
       }
     }
+    parts.push(...collider3dParts(sceneData.actors, bounds));
   }
   parts.push(...staticBlockerBakeParts(sceneData.actors, mode, bounds));
   return mergeNavBakeMeshes(parts);
@@ -179,7 +190,7 @@ function collider2dParts(
   for (const component of actor.components) {
     if (component.classId !== "ColliderComponent") continue;
     // Only Colliders that stay in place wall the bake (Affects Navigation).
-    if (!colliderAffectsNavigation(actor, component, actorsById)) continue;
+    if (!colliderAffectsNavigation(actor, component, actorsById, "2d")) continue;
     let baked: Array<ReturnType<typeof bakeColliderLocal>>;
     try {
       const { shape } = parseColliderProperties({ shape: component.properties.shape }, "2d");
@@ -203,6 +214,32 @@ function collider2dParts(
         },
         part.shape as unknown as Record<string, unknown>,
       ));
+    }
+  }
+  return parts;
+}
+
+/**
+ * The shapes of the 3D Colliders that affect navigation (`colliderAffectsNavigation`: only Always, moving or not; Auto
+ * leaves the bake to Mesh geometry), placed by component and actor transform as solids (`colliderBakePart`). A shape
+ * physics rejects bakes nothing.
+ */
+function collider3dParts(actors: readonly SerializedActor[], bounds: NavBakeBounds | undefined): NavBakeMeshPart[] {
+  const parts: NavBakeMeshPart[] = [];
+  let actorsById: Map<string, SerializedActor> | undefined;
+  for (const actor of actors) {
+    for (const component of actor.components) {
+      if (component.classId !== "ColliderComponent") continue;
+      if (!colliderAffectsNavigation(actor, component, undefined, "3d")) continue;
+      let shape: NavColliderShape;
+      try {
+        shape = parseColliderProperties({ shape: component.properties.shape }, "3d").shape as NavColliderShape;
+      } catch {
+        continue;
+      }
+      actorsById ??= new Map(actors.map((entry) => [entry.id, entry]));
+      const part = colliderBakePart(actor, component.transform, shape, actorsById, bounds);
+      if (part) parts.push(part);
     }
   }
   return parts;

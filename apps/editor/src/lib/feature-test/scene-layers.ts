@@ -3,6 +3,7 @@ import {
   createDefaultSceneLayer,
   createTimelineClip,
   customEasingCurve,
+  renderTransformOf,
   text2DCustomAppearMode,
   type AxisBinding,
   type PainterCommand,
@@ -958,11 +959,16 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
     ui("ft-ui-slots-header-text", "2DTextComponent", header(refs, "Slots")),
   ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("left", "top") });
   add({ ...layerActor("ft-ui-slots-caption", "Fill Caption", [
-    ui("ft-ui-slots-caption-text", "2DTextComponent", text(refs, "Fill wraps, glyphs keep their size", 13.2, [120, 36], { alignment: "center" })),
+    ui("ft-ui-slots-caption-text", "2DTextComponent", text(refs, "Fill wraps, glyphs keep their size", 13.2, [120, 36], {
+      alignment: "center", renderTransform: renderTransformOf({ scale: [1.06, 1.06], translation: [0, 0.03] }),
+    })),
   ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("fill", "center") });
+  // Render Transform: the badge draws turned and slanted about its bottom-right corner, carrying its label, while its
+  // slot, size and hit area stay put; the caption's text draws slightly larger by its own component transform.
   add({ ...layerActor("ft-ui-slots-badge", "Slot Badge", [ui("ft-ui-slots-badge-panel", "2DPanelComponent", {
     source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.4, 0.3, 0.8, 0.8],
-  })], { parentId: "ft-ui-slots", position: [0, 0, -0.45], scale: [0.9, 0.3] }), layoutSlot: slot("right", "bottom", 0.03) });
+  })], { parentId: "ft-ui-slots", position: [0, 0, -0.45], scale: [0.9, 0.3] }), layoutSlot: slot("right", "bottom", 0.03),
+    renderTransform: renderTransformOf({ rotation: 6, shear: [12, 0], pivot: [1, 1] }) });
   add(layerActor("ft-ui-slots-badge-label", "Badge Label", [
     ui("ft-ui-slots-badge-label-text", "2DTextComponent", text(refs, "Right", 13.2, [72, 18], { alignment: "center" })),
   ], { parentId: "ft-ui-slots-badge", position: [0, 0, -0.05] }));
@@ -1422,8 +1428,23 @@ async function saveClickButton(ctx: FeatureTestContext, refs: ClassBase): Promis
       setVar("set-clicks", clicks, 420, 0),
       gNode("format", "string.format", 640, 200, { "default:format": "Clicked {count}" }),
       ...setTextNodes(900, 0),
+      // Begin Play pops the button in through its Render Transform (drawn only: its hit area never moves), then
+      // settles a slight turn and reads it back.
+      gNode("begin", "flow.event.beginPlay", 0, 600),
+      gNode("pop", "tween.renderTransformScale", 240, 600, {
+        "default:a": { x: 0.8, y: 0.8 }, "default:b": { x: 1, y: 1 }, "default:duration": 0.4, "default:curve": "backOut",
+      }),
+      gNode("settle", "scene-layer.setRenderTransformRotation", 480, 600, { "default:value": -2 }),
+      gNode("read", "scene-layer.getRenderTransform", 480, 800),
+      gNode("check-turn", "debug.assertEqual", 720, 600, {
+        "default:expected": -2, "default:message": "Get Render Transform did not read back the Render Rotation Set Render Transform Rotation wrote",
+      }),
     ],
     edges: [
+      gWire("begin", "execOut", "pop", "execIn"),
+      gWire("pop", "execOut", "settle", "execIn"),
+      gWire("settle", "execOut", "check-turn", "execIn"),
+      gWire("read", "rotation", "check-turn", "actual"),
       gWire("click", "execOut", "set-clicks", "execIn"),
       gWire("get-clicks", "value", "plus-one", "a"),
       gWire("plus-one", "out", "set-clicks", "value"),

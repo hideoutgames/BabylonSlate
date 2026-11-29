@@ -1,4 +1,5 @@
 import { normalizeOverlayLayoutBlocks, type OverlayLayoutContainer, type OverlayLayoutSize, type OverlayLayoutSlot } from "./overlay-slot";
+import { normalizeRenderTransform, type RenderTransform2D } from "./render-transform";
 import { normalizeCelShadingOverrides } from "./cel-shading";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
 import { normalizeFoliageGroups, normalizeSerializedFoliageProperties, type FoliageGroup } from "./foliage";
@@ -119,6 +120,8 @@ export interface SerializedActor {
   layoutContainer?: OverlayLayoutContainer;
   /** Scene Layer Min and Max Width and Height; omitted without limits. */
   layoutSize?: OverlayLayoutSize;
+  /** Scene Layer Render Transform: what the actor and its descendants draw, never its layout or hit area; omitted at defaults. */
+  renderTransform?: RenderTransform2D;
 }
 
 /**
@@ -526,8 +529,9 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
   };
 }
 
-function layoutBlocks(source: { layoutSlot?: unknown; layoutContainer?: unknown; layoutSize?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutContainer" | "layoutSize"> {
-  return normalizeOverlayLayoutBlocks(source);
+function layoutBlocks(source: { layoutSlot?: unknown; layoutContainer?: unknown; layoutSize?: unknown; renderTransform?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutContainer" | "layoutSize" | "renderTransform"> {
+  const renderTransform = normalizeRenderTransform(source.renderTransform);
+  return { ...normalizeOverlayLayoutBlocks(source), ...(renderTransform ? { renderTransform } : {}) };
 }
 
 /**

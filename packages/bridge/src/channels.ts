@@ -1134,6 +1134,18 @@ export type CommandMessage =
       style: import("@haptic/core").OverlayVisualStyle;
     }
   | {
+      /**
+       * A Scene Layer actor slot's whole render transform state, drawn only (never laid out or picked): its actor
+       * transform, the slot whose actor transform it follows (its nearest ancestor with one; Play's actor roots are
+       * flat) and its components' transforms. Every field absent clears the slot.
+       */
+      type: "setRenderTransforms";
+      slotId: number;
+      actor?: import("@haptic/core").RenderTransform2D;
+      inheritSlotId?: number;
+      components?: Array<{ componentId: string; transform: import("@haptic/core").RenderTransform2D }>;
+    }
+  | {
       type: "tilemapAnimationTime";
       elapsedMs: number;
     }
