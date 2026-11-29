@@ -57,7 +57,7 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 | Custom | The frame is the size you type in the **W** and **H** fields that appear beside the menu, in pixels. |
 | Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root: one of the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
 
-The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it.
+The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
 
 ## Elements inside elements
 

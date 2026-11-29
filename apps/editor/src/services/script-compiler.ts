@@ -75,7 +75,9 @@ function prefabComponentsForCompile(
  * defaults and interfaces from it (read through Get Game Instance). A
  * GameSubsystem / SceneSubsystem / GameInstance class, including an empty user
  * base between it and its engine base, therefore always compiles, if only to
- * its parent, variables and interfaces.
+ * its parent, variables and interfaces. So does a Scene Layer Actor Switcher
+ * Class: its instances switch only as a registered Switcher, and its own
+ * entries are the class defaults the registry carries.
  */
 function alwaysCompilesClass(
   classId: string,
@@ -87,7 +89,8 @@ function alwaysCompilesClass(
   );
   return (
     subsystemBaseClassIdOf({ ancestry: () => ancestry }, classId) !== null ||
-    ancestry.includes("GameInstance")
+    ancestry.includes("GameInstance") ||
+    ancestry.includes("SceneLayerActorSwitcher")
   );
 }
 
