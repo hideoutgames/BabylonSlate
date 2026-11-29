@@ -14,7 +14,7 @@ import {
   type ParticleGraphDocument,
 } from "@haptic/particle-graph";
 import { newAssetFileName, type CreatableAssetType } from "../content-browser-helpers";
-import { instanceOverrideKeys } from "../prefab-instance-sync";
+import { instanceOverrideKeys } from "../component-overrides";
 import {
   actor,
   comp,

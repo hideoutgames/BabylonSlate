@@ -22,7 +22,7 @@ import {
 } from "@haptic/core";
 import { CUSTOM_EASING_CURVE_CLASS_ID, CUSTOM_EASING_CURVE_EVALUATE_FUNCTION } from "@haptic/object-model";
 import { newAssetFileName } from "../content-browser-helpers";
-import { instanceOverrideKeys } from "../prefab-instance-sync";
+import { instanceOverrideKeys } from "../component-overrides";
 import {
   actor,
   comp,

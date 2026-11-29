@@ -6,6 +6,7 @@ import {
   sceneViewportTextureEncodings,
   stableViewportPayloadRevisions,
   viewportPayloadRevisions,
+  viewportWorkingDocumentKey,
 } from "./scene-viewport-assets";
 
 function chunk(id: string, kind: string, sha256: string): ChunkEntry {
@@ -145,5 +146,39 @@ describe("viewportOpenDocumentKey", () => {
       { ref: { kind: "model", path: "assets/Box.model.hasset" }, content: modelV1 },
     ]);
     expect(edited).not.toBe(base);
+  });
+});
+
+describe("viewportWorkingDocumentKey", () => {
+  const instance = (guid: string, parentGuid: string) => indexed("MaterialInstance", guid, { kind: "materialInstance", name: guid, parentGuid, domain: "ui", overrides: {} }, []);
+  const open = (asset: IndexedAsset, content: object, kind = "material-instance") => ({ ref: { kind, path: asset.path }, content });
+
+  it("follows an unsaved edit through a chain of Material Instances to the root Material, and ignores assets the viewport does not reach", async () => {
+    // The panel uses `tint`, an instance of `soft`, an instance of `base`; `other` is unrelated.
+    const assets = [await instance("tint", "soft"), await instance("soft", "base"),
+      await indexed("Material", "base", { kind: "material", name: "base" }, []), await indexed("Material", "other", { kind: "material", name: "other" }, [])];
+    const [, , base, other] = assets;
+    const key = (docs: Parameters<typeof viewportWorkingDocumentKey>[2]) => viewportWorkingDocumentKey(["tint"], assets, docs);
+
+    expect(key([])).toBe("");
+    const edited = key([open(base!, { kind: "material", name: "base", edit: 1 }, "material")]);
+    expect(edited).not.toBe("");
+    expect(key([open(base!, { kind: "material", name: "base", edit: 2 }, "material")])).not.toBe(edited);
+    // An open tab outside the closure is not part of the key.
+    expect(key([open(other!, { kind: "material", name: "other" }, "material")])).toBe("");
+    // Tilemaps are patched in live; their tab never makes the viewport collect again.
+    expect(key([open(base!, {}, "tilemap")])).toBe("");
+  });
+
+  it("follows a reference an open document has only in its unsaved content, and stops on a reference cycle", async () => {
+    const loopA = await instance("a", "b");
+    const loopB = await instance("b", "a");
+    const other = await indexed("Material", "other", { kind: "material", name: "other" }, []);
+    const assets = [loopA, loopB, other];
+    expect(viewportWorkingDocumentKey(["a"], assets, [])).toBe("");
+    // `b` now names `other` in its unsaved tab, so an open `other` is reached through it.
+    const docs = [open(loopB, { kind: "materialInstance", name: "b", parentGuid: "other", domain: "ui", overrides: {} }),
+      open(other, { kind: "material", name: "other" }, "material")];
+    expect(viewportWorkingDocumentKey(["a"], assets, docs).split("\n").map((part) => part.split("=")[0])).toEqual(["b", "other"]);
   });
 });

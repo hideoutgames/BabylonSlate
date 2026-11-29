@@ -339,6 +339,25 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredClassReferences).toEqual(["Counter"]);
   });
 
+  it("loads the Classes a Scene Layer Actor Switcher or a Virtualized List or Grid creates with their owner, wherever they are set", () => {
+    const classes = ["Card", "Badge", "Row", "Tile", "Frame"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
+    const list = (itemClassId: string, classId = "2DVirtualizedListComponent") => ({ id: "list", classId, properties: { itemClassId, itemCount: 3 } });
+    // A placed Switcher's entries and a list's item Class, on a Scene Layer actor.
+    const layer = collectAssetDependencyMetadata("SceneLayer", { actors: [
+      { classId: "Frame", properties: { sceneLayerActors: ["Card", { classId: "Badge", defaults: {} }] }, components: [list("Row")] },
+    ] }, { classes });
+    expect(layer.requiredDependencies).toEqual(["badge-class", "card-class", "frame-class", "row-class"]);
+    // A Switcher Class's own entries (its Actor Defaults) and a grid's item Class on its Prefab, so a chain of them is one closure.
+    const switcher = collectAssetDependencyMetadata("Class", {
+      nodes: [], edges: [],
+      actorDefaults: { properties: { sceneLayerActors: [{ classId: "Card", defaults: {} }] } },
+      components: [list("Tile", "2DVirtualizedGridComponent")],
+    }, { classes, parentClass: "Frame" });
+    expect(switcher.requiredDependencies).toEqual(["card-class", "frame-class", "tile-class"]);
+    // A list without an item Class lays out its children and needs no Class.
+    expect(collectAssetDependencyMetadata("Prefab", { components: [list("")] }, { classes }).requiredDependencies).toEqual([]);
+  });
+
   it("follows data inputs across several hops and edge spellings, in function graphs too, but not through exec wires", () => {
     const literal = (id: string, asset: string) => ({ id, type: "literal.makeAsset", data: { "default:in": asset } });
     const metadata = collectAssetDependencyMetadata("Class", {

@@ -342,7 +342,7 @@ describe("ContentBrowserWorkspace referenced Class deletion", () => {
     expect(screen.queryByTestId("content-browser-delete-references-confirmation")).toBeNull();
     await waitFor(() => expect(deleteAsset).toHaveBeenCalledWith("hero"));
     expect(docs.replaceClassReferencesBeforeDelete).not.toHaveBeenCalled();
-    await waitFor(() => expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(new Set(["hero"]), new Set(), expect.any(Function), []));
+    await waitFor(() => expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(new Set(["hero"]), new Set(), expect.any(Function), [], new Set()));
   });
 
   it.each(["gameInstanceClass", "editorUtilityObjects"] as const)(
@@ -1485,7 +1485,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
     fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
     await waitFor(() => expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(
-      new Set(), new Set(), expect.any(Function), ["assets/Empty"],
+      new Set(), new Set(), expect.any(Function), ["assets/Empty"], new Set(),
     ));
   });
 
@@ -1508,7 +1508,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
     fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
     await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Delete Failed" })).toBeTruthy());
-    expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(new Set(["tex-0"]), new Set(), expect.any(Function), []);
+    expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(new Set(["tex-0"]), new Set(), expect.any(Function), [], new Set());
   });
 
   it("keeps the tabs of assets a failed deletion did not reach", async () => {
@@ -1545,7 +1545,29 @@ describe("ContentBrowserWorkspace grid window", () => {
     await waitFor(() => expect((screen.getByTestId("content-browser-delete-confirm") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
     await waitFor(() => expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(
-      new Set(["rain"]), new Set(["Rain_Weather"]), expect.any(Function), [],
+      new Set(["rain"]), new Set(["Rain_Weather"]), expect.any(Function), [], new Set(),
+    ));
+  });
+
+  it("passes a deleted Class whose lineage authored Prefab components as an authored parent", async () => {
+    docs.thumbnailsEnabled = false;
+    const parent = texture(0);
+    parent.path = "assets/Weather.class.hasset";
+    parent.header = { ...parent.header, type: "Class", name: "Actor", guid: "weather", payload: { componentsAuthored: true, components: [] } };
+    const child = texture(1);
+    child.path = "assets/Rain.class.hasset";
+    child.header = { ...child.header, type: "Class", name: "Actor", guid: "rain", parentClass: "Weather", payload: {} };
+    installRegistry([parent, child]);
+    Object.assign(docs.assetRegistry as object, { deleteAsset: async () => {} });
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId(`content-item-${parent.path}`));
+    fireEvent.click(screen.getByTestId(`content-item-${child.path}`), { ctrlKey: true });
+    fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+    await waitFor(() => expect((screen.getByTestId("content-browser-delete-confirm") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    // Rain authored nothing itself but inherits Weather's authored (empty) component list.
+    await waitFor(() => expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(
+      new Set(["weather", "rain"]), new Set(["Weather", "Rain"]), expect.any(Function), [], new Set(["Weather", "Rain"]),
     ));
   });
 

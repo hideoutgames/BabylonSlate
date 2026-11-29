@@ -110,6 +110,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     selectedId: prefabSelectedId,
     selectedIds: prefabSelectedIds,
     components: prefabComponents,
+    inheritedComponents,
     updateComponent,
     updateComponentTransform,
     setComponentCategory,
@@ -320,6 +321,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const prefabDetailsProps = () => ({
     actorClassId: documentComponentClassId(doc?.ref),
     components: prefabComponents,
+    inheritedComponents,
     sceneLayerClasses: objectClassEntries.filter(entry => walkAncestry(entry.id, parentOf).includes("SceneLayerActor")),
     sortingLayers,
     collisionLayers,

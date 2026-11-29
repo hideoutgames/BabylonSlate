@@ -30,14 +30,18 @@ export function sceneViewportRequiredAssets(scene: SerializedScene, assets: read
  * their inputs. Include saved resource revisions for transitive model slots,
  * material functions, fonts and late texture/emission publication. */
 export function sceneViewportAssetKey(scene: SerializedScene | null, assets: readonly IndexedAsset[]): string {
-  const guids = new Set([
+  return `${JSON.stringify([...sceneViewportRootGuids(scene)].sort())}\n${resourceRevisionKey(assets)}`;
+}
+
+/** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. */
+export function sceneViewportRootGuids(scene: SerializedScene | null): Set<string> {
+  return new Set([
     ...spriteAssetGuidsFromScene(scene), ...tilemapAssetGuidsFromScene(scene),
     ...modelAssetGuidsFromScene(scene), ...materialGuidsFromScenes([scene]),
     ...playFontGuidsFromScenes([scene]), ...environmentTextureGuidsFromScenes([scene]),
     ...postProcessTextureGuidsFromScenes([scene]), ...materialInstanceTextureGuidsFromScenes([scene]), ...skyboxFaceGuidsFromScene(scene),
     ...overlayTextureGuidsFromScene(scene), ...areaEmissionTextureGuids(scene),
   ]);
-  return `${JSON.stringify([...guids].sort())}\n${resourceRevisionKey(assets)}`;
 }
 
 type ResourceSource = readonly [asset: IndexedAsset, header: unknown, payload: unknown, chunks: unknown];
@@ -89,6 +93,66 @@ const VIEWPORT_OPEN_DOCUMENT_KINDS = new Set([
   "render-target", "render-target-texture",
   "font", "texture",
 ]);
+/**
+ * The open-tab kinds whose unsaved content a viewport's collectors read, and whose edits must reach the viewport.
+ * Tilemaps are left out: their edits are patched in live (`useLiveTilemapEdits`) without collecting again.
+ */
+export const VIEWPORT_WORKING_DOCUMENT_KINDS = [
+  "tileset", "water",
+  "material", "material-instance", "material-function",
+  "model", "sprite", "sprite-animation",
+  "render-target", "render-target-texture",
+  "font", "texture",
+] as const;
+const WORKING_KINDS: ReadonlySet<string> = new Set(VIEWPORT_WORKING_DOCUMENT_KINDS);
+
+/** An open document's own references, read once per document object (an edit replaces it). */
+const workingDependencies = new WeakMap<object, readonly string[]>();
+function openDocumentDependencies(type: string, content: object, assets: readonly IndexedAsset[]): readonly string[] {
+  let dependencies = workingDependencies.get(content);
+  if (!dependencies) {
+    dependencies = assetHeaderDependencyMetadata(type, content as Record<string, unknown>, assets).dependencies;
+    workingDependencies.set(content, dependencies);
+  }
+  return dependencies;
+}
+
+/**
+ * The unsaved open documents a viewport showing `roots` reads, through any depth of references: a Material Instance's
+ * parent and its parent, a Sprite Animation's Sprites and their Texture, a Tilemap's Tilesets. Each open document in
+ * that closure contributes its identity, so an edit to one changes the key and the viewport collects again, while an
+ * edit to an asset the viewport does not reach leaves it alone. Saved references come from the headers; an open
+ * document's own references come from its unsaved content, so a reference it has just gained is followed too.
+ */
+export function viewportWorkingDocumentKey(
+  roots: Iterable<string>,
+  assets: readonly IndexedAsset[],
+  openDocuments: readonly { ref: { kind: string; path: string }; content?: unknown }[],
+): string {
+  const open = new Map<string, object>();
+  for (const { ref, content } of openDocuments) {
+    if (WORKING_KINDS.has(ref.kind) && content && typeof content === "object") open.set(ref.path, content);
+  }
+  if (open.size === 0) return "";
+  const byGuid = new Map(assets.map((asset) => [asset.header.guid, asset]));
+  const visited = new Set<string>();
+  const parts: string[] = [];
+  const pending = [...roots];
+  while (pending.length > 0) {
+    const guid = pending.pop()!;
+    if (visited.has(guid)) continue;
+    visited.add(guid);
+    const asset = byGuid.get(guid);
+    if (!asset || asset.placeholder) continue;
+    pending.push(...asset.header.dependencies);
+    const content = open.get(asset.path);
+    if (!content) continue;
+    parts.push(`${guid}=${identityOf(content)}`);
+    pending.push(...openDocumentDependencies(asset.header.type, content, assets));
+  }
+  return parts.sort().join("\n");
+}
+
 const identities = new WeakMap<object, number>();
 let lastIdentity = 0;
 /** A number that stays with the object, so equal numbers mean the same object. */

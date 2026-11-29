@@ -36,7 +36,7 @@ import { commitMathExpressionFormula } from "../lib/math-expression-edit";
 import { patchMaterialNodeProperties, type MaterialGraphDocument } from "../lib/material-node-properties";
 import { patchInspectorComponentProperty } from "../lib/mesh-material-properties";
 import { mergePrefabComponents } from "../lib/prefab-preview";
-import { NO_PREFAB_ANCESTORS, prefabAncestors, stripInheritance } from "../lib/prefab-component-views";
+import { authoredPrefabComponentsFromViews, NO_PREFAB_ANCESTORS, prefabAncestors } from "../lib/prefab-component-views";
 import type { OpenDocument } from "./document-service";
 import { classIdForGraphPath } from "./script-compiler";
 
@@ -116,6 +116,13 @@ function sceneActorComponent(content: unknown, field: Extract<TextField, { kind:
     .find((component) => component.id === field.componentId);
 }
 
+/** The ancestors whose components a Class inherits; none for a Prefab asset. */
+function prefabViewAncestors(kind: string, path: string, environment: TextBindingEnvironment) {
+  return kind === "graph"
+    ? prefabAncestors(classIdForGraphPath(path), classParentLookup(environment.assets), environment.assets, environment.openDocuments)
+    : NO_PREFAB_ANCESTORS;
+}
+
 /** A Class's or Prefab's components as its Inspector lists them: inherited ones under local overrides. */
 function prefabComponentViews(kind: string, content: unknown, path: string, environment: TextBindingEnvironment) {
   if (!isRecord(content)) return null;
@@ -125,14 +132,8 @@ function prefabComponentViews(kind: string, content: unknown, path: string, envi
   }
   if (kind !== "graph") return null;
   const graph = content as unknown as SerializedGraph;
-  const ancestors = prefabAncestors(
-    classIdForGraphPath(path),
-    classParentLookup(environment.assets),
-    environment.assets,
-    environment.openDocuments,
-  );
   // A Class that never stored components shows its parents' (a text component is never a default one).
-  return mergePrefabComponents(ancestors, Array.isArray(graph.components) ? graph.components : []);
+  return mergePrefabComponents(prefabViewAncestors(kind, path, environment), Array.isArray(graph.components) ? graph.components : []);
 }
 
 function materialDocument(kind: string, content: unknown): MaterialGraphDocument | null {
@@ -253,9 +254,9 @@ export function writeTextBinding(
     }
     case "prefab-component": {
       const views = prefabComponentViews(kind, content, binding.source.path, environment)!;
-      const components = stripInheritance(views.map((component) => component.id === field.componentId
+      const components = authoredPrefabComponentsFromViews(views.map((component) => component.id === field.componentId
         ? { ...component, properties: patchInspectorComponentProperty(component, "text", value) }
-        : component));
+        : component), prefabViewAncestors(kind, binding.source.path, environment));
       return kind === "prefab"
         ? { kind: "asset-payload", payload: { ...(content as Record<string, unknown>), components } }
         : { kind: "graph", graph: { ...(content as SerializedGraph), components } };
