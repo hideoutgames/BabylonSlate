@@ -91,6 +91,47 @@ it("masks a Mirror surface with the built-in mirror material as opaque coverage"
   }
 });
 
+it("outlines the whole geometry of a User Interface Material, which has no outline variant, and says so once", async () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const camera = new FreeCamera("camera", new Vector3(0, 0, -4), scene);
+  scene.activeCamera = camera;
+  const lowered = lowerMaterialDocument(createDefaultMaterialDocument("Panel", "ui"));
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const ui = compileMaterialPlan(lowered.plan, { scene, name: "panel ui" });
+  if (!ui.ok) throw new Error(JSON.stringify(ui.diagnostics));
+  expect(await ui.ready).toEqual([]);
+  expect(acquireAuthoredOutlineVariant(ui.material)).toBeUndefined();
+  // A selected 2D Panel and a 2D Material visual in a Scene Layer.
+  const panels = ["panel", "material"].map((name) => {
+    const mesh = MeshBuilder.CreatePlane(name, { size: 1 }, scene);
+    mesh.material = ui.material;
+    return mesh;
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const owner = SharedOutlineOwner.forScene(scene), view = owner.createView("test");
+  setOutlineContribution(view, "actors", { kind: "component", targets: panels.map((mesh) => ({ key: mesh.name, meshes: [mesh] })),
+    color: [1, 0, 0], width: 1 });
+  registerSharedOutlineShaders();
+  const objects = new ObjectRenderer("mask", scene);
+  objects.activeCamera = camera;
+  objects.renderList = panels;
+  const mask = new SharedOutlineMaskRenderer(objects, view, "strict");
+  try {
+    expect(objects.isReadyForRendering(80, 64)).toBe(true);
+    expect(objects.isReadyForRendering(80, 64)).toBe(true);
+    // The position-only mask: the plane's rectangle, with no coverage sampling.
+    const defines = panels[0]!.subMeshes[0]!._getDrawWrapper(objects.renderPassId)?.defines;
+    expect(defines).toBeTypeOf("string");
+    expect(defines).not.toContain("ALPHATEST");
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('"panel ui"'))).toHaveLength(1);
+  } finally {
+    mask.dispose(); objects.dispose(); view.dispose();
+    await owner.whenReleased();
+    ui.dispose(); scene.dispose(); engine.dispose();
+  }
+});
+
 it("revalidates coverage edited after a drawn mask pass for readiness and the next pass", async () => {
   const engine = new NullEngine();
   const scene = new Scene(engine);

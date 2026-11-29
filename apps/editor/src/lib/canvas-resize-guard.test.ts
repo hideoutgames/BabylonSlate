@@ -70,6 +70,26 @@ describe("createCanvasResizeGuard", () => {
     expect(resize).not.toHaveBeenCalled();
   });
 
+  it("resizes a canvas shown again after it had no layout box, at its old size and without a hold", () => {
+    const resize = vi.fn();
+    const onHoldChange = vi.fn();
+    const pending: Array<() => void> = [];
+    const apply = createCanvasResizeGuard(resize, { onHoldChange, schedule: (fn) => pending.push(fn), cancel: () => {} });
+    apply({ clientWidth: 640, clientHeight: 360 });
+    // A hidden dock tab: the view skipped its resizes, so showing it at the same size must resize again.
+    apply({ clientWidth: 0, clientHeight: 0 });
+    apply({ clientWidth: 640, clientHeight: 360 });
+    expect(resize).toHaveBeenCalledTimes(2);
+    apply({ clientWidth: 640, clientHeight: 360 });
+    expect(resize).toHaveBeenCalledTimes(2);
+    // Shown at another size: still no drag.
+    apply({ clientWidth: 0, clientHeight: 0 });
+    apply({ clientWidth: 800, clientHeight: 450 });
+    expect(resize).toHaveBeenCalledTimes(3);
+    expect(onHoldChange).not.toHaveBeenCalled();
+    expect(pending).toHaveLength(0);
+  });
+
   it("holds render across rapid size changes and resumes after the hold", () => {
     expect(CANVAS_RESIZE_HOLD_MS).toBe(80);
     const resize = vi.fn();

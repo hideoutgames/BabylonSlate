@@ -1,0 +1,117 @@
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Scene } from "@babylonjs/core/scene";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createActor, createDefaultScene, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { createEditorCamera } from "./editor-camera";
+import { EditorSceneSync } from "./editor-scene-sync";
+import { overlayActorsAtCanvas, overlayTapActor } from "./overlay-pick";
+import { meshNamesInCanvasRect, projectToCanvas } from "./two-d";
+
+const WIDTH = 800;
+const HEIGHT = 600;
+
+/** A Z rotation quaternion. */
+const rollZ = (degrees: number): [number, number, number, number] => {
+  const half = (degrees * Math.PI) / 360;
+  return [0, 0, Math.sin(half), Math.cos(half)];
+};
+
+function layerActor(id: string, position: [number, number, number], components: SerializedComponent[], extra: Partial<SerializedActor> = {}) {
+  return createActor(id, id, {
+    classId: "SceneLayerActor",
+    transform: { position, rotation: extra.transform?.rotation ?? [0, 0, 0, 1], scale: extra.transform?.scale ?? [1, 1, 1] },
+    components,
+    ...(extra.locked ? { locked: true } : {}),
+    ...(extra.visible === false ? { visible: false } : {}),
+  });
+}
+
+const panel = (opacity = 1): SerializedComponent => ({ id: "m", classId: "2DMaterialComponent", properties: { opacity } });
+
+describe("overlay viewport picking", () => {
+  let engine: NullEngine;
+  let scene: Scene;
+  let sync: EditorSceneSync;
+
+  beforeEach(() => {
+    engine = new NullEngine({ renderWidth: WIDTH, renderHeight: HEIGHT, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
+    scene = new Scene(engine);
+    const camera = createEditorCamera(scene, { mode: "2d" });
+    camera.updateOrthoBounds(WIDTH / HEIGHT);
+    sync = new EditorSceneSync(scene);
+  });
+
+  afterEach(() => {
+    scene.dispose();
+    engine.dispose();
+  });
+
+  function show(actors: SerializedActor[]) {
+    sync.apply({ ...createDefaultScene("2d"), actors });
+    for (const mesh of scene.meshes) mesh.computeWorldMatrix(true);
+    scene.updateTransformMatrix();
+  }
+
+  /** The canvas pick point of a world XY. */
+  const at = (x: number, y: number) => projectToCanvas(scene, new Vector3(x, y, 0), WIDTH, HEIGHT)!;
+  const tap = (x: number, y: number, picked: string | null) => {
+    const point = at(x, y);
+    return overlayTapActor(scene, sync, point.x, point.y, picked);
+  };
+
+  it("selects a 2D Joystick, whose faint fallback background writes no GPU id, anywhere in its rectangle", () => {
+    show([layerActor("stick", [-4, 0, 0], [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 2 } }])]);
+    expect(tap(-4, 0, null)).toBe("stick");
+    expect(tap(-5.8, 1.8, null)).toBe("stick");
+    expect(tap(-6.3, 0, null)).toBeNull();
+  });
+
+  it("prefers a faint visual in front over the opaque one the GPU pass found behind it", () => {
+    show([
+      // Z-Order 1 is world Z -1: nearer the camera, drawn in front.
+      layerActor("front", [3, 0, -1], [panel(0.2)], { transform: { position: [3, 0, -1], rotation: [0, 0, 0, 1], scale: [4, 4, 1] } }),
+      layerActor("back", [3, 0, 0], [panel()], { transform: { position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] } }),
+    ]);
+    expect(tap(3, 0, "back")).toBe("front");
+    expect(tap(3, 0, null)).toBe("front");
+    // Outside the faint panel the GPU's answer stands.
+    expect(tap(-3, 0, null)).toBeNull();
+  });
+
+  it("orders equal Z-Order by the document, later in front, and keeps a GPU hit that is in front", () => {
+    show([
+      layerActor("first", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 3, 1] } }),
+      layerActor("second", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 3, 1] } }),
+      layerActor("top", [0, 0, -2], [panel()]),
+    ]);
+    const point = at(1, 1);
+    expect(overlayActorsAtCanvas(scene, sync, point.x, point.y)).toEqual(["second", "first"]);
+    expect(tap(1, 1, "first")).toBe("second");
+    expect(tap(0, 0, "top")).toBe("top");
+  });
+
+  it("follows a rotated visual's rectangle, not its axis-aligned bounds", () => {
+    show([layerActor("bar", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: rollZ(90), scale: [6, 0.5, 1] } })]);
+    expect(tap(0, 2.8, null)).toBe("bar");
+    expect(tap(2.8, 0, null)).toBeNull();
+  });
+
+  it("skips locked, hidden and 2D Anchor actors", () => {
+    show([
+      layerActor("locked", [0, 0, 0], [panel()], { locked: true }),
+      layerActor("hidden", [0, 0, 0], [panel()], { visible: false }),
+      layerActor("anchor", [0, 0, 0], [{ id: "a", classId: "2DAnchorComponent", properties: {} }]),
+    ]);
+    expect(tap(0, 0, null)).toBeNull();
+  });
+
+  it("marquee-selects an overlay layout plane only when invisible meshes count", () => {
+    show([layerActor("column", [0, 0, 0], [{ id: "v", classId: "2DVerticalBoxComponent", properties: {} }])]);
+    const point = at(0, 0);
+    const rect = { x: point.x - 20, y: point.y - 20, width: 40, height: 40 };
+    const actors = (names: string[]) => [...new Set(names.map((name) => sync.actorForMesh(name)))];
+    expect(actors(meshNamesInCanvasRect(scene, rect, WIDTH, HEIGHT))).toEqual([]);
+    expect(actors(meshNamesInCanvasRect(scene, rect, WIDTH, HEIGHT, { includeInvisible: true }))).toEqual(["column"]);
+  });
+});

@@ -72,6 +72,7 @@ import type { SnapshotSceneBinding } from "./snapshot-apply";
 import { pickActorMeshName } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { meshNamesInCanvasRect } from "./two-d";
+import { overlayTapActor } from "./overlay-pick";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
 
 import type { CreateEngineOptions, EditorTools } from "./create-engine-types";
@@ -94,9 +95,9 @@ export interface EditorViewportToolsContext {
   onRollback: (cleanup: () => void) => void;
   /**
    * Draws this view at device pixels (or at the Engine's level again) and resizes it: its render rows and render
-   * pixels per CSS pixel as it now draws.
+   * pixels per CSS pixel as it now draws. A hidden view has no rows (null) until its next resize.
    */
-  setDevicePixels: (enabled: boolean) => { height: number; pixelRatio: number };
+  setDevicePixels: (enabled: boolean) => { height: number | null; pixelRatio: number };
 }
 
 /**
@@ -483,7 +484,9 @@ export function createEditorViewportTools({
       void pickActorMeshName(scene, mapped.x, mapped.y).then((meshName) => {
         // A later tap or scene disposal supersedes this asynchronous read-back.
         if (sequence !== tapPickSequence || scene.isDisposed) return;
-        const actorId = meshName ? editorSync.actorForMesh(meshName) : null;
+        const picked = meshName ? editorSync.actorForMesh(meshName) : null;
+        // A 2D overlay selects by the drawn rectangles too, whatever the visual's opacity.
+        const actorId = options.overlayTransformBox ? overlayTapActor(scene, editorSync, mapped.x, mapped.y, picked) : picked;
         options.onPickActor?.(actorId, { additive: tap?.additive === true });
       });
     },
@@ -492,7 +495,8 @@ export function createEditorViewportTools({
     onMarquee: (rect) => {
       if (!options.onMarqueeSelect) return;
       const css = canvas.getBoundingClientRect();
-      const names = meshNamesInCanvasRect(scene, rect, css.width, css.height);
+      // Overlay layout planes and text roots draw nothing (visibility 0) yet are the actor.
+      const names = meshNamesInCanvasRect(scene, rect, css.width, css.height, { includeInvisible: options.overlayTransformBox === true });
       const actorIds = [
         ...new Set(
           names
@@ -572,7 +576,7 @@ export function createEditorViewportTools({
     },
     setPixelPerfect: (settings) => {
       const view = setDevicePixels(settings !== null);
-      cameraController.setCanvasHeight(view.height);
+      if (view.height !== null) cameraController.setCanvasHeight(view.height);
       cameraController.setPixelPerfect(settings ? { ...settings, pixelRatio: view.pixelRatio } : null);
     },
     setSortingLayers: (layers) => {
