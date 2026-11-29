@@ -244,3 +244,52 @@ export function findCodeCalls(source: string, callee: string): CodeCall[] {
   }
   return calls;
 }
+
+/** The words TypeScript and JavaScript allow before a class member's name. */
+const MEMBER_MODIFIERS = new Set(["public", "protected", "private", "readonly", "declare", "abstract", "override", "static", "async", "get", "set", "accessor"]);
+
+/** A class member's name as the caller found it: its 1-based line, and a 1-based column it is written at or after. */
+export interface CodeMemberName {
+  name: string;
+  line: number;
+  fromColumn: number;
+}
+
+/** The modifiers written before a member's name, and where the name is; null when the name is not found there. */
+export interface CodeMemberModifiers {
+  modifiers: string[];
+  line: number;
+  column: number;
+}
+
+/**
+ * The modifier words written before each member name of `members` (`override`, `static`, `async`…), read from the
+ * tokens of the authored `source`, so comments, strings and template text never count. A modifier must be on the
+ * line of the token after it, as TypeScript reads it (`override` then a line break is a field named `override`);
+ * the generator `*` is passed over. Names are matched as name tokens, so a private `#name` is not found.
+ */
+export function findCodeMemberModifiers(source: string, members: readonly CodeMemberName[]): Array<CodeMemberModifiers | null> {
+  const tokens = tokenize(source);
+  const byLine = new Map<number, number[]>();
+  tokens.forEach((token, index) => {
+    if (token.type !== "name") return;
+    const list = byLine.get(token.line) ?? [];
+    list.push(index);
+    byLine.set(token.line, list);
+  });
+  return members.map((member) => {
+    const index = (byLine.get(member.line) ?? []).find((at) => tokens[at]!.value === member.name && tokens[at]!.column >= member.fromColumn
+      && !(tokens[at - 1]?.type === "punct" && tokens[at - 1]!.value === "#"));
+    if (index === undefined) return null;
+    const modifiers: string[] = [];
+    let next = tokens[index]!;
+    for (let at = index - 1; at >= 0; at--) {
+      const token = tokens[at]!;
+      if (token.type === "punct" && token.value === "*") { next = token; continue; }
+      if (token.type !== "name" || !MEMBER_MODIFIERS.has(token.value) || token.line !== next.line) break;
+      modifiers.push(token.value);
+      next = token;
+    }
+    return { modifiers, line: tokens[index]!.line, column: tokens[index]!.column };
+  });
+}

@@ -10,6 +10,7 @@ import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
 import { ENGINE_BASE_CLASSES, classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
+import { codeApiMembersOf } from "../lib/code-api-members";
 import {
   CODE_SOURCE_NODE_ID,
   codeConsoleCommand,
@@ -246,6 +247,7 @@ export function compileCodeDocumentsWith(
       isActor: ancestry.includes("Actor"),
       ancestors,
       ancestorMethods,
+      inheritedMembers: new Set(codeApiMembersOf(codeEngineBaseOf(parentClassId, options.parentOf)).map((member) => member.name)),
       graphId: codeGraphId(doc.path),
     }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
     diagnostics.push(...result.diagnostics.map((entry) => diagnosticOf(doc.path, entry)));

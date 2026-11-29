@@ -14,6 +14,9 @@
  *   JavaScript without the keyword still compiles and runs; the keyword is TypeScript's and the strip removes it.
  * - `code.override_constructor` (error): `override` on the constructor, which never overrides.
  *
+ * What a member overrides: the engine base's events and functions, its Code ancestors' public methods and the engine
+ * members the base gives `this` (a method or field of that name replaces the engine's for this class's code).
+ *
  * Private names (`_x`, `#x`) are never members. Ordinary methods and fields are not checked.
  */
 import { humanizePropertyLabel } from "@haptic/core";
@@ -29,6 +32,11 @@ export interface CodeMemberContext {
   parentName: string;
   /** Public methods of its Code ancestors. */
   ancestorMethods: readonly string[];
+  /**
+   * The engine members its base gives `this` (`this.getActorLocation()`, `code-api-members.ts`). A method of that
+   * name replaces the engine's for this class's code, so it is an override as TypeScript reads it.
+   */
+  inheritedMembers?: ReadonlySet<string>;
 }
 
 export const CODE_SUPER_MEMBER = "code.super_member";
@@ -73,7 +81,8 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
       length: method.name.length,
     });
   }
-  const overridable = new Set([...own.keys(), ...inherited]);
+  const engineMembers = context.inheritedMembers ?? new Set<string>();
+  const overridable = new Set([...own.keys(), ...inherited, ...engineMembers]);
   for (const member of analysis.members) {
     if (member.private) continue;
     const at = { line: member.line, column: member.column, length: member.name.length };

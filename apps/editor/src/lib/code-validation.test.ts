@@ -108,6 +108,23 @@ describe("the override keyword against the Parent", () => {
     expect(await problems(source, parent)).toEqual({ compiled, diagnostics: expected });
   });
 
+  it("treats the engine members a base gives this as members it overrides", async () => {
+    // getActorLocation is Engine.Transform.getActorLocation on this actor: a method of that name replaces it for this class.
+    expect((await problems(`export default class Made extends Actor {
+  getActorLocation() { return { x: 0, y: 0, z: 0 }; }
+  override setActorLocation(location: unknown) { void location; }
+  override getComponentRelativeLocation() {}
+}`, "Actor")).diagnostics).toEqual([
+      ["warning", "code.override_keyword", 2, 3, 16, "Line 2: getActorLocation overrides Actor's getActorLocation; mark it override."],
+      ["error", "code.override_missing", 4, 12, 28, "Line 4: Actor has no Get Component Relative Location."],
+    ]);
+    // A field of that name too, as TypeScript's noImplicitOverride reads it.
+    expect((await problems(`export default class Made extends Actor {
+  getActorLocation = 1;
+  override setActorLocation = 2;
+}`, "Actor")).diagnostics.map((entry) => [entry[1], entry[2]])).toEqual([["code.override_keyword", 2]]);
+  });
+
   it("checks a Code parent's methods: an unmarked override warns, override of what it lacks is an error", async () => {
     const door = { name: "Door", parent: "Actor", source: `export default class Door extends Actor {
   open(): number { return 1; }

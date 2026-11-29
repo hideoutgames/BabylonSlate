@@ -19,6 +19,19 @@ function probe(api: ReturnType<typeof scope>["api"]): unknown {
 }
 
 describe("the node API scope", () => {
+  it("has no call while a Code instance is constructed, even inside another object's call", () => {
+    const call: CodeApiCall = { ctx: { self: null } as unknown as ScriptContext, instance: {} };
+    let constructing = false;
+    const api = createCodeApiScope({ stack: [call], running: () => false, constructing: () => constructing });
+    expect(api.ctx()).toBe(call.ctx);
+    // A spawn in that call makes the new object's instance: its constructor runs before any call of its own.
+    constructing = true;
+    expect(probe(api)).toBe(CODE_API_OUTSIDE_CALL);
+    expect(() => api.bindGlobalEvent("ge", () => undefined)).toThrow(CODE_API_OUTSIDE_CALL);
+    constructing = false;
+    expect(api.ctx()).toBe(call.ctx);
+  });
+
   it("is the innermost synchronous call, and saves it before an await", () => {
     const { call, stack, api } = scope();
     expect(probe(api)).toBe(CODE_API_OUTSIDE_CALL);

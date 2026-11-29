@@ -62,6 +62,8 @@ export interface CodeCompileInput {
    * (an editor tab compiles its asset alone).
    */
   ancestorMethods: readonly string[];
+  /** The engine members its base gives `this` (`codeApiMembersOf`), which a method of the same name overrides. */
+  inheritedMembers?: ReadonlySet<string>;
   /** The Document id diagnostics and anchors name (`code:<path>`). */
   graphId: string;
 }
