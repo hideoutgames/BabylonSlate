@@ -1,6 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isChromeDocumentId } from "@haptic/core";
-import { flushTextDrafts } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
   AlertDialog,
@@ -48,10 +47,8 @@ import { TestAudioHostStats } from "../lib/test-audio-host-stats";
 import { TestParticleHostStats } from "../lib/test-particle-host-stats";
 import { profileRegion } from "../lib/render-profile";
 import { useRetainedValue } from "../lib/use-retained-value";
-import {
-  shouldPromptBeforeUnload,
-  tabCloseDecision,
-} from "../lib/dirty-document-prompts";
+import { shouldPromptBeforeUnload } from "../lib/dirty-document-prompts";
+import { tabCloseRequest } from "../lib/tab-close-request";
 
 // Test builds only (`?gallery` needs test mode), so production editor builds
 // never load the gallery's chunk; the app route's Suspense covers the load.
@@ -331,30 +328,16 @@ function EditorChromeAndPrompts() {
         ]
       : exclusiveDirtyNames;
 
-  const requestCloseDocument = (id: string) => {
+  const requestCloseTabs = (ids: readonly string[]) => {
     closeRequest.current += 1;
-    // Text still being typed (a Text Editor tab's draft for this document) reaches it first,
-    // so the unsaved-changes prompt covers it.
-    flushTextDrafts();
-    const doc = getOpenDocuments().find((entry) => entry.id === id);
-    if (!doc) return;
-    if (tabCloseDecision(doc.dirty) === "prompt") {
-      setPendingTabClose([doc.id]);
-      return;
-    }
-    closeTabs([id]);
+    const request = tabCloseRequest(ids, getOpenDocuments);
+    if (!request) return;
+    if (request.decision === "prompt") setPendingTabClose(request.ids);
+    else closeTabs(request.ids);
   };
-
-  const requestCloseAllDocuments = () => {
-    closeRequest.current += 1;
-    flushTextDrafts();
-    const tabs = getOpenDocuments().filter((doc) => !isChromeDocumentId(doc.id));
-    if (tabs.some((doc) => doc.dirty)) {
-      setPendingTabClose(tabs.map((doc) => doc.id));
-      return;
-    }
-    closeTabs(tabs.map((doc) => doc.id));
-  };
+  const requestCloseDocument = (id: string) => requestCloseTabs([id]);
+  const requestCloseAllDocuments = () =>
+    requestCloseTabs(getOpenDocuments().filter((doc) => !isChromeDocumentId(doc.id)).map((doc) => doc.id));
 
   const closePromptOpen =
     projectClosePrompt ||

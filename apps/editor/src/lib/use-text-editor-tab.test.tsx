@@ -15,6 +15,7 @@ import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/docum
 import { getTextEditorSession, listTextEditorSessions } from "../services/text-editor-sessions";
 import { LOGIC_GRAPH_LOCATION } from "./graph-location";
 import { useTextEditorTab } from "./use-text-editor-tab";
+import { tabCloseRequest } from "./tab-close-request";
 
 // Stand-ins shared by real-provider tests: see ../testing/real-document-provider.
 const provider = vi.hoisted(() => () => import("../testing/real-document-provider"));
@@ -185,5 +186,38 @@ describe("useTextEditorTab", () => {
     act(() => seen.actions!.setActiveDocument(CLASS_ID));
     act(() => seen.actions!.undoActiveDocument());
     expect((screen.getByRole("textbox", { name: "Formula" }) as HTMLTextAreaElement).value).toBe("y = a * 2");
+  });
+});
+
+describe("closing tabs with a Text Editor draft", () => {
+  /** The Text Editor tab open on the Class's Formula, with `draft` typed but not committed. */
+  async function draftInTab(draft: string) {
+    const view = await openClassWithFormula();
+    act(() => seen.field!.openInTab());
+    view.rerender(<App field={false} tab />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Formula" }), { target: { value: draft } });
+    expect(formula()).toBe("y = a * 2");
+    expect(seen.documents!.dirtyDocuments).toEqual([]);
+  }
+
+  it("commits the draft into the asset before deciding, so closing its tab asks about the unsaved text", async () => {
+    await draftInTab("y = a * 4");
+    let request: ReturnType<typeof tabCloseRequest> = null;
+    act(() => {
+      request = tabCloseRequest([CLASS_ID], seen.actions!.getOpenDocuments);
+    });
+    expect(request).toEqual({ decision: "prompt", ids: [CLASS_ID] });
+    expect(formula()).toBe("y = a * 4");
+  });
+
+  it("does the same for Close All", async () => {
+    await draftInTab("y = a * 6");
+    const ids = seen.actions!.getOpenDocuments().filter((doc) => doc.ref.kind !== "content-browser").map((doc) => doc.id);
+    let request: ReturnType<typeof tabCloseRequest> = null;
+    act(() => {
+      request = tabCloseRequest(ids, seen.actions!.getOpenDocuments);
+    });
+    expect(request).toEqual({ decision: "prompt", ids: expect.arrayContaining([CLASS_ID, TAB]) });
+    expect(formula()).toBe("y = a * 6");
   });
 });
