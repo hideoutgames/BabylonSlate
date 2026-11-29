@@ -160,7 +160,7 @@ Some nodes have no function, because code already has a way to do it or because 
 - Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods.
 - Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
 - Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes, **Math Expression** and the Save Game field nodes, and nodes that write a variable passed by reference, such as the seeded **Random** nodes.
-- Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Global Event nodes, Animation Graph nodes, editor-only nodes and nodes that extensions add.
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
 

@@ -71,6 +71,7 @@ export const NODE_API_EXCLUDED_CATEGORIES: Readonly<Record<string, string>> = {
   select: "Select: use the conditional operator (a ? b : c).",
   struct: "Make and Break Structure: use object literals and property access.",
   editor: "Editor only: games never run these nodes.",
+  globalEvents: "Global Events: use Engine.GlobalEvents (hand-written).",
 };
 
 /** Words split from a title or pin name: letters and digits, everything else separates them. */

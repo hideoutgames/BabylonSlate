@@ -7,7 +7,7 @@
  * Tags nodes compile the project's Tag table, so each Tag table gets its own compile of them
  * (`codeNodeApiTagSources`).
  */
-import { ASSET_TYPES, type TagRegistry } from "@haptic/core";
+import { ASSET_TYPES, fnv1a, type TagRegistry } from "@haptic/core";
 import { buildNodeApi, nodeApiBuilder, nodeApiMathFunctions, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 
@@ -93,10 +93,11 @@ const tagSources = new Map<string, ReadonlyMap<string, string>>();
 
 /**
  * The Tags functions compiled against a project's Tag table, by node id: the second, per-project part of the
- * API. Kept per Tag table (its tags), the last few only.
+ * API. Kept per Tag table (a fingerprint of its tags), the last few only.
  */
 export function codeNodeApiTagSources(tagRegistry: TagRegistry | undefined): ReadonlyMap<string, string> {
-  const key = JSON.stringify(tagRegistry?.tags ?? []);
+  // A short fingerprint of the table, never the table itself, as compile cache keys are.
+  const key = fnv1a(JSON.stringify(tagRegistry?.tags ?? []));
   let sources = tagSources.get(key);
   if (!sources) {
     const tags = buildNodeApi(createDefaultNodeRegistry(), { tagRegistry, only: (def) => def.id.startsWith("tags.") });

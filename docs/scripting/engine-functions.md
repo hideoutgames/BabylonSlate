@@ -626,7 +626,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`getEffectiveScalability`](class/get-effective-scalability.md)`()` | `{ settings: ScalabilitySnapshot, ready: Bool, vignetteColor: Color, celOutlineColor: Color }` | Read requested and last renderer-confirmed settings. Ready is false before the first ready frame; pending or failed requests retain the previous effective values. |
 | [`setScalabilityPreset`](class/set-scalability-preset.md)`(preset?: ScalabilityPreset)` | `ScalabilityResult` | Apply a session quality tier. CEL/PBR, outline appearance and artistic effects remain independently authored. |
 | [`setRenderScale`](class/set-render-scale.md)`(scale?: Float)` | `ScalabilityResult` | Set the 3D world render scale (0.25 to 1). Wait for the settings-changed event for effective values. |
-| [`setRenderResolution`](class/set-render-resolution.md)`(width?: Int, height?: Int)` | `ScalabilityResult` | Lock the output dimensions with letterboxing. Reset Scalability To Project Defaults restores the authored output policy. |
+| [`setRenderResolution`](class/set-render-resolution.md)`(width?: Int, height?: Int)` | `ScalabilityResult` | Lock the output dimensions with letterboxing. Reset Scalability To Defaults restores the authored output policy. |
 | [`setFrameCap`](class/set-frame-cap.md)`(framesPerSecond?: Float)` | `ScalabilityResult` | Cap presentation frames per second. The fixed simulation step is unchanged. |
 | [`setShadowsEnabled`](class/set-shadows-enabled.md)`(enabled?: Bool)` | `ScalabilityResult` | Enable or disable shadows for this session while retaining shadow settings. |
 | [`setAntiAliasing`](class/set-anti-aliasing.md)`(mode?: AntiAliasingMode)` | `ScalabilityResult` | Set the world view's edge anti-aliasing for this session: MSAA 4x, MSAA 2x, FXAA or off. The view prepares its replacement graph before acknowledging the request. |
@@ -643,7 +643,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setCelShading`](class/set-cel-shading.md)`(settings: CelShading)` | `ScalabilityResult` | Change CEL banding, specular, light mixing and outlines without changing project defaults. |
 | [`setCelOutlines`](class/set-cel-outlines.md)`(enabled?: Bool, color?: Color, width?: Float)` | `ScalabilityResult` | Set strictly occluded global CEL outlines. Component styles and editor selection remain independent. |
 | [`setEnvironmentLighting`](class/set-environment-lighting.md)`(settings: EnvironmentLighting)` | `ScalabilityResult` | Change IBL enablement, intensity, orientation and CEL strength. Environment assets remain authored scene data. |
-| [`resetScalabilityToProjectDefaults`](class/reset-scalability-to-project-defaults.md)`()` | `ScalabilityResult` | Clear temporary session overrides. Scene defaults resume inheritance. Persistent player preferences are separate. |
+| [`resetScalabilityToDefaults`](class/reset-scalability-to-defaults.md)`()` | `ScalabilityResult` | Return to the values the session started with: this device's Scalability in the editor, the values baked at packaging in a packaged game. Scene overrides apply again. Persistent player preferences are separate. |
 
 ## Scene
 
