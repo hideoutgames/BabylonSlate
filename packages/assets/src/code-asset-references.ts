@@ -1,4 +1,4 @@
-import { findCodeCalls, parseAssetReference } from "@haptic/core";
+import { CODE_ASSET_TYPE, findCodeCalls, parseAssetReference } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 
 /**
@@ -33,37 +33,52 @@ export function codeAssetReferenceGuids(source: string): string[] {
 }
 
 /**
- * Header payload key of the references a Code asset's source had when it was saved (`codeAssetReferences`). The
- * source is the `.ts` beside the asset, which an external editor can change without a save: the registry then
- * replaces those references in the indexed dependencies with the ones the file has now (`withCodeSourceReferences`).
+ * Header payload key of the references a Code asset's source named when its `.code.hasset` was last written
+ * (`codeAssetReferences`). Every registry operation derives the indexed dependencies from the `.ts` as it is then
+ * (`codeHeaderWithSourceReferences`); this copy is only what stands in for the source while its `.ts` is missing, so
+ * a deleted or not yet restored file does not drop the assets it loads from Show References, delete warnings or the
+ * export closure. The registry's writing operations and every save rewrite it from the `.ts`.
  */
 export const CODE_REFERENCES_META = "codeReferences";
 
-type CodeReference = { guid: string; required: boolean };
+export type CodeReference = { guid: string; required: boolean };
 
-function savedCodeReferences(header: Pick<HassetHeader, "payload">): CodeReference[] {
+/** The references a Code header stored at its last write (`CODE_REFERENCES_META`). */
+export function storedCodeReferences(header: Pick<HassetHeader, "payload">): CodeReference[] {
   const saved = header.payload?.[CODE_REFERENCES_META];
   return Array.isArray(saved)
     ? saved.filter((entry): entry is CodeReference => typeof entry === "object" && entry !== null && typeof (entry as CodeReference).guid === "string")
+      .map((entry) => ({ guid: entry.guid, required: entry.required === true }))
     : [];
 }
 
+/** Whether two reference lists name the same assets, in the same order, as required alike. */
+export function sameCodeReferences(a: readonly CodeReference[], b: readonly CodeReference[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry.guid === b[index]!.guid && entry.required === b[index]!.required);
+}
+
 /**
- * `header` with the dependencies the Code source `source` names in place of those it named when saved, so an edit
- * of the `.ts` outside the editor (a reference added or removed) is a dependency change after the next scan.
- * Unchanged references return `header` itself.
+ * A Code asset's header as the registry indexes it, from the header as stored and `source`, the text of its `.ts`
+ * now (null while the file is missing: the stored copy, `CODE_REFERENCES_META`, stands in). The stored
+ * `dependencies` and `requiredDependencies` hold only what the header names itself (its parent class); the source's
+ * references are added to them here and are never stored there, so a reference the source drops never takes away the
+ * same guid's other kind of dependency (a Code parent the source also loads). The payload's copy becomes the
+ * references used. Unchanged lists, and a header of another type, return `header` itself.
  */
-export function withCodeSourceReferences(header: HassetHeader, source: string): HassetHeader {
-  const saved = savedCodeReferences(header);
-  const now = codeAssetReferences(source);
-  const same = saved.length === now.length && saved.every((entry, index) => entry.guid === now[index]!.guid && entry.required === now[index]!.required);
-  if (same) return header;
-  const old = new Set(saved.map((entry) => entry.guid));
-  const kept = (list: readonly string[]) => list.filter((guid) => !old.has(guid));
+export function codeHeaderWithSourceReferences(header: HassetHeader, source: string | null): HassetHeader {
+  if (header.type !== CODE_ASSET_TYPE) return header;
+  const stored = storedCodeReferences(header);
+  const references = source === null ? stored : codeAssetReferences(source);
+  if (references.length === 0 && stored.length === 0) return header;
+  const union = (list: readonly string[], add: readonly CodeReference[]) => [...new Set([...list, ...add.map((entry) => entry.guid)])].sort();
+  const dependencies = union(header.dependencies, references);
+  const requiredDependencies = union(header.requiredDependencies, references.filter((entry) => entry.required));
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((guid, index) => guid === b[index]);
+  if (sameCodeReferences(stored, references) && same(dependencies, header.dependencies) && same(requiredDependencies, header.requiredDependencies)) return header;
   return {
     ...header,
-    dependencies: [...new Set([...kept(header.dependencies), ...now.map((entry) => entry.guid)])],
-    requiredDependencies: [...new Set([...kept(header.requiredDependencies), ...now.filter((entry) => entry.required).map((entry) => entry.guid)])],
-    payload: { ...header.payload, [CODE_REFERENCES_META]: now },
+    dependencies,
+    requiredDependencies,
+    payload: { ...header.payload, [CODE_REFERENCES_META]: references },
   };
 }

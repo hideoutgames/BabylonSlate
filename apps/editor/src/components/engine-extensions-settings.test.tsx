@@ -68,7 +68,7 @@ beforeEach(async () => {
   const unused = async () => { throw new Error("No test assets"); };
   harness.service = new EditorExtensionService(projectStorage, {
     assets: { list: async () => [], read: unused, create: unused, update: unused },
-    code: { read: (path) => projectStorage.readText(path), write: (path, value) => projectStorage.writeText(path, value) },
+    code: { read: (path) => projectStorage.readText(path), write: async (path, value) => { await projectStorage.writeText(path, value); } },
     materials: { convertGlsl: unused },
   });
   harness.service.setEngineStorage(bundled);

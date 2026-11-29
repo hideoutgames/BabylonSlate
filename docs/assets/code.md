@@ -22,7 +22,14 @@ A Code asset is two files side by side in its folder, shown as one asset everywh
 
 Renaming, moving, duplicating and deleting the asset does the same to both files, and **Source Control** treats them as one asset. Phones, tablets and computers open the same files, so a project edited on one works on the others.
 
-If the `.ts` file is missing, the asset shows **Compile Error** in the **Content Browser**, **Play** reports it, and the Code tab says which file is missing, with **Create From Template**, which writes a new `.ts` from the template at once. A `.ts` file without a `.code.hasset` beside it is not an asset and is left alone.
+If the `.ts` file is missing, the asset shows **Compile Error** in the **Content Browser**, **Play** reports it, and the Code tab says which file is missing, with **Create From Template**, which writes a new `.ts` from the template at once. Until then, **Show References** and packaging keep the assets the code loaded when it was last saved. A `.ts` file without a `.code.hasset` beside it is not an asset and is left alone.
+
+## External editing
+
+You can edit the `.ts` in any code editor while Haptic is open ([Edit in an external editor](../scripting/code.md#edit-in-an-external-editor)).
+
+- The assets the code loads are always the ones the file names now: **Show References**, **Play** and packaging follow your editor's saves, also when you rename, move, duplicate or copy the asset, or move its folder, before Haptic has looked at the change.
+- Haptic never writes over a save from your editor. If your editor saves the file while Haptic is saving the asset, Haptic keeps your editor's file, the Code tab keeps your edits unsaved, and Haptic asks whether to **Reload From Disk** or **Keep Edits**. The other assets in the same **Save All** still save.
 
 ## Editor
 

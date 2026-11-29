@@ -94,8 +94,8 @@ export class EnginePluginLibrary {
     });
   }
 
-  private writeRecords(records: readonly StoredPlugin[]): Promise<void> {
-    return this.libraryStorage.writeText(CATALOG_FILE, JSON.stringify({ version: CATALOG_VERSION, plugins: records }));
+  private async writeRecords(records: readonly StoredPlugin[]): Promise<void> {
+    await this.libraryStorage.writeText(CATALOG_FILE, JSON.stringify({ version: CATALOG_VERSION, plugins: records }));
   }
 
   private async storeGeneration(incoming: Awaited<ReturnType<typeof inspectHplugin>>): Promise<StoredPlugin> {

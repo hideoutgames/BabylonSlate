@@ -141,6 +141,11 @@ function asFailure(error: unknown, map: (error: unknown) => OpfsFailure): OpfsFa
 }
 
 /** Project-relative path segments. `""` and `"."` name the project root; `..` is refused. */
+/** A file's range revision: its time and size, and the adapter's write counter for its path. */
+export function opfsRevision(lastModified: number, size: number, counter: number): string {
+  return `${lastModified}:${size}:${counter}`;
+}
+
 export function splitOpfsPath(path: string): string[] {
   const parts = path
     .replace(/^\.\/+/, "")
@@ -553,7 +558,7 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
 
     async readRange(dirName, path, offset, length, counter, expectedRevision) {
       const { handle, file } = await rangeFile(dirName, path);
-      const revisionOf = (value: File) => `${value.lastModified}:${value.size}:${counter}`;
+      const revisionOf = (value: File) => opfsRevision(value.lastModified, value.size, counter);
       const revision = revisionOf(file);
       if (expectedRevision !== undefined && expectedRevision !== revision) {
         throw new OpfsFailure({ kind: "revision-changed", path, message: `Source revision changed: ${path}` });

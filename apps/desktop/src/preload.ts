@@ -90,8 +90,8 @@ contextBridge.exposeInMainWorld("haptic", {
     readBinary: (path: string) => ipcRenderer.invoke("project:readBinary", path),
     readBinaryRange: (path: string, offset: number, length: number, revision?: string) =>
       ipcRenderer.invoke("project:readBinaryRange", path, offset, length, revision),
-    writeBinary: (path: string, data: ArrayBuffer) =>
-      ipcRenderer.invoke("project:writeBinary", path, data),
+    writeBinary: (path: string, data: ArrayBuffer, expectedRevision: string | null | undefined) =>
+      ipcRenderer.invoke("project:writeBinary", path, data, expectedRevision),
     exists: (path: string) => ipcRenderer.invoke("project:exists", path),
     readdir: (path: string) => ipcRenderer.invoke("project:readdir", path),
     listStagedWrites: (path: string) => ipcRenderer.invoke("project:listStagedWrites", path),
@@ -117,8 +117,8 @@ contextBridge.exposeInMainWorld("haptic", {
     readBinary: (scope: string, path: string) => ipcRenderer.invoke("library:readBinary", scope, path),
     readBinaryRange: (scope: string, path: string, offset: number, length: number, revision?: string) =>
       ipcRenderer.invoke("library:readBinaryRange", scope, path, offset, length, revision),
-    writeBinary: (scope: string, path: string, data: ArrayBuffer) =>
-      ipcRenderer.invoke("library:writeBinary", scope, path, data),
+    writeBinary: (scope: string, path: string, data: ArrayBuffer, expectedRevision: string | null | undefined) =>
+      ipcRenderer.invoke("library:writeBinary", scope, path, data, expectedRevision),
     exists: (scope: string, path: string) => ipcRenderer.invoke("library:exists", scope, path),
     readdir: (scope: string, path: string) => ipcRenderer.invoke("library:readdir", scope, path),
     mkdir: (scope: string, path: string, recursive?: boolean) =>

@@ -9,6 +9,7 @@ import { pairCodeSourceImports } from "./importers/hasset";
 import type { ImportResult } from "./importers";
 import { AssetRegistry } from "./registry";
 import { readHassetHeader } from "./hasset";
+import { CODE_REFERENCES_META } from "./code-asset-references";
 
 const SOURCE = "export default class Mover extends Actor {\n  tick(deltaSeconds: number) {}\n}\n";
 const encoder = new TextEncoder();
@@ -224,6 +225,146 @@ describe("registry: a Code asset's .ts travels with it", () => {
     });
     expect(created!.path).toBe("assets/Imported/Mover.code.hasset");
     expect(await text(target, "assets/Imported/Mover.ts")).toBe(SOURCE);
+  });
+});
+
+describe("registry: a Code asset's dependencies are its .ts's, after every operation", () => {
+  const CHILD = "assets/Code/Child.code.hasset";
+  const childSource = (loads: string) => [
+    "export default class Child extends Parent {",
+    "  beginPlay() {",
+    // The parent's own asset, loaded by the code too: one guid, two kinds of dependency.
+    "    Engine.Assets.loadAsset(\"assets/Code/Parent.code.hasset#parent\");",
+    `    Engine.Assets.loadAsset("assets/Code/${loads}.code.hasset#${loads.toLowerCase()}");`,
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+
+  /** Parent, Rock and Pebble Code assets, and Child, which extends Parent and loads Parent and Rock. */
+  async function project() {
+    const disk = await createDisk();
+    const registry = await registryOn(disk);
+    await registry.createAsset("project", "Code/Parent.code.hasset", codeResult("parent", "Parent"));
+    await registry.createAsset("project", "Code/Rock.code.hasset", codeResult("rock", "Rock"));
+    await registry.createAsset("project", "Code/Pebble.code.hasset", codeResult("pebble", "Pebble"));
+    await registry.createAsset("project", "Code/Child.code.hasset", { ...codeResult("child", "Child", childSource("Rock")), parentClass: "Parent" });
+    return { disk, registry };
+  }
+
+  /** What Play and Export Game load with `guid`: its required dependencies, transitively. */
+  function requiredClosure(registry: AssetRegistry, guid: string): string[] {
+    const seen = new Set<string>();
+    const visit = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      for (const dependency of registry.requiredDependenciesFor(id)) visit(dependency);
+    };
+    visit(guid);
+    return [...seen].sort();
+  }
+
+  function expectFollowsPebble(registry: AssetRegistry, guid: string) {
+    expect(registry.showReferences(guid).outbound).toEqual(["parent", "pebble"]);
+    expect(registry.showReferences("pebble").inbound).toContain(guid);
+    expect(registry.showReferences("rock").inbound).not.toContain(guid);
+    expect(registry.showReferences("parent").inbound).toContain(guid);
+    expect(requiredClosure(registry, guid)).toEqual(["parent", "pebble", guid].sort());
+  }
+
+  async function storedReferences(disk: MemoryStorageAdapter, path: string) {
+    return readHassetHeader(await disk.readBinary(path)).payload[CODE_REFERENCES_META];
+  }
+
+  it("indexes the source's references beside the parent, and stores only the parent's in the header", async () => {
+    const { disk, registry } = await project();
+    expect(registry.showReferences("child").outbound).toEqual(["parent", "rock"]);
+    expect(requiredClosure(registry, "child")).toEqual(["child", "parent", "rock"]);
+    const stored = readHassetHeader(await disk.readBinary(CHILD));
+    expect(stored.dependencies).toEqual(["parent"]);
+    expect(stored.payload[CODE_REFERENCES_META]).toEqual([{ guid: "parent", required: true }, { guid: "rock", required: true }]);
+  });
+
+  it("keeps the parent when an outside edit drops the source's load of the parent's asset", async () => {
+    const { disk, registry } = await project();
+    // Renaming the parent's file leaves its guid the only edge: the class id Child's header names no longer resolves.
+    await registry.renameAsset("parent", "Elder");
+    await disk.writeText("assets/Code/Child.ts", "export default class Child extends Parent {}\n");
+    await registry.reindexPath(CHILD);
+    expect(registry.showReferences("child").outbound).toEqual(["parent"]);
+    expect(registry.showReferences("parent").inbound).toContain("child");
+    expect(registry.getByGuid("child")!.header.requiredDependencies).toEqual(["parent"]);
+  });
+
+  const operations: Array<[string, (registry: AssetRegistry) => Promise<{ guid: string; path: string }>]> = [
+    ["move", async (registry) => ({ guid: "child", path: (await registry.moveAsset("child", "project", "Moved/Child.code.hasset")).path })],
+    ["rename", async (registry) => ({ guid: "child", path: (await registry.renameAsset("child", "Kid")).path })],
+    ["duplicate", async (registry) => {
+      const copy = await registry.duplicateAsset("child", "project", "Code");
+      return { guid: copy.header.guid, path: copy.path };
+    }],
+    ["copy into a folder", async (registry) => {
+      const copy = await registry.copyAsset("child", "project", "Elsewhere");
+      return { guid: copy.header.guid, path: copy.path };
+    }],
+    ["folder move", async (registry) => {
+      await registry.moveFolder("project", "Code", "", "Scripts");
+      return { guid: "child", path: registry.getByGuid("child")!.path };
+    }],
+    ["folder rename", async (registry) => {
+      await registry.moveFolder("project", "Code", "", "Renamed");
+      return { guid: "child", path: registry.getByGuid("child")!.path };
+    }],
+  ];
+
+  it.each(operations)("follows a .ts edited outside the editor through a %s, in the index and the stored copy", async (_name, operate) => {
+    const { disk, registry } = await project();
+    // An IDE's save: no rescan before the operation.
+    await disk.writeText("assets/Code/Child.ts", childSource("Pebble"));
+    const { guid, path } = await operate(registry);
+    expectFollowsPebble(registry, guid);
+    expect(await storedReferences(disk, path)).toEqual([{ guid: "parent", required: true }, { guid: "pebble", required: true }]);
+  });
+
+  it("follows the copied .ts through a folder copy: the parent is the folder's copy, the loads are what the text names", async () => {
+    const { disk, registry } = await project();
+    await disk.writeText("assets/Code/Child.ts", childSource("Pebble"));
+    const folder = await registry.copyFolder("project", "Code", "");
+    const inCopy = (name: string) => registry.list().find((asset) => asset.path.startsWith(`assets/${folder}/${name}`) && asset.path.endsWith(".code.hasset"))!;
+    const child = inCopy("Child");
+    const parent = inCopy("Parent").header.guid;
+    // The source text is copied as written, so it still loads the original Parent and Pebble.
+    expect(registry.showReferences(child.header.guid).outbound).toEqual([parent, "parent", "pebble"].sort());
+    expect(registry.showReferences("rock").inbound).not.toContain(child.header.guid);
+    expect(requiredClosure(registry, child.header.guid)).toEqual([child.header.guid, parent, "parent", "pebble"].sort());
+    expect(await storedReferences(disk, child.path)).toEqual([{ guid: "parent", required: true }, { guid: "pebble", required: true }]);
+  });
+
+  it("follows the .ts through a move to another content root", async () => {
+    const { disk, registry } = await project();
+    await registry.mountRoot({ id: "plugin:tools", kind: "plugin", pathPrefix: "plugins/tools/assets" });
+    await disk.writeText("assets/Code/Child.ts", childSource("Pebble"));
+    const moved = await registry.moveAsset("child", "plugin:tools", "Child.code.hasset");
+    expectFollowsPebble(registry, "child");
+    expect(await storedReferences(disk, moved.path)).toEqual([{ guid: "parent", required: true }, { guid: "pebble", required: true }]);
+  });
+
+  it("keeps the source's last references while the .ts is missing, and takes the restored file's", async () => {
+    const { disk, registry } = await project();
+    await disk.remove("assets/Code/Child.ts");
+    await registry.reindexPath(CHILD);
+    expect(registry.isCodeSourceMissing(CHILD)).toBe(true);
+    // Deleting Rock still warns about Child; a restored file finds its asset.
+    expect(registry.showReferences("rock").inbound).toContain("child");
+    expect((await registryOn(disk)).showReferences("rock").inbound).toContain("child");
+    const moved = await registry.moveAsset("child", "project", "Moved/Child.code.hasset");
+    expect(registry.showReferences("rock").inbound).toContain("child");
+
+    // As Create From Template writes it: the restored file's references replace the stored ones.
+    await disk.writeText("assets/Moved/Child.ts", childSource("Pebble"));
+    await registry.reindexPath(moved.path);
+    expect(registry.isCodeSourceMissing(moved.path)).toBe(false);
+    expectFollowsPebble(registry, "child");
   });
 });
 

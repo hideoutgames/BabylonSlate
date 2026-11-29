@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BabylonSlateScopedStoragePlugin } from "./capacitor-scoped-storage";
 import type { ProjectStorageReader } from "@haptic/core";
-import { SourceRevisionChangedError } from "@haptic/core";
+import { isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
 import { ScopedStorageAdapter } from "./scoped-storage-adapter";
 import { createMountedProjectStorage } from "./mounted-storage";
 
@@ -275,11 +275,15 @@ describe("ScopedStorageAdapter", () => {
       JSON.stringify({ id: "uuid-5", name: "Game" }),
     );
     vi.mocked(plugin.writeFile).mockResolvedValue(undefined);
+    vi.mocked(plugin.readFileRange).mockResolvedValue({ data: "", totalSize: 5, revision: "r1", actualBytesRead: 0 });
     const adapter = new ScopedStorageAdapter(plugin);
     await adapter.init();
 
-    await adapter.writeText("notes.txt", "hello");
+    // Another app saved the file since revision r0: checked before the native write, nothing is written.
+    await expect(adapter.writeText("notes.txt", "mine", { expectedRevision: "r0" })).rejects.toSatisfy(isStorageWriteConflict);
+    expect(plugin.writeFile).not.toHaveBeenCalled();
 
+    expect(await adapter.writeText("notes.txt", "hello", { expectedRevision: "r1" })).toEqual({ revision: "r1" });
     expect(plugin.writeFile).toHaveBeenCalledWith({
       folder: "uuid-5",
       path: "notes.txt",
@@ -299,6 +303,7 @@ describe("ScopedStorageAdapter", () => {
       data: btoa(String.fromCharCode(...bytes)),
     });
     vi.mocked(plugin.writeFile).mockResolvedValue(undefined);
+    vi.mocked(plugin.readFileRange).mockResolvedValue({ data: "", totalSize: 3, revision: "r1", actualBytesRead: 0 });
     const adapter = new ScopedStorageAdapter(plugin);
     await adapter.init();
 

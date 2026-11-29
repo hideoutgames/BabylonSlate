@@ -73,16 +73,6 @@ export async function readCodeSource(
   }
 }
 
-/** The storage revision of the asset's `.ts` file as it is now, or null when it is missing. */
-export async function codeSourceRevision(storage: ProjectStorageReader, assetPath: string): Promise<string | null> {
-  try {
-    return (await storage.readBinaryRange(codeSourcePathFor(assetPath), 0, 0)).revision;
-  } catch (error) {
-    if (isStorageNotFound(error)) return null;
-    throw error;
-  }
-}
-
 /**
  * Reads a Code asset from storage: the header and settings from its `.code.hasset`, the source from its
  * `.ts`. A missing `.ts` reads as `source: null` (a broken asset); a missing `.code.hasset` fails.
@@ -110,14 +100,21 @@ export async function readCodeAsset(
 export interface CodeAssetWrite {
   /** The new source text; omitted when the source is unchanged (the `.ts` file is left alone). */
   source?: string;
+  /**
+   * Write the source only while the `.ts` is at this revision (the one the caller read; null: only while it is
+   * missing). Otherwise nothing is written, the `.code.hasset` neither, and the write rejects with
+   * `StorageWriteConflictError`. Omitted, the source replaces whatever the file holds.
+   */
+  expectedSourceRevision?: string | null;
   /** Writes the `.code.hasset` (callers encode it); omitted when it is unchanged. */
   writeAsset?: () => Promise<void>;
 }
 
 /**
  * Writes a Code asset's changed files: the `.ts` first, then the `.code.hasset`, so an interrupted
- * write never leaves an asset whose source is missing. Returns the source file's revision after the
- * write (null when the source was not written).
+ * write never leaves an asset whose source is missing. Returns the revision the storage gave the
+ * source it wrote (null when the source was not written): the bytes this write put there, never a
+ * later write's.
  */
 export async function writeCodeAsset(
   storage: ProjectStorage,
@@ -127,8 +124,8 @@ export async function writeCodeAsset(
   let sourceRevision: string | null = null;
   if (write.source !== undefined) {
     // Beside the `.code.hasset`, whose folder the caller has made.
-    await storage.writeBinary(codeSourcePathFor(assetPath), encoder.encode(write.source));
-    sourceRevision = await codeSourceRevision(storage, assetPath);
+    const options = write.expectedSourceRevision === undefined ? {} : { expectedRevision: write.expectedSourceRevision };
+    sourceRevision = (await storage.writeBinary(codeSourcePathFor(assetPath), encoder.encode(write.source), options)).revision;
   }
   await write.writeAsset?.();
   return { sourceRevision };

@@ -9,8 +9,10 @@ import type {
   StorageRangeRead,
   StorageReadMetrics,
   StorageReadOptions,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
-import { checkStorageRevision, validateStorageRange } from "./storage-range";
+import { checkStorageRevision, checkWriteRevision, validateStorageRange } from "./storage-range";
 
 interface PendingEntry {
   readonly bytes: Uint8Array;
@@ -301,18 +303,22 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
 
   // Writes -------------------------------------------------------------------
 
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
+  /** A pending file is compared and replaced in memory in one step; any other path goes to the inner storage, which compares. */
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     const key = normalizePath(path);
-    if (this.entries.has(key)) {
-      this.entries.set(key, this.entry(data));
-      return;
+    const pending = this.entries.get(key);
+    if (pending) {
+      checkWriteRevision(path, pending.revision, options);
+      const entry = this.entry(data);
+      this.entries.set(key, entry);
+      return { revision: entry.revision };
     }
-    await this.inner.writeBinary(path, data);
+    return this.inner.writeBinary(path, data, options);
   }
 
-  writeText(path: string, data: string): Promise<void> {
-    if (this.entries.has(normalizePath(path))) return this.writeBinary(path, textEncoder.encode(data));
-    return this.inner.writeText(path, data);
+  writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
+    if (this.entries.has(normalizePath(path))) return this.writeBinary(path, textEncoder.encode(data), options);
+    return this.inner.writeText(path, data, options);
   }
 
   mkdir(path: string, recursive?: boolean): Promise<void> {

@@ -241,12 +241,7 @@ export function useProjectSave({
             doc.ref.kind !== "trace" &&
             doc.content
           ) {
-            // A Code document whose `.ts` changed on disk stays unsaved: the external-change prompt decides.
-            if (doc.ref.kind === "code" && await projectService.codeSourceChangedOnDisk(doc.ref.path, doc.content)) {
-              codeConflicts.push(doc.ref.path);
-              continue;
-            }
-            await writer.saveDocument(
+            const written = await writer.saveDocumentUnlessSourceChanged(
               doc.ref.kind,
               doc.ref.path,
               persistableDocumentContent(doc.ref.kind, doc.content) as
@@ -255,6 +250,12 @@ export function useProjectSave({
                 | SerializedGraph
                 | Record<string, unknown>,
             );
+            // A Code document whose `.ts` changed on disk, before or during its write, stays unsaved and
+            // nothing of it is written; the other documents save, and the external-change prompt decides.
+            if (!written) {
+              codeConflicts.push(doc.ref.path);
+              continue;
+            }
           }
           // Settled as soon as its file is written, so a later document's failure
           // never leaves this one dirty with journal records that a crash would
