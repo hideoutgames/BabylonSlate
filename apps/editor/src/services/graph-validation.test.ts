@@ -4,7 +4,7 @@ import { createText3DComponent } from "@haptic/core";
 import { arrayOf, objectRef } from "@haptic/scripting";
 import { createDefaultNodeRegistry, formatArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import { engineParentOf } from "@haptic/editor-kit";
-import { filterPaletteForPin, paletteClassMemberCategory, type SerializedPin } from "@haptic/graph-ui";
+import { filterPaletteForPin, paletteClassMemberCategory, paletteConnectPin, type SerializedPin } from "@haptic/graph-ui";
 import { ownedTimelineClipDispatcherSymbols } from "../lib/owned-actor-gets";
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { collectParentFunctionSignatures } from "../lib/overridable-functions";
@@ -3287,6 +3287,40 @@ describe("Add Node from a dragged pin", () => {
     expect(suggested(nodes, bindEvent)).toEqual(
       expect.arrayContaining(["flow.event.custom:for:Enemy:On Damaged", "flow.delegate.create:for:Enemy:On Damaged"]),
     );
+  });
+
+  it("offers Create Event and Add Custom Event for a dispatcher only from a matching delegate pin", () => {
+    const dispatcher = (id: string, name: string, typeId: string) =>
+      ({ id, kind: "dispatcher" as const, name, pins: [{ name: "Value", typeId, direction: "in" as const }] });
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Door",
+      classId: "MyDoor",
+      parentOf,
+      graph: { nodes: [], edges: [] },
+      otherClassGraphs: {
+        Hero: { nodes: [], edges: [], members: [dispatcher("hit", "On Hit", "float")] },
+        Lamp: { nodes: [], edges: [], members: [dispatcher("lit", "On Lit", "string")] },
+      },
+    });
+    const forRows = (ids: string[]) =>
+      ids.filter((id) => id.startsWith("flow.delegate.create:for:") || id.startsWith("flow.event.custom:for:"));
+    const fromHero = suggested(nodes, output({ kind: "objectRef", classId: "Hero" }));
+    expect(forRows(fromHero)).toEqual([]);
+    expect(fromHero).toEqual(expect.arrayContaining(["flow.dispatcher.call:Hero:On Hit", "flow.dispatcher.bind:Hero:On Hit"]));
+    // The generic Create Event still takes the object whose event or function it runs.
+    expect(fromHero).toContain("flow.delegate.create");
+    expect(forRows(suggested(nodes, output({ kind: "classRef", classId: "Hero" })))).toEqual([]);
+    expect(forRows(suggested(nodes, { ...execOut, id: "execIn", direction: "in" }))).toEqual([]);
+
+    const bindEvent = nodes.find((node) => node.id === "flow.dispatcher.bind:Hero:On Hit")!.pins!.find((pin) => pin.id === "event")!;
+    expect(forRows(suggested(nodes, bindEvent)).sort()).toEqual([
+      "flow.delegate.create:for:Hero:On Hit",
+      "flow.event.custom:for:Hero:On Hit",
+    ]);
+    const createRow = nodes.find((node) => node.id === "flow.delegate.create:for:Hero:On Hit")!;
+    expect(paletteConnectPin(createRow, bindEvent, rule)?.id).toBe("event");
+    const eventRow = nodes.find((node) => node.id === "flow.event.custom:for:Hero:On Hit")!;
+    expect(paletteConnectPin(eventRow, bindEvent, rule)?.id).toBe("OutputDelegate");
   });
 });
 

@@ -996,6 +996,37 @@ describe("filterPaletteForPin", () => {
     });
   });
 
+  describe("rows naming the pins a drag connects to", () => {
+    const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
+      ({ id, name: id, kind: "data", direction, type });
+    const delegate = { kind: "delegate", inputs: [{ kind: "float" }], outputs: [] };
+    // Create Event for a dispatcher: an Object input that takes any object, and its Event output.
+    const createFor: PaletteNode = {
+      id: "flow.delegate.create:for:Hero:On Hit",
+      title: "Create Event for On Hit",
+      category: "eventDispatchers",
+      pins: [dataPin("object", "in", { kind: "objectRef", classId: "Object" }), dataPin("event", "out", delegate)],
+      dragConnectPinIds: ["event"],
+    };
+    const assignable: PinCompatibilityRule = (outgoing, incoming) =>
+      isAssignable(outgoing.type as PinType, incoming.type as PinType);
+    const heroOut = dataPin("out", "out", { kind: "objectRef", classId: "Hero" });
+    const bindEvent = dataPin("event", "in", delegate);
+
+    it("lists the row only for a drag that connects to one of those pins, and wires it there", () => {
+      expect(filterPaletteForPin([createFor], heroOut, assignable)).toEqual([]);
+      expect(filterPaletteForPin([createFor], bindEvent, assignable).map((node) => node.id)).toEqual([createFor.id]);
+      expect(paletteConnectPin(createFor, bindEvent, assignable)?.id).toBe("event");
+      expect(paletteConnectPin(createFor, heroOut, assignable)).toBeUndefined();
+    });
+
+    it("lets any compatible pin count without them", () => {
+      const generic = { ...createFor, dragConnectPinIds: undefined };
+      expect(filterPaletteForPin([generic], heroOut, assignable).map((node) => node.id)).toEqual([createFor.id]);
+      expect(paletteConnectPin(generic, heroOut, assignable)?.id).toBe("object");
+    });
+  });
+
   describe("paletteClassMemberCategory", () => {
     // Hero inherits Actor.
     const hierarchy = {

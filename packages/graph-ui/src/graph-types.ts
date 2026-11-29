@@ -96,6 +96,13 @@ export type PaletteNode = {
    */
   targetPinId?: string;
   /**
+   * The only pins a dragged pin may connect to: under Context Sensitive the row
+   * is listed only when the drag connects to one of them, and the new node is
+   * wired to it (Create Event for a dispatcher: its Event output, never its
+   * Object input). Unset, any compatible pin counts.
+   */
+  dragConnectPinIds?: readonly string[];
+  /**
    * The class that declares this member row (a variable's Get / Set, a
    * function's Call, a dispatcher's Call / Bind / Unbind). From a dragged
    * output that reaches the row's Target, Add Node shows its category as

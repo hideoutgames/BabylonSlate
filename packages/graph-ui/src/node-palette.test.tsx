@@ -704,13 +704,16 @@ describe("NodePalette Class member categories", () => {
     targetPinId: "target",
     memberOfClassId: owner,
   });
-  // Create Event's Object input takes any object: never a member of the dragged class.
+  // Create Event for a dispatcher: its Object input takes any object, but a drag
+  // may only connect to its Event output, so an object drag lists it only with
+  // Context Sensitive off, and never as a member of the dragged class.
   const createEvent: PaletteNode = {
     id: "flow.delegate.create:for:Lamp:On Lit",
     title: "Create Event for On Lit",
     category: "eventDispatchers",
     pins: [objectPin("in", "Object", "object"), dataPin("event", "out", { kind: "delegate" })],
     targetPinId: "object",
+    dragConnectPinIds: ["event"],
   };
   const heroHealth = member("variables.get:Hero:Health", "Get Health", "variables", "Hero");
   const heroJump = member("functions.call:Hero:Jump", "Call Jump", "functions", "Hero");
@@ -756,7 +759,7 @@ describe("NodePalette Class member categories", () => {
     expect(rowCategory("dispatchers.bind:Hero:Died")).toBe("Class Event Dispatchers");
     expect(rowCategory("actor.getLocation")).toBe("Transform");
     expect(rowCategory("casting.cast:Hero")).toBe("Casting");
-    expect(rowCategory("flow.delegate.create:for:Lamp:On Lit")).toBe("Event Dispatchers");
+    expect(document.querySelector('[data-testid="node-palette-item-flow.delegate.create:for:Lamp:On Lit"]')).toBeNull();
     expect(document.querySelector('[data-testid="node-palette-item-variables.get:Cable:Length"]')).toBeNull();
   });
 
@@ -770,6 +773,7 @@ describe("NodePalette Class member categories", () => {
     expect(categoryOf("functions.call:Actor:Hide")).toBe("node-palette-category-Class Functions");
     expect(categoryOf("variables.get:Cable:Length")).toBe("node-palette-category-variables");
     expect(categoryOf("variables.get:Door:Score")).toBe("node-palette-category-variables");
+    expect(categoryOf("flow.delegate.create:for:Lamp:On Lit")).toBe("node-palette-category-eventDispatchers");
     expect(getByTestId("node-palette-category-Class Variables").textContent).toMatch(/^Class Variables1$/);
 
     fireEvent.click(getByTestId("node-palette-item-variables.get:Hero:Health"));
