@@ -18,14 +18,14 @@ function library(libraryName: string, modules: Record<string, string>, entry = O
   };
 }
 
-/** Begin Play → Execute JavaScript (`value` 3 in, `result` out) → Log `result` in category Probe. */
+/** Begin Play → Execute Script (`value` 3 in, `result` out) → Log `result` in category Probe. */
 function bodyGraph(body: string): LogicGraph {
   return {
     id: "event-graph",
     kind: "event",
     nodes: [
       graphNode(registry, "begin", "flow.event.beginPlay"),
-      graphNode(registry, "js", "debug.executeJavaScript", {
+      graphNode(registry, "js", "debug.executeScript", {
         inputs: [{ name: "value", type: { kind: "float" } }],
         outputs: [{ name: "result", type: { kind: "string" } }],
         body,
@@ -52,7 +52,7 @@ async function run(body: string, extensionLibraries: ExtensionGameLibrary[]) {
 }
 
 describe("Extension game libraries", () => {
-  it("are reachable from Execute JavaScript, and each sees the libraries loaded before it", async () => {
+  it("are reachable from Execute Script, and each sees the libraries loaded before it", async () => {
     const base = library("base", { "game.js": "exports.double = (value) => value * 2;" });
     const tools = library("tools", {
       "game.js": "const { triple } = require('./code/math');\nexports.describe = (value) => `${extensions.base.double(triple(value))}`;",

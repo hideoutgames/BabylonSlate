@@ -1,5 +1,5 @@
 import { isPureNode } from "./node-registry";
-import { formatEventTitle, humanizePropertyLabel } from "@haptic/core";
+import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, formatEventTitle, humanizePropertyLabel } from "@haptic/core";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "./ir";
 import { findNode, findPin } from "./ir";
 import { compiledNodeIds, entryNodes } from "./compiled-nodes";
@@ -521,7 +521,7 @@ function validatePinTyping(
   return out;
 }
 
-function executeJavaScriptRowNames(value: unknown): string[] {
+function executeScriptRowNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((row: unknown) => {
     const name = row && typeof row === "object" ? (row as { name?: unknown }).name : undefined;
@@ -529,21 +529,39 @@ function executeJavaScriptRowNames(value: unknown): string[] {
   });
 }
 
-function validateExecuteJavaScript(
+function validateExecuteScript(
   graph: LogicGraph,
   ctx: TypeContext,
+  transformScriptBody: ValidateOptions["transformScriptBody"],
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const node of graph.nodes) {
-    if (node.typeId !== "debug.executeJavaScript") continue;
-    const body = String(node.properties.body ?? "");
+    if (node.typeId !== EXECUTE_SCRIPT_NODE_TYPE) continue;
+    const parseError = (message: string, bodyLine: number, bodyColumn: number) => diagnostic({
+      code: "ts.parse",
+      message: `Execute Script parse error: ${message}`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+      bodyLine,
+      bodyColumn,
+    });
+    // The code the compiler inlines: types stripped, every line where the author wrote it, so a
+    // position in it is a position in the authored body.
+    const authored = executeScriptBodyText(node.properties.body);
+    const stripped = transformScriptBody ? transformScriptBody(authored) : { code: authored };
+    if ("error" in stripped) {
+      out.push(parseError(stripped.error.message, stripped.error.line, stripped.error.column));
+      continue;
+    }
+    const body = stripped.code;
     // Parse the body the way the compiler wraps it, without evaluating it: a
     // strict-mode module function taking ctx and the inputs, with each output
     // declared by `let`. Invalid row names are the node's own error, so they
     // fall back to a bare wrapper here.
     const ParseFunction = node.properties.async ? AsyncFunction : Function;
-    const inputs = executeJavaScriptRowNames(node.properties.inputs);
-    const outputs = executeJavaScriptRowNames(node.properties.outputs);
+    const inputs = executeScriptRowNames(node.properties.inputs);
+    const outputs = executeScriptRowNames(node.properties.outputs);
     let params = ["ctx", ...inputs];
     let prologue = `"use strict";${outputs.length > 0 ? ` let ${outputs.join(", ")};` : ""}`;
     try {
@@ -557,17 +575,11 @@ function validateExecuteJavaScript(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const match = /:(\d+):(\d+)/.exec(message);
-      out.push(
-        diagnostic({
-          code: "js.parse",
-          message: `ExecuteJavaScript parse error: ${message}`,
-          assetGuid: ctx.assetGuid,
-          graphId: graph.id,
-          nodeId: node.id,
-          bodyLine: match ? Math.max(1, Number(match[1]) - 1) : 1,
-          bodyColumn: match ? Number(match[2]) : 1,
-        }),
-      );
+      out.push(parseError(
+        message,
+        match ? Math.max(1, Number(match[1]) - 1) : 1,
+        match ? Number(match[2]) : 1,
+      ));
     }
   }
   return out;
@@ -1561,7 +1573,7 @@ export function validateGraphs(
     diagnostics.push(
       ...keep(validateUnexecutedSources(graph, ctx, compiled, options.registry, incoming)),
     );
-    diagnostics.push(...keep(validateExecuteJavaScript(graph, ctx)));
+    diagnostics.push(...keep(validateExecuteScript(graph, ctx, options.transformScriptBody)));
     diagnostics.push(...keep(validateMemberBindings(graph, ctx)));
     diagnostics.push(...keep(validateComponentAndInheritedBindings(graph, ctx)));
     diagnostics.push(...keep(validateTypeRefs(graph, ctx)));

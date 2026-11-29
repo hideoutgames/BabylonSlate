@@ -1220,7 +1220,7 @@ describe("p7-play-scene-load", () => {
       kind: "event",
       nodes: [
         node(registry, "tick", "flow.event.tick"),
-        node(registry, "js", "debug.executeJavaScript", {
+        node(registry, "js", "debug.executeScript", {
           inputs: [{ name: "dt", type: { kind: "float" } }],
           outputs: [{ name: "location", type: { kind: "vec3" } }],
           body: "location = { x: dt * 10, y: 1, z: 0 };",

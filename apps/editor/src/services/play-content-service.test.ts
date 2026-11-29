@@ -103,7 +103,7 @@ describe("createPlayContentService", () => {
       { guid: "locomotion", type: "AnimationGraph3D", name: "Locomotion", path: "Locomotion.hasset", content: graph },
     ]);
     const id = await open({ kind: "anim-graph-3d", path: "Locomotion.hasset", label: "Locomotion" });
-    const compiledSignature = playContent.compileOpenGraphs(undefined);
+    const compiledSignature = await playContent.compileOpenGraphs(undefined);
     expect(playContent.graphSignature(undefined)).toBe(compiledSignature);
 
     documents.updateAssetDocument(id, {
@@ -135,7 +135,7 @@ describe("createPlayContentService", () => {
     await open({ kind: "graph", path: "Hero.hasset", label: "Hero" });
     const generated = vi.spyOn(GraphScriptCompileCache.prototype, "retainGraph");
     try {
-      playContent.compileOpenGraphs(undefined);
+      await playContent.compileOpenGraphs(undefined);
       expect(generated).toHaveBeenCalledOnce();
       const first = await playContent.collectPlayPreviewScripts(new Set(["hero"]), undefined, undefined, { traceExecution: true });
       const second = await playContent.collectPlayPreviewScripts(new Set(["hero"]), undefined, undefined, { traceExecution: true });

@@ -266,13 +266,13 @@ export function useProjectLifecycle({
 
   /**
    * A new project (`newProject`) copies this computer's Engine Plugins library; its plugins not bundled
-   * with Haptic that hold Execute JavaScript are included only when `reviewExecuteJavaScript` confirms them.
+   * with Haptic that hold Execute Script are included only when `reviewExecuteScript` confirms them.
    */
-  const attachEnginePlugins = useCallback(async (newProject?: Pick<CreateProjectOptions, "reviewExecuteJavaScript">) => {
+  const attachEnginePlugins = useCallback(async (newProject?: Pick<CreateProjectOptions, "reviewExecuteScript">) => {
     const storage = newProject
       ? await (await ensureEnginePluginLibrary()).createStorageSnapshot({
         forNewProject: true,
-        ...(newProject.reviewExecuteJavaScript ? { reviewExecuteJavaScript: newProject.reviewExecuteJavaScript } : {}),
+        ...(newProject.reviewExecuteScript ? { reviewExecuteScript: newProject.reviewExecuteScript } : {}),
       })
       : await ensureEnginePluginStorage();
     projectService.setEnginePluginStorage(storage);
@@ -298,7 +298,7 @@ export function useProjectLifecycle({
     async (name: string, options?: CreateProjectOptions): Promise<CreateProjectOutcome> => {
       if (!await documentTransitions.check({ kind: "replace-project" })) return "refused";
       const progress = createStepProgress(starterStepCount(options?.kind, options?.pixelArt), options?.onProgress);
-      await attachEnginePlugins({ reviewExecuteJavaScript: options?.reviewExecuteJavaScript });
+      await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts, created } =
         await projectService.createEmptyProject(name, options, progress);
@@ -325,7 +325,7 @@ export function useProjectLifecycle({
       // Loaded first: the progress counts one step for each of the template's files.
       const templateFiles = await loadSelectedTemplateFiles(template.id);
       const progress = createStepProgress(templateStepCount(templateFiles.length), options?.onProgress);
-      await attachEnginePlugins({ reviewExecuteJavaScript: options?.reviewExecuteJavaScript });
+      await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts } =
         await projectService.createFromTemplate({

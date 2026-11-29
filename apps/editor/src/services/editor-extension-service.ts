@@ -50,7 +50,7 @@ export interface ExtensionSnapshot {
   /** Display names of enabled Project Extensions held back because the project is not trusted. */
   untrusted: string[];
   /**
-   * Trust-gated nodes (Execute JavaScript, Open URL, Extension nodes) that Play, Preview Build or packaging
+   * Trust-gated nodes (Execute Script, Open URL, Extension nodes) that Play, Preview Build or packaging
    * refused because the project is not trusted, by node display name, each with its assets in name order.
    */
   untrustedNodes: TrustGateFinding[];
@@ -268,7 +268,7 @@ export class EditorExtensionService {
 
   /**
    * Workspace Trust for trust-gated nodes: Play, Simulate, Preview Build and packaging call this with
-   * what their compiled scripts carry (Execute JavaScript, Open URL, Extension nodes), right before those
+   * what their compiled scripts carry (Execute Script, Open URL, Extension nodes), right before those
    * scripts would run or ship. Untrusted, it throws `untrustedNodesMessage` and adds the findings to the
    * snapshot so the trust prompt can name them. Trusting the project (the next `refresh`) lifts it.
    */

@@ -40,7 +40,7 @@ const GraphEditingContext = createContext<GraphEditingContextValue | null>(
 
 /**
  * Inspector target: canvas selection first, then Compiler Results / Play focus.
- * Does not fall back to an ExecuteJavaScript node.
+ * Does not fall back to an ExecuteScript node.
  */
 export function resolveInspectorNodeId(
   selectedNodeIds: readonly string[],

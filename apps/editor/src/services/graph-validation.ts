@@ -9,7 +9,7 @@
  * through `script-compiler.ts`, where such a read can meet an uninitialized
  * binding.
  */
-import type { SerializedGraph } from "@haptic/core";
+import type { ScriptBodyTransform, SerializedGraph } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import {
   validateGraphs,
@@ -95,6 +95,12 @@ export {
 } from "./script-palette";
 
 export type ValidateSerializedGraphOptions = {
+  /**
+   * Strips Execute Script bodies' types before their syntax is checked (`typeScriptStripperFor`).
+   * `"loading"`: the transform is still loading, so no body is parsed yet rather than one being
+   * misread as JavaScript.
+   */
+  transformScriptBody?: ScriptBodyTransform | "loading";
   dataAssets?: readonly DataGraphAssetEntry[];
   inputAssets?: readonly InputPaletteAsset[];
   assetGuid: string;
@@ -338,6 +344,16 @@ function attachedComponentsForGraph(
   }).map((component) => ({ id: component.id, classId: component.classId }));
 }
 
+function validateGraphsOptions(options: ValidateSerializedGraphOptions) {
+  const transformScriptBody = typeof options.transformScriptBody === "function" ? options.transformScriptBody : undefined;
+  return { registry: defaultNodeRegistry(), ...(transformScriptBody ? { transformScriptBody } : {}) };
+}
+
+/** Without the transform yet, a TypeScript body's parse result would be wrong, so none is reported. */
+function bodyParseDiagnostics(diagnostics: Diagnostic[], options: ValidateSerializedGraphOptions): Diagnostic[] {
+  return options.transformScriptBody === "loading" ? diagnostics.filter((entry) => entry.code !== "ts.parse") : diagnostics;
+}
+
 export function validateSerializedGraph(
   content: SerializedGraph | LogicGraph,
   options: ValidateSerializedGraphOptions,
@@ -383,7 +399,7 @@ export function validateSerializedGraph(
     // The editor's own checks, like validateGraphs, read wires through Reroutes as direct wires.
     const collapsed = [collapseReroutes(content)];
     return [
-      ...validateGraphs([content], ctx, { registry: defaultNodeRegistry() }),
+      ...bodyParseDiagnostics(validateGraphs([content], ctx, validateGraphsOptions(options)), options),
       ...hostLineageDiagnostics(collapsed, options),
       ...dataGraphDiagnostics(collapsed, options),
       ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
@@ -418,7 +434,7 @@ export function validateSerializedGraph(
   }
   const collapsed = graphs.map(collapseReroutes);
   return [
-    ...validateGraphs(graphs, ctx, { registry: defaultNodeRegistry() }),
+    ...bodyParseDiagnostics(validateGraphs(graphs, ctx, validateGraphsOptions(options)), options),
     ...pureLatentDiagnostics(content, options),
     ...hostLineageDiagnostics(collapsed, options),
     ...dataGraphDiagnostics(collapsed, options),
@@ -458,7 +474,7 @@ function pureLatentDiagnostics(
         : classId;
       const waits =
         registry.get(typeId)?.latent === true ||
-        (typeId === "debug.executeJavaScript" && node.data.async === true) ||
+        (typeId === "debug.executeScript" && node.data.async === true) ||
         (typeId === "functions.call" && node.data.pure !== true &&
           isLatentFunctionKey(callClass, String(node.data.functionName ?? ""), latent, parentOf));
       if (!waits) continue;

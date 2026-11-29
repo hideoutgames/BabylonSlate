@@ -16,7 +16,7 @@ export function ChromeDocumentIcon({ kind, className }: { kind: ChromeDocumentKi
 export function TextEditorDocumentIcon({ sessionId, className }: { sessionId: string; className?: string }) {
   useSyncExternalStore(subscribeTextEditorSessions, listTextEditorSessions);
   const mode = getTextEditorSession(sessionId)?.mode;
-  return mode === "javascript" || mode === "glsl" || mode === "formula"
+  return mode === "typescript" || mode === "glsl" || mode === "formula"
     ? <FileCodeIcon className={className} data-icon-mode="code" />
     : <FileTextIcon className={className} data-icon-mode="text" />;
 }
