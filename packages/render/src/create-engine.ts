@@ -1805,6 +1805,11 @@ function initializeEngine(
   let deferredEditorApply = false;
   let deferredEditorReselect = false;
   let deferredRenderTargetRefresh = false;
+  /** After an editor mesh rebuild, so a selected lens previews the live meshes; a batch refreshes once at its end. */
+  const refreshEditorRenderTargets = () => {
+    if (batchingEditorApply) deferredRenderTargetRefresh = true;
+    else debugOverlay?.refreshRenderTargets();
+  };
 
   const initialSourceOwner = mergeSceneSourceAssets([{
     assets: captureMeshSourceAssets(binding), materialDocuments: new Map(materialDocuments),
@@ -1881,6 +1886,14 @@ function initializeEngine(
   };
 
   const loadScene = (
+    sceneData: SerializedScene,
+    loadOptions?: { sceneAssetGuid?: string },
+  ) => {
+    applyScene(sceneData, loadOptions);
+    // Every editor path applies (and may rebuild) meshes, after its reselect.
+    if (editorSync) refreshEditorRenderTargets();
+  };
+  const applyScene = (
     sceneData: SerializedScene,
     loadOptions?: { sceneAssetGuid?: string },
   ) => {
