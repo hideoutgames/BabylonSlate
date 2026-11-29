@@ -34,7 +34,9 @@ import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setD
 import { findSceneReflectionProbes } from "./reflection-probes";
 import { isFogVolumeOnlySceneEdit } from "./fog-volume-edit";
 import { isFoliageDistanceOnlySceneEdit } from "./foliage-mesh";
-import { isBuiltInWaterMesh, setSceneWaterDebug, setSceneWaterTime, settleSceneWater } from "./water-mesh";
+import { isBuiltInWaterMesh, presentSceneWaterFrames, setSceneWaterDebug, setSceneWaterTime, settleSceneWater } from "./water-mesh";
+import { FramePairedValue } from "./frame-paired-value";
+import { updateSceneTilemapAnimations } from "./tilemap-mesh";
 import { waterDebugFingerprint } from "./water-debug";
 import { setSceneWorldDebug, worldDebugFingerprint, worldDebugOff } from "./world-debug";
 import { shadowDebugFingerprint } from "./shadow-debug";
@@ -153,6 +155,8 @@ import {
 import { setupDefaultViewport } from "./viewport";
 import { createWorldLayerCamera } from "./world-layer-camera";
 import { RenderScheduler } from "./render-scheduler";
+import { frameClockMs, frameEpochMs } from "./frame-clock";
+import type { LayerCameraState } from "@haptic/core";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
 import { CommandSourcePreparation } from "./command-source-preparation";
 import {
@@ -384,6 +388,8 @@ const RENDER_CPU_MEAN_FRAMES = 30;
 const RENDER_RESET_IDLE_MS = 3000;
 /** Snapshot slots before the game runtime installs its layout (`SnapshotSampler.installLayout`). */
 const INITIAL_SNAPSHOT_CAPACITY = 256;
+/** Layer Camera poses further apart in time than this show at once, as snapshot poses do (`snapshot-sync.ts`). */
+const LAYER_CAMERA_MAX_SPAN_MS = 250;
 /** Render-loop passes (about ten seconds at 60 Hz) that frame-phase timing outlives its last `renderDiagnostics()` read. */
 const FRAME_PHASE_LEASE_FRAMES = 600;
 /**
@@ -892,7 +898,7 @@ function initializeEngine(
       admittedSnapshot = prepareSnapshot();
       snapshotAdmitted = true;
       const loadingFrame = !noLayout && hasLoadingFrame();
-      const admitted = !noLayout && shouldRenderFrame(performance.now(), loadingFrame) && frameBackpressure.admit(loadingFrame);
+      const admitted = !noLayout && shouldRenderFrame(frameClockMs(), loadingFrame) && frameBackpressure.admit(loadingFrame);
       if (performanceFeed.active) admissionPreparationMs = performance.now() - preparationStart;
       return admitted;
     }, {
@@ -994,6 +1000,60 @@ function initializeEngine(
   // Play looks through the main Scene's Layer Camera until a camera actor is possessed.
   const worldLayerCamera = options.playMode ? createWorldLayerCamera(scene) : null;
   binding.layerCamera = worldLayerCamera?.camera ?? null;
+  /**
+   * The main Scene's Layer Camera between its last two script poses, each at the pose time of the tick that moved it
+   * (`sceneCamera.poseTimeMs`): frames show it at the time they show the actors (`SnapshotSampler.shownPoseTime`), so
+   * the view and what it frames move together. A pose with no time, other bounds, or far from the last shows at once.
+   */
+  const layerCameraFrom: LayerCameraState = { x: 0, y: 0, rotation: 0, zoom: 1 };
+  const layerCameraTo: LayerCameraState = { x: 0, y: 0, rotation: 0, zoom: 1 };
+  const layerCameraShown: LayerCameraState = { x: 0, y: 0, rotation: 0, zoom: 1 };
+  let layerCameraFromTime = 0;
+  let layerCameraToTime = 0;
+  let layerCameraBounds = { width: 0, height: 0 };
+  const setLayerCamera = (camera: LayerCameraState, bounds: { width: number; height: number }, poseTimeMs: number) => {
+    const continuous = poseTimeMs > 0 && layerCameraToTime > 0 && poseTimeMs > layerCameraToTime
+      && poseTimeMs - layerCameraToTime <= LAYER_CAMERA_MAX_SPAN_MS
+      && bounds.width === layerCameraBounds.width && bounds.height === layerCameraBounds.height;
+    Object.assign(layerCameraFrom, continuous ? layerCameraTo : camera);
+    layerCameraFromTime = continuous ? layerCameraToTime : poseTimeMs;
+    Object.assign(layerCameraTo, camera);
+    layerCameraToTime = poseTimeMs;
+    layerCameraBounds = { width: bounds.width, height: bounds.height };
+    worldLayerCamera?.set(camera, bounds);
+  };
+  /** Tile animation time per snapshot frame (`tilemapAnimationTime`), shown at the poses' time. */
+  const tilemapTimes = new FramePairedValue();
+  const shownFrames = { from: 0, to: 0, fraction: 1 };
+  /**
+   * What the worker sends once per tick for a snapshot frame and the renderer draws by time, shown where this frame
+   * shows the poses (`SnapshotSampler.shownFrames`): the water clock (Simulation Time, waves under floating bodies)
+   * and tile animation. Runs after the frame's apply, which pairs them with the applied snapshot.
+   */
+  const presentFrameClocks = () => {
+    snapshots.shownFrames(shownFrames);
+    if (shownFrames.fraction === 1 && shownFrames.from === shownFrames.to) return;
+    presentSceneWaterFrames(scene, shownFrames.from, shownFrames.to, shownFrames.fraction);
+    const tileScenes = binding.tilemapAnimationScenes;
+    if (!tilemapTimes.empty && tileScenes && tileScenes.size > 0) {
+      const elapsedMs = tilemapTimes.shown(shownFrames.from, shownFrames.to, shownFrames.fraction);
+      binding.tilemapAnimationTimeMs = elapsedMs;
+      for (const animationScene of tileScenes) updateSceneTilemapAnimations(animationScene, elapsedMs);
+    }
+  };
+  /** Pose the Layer Camera at the time this frame shows; it holds its set pose when nothing is shown between poses. */
+  const presentLayerCamera = () => {
+    if (!worldLayerCamera || layerCameraFromTime <= 0 || layerCameraFromTime >= layerCameraToTime) return;
+    const shown = snapshots.shownPoseTime;
+    if (shown <= 0) return;
+    const span = layerCameraToTime - layerCameraFromTime;
+    const t = Math.min(1, Math.max(0, (shown - layerCameraFromTime) / span));
+    layerCameraShown.x = layerCameraFrom.x + (layerCameraTo.x - layerCameraFrom.x) * t;
+    layerCameraShown.y = layerCameraFrom.y + (layerCameraTo.y - layerCameraFrom.y) * t;
+    layerCameraShown.rotation = layerCameraFrom.rotation + (layerCameraTo.rotation - layerCameraFrom.rotation) * t;
+    layerCameraShown.zoom = layerCameraFrom.zoom + (layerCameraTo.zoom - layerCameraFrom.zoom) * t;
+    worldLayerCamera.show(layerCameraShown);
+  };
   if (worldLayerCamera) scene.activeCamera = worldLayerCamera.camera;
   const fitWorldLayerCamera = () =>
     worldLayerCamera?.fit(cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()), sceneCameraLensExtent(scene));
@@ -2466,14 +2526,24 @@ function initializeEngine(
     const sampled = snapshots.sample();
     if (!sampled) return null;
     const layoutGeneration = snapshots.layoutGeneration;
+    // Actors that moved between the last two poses are posed at the time this frame shows, between them; a paused
+    // session's frames show the newest pose.
+    const presented = binding.paused ? null : snapshots.present(frameEpochMs());
+    if (!binding.paused) presentLayerCamera();
     if (
       appliedSnapshotIdentity &&
       appliedSnapshotIdentity.frameId === sampled.frameId &&
       appliedSnapshotIdentity.layoutGeneration === layoutGeneration
     ) {
-      // A running frame that brings no new pose still moves what follows the host's clock (animated bones,
-      // spring-arm lag); a paused session's frames hold it until the next pose.
-      if (!binding.paused && hasHostClockPoses(binding)) applyHostClockPoses(scene, binding);
+      // A running frame that brings no new pose still moves the actors between poses, and what follows the host's
+      // clock (animated bones, spring-arm lag); a paused session's frames hold it until the next pose.
+      if (presented) {
+        const previousCamera = scene.activeCamera;
+        outlineHost.batch(() => applySnapshotToScene(scene, binding, presented));
+        findWorldSpriteBatcher(scene)?.flush();
+        rebuildIfActiveCameraChanged(previousCamera);
+      } else if (!binding.paused && hasHostClockPoses(binding)) applyHostClockPoses(scene, binding);
+      if (!binding.paused) presentFrameClocks();
       return sampled;
     }
     const previousCamera = scene.activeCamera;
@@ -2482,6 +2552,7 @@ function initializeEngine(
     findWorldSpriteBatcher(scene)?.flush();
     playViz?.refresh();
     rebuildIfActiveCameraChanged(previousCamera);
+    if (!binding.paused) presentFrameClocks();
     // Pose/listener sync owns the applied snapshot, not render admission: a
     // capped or held frame must not leave spatial audio stale.
     if (audioService) {
@@ -2617,7 +2688,8 @@ function initializeEngine(
     if (!registeredView) syncLockedViewSize();
     const sampled = snapshotAdmitted && appliedSnapshotIdentity && !snapshots.hasNewShared() ? admittedSnapshot : prepareSnapshot();
     streamAdmission?.sync();
-    const frameStart = performance.now();
+    // The frame's own time paces the cap, view blends and cables; performance.now() also counts the frame's work so far.
+    const frameStart = frameClockMs();
     const loadingFrame = hasLoadingFrame();
     // GPU backpressure last, so only a frame that would render can be skipped (`frame-backpressure.ts`); a loading
     // owner's presentation frame is never held behind the frames already queued.
@@ -3449,6 +3521,7 @@ function initializeEngine(
         sceneLayerCompositor?.noteDespawn(command.slotId);
         insideFrustum?.releaseSlot(command.slotId);
         const previousCamera = scene.activeCamera;
+        snapshots.forgetSlot(command.slotId);
         despawnPlaySlot(binding, command.slotId);
         refreshPlayActiveCamera(scene, binding);
         rebuildIfActiveCameraChanged(previousCamera);
@@ -3553,7 +3626,7 @@ function initializeEngine(
         scheduler.invalidate("camera");
       }
       if (command.type === "sceneCamera") {
-        worldLayerCamera?.set(command.camera, command.bounds);
+        setLayerCamera(command.camera, command.bounds, command.poseTimeMs);
         scheduler.invalidate("camera");
       }
       audioService?.handleCommand(command);
@@ -3760,6 +3833,8 @@ function initializeEngine(
       if (command.type === "setShadowDebug" && findSceneShadowController(scene)?.setDebug(command.part, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "tilemapAnimationTime") {
         binding.tilemapAnimationTimeMs = command.elapsedMs;
+        if (command.frameId > 0) tilemapTimes.set(command.frameId, command.elapsedMs);
+        else tilemapTimes.clear();
         scheduler.invalidate("snapshot");
       }
       if (command.type === "waterTime") {

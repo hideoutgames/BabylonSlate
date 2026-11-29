@@ -100,7 +100,8 @@ describe.each([
     harness.runNext(16);
     harness.runNext(20);
     harness.runNext(25);
-    expect(advance.mock.calls).toEqual([[0], [0.02], [0.025]]);
+    // Each call also passes the clock reading its elapsed time ends at, which pose times are stamped from.
+    expect(advance.mock.calls).toEqual([[0, 116], [0.02, 136], [0.025, 161]]);
     expect(harness.activeCount()).toBe(1);
 
     scheduler.stop();
@@ -116,7 +117,7 @@ describe.each([
     expect(() => harness.runNext(16)).toThrow("tick failed");
     expect(harness.activeCount()).toBe(1);
     harness.runNext(20);
-    expect(advance.mock.calls).toEqual([[0], [0.02]]);
+    expect(advance.mock.calls).toEqual([[0, 116], [0.02, 136]]);
     scheduler.stop();
   });
 });

@@ -1128,6 +1128,8 @@ export type CommandMessage =
   | {
       type: "tilemapAnimationTime";
       elapsedMs: number;
+      /** The snapshot frame the time belongs to, so the renderer shows it with that frame's poses; 0 at a load. */
+      frameId: number;
     }
   | {
       type: "animState";
@@ -1409,9 +1411,11 @@ export type CommandMessage =
   /**
    * The main Scene's Layer Camera: its pose and its Layer Camera Width ×
    * Height. Sent when each main Scene starts (on its Layer Camera Location)
-   * and whenever a script moves, turns or zooms it.
+   * and whenever a script moves, turns or zooms it. `poseTimeMs` is the pose time of the tick that moved it
+   * (`SnapshotHeader.poseTimeMs`), so the renderer moves it between ticks with the actors it frames; 0 (a Scene
+   * start, a write outside a tick) shows it at once.
    */
-  | { type: "sceneCamera"; camera: LayerCameraState; bounds: { width: number; height: number } };
+  | { type: "sceneCamera"; camera: LayerCameraState; bounds: { width: number; height: number }; poseTimeMs: number };
 
 export type BridgeHostMessage =
   | { channel: "control"; payload: ControlMessage }

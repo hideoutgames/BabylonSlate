@@ -30,6 +30,11 @@ export interface WorldLayerCamera {
   readonly camera: UniversalCamera;
   /** A `sceneCamera` command: the pose and Layer Camera Width × Height of the current main Scene. */
   set(state: Readonly<LayerCameraState>, bounds: { width: number; height: number }): void;
+  /**
+   * Show the camera at `shown` for this frame without making it the pose (a frame between two `set` poses, at the
+   * time it shows); the next `set`, `fit` or `pixelMatch` poses it at the set state again. Allocates nothing.
+   */
+  show(shown: Readonly<LayerCameraState>): void;
   /** The drawn buffer's aspect, and how much more world a pixelated buffer extended past its design size shows. */
   fit(aspect: number, extent?: number): void;
   /**
@@ -73,12 +78,12 @@ export function createWorldLayerCamera(scene: Scene): WorldLayerCamera {
   let aspect = DEFAULT_BOUNDS.width / DEFAULT_BOUNDS.height;
   let extent = 1;
   let matched: PixelMatchedContext | null = null;
-  const apply = () => {
+  const apply = (pose: Readonly<LayerCameraState> = state) => {
     camera.rotationQuaternion = null;
-    camera.position.set(state.x, state.y, -WORLD_LAYER_CAMERA_DISTANCE);
+    camera.position.set(pose.x, pose.y, -WORLD_LAYER_CAMERA_DISTANCE);
     // Yaw and pitch 0 look along +Z; Z is the roll, positive counter-clockwise like the Scene Layer camera.
-    camera.rotation.set(0, 0, state.rotation * Math.PI / 180);
-    const { halfWidth, halfHeight } = layerCameraHalfSize(bounds, state.zoom, aspect, extent, matched);
+    camera.rotation.set(0, 0, pose.rotation * Math.PI / 180);
+    const { halfWidth, halfHeight } = layerCameraHalfSize(bounds, pose.zoom, aspect, extent, matched);
     camera.orthoTop = halfHeight;
     camera.orthoBottom = -halfHeight;
     camera.orthoLeft = -halfWidth;
@@ -93,6 +98,9 @@ export function createWorldLayerCamera(scene: Scene): WorldLayerCamera {
       state = { ...next };
       bounds = { ...nextBounds };
       apply();
+    },
+    show(shown) {
+      apply(shown);
     },
     pixelMatch(context) {
       if (JSON.stringify(context) === JSON.stringify(matched)) return;

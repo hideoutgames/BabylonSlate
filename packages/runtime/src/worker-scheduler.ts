@@ -17,7 +17,8 @@ export interface WorkerScheduler {
 /** Schedules a worker loop using its best available monotonic frame clock. */
 export function createWorkerScheduler(
   host: WorkerSchedulerHost,
-  advance: (elapsedSeconds: number) => void,
+  /** `nowMs` is the callback's frame clock reading on `host.performance`'s timeline, from which `elapsedSeconds` was taken. */
+  advance: (elapsedSeconds: number, nowMs: number) => void,
 ): WorkerScheduler {
   const useAnimationFrame =
     typeof host.requestAnimationFrame === "function" &&
@@ -40,7 +41,7 @@ export function createWorkerScheduler(
     lastTick = now;
     // A throwing frame still reaches the host's error handler; the loop keeps running.
     try {
-      advance(elapsed);
+      advance(elapsed, now);
     } finally {
       schedule();
     }

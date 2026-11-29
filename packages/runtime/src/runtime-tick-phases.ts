@@ -135,7 +135,8 @@ function tickSceneSystems(rt: RuntimeComposition, simDt: number): void {
   if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) rt.animGraphs.tick(simDt);
   if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) {
     rt.tilemapAnimationTimeMs += simDt * 1000;
-    if (rt.hasAnimatedTiles) rt.emit({ type: "tilemapAnimationTime", elapsedMs: rt.tilemapAnimationTimeMs });
+    // The tick's snapshot carries the frame id after this tick's increment.
+    if (rt.hasAnimatedTiles) rt.emit({ type: "tilemapAnimationTime", elapsedMs: rt.tilemapAnimationTimeMs, frameId: rt.frameId + 1 });
     rt.behaviourTrees.tick(simDt);
     if (rt.navigation.active && rt.admission.canTickScene()) {
       rt.navigation.tickCrowd(rt.world.liveActorsByGuid(), simDt);

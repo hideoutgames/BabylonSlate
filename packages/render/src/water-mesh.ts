@@ -32,7 +32,7 @@ import { isWaterSurfaceMesh, L_CX, L_CZ, LAYOUT_STATE, markWaterSurfaceMesh, NO_
 import { advanceSceneWaterClock, deleteSceneWaterClock, sceneWaterTime } from "./water-scene-clock";
 export { WATER_BLEND_REFRESH_MS } from "./water-mesh-blend";
 export { WATER_FINITE_CELL_BUDGET, WATER_GLOBAL_CELL_BUDGET, WATER_OCEAN_CELL_BUDGET } from "./water-mesh-grid";
-export { sampleSceneWaterFrame, setSceneWaterTime } from "./water-scene-clock";
+export { presentSceneWaterFrames, sampleSceneWaterFrame, setSceneWaterTime } from "./water-scene-clock";
 
 let surfaceIds = 0;
 const surfaces = new WeakMap<Scene, Set<Surface>>();

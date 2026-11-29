@@ -2,6 +2,7 @@ import { setFogVolumesVisible } from "./fog-volumes";
 import { setDecalsVisible } from "./decal-pass";
 import { sampleSceneWaterFrame } from "./water-mesh";
 import { sampleCableFrame } from "./cable-mesh";
+import { frameClockMs } from "./frame-clock";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
@@ -538,7 +539,8 @@ function updateHostClockPoses(binding: SnapshotSceneBinding): void {
     if (light) updateAuthoredLightTransform(light, composed.position, composed.rotation);
     if (camera) updateAuthoredCameraTransform(camera, composed.position, composed.rotation);
   }
-  updatePlaySpringArms(binding, performance.now());
+  // The frame's time, not performance.now(): lag steps by the time between the frames that show it.
+  updatePlaySpringArms(binding, frameClockMs());
 }
 
 /**

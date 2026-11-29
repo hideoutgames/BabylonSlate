@@ -221,8 +221,11 @@ export interface RuntimeDriver {
   captureSimulationState(request: SimulationCaptureRequest): Promise<SimulationSceneCaptureResult>;
   applyRuntimeMaterialEditResult(message: Extract<ControlMessage, { type: "runtimeMaterialEditPrepared" | "runtimeMaterialEditApplied" }>): void;
   tick(): void;
-  /** Fixed-step catch-up from wall/accumulated time; capped. */
-  advance(elapsedSeconds: number): void;
+  /**
+   * Fixed-step catch-up from wall/accumulated time; capped. `clockMs` is the host clock that elapsed time ends at, in
+   * epoch milliseconds (`performance.timeOrigin` plus the frame clock); poses then carry `SnapshotHeader.poseTimeMs`.
+   */
+  advance(elapsedSeconds: number, clockMs?: number): void;
   pushInput(events: readonly RawInputEvent[]): void;
   pushInputBuffer(buffer: ArrayBuffer): void;
   /** Most recent resolved input tick (empty before the first tick). */
