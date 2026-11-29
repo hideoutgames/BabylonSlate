@@ -89,12 +89,37 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 - Each method runs when the matching graph event or function would, with the same values as its parameters. A Code asset whose Parent is another Code asset gets the methods of the engine base at the root.
 - Where Haptic reads a result, the method returns it: a BT Task's `activate` or `tick` returns `"success"` or `"failure"` to finish the task (`"running"`, or nothing, keeps it running; an `async` method finishes it when it resolves), a BT Decorator's `evaluate` its condition, a Custom Easing Curve's `evaluate` the curve's value, a Rich Text Decorator's `decorate` the markup, and a Debug Command's `run` can return a string as the command's output.
 - `super.<method>(…)` runs the parent class's version, which is how a Code asset that extends another builds on it. For an engine Parent it does what the engine does when a Class does not override the method: nothing for events, `true` for a decorator, `"running"` for a task, Linear for a curve, an empty tag or no markup for a decorator.
-- A Debug Command is named after its class in lower case (`Heal` is `heal`), and `run`'s parameters are its arguments: `run(amount: number, target?: string)` takes a number and an optional text. `this.ctx.reportCommand(success, output)` reports a failure.
+- A Debug Command's `run` parameters are its arguments, and `this.ctx.reportCommand(success, output)` reports a failure. See [Debug Commands](#debug-commands).
 - A Function Library's methods are functions every graph can call, and its fields are shared by every call. An Editor Function Library and an Editor Utility Object run in the editor only, in a trusted project, as their graph versions do.
 - `tick` follows `this.tickEnabled` and `this.tickInterval` ([Tick](#tick)); with an interval, `deltaSeconds` is the time since the last tick. Behaviour Tree ticks follow the tree.
 - `physicsTick` runs before every physics step, as [**Event Physics Tick**](class/event-physics-tick.md) does, with the step's length as `deltaSeconds`; `this.tickEnabled` and `this.tickInterval` do not apply to it. Only a class that writes it runs it, marked `override` like any other.
 
 The constructor and methods are written only when the asset is created. Changing `extends` later changes nothing else.
+
+## Debug Commands
+
+A Code asset whose Parent is Debug Command is a console command, as a graph Class with **Event On Command Run** is. Its `run` method runs when you type the command, and its parameters are the command's arguments:
+
+```ts
+export default class Heal extends DebugCommand {
+  static override debugCommand: DebugCommandInfo = {
+    name: "heal player",
+    description: "Restores full health.",
+    category: "Cheats",
+  };
+
+  override run(amount: number, mode: "add" | "set" = "set"): string {
+    return `${mode} ${amount}`;
+  }
+}
+```
+
+- `static override debugCommand` sets the command's **Command Name**, **Description** and **Category**, as the event's settings do. Each is optional: without a name the command is the class's name in lower case (`Heal` is `heal`), and without a category it is **game**. Write each as text in quotes; anything else is reported as a problem, and so is the name of an engine command.
+- Each parameter of `run` is an argument by its name: `string` is text, `number` a number, `boolean` true or false, and a list of words in quotes (`"add" | "set"`) a choice of those words. A parameter with a default or `?` is optional, and its default is what the console shows. Any other type, or none, is reported as a problem.
+- `run` can return a string as the command's output.
+- Only a class that writes its own `run` is a command, as only a graph Class with its own **Event On Command Run** is. A Code asset that extends a Code Debug Command and writes `run` again is a command of its own, with its own `debugCommand`; one that does not is no command.
+- Annotate `debugCommand` with `DebugCommandInfo`, as above, when a Code asset extending it will name its own: an external editor then accepts the child's.
+- Debug Commands are included in every build, as graph Debug Commands are.
 
 ## After changing the Parent
 
@@ -266,7 +291,25 @@ openBy(degrees: number): number {
 
 A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins; without one a pin is a Wildcard.
 
-A graph that calls an `async` method starts it and goes straight on to its next node without waiting, so the call has no **Return Value**; an `async` method that returns a value is reported as a warning. Let the method do the work itself, or have it set a field or call a function when it is done.
+### Async methods
+
+A graph waits for a method written with `async`, as it waits for **Delay**: the node after the call runs when the method finishes, and **Return Value** is what it returns (a method annotated `Promise<number>` has a number **Return Value**). The call shows the clock that other nodes that wait show.
+
+```ts
+async openSlowly(seconds: number): Promise<number> {
+  await Engine.Timers.delay(seconds);
+  this.openSpeed += 1;
+  return this.openSpeed;
+}
+```
+
+- Only `async` makes a call wait. A method that returns a Promise without `async` is an ordinary function: the graph goes straight on.
+- It can be called wherever other nodes that wait can, and not from a **Pure** function.
+- If the method throws, the error is reported with the Code asset and line, as any error in your code is, and the nodes after the call do not run.
+- If the object running the graph is destroyed while the method waits, the graph stops there, as it does at a **Delay**.
+- A child that overrides an `async` method with one that is not `async` still works: the graph goes on at once. One that makes an inherited method `async` is waited for too.
+- Engine methods such as `beginPlay` or `tick` can be `async` as well, but Haptic does not wait for them: it starts each one and goes on, so `tick` runs every frame even while an earlier one still waits. A BT Task's `activate` and `tick` are the exception: the task finishes when the method does.
+- Code calling Code is ordinary JavaScript: use `await` as usual.
 
 Graphs see the members of an open Code asset as you type them, as they do an open graph Class's; a closed Code asset's members are the ones it was last saved with.
 

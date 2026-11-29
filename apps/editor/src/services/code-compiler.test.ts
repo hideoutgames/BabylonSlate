@@ -3,7 +3,7 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
-import { FEATURE_TEST_CODE_SOURCES, featureTestCodeHopTree } from "../lib/feature-test/code";
+import { FEATURE_TEST_CODE_SOURCES, featureTestCodeCommandGraph, featureTestCodeHopTree } from "../lib/feature-test/code";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
 import { codeGraphCompileClasses, codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
@@ -468,6 +468,34 @@ describe("the Feature Test's Code showcase", () => {
   });
 });
 
+describe("the Feature Test's Code commands", () => {
+  it("runs ft_code_echo from its static debugCommand, and ft_code waits for the Spinner's async Boost", async () => {
+    const code = await compile([
+      { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
+      { name: "FT_CodeEcho", parent: "DebugCommand", source: FEATURE_TEST_CODE_SOURCES.FT_CodeEcho },
+    ]);
+    expect(code.diagnostics).toEqual([]);
+    const graphs = compileGraphDocuments([{ path: "assets/FT_CodeCommand.class.hasset", content: featureTestCodeCommandGraph(), parentClassId: "DebugCommand" }],
+      { codeClasses: codeGraphCompileClasses(code.bundles) });
+    const { runtime } = await session([...code.bundles, ...graphs]);
+    try {
+      expect(runtime.executeConsoleCommand("ft_code_echo hello shout")).toEqual({ success: true, output: "HELLO" });
+      let result: unknown;
+      void runtime.executeConsoleCommandAsync("ft_code").then((value) => { result = value; });
+      await settle();
+      const spinner = () => runtime.getWorld().getActors().find((actor) => actor.classId === "FT_CodeSpinner");
+      for (let index = 0; index < 10 && !spinner(); index++) { runtime.tick(); await settle(); }
+      expect(spinner()!.getVariable("Degrees Per Second")).toBe(180);
+      // Boost waits half a second of game time before the command reports.
+      expect(result).toBeUndefined();
+      for (let index = 0; index < 40 && result === undefined; index++) { runtime.tick(); await settle(); }
+      expect(result).toEqual({ success: true, output: "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner" });
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 describe("the Feature Test's Code Behaviour Tree task", () => {
   it("rolls the actor its tree runs on for a second, then lets the tree's Wait run", async () => {
     const { bundles, diagnostics } = await compile([{ name: "FT_CodeHop", parent: "BTTask", source: FEATURE_TEST_CODE_SOURCES.FT_CodeHop }]);
@@ -809,6 +837,17 @@ describe("async methods called from graphs", () => {
     expect(compileWith(["Load Later"])).toMatch(/yield ctx\.invokeFunction/);
     // The other Code method of the class turning async changes no Call of this graph.
     expect(compileWith(["Load Later", "Plain"])).toMatch(/yield ctx\.invokeFunction/);
+  });
+
+  it("wait when only a Code child makes the method async, since the Call may reach the child's override", () => {
+    const [script] = compileGraphDocuments(
+      [{ path: "assets/GraphLoader.class.hasset", content: graphLoader(), parentClassId: "Loader" }],
+      { codeClasses: [
+        { classId: "Loader", parentClassId: "Actor", asyncFunctions: [] },
+        { classId: "SlowLoader", parentClassId: "Loader", asyncFunctions: ["Load Later"] },
+      ] },
+    );
+    expect(script!.source).toMatch(/yield ctx\.invokeFunction/);
   });
 
   it("cannot be called from a Pure function, as no latent node can", async () => {
