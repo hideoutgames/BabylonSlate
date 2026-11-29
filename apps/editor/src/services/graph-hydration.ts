@@ -234,7 +234,13 @@ export function hydrateSerializedGraphForEditor(
         rawData.__interface = Boolean(functionMember?.implementsInterface);
       }
       refreshInputEvent(typeIdHint, rawData, options, graph, node.id);
-      if (hasNonEmptyPins(rawData) && !shouldRegeneratePins(typeIdHint)) {
+      // Refresh Node rebuilds a node from its definition whatever its type; one without a definition
+      // keeps the pins it was saved with, as it does on every hydrate.
+      const forced = options?.regenerateNodeIds?.has(node.id) === true && nodeRegistry.get(typeIdHint) !== undefined;
+      if (forced) {
+        for (const key of ["__pure", "__latent", "__category"]) delete rawData[key];
+      }
+      if (hasNonEmptyPins(rawData) && !shouldRegeneratePins(typeIdHint) && !forced) {
         return {
           ...node,
           data: withVisualMeta(

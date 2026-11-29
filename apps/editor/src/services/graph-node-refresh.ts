@@ -657,4 +657,10 @@ export type HydrateGraphOptions = {
     name: string;
     methods: Array<{ name: string; pins?: GraphClassMemberPin[] }>;
   }>;
+  /**
+   * Refresh Node (`refreshScriptGraphNodes`): these nodes rebuild their pins, title and canvas
+   * metadata from their catalog definition even when their type keeps saved pins
+   * (`shouldRegeneratePins`). A node whose type has no definition keeps its saved pins.
+   */
+  regenerateNodeIds?: ReadonlySet<string>;
 };

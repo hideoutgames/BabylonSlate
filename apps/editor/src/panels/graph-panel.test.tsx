@@ -485,6 +485,50 @@ describe("Graph panel", () => {
     expect(change).toHaveBeenCalledTimes(1);
   });
 
+  it("rebuilds a node's stale saved pins from Refresh Node as one graph change, and commits nothing for a healthy one", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Refresh Node", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const stringPin = (id: string, direction: "in" | "out") => ({ id, name: id, kind: "data", direction, type: { kind: "string" } });
+    // Concat keeps its saved pins on every hydration; these lack its `b` input.
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [{
+        id: "concat",
+        type: "string.concat",
+        position: { x: 0, y: 0 },
+        data: { "default:a": "Hello", __pins: [stringPin("a", "in"), stringPin("out", "out")] },
+      }],
+      edges: [],
+    }));
+    const node = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="concat"]');
+    await waitFor(() => expect(node()?.querySelector('[data-pin-id="a"]')).toBeTruthy());
+    expect(node()!.querySelector('[data-pin-id="b"]')).toBeNull();
+
+    const change = vi.spyOn(actions, "applyGraphChange");
+    const refresh = async () => {
+      fireEvent.contextMenu(node()!.firstElementChild!);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Refresh Node" }));
+    };
+    await refresh();
+    await waitFor(() => {
+      const stored = openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((entry) => entry.id === "concat");
+      expect((stored?.data.__pins as Array<{ id: string }>).map((entry) => entry.id)).toEqual(["a", "b", "out"]);
+      expect(stored?.data["default:a"]).toBe("Hello");
+    });
+    expect(change).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(node()!.querySelector('[data-pin-id="b"]')).toBeTruthy());
+
+    await refresh();
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
   it("selects its function when the empty canvas of a function tab is clicked", async () => {
     render(
       <DocumentProvider>

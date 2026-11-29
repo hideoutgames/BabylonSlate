@@ -77,6 +77,8 @@ import {
   validateSerializedGraph,
   defaultNodeRegistry,
 } from "../services/graph-validation";
+import type { HydrateGraphOptions } from "../services/graph-node-refresh";
+import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
 import { mathExpressionMenuItems } from "../lib/math-expression-menu";
 import { classIdForGraphPath, functionGraphExportName } from "../services/script-compiler";
@@ -265,8 +267,39 @@ export function GraphPanel(
     for (const [guid, schema] of Object.entries(typeSchemas.enums)) {
       names[guid] = schema.name;
     }
+    // A Scene's or Timeline Asset's Class reads as its asset's name in a pin menu's type header.
+    for (const scene of sceneDocuments) names[sceneAssetClassId(scene.guid)] = scene.name;
+    for (const asset of timelineAssets ?? []) names[asset.classId] = asset.name;
     return names;
-  }, [typeSchemas]);
+  }, [sceneDocuments, timelineAssets, typeSchemas]);
+  const hydrateOptions = useMemo((): HydrateGraphOptions => ({
+    parentOf,
+    inputAssets,
+    dataAssets,
+    structs: typeSchemas.structs,
+    dataDefinitions: typeSchemas.dataDefinitions,
+    enums: typeSchemas.enums,
+    classId,
+    otherClassGraphs,
+    functionGraphs: graphContent?.functionGraphs,
+    functionId: activeFunctionId ?? undefined,
+    scriptInterfaces,
+  }), [
+    activeFunctionId,
+    classId,
+    dataAssets,
+    graphContent?.functionGraphs,
+    inputAssets,
+    otherClassGraphs,
+    parentOf,
+    scriptInterfaces,
+    typeSchemas,
+  ]);
+  // A Scene script's owned Get nodes and Timeline Clip nodes follow the Scene and the Timeline Assets.
+  const refreshOwnedNodes = useCallback((visible: SerializedGraph) => {
+    const owned = ownedActors ? refreshOwnedGetNodes(visible, ownedActors, ownedTimelineClips) : visible;
+    return refreshTimelineClipNodes(owned, timelineAssets);
+  }, [ownedActors, ownedTimelineClips, timelineAssets]);
   const graph = useMemo(() => {
     const slice =
       activeFunctionId && graphContent?.functionGraphs?.[activeFunctionId]
@@ -280,45 +313,31 @@ export function GraphPanel(
           components: graphContent?.components,
         }
       : graphContent;
-    const owned = visible && ownedActors ? refreshOwnedGetNodes(visible, ownedActors, ownedTimelineClips) : visible;
     return hydrateSerializedGraphForEditor(
-      (owned ? refreshTimelineClipNodes(owned, timelineAssets) : owned) ??
+      (visible ? refreshOwnedNodes(visible) : visible) ??
         createDefaultLogicGraphSerialized(defaultNodeRegistry(), {
           parentClass,
           parentOf,
           assetType: indexed?.header.type,
         }),
       defaultNodeRegistry(),
-      {
-        parentOf,
-        inputAssets,
-        dataAssets,
-        structs: typeSchemas.structs,
-        dataDefinitions: typeSchemas.dataDefinitions,
-        enums: typeSchemas.enums,
-        classId,
-        otherClassGraphs,
-        functionGraphs: graphContent?.functionGraphs,
-        functionId: activeFunctionId ?? undefined,
-        scriptInterfaces,
-      },
+      hydrateOptions,
     );
   }, [
     activeFunctionId,
-    classId,
     graphContent,
+    hydrateOptions,
     indexed?.header.type,
-    otherClassGraphs,
-    ownedActors,
-    ownedTimelineClips,
     parentClass,
     parentOf,
-    scriptInterfaces,
-    typeSchemas,
-    inputAssets,
-    dataAssets,
-    timelineAssets,
+    refreshOwnedNodes,
   ]);
+  // Refresh Node: the nodes rebuilt by the pipeline above, forced past the pins they were saved with.
+  const refreshNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), hydrateOptions, refreshOwnedNodes),
+    [hydrateOptions, refreshOwnedNodes],
+  );
 
   const assetGuid = doc?.ref.path ?? documentId;
 
@@ -942,7 +961,7 @@ export function GraphPanel(
   }, [activeFunctionId, classId, dataAssets, doc, documentActions, documentId, graph, graphContent]);
   commitConversionRef.current = commitCanvasGraph;
   // Add Pin, Convert to <Type> wires and the pin menu, each one change through the canvas's commit.
-  const pinActions = useScriptGraphPinActions({ graph, commit: commitCanvasGraph, hierarchy });
+  const pinActions = useScriptGraphPinActions({ graph, commit: commitCanvasGraph, hierarchy, refreshNodes });
 
   const showLibraryEmpty = functionLibraryShowsEventGraphEmpty({
     parentClass,
@@ -1003,6 +1022,7 @@ export function GraphPanel(
             onEmptyCanvasClick={functionMember ? () => setSelectedMemberId(functionMember.id) : undefined}
             contextMenuItemsForNode={contextMenuItemsForNode}
             contextMenuItemsForPin={pinActions.contextMenuItemsForPin}
+            onRefreshNodes={pinActions.onRefreshNodes}
             preparePaste={preparePaste}
             preparePaletteNode={preparePaletteNode}
             onPaletteNodeAdded={onPaletteNodeAdded}
