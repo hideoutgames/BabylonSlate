@@ -755,7 +755,7 @@ export function collectSceneDocumentsForPalette(options: {
   );
 }
 
-type LogicGraphCommit =
+export type LogicGraphCommit =
   | { kind: "graph"; graph: SerializedGraph }
   /** The whole Scene (or Scene Layer tab) with its new script, for `applySceneChange`. */
   | { kind: "scene"; scene: SerializedScene }

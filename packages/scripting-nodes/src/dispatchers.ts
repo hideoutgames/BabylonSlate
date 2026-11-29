@@ -18,6 +18,7 @@ import {
   type MemberPinRow,
 } from "./member-pins";
 import { selfPin, subject } from "./self-pin";
+import { shareIfContainerType } from "./cow-helpers";
 
 /** Add Node and Class window category of the Event Dispatcher nodes. */
 const EVENT_DISPATCHER_CATEGORY = "eventDispatchers";
@@ -190,7 +191,8 @@ export const dispatcherNodes: NodeDefinition[] = [
             entry.kind === "data" &&
             entry.id !== "target",
         )
-        .map((entry) => ctx.input(entry.id));
+        // Every bound event receives the same value, so an array or Map is shared among them.
+        .map((entry) => shareIfContainerType(ctx, entry.type, ctx.input(entry.id)));
       ctx.emit(
         `ctx.callDispatcher(${ctx.input("target")}, ${JSON.stringify(dispatcherIdent(ctx.node.properties))}, [${values.join(", ")}]);`,
       );

@@ -38,7 +38,6 @@ import {
   isPoseTimeSourceType,
   isPosePlayerType,
 } from "@haptic/anim-graph";
-import { normalizeAnimationPayload, normalizeBlendSpacePayload } from "@haptic/assets";
 import { ANIM_POSE_MAX_INPUTS, animPoseInputCount } from "@haptic/scripting-nodes";
 
 /** The asset pick a clip node's Animation row opens; the pick writes the node's clip, not a pin default. */
@@ -50,6 +49,14 @@ export const ANIM_POSE_CLIP_PICK = "__animClip";
  */
 export type AnimClipPickGraph = { dimension: AnimGraphDimension; skeletonGuid: string | null; cachedPoses?: readonly string[] };
 
+function payloadSkeletonGuid(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const raw = (payload as Record<string, unknown>).skeletonGuid;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 /**
  * Whether `asset` can play in `graph`, by the rule validation applies (`anim.clipKind`, `anim.clipSkeleton`): a 3D
  * graph plays Animations and Blend Spaces on its own Skeleton (no Skeleton matches assets with none), a 2D graph
@@ -58,9 +65,8 @@ export type AnimClipPickGraph = { dimension: AnimGraphDimension; skeletonGuid: s
 export function animGraphPlaysAsset(asset: { type: string; payload?: unknown }, graph: AnimClipPickGraph): boolean {
   switch (asset.type) {
     case "Animation":
-      return graph.dimension === "3d" && normalizeAnimationPayload(asset.payload ?? {}).skeletonGuid === graph.skeletonGuid;
     case "BlendSpace":
-      return graph.dimension === "3d" && normalizeBlendSpacePayload(asset.payload ?? {}).skeletonGuid === graph.skeletonGuid;
+      return graph.dimension === "3d" && payloadSkeletonGuid(asset.payload) === graph.skeletonGuid;
     case "SpriteAnimation":
     case "SpriteBlendSpace":
       return graph.dimension === "2d";

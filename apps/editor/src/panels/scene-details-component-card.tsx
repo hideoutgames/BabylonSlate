@@ -16,7 +16,6 @@ import {
   parseText2DProperties,
   parseText3DProperties,
   parseUIControl2DProperties,
-  patchComponentProperties,
   type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
@@ -38,15 +37,6 @@ import type { classParentLookup } from "../lib/content-browser-helpers";
 import { renamedComponentName, type prefabComponentLabelParts } from "./add-component-catalog";
 
 /** The actor with one component's `text` property set. */
-function patchActorComponentText(actor: SerializedActor, componentId: string, text: string): SerializedActor {
-  return {
-    ...actor,
-    components: actor.components.map((candidate) => candidate.id === componentId
-      ? { ...candidate, properties: patchComponentProperties(candidate.properties, "text", text) }
-      : candidate),
-  };
-}
-
 /** Component card name; double-click or double-tap starts an inline rename. */
 function ComponentCardName({ title, onRename }: { title: string; onRename: () => void }) {
   const onTap = useDoubleTap(onRename);
@@ -305,11 +295,10 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             <div className="p-2">
               <ComponentTextField
                 key={`${actorId}:${component.id}`}
-                fieldKey={`component:${actorId}:${component.id}:text`}
+                field={{ kind: "scene-component", actorId, componentId: component.id }}
                 id={`text3d-text-${component.id}`}
                 disabled={component.properties.editorOnly === true && actorComponents.some((entry) => entry.id === component.parentId && entry.classId === "SceneStreamingComponent")}
                 value={parseText3DProperties(component.properties).text}
-                onChange={(value) => updateActor((entry) => patchActorComponentText(entry, component.id, value))}
               />
             </div>
           ) : null}
@@ -319,13 +308,12 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             <div className="p-2">
               <ComponentTextField
                 key={`${actorId}:${component.id}`}
-                fieldKey={`component:${actorId}:${component.id}:text`}
+                field={{ kind: "scene-component", actorId, componentId: component.id }}
                 id={`text2d-text-${component.id}`}
                 markup={component.classId === "2DRichTextComponent"}
                 value={parseText2DProperties(component.properties, {
                   rich: component.classId === "2DRichTextComponent",
                 }).text}
-                onChange={(value) => updateActor((entry) => patchActorComponentText(entry, component.id, value))}
               />
             </div>
           ) : null}

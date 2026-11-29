@@ -209,8 +209,9 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 
 | Group | Types |
 | --- | --- |
+| Class | Class (its own menu group, first after Folder) |
 | World | Scene (one Scene tab at a time), SceneLayer (2D overlay), Prefab (placeable components without logic) |
-| Scripting | Class, Enum, Structure, ScriptInterface, SaveGame |
+| Scripting | Enum, Structure, ScriptInterface, SaveGame |
 | Data and input | DataDefinition, DataTree, FloatCurve, VectorCurve, ColorCurve, InputAction, InputAxis |
 | 2D and animation | Sprite, SpriteAnimation, Tileset, Tilemap, AnimationGraph3D, AnimationGraph2D, BlendSpace, SpriteBlendSpace |
 | Rendering | Material (the shader graph; there is no separate Shader type), MaterialFunction, MaterialInstance, RenderTarget, RenderTargetTexture, Water, ParticleEmitter, ParticleGraph, ParticleSystem, SkyboxCreator (editor-only helper) |

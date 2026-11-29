@@ -13,6 +13,7 @@ import {
 } from "@haptic/scripting";
 import { mathExpressionErrorText } from "@haptic/scripting-nodes";
 import { useTextEditorTab } from "../lib/use-text-editor-tab";
+import type { TextField } from "../services/text-editor-bindings";
 
 const FORMULA_HINT = "Names you assign become outputs and other names become inputs; let names a value without a pin.";
 const AUTO = "auto";
@@ -21,12 +22,12 @@ const AUTO = "auto";
  * A Math Expression node's Details: its Formula and, per input, a type that is either chosen here
  * or follows the wire into it (Auto, showing what it resolves to).
  */
-export function MathExpressionDetails({ nodeId, data, onFormula, onPatch }: {
-  /** The node's id: the Formula's Text Editor tab follows it. */
+export function MathExpressionDetails({ nodeId, data, formulaField, onPatch }: {
   nodeId: string;
   /** The node's data, with the input types the canvas derived from its wires. */
   data: Record<string, unknown>;
-  onFormula: (formula: string) => void;
+  /** Where the Formula lives: the inline field and its Text Editor tab both write through it. */
+  formulaField: TextField;
   onPatch: (patch: Record<string, unknown>) => void;
 }) {
   const formula = mathExpressionFormula(data);
@@ -34,12 +35,11 @@ export function MathExpressionDetails({ nodeId, data, onFormula, onPatch }: {
   const inputs = state.pins?.signature.inputs ?? [];
   const errorText = state.error ? mathExpressionErrorText(state.error) : null;
   const readOnly = useEditorReadOnly();
-  const openInTab = useTextEditorTab({
-    fieldKey: `node:${nodeId}:formula`,
+  const { openInTab, commit: onFormula } = useTextEditorTab({
+    field: formulaField,
     title: "Formula",
     mode: "formula",
     value: formula,
-    onChange: onFormula,
     error: errorText,
   });
   const typeRows: PropertyRow[] = inputs.map((input) => {

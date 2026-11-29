@@ -282,13 +282,14 @@ type CreatableAssetTypeGroup = {
 
 /** Catalog groups for the New Asset type-card grid. */
 export const CREATABLE_ASSET_TYPE_GROUPS: readonly CreatableAssetTypeGroup[] = [
+  { id: "class", label: "Class", types: ["Class"] },
   { id: "world", label: "World", types: ["Scene", "SceneLayer", "Prefab"] },
   { id: "input", label: "Input", types: ["InputAction", "InputAxis"] },
   { id: "data", label: "Data", types: ["DataDefinition", "DataTree", "FloatCurve", "VectorCurve", "ColorCurve", "GlobalParameterCollection"] },
   {
     id: "scripting",
     label: "Scripting",
-    types: ["Class", "Enum", "Structure", "ScriptInterface", "SaveGame"],
+    types: ["Enum", "Structure", "ScriptInterface", "SaveGame"],
   },
   {
     id: "2d",

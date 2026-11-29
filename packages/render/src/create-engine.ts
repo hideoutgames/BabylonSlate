@@ -1818,6 +1818,12 @@ function initializeEngine(
   let batchingEditorApply = false;
   let deferredEditorApply = false;
   let deferredEditorReselect = false;
+  let deferredRenderTargetRefresh = false;
+  /** After an editor mesh rebuild, so a selected lens previews the live meshes; a batch refreshes once at its end. */
+  const refreshEditorRenderTargets = () => {
+    if (batchingEditorApply) deferredRenderTargetRefresh = true;
+    else debugOverlay?.refreshRenderTargets();
+  };
 
   const initialSourceOwner = mergeSceneSourceAssets([{
     assets: captureMeshSourceAssets(binding), materialDocuments: new Map(materialDocuments),
@@ -1894,6 +1900,14 @@ function initializeEngine(
   };
 
   const loadScene = (
+    sceneData: SerializedScene,
+    loadOptions?: { sceneAssetGuid?: string },
+  ) => {
+    applyScene(sceneData, loadOptions);
+    // Every editor path applies (and may rebuild) meshes, after its reselect.
+    if (editorSync) refreshEditorRenderTargets();
+  };
+  const applyScene = (
     sceneData: SerializedScene,
     loadOptions?: { sceneAssetGuid?: string },
   ) => {
@@ -3973,7 +3987,8 @@ function initializeEngine(
         }) === true;
       if (batchingEditorApply) {
         if (rebuilt) deferredEditorReselect = true;
-        debugOverlay?.refreshRenderTargets();
+        // The rebuild runs at the batch's apply: the batch refreshes the lens after it.
+        deferredRenderTargetRefresh = true;
         return;
       }
       const reselect = selectedActorIds();
@@ -4199,6 +4214,7 @@ function initializeEngine(
       batchingEditorApply = true;
       deferredEditorApply = false;
       deferredEditorReselect = false;
+      deferredRenderTargetRefresh = false;
       try {
         run();
         if (deferredEditorApply && editorSync) {
@@ -4213,10 +4229,13 @@ function initializeEngine(
             scheduler.invalidate("asset");
           }
         }
+        // After any mesh rebuild in the batch, so a resized target re-parents to live meshes.
+        if (deferredRenderTargetRefresh) debugOverlay?.refreshRenderTargets();
       } finally {
         batchingEditorApply = false;
         deferredEditorApply = false;
         deferredEditorReselect = false;
+        deferredRenderTargetRefresh = false;
       }
     },
     setEditingMaterialGuids: (guids) => {

@@ -12,6 +12,7 @@ import {
   objectRef,
   assetRef,
 } from "@haptic/scripting";
+import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { subject } from "./self-pin";
 
 function factExpr(field: string, fallback: string): string {
@@ -147,7 +148,7 @@ export const animationNodes: NodeDefinition[] = [
       pin("value", "value", "out", BOXED_WILDCARD),
     ],
     codegen: (ctx) => ({
-      value: `ctx.getAnimGraphVariable(${ctx.input("target")}, ${ctx.input("name")})`,
+      value: shareIfContainerType(ctx, outputPinType(ctx, "value"), `ctx.getAnimGraphVariable(${ctx.input("target")}, ${ctx.input("name")})`),
     }),
   },
   {

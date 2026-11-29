@@ -7,7 +7,7 @@ import { DataAssetEditingProvider } from "../context/data-asset-editing-context"
 import { SceneToolsProvider } from "../context/scene-tools-context";
 import { CONTENT_BROWSER_ID, isAssetDocumentKind, isSceneWorkspaceKind, isTransientDocumentKind, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import type { DockviewApi } from "dockview-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   useDocumentActions,
   useActiveDocumentId,
@@ -35,8 +35,10 @@ import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
 import { TilesetEditingProvider } from "../context/tileset-editing-context";
 import { TilemapEditingProvider } from "../context/tilemap-editing-context";
+import { AnimGraphDocumentProvider } from "../context/anim-graph-document-context";
 import { AnimGraphEditingProvider } from "../context/anim-graph-editing-context";
 import { AnimGraphPreviewProvider } from "../context/anim-graph-preview-context";
+import { BehaviourTreeDocumentProvider } from "../context/behaviour-tree-document-context";
 import { BehaviourTreeEditingProvider } from "../context/behaviour-tree-editing-context";
 import { SpriteAnimationEditingProvider } from "../context/sprite-animation-editing-context";
 import { BlendSpaceEditingProvider } from "../context/blend-space-editing-context";
@@ -67,7 +69,6 @@ import { EditorReadOnlyContext, walkAncestry } from "@haptic/editor-kit";
 import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { type DockviewDocumentKind } from "../shell/window-catalog";
 import { parseSceneDocumentLayout, type SceneMode } from "../shell/scene-document-layout";
-import { listTextEditorSessions, subscribeTextEditorSessions } from "../services/text-editor-sessions";
 
 // A Text Editor tab loads its page (and CodeMirror) when first opened, never with the Editor route.
 const TextEditorWorkspace = lazy(() =>
@@ -282,12 +283,6 @@ export function DocumentWorkspace() {
         ? activeDocumentId
         : (visibleTabOrder.find((id) => id === CONTENT_BROWSER_ID) ?? visibleTabOrder[0]);
 
-  // An open Text Editor tab's field lives in its source document's Inspector, which must stay mounted.
-  const textEditorSessions = useSyncExternalStore(subscribeTextEditorSessions, listTextEditorSessions);
-  const textEditorSources = textEditorSessions
-    .filter((session) => visibleIds.has(`text-editor:${session.id}`))
-    .map((session) => session.sourceDocumentId);
-
   const workingTabIds = projectKey ? visibleTabOrder : [];
   const mountedIds = useDocumentWorkingSet(
     workingTabIds,
@@ -296,7 +291,6 @@ export function DocumentWorkspace() {
       id: doc.id,
       kind: doc.ref.kind,
     })),
-    textEditorSources,
   );
 
   if (visibleTabOrder.length === 0) {
@@ -333,7 +327,7 @@ export function DocumentWorkspace() {
                 data-testid="document-workspace-text-editor"
               >
                 <Suspense fallback={null}>
-                  <TextEditorWorkspace documentId={id} sessionId={doc.ref.path} active={active} />
+                  <TextEditorWorkspace sessionId={doc.ref.path} active={active} />
                 </Suspense>
               </div>
             </WorkspaceErrorBoundary>
@@ -470,6 +464,7 @@ export function DocumentWorkspace() {
             <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <AnimGraphEditingProvider>
+                  <AnimGraphDocumentProvider>
                   <AnimGraphPreviewProvider>
                   <PrefabEditingProvider initialSelectedId={null}>
                   <GraphEditingProvider>
@@ -484,6 +479,7 @@ export function DocumentWorkspace() {
                   </GraphEditingProvider>
                   </PrefabEditingProvider>
                   </AnimGraphPreviewProvider>
+                  </AnimGraphDocumentProvider>
                 </AnimGraphEditingProvider>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
@@ -516,18 +512,20 @@ export function DocumentWorkspace() {
             <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BehaviourTreeEditingProvider>
-                  <DocumentShell
-                    id={id}
-                    path={doc.ref.path}
-                    testId="document-workspace-behaviour-tree"
-                    active={active}
-                  >
-                    <RegisteredDockviewShell
+                  <BehaviourTreeDocumentProvider>
+                    <DocumentShell
                       id={id}
-                      documentKind="behaviour-tree"
-                      initialLayout={doc.layout}
-                    />
-                  </DocumentShell>
+                      path={doc.ref.path}
+                      testId="document-workspace-behaviour-tree"
+                      active={active}
+                    >
+                      <RegisteredDockviewShell
+                        id={id}
+                        documentKind="behaviour-tree"
+                        initialLayout={doc.layout}
+                      />
+                    </DocumentShell>
+                  </BehaviourTreeDocumentProvider>
                 </BehaviourTreeEditingProvider>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>

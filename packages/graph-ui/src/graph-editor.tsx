@@ -3246,118 +3246,11 @@ function GraphEditorCanvas({
     [breakpoints],
   );
 
-  // The effective chords: the editor's keybinds, except a host that passes
-  // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
-  const commandBindings = useMemo((): GraphKeybinds => {
-    if (deleteKeyCode === undefined) return keybinds;
-    const keys = deleteKeyCode === null ? [] : [deleteKeyCode].flat();
-    return {
-      ...keybinds,
-      delete: keys.flatMap((key) => normalizeChord(key) ?? []),
-    };
-  }, [deleteKeyCode, keybinds]);
-
-  // A toolbar action a host hides has no key either; Duplicate needs both
-  // halves. Returns whether the graph handled the command.
-  const runGraphCommand = useCallback(
-    (command: GraphCommand): boolean => {
-      switch (command) {
-        case "copy":
-          return !hiddenToolbar.has("copy") && copySelection();
-        case "paste":
-          return !hiddenToolbar.has("paste") && pasteClipboard();
-        case "duplicate":
-          if (hiddenToolbar.has("copy") || hiddenToolbar.has("paste")) return false;
-          // The graph owns this chord while it is engaged, even with nothing
-          // selected: the browser's bookmark dialog is never wanted here.
-          duplicateSelection();
-          return true;
-        case "delete": {
-          const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
-          return removeGraphElements(
-            new Set(deletableNodeIds(currentNodes)),
-            new Set(currentEdges.filter((edge) => edge.selected).map((edge) => edge.id)),
-          );
-        }
-        case "breakLinks":
-          return !hiddenToolbar.has("breakLinks") && breakSelectionLinks();
-        case "toggleCutLinks":
-          if (hiddenToolbar.has("cutLinks")) return false;
-          toggleCutTool();
-          return true;
-        case "toggleBreakpoint":
-          return breakpoints ? toggleBreakpoints(breakpoints, selectedBreakableIds()) : false;
-        case "toggleBreakpointEnabled":
-          return breakpoints ? toggleBreakpointsEnabled(breakpoints, selectedBreakableIds()) : false;
-        case "editBreakpoint": {
-          // The settings dialog edits one breakpoint, so the key needs exactly one selected node with one.
-          const set = breakpoints ? selectedBreakableIds().filter((id) => breakpoints.state(id) !== null) : [];
-          if (!breakpoints?.edit || set.length !== 1) return false;
-          breakpoints.edit(set[0]!);
-          return true;
-        }
-      }
-    },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, hiddenToolbar, pasteClipboard, removeGraphElements, selectedBreakableIds, toggleCutTool],
-  );
-  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
-  useLayoutEffect(() => {
-    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand };
-  });
-
-  // React Flow's own delete key listens on the whole document, so hidden tabs
-  // and other panels' keys deleted this graph's selection. Only the graph last
-  // pressed or focused reacts to Copy, Paste, Duplicate and Delete; keys typed
-  // into a text field, menu or foreign dialog keep their meaning, and protected
-  // nodes stay. Deleting takes the selected nodes, their wires and the selected
-  // wires in one graph change. The listener reads everything through refs, so
-  // a host re-render never un-engages the graph.
-  useEffect(() => {
-    const root = wrapperRef.current;
-    if (!root) return;
-    let engaged = false;
-    const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
-    const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
-    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
-    const onKeyDown = (event: KeyboardEvent) => {
-      const { readOnly: locked, bindings, run } = commandRef.current;
-      if (!engaged || event.defaultPrevented || event.isComposing) return;
-      if (event.key === "Escape" && cutToolRef.current) {
-        if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
-        if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-        setCutToolOn(false);
-        return;
-      }
-      const command = graphCommandForEvent(event, bindings);
-      // Breakpoints are not graph data, so a read-only canvas still sets them.
-      if (!command || (locked && !BREAKPOINT_GRAPH_COMMANDS.has(command))) return;
-      if (event.target instanceof Element) {
-        if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
-        const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
-        if (dialog && !dialog.contains(root)) return;
-      }
-      if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-      if (run(command)) event.preventDefault();
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("focusin", onFocusIn, true);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("focusin", onFocusIn, true);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, []);
-
-
-  // Moves the nodes and adds the knots Format asks for as one graph change (one undo step); the
-  // selection stays as it was. A Format that changes nothing emits nothing.
-  const formatSelection = useCallback(() => {
+  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes and
+  // adding the knots it asks for as one graph change (one undo step); the selection stays as it was. A Format that
+  // changes nothing emits nothing.
+  const formatScriptGraph = useCallback((selectedIds: readonly string[]) => {
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
-    // With nothing selected, Format lays out the whole graph.
-    const selected = currentNodes
-      .filter((node) => node.selected)
-      .map((node) => node.id);
     if (currentNodes.length === 0) return;
     const paletteNode = readOnly ? undefined : rerouteRef.current?.paletteNode;
     const displayTypes = pinDisplayTypesRef.current;
@@ -3380,7 +3273,7 @@ function GraphEditorCanvas({
         sourceHandle: edge.sourceHandle ?? undefined,
         targetHandle: edge.targetHandle ?? undefined,
       })),
-      selected,
+      selectedIds,
       {
         displayType: displayTypeLookup(displayTypes),
         insertKnots: Boolean(paletteNode),
@@ -3444,7 +3337,7 @@ function GraphEditorCanvas({
   }, [addPinEnabled, commitGraph, defaultEdgeOptions.type, knownTypes, nodeDragHandle, pinCompatibility, readOnly, storeApi]);
 
   // A host's Format layout: the nodes it returns move as one graph change; nothing else changes.
-  const formatWithLayout = useCallback(() => {
+  const formatWithLayout = useCallback((selectedIds: readonly string[]) => {
     if (!formatLayout || !nodesDraggable) return;
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
     const placed = formatLayout({
@@ -3459,7 +3352,7 @@ function GraphEditorCanvas({
         ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
         ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
       })),
-      selectedIds: currentNodes.filter((node) => node.selected).map((node) => node.id),
+      selectedIds: [...selectedIds],
     });
     const positions = new Map(placed.map((row) => [row.id, row.position]));
     let changed = false;
@@ -3471,6 +3364,131 @@ function GraphEditorCanvas({
     });
     if (changed) commitGraph(nextNodes, currentEdges);
   }, [commitGraph, formatLayout, nodesDraggable]);
+
+  // Format lays out `selectedIds`, or the whole graph when empty, with the host's layout or else the Script graph
+  // formatter. The toolbar button passes the selection; the Format Graph key passes none, so it always formats the
+  // whole graph. A host that hides Format, or a graph Format cannot move, takes neither.
+  const formatUnavailable =
+    hiddenToolbar.has("format") || (formatLayout ? !nodesDraggable : nodes.length === 0);
+  const formatNodes = useCallback(
+    (selectedIds: readonly string[]) => {
+      if (formatLayout) formatWithLayout(selectedIds);
+      else formatScriptGraph(selectedIds);
+    },
+    [formatLayout, formatScriptGraph, formatWithLayout],
+  );
+  const formatSelection = useCallback(() => {
+    formatNodes(graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id));
+  }, [formatNodes]);
+
+  // The effective chords: the editor's keybinds, except a host that passes
+  // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
+  const commandBindings = useMemo((): GraphKeybinds => {
+    if (deleteKeyCode === undefined) return keybinds;
+    const keys = deleteKeyCode === null ? [] : [deleteKeyCode].flat();
+    return {
+      ...keybinds,
+      delete: keys.flatMap((key) => normalizeChord(key) ?? []),
+    };
+  }, [deleteKeyCode, keybinds]);
+
+  // A toolbar action a host hides has no key either; Duplicate needs both
+  // halves. Returns whether the graph handled the command.
+  const runGraphCommand = useCallback(
+    (command: GraphCommand): boolean => {
+      switch (command) {
+        case "copy":
+          return !hiddenToolbar.has("copy") && copySelection();
+        case "paste":
+          return !hiddenToolbar.has("paste") && pasteClipboard();
+        case "duplicate":
+          if (hiddenToolbar.has("copy") || hiddenToolbar.has("paste")) return false;
+          // The graph owns this chord while it is engaged, even with nothing
+          // selected: the browser's bookmark dialog is never wanted here.
+          duplicateSelection();
+          return true;
+        case "delete": {
+          const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
+          return removeGraphElements(
+            new Set(deletableNodeIds(currentNodes)),
+            new Set(currentEdges.filter((edge) => edge.selected).map((edge) => edge.id)),
+          );
+        }
+        case "breakLinks":
+          return !hiddenToolbar.has("breakLinks") && breakSelectionLinks();
+        case "toggleCutLinks":
+          if (hiddenToolbar.has("cutLinks")) return false;
+          toggleCutTool();
+          return true;
+        case "toggleBreakpoint":
+          return breakpoints ? toggleBreakpoints(breakpoints, selectedBreakableIds()) : false;
+        case "toggleBreakpointEnabled":
+          return breakpoints ? toggleBreakpointsEnabled(breakpoints, selectedBreakableIds()) : false;
+        case "editBreakpoint": {
+          // The settings dialog edits one breakpoint, so the key needs exactly one selected node with one.
+          const set = breakpoints ? selectedBreakableIds().filter((id) => breakpoints.state(id) !== null) : [];
+          if (!breakpoints?.edit || set.length !== 1) return false;
+          breakpoints.edit(set[0]!);
+          return true;
+        }
+        case "format":
+          // The whole graph, whatever is selected; the selection stays.
+          if (formatUnavailable) return false;
+          formatNodes([]);
+          return true;
+      }
+    },
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, removeGraphElements, selectedBreakableIds, toggleCutTool],
+  );
+  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
+  useLayoutEffect(() => {
+    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand };
+  });
+
+  // React Flow's own delete key listens on the whole document, so hidden tabs
+  // and other panels' keys deleted this graph's selection. Only the graph last
+  // pressed or focused reacts to Copy, Paste, Duplicate and Delete; keys typed
+  // into a text field, menu or foreign dialog keep their meaning, and protected
+  // nodes stay. Deleting takes the selected nodes, their wires and the selected
+  // wires in one graph change. The listener reads everything through refs, so
+  // a host re-render never un-engages the graph.
+  useEffect(() => {
+    const root = wrapperRef.current;
+    if (!root) return;
+    let engaged = false;
+    const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
+    const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
+    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { readOnly: locked, bindings, run } = commandRef.current;
+      if (!engaged || event.defaultPrevented || event.isComposing) return;
+      if (event.key === "Escape" && cutToolRef.current) {
+        if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
+        if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
+        setCutToolOn(false);
+        return;
+      }
+      const command = graphCommandForEvent(event, bindings);
+      // Breakpoints are not graph data, so a read-only canvas still sets them.
+      if (!command || (locked && !BREAKPOINT_GRAPH_COMMANDS.has(command))) return;
+      if (event.target instanceof Element) {
+        if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
+        const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
+        if (dialog && !dialog.contains(root)) return;
+      }
+      if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
+      if (run(command)) event.preventDefault();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
 
   // Copy, Paste, Duplicate, Delete and Break Links for the selection, with their keys.
   const graphItems = useCallback(
@@ -4331,8 +4349,8 @@ function GraphEditorCanvas({
                   ? "Format: Lays Out The Selection, Or The Whole Graph When Nothing Is Selected"
                   : "Format Selection Or Whole Graph: Exec Runs Left To Right, Inputs Flow In From The Left"
               }
-              disabled={formatLayout ? !nodesDraggable : nodes.length === 0}
-              onClick={formatLayout ? formatWithLayout : formatSelection}
+              disabled={formatUnavailable}
+              onClick={formatSelection}
               data-testid="graph-format"
             >
               <WaypointsIcon />

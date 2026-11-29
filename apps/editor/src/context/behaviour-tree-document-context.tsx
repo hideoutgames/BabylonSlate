@@ -1,0 +1,345 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  BT_COMPOSITE_CATALOG,
+  BT_DECORATOR_CATALOG,
+  BT_NODE_TYPE,
+  BT_SERVICE_CATALOG,
+  BT_TASK_CATALOG,
+  defaultPropertiesForClassId,
+  kindForCatalogClassId,
+  parseBlackboardDocument,
+  pinsForBtKind,
+  titleForBtClassId,
+  validateBehaviourTree,
+  type BehaviourTreeDocument,
+  type BlackboardDocument,
+  type BlackboardKey,
+  type BtCatalogEntry,
+} from "@haptic/behaviour-tree";
+import type { IndexedAsset } from "@haptic/assets";
+import { documentId } from "@haptic/core";
+import { walkAncestry } from "@haptic/editor-kit";
+import type { PaletteNode } from "@haptic/graph-ui";
+import type { Diagnostic } from "@haptic/scripting";
+import { asTree } from "../lib/behaviour-tree-graph-commit";
+import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
+import {
+  useDocumentActions,
+  useOpenDocument,
+  useRegistryState,
+} from "./document-context";
+import { useDocumentWorkspace } from "./document-workspace-context";
+
+/* eslint-disable react-refresh/only-export-components -- context module */
+
+export interface BehaviourTreeAssetSummary {
+  guid: string;
+  name: string;
+  type: string;
+  path: string;
+  parentClass: string | null | undefined;
+  clipName: string;
+}
+
+function catalogPalette(entries: readonly BtCatalogEntry[]): PaletteNode[] {
+  return entries.map((entry) => ({
+    id: entry.classId,
+    title: entry.title,
+    category: entry.category,
+    nodeType: BT_NODE_TYPE,
+    pins: pinsForBtKind(kindForCatalogClassId(entry.classId)),
+    defaultData: {
+      title: entry.title,
+      classId: entry.classId,
+      kind: kindForCatalogClassId(entry.classId),
+      properties: defaultPropertiesForClassId(entry.classId),
+    },
+  }));
+}
+
+export interface BehaviourTreeDocumentContextValue {
+  doc: BehaviourTreeDocument;
+  commit: (next: BehaviourTreeDocument, mergeKey?: string) => void;
+  treeGuid: string | undefined;
+  treeName: string;
+  paletteNodes: PaletteNode[];
+  decoratorCatalog: BtCatalogEntry[];
+  serviceCatalog: BtCatalogEntry[];
+  assets: BehaviourTreeAssetSummary[];
+  assetsByGuid: ReadonlyMap<string, BehaviourTreeAssetSummary>;
+  parentOf: (id: string) => string | null;
+  blackboardAsset: IndexedAsset | undefined;
+  blackboardDocument: BlackboardDocument | null;
+  blackboardKeys: string[];
+  blackboardKeyEntries: BlackboardKey[];
+  diagnostics: Diagnostic[];
+  openClass: (classId: string) => void;
+  openDocument: ReturnType<typeof useDocumentActions>["openDocument"];
+  applyAssetDocumentChange: ReturnType<typeof useDocumentActions>["applyAssetDocumentChange"];
+  documentId: string;
+}
+
+const BehaviourTreeDocumentContext = createContext<BehaviourTreeDocumentContextValue | null>(null);
+
+function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
+  const { documentId: workspaceDocumentId } = useDocumentWorkspace();
+  const { openDocument, applyAssetDocumentChange, loadAssetDocument } = useDocumentActions();
+  const { assetRegistry, registryEpoch } = useRegistryState();
+  const entry = useOpenDocument(workspaceDocumentId);
+  const doc = useMemo(
+    () => asTree((entry?.content ?? {}) as Record<string, unknown>),
+    [entry?.content],
+  );
+  /** `mergeKey` groups one scrub's edits into one undo entry. */
+  const commit = useCallback(
+    (next: BehaviourTreeDocument, mergeKey?: string) => {
+      void applyAssetDocumentChange(
+        workspaceDocumentId,
+        next as unknown as Record<string, unknown>,
+        mergeKey,
+      );
+    },
+    [applyAssetDocumentChange, workspaceDocumentId],
+  );
+  // The tree's guid names it to the running game; a Simulation's live node status and Blackboard are its.
+  const documentPath = entry?.ref.path;
+  const treeAsset = useMemo(() => {
+    void registryEpoch;
+    return documentPath ? assetRegistry?.getByPath(documentPath)?.header : undefined;
+  }, [assetRegistry, registryEpoch, documentPath]);
+  const treeGuid = treeAsset?.guid;
+  const treeName = treeAsset?.name ?? doc.name;
+  // Registry headers mutate without replacing the registry; the epoch tracks them.
+  const { assets, assetsByGuid, parentOf, paletteNodes, decoratorCatalog, serviceCatalog } = useMemo(() => {
+    void registryEpoch;
+    const list = assetRegistry?.list() ?? [];
+    const assetsByGuid = new Map<string, BehaviourTreeAssetSummary>();
+    const assets: BehaviourTreeAssetSummary[] = list.map((asset) => {
+      const payload =
+        asset.header.payload && typeof asset.header.payload === "object"
+          ? (asset.header.payload as Record<string, unknown>)
+          : {};
+      const summary: BehaviourTreeAssetSummary = {
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+        parentClass: asset.header.parentClass,
+        clipName: typeof payload.clipName === "string" ? payload.clipName : "",
+      };
+      assetsByGuid.set(summary.guid, summary);
+      return summary;
+    });
+    const parentOf = classParentLookup(list);
+    const customEntries = (
+      kind: "BTTask" | "BTDecorator" | "BTService" | "BTComposite",
+    ) =>
+      assets.filter((asset) => {
+        if (asset.type !== "Class") return false;
+        const chain = walkAncestry(asset.parentClass ?? asset.name, parentOf);
+        return chain.includes(kind) || asset.parentClass === kind || asset.name === kind;
+      });
+    const paletteNodes: PaletteNode[] = [
+      ...catalogPalette(BT_COMPOSITE_CATALOG),
+      ...catalogPalette(BT_TASK_CATALOG),
+      ...customEntries("BTComposite").map((asset) => {
+        const kind = kindForCatalogClassId(asset.name, parentOf);
+        return {
+          id: asset.name,
+          title: titleForBtClassId(asset.name),
+          category: "Composites",
+          nodeType: BT_NODE_TYPE,
+          pins: pinsForBtKind(kind),
+          defaultData: {
+            title: titleForBtClassId(asset.name),
+            classId: asset.name,
+            kind,
+          },
+        };
+      }),
+      ...customEntries("BTTask").map((asset) => ({
+        id: asset.name,
+        title: titleForBtClassId(asset.name),
+        category: "Tasks",
+        nodeType: BT_NODE_TYPE,
+        pins: pinsForBtKind("task"),
+        defaultData: {
+          title: titleForBtClassId(asset.name),
+          classId: asset.name,
+          kind: "task" as const,
+        },
+      })),
+    ];
+    const decoratorCatalog: BtCatalogEntry[] = [
+      ...BT_DECORATOR_CATALOG,
+      ...customEntries("BTDecorator").map((asset) => ({
+        classId: asset.name,
+        title: titleForBtClassId(asset.name),
+        category: "Decorators" as const,
+        kind: "decorator" as const,
+      })),
+    ];
+    const serviceCatalog: BtCatalogEntry[] = [
+      ...BT_SERVICE_CATALOG,
+      ...customEntries("BTService").map((asset) => ({
+        classId: asset.name,
+        title: titleForBtClassId(asset.name),
+        category: "Services" as const,
+        kind: "service" as const,
+      })),
+    ];
+    return { assets, assetsByGuid, parentOf, paletteNodes, decoratorCatalog, serviceCatalog };
+  }, [assetRegistry, registryEpoch]);
+  const blackboardAsset = useMemo(() => {
+    void registryEpoch;
+    return doc.blackboardGuid ? assetRegistry?.getByGuid(doc.blackboardGuid) : undefined;
+  }, [assetRegistry, doc.blackboardGuid, registryEpoch]);
+  const blackboardPath = blackboardAsset?.path;
+  const linkedBlackboardContent = useOpenDocument(
+    blackboardPath ? documentId({ kind: "blackboard", path: blackboardPath }) : null,
+  )?.content;
+  // A closed Blackboard loads from storage. Keep the path it was read from so
+  // a relink, or a load that finds nothing, never shows the previous keys.
+  const [loadedBlackboard, setLoadedBlackboard] = useState<{
+    path: string;
+    document: BlackboardDocument | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!blackboardPath) return;
+    if (linkedBlackboardContent && typeof linkedBlackboardContent === "object") {
+      return;
+    }
+    let cancelled = false;
+    void loadAssetDocument("blackboard", blackboardPath).then((payload) => {
+      if (cancelled) return;
+      setLoadedBlackboard({
+        path: blackboardPath,
+        document: payload && typeof payload === "object"
+          ? parseBlackboardDocument(payload as Record<string, unknown>)
+          : null,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [blackboardPath, linkedBlackboardContent, loadAssetDocument]);
+  const blackboardDocument = useMemo(() => {
+    if (linkedBlackboardContent && typeof linkedBlackboardContent === "object") {
+      return parseBlackboardDocument(
+        linkedBlackboardContent as Record<string, unknown>,
+      );
+    }
+    return loadedBlackboard && loadedBlackboard.path === blackboardPath
+      ? loadedBlackboard.document
+      : null;
+  }, [blackboardPath, linkedBlackboardContent, loadedBlackboard]);
+  const blackboardKeyEntries = useMemo(
+    () => blackboardDocument?.keys ?? [],
+    [blackboardDocument],
+  );
+  const blackboardKeys = useMemo(
+    () => blackboardKeyEntries.map((key) => key.name),
+    [blackboardKeyEntries],
+  );
+  const blackboardGuid = blackboardAsset?.header.guid;
+  // A new object per render would re-render every node through the graph context.
+  const diagnostics = useMemo(
+    () =>
+      validateBehaviourTree(doc, {
+        assetGuid: blackboardGuid ?? "tree",
+        blackboardKeys: blackboardKeys.length > 0 ? blackboardKeys : undefined,
+        blackboardKeyEntries: blackboardDocument?.keys,
+      }),
+    [blackboardDocument, blackboardGuid, blackboardKeys, doc],
+  );
+  const openClass = useCallback(
+    (classId: string) => {
+      const asset = (assetRegistry?.list() ?? []).find(
+        (item) =>
+          item.header.type === "Class" &&
+          (classIdFromClassAsset(item) === classId || item.header.guid === classId),
+      );
+      if (!asset) return;
+      void openDocument({
+        kind: "graph",
+        path: asset.path,
+        label: asset.header.name,
+      });
+    },
+    [assetRegistry, openDocument],
+  );
+  return useMemo<BehaviourTreeDocumentContextValue>(
+    () => ({
+      doc,
+      commit,
+      treeGuid,
+      treeName,
+      paletteNodes,
+      decoratorCatalog,
+      serviceCatalog,
+      assets,
+      assetsByGuid,
+      parentOf,
+      blackboardAsset,
+      blackboardDocument,
+      blackboardKeys,
+      blackboardKeyEntries,
+      diagnostics,
+      openClass,
+      openDocument,
+      applyAssetDocumentChange,
+      documentId: workspaceDocumentId,
+    }),
+    [
+      applyAssetDocumentChange,
+      assets,
+      assetsByGuid,
+      blackboardAsset,
+      blackboardDocument,
+      blackboardKeyEntries,
+      blackboardKeys,
+      commit,
+      decoratorCatalog,
+      diagnostics,
+      doc,
+      openClass,
+      openDocument,
+      paletteNodes,
+      parentOf,
+      serviceCatalog,
+      treeGuid,
+      treeName,
+      workspaceDocumentId,
+    ],
+  );
+}
+
+/** Shares one parsed Behaviour Tree document, asset catalogs, Blackboard load, and diagnostics across panels. */
+export function BehaviourTreeDocumentProvider({ children }: { children: ReactNode }) {
+  const value = useBehaviourTreeDocumentState();
+  return (
+    <BehaviourTreeDocumentContext.Provider value={value}>
+      {children}
+    </BehaviourTreeDocumentContext.Provider>
+  );
+}
+
+/**
+ * The open Behaviour Tree: reads the shared workspace provider when mounted inside
+ * `BehaviourTreeDocumentProvider`, or falls back to local computation when rendered standalone.
+ */
+export function useSharedBehaviourTreeDocument(): BehaviourTreeDocumentContextValue {
+  const shared = useContext(BehaviourTreeDocumentContext);
+  if (shared) return shared;
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- fallback only when rendered outside provider (standalone tests)
+  return useBehaviourTreeDocumentState();
+}
+/* eslint-enable react-refresh/only-export-components */

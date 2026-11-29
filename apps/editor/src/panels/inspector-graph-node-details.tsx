@@ -29,6 +29,8 @@ import { useRegistryState } from "../context/document-context";
 import { GraphDataLiteralDefaults } from "../components/graph-data-literal-editor";
 import { LazyJsBodyEditor } from "../components/lazy-code-editors";
 import { useTextEditorTab } from "../lib/use-text-editor-tab";
+import type { GraphLocation } from "../lib/graph-location";
+import type { TextField } from "../services/text-editor-bindings";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { executeJavaScriptNameError } from "@haptic/scripting-nodes";
@@ -76,7 +78,6 @@ import {
 import type { InspectorCatalogs } from "./use-inspector-catalogs";
 import { wiredTargets } from "../lib/reroute-wires";
 import { MATH_EXPRESSION_NODE_ID } from "@haptic/scripting";
-import { commitMathExpressionFormula } from "../lib/math-expression-edit";
 import { MathExpressionDetails } from "./inspector-math-expression";
 
 
@@ -96,6 +97,8 @@ export interface GraphNodeDetailsProps {
   hydratedInspectGraph: SerializedGraph | null;
   selectedNode: SerializedGraph["nodes"][number];
   activeFunctionId: string | null;
+  /** Which of the document's graphs `graph` is. */
+  graphLocation: GraphLocation;
   /** The graph's host class id, so a function signature edit reaches only its own Calls. */
   classId?: string;
   /** The focused diagnostic's line in an Execute JavaScript body. */
@@ -121,19 +124,18 @@ export interface GraphNodeDetailsProps {
 }
 
 /** An Execute JavaScript node's Function Body: CodeMirror inline, or full size in its own tab. */
-function ExecuteJavaScriptBodyField({ nodeId, value, onChange, bodyLine, names }: {
-  nodeId: string;
+function ExecuteJavaScriptBodyField({ field, value, bodyLine, names }: {
+  /** Where the body lives: the inline field and its Text Editor tab both write through it. */
+  field: TextField;
   value: string;
-  onChange: (body: string) => void;
   bodyLine?: number;
   names: readonly string[];
 }) {
-  const openInTab = useTextEditorTab({
-    fieldKey: `node:${nodeId}:body`,
+  const { openInTab, commit: onChange } = useTextEditorTab({
+    field,
     title: "Function Body",
     mode: "javascript",
     value,
-    onChange,
     names,
   });
   return (
@@ -159,6 +161,7 @@ export function GraphNodeDetails({
   hydratedInspectGraph,
   selectedNode,
   activeFunctionId,
+  graphLocation,
   classId,
   focusBodyLine,
   catalogs,
@@ -312,8 +315,10 @@ export function GraphNodeDetails({
             key={selectedNode.id}
             nodeId={selectedNode.id}
             data={mathExpressionData}
-            onFormula={(formula) => persistGraph(commitMathExpressionFormula(
-              graph, selectedNode.id, formula, activeFunctionId, mathExpressionData.wiredInputTypes))}
+            formulaField={{
+              kind: "graph-node", property: "formula", location: graphLocation, functionId: activeFunctionId,
+              nodeId: selectedNode.id, wiredInputTypes: mathExpressionData.wiredInputTypes,
+            }}
             onPatch={(patch) => updateNodeData({ wiredInputTypes: mathExpressionData.wiredInputTypes, ...patch })}
           />
         ) : null}
@@ -399,9 +404,8 @@ export function GraphNodeDetails({
             ) : null}
             <ExecuteJavaScriptBodyField
               key={selectedNode.id}
-              nodeId={selectedNode.id}
+              field={{ kind: "graph-node", property: "body", location: graphLocation, functionId: activeFunctionId, nodeId: selectedNode.id }}
               value={String(selectedNode.data.body ?? "")}
-              onChange={(body) => updateNodeData({ body })}
               bodyLine={focusBodyLine}
               names={[...inputs, ...outputs].map((pin) => pin.name)}
             />

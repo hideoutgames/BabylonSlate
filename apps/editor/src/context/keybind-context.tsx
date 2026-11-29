@@ -208,6 +208,7 @@ export function KeybindProvider({
       toggleBreakpoint: bindings.get("graph.toggleBreakpoint") ?? [],
       toggleBreakpointEnabled: bindings.get("graph.toggleBreakpointEnabled") ?? [],
       editBreakpoint: bindings.get("graph.editBreakpoint") ?? [],
+      format: bindings.get("graph.format") ?? [],
     }),
     [bindings],
   );

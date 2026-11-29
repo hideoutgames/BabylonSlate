@@ -6,6 +6,7 @@ import {
   STRING,
   BOXED_WILDCARD,
 } from "@haptic/scripting";
+import { outputPinType, shareIfContainerType } from "./cow-helpers";
 
 /** Behaviour-tree task / decorator / service event entries, Finish Execute, Return Condition, and blackboard. */
 export const behaviourTreeNodes: NodeDefinition[] = [
@@ -87,7 +88,7 @@ export const behaviourTreeNodes: NodeDefinition[] = [
       pin("out", "out", "out", BOXED_WILDCARD),
     ],
     codegen: (ctx) => ({
-      out: `ctx.getBlackboard(${ctx.input("key")})`,
+      out: shareIfContainerType(ctx, outputPinType(ctx, "out"), `ctx.getBlackboard(${ctx.input("key")})`),
     }),
   },
   {

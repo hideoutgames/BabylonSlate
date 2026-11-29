@@ -276,24 +276,22 @@ export function PrefabComponentDetails({
       {component.classId === "Text3DComponent" ? (
         <ComponentTextField
           key={component.id}
-          fieldKey={`component:${component.id}:text`}
+          field={{ kind: "prefab-component", componentId: component.id }}
           id={`text3d-text-${component.id}`}
           disabled={component.properties.editorOnly === true}
           value={parseText3DProperties(component.properties).text}
-          onChange={(value) => onUpdate("text", value)}
         />
       ) : null}
       {component.classId === "2DTextComponent" ||
       component.classId === "2DRichTextComponent" ? (
         <ComponentTextField
           key={component.id}
-          fieldKey={`component:${component.id}:text`}
+          field={{ kind: "prefab-component", componentId: component.id }}
           id={`text2d-text-${component.id}`}
           markup={component.classId === "2DRichTextComponent"}
           value={parseText2DProperties(component.properties, {
             rich: component.classId === "2DRichTextComponent",
           }).text}
-          onChange={(value) => onUpdate("text", value)}
         />
       ) : null}
       <PrefabAssetPicker

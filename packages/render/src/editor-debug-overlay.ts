@@ -402,6 +402,10 @@ export class EditorDebugOverlay {
   private readonly missedMeshNames = new Set<string>();
   private meshesChanged = false;
   private missedMeshCount = 0;
+  /** The scene's meshes changed since the preview's render list was filtered; the next drawn tick re-filters. */
+  private previewMeshesStale = false;
+  /** `scene.meshes.length` at that filter: an addition is notified a deferral late, the count covers it. */
+  private previewMeshCount = 0;
   private readonly previewBlitter = createRttCanvasBlitter();
   // The shared blitter reuses one buffer: draw each readback before the next.
   private previewBlitInFlight = false;
@@ -434,8 +438,9 @@ export class EditorDebugOverlay {
     this.poseObserver = scene.onBeforeRenderObservable.add(() => this.updateHelperPoses());
     // Additions notify after a deferral and removals immediately; the mesh
     // count in `findMesh` covers an addition not yet notified.
-    this.meshAddedObserver = scene.onNewMeshAddedObservable.add(() => { this.meshesChanged = true; });
-    this.meshRemovedObserver = scene.onMeshRemovedObservable.add(() => { this.meshesChanged = true; });
+    // The preview's render list re-filters on its next drawn tick, so any rebuild (a Tilemap edit, a late model) shows.
+    this.meshAddedObserver = scene.onNewMeshAddedObservable.add(() => { this.meshesChanged = true; this.previewMeshesStale = true; });
+    this.meshRemovedObserver = scene.onMeshRemovedObservable.add(() => { this.meshesChanged = true; this.previewMeshesStale = true; });
   }
 
   setPreviewCanvas(canvas: HTMLCanvasElement | null): void {
@@ -500,15 +505,23 @@ export class EditorDebugOverlay {
   refreshRenderTargets(): void {
     const capture = this.previewCapture;
     if (this.stopped || !this.lastSync || !this.lensActive) return;
-    if (!capture) {
-      if (this.preview) this.preview.rtt.renderList = this.cameraRenderList();
-      return;
-    }
-    if (this.captureAspect(capture.renderTargetGuid) !== this.previewAspect) {
+    if (capture && this.captureAspect(capture.renderTargetGuid) !== this.previewAspect) {
       this.sync(this.lastSync);
       return;
     }
-    if (this.preview) this.preview.rtt.renderList = this.captureRenderList(capture);
+    this.refilterPreviewMeshes();
+  }
+
+  /** Re-filter the lens' meshes from the scene's current ones. */
+  private refilterPreviewMeshes(): void {
+    if (!this.preview) return;
+    this.setPreviewRenderList(this.previewCapture ? this.captureRenderList(this.previewCapture) : this.cameraRenderList());
+  }
+
+  private setPreviewRenderList(list: AbstractMesh[]): void {
+    this.preview!.rtt.renderList = list;
+    this.previewMeshesStale = false;
+    this.previewMeshCount = this.scene.meshes.length;
   }
 
   /**
@@ -538,6 +551,8 @@ export class EditorDebugOverlay {
     // A preview whose display stage is still compiling waits: drawn without it, a Scene Linear preview shows linear
     // colour (dark and oversaturated).
     if (!this.syncPreviewDisplay(preview.rtt)) return;
+    // Consumed only by a tick that draws: a paused, hidden or early tick keeps it for the next draw.
+    if (this.previewMeshesStale || this.scene.meshes.length !== this.previewMeshCount) this.refilterPreviewMeshes();
     const engine = this.scene.getEngine();
     const target = engine._currentRenderTarget;
     withSceneReadinessState(this.scene, () => {
@@ -795,7 +810,7 @@ export class EditorDebugOverlay {
     rtt.name = `debugCameraPreview:${actor.id}`;
     const current = rtt.getSize();
     if (current.width !== size.width || current.height !== size.height) rtt.resize(size);
-    rtt.renderList = debug.renderList;
+    this.setPreviewRenderList(debug.renderList);
     this.previewRenderCount = 0;
     this.lastPreviewMs = Number.NEGATIVE_INFINITY;
     this.tick(this.now());

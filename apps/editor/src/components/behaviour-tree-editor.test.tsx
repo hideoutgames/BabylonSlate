@@ -10,6 +10,7 @@ import {
 } from "@haptic/behaviour-tree";
 import { BT_DEBUG_GRAPH_ID } from "@haptic/bridge";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
+import { BehaviourTreeDocumentProvider } from "../context/behaviour-tree-document-context";
 import { BehaviourTreeEditingProvider } from "../context/behaviour-tree-editing-context";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
@@ -900,5 +901,30 @@ describe("BehaviourTreeEditor", () => {
     doc.nodes = doc.nodes.filter((node) => node.id !== "task");
     renderTree(doc);
     expect(screen.getByLabelText("1 Error")).toBeTruthy();
+  });
+
+  it("shares one validation pass and document across all panels inside BehaviourTreeDocumentProvider", () => {
+    const doc = createDefaultBehaviourTree();
+    doc.blackboardGuid = "bb-1";
+    store.reset(doc as unknown as Record<string, unknown>);
+    vi.mocked(validateBehaviourTree).mockClear();
+    render(
+      <DocumentWorkspaceProvider documentId={DOC_ID}>
+        <BehaviourTreeEditingProvider>
+          <BehaviourTreeDocumentProvider>
+            <BehaviourTreeGraphPanel {...panelProps} />
+            <BehaviourTreeBlackboardPanel {...panelProps} />
+            <BehaviourTreeCompilerResultsPanel {...panelProps} />
+            <BehaviourTreeDetailsPanel {...panelProps} />
+          </BehaviourTreeDocumentProvider>
+        </BehaviourTreeEditingProvider>
+      </DocumentWorkspaceProvider>,
+    );
+    // One shared validation pass across all four panels instead of one per panel.
+    expect(vi.mocked(validateBehaviourTree)).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("behaviour-tree-editor")).toBeTruthy();
+    expect(screen.getByTestId("behaviour-tree-blackboard")).toBeTruthy();
+    expect(screen.getByTestId("behaviour-tree-compiler-results")).toBeTruthy();
+    expect(screen.getByTestId("bt-details")).toBeTruthy();
   });
 });
