@@ -469,6 +469,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         if (nodeType === "object.create") addClass(properties["default:class"], true);
         // Create <Name> Timeline Clip answers at once, so its clip asset loads with the owner.
         if (nodeType === "timeline.createClip") add(properties.timelineClipDocument, true);
+        // A Global Event's nodes name it by guid; they compile to that guid, so it never loads with the owner.
+        if (nodeType === "globalEvent.call" || nodeType === "globalEvent.event") add(properties.globalEventGuid, false);
       }
     }
   };
@@ -609,6 +611,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     }
   }
   else if (assetType === "ScriptInterface") for (const method of rows(payload.methods)) for (const pin of rows(method.pins)) typeValue(memberType(pin), undefined, false);
+  else if (assetType === "GlobalEvent") for (const field of rows(payload.fields)) typeValue(memberType(field), undefined, false);
   else if (assetType === "PluginSettings") for (const dependency of rows(payload.pluginDependencies)) add(dependency.guid);
   return { dependencyMetadataVersion: ASSET_DEPENDENCY_METADATA_VERSION, dependencies: [...all].sort(), requiredDependencies: [...required].sort(),
     classReferences: [...classReferences].sort(), requiredClassReferences: [...requiredClassReferences].sort(),

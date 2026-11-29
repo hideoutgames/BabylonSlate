@@ -68,6 +68,7 @@ import { colorNodes } from "./color";
 import { quatNodes } from "./quat";
 import { tagNodes } from "./tags";
 import { dispatcherNodes } from "./dispatchers";
+import { globalEventNodes } from "./global-events";
 import { curveRangeNodes } from "./curves-ranges";
 
 export * from "./flow";
@@ -132,6 +133,7 @@ export * from "./color";
 export * from "./quat";
 export * from "./tags";
 export * from "./dispatchers";
+export * from "./global-events";
 export * from "./objects";
 export * from "./curves-ranges";
 export * from "./math-expression";
@@ -182,6 +184,7 @@ export function allNodeDefinitions(): NodeDefinition[] {
     ...variableNodes,
     ...functionCallNodes,
     ...dispatcherNodes,
+    ...globalEventNodes,
     ...castingNodes,
     ...timerNodes,
     ...cameraShakeNodes,

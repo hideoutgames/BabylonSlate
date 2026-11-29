@@ -97,6 +97,7 @@ const DEFAULT_FOCUS_KEEP_PANELS = {
   "color-curve": ["curve-asset-editor"],
   "global-parameter-collection": ["global-parameter-collection"],
   "script-interface": ["script-interface-preview"],
+  "global-event": ["global-event-graph"],
   sprite: ["sprite-preview"],
   "sprite-animation": ["sprite-animation-preview"],
   tileset: ["tileset-preview"],

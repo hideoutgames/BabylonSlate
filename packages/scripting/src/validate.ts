@@ -20,7 +20,7 @@ import {
   pinTypeForVariable,
   type VariableTypeSpec,
 } from "./member-pin-type";
-import { isEventEntryNodeType, jsIdent } from "./compile-events";
+import { GLOBAL_EVENT_EVENT_TYPE, globalEventGuidOf, isEventEntryNodeType, jsIdent } from "./compile-events";
 import {
   pinAcceptsLiteralDefault,
   pinRejectsStoredDefault,
@@ -1433,6 +1433,8 @@ export function singletonEventKey(
     return eventNameForEntry(node) ? `${node.typeId}\0${String(node.properties.name)}` : undefined;
   }
   if (eventNameForEntry(node) === undefined) return undefined;
+  // One event node per Global Event: two would both run on every call.
+  if (node.typeId === GLOBAL_EVENT_EVENT_TYPE) return `${node.typeId}\0${globalEventGuidOf(node.properties)}`;
   if (node.typeId === "input.actionEvent" || node.typeId === "input.axisEvent") {
     if (bindingWired) return undefined;
     const input = (node.properties["default:binding"] as { Input?: { Asset?: unknown; Name?: unknown } } | undefined)?.Input;

@@ -55,6 +55,7 @@ export const ASSET_DOCUMENT_KINDS = [
   "render-target-texture",
   "extension-asset",
   "code",
+  "global-event",
 ] as const;
 
 export type AssetDocumentKind = (typeof ASSET_DOCUMENT_KINDS)[number];
@@ -200,6 +201,7 @@ const ASSET_TYPE_BY_DOCUMENT_KIND = {
   "render-target-texture": "RenderTargetTexture",
   "extension-asset": "ExtensionAsset",
   code: "Code",
+  "global-event": "GlobalEvent",
 } as const satisfies Record<AssetDocumentKind, string>;
 
 /** Every built-in asset header type. Extension asset types (`extension.<guid>.<typeId>`) are not in the union. */
@@ -287,6 +289,8 @@ export function documentKindForAssetType(type: string): AssetDocumentKind | null
       return "timeline-clip-3d";
     case "ScriptInterface":
       return "script-interface";
+    case "GlobalEvent":
+      return "global-event";
     case "PluginSettings":
       return "plugin-settings";
     case "Audio":
@@ -440,6 +444,8 @@ export function documentKindLabel(kind: AssetDocumentKind): string {
       return "Extension Asset";
     case "code":
       return "Code";
+    case "global-event":
+      return "Global Event";
   }
 }
 
@@ -499,7 +505,7 @@ export function labelFromPath(path: string): string {
       .split("/")
       .pop()
       ?.replace(
-        /\.(inputaction|inputaxis|scene|scenelayer|prefab|spriteanim|sprite|anim3d|anim2d|blendspace|spriteblend|anim|material|matfunc|matinst|class|code|tileset|tilemap|datadefinition|datatree|plugin|mixer|channel|atten|shake|emitter|particlegraph|particles|skyboxcreator|rendertargettexture|rendertarget|savegame|bt|blackboard|water|globalparams)\.hasset$/i,
+        /\.(inputaction|inputaxis|scene|scenelayer|prefab|spriteanim|sprite|anim3d|anim2d|blendspace|spriteblend|anim|material|matfunc|matinst|class|code|tileset|tilemap|datadefinition|datatree|plugin|mixer|channel|atten|shake|emitter|particlegraph|particles|skyboxcreator|rendertargettexture|rendertarget|savegame|bt|blackboard|water|globalparams|globalevent)\.hasset$/i,
         "",
       )
       .replace(/\.hasset$/i, "")

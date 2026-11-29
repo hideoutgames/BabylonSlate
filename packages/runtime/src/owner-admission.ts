@@ -33,6 +33,8 @@ interface OwnerAdmissionHost {
   releaseAssets(ownerGuid: string): void;
   /** A destroyed owner's script state goes: its dispatcher bindings and flow state (`ScriptHost.releaseObject`). */
   releaseScriptState(owner: EngineObject): void;
+  /** An owner's script became active: it receives Global Events from now on (`ScriptHost.activateGlobalEvents`). */
+  activateScriptState(owner: EngineObject): void;
   reportError(error: unknown): void;
 }
 
@@ -144,11 +146,17 @@ export class OwnerAdmission {
     // Restored actors already contain checkpoint values. Begin Play must not
     // overwrite them; the Game Instance's and GameSubsystems' On Game Loaded
     // runs after restoration.
-    if (this.host.saveBoundaryActive()) { this.created.add(owner); return; }
+    if (this.host.saveBoundaryActive()) {
+      this.created.add(owner);
+      this.host.activateScriptState(owner);
+      return;
+    }
     this.run(owner, () => {
       // Spawned before a SceneSubsystem existed: it hears about it now.
       if (owner instanceof Actor) this.host.world().notifyActorEnteringPlay(owner);
       this.created.add(owner);
+      // Before its Begin Play, so a Global Event it calls there reaches it too.
+      this.host.activateScriptState(owner);
       this.guard(create);
     });
   }

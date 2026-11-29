@@ -8,7 +8,16 @@ export * from "./compiled-nodes";
 export * from "./node-registry";
 export { COW_HELPERS, mayBeCowContainer } from "./cow-helpers";
 export * from "./compile";
-export { ANIM_NOTIFY_EVENT, ANIM_NOTIFY_EVENT_TYPE, jsIdent } from "./compile-events";
+export {
+  ANIM_NOTIFY_EVENT,
+  ANIM_NOTIFY_EVENT_TYPE,
+  GLOBAL_EVENT_CALL_TYPE,
+  GLOBAL_EVENT_ENTRY_PREFIX,
+  GLOBAL_EVENT_EVENT_TYPE,
+  globalEventEntryName,
+  globalEventGuidOf,
+  jsIdent,
+} from "./compile-events";
 export * from "./latent-functions";
 export * from "./variable-references";
 export * from "./development-only";

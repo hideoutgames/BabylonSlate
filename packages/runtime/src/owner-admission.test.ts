@@ -16,6 +16,7 @@ function admission(saveBoundary: { active: boolean }) {
     layers: () => ({ get: () => undefined, anyReady: () => false }),
     releaseAssets: (guid) => order.push(`assets:${guid}`),
     releaseScriptState: (owner: EngineObject) => order.push(`script state:${owner.guid}`),
+    activateScriptState: (owner: EngineObject) => order.push(`active:${owner.guid}`),
     reportError: (error) => { throw error; },
   });
   return { owners, order, world };
@@ -33,6 +34,7 @@ it("releases a destroyed owner's script state whether or not its On Destroyed ra
   boundary.active = true;
   owners.runDestroyed(restored!, () => order.push("on destroyed:restored"));
   expect(order).toEqual([
+    "active:created",
     "assets:created", "on destroyed:created", "script state:created",
     "assets:early", "script state:early",
     "assets:restored", "script state:restored",

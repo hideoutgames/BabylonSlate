@@ -145,6 +145,8 @@ export interface ScriptContextHost extends ComponentFunctionHost {
     callerOwner?: EngineObject | null,
   ): PooledScriptContext;
   releaseContext(ctx: PooledScriptContext): void;
+  /** Call Global <Name> (`ScriptHost.dispatchGlobalEvent`): every receiver of Global Event `guid`, in the caller's frame. */
+  dispatchGlobalEvent(guid: unknown, args: Record<string, unknown>, deltaSeconds: number, tickIndex: number): void;
 }
 
 /** A `ScriptContext` that `ScriptHost` can reset and reuse across synchronous calls. */
@@ -979,6 +981,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (!owner) return;
           const owned = host.eventScriptsFor(owner.classId, eventName, owner, receiver.guid);
           if (owned && host.canInvokeOwner(owner)) host.dispatchEvent(owned, eventName, owner, deltaSeconds, tickIndex, eventArgs ?? undefined, undefined, receiver.guid);
+        },
+        callGlobalEvent(guid, eventArgs) {
+          host.dispatchGlobalEvent(guid, eventArgs && typeof eventArgs === "object" ? eventArgs : NO_ARGS, this.deltaSeconds, this.tickIndex);
         },
         callDispatcher(owner, name, values) {
           host.dispatchers.call(

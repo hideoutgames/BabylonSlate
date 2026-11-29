@@ -115,7 +115,8 @@ interface BehaviourTreeRuntimeHost {
   seed(): number;
   frameId(): number;
   tickIndex(): number;
-  scripts(): Pick<ScriptHost, "hasClass" | "invokeBtEvent" | "teleportActor">;
+  scripts(): Pick<ScriptHost, "hasClass" | "invokeBtEvent" | "teleportActor"> &
+    Partial<Pick<ScriptHost, "registerGlobalEventReceiver" | "forgetGlobalEventReceiver">>;
   setSpriteClip(actor: Actor, clip: SpriteClip | null): void;
   actorName(actor: Actor): string;
   recordDiagnostic(diagnostic: RuntimeDiagnostic): void;
@@ -359,6 +360,16 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     const extras = activation.extras;
     if (memory.__activated !== true) {
       memory.__activated = true;
+      // While it runs, the Task receives the Global Events its graph has event nodes for, with its own Finish Execute
+      // and Blackboard, before its Activate so a Global Event it calls there reaches it too.
+      const current = activation;
+      scripts.registerGlobalEventReceiver?.({
+        key: current,
+        classId: node.classId,
+        self: actor,
+        extras: () => current.extras,
+        alive: () => current.active && !this.host.stopped(),
+      });
       scripts.invokeBtEvent(
         node.classId,
         "onActivate",
@@ -371,6 +382,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     const result = activation.result;
     if (result === "success" || result === "failure") {
       activation.active = false;
+      scripts.forgetGlobalEventReceiver?.(activation);
       memory.__btResult = result;
       return result;
     }
@@ -568,7 +580,10 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
   ): void {
     const liveMemory = memory as Record<string | symbol, unknown>;
     const activation = liveMemory[BT_TASK_ACTIVATION] as BtTaskActivation | undefined;
-    if (activation) activation.active = false;
+    if (activation) {
+      activation.active = false;
+      this.host.scripts().forgetGlobalEventReceiver?.(activation);
+    }
     delete liveMemory[BT_TASK_ACTIVATION];
     memory.__activated = false;
     delete memory.__btResult;
