@@ -168,7 +168,7 @@ export async function selectContentBrowserAssetsFolder(
 
 /**
  * Create an authored asset from the Content Browser New Asset dialog.
- * `parentClass` picks the Class parent (default Object).
+ * `parentClass` picks the Class or Code parent (default Object for a Class, Actor for Code).
  *
  * A new asset stays unsaved until Save All. When nothing else was unsaved
  * before it (Save All disabled), the helper saves it, so specs get a file on
@@ -195,7 +195,8 @@ export async function createContentBrowserAsset(
   await page.getByTestId("new-asset-name").fill(name);
   if (parentClass) {
     await page
-      .getByRole("tree", { name: "Parent Class" })
+      // A Class's tree is Parent Class; a Code asset's is Parent.
+      .getByRole("tree", { name: /^Parent( Class)?$/ })
       .getByTestId(`tree-row-${parentClass}`)
       .click();
   }
