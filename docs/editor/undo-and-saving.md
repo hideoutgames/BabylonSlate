@@ -14,7 +14,7 @@ Each document keeps its own Undo history. Save All writes every change, new asse
 - Undo history is not saved with the project.
 - Edits brought back by [recovery](#recovery-after-a-crash) cannot be undone.
 
-Set limits in **Engine Settings > Undo**:
+Set limits in **Engine Settings > Undo And Saving**:
 
 | Setting | Description |
 | --- | --- |
@@ -52,7 +52,7 @@ An asset you create in the [Content Browser](content-browser.md) (**New Asset**,
 
 Haptic saves automatically 2 minutes after your first unsaved change, so you lose at most a couple of minutes of work. Auto-save does what **Save All** does: it saves your edits and writes the new assets you have not saved yet, with their latest changes. When it finishes, the asterisks clear and the status bar shows **All Changes Auto-Saved**. Edits you make while it waits don't restart the countdown.
 
-Auto-save is an Engine Setting: it applies to every project you open on this device. Change the wait with **Engine Settings > Undo > Auto-Save Interval** (1 to 60 minutes, default 2); a new value starts a new countdown in the open project straight away. To save only when you choose **Save All**, turn off **Auto-Save** in the same section: nothing is written on its own, new assets included, and the prompts below still list your unsaved work. Turning it on again starts a new countdown if anything is unsaved.
+Auto-save is an Engine Setting: it applies to every project you open on this device. Change the wait with **Engine Settings > Undo And Saving > Auto-Save Interval** (1 to 60 minutes, default 2); a new value starts a new countdown in the open project straight away. To save only when you choose **Save All**, turn off **Auto-Save** in the same section: nothing is written on its own, new assets included, and the prompts below still list your unsaved work. Turning it on again starts a new countdown if anything is unsaved.
 
 If an auto-save fails or pauses, the status bar shows **Auto-Save Failed — Use Save All**. Choose **Save All** to save your changes yourself and see what could not be written. A new asset that auto-save could not write stays unsaved, and the next auto-save tries it again. Auto-save skips a file someone else has locked with source control, without asking; **Save All** tells you about it ([Source Control](../projects/source-control.md#working-with-locks)).
 

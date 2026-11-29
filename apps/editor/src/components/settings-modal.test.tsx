@@ -349,15 +349,15 @@ describe("Auto-Save in Engine Settings", () => {
     expect(screen.getByText("No Matching Settings")).toBeTruthy();
   });
 
-  it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows under Undo › Saving by %s", (query) => {
+  it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows under Undo And Saving › Saving by %s", (query) => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value: query } });
     const toggle = screen.getByRole("button", { name: /^Auto-Save\b(?! Interval)/ });
-    expect(toggle.textContent).toContain("Undo › Saving");
+    expect(toggle.textContent).toContain("Undo And Saving › Saving");
     expect(screen.getByRole("button", { name: /Auto-Save Interval/ })).toBeTruthy();
   });
 
-  it("opens Engine Settings on the Undo page with both rows under Saving, explained only in their labels' tooltips", async () => {
+  it("opens Engine Settings on the Undo And Saving page with both rows under Saving, explained only in their labels' tooltips", async () => {
     await withAutoSave({ autoSave: true, autoSaveIntervalMinutes: 2 }, async () => {
       render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
       const saving = screen.getByTestId("settings-section-saving");

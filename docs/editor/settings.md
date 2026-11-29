@@ -30,10 +30,10 @@ Every page groups its settings into sub-categories, such as **Environment Lighti
 
 | Group | Pages |
 | --- | --- |
-| Editor | Undo, Debugger, Viewport, Scalability, Graph, Assets, Thumbnails, Focus, Keybinds, Interface, Accessibility, About |
+| Editor | Undo And Saving, Debugger, Viewport, Scalability, Graph, Assets, Thumbnails, Focus, Keybinds, Interface, Accessibility, About |
 | Projects | Templates, Engine Plugins, Engine Extensions, Source Control, Packaging |
 
-- **Undo**: history limits, and **Auto-Save** (on by default) with its **Auto-Save Interval** (1 to 60 minutes, default 2) for every project on this device. See [Undo and Saving](undo-and-saving.md#auto-save).
+- **Undo And Saving**: history limits, and **Auto-Save** (on by default) with its **Auto-Save Interval** (1 to 60 minutes, default 2) for every project on this device. See [Undo and Saving](undo-and-saving.md#auto-save).
 - **Debugger**: Play debugging defaults and **Debug Mode**. See [Debugging](../debugging/index.md).
 - **Viewport**: **Viewport Frame Cap (FPS)** (default 60), **Half Rate When Idle** (default on: after a second without input, camera motion, edits or loading, editor viewports draw at half the Viewport Frame Cap, so animated materials, water and particles keep moving while the editor stays responsive; the first click, key, scroll or edit returns them to the full rate at once; Play and Preview Build are unchanged), **Camera Preview Frame Rate (FPS)** for the preview of a selected Camera or Render Target Capture (default 30), **Camera Speed**, **Drop Distance**, **Place On Surfaces** with its **Placement Trace Distance** (new actors land on the surface in front of the camera within that many units, default 25), **Stack New 2D Actors** (**Disabled**, **Scenes Only**, **Scene Layers Only** or **Both**: new actors there go one Z-Order above the highest actor that draws; see [Draw order](../2d/index.md#draw-order)), **Occlusion Culling**, which skips objects hidden behind solid shapes in Scene viewports (default on; Play and packaged games follow **Occlusion Culling** in **Scalability**), and **Override Scalability**, which lets the editor preview use its own resolution, texture budget and post-processing instead of Scalability's.
 - **Scalability**: this device's rendering quality. **Quality** holds the presets (**Overall Quality** and one per group: Shadows, Resolution, Textures, Geometry, Water, Post Processing and Lighting) and every group's settings; **Shadows** holds the shadow settings. See [Scalability](#scalability).
