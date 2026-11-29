@@ -1,0 +1,460 @@
+import { describe, expect, it } from "vitest";
+import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
+import { createDefaultScene } from "@haptic/core";
+import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
+import { compileGraph, NodeRegistry, pinFieldName, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { codeNodeApi, codeNodeApiBuildMs } from "./code-api";
+import { loadCodeTools } from "./code-tools";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { trustGateFindings } from "../services/trust-gate";
+
+async function compile(name: string, source: string) {
+  const tools = await loadCodeTools();
+  return compileCodeDocumentsWith(tools, [{
+    path: `assets/${name}.code.hasset`,
+    parentClassId: "Actor",
+    content: { source, tickEnabled: true, tickInterval: 0, defaults: {} },
+  }], { parentOf: () => "Actor", codeClassIds: new Set([name]) });
+}
+
+async function session(scripts: ScriptBundleEntry[]): Promise<{ runtime: RuntimeDriver; logs: () => string[]; commands: CommandMessage[] }> {
+  const commands: CommandMessage[] = [];
+  const runtime = createInProcessRuntime({
+    seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+    playSceneGuid: "code-scene", playScene: createDefaultScene(),
+  });
+  await runtime.loadScripts(scripts);
+  await runtime.realizePlayWorld();
+  runtime.start();
+  const logs = () => commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []);
+  return { runtime, logs, commands };
+}
+
+const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
+
+async function ticks(runtime: RuntimeDriver, count: number) {
+  for (let index = 0; index < count; index++) {
+    runtime.tick();
+    await settle();
+  }
+}
+
+/** The node functions a compiled module carries, by the comment above each. */
+function included(source: string): string[] {
+  return [...source.matchAll(/^\/\* Engine\.(\S+) \*\/$/gm)].map((match) => match[1]!);
+}
+
+describe("the node API in a Code class", () => {
+  it("calls Engine functions and Math additions in a method, carrying only the functions it names", async () => {
+    const { bundles, diagnostics } = await compile("Mover", `export default class Mover extends Actor {
+  beginPlay() {
+    Engine.Transform.setActorLocation(this.self, { x: 1, y: 2, z: 3 });
+    const at = Engine.Transform.getActorLocation();
+    this.log(at.x, at.y, at.z, Math.lerp(0, 10, 0.25), Math.PI.toFixed(4), Math.floor(2.7), Math.max(1, 2));
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    expect(included(bundles[0]!.source)).toEqual(["Transform.getActorLocation", "Transform.setActorLocation", "Math.lerp"]);
+    expect(bundles[0]!.source).not.toContain("Engine.Transform.getActorRotation");
+    const { runtime, logs } = await session(bundles);
+    try {
+      const mover = runtime.spawnScriptedActor({ classId: "Mover" })!;
+      // getActorLocation() left its Target out, so it read Self, as the unwired pin does.
+      expect(logs()).toEqual(["1 2 3 2.5 3.1416 2 2"]);
+      expect(mover.transform.position).toMatchObject({ x: 1, y: 2, z: 3 });
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("leaves a source that names no engine function as it compiles without the API", async () => {
+    const source = `export default class Plain extends Actor {
+  beginPlay() { this.log(Math.floor(2.5), Math.PI > 3); }
+}`;
+    const { bundles } = await compile("Plain", source);
+    const module = bundles[0]!.source;
+    expect(module.split("\n")[0]).toBe("export function __define(Actor) {");
+    expect(module).not.toContain("__hapticCodeApi");
+    expect(bundles[0]!.anchors[0]!.line).toBe(2);
+  });
+
+  it("carries every function when the source uses Engine or Math as a value", async () => {
+    const api = codeNodeApi();
+    const { bundles, diagnostics } = await compile("Dynamic", `export default class Dynamic extends Actor {
+  beginPlay() {
+    const ns = "Math";
+    this.log(typeof Engine[ns].lerp, typeof Engine.Actor);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    expect(included(bundles[0]!.source)).toHaveLength(api.functions.length);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Dynamic" });
+      expect(logs()).toEqual(["function object"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("lets the source's own top-level Engine and Math win", async () => {
+    const { bundles, diagnostics } = await compile("Own", `const Engine = { Actor: { spin: () => "mine" } };
+function Math() {}
+export default class Own extends Actor {
+  beginPlay() { this.log(Engine.Actor.spin(), typeof Math); }
+}`);
+    expect(diagnostics).toEqual([]);
+    expect(bundles[0]!.source).not.toContain("__hapticCodeApi");
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Own" });
+      expect(logs()).toEqual(["mine function"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("reports a name that is no engine function, and a waiting function called without await", async () => {
+    const { bundles, diagnostics } = await compile("Wrong", `export default class Wrong extends Actor {
+  beginPlay() {
+    Engine.Actor.flyAway(this.self);
+    Engine.Timers.delay(1);
+  }
+}`);
+    expect(bundles).toEqual([]);
+    expect(diagnostics.map((entry) => [entry.code, entry.bodyLine, entry.message])).toEqual([
+      ["code.engine_unknown", 3, "Line 3: Engine.Actor.flyAway is not an engine function."],
+      ["code.engine_await", 4, "Line 4: Engine.Timers.delay waits: call it with await inside an async method."],
+    ]);
+  });
+});
+
+describe("waiting node functions", () => {
+  const source = `export default class Waiter extends Actor {
+  async beginPlay() {
+    this.log("start");
+    await Engine.Timers.delay(0.03);
+    Engine.Transform.setActorLocation(this.self, { x: 5, y: 0, z: 0 });
+    this.log("after", Engine.Transform.getActorLocation(this.self).x, this.ctx.getFrameCount());
+  }
+}`;
+
+  it("resume after the host advances time, with Engine and this.ctx still bound to the method's call", async () => {
+    const { bundles, diagnostics } = await compile("Waiter", source);
+    expect(diagnostics).toEqual([]);
+    expect(bundles[0]!.entryPoints.find((point) => point.event === "onBeginPlay")?.isAsync).toBe(true);
+    const { runtime, logs } = await session(bundles);
+    try {
+      const actor = runtime.spawnScriptedActor({ classId: "Waiter" })!;
+      await ticks(runtime, 1);
+      expect(logs()).toEqual(["start"]);
+      await ticks(runtime, 2);
+      expect(logs()).toEqual(["start", "after 5 2"]);
+      expect(actor.transform.position.x).toBe(5);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("end silently when their owner is destroyed while they wait, as a graph's Delay does", async () => {
+    const { bundles } = await compile("Waiter", source);
+    const { runtime, logs, commands } = await session(bundles);
+    try {
+      const actor = runtime.spawnScriptedActor({ classId: "Waiter" })!;
+      await ticks(runtime, 1);
+      runtime.getWorld().destroyActor(actor.guid);
+      await ticks(runtime, 6);
+      expect(logs()).toEqual(["start"]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+describe("Math in Code", () => {
+  it("keeps every JavaScript member and its behaviour for numbers, and adds the engine's", async () => {
+    const { bundles, diagnostics } = await compile("Maths", `export default class Maths extends Actor {
+  beginPlay() {
+    this.log(Math.PI === globalThis.Math.PI, Math.E === globalThis.Math.E, Math.max(1, 2), Math.min(4, 3), Math.floor(-1.5),
+      Math.abs(-3), Math.round(-2.5), Math.sqrt(-4), Math.sign(-0.5), Math.exp(0), Math.ceil(1.2), Math.hypot(3, 4));
+    this.log(Math.lerp(2, 4, 0.5), Math.clamp(5, 0, 3), Math.sinDegrees(90), Math.normalizeVector3({ x: 0, y: 3, z: 4 }).y,
+      Math.add({ x: 1, y: 1 }, 2).y, Math.combineRotators({ pitch: 0, yaw: 10, roll: 0 }, { pitch: 0, yaw: 20, roll: 0 }).yaw.toFixed(3));
+    // The engine's own Sqrt stays under Engine.Math: "math stays in the numbers".
+    this.log(Engine.Math.sqrt(-4), Engine.Math.round(-2.5), Object.getPrototypeOf(Math) === globalThis.Math);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Maths" });
+      expect(logs()).toEqual([
+        "true true 2 3 -2 3 -2 NaN -1 1 2 5",
+        "3 3 1 0.6 3 30.000",
+        "0 -2 true",
+      ]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+describe("compiled Code with the node API", () => {
+  it("still names the line the user wrote in a runtime error", async () => {
+    const { bundles } = await compile("Broken", `export default class Broken extends Actor {
+  beginPlay(): void {
+    Engine.Transform.setActorLocation(this.self, { x: 1, y: 0, z: 0 });
+    const value: { b?: { c: number } } = {};
+    this.log(value.b!.c);
+  }
+}`);
+    expect(bundles[0]!.source.split("\n")[0]).toMatch(/^var |^\/\* /);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts(bundles.map((bundle) => ({ ...bundle, assetGuid: "broken-guid" })));
+    runtime.start();
+    try {
+      runtime.spawnScriptedActor({ classId: "Broken" });
+      const diagnostic = commands.find((command): command is Extract<CommandMessage, { type: "diagnostic" }> => command.type === "diagnostic");
+      expect(diagnostic).toMatchObject({ assetGuid: "assets/Broken.code.hasset", graphId: "code:assets/Broken.code.hasset", bodyLine: 5 });
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("refuses an engine function outside a call, as this.ctx does", async () => {
+    const { bundles } = await compile("Leaky", `export default class Leaky extends Actor {
+  beginPlay() {
+    Promise.resolve().then(() => {
+      try { Engine.Transform.getActorLocation(this.self); } catch (error) { globalThis.__codeApiError = String(error); }
+    });
+  }
+}`);
+    const { runtime } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Leaky" });
+      await settle();
+      expect((globalThis as { __codeApiError?: string }).__codeApiError).toBe(`Error: ${CODE_API_OUTSIDE_CALL}`);
+    } finally {
+      runtime.stop();
+      delete (globalThis as { __codeApiError?: string }).__codeApiError;
+    }
+  });
+
+  it("records the trust kind of a trust-gated node it calls, for Workspace Trust", async () => {
+    const { bundles } = await compile("Linker", `export default class Linker extends Actor {
+  beginPlay() { Engine.System.openUrl("https://example.com"); }
+}`);
+    expect(trustGateFindings(bundles, () => "Linker")).toEqual([
+      { kind: "code", title: "Code", assets: ["Linker"] },
+      { kind: "openUrl", title: "Open URL", assets: ["Linker"] },
+    ]);
+    const plain = await compile("Quiet", `export default class Quiet extends Actor {
+  beginPlay() { Engine.Transform.getActorLocation(this.self); }
+}`);
+    expect(trustGateFindings(plain.bundles, () => "Quiet")).toEqual([{ kind: "code", title: "Code", assets: ["Quiet"] }]);
+  });
+
+  it("builds the node API once, quickly", () => {
+    codeNodeApi();
+    // Measured once per session; the budget leaves room for slow machines.
+    expect(codeNodeApiBuildMs()).toBeGreaterThan(0);
+    expect(codeNodeApiBuildMs()).toBeLessThan(2000);
+    expect(codeNodeApi()).toBe(codeNodeApi());
+  });
+});
+
+describe("containers passed to node functions", () => {
+  it("are never changed in place: a node returns a changed copy", async () => {
+    const { bundles, diagnostics } = await compile("Lists", `export default class Lists extends Actor {
+  beginPlay() {
+    const items = [3, 1, 2];
+    const more = Engine.Array.appendArrayItem(items, 4);
+    const sorted = Engine.Array.sortArray(items);
+    const scores = new Map([["a", 1]]);
+    const updated = Engine.Map.setMapValue(scores, "b", 2);
+    this.log(items.join(","), more.join(","), sorted.join(","), scores.size, updated.size, updated === scores);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Lists" });
+      expect(logs()).toEqual(["3,1,2 3,1,2,4 1,2,3 1 2 false"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+/** An argument that is the object running the code: `this.self` in Code, the unwired Self pin in a graph. */
+const SELF = Symbol("self");
+/** An argument that is the result of an earlier case. */
+type Ref = { ref: number };
+
+type ParityCase = { id: string; args: ReadonlyArray<unknown>; properties?: Record<string, unknown> };
+
+const PARITY: readonly ParityCase[] = [
+  { id: "math.lerp", args: [0, 10, 0.25] },
+  { id: "math.clamp", args: [5, 0, 3] },
+  { id: "math.sqrt", args: [-4] },
+  { id: "math.sinDegrees", args: [30] },
+  { id: "math.round", args: [-2.5] },
+  { id: "math.add", args: [{ x: 1, y: 2, z: 3 }, { x: 4, y: 5, z: 6 }], properties: { aType: "vec3", bType: "vec3" } },
+  { id: "math.mul", args: [{ x: 1, y: 2, z: 3 }, 2], properties: { aType: "vec3", bType: "float" } },
+  { id: "math.div", args: [1, 0], properties: { aType: "float", bType: "float" } },
+  { id: "math.negate", args: [{ x: 1, y: -2 }], properties: { inType: "vec2" } },
+  { id: "casting.floatToInt", args: [3.7] },
+  { id: "vector.normalize3", args: [{ x: 3, y: 0, z: 4 }] },
+  { id: "vector.cross3", args: [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }] },
+  { id: "vector.lerp3", args: [{ x: 0, y: 0, z: 0 }, { x: 10, y: 20, z: 30 }, 0.5] },
+  { id: "rotator.combine", args: [{ pitch: 10, yaw: 20, roll: 0 }, { pitch: 0, yaw: 30, roll: 5 }] },
+  { id: "rotator.forward", args: [{ pitch: 0, yaw: 90, roll: 0 }] },
+  { id: "quat.fromRotator", args: [{ pitch: 0, yaw: 90, roll: 0 }] },
+  { id: "string.concat", args: ["a", "b"] },
+  { id: "string.split", args: ["a,b,c", ","] },
+  { id: "string.replace", args: ["hello world", "o", "0"] },
+  { id: "string.padLeft", args: ["7", 3, "0"] },
+  { id: "array.sort", args: [[3, 1, 2], true] },
+  // Two outputs: the result is { out, success }.
+  { id: "array.get", args: [[5, 6, 7], 1] },
+  { id: "array.get", args: [[5, 6, 7], 9] },
+  { id: "array.append", args: [[1, 2], 3] },
+  // Random draws from the session's seed, in call order, so the same seed gives the same values.
+  { id: "math.randomInt", args: [1, 1000] },
+  { id: "math.randomInt", args: [1, 1000] },
+  { id: "math.random", args: [] },
+  { id: "transform.setLocation", args: [SELF, { x: 1, y: 2, z: 3 }] },
+  { id: "transform.getLocation", args: [SELF] },
+  { id: "transform.addLocalRotation", args: [SELF, { pitch: 0, yaw: 45, roll: 0 }] },
+  { id: "transform.getRotation", args: [SELF] },
+  { id: "object.classIsChildOf", args: ["Actor", "Object"] },
+  // A Class argument, a waiting node and a destroyed actor.
+  { id: "actor.spawnBlocking", args: ["Spawnable"] },
+  { id: "actor.getAllOfClass", args: ["Spawnable"] },
+  { id: "actor.destroy", args: [{ ref: 32 }] },
+  { id: "actor.getAllOfClass", args: ["Spawnable"] },
+  { id: "physics.lineTrace", args: [{ x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: -10 }, undefined, false] },
+];
+
+/** Values as both sides can compare them: an object of the world by its Class (`Parity` for either side's own). */
+function comparable(value: unknown): unknown {
+  if (value && typeof value === "object" && "classId" in value && "variables" in value) {
+    const classId = String((value as { classId: string }).classId);
+    return `<${classId.startsWith("Parity") ? "Parity" : classId}>`;
+  }
+  if (Array.isArray(value)) return value.map(comparable);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, comparable(entry)]));
+  return value;
+}
+
+/** The PARITY cases as a graph Class's Begin Play: each node in turn, then a capture of its outputs. */
+function parityGraph(): ScriptBundleEntry {
+  const registry = new NodeRegistry();
+  registry.registerAll(createDefaultNodeRegistry().list());
+  registry.register({
+    id: "test.capture",
+    title: "Capture",
+    category: "test",
+    internal: true,
+    pins: () => [],
+    codegen: (ctx) => {
+      const fields = ctx.node.pins.filter((pin) => pin.kind === "data");
+      const value = fields.length === 0 ? "undefined" : fields.length === 1 ? ctx.input(fields[0]!.id) : `{ ${fields.map((pin) => `${pin.name}: ${ctx.input(pin.id)}`).join(", ")} }`;
+      ctx.emit(`globalThis.__parity.push(${value});`);
+    },
+  });
+  const nodes: GraphNode[] = [{ id: "begin", typeId: "flow.event.beginPlay", position: { x: 0, y: 0 }, pins: registry.get("flow.event.beginPlay")!.pins({}), properties: {} }];
+  const edges: GraphEdge[] = [];
+  const edge = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
+    edges.push({ id: `${edges.length}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+  let execFrom = { node: "begin", pin: "execOut" };
+  PARITY.forEach((entry, index) => {
+    const def = registry.get(entry.id)!;
+    const properties: Record<string, unknown> = { ...entry.properties };
+    const pins = def.pins(properties);
+    const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
+    inputs.forEach((pin, param) => {
+      const arg = entry.args[param];
+      if (arg === SELF) expect(pin.selfWhenUnwired, `${entry.id} ${pin.id} reads Self unwired`).toBe(true);
+      else if (arg && typeof arg === "object" && "ref" in arg) edge(`n${(arg as Ref).ref}`, "out", `n${index}`, pin.id);
+      else if (arg !== undefined) properties[`default:${pin.id}`] = arg;
+    });
+    nodes.push({ id: `n${index}`, typeId: entry.id, position: { x: 0, y: 0 }, pins, properties });
+    const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
+    nodes.push({
+      id: `c${index}`, typeId: "test.capture", position: { x: 0, y: 0 }, properties: {},
+      pins: [
+        { id: "execIn", name: "execIn", kind: "exec", direction: "in", type: { kind: "exec" } },
+        { id: "execOut", name: "execOut", kind: "exec", direction: "out", type: { kind: "exec" } },
+        ...outputs.map((pin, field) => ({ id: `f${field}`, name: pinFieldName(pin.name), kind: "data" as const, direction: "in" as const, type: pin.type })),
+      ],
+    });
+    outputs.forEach((pin, field) => edge(`n${index}`, pin.id, `c${index}`, `f${field}`));
+    const execIn = pins.find((pin) => pin.kind === "exec" && pin.direction === "in");
+    if (execIn) {
+      edge(execFrom.node, execFrom.pin, `n${index}`, execIn.id);
+      edge(`n${index}`, pins.find((pin) => pin.kind === "exec" && pin.direction === "out")!.id, `c${index}`, "execIn");
+    } else {
+      edge(execFrom.node, execFrom.pin, `c${index}`, "execIn");
+    }
+    execFrom = { node: `c${index}`, pin: "execOut" };
+  });
+  const graph: LogicGraph = { id: "parity", kind: "event", nodes, edges };
+  const result = compileGraph(graph, { assetGuid: "parity-graph", registry, className: "ParityGraph" });
+  return {
+    assetGuid: "parity-graph", classId: "ParityGraph", className: "ParityGraph", parentClassId: "Actor",
+    source: result.source, anchors: result.anchors,
+    entryPoints: result.entryPoints.map((point) => ({ name: point.name, event: point.event, isAsync: point.isAsync })),
+  };
+}
+
+/** The PARITY cases as a Code class calling the node functions. */
+function paritySource(): string {
+  const api = new Map(codeNodeApi().functions.map((fn) => [fn.id, fn]));
+  const lines = PARITY.map((entry, index) => {
+    const fn = api.get(entry.id);
+    expect(fn, `${entry.id} is a node function`).toBeDefined();
+    const args = entry.args.map((arg) => arg === SELF ? "this.self" : arg && typeof arg === "object" && "ref" in arg
+      ? `r${(arg as Ref).ref}` : arg === undefined ? "undefined" : JSON.stringify(arg));
+    const call = `Engine.${fn!.namespace}.${fn!.name}(${args.join(", ")})`;
+    return `    const r${index} = ${fn!.async ? "await " : ""}${call}; globalThis.__parity.push(r${index});`;
+  });
+  return `export default class ParityCode extends Actor {\n  async beginPlay() {\n${lines.join("\n")}\n  }\n}\n`;
+}
+
+async function runParity(scripts: ScriptBundleEntry[], classId: string): Promise<unknown[]> {
+  const results: unknown[] = [];
+  (globalThis as { __parity?: unknown[] }).__parity = results;
+  const { runtime } = await session(scripts);
+  try {
+    runtime.spawnScriptedActor({ classId });
+    await ticks(runtime, 4);
+    // Destroy Actor ends the actor at the end of the step: by now it has left the world.
+    return [...results.map(comparable), runtime.getWorld().getActors().filter((actor) => actor.classId === "Spawnable").length];
+  } finally {
+    runtime.stop();
+    delete (globalThis as { __parity?: unknown[] }).__parity;
+  }
+}
+
+describe("node functions and graph nodes", () => {
+  it("give the same results for the same inputs, each through the compiler and a real host", async () => {
+    const code = await compile("ParityCode", paritySource());
+    expect(code.diagnostics).toEqual([]);
+    // The Class both sides spawn.
+    const spawnable = await compile("Spawnable", "export default class Spawnable extends Actor {}");
+    const fromCode = await runParity([...code.bundles, ...spawnable.bundles], "ParityCode");
+    const fromGraph = await runParity([parityGraph(), ...spawnable.bundles], "ParityGraph");
+    expect(fromCode).toHaveLength(PARITY.length + 1);
+    expect(fromCode).toEqual(fromGraph);
+    // A few hand-checked values, so both sides agreeing on something wrong would still fail.
+    expect(fromCode.slice(0, 9)).toEqual([2.5, 3, 0, expect.closeTo(0.5, 10), -2, { x: 5, y: 7, z: 9 }, { x: 2, y: 4, z: 6 }, 0, { x: -1, y: 2 }]);
+    expect(fromCode[21]).toEqual({ out: 6, success: true });
+    expect(fromCode[22]).toEqual({ out: null, success: false });
+    // Spawn Actor (Blocking) made one Actor, which Destroy Actor removed again.
+    expect(fromCode.slice(32, 36)).toEqual(["<Spawnable>", ["<Spawnable>"], undefined, ["<Spawnable>"]]);
+    expect(fromCode.at(-1)).toBe(0);
+  });
+});

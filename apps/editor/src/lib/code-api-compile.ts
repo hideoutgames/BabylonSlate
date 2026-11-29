@@ -1,0 +1,206 @@
+/**
+ * Adds the node API to a compiled Code asset: the functions its source names as `Engine.<Namespace>.<fn>`
+ * or engine `Math.<fn>` (all of them when it uses `Engine` or `Math` as a value), declared before
+ * the module's `__define`, which receives the runtime's `CodeApiScope` as its second parameter and
+ * declares `Engine` and `Math` from it on its first line. A source that names neither is unchanged
+ * and pays nothing. The function text is the node registry's own code generation, never asset data.
+ *
+ * Every `await` in a source that uses the API becomes `scope.resume(scope.save(), await …)`, on the
+ * same line, so a call after the await reaches the context the method ran with before it
+ * (`code-api.ts` in the runtime). Lines never move: the helpers go above the module and every
+ * anchor moves down with it, so an error still names the line the user wrote.
+ */
+import type { TrustGatedNode } from "@haptic/core";
+import { nodeApiModule, type NodeApiFunction } from "@haptic/scripting";
+import { codeNodeApi, codeNodeApiMath, JS_MATH_MEMBERS } from "./code-api";
+import type { CodeCompileResult } from "./code-compile";
+import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
+
+/** Parses stripped JavaScript as acorn does (`CodeTools.parse`). */
+export type CodeApiParse = (code: string) => unknown;
+
+type AstNode = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<string, unknown>;
+
+/** The second parameter of a Code module's `__define`: the runtime's `CodeApiScope`. */
+export const CODE_API_SCOPE = "__hapticScope";
+
+const NAMES = ["Engine", "Math"] as const;
+type ApiName = (typeof NAMES)[number];
+
+interface CodeApiReferences {
+  /** `Namespace.function` per `Engine.Namespace.function`, with where each is and whether its function is async. */
+  engine: Array<{ key: string; line: number; column: number; inAsync: boolean }>;
+  math: Set<string>;
+  dynamic: Set<ApiName>;
+  awaits: Array<{ start: number; end: number }>;
+  declared: Set<ApiName>;
+}
+
+function isNode(value: unknown): value is AstNode {
+  return value !== null && typeof value === "object" && typeof (value as { type?: unknown }).type === "string";
+}
+
+function identifierName(node: unknown): string | null {
+  return isNode(node) && node.type === "Identifier" ? String(node.name) : null;
+}
+
+/** Names a pattern declares (`const { a, b: [c] } = …`). */
+function patternNames(pattern: unknown, into: Set<string>): void {
+  if (!isNode(pattern)) return;
+  if (pattern.type === "Identifier") into.add(String(pattern.name));
+  else if (pattern.type === "ObjectPattern") for (const property of pattern.properties as AstNode[]) patternNames(property.type === "RestElement" ? property.argument : property.value, into);
+  else if (pattern.type === "ArrayPattern") for (const element of pattern.elements as unknown[]) patternNames(element, into);
+  else if (pattern.type === "RestElement") patternNames(pattern.argument, into);
+  else if (pattern.type === "AssignmentPattern") patternNames(pattern.left, into);
+}
+
+/** The module's own top-level names: a user's `Engine` or `Math` wins over the API's. */
+function topLevelNames(program: AstNode): Set<string> {
+  const names = new Set<string>();
+  for (const statement of program.body as AstNode[]) {
+    const declaration = statement.type === "ExportDefaultDeclaration" || statement.type === "ExportNamedDeclaration"
+      ? statement.declaration
+      : statement;
+    if (!isNode(declaration)) continue;
+    if (declaration.type === "FunctionDeclaration" || declaration.type === "ClassDeclaration") {
+      const name = identifierName(declaration.id);
+      if (name) names.add(name);
+    } else if (declaration.type === "VariableDeclaration") {
+      for (const declarator of declaration.declarations as AstNode[]) patternNames(declarator.id, names);
+    }
+  }
+  return names;
+}
+
+/** Whether `node`, an Identifier under `parent`, names a binding rather than a property or key. */
+function isReference(node: AstNode, parent: AstNode | null, key: string): boolean {
+  if (!parent) return true;
+  if (parent.type === "MemberExpression" && key === "property" && !parent.computed) return false;
+  if ((parent.type === "Property" || parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && key === "key" && !parent.computed) {
+    // `{ Engine }` is a key and a reference at once.
+    return parent.type === "Property" && parent.shorthand === true;
+  }
+  if ((parent.type === "LabeledStatement" || parent.type === "BreakStatement" || parent.type === "ContinueStatement") && key === "label") return false;
+  return true;
+}
+
+function findReferences(program: AstNode): CodeApiReferences {
+  const declared = topLevelNames(program);
+  const refs: CodeApiReferences = {
+    engine: [],
+    math: new Set(),
+    dynamic: new Set(),
+    awaits: [],
+    declared: new Set(NAMES.filter((name) => declared.has(name))),
+  };
+  const consumed = new Set<AstNode>();
+  const visit = (node: AstNode, parent: AstNode | null, key: string, inAsync: boolean): void => {
+    const isFunction = node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
+    const async = isFunction ? node.async === true : inAsync;
+    if (node.type === "AwaitExpression") refs.awaits.push({ start: node.start, end: node.end });
+    if (node.type === "MemberExpression" && !consumed.has(node)) {
+      const object = identifierName(node.object);
+      if (object === "Engine" && !refs.declared.has("Engine")) {
+        consumed.add(node.object as AstNode);
+        const namespace = node.computed ? null : identifierName(node.property);
+        const outer = parent?.type === "MemberExpression" && key === "object" && !parent.computed ? identifierName(parent.property) : null;
+        if (namespace && outer) {
+          refs.engine.push({ key: `${namespace}.${outer}`, line: node.loc.start.line, column: node.loc.start.column + 1, inAsync });
+        } else {
+          refs.dynamic.add("Engine");
+        }
+      } else if (object === "Math" && !refs.declared.has("Math")) {
+        consumed.add(node.object as AstNode);
+        const member = node.computed ? null : identifierName(node.property);
+        if (member) refs.math.add(member);
+        else refs.dynamic.add("Math");
+      }
+    }
+    if (node.type === "Identifier" && !consumed.has(node)) {
+      const name = String(node.name);
+      if ((name === "Engine" || name === "Math") && !refs.declared.has(name) && isReference(node, parent, key)) refs.dynamic.add(name);
+    }
+    for (const [childKey, child] of Object.entries(node)) {
+      if (childKey === "loc") continue;
+      if (Array.isArray(child)) {
+        for (const entry of child) if (isNode(entry)) visit(entry, node, childKey, async);
+      } else if (isNode(child)) {
+        visit(child, node, childKey, async);
+      }
+    }
+  };
+  visit(program, null, "", false);
+  return refs;
+}
+
+/** Inserts `text` at stripped-source offsets, last first, so earlier offsets stay valid. */
+function insertAll(source: string, edits: ReadonlyArray<{ at: number; text: string }>): string {
+  let out = source;
+  for (const edit of [...edits].sort((a, b) => b.at - a.at)) out = out.slice(0, edit.at) + edit.text + out.slice(edit.at);
+  return out;
+}
+
+/**
+ * `result` with the node API functions its source uses, or with the problems that stop it: an
+ * `Engine` name that is no engine function, and a function that waits called outside an `async`
+ * function (it would hold a context the call has already given back).
+ */
+export function applyCodeApi(result: CodeCompileResult, analysis: Pick<CodeSourceAnalysis, "stripped">, parse: CodeApiParse): CodeCompileResult {
+  const entry = result.entry;
+  if (!entry || !/\b(?:Engine|Math)\b/.test(analysis.stripped)) return result;
+  const refs = findReferences(parse(analysis.stripped) as AstNode);
+  const api = codeNodeApi();
+  const byKey = new Map<string, NodeApiFunction>(api.functions.map((fn) => [`${fn.namespace}.${fn.name}`, fn]));
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  for (const ref of refs.engine) {
+    const fn = byKey.get(ref.key);
+    if (!fn) {
+      diagnostics.push({ code: "code.engine_unknown", message: `Engine.${ref.key} is not an engine function.`, line: ref.line, column: ref.column });
+    } else if (fn.async && !ref.inAsync) {
+      diagnostics.push({
+        code: "code.engine_await",
+        message: `Engine.${ref.key} waits: call it with await inside an async method.`,
+        line: ref.line,
+        column: ref.column,
+      });
+    }
+  }
+  if (diagnostics.length > 0) return { entry: null, diagnostics: [...result.diagnostics, ...diagnostics] };
+  const math = codeNodeApiMath();
+  const module = nodeApiModule(api, {
+    engine: refs.dynamic.has("Engine") ? "all" : new Set(refs.engine.map((ref) => ref.key)),
+    math: refs.dynamic.has("Math") ? "all" : new Set([...refs.math].filter((name) => math.has(name))),
+  }, JS_MATH_MEMBERS);
+  if (!module) return result;
+
+  // `__define`'s line declares `Engine` and `Math`; every other line keeps its text, awaits aside.
+  const lines = entry.source.split("\n");
+  const define = /^export function __define\(([^)]*)\) \{$/.exec(lines[0] ?? "");
+  if (!define) throw new Error("A Code module starts with its __define line.");
+  lines[0] = `export function __define(${define[1]}, ${CODE_API_SCOPE}) { ${module.declare(CODE_API_SCOPE)}`;
+  // The authored lines follow `__define`'s, one module line per stripped line, columns kept.
+  const strippedLines = analysis.stripped.split("\n");
+  const rewritten = insertAll(analysis.stripped, refs.awaits.flatMap((span) => [
+    { at: span.start, text: `${CODE_API_SCOPE}.resume(${CODE_API_SCOPE}.save(), ` },
+    { at: span.end, text: ")" },
+  ])).split("\n");
+  if (rewritten.length !== strippedLines.length) throw new Error("Rewriting awaits moved a line.");
+  for (let index = 0; index < strippedLines.length; index++) {
+    // `export default` is blanked in the module; the rest of the line is the stripped text.
+    const moduleLine = lines[index + 1]!;
+    lines[index + 1] = rewritten[index] === strippedLines[index] ? moduleLine : rewritten[index]!.replace(/export(\s+)default/, (match) => " ".repeat(match.length));
+  }
+  // A function's text spans several lines.
+  const prefix = module.lines.join("\n").split("\n");
+  const offset = prefix.length;
+  const trustGatedNodes: TrustGatedNode[] = [...(entry.trustGatedNodes ?? []), ...module.trustGatedNodes];
+  return {
+    ...result,
+    entry: {
+      ...entry,
+      source: [...prefix, ...lines].join("\n"),
+      anchors: entry.anchors.map((anchor) => ({ ...anchor, line: anchor.line + offset })),
+      ...(trustGatedNodes.length > 0 ? { trustGatedNodes } : {}),
+    },
+  };
+}
