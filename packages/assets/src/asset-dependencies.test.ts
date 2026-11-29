@@ -5,6 +5,25 @@ import { encodeAssetDocument } from "./asset-document";
 import { readHassetHeader } from "./hasset";
 
 describe("typed asset dependencies", () => {
+  it("requires every asset a Code source loads by a literal Asset Reference, and none it names otherwise", () => {
+    const source = [
+      "export default class Door extends Actor {",
+      "  beginPlay() {",
+      "    const rock = Engine.Assets.loadAsset<Texture>(\"assets/Rock.texture.hasset#rock\");",
+      "    const hero = Engine.Assets.loadAsset('hero');",
+      "    // Engine.Assets.loadAsset('commented')",
+      "    const text = \"Engine.Assets.loadAsset('quoted')\";",
+      "    Engine.Assets.loadAsset(this.chosen);",
+      "    Engine.GlobalEvents.call(\"assets/Scored.globalevent.hasset#scored\", { points: 1 });",
+      "  }",
+      "}",
+    ].join("\n");
+    const metadata = collectAssetDependencyMetadata("Code", { source }, { parentClass: "Actor" });
+    expect(metadata.requiredDependencies).toEqual(["hero", "rock"]);
+    // A Global Event it calls is a Soft reference, as a graph's Global Event nodes make.
+    expect(metadata.dependencies).toEqual(["hero", "rock", "scored"]);
+  });
+
   it("keeps streamed scenes and disabled layers reachable without preparing them, while active components load normally", () => {
     const metadata = collectAssetDependencyMetadata("Scene", {
       settings: { environmentTextureGuid: "environment", sceneLayers: [

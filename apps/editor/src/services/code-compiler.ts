@@ -9,6 +9,7 @@ import { documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@ha
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
 import { ENGINE_BASE_CLASSES, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
+import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
 import {
   CODE_SOURCE_NODE_ID,
   codeConsoleCommand,
@@ -32,7 +33,7 @@ export interface CodeCompileDocument {
   className?: string;
 }
 
-export interface CodeCompileOptions {
+export interface CodeCompileOptions extends CodeApiCompileOptions {
   /** The project's class parents (graph Classes and Code assets alike). */
   parentOf: (classId: string) => string | null | undefined;
   /** Class ids of every Code asset in the project, so a graph Class parent is refused. */
@@ -117,7 +118,7 @@ export function compileCodeDocumentsWith(
       } else ancestorMethods.push(...options.headerMethods?.(id) ?? []);
     }
     const ancestry = walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null);
-    const result = compileCodeAsset({
+    const result = applyCodeApi(compileCodeAsset({
       analysis: analysisOf(classId)!,
       path: doc.path,
       classId,
@@ -131,7 +132,7 @@ export function compileCodeDocumentsWith(
       ancestors,
       ancestorMethods,
       graphId: codeGraphId(doc.path),
-    });
+    }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
     diagnostics.push(...result.diagnostics.map((entry) => diagnosticOf(doc.path, entry)));
     if (result.entry) bundles.push(result.entry);
   }

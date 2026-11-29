@@ -590,7 +590,7 @@ it("remaps every stored reference to a colliding asset, keeping values declared 
   });
   const scene = { actors: [{ id: "a", classId: "Actor", components: [
     { id: "mesh", classId: "MeshComponent", properties: { assetGuid: "tex", materialSlotOverrides: { Body: "mat" } } },
-    { id: "label", classId: "2DRichTextComponent", properties: { text: "Coin [img=tex size=14] x3 [IMG=other]" } },
+    { id: "label", classId: "2DRichTextComponent", properties: { text: "Coin [img=tex size=14] x3 [IMG=other] [img=assets/My Tex.texture.hasset#tex]" } },
   ] }] };
   const player = {
     members: [
@@ -625,7 +625,7 @@ it("remaps every stored reference to a colliding asset, keeping values declared 
   expect(payload("sky")).toEqual({ sourceTextureGuid: guid("tex"), generatedFaces: { px: guid("tex"), nx: null } });
   expect(document("inst")).toEqual({ parentGuid: guid("mat"), overrides: { Albedo: { kind: "texture", textureAssetGuid: guid("tex") } } });
   expect(document("scene").actors[0].components[0].properties).toEqual({ assetGuid: guid("tex"), materialSlotOverrides: { Body: guid("mat") } });
-  expect(document("scene").actors[0].components[1].properties.text).toBe(`Coin [img=${guid("tex")} size=14] x3 [IMG=other]`);
+  expect(document("scene").actors[0].components[1].properties.text).toBe(`Coin [img=${guid("tex")} size=14] x3 [IMG=other] [img=assets/My Tex.texture.hasset#${guid("tex")}]`);
   expect(document("player").members.map((member: { defaultValue: unknown }) => member.defaultValue)).toEqual([guid("tex"), "tex"]);
   expect(document("player").functionGraphs.fn.nodes[0].data["default:values"]).toEqual({ Caption: "tex" });
   expect(payload("player")).toEqual(document("player"));

@@ -171,6 +171,13 @@ describe("richTextImageGuids", () => {
     ).toEqual(["one", "two", "three"]);
   });
 
+  it("reads an Asset Reference as its guid, even with spaces in its path, keeping the image's size", () => {
+    const text = "[img=assets/My Icons/Coin.texture.hasset#coin-guid size=24] [img=assets/Gem.texture.hasset#gem-guid]";
+    expect(richTextImageGuids(text)).toEqual(["coin-guid", "gem-guid"]);
+    const image = parseRichText(text, defaults).find((span) => span.kind === "image");
+    expect(image).toMatchObject({ guid: "coin-guid", size: 24 });
+  });
+
   it("finds no asset in the text a new 2D Rich Text starts with, which still shows tags and effects", () => {
     // A placeholder [img] id here made every Scene, Scene Layer or Class holding a new 2D Rich Text fail Play.
     expect(richTextImageGuids(DEFAULT_RICH_TEXT_EXAMPLE)).toEqual([]);

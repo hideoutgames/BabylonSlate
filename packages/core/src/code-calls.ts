@@ -1,0 +1,246 @@
+/**
+ * Finds calls of a dotted function (`Engine.Assets.loadAsset`) in TypeScript or JavaScript source
+ * text, with the type argument written at each (`<Texture>`) and which arguments are string
+ * literals. A small tokenizer, not a parser: strings, template literals (and their `${…}`),
+ * comments and regular expression literals are read as such, so text inside them never matches.
+ * Pure and dependency-free, so the asset dependency scan (packages/assets) and the editor's
+ * compile read Code sources alike.
+ */
+
+type Token = {
+  type: "name" | "string" | "template" | "number" | "regex" | "punct";
+  value: string;
+  start: number;
+  end: number;
+  line: number;
+  column: number;
+};
+
+/** Words after which a `/` starts a regular expression rather than a division. */
+const REGEX_AFTER_WORD = new Set([
+  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await",
+]);
+
+const ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0" };
+
+/** The tokens of `source`; unterminated strings and comments end at the end of the text. */
+function tokenize(source: string): Token[] {
+  const tokens: Token[] = [];
+  let index = 0;
+  let line = 1;
+  let lineStart = 0;
+  // Open `${` substitutions of template literals, each with its own brace depth.
+  const templates: number[] = [];
+  const push = (type: Token["type"], value: string, start: number, startLine: number, startColumn: number) =>
+    tokens.push({ type, value, start, end: index, line: startLine, column: startColumn });
+  const newline = (at: number) => {
+    line++;
+    lineStart = at + 1;
+  };
+  /** Reads template text from `index` up to its closing backtick or a `${`; true when a substitution opens. */
+  const templateText = (): boolean => {
+    while (index < source.length) {
+      const char = source[index]!;
+      if (char === "\\") { index += 2; continue; }
+      if (char === "\n") newline(index);
+      if (char === "`") { index++; return false; }
+      if (char === "$" && source[index + 1] === "{") { index += 2; return true; }
+      index++;
+    }
+    return false;
+  };
+  while (index < source.length) {
+    const char = source[index]!;
+    const start = index;
+    const startLine = line;
+    const startColumn = index - lineStart + 1;
+    if (char === "\n") { newline(index); index++; continue; }
+    if (/\s/.test(char)) { index++; continue; }
+    if (char === "/" && source[index + 1] === "/") {
+      while (index < source.length && source[index] !== "\n") index++;
+      continue;
+    }
+    if (char === "/" && source[index + 1] === "*") {
+      index += 2;
+      while (index < source.length && !(source[index] === "*" && source[index + 1] === "/")) {
+        if (source[index] === "\n") newline(index);
+        index++;
+      }
+      index += 2;
+      continue;
+    }
+    if (char === "\"" || char === "'") {
+      let value = "";
+      index++;
+      while (index < source.length && source[index] !== char && source[index] !== "\n") {
+        if (source[index] === "\\") {
+          const next = source[index + 1] ?? "";
+          if (next === "u" && /^[0-9a-fA-F]{4}$/.test(source.slice(index + 2, index + 6))) {
+            value += String.fromCharCode(parseInt(source.slice(index + 2, index + 6), 16));
+            index += 6;
+            continue;
+          }
+          if (next === "\n") newline(index + 1);
+          else value += ESCAPES[next] ?? next;
+          index += 2;
+          continue;
+        }
+        value += source[index];
+        index++;
+      }
+      index++;
+      push("string", value, start, startLine, startColumn);
+      continue;
+    }
+    if (char === "`") {
+      index++;
+      const textStart = index;
+      if (templateText()) {
+        templates.push(0);
+        push("template", "", start, startLine, startColumn);
+      } else {
+        // A template without substitutions is a plain string.
+        push("string", source.slice(textStart, index - 1), start, startLine, startColumn);
+      }
+      continue;
+    }
+    if (char === "{" || char === "}") {
+      if (templates.length > 0) {
+        if (char === "{") templates[templates.length - 1]!++;
+        else if (templates[templates.length - 1] === 0) {
+          // The substitution ends; the template's text goes on.
+          index++;
+          templates.pop();
+          if (templateText()) templates.push(0);
+          continue;
+        } else templates[templates.length - 1]!--;
+      }
+      index++;
+      push("punct", char, start, startLine, startColumn);
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(char)) {
+      while (index < source.length && /[\w$]/.test(source[index]!)) index++;
+      push("name", source.slice(start, index), start, startLine, startColumn);
+      continue;
+    }
+    if (/[0-9]/.test(char) || (char === "." && /[0-9]/.test(source[index + 1] ?? ""))) {
+      while (index < source.length && /[\w.]/.test(source[index]!)) index++;
+      push("number", source.slice(start, index), start, startLine, startColumn);
+      continue;
+    }
+    if (char === "/") {
+      const previous = tokens[tokens.length - 1];
+      const regex = !previous
+        || (previous.type === "punct" && !")]}".includes(previous.value))
+        || (previous.type === "name" && REGEX_AFTER_WORD.has(previous.value));
+      if (regex) {
+        index++;
+        let inClass = false;
+        while (index < source.length && source[index] !== "\n") {
+          const current = source[index]!;
+          if (current === "\\") { index += 2; continue; }
+          if (current === "[") inClass = true;
+          else if (current === "]") inClass = false;
+          else if (current === "/" && !inClass) break;
+          index++;
+        }
+        index++;
+        while (index < source.length && /[a-z]/.test(source[index]!)) index++;
+        push("regex", source.slice(start, index), start, startLine, startColumn);
+        continue;
+      }
+    }
+    index++;
+    push("punct", char, start, startLine, startColumn);
+  }
+  return tokens;
+}
+
+/** One argument of a found call: its text range, and its value when it is a single string literal. */
+export interface CodeCallArgument {
+  start: number;
+  end: number;
+  /** The string the argument is when it is one string literal (or a template literal with no substitution). */
+  literal?: string;
+}
+
+/** A call of the dotted function, where it is written. */
+export interface CodeCall {
+  /** 1-based line and column of the callee's first name. */
+  line: number;
+  column: number;
+  /** The type argument as written (`Texture`), when the call has one. */
+  typeArgument?: string;
+  arguments: CodeCallArgument[];
+  /** Offset of the call's opening and closing parentheses. */
+  open: number;
+  close: number;
+}
+
+/**
+ * Every call of `callee` (`"Engine.Assets.loadAsset"`) in `source`. A callee written as a member of
+ * something else (`x.Engine.Assets.loadAsset`) is not one.
+ */
+export function findCodeCalls(source: string, callee: string): CodeCall[] {
+  const names = callee.split(".");
+  const tokens = tokenize(source);
+  const calls: CodeCall[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const first = tokens[index]!;
+    if (first.type !== "name" || first.value !== names[0]) continue;
+    const before = tokens[index - 1];
+    if (before?.type === "punct" && before.value === "." ) continue;
+    let at = index;
+    let matched = true;
+    for (let part = 1; part < names.length; part++) {
+      const dot = tokens[at + 1];
+      const name = tokens[at + 2];
+      if (dot?.type !== "punct" || dot.value !== "." || name?.type !== "name" || name.value !== names[part]) { matched = false; break; }
+      at += 2;
+    }
+    if (!matched) continue;
+    at++;
+    let typeArgument: string | undefined;
+    if (tokens[at]?.type === "punct" && tokens[at]!.value === "<") {
+      let depth = 0;
+      const typeStart = tokens[at]!.end;
+      let typeEnd = typeStart;
+      for (; at < tokens.length; at++) {
+        const token = tokens[at]!;
+        if (token.type === "punct" && token.value === "<") depth++;
+        else if (token.type === "punct" && token.value === ">") {
+          depth--;
+          if (depth === 0) { typeEnd = token.start; at++; break; }
+        }
+      }
+      typeArgument = source.slice(typeStart, typeEnd).trim();
+    }
+    const open = tokens[at];
+    if (open?.type !== "punct" || open.value !== "(") continue;
+    const args: CodeCallArgument[] = [];
+    let depth = 0;
+    let argTokens: Token[] = [];
+    let close = -1;
+    const finish = () => {
+      if (argTokens.length === 0) return;
+      const only = argTokens.length === 1 && argTokens[0]!.type === "string" ? argTokens[0]! : undefined;
+      args.push({ start: argTokens[0]!.start, end: argTokens[argTokens.length - 1]!.end, ...(only ? { literal: only.value } : {}) });
+      argTokens = [];
+    };
+    for (at++; at < tokens.length; at++) {
+      const token = tokens[at]!;
+      if (token.type === "punct" && "([{".includes(token.value)) depth++;
+      if (token.type === "punct" && ")]}".includes(token.value)) {
+        if (depth === 0) { close = token.start; break; }
+        depth--;
+      }
+      if (depth === 0 && token.type === "punct" && token.value === ",") { finish(); continue; }
+      argTokens.push(token);
+    }
+    finish();
+    if (close < 0) continue;
+    calls.push({ line: first.line, column: first.column, ...(typeArgument !== undefined ? { typeArgument } : {}), arguments: args, open: open.start, close });
+  }
+  return calls;
+}

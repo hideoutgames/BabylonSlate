@@ -192,6 +192,39 @@ describe("MarkupAutocompleteTextarea", () => {
     );
   });
 
+  it("inserts a tapped suggestion without taking focus from the text, so the on-screen keyboard stays up", () => {
+    const onChange = vi.fn();
+    render(<MarkupAutocompleteTextarea value="[" onChange={onChange} data-testid="markup" />);
+    const field = screen.getByTestId("markup") as HTMLTextAreaElement;
+    field.focus();
+    field.setSelectionRange(1, 1);
+    fireEvent.select(field);
+    const blur = vi.fn();
+    field.addEventListener("blur", blur);
+    const option = screen.getByTestId("search-item-tag:b");
+    const at = { clientX: 10, clientY: 10 };
+    // A finger tap; a touchend left uncancelled would be followed by a mousedown that focuses the option.
+    fireEvent.pointerDown(option, { pointerType: "touch", ...at });
+    fireEvent.touchStart(option, { touches: [at], changedTouches: [at] });
+    if (fireEvent.touchEnd(option, { touches: [], changedTouches: [at] })) {
+      if (fireEvent.mouseDown(option)) option.focus();
+      fireEvent.click(option);
+    }
+    expect(onChange.mock.calls.map(([value]) => value)).toEqual(["[b][/b]"]);
+    expect(blur).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("scrolls the suggestions on a drag without inserting", () => {
+    const onChange = vi.fn();
+    render(<MarkupAutocompleteTextarea value="[" onChange={onChange} data-testid="markup" />);
+    const option = screen.getByTestId("search-item-tag:b");
+    fireEvent.touchStart(option, { touches: [{ clientX: 10, clientY: 40 }] });
+    fireEvent.touchMove(option, { touches: [{ clientX: 10, clientY: 10 }] });
+    fireEvent.touchEnd(option, { touches: [], changedTouches: [{ clientX: 10, clientY: 10 }] });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("keeps the suggestion panel when the filter matches nothing", () => {
     render(
       <MarkupAutocompleteTextarea

@@ -115,6 +115,7 @@ function guideSidebar(): SidebarItem[] {
     section("Scripting", "scripting", [
       "classes",
       "code",
+      "engine-functions",
       "variables",
       "functions",
       "events",

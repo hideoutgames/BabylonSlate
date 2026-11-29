@@ -1,0 +1,106 @@
+import type { ScriptContext } from "./script-context-types";
+
+/**
+ * What a compiled Code asset's node API functions (`Engine.<Namespace>.<function>`, the engine
+ * additions on `Math`) reach the call in progress through. The module receives it as the second
+ * argument of `__define` and binds each function to it; generated code only calls these members.
+ */
+export interface CodeApiScope {
+  /** The context of the Code call in progress; throws outside one. */
+  ctx(): ScriptContext;
+  /** Before an `await` in Code: the call the code runs in, or null. */
+  save(): CodeApiCall | null;
+  /** Last thing before an `await` suspends (after its operand): the code lets go of its call. Returns `value`. */
+  leave<T>(value: T): T;
+  /** First thing after an `await` resumes: the code runs in `saved` again until it returns or waits. */
+  resume<T>(saved: CodeApiCall | null, value: T): T;
+  /** A latent node function's wait as a Promise, so code can `await` it or chain on it. */
+  wait(thenable: PromiseLike<unknown>): Promise<unknown>;
+  /**
+   * `Engine.GlobalEvents.bind`: `handler` receives Global Event `guid` (its arguments keyed by field id) as a call on
+   * the object of the call in progress. Returns the unbind, or null when that call has no object.
+   */
+  bindGlobalEvent(guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
+  /** The shared base class of engine base `classId`, whose prototype holds the engine members Code calls on `this`. */
+  engineBase(classId: string): abstract new () => object;
+}
+
+/** A Code call: its context and the instance it runs on. */
+export interface CodeApiCall {
+  ctx: ScriptContext;
+  instance: object;
+}
+
+/** What the scope reads from the Code class table that owns it. */
+export interface CodeApiCalls {
+  /** The Code calls running synchronously, innermost last. */
+  readonly stack: readonly CodeApiCall[];
+  /** Whether `call` is an `async` Code call that has not finished (the host keeps its context). */
+  running(call: CodeApiCall): boolean;
+  /** Binds `handler` for `call`'s object; null when it has none. */
+  bindGlobalEvent?(call: CodeApiCall, guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
+  /** The table's base class for an engine class (`CodeClassTable.engineBase`). */
+  engineBase?(classId: string): abstract new () => object;
+}
+
+export const CODE_API_OUTSIDE_CALL =
+  "Engine functions are only available while a Code method runs (beginPlay, tick, a function a graph calls, …), and after an await in one.";
+
+/**
+ * The scope of one `CodeClassTable`. A synchronous call is the innermost one on the table's stack,
+ * as for `this.ctx`. An `async` method has none once it awaits, and its object is unknown to a
+ * function called as `Engine.Actor.…`, so the compiler rewrites each `await x` in a Code module that
+ * uses the API into `resume(save(), await leave(x))`: the call the code ran in before it waited is the
+ * one it continues in, for as long as that call is still running (its context is kept until it
+ * settles). The restored call ends at the code's next `await` (`leave`) or, after its last one, at the
+ * end of the microtask it resumed in, so a promise callback has none and calling the API from it throws,
+ * as `this.ctx` does; only a callback the engine runs right after a method's last part, in that same
+ * microtask turn, still sees that call.
+ */
+export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
+  let resumed: CodeApiCall | null = null;
+  let clearQueued = false;
+  const clear = () => {
+    resumed = null;
+    clearQueued = false;
+  };
+  const current = (): CodeApiCall | null => {
+    const innermost = calls.stack[calls.stack.length - 1];
+    if (innermost) return innermost;
+    return resumed && calls.running(resumed) ? resumed : null;
+  };
+  return {
+    ctx() {
+      const call = current();
+      if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
+      return call.ctx;
+    },
+    save: current,
+    leave(value) {
+      resumed = null;
+      return value;
+    },
+    resume(saved, value) {
+      resumed = saved;
+      if (!clearQueued) {
+        clearQueued = true;
+        queueMicrotask(clear);
+      }
+      return value;
+    },
+    bindGlobalEvent(guid, handler) {
+      const call = current();
+      if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
+      return calls.bindGlobalEvent?.(call, guid, handler) ?? null;
+    },
+    engineBase(classId) {
+      if (!calls.engineBase) throw new Error("This script host has no engine base classes.");
+      return calls.engineBase(classId);
+    },
+    wait(thenable) {
+      return new Promise((resolve, reject) => {
+        thenable.then(resolve, reject);
+      });
+    },
+  };
+}

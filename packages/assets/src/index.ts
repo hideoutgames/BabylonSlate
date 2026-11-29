@@ -1,5 +1,6 @@
 export * from "./asset-document";
 export * from "./asset-dependencies";
+export * from "./code-asset-references";
 export * from "./asset-loading-service";
 export * from "./registry-asset-loading";
 export * from "./atlas-textures";

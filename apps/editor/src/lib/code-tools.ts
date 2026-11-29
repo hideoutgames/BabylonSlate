@@ -4,6 +4,8 @@ import { loadSucrase } from "./typescript-strip";
 /** Reads Code sources once Sucrase and acorn have loaded. */
 export interface CodeTools {
   analyze(source: string, expectedParent: string): CodeSourceAnalysis;
+  /** Parses stripped JavaScript as a module (acorn), for the node API's scan (`code-api-compile.ts`). */
+  parse(code: string): unknown;
 }
 
 let tools: Promise<CodeTools> | null = null;
@@ -39,6 +41,7 @@ export function loadCodeTools(): Promise<CodeTools> {
         memo.set(key, analysis);
         return analysis;
       },
+      parse: (code) => acorn.parse(code, { ecmaVersion: "latest", sourceType: "module", locations: true }),
     };
     return loaded;
   }).catch((error: unknown) => {

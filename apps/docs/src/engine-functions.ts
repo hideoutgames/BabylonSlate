@@ -1,0 +1,139 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** A function of the node API as the committed manifest lists it (`packages/scripting-nodes/src/node-api-manifest.json`). */
+export type EngineFunction = {
+  id: string;
+  call: string;
+  params: Array<{ name: string; type: string; optional: boolean }>;
+  returns: string;
+  async: boolean;
+  trust?: string;
+  description: string;
+  /** Written for code: no node has it. */
+  handWritten?: boolean;
+  /** Code classes of this class (and its subclasses) also have it on `this`. */
+  thisOf?: string;
+};
+
+export type EngineFunctionManifest = { functions: EngineFunction[]; excluded: Array<{ id: string; reason: string }> };
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+/** The page that lists them, relative to `docs/`. */
+export const ENGINE_FUNCTIONS_PAGE = "scripting/engine-functions.md";
+
+/** The manifest the node API test keeps in step with the node catalog. */
+export function readEngineFunctions(): EngineFunctionManifest {
+  return JSON.parse(readFileSync(path.join(repoRoot, "packages/scripting-nodes/src/node-api-manifest.json"), "utf8")) as EngineFunctionManifest;
+}
+
+/** A node page: its path relative to `scripting/`, and its summary (the paragraph under its title) without links. */
+export type NodePage = { path: string; summary: string };
+
+/** Each node page under `scripting/` by its `node:` id. */
+export function nodePagesById(docsRoot: string): Map<string, NodePage> {
+  const pages = new Map<string, NodePage>();
+  const scripting = path.join(docsRoot, "scripting");
+  for (const entry of readdirSync(scripting, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    for (const file of readdirSync(path.join(scripting, entry.name))) {
+      if (!file.endsWith(".md") || file === "index.md") continue;
+      const text = readFileSync(path.join(scripting, entry.name, file), "utf8");
+      const node = /^---\n(?:.*\n)*?node: "?([^"\n]+)"?\n/.exec(text)?.[1];
+      if (!node) continue;
+      const summary = /^# .+\n\n([^\n#|<][^\n]*)/m.exec(text)?.[1] ?? "";
+      // Its links are relative to the node's folder; the text alone reads the same here.
+      pages.set(node, { path: `${entry.name}/${file}`, summary: summary.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim() });
+    }
+  }
+  return pages;
+}
+
+/** Code in a table cell: a pipe would end the cell. */
+function codeCell(text: string): string {
+  return text.replace(/\|/g, "\\|");
+}
+
+/** Text in a table cell: a pipe would end the cell, and `<` would start HTML. */
+function textCell(text: string): string {
+  return codeCell(text).replace(/</g, "&lt;");
+}
+
+/** `(target?: Actor, location: Vector3)`. */
+export function parameterList(fn: Pick<EngineFunction, "params">): string {
+  return `(${fn.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.type}`).join(", ")})`;
+}
+
+function returns(fn: EngineFunction): string {
+  return fn.async ? `Promise<${fn.returns}>` : fn.returns;
+}
+
+/** The namespace of `Engine.Actor.destroyActor`: `Actor`. */
+export function namespaceOf(fn: Pick<EngineFunction, "call">): string {
+  return fn.call.split(".")[1]!;
+}
+
+/**
+ * The Engine Functions reference page: every namespace, and in it every function with its
+ * parameters, result and description (the node's tooltip, else its page's summary), linked to its node's page. Generated from the manifest;
+ * `engine-functions.test.ts` keeps the committed page equal to it.
+ */
+export function engineFunctionsPage(manifest: EngineFunctionManifest, pages: ReadonlyMap<string, NodePage>): string {
+  const namespaces = new Map<string, EngineFunction[]>();
+  for (const fn of manifest.functions) namespaces.set(namespaceOf(fn), [...(namespaces.get(namespaceOf(fn)) ?? []), fn]);
+  const lines = [
+    "# Engine Functions",
+    "",
+    "Every engine function a [Code](code.md) class can call, by namespace: `Engine.<Namespace>.<function>`. Each one does what its node does in a graph; [Calling engine functions](code.md#calling-engine-functions) explains the names, the parameters and what each returns. A parameter marked `?` can be left out, and then has the value its pin has when nothing is connected to it.",
+    "",
+    "The functions of **Math**, **Vector**, **Rotator** and **Quaternion** are also members of `Math` in Code, except where JavaScript's `Math` already has a member of that name.",
+    "",
+    "This page lists the engine's built-in nodes. It is generated from them, so it always matches the engine.",
+  ];
+  for (const [namespace, fns] of [...namespaces].sort(([a], [b]) => a.localeCompare(b))) {
+    lines.push("", `## ${namespace}`, "", "| Function | Returns | Description |", "| --- | --- | --- |");
+    for (const fn of fns) {
+      const name = fn.call.split(".")[2]!;
+      const page = pages.get(fn.id);
+      const signature = codeCell(parameterList(fn));
+      const label = page ? `[\`${name}\`](${page.path})\`${signature}\`` : `\`${name}${signature}\``;
+      // The node's tooltip, else the summary of its page.
+      const notes = [textCell(fn.description || page?.summary || ""), fn.async ? "Waits: use `await`." : "", fn.trust ? "Needs a trusted project." : "", fn.handWritten ? "Code only: no node." : "", fn.thisOf ? `Also \`this.${fn.call.split(".")[2]}()\` in Code classes of ${fn.thisOf}.` : ""].filter(Boolean).join(" ");
+      lines.push(`| ${label} | \`${codeCell(returns(fn))}\` | ${notes} |`.replace(/ {2,}\|$/, " |"));
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+type Token = { type: string; tag: string; content: string; children: Token[] | null };
+type CoreState = {
+  tokens: Token[];
+  env: { relativePath?: string; frontmatter?: Record<string, unknown> };
+  Token: new (type: string, tag: string, nesting: -1 | 0 | 1) => Token & { attrSet?(name: string, value: string): void };
+};
+type MarkdownIt = { core: { ruler: { push: (name: string, rule: (state: CoreState) => void) => void } } };
+
+/**
+ * On a node page whose node is an engine function, an **In code** line after the page's summary:
+ * the call, linked to its namespace on the Engine Functions page. Node pages are written by hand;
+ * this keeps the line in step with the manifest instead.
+ */
+export function installEngineFunctionLines(md: MarkdownIt, manifest: EngineFunctionManifest): void {
+  const byId = new Map(manifest.functions.map((fn) => [fn.id, fn]));
+  md.core.ruler.push("haptic_engine_function_line", (state) => {
+    const node = state.env.frontmatter?.node;
+    const page = state.env.relativePath ?? "";
+    const fn = typeof node === "string" && /^scripting\/[^/]+\/[^/]+\.md$/.test(page) ? byId.get(node) : undefined;
+    if (!fn) return;
+    const { tokens } = state;
+    const titleEnd = tokens.findIndex((token) => token.type === "heading_close" && token.tag === "h1");
+    const summaryEnd = tokens.findIndex((token, index) => index > titleEnd && token.type === "paragraph_close");
+    const html = new state.Token("html_block", "", 0);
+    const anchor = namespaceOf(fn).toLowerCase();
+    const call = `${fn.async ? "await " : ""}${fn.call}${parameterList(fn)}`.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    html.content = `<p class="haptic-engine-function"><strong>In code</strong>: <a href="../engine-functions#${anchor}"><code>${call}</code></a></p>\n`;
+    tokens.splice((summaryEnd >= 0 ? summaryEnd : titleEnd) + 1, 0, html);
+  });
+}

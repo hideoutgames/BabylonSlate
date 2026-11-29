@@ -1,0 +1,494 @@
+/**
+ * Adds the node API to a compiled Code asset: the functions its source names as `Engine.<Namespace>.<fn>`
+ * or engine `Math.<fn>` (all of them when it uses `Engine` or `Math` as a value), declared before
+ * the module's `__define`, which receives the runtime's `CodeApiScope` as its second parameter and
+ * declares `Engine` and `Math` from it on its first line. A source that names neither is unchanged
+ * and pays nothing. The function text is the node registry's own code generation, never asset data.
+ *
+ * Every `await` in a source that uses the API becomes `scope.resume(scope.save(), await …)`, on the
+ * same line, so a call after the await reaches the context the method ran with before it
+ * (`code-api.ts` in the runtime). Lines never move: the helpers go above the module and every
+ * anchor moves down with it, so an error still names the line the user wrote.
+ */
+import { findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
+import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
+import type { GlobalEventField } from "@haptic/core";
+import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
+import { codeApiMemberNames, codeApiMembers, codeApiMembersOf } from "./code-api-members";
+import { engineClassDisplayName } from "./code-members";
+import type { CodeCompileResult } from "./code-compile";
+import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
+
+/** Parses stripped JavaScript as acorn does (`CodeTools.parse`). */
+export type CodeApiParse = (code: string) => unknown;
+
+type AstNode = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<string, unknown>;
+
+/** The second parameter of a Code module's `__define`: the runtime's `CodeApiScope`. */
+export const CODE_API_SCOPE = "__hapticScope";
+
+const NAMES = ["Engine", "Math"] as const;
+type ApiName = (typeof NAMES)[number];
+
+interface CodeApiReferences {
+  /** `Namespace.function` per `Engine.Namespace.function`, with where each is and whether its function is async. */
+  engine: Array<{ key: string; line: number; column: number; inAsync: boolean }>;
+  math: Set<string>;
+  /** Each name used as a value, where it is first. */
+  dynamic: Map<ApiName, { line: number; column: number }>;
+  /** Each `await`, and the expression it waits for. */
+  awaits: Array<{ start: number; end: number; argumentStart: number; argumentEnd: number }>;
+  /** Each `for await`, where it is. */
+  forAwaits: Array<{ line: number; column: number }>;
+  declared: Set<ApiName>;
+  /** Every name read as a member of anything (`this.x`, `other.x`, `a?.x`, `super.x`): the engine members it may use. */
+  memberNames: Set<string>;
+  /** Where the source first reads a member of `this` by a computed name (`this[name]`). */
+  thisDynamic?: { line: number; column: number };
+}
+
+function isNode(value: unknown): value is AstNode {
+  return value !== null && typeof value === "object" && typeof (value as { type?: unknown }).type === "string";
+}
+
+function identifierName(node: unknown): string | null {
+  return isNode(node) && node.type === "Identifier" ? String(node.name) : null;
+}
+
+/** Names a pattern declares (`const { a, b: [c] } = …`). */
+function patternNames(pattern: unknown, into: Set<string>): void {
+  if (!isNode(pattern)) return;
+  if (pattern.type === "Identifier") into.add(String(pattern.name));
+  else if (pattern.type === "ObjectPattern") for (const property of pattern.properties as AstNode[]) patternNames(property.type === "RestElement" ? property.argument : property.value, into);
+  else if (pattern.type === "ArrayPattern") for (const element of pattern.elements as unknown[]) patternNames(element, into);
+  else if (pattern.type === "RestElement") patternNames(pattern.argument, into);
+  else if (pattern.type === "AssignmentPattern") patternNames(pattern.left, into);
+}
+
+/** The module's own top-level names: a user's `Engine` or `Math` wins over the API's. */
+function topLevelNames(program: AstNode): Set<string> {
+  const names = new Set<string>();
+  for (const statement of program.body as AstNode[]) {
+    const declaration = statement.type === "ExportDefaultDeclaration" || statement.type === "ExportNamedDeclaration"
+      ? statement.declaration
+      : statement;
+    if (!isNode(declaration)) continue;
+    if (declaration.type === "FunctionDeclaration" || declaration.type === "ClassDeclaration") {
+      const name = identifierName(declaration.id);
+      if (name) names.add(name);
+    } else if (declaration.type === "VariableDeclaration") {
+      for (const declarator of declaration.declarations as AstNode[]) patternNames(declarator.id, names);
+    }
+  }
+  return names;
+}
+
+/** Whether an Identifier at `key` of `parent` names a binding rather than a property or key. */
+function isReference(parent: AstNode | null, key: string): boolean {
+  if (!parent) return true;
+  if (parent.type === "MemberExpression" && key === "property" && !parent.computed) return false;
+  if ((parent.type === "Property" || parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && key === "key" && !parent.computed) {
+    // `{ Engine }` is a key and a reference at once.
+    return parent.type === "Property" && parent.shorthand === true;
+  }
+  if ((parent.type === "LabeledStatement" || parent.type === "BreakStatement" || parent.type === "ContinueStatement") && key === "label") return false;
+  return true;
+}
+
+function findReferences(program: AstNode): CodeApiReferences {
+  const declared = topLevelNames(program);
+  const refs: CodeApiReferences = {
+    engine: [],
+    math: new Set(),
+    dynamic: new Map(),
+    awaits: [],
+    forAwaits: [],
+    memberNames: new Set(),
+    declared: new Set(NAMES.filter((name) => declared.has(name))),
+  };
+  const consumed = new Set<AstNode>();
+  const dynamic = (name: ApiName, at: AstNode) => {
+    if (!refs.dynamic.has(name)) refs.dynamic.set(name, { line: at.loc.start.line, column: at.loc.start.column + 1 });
+  };
+  const visit = (node: AstNode, parent: AstNode | null, key: string, inAsync: boolean): void => {
+    const isFunction = node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
+    const async = isFunction ? node.async === true : inAsync;
+    if (node.type === "AwaitExpression") {
+      const argument = node.argument as AstNode;
+      refs.awaits.push({ start: node.start, end: node.end, argumentStart: argument.start, argumentEnd: argument.end });
+    }
+    if (node.type === "ForOfStatement" && node.await === true) refs.forAwaits.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
+    if (node.type === "MemberExpression") {
+      if (!node.computed) {
+        const property = identifierName(node.property);
+        if (property) refs.memberNames.add(property);
+      } else if (isNode(node.object) && node.object.type === "ThisExpression" && !refs.thisDynamic) {
+        refs.thisDynamic = { line: node.loc.start.line, column: node.loc.start.column + 1 };
+      }
+    }
+    if (node.type === "MemberExpression" && !consumed.has(node)) {
+      const object = identifierName(node.object);
+      if (object === "Engine" && !refs.declared.has("Engine")) {
+        consumed.add(node.object as AstNode);
+        const namespace = node.computed ? null : identifierName(node.property);
+        const outer = parent?.type === "MemberExpression" && key === "object" && !parent.computed ? identifierName(parent.property) : null;
+        if (namespace && outer) {
+          refs.engine.push({ key: `${namespace}.${outer}`, line: node.loc.start.line, column: node.loc.start.column + 1, inAsync });
+        } else {
+          dynamic("Engine", node);
+        }
+      } else if (object === "Math" && !refs.declared.has("Math")) {
+        consumed.add(node.object as AstNode);
+        const member = node.computed ? null : identifierName(node.property);
+        if (member) refs.math.add(member);
+        else dynamic("Math", node);
+      }
+    }
+    if (node.type === "Identifier" && !consumed.has(node)) {
+      const name = String(node.name);
+      if ((name === "Engine" || name === "Math") && !refs.declared.has(name) && isReference(parent, key)) dynamic(name, node);
+    }
+    for (const [childKey, child] of Object.entries(node)) {
+      if (childKey === "loc") continue;
+      if (Array.isArray(child)) {
+        for (const entry of child) if (isNode(entry)) visit(entry, node, childKey, async);
+      } else if (isNode(child)) {
+        visit(child, node, childKey, async);
+      }
+    }
+  };
+  visit(program, null, "", false);
+  return refs;
+}
+
+/** Inserts `text` at stripped-source offsets, last first, so earlier offsets stay valid. */
+function insertAll(source: string, edits: ReadonlyArray<{ at: number; text: string; close?: boolean }>): string {
+  // Edits list outer spans before the spans inside them. At one offset, an outer opener goes left of an inner one
+  // and an inner closer left of an outer one; each insertion lands left of those made before it at that offset.
+  const ordered = edits.map((edit, index) => ({ ...edit, index }))
+    .sort((a, b) => b.at - a.at || (a.close ? a.index - b.index : b.index - a.index));
+  let out = source;
+  for (const edit of ordered) out = out.slice(0, edit.at) + edit.text + out.slice(edit.at);
+  return out;
+}
+
+/** Whether a source may read an engine member: some `.name` is a member's, or it reads `this[…]`. */
+function mayUseEngineMembers(source: string): boolean {
+  if (/\bthis\s*\[/.test(source)) return true;
+  const names = codeApiMemberNames();
+  for (const match of source.matchAll(/\.\s*([A-Za-z_$][\w$]*)/g)) if (names.has(match[1]!)) return true;
+  return false;
+}
+
+/** Warnings about this class's engine members: `this[…]` includes them all, and a field hides one. */
+function memberWarnings(refs: CodeApiReferences, fields: readonly { name: string; line: number; column: number }[], base: string): CodeSourceDiagnostic[] {
+  const own = new Map(codeApiMembersOf(base).map((member) => [member.name, member]));
+  const warnings: CodeSourceDiagnostic[] = [];
+  if (refs.thisDynamic && own.size > 0) {
+    warnings.push({
+      code: "code.engine_member_value", severity: "warning",
+      message: `Using this[…] includes every engine member of ${engineClassDisplayName(base)} in this class's compiled code.`,
+      ...refs.thisDynamic,
+    });
+  }
+  for (const field of fields) {
+    const member = own.get(field.name);
+    if (member) {
+      warnings.push({
+        code: "code.engine_member_hidden", severity: "warning",
+        message: `${field.name} hides ${engineClassDisplayName(member.ownerClass)}'s ${field.name}.`,
+        line: field.line, column: field.column,
+      });
+    }
+  }
+  return warnings;
+}
+
+/** How the class compiles, besides its source: as the graphs of the same build compile. */
+export interface CodeApiCompileOptions {
+  /** A release export: Development Only nodes' functions are their stripped form, as in graphs. */
+  stripDevelopmentOnly?: boolean;
+  /** The project's Tag table, which the Tags functions compile in. */
+  tagRegistry?: TagRegistry;
+  /** The project's asset by guid, so a literal Asset Reference to no asset, or to one of another type, is reported. */
+  assetOf?: (guid: string) => { type: string } | undefined;
+  /** The project's Global Events with their current fields (the catalog graphs compile against). */
+  globalEvents?: ReadonlyArray<{ guid: string; name: string; fields: readonly GlobalEventField[] }>;
+}
+
+const FIELD_TYPE_NAMES: Readonly<Record<string, string>> = {
+  float: "Float", int: "Int", bool: "Bool", string: "String", name: "Name", text: "Text", tag: "Tag",
+  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color",
+  transform: "Transform", object: "Object Reference", class: "Class", asset: "Asset", struct: "Structure", enum: "Enum",
+};
+
+/** What a field's value must be at runtime (checked shallowly), and its type in words. */
+function fieldKind(field: GlobalEventField): { kind: string; type: string } {
+  const single = FIELD_TYPE_NAMES[field.typeId] ?? field.typeId.charAt(0).toUpperCase() + field.typeId.slice(1);
+  if (field.container === "array") return { kind: "array", type: `${single} Array` };
+  if (field.container === "map") return { kind: "map", type: `${single} Map` };
+  const kinds: Record<string, string> = {
+    float: "number", int: "number", tag: "number", bool: "boolean",
+    string: "string", name: "string", text: "string", class: "string", asset: "string", enum: "string",
+    vec2: "vector", vec3: "vector", vec4: "vector", rotator: "vector", quat: "vector", color: "vector",
+    transform: "object", struct: "object", object: "reference",
+  };
+  return { kind: kinds[field.typeId] ?? "any", type: single };
+}
+
+/** A Global Event as its functions check calls against it. */
+function globalEventTable(event: { guid: string; name: string; fields: readonly GlobalEventField[] }): GlobalEventTable {
+  return { guid: event.guid, name: event.name, fields: event.fields.map((field) => ({ id: field.id, name: field.name, ...fieldKind(field) })) };
+}
+
+/**
+ * The `Engine.GlobalEvents.call` and `bind` calls of a source: their problems, and their hidden arguments in the
+ * stripped code: the event's table (its fields' ids, names and kinds) for a literal reference, every event's for one
+ * built at runtime, and where the call is. With a literal reference and a literal object of fields, a missing or
+ * unknown field name is an error here, before Play; field values' types are checked only when the call runs.
+ */
+function globalEventCalls(
+  stripped: string,
+  parse: CodeApiParse,
+  where: (line: number) => string,
+  catalog: CodeApiCompileOptions["globalEvents"],
+): { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } {
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  const edits: LoadAssetEdit[] = [];
+  const events = catalog ?? [];
+  for (const callee of [GLOBAL_EVENT_CALL, GLOBAL_EVENT_BIND]) {
+    for (const call of findCodeCalls(stripped, callee)) {
+      const problem = (code: string, message: string, severity?: "warning") =>
+        diagnostics.push({ code, message, line: call.line, column: call.column, ...(severity ? { severity } : {}) });
+      const first = call.arguments[0];
+      let table: string;
+      if (first?.literal !== undefined) {
+        const reference = parseAssetReference(first.literal);
+        const event = reference ? events.find((entry) => entry.guid === reference.guid) : undefined;
+        if (!event) {
+          if (catalog) problem("code.global_event_missing", `${first.literal} is not a Global Event of this project.`);
+          table = "null";
+        } else {
+          table = JSON.stringify(globalEventTable(event));
+          const fields = callee === GLOBAL_EVENT_CALL ? call.arguments[1] : undefined;
+          const keys = fields ? objectLiteralKeys(stripped.slice(fields.start, fields.end), parse) : null;
+          if (keys) {
+            const names = new Set(event.fields.map((field) => field.name));
+            for (const key of keys) if (!names.has(key)) problem("code.global_event_fields", `Global ${event.name} has no field ${key}.`);
+            for (const field of event.fields) {
+              if (!keys.includes(field.name)) problem("code.global_event_fields", `Global ${event.name} expects ${field.name} (${fieldKind(field).type}).`);
+            }
+          } else if (callee === GLOBAL_EVENT_CALL && !fields && event.fields.length > 0) {
+            problem("code.global_event_fields", `Global ${event.name} expects ${event.fields.map((field) => `${field.name} (${fieldKind(field).type})`).join(", ")}.`);
+          }
+        }
+      } else {
+        if (first) problem("code.global_event_dynamic", "This Global Event reference is not a literal, so the event may be missing from an exported game.", "warning");
+        table = JSON.stringify(events.map(globalEventTable));
+      }
+      const location = JSON.stringify(where(call.line));
+      // Both take two written arguments (a call's fields may be left out); the table and the location follow.
+      const written = 2;
+      const missing = Math.max(0, written - call.arguments.length);
+      if (call.arguments.length <= written && call.arguments.length > 0) {
+        edits.push({ at: call.close, text: `${", undefined".repeat(missing)}, ${table}, ${location}` });
+      }
+    }
+  }
+  return { diagnostics, edits };
+}
+
+/** The keys of an object literal (`{ a: 1, "b": 2 }`), or null when it is not one or has spread or computed keys. */
+function objectLiteralKeys(text: string, parse: CodeApiParse): string[] | null {
+  let program: AstNode;
+  try {
+    program = parse(`(${text})`) as AstNode;
+  } catch {
+    return null;
+  }
+  const statement = (program.body as AstNode[])[0];
+  const expression = statement?.type === "ExpressionStatement" ? statement.expression as AstNode : undefined;
+  if (expression?.type !== "ObjectExpression") return null;
+  const keys: string[] = [];
+  for (const property of expression.properties as AstNode[]) {
+    if (property.type !== "Property" || property.computed) return null;
+    const key = property.key as AstNode;
+    if (key.type === "Identifier") keys.push(String(key.name));
+    else if (key.type === "Literal") keys.push(String(key.value));
+    else return null;
+  }
+  return keys;
+}
+
+
+/** What a `loadAsset` call checks at runtime, and the hidden arguments that carry it. */
+type LoadAssetEdit = { at: number; text: string };
+
+/**
+ * The `Engine.Assets.loadAsset` calls of a source: their problems, and the hidden arguments each gets in the
+ * stripped code (the type argument written at the call, which type stripping removes, and where the call is). The
+ * type argument is read from the authored source by `findCodeCalls` (strings and comments never match) and paired
+ * with the stripped call on the same line, as Sucrase keeps lines.
+ */
+function loadAssetCalls(
+  authored: string,
+  stripped: string,
+  where: (line: number) => string,
+  assetOf: CodeApiCompileOptions["assetOf"],
+): { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } {
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  const edits: LoadAssetEdit[] = [];
+  const written = findCodeCalls(authored, LOAD_ASSET_CALL);
+  const compiled = findCodeCalls(stripped, LOAD_ASSET_CALL);
+  const nth = (calls: typeof written, call: (typeof written)[number]) =>
+    calls.filter((other) => other.line === call.line && other.column <= call.column).length;
+  for (const call of compiled) {
+    const index = nth(compiled, call);
+    const source = written.find((other) => other.line === call.line && nth(written, other) === index);
+    const problem = (code: string, message: string, severity?: "warning") =>
+      diagnostics.push({ code, message, line: call.line, column: source?.column ?? call.column, ...(severity ? { severity } : {}) });
+    const explicit = call.arguments[1]?.literal;
+    const type = source?.typeArgument ?? explicit;
+    if (type !== undefined && !LOAD_ASSET_TYPES.has(type)) {
+      problem("code.asset_type", `${type} is not an asset type: loadAsset takes ${[...LOAD_ASSET_TYPES].sort().join(", ")}.`);
+      continue;
+    }
+    const first = call.arguments[0];
+    if (first?.literal !== undefined) {
+      const reference = parseAssetReference(first.literal);
+      if (!reference) {
+        problem("code.asset_reference", `${JSON.stringify(first.literal)} is not an Asset Reference: use Copy Asset Reference in the Content Browser.`);
+        continue;
+      }
+      const asset = assetOf?.(reference.guid);
+      if (assetOf && !asset) {
+        problem("code.asset_missing", `No asset has the reference ${first.literal}, so loadAsset fails when it runs.`, "warning");
+      } else if (asset && type && (isClassAssetType(asset.type) ? "Class" : asset.type) !== type) {
+        problem("code.asset_type_mismatch", `Expected ${type}, but ${reference.path || reference.guid} is ${isClassAssetType(asset.type) ? "Class" : asset.type}.`);
+      }
+    } else if (first) {
+      problem("code.asset_reference_dynamic", "This asset reference is not a literal, so the asset may be missing from an exported game.", "warning");
+    }
+    // The hidden arguments: the type argument (none written is unchecked) and where the call is.
+    const location = JSON.stringify(where(call.line));
+    if (call.arguments.length === 1) edits.push({ at: call.close, text: `, ${type !== undefined ? JSON.stringify(type) : "undefined"}, ${location}` });
+    else if (call.arguments.length === 2) edits.push({ at: call.close, text: `, ${location}` });
+  }
+  return { diagnostics, edits };
+}
+
+/**
+ * `result` with the node API functions its source uses, or with the problems that stop it: an
+ * `Engine` name that is no engine function, a function that waits called outside an `async`
+ * function (it would hold a context the call has already given back), and `for await`, whose
+ * iterations resume without the call (its awaits are the loop's own, so they cannot be rewritten
+ * on their lines). Using `Engine` or `Math` as a value is a warning: it carries every function.
+ */
+export function applyCodeApi(
+  result: CodeCompileResult,
+  analysis: Pick<CodeSourceAnalysis, "stripped"> & Partial<Pick<CodeSourceAnalysis, "fields">>,
+  parse: CodeApiParse,
+  options: CodeApiCompileOptions & { source?: string; engineBase?: string } = {},
+): CodeCompileResult {
+  const entry = result.entry;
+  if (!entry || !(/\b(?:Engine|Math)\b/.test(analysis.stripped) || mayUseEngineMembers(analysis.stripped))) return result;
+  const refs = findReferences(parse(analysis.stripped) as AstNode);
+  const api = codeNodeApi();
+  const byKey = new Map<string, NodeApiFunction>(api.functions.map((fn) => [`${fn.namespace}.${fn.name}`, fn]));
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  for (const ref of refs.engine) {
+    const fn = byKey.get(ref.key);
+    if (!fn) {
+      diagnostics.push({ code: "code.engine_unknown", message: `Engine.${ref.key} is not an engine function.`, line: ref.line, column: ref.column });
+    } else if (fn.async && !ref.inAsync) {
+      diagnostics.push({
+        code: "code.engine_await",
+        message: `Engine.${ref.key} waits: call it with await inside an async method.`,
+        line: ref.line,
+        column: ref.column,
+      });
+    }
+  }
+  const className = entry.className?.trim() || entry.classId;
+  const loads: { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } = refs.engine.some((ref) => `Engine.${ref.key}` === LOAD_ASSET_CALL)
+    ? loadAssetCalls(options.source ?? analysis.stripped, analysis.stripped, (line) => `${className} line ${line}`, options.assetOf)
+    : { diagnostics: [], edits: [] };
+  const globals = refs.engine.some((ref) => `Engine.${ref.key}` === GLOBAL_EVENT_CALL || `Engine.${ref.key}` === GLOBAL_EVENT_BIND)
+    ? globalEventCalls(analysis.stripped, parse, (line) => `${className} line ${line}`, options.globalEvents)
+    : { diagnostics: [], edits: [] };
+  loads.diagnostics.push(...globals.diagnostics);
+  loads.edits.push(...globals.edits);
+  diagnostics.push(...loads.diagnostics.filter((entry) => entry.severity !== "warning"));
+  const math = codeNodeApiMath();
+  const engineKeys = new Set(refs.engine.map((ref) => ref.key));
+  const used = {
+    engine: refs.dynamic.has("Engine") ? "all" as const : engineKeys,
+    math: refs.dynamic.has("Math") ? "all" as const : new Set([...refs.math].filter((name) => math.has(name))),
+  };
+  // Engine members on `this`: every member named as any object's member (another class's object may be of another
+  // base), and every member of this class's base when it reads `this[…]`.
+  const base = options.engineBase ?? "Object";
+  const members = codeApiMembers().all.filter((member) =>
+    refs.memberNames.has(member.name) || (refs.thisDynamic !== undefined && member.bases.includes(base)));
+  const usesApi = used.engine === "all" || used.engine.size > 0 || used.math === "all" || used.math.size > 0 || members.length > 0;
+  if (usesApi) {
+    for (const at of refs.forAwaits) {
+      diagnostics.push({ code: "code.engine_for_await", message: "for await is not supported in Code that calls engine functions; await each value in a loop instead.", line: at.line, column: at.column });
+    }
+  }
+  if (diagnostics.length > 0) return { entry: null, diagnostics: [...result.diagnostics, ...diagnostics] };
+  const warnings: CodeSourceDiagnostic[] = [...loads.diagnostics.filter((entry) => entry.severity === "warning"), ...[...refs.dynamic].map(([name, at]): CodeSourceDiagnostic => ({
+    code: "code.engine_value",
+    severity: "warning",
+    message: name === "Engine"
+      ? "Using Engine as a value includes every engine function in this class's compiled code."
+      : "Using Math as a value includes every engine Math function in this class's compiled code.",
+    line: at.line,
+    column: at.column,
+  })), ...memberWarnings(refs, analysis.fields ?? [], base)];
+  const tags = api.functions.some((fn) => fn.projectTags && (used.engine === "all" || used.engine.has(`${fn.namespace}.${fn.name}`)))
+    ? codeNodeApiTagSources(options.tagRegistry)
+    : undefined;
+  const module = nodeApiModule(api, used, JS_MATH_MEMBERS, {
+    ...(options.stripDevelopmentOnly ? { stripDevelopmentOnly: true } : {}),
+    ...(tags ? { projectTagSources: tags } : {}),
+    ...(members.length > 0 ? { members: members.map(({ name, bases, fn, get, set, call }) => ({ name, bases, fn, get, set, call })) } : {}),
+  });
+  if (!module) return result;
+
+  // `__define`'s line declares `Engine` and `Math`; every other line keeps its text, awaits aside.
+  const lines = entry.source.split("\n");
+  const define = /^export function __define\(([^)]*)\) \{$/.exec(lines[0] ?? "");
+  if (!define) throw new Error("A Code module starts with its __define line.");
+  lines[0] = `export function __define(${define[1]}, ${CODE_API_SCOPE}) { ${module.declare(CODE_API_SCOPE)}`;
+  // The authored lines follow `__define`'s, one module line per stripped line, columns kept.
+  const strippedLines = analysis.stripped.split("\n");
+  // `await x` → `scope.resume(scope.save(), await scope.leave(x))`: the call is saved before `x`, let go just
+  // before the wait, and restored first thing after it.
+  const rewritten = insertAll(analysis.stripped, refs.awaits.flatMap((span) => [
+    { at: span.start, text: `${CODE_API_SCOPE}.resume(${CODE_API_SCOPE}.save(), ` },
+    { at: span.argumentStart, text: `${CODE_API_SCOPE}.leave(` },
+    { at: span.argumentEnd, text: ")", close: true },
+    { at: span.end, text: ")", close: true },
+  ]).concat(loads.edits)).split("\n");
+  if (rewritten.length !== strippedLines.length) throw new Error("Rewriting awaits moved a line.");
+  for (let index = 0; index < strippedLines.length; index++) {
+    // `export default` is blanked in the module; the rest of the line is the stripped text.
+    const moduleLine = lines[index + 1]!;
+    lines[index + 1] = rewritten[index] === strippedLines[index] ? moduleLine : rewritten[index]!.replace(/export(\s+)default/, (match) => " ".repeat(match.length));
+  }
+  // A function's text spans several lines.
+  const prefix = module.lines.join("\n").split("\n");
+  const offset = prefix.length;
+  const trustGatedNodes: TrustGatedNode[] = [...(entry.trustGatedNodes ?? []), ...module.trustGatedNodes];
+  return {
+    ...result,
+    diagnostics: [...result.diagnostics, ...warnings],
+    entry: {
+      ...entry,
+      source: [...prefix, ...lines].join("\n"),
+      anchors: entry.anchors.map((anchor) => ({ ...anchor, line: anchor.line + offset })),
+      ...(trustGatedNodes.length > 0 ? { trustGatedNodes } : {}),
+    },
+  };
+}

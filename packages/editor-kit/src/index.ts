@@ -44,6 +44,7 @@ export {
 } from "./clamp-overlay-menu";
 export { useSuppressNativeContextMenu } from "./use-suppress-native-context-menu";
 export { useSuppressIosEditingGestures } from "./use-suppress-ios-editing-gestures";
+export { useNonFocusingPress, type NonFocusingPressHandlers } from "./non-focusing-press";
 export {
   keepsNativeEditing,
 } from "./ios-editing-gestures";

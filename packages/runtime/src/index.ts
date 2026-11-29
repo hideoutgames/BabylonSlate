@@ -38,6 +38,7 @@ export type {
   StackFrame,
 } from "./stack-map";
 export { loadCompiledModule, type CompiledModuleExports } from "./module-loader";
+export { CODE_API_OUTSIDE_CALL, type CodeApiScope } from "./code-api";
 export {
   ScriptHost,
   compiledScriptKey,

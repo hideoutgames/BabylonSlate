@@ -477,9 +477,15 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return loaded.filter((entry): entry is CodeCompileDocument => entry !== null);
   };
 
-  /** Code classes compile against every Code asset's class id, so a graph Class parent is refused. */
+  /** Code classes compile against every Code asset's class id, so a graph Class parent is refused, and the project's Tags. */
   const codeCompileOptions = (parentOf: (id: string) => string | null): CodeCompileOptions => ({
     parentOf,
+    tagRegistry: options.projectDocument()?.settings.tags,
+    assetOf: (guid) => {
+      const asset = projectService.registry?.getByGuid(guid);
+      return asset ? { type: asset.header.type } : undefined;
+    },
+    globalEvents: collectGlobalEventCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
     codeClassIds: new Set((projectService.registry?.list() ?? [])
       .filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
   });

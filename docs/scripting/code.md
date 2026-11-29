@@ -104,6 +104,109 @@ On an empty line in the class body (not inside a method), start typing a method 
 
 Inside a method, typing `super.` lists the parents' methods.
 
+## Members you inherit
+
+A class also has the engine's functions for its own kind of object on `this`, as a graph of that Parent has them with **Self**:
+
+```ts
+export default class Door extends Actor {
+  tick(deltaSeconds: number) {
+    super.tick(deltaSeconds);
+    this.addActorLocalRotation({ pitch: 0, yaw: 90 * deltaSeconds, roll: 0 });
+    if (this.getActorLocation().y < -10) this.destroyActor();
+  }
+}
+```
+
+- **Which:** every [engine function](engine-functions.md) that acts on an object of the Parent's kind (its **Target** shows **Self**, or is the object it reads, writes or moves), with that object as `this`: an Actor class has `this.getActorLocation()`, `this.setActorLocation(location)`, `this.teleport(…)` and the rest; an Actor Component class has `this.getComponentRelativeLocation()`, `this.setVisibility(…)` and the rest; every class with an object has `this.getDisplayName()`. Engine classes' own variables and functions come too, such as a Scene Layer Actor Switcher's `this.currentIndex` (read-only) and `this.initialIndex`. Classes with no object, such as a Function Library or a Debug Command, have none.
+- **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
+- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. A field with an inherited member's name is reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
+- They work in every method, after an `await` and in a Global Event handler, as the engine functions do. In a constructor there is no call in progress yet, so they throw.
+- They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind, so `other.getActorLocation()` also works on another class's Actor. Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
+
+## Calling engine functions
+
+The engine's nodes are also functions you call from code, under `Engine`, by category:
+
+```ts
+async beginPlay() {
+  Engine.Transform.setActorLocation(this.self, { x: 0, y: 2, z: 0 });
+  const hit = Engine.Physics.lineTrace({ x: 0, y: 2, z: 0 }, { x: 0, y: -10, z: 0 });
+  if (hit.hit) this.log("ground at", hit.distance);
+  await Engine.Timers.delay(1);
+  Engine.Audio.playSound(this.clickSound);
+}
+```
+
+- **Names**: `Engine.<Category>.<function>`. The category is the node's category in **Add Node** without spaces (**Scene Layer** is `SceneLayer`), and the function is the node's title in camelCase: **Set Actor Location** is `setActorLocation`, **Sin (Degrees)** is `sinDegrees`, **Spawn Actor (Blocking)** is `spawnActorBlocking`.
+- **Parameters** are the node's inputs, in the order the node shows them. Leave one out and it has the value its pin has with nothing connected: its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location.
+- **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `{ hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success.
+- **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
+- **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it; it returns a changed copy, as the node does.
+- **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: `Engine.Math.add({ x: 1, y: 2 }, 3)`.
+- **Tags** functions take and return Tags as graphs hold them, such as a Tag variable's value, and know your project's Tags: `Engine.Tags.matchesTag(this.team, this.enemyTag)`.
+- **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
+- Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
+
+Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing `Engine.` in the **Code** window lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
+
+### Using assets in code
+
+To use an asset in code, choose **Copy Asset Reference** on it in the **Content Browser** and paste the reference into `Engine.Assets.loadAsset`:
+
+```ts
+async beginPlay() {
+  const rock = Engine.Assets.loadAsset<Texture>("assets/Textures/Rock.texture.hasset#3f2a…");
+  await Engine.Material.setMaterialTextureParameter(this.material, "Albedo", rock);
+
+  const enemy = Engine.Assets.loadAsset<Class>("assets/Enemy.class.hasset#91c4…");
+  await Engine.Actor.spawnActorBlocking(enemy);
+}
+```
+
+- `loadAsset` gives what an asset or class pin holds in a graph, so its result works wherever an engine function takes that asset. For a Class or Code asset it is the class, ready for spawning and creating objects.
+- The type in `<…>` is the asset type the code expects, such as `Texture`, `Audio`, `Material` or `Class` (for Class and Code assets). Haptic checks it when the code runs: an asset of another type stops the method with an error naming the class, the line, the type expected and the type found. A name that is no asset type is a problem in the **Code** window. In plain JavaScript, pass the type as text: `loadAsset(reference, "Texture")`. Without a type nothing is checked.
+- A reference written as text in the call is part of the class: the asset is loaded with it in Play and packed into exported games, it shows in **Show References**, and it keeps working after you rename or move the asset (the reference's ID finds it; the path in it is only a hint). A reference that does not exist is a warning.
+- A reference the code builds while it runs, such as from a field or by joining text, works in the editor when the asset is loaded, but Haptic cannot know it in advance, so the asset may be missing from an exported game: such a call is a warning.
+- `loadAsset` does not wait: it finds an asset that is already loaded. To load an asset later, as a graph does with **Load Asset (Async)**, use `await Engine.Assets.loadAssetAsync(asset)`.
+
+### Global Events in code
+
+Code calls and receives [Global Events](../assets/global-event.md) by their reference (**Copy Asset Reference** on the Global Event in the **Content Browser**), with the fields as an object keyed by the field names:
+
+```ts
+beginPlay() {
+  Engine.GlobalEvents.bind<{ Points: number }>("assets/Scored.globalevent.hasset#4b1e…", (fields) => {
+    this.score += fields.Points;
+  });
+}
+
+addPoints(points: number) {
+  Engine.GlobalEvents.call("assets/Scored.globalevent.hasset#4b1e…", { Points: points });
+}
+```
+
+- `call` runs the event as **Call Global** does: every receiver, graph or code, in the order they started listening, before the call returns.
+- `bind` makes the object whose method is running receive the event: the handler runs as a call on that object, so `this.ctx` and the engine functions work in it, also after an `await`. It returns a function that stops it. Binding the same handler again does nothing, and the binding ends when the object is destroyed or the code is reloaded. A class with no object, such as a Debug Command, cannot bind.
+- Graphs listen from the moment their object loads; code listens from when it binds, usually in `beginPlay` or `init`. Binding in a constructor is not possible: there is no call in progress yet.
+- The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the **Code** window already. A handler's own parameter types cannot be checked.
+- A reference written in the call is part of the class, as for `loadAsset`; one built while the code runs is a warning.
+
+### Math
+
+In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.
+
+### What is not a function
+
+Some nodes have no function, because code already has a way to do it or because they only make sense in a graph:
+
+- Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods.
+- Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
+- Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes, **Math Expression** and the Save Game field nodes, and nodes that write a variable passed by reference, such as the seeded **Random** nodes.
+- Global Event nodes (use `Engine.GlobalEvents`, above), Animation Graph nodes, editor-only nodes and nodes that extensions add.
+
+If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
+
 ## Variables and defaults
 
 A field with a starting value is a variable of the class:
@@ -147,10 +250,13 @@ Haptic removes the TypeScript types when it compiles the code and does not check
 
 Code runs without a sandbox, with the same access as the rest of your game. A project that came from somewhere else must be trusted on this computer before its Code assets run, as for [Execute Script](typescript.md#trusted-projects): until then **Play**, **Simulate**, **Preview Build** and packaging stop with a message naming them. Projects you create in Haptic are trusted.
 
+When the code calls `Engine.System.openUrl`, the message also names **Open URL**.
+
 When you import assets or plugins that contain Code assets, Haptic lists them, with their full source, before anything is written ([Importing Assets](../editor/importing.md#assets-with-scripts)).
 
 ## Related
 
 - [Code](../assets/code.md)
 - [Code Component](../components/code-component.md)
+- [Engine Functions](engine-functions.md)
 - [Scripts in TypeScript](typescript.md)

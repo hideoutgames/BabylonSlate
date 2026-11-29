@@ -672,6 +672,14 @@ export async function collectAndExportGame(
     const { classIdForGraphPath } = await import("./script-compiler");
     const code = await compileCodeDocuments(codeDocs, {
       parentOf: params.parentOf,
+      // Engine functions compile as the graphs of this build do: Development Only stripped, the project's Tags.
+      stripDevelopmentOnly: !bundleDebugger,
+      tagRegistry: params.tagRegistry,
+      globalEvents,
+      assetOf: (guid) => {
+        const asset = params.assets.find((entry) => entry.guid === guid);
+        return asset ? { type: asset.type } : undefined;
+      },
       codeClassIds: new Set(params.assets.filter((asset) => asset.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path ?? asset.name))),
     });
     const failed = code.diagnostics.find((diagnostic) => diagnostic.severity === "error");

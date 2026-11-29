@@ -19,8 +19,9 @@ import { asRecord } from "../lib/as-record";
 import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { codeFieldType } from "../lib/code-compile";
+import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
-import { codeEngineMembersFor } from "../lib/code-members";
+import { codeEngineBaseOf, codeEngineMembersFor } from "../lib/code-members";
 import type { CodeAncestorMethod, CodeParentMembers } from "../lib/code-override-completions";
 import { CODE_EXTENDS_PARENT, codeSourceForParent, replaceSourceRange, type CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
@@ -81,7 +82,7 @@ function codeParentMembers(parentClass: string, assets: RegistryAssets): CodePar
   const parentOf = classParentLookup(assets);
   const byClassId = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
   const ancestorMethods = walkAncestry(parentClass, parentOf).flatMap((id) => headerCodeMethods(byClassId.get(id)));
-  return { members: codeEngineMembersFor(parentClass, parentOf), ancestorMethods };
+  return { members: codeEngineMembersFor(parentClass, parentOf), ancestorMethods, engineBase: codeEngineBaseOf(parentClass, parentOf) };
 }
 
 /** An event member's description: its node's tooltip. */
@@ -122,6 +123,8 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   const [jumpLine, setJumpLine] = useState<number | undefined>(undefined);
   const validation = useOptionalValidation();
   const setDiagnostics = validation?.setDiagnostics;
+  // The engine functions Code calls are built in idle time once a Code tab shows, before the first completion.
+  useEffect(() => void scheduleCodeNodeApiBuild(), []);
 
   useEffect(() => {
     if (draft === code.source) return;

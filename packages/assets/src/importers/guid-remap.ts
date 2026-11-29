@@ -17,13 +17,13 @@ const TEXT_SLOT_TYPES = new Set(["string", "name", "text", "tag", "enum"]);
 
 const isTextSlot = (type: unknown): boolean => typeof type === "string" && TEXT_SLOT_TYPES.has(type);
 
-/** Components whose `text` places Texture images with `[img=<guid>]`. */
+/** Components whose `text` places Texture images with `[img=<guid>]` or `[img=<path>#<guid>]` (an Asset Reference). */
 const RICH_TEXT_COMPONENTS = new Set(["2DTextComponent", "2DRichTextComponent"]);
 
 function remapRichTextImages(text: string, remap: ReadonlyMap<string, string>): string {
-  return text.replace(/(\[img\s*=)([^\s\]]+)/gi, (tag, open: string, guid: string) => {
+  return text.replace(/(\[img\s*=)((?:[^\]#]*#)?)([^\s\]#]+)/gi, (tag, open: string, path: string, guid: string) => {
     const next = remap.get(guid);
-    return next ? `${open}${next}` : tag;
+    return next ? `${open}${path}${next}` : tag;
   });
 }
 

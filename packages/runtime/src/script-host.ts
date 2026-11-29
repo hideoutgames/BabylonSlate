@@ -203,7 +203,10 @@ export class ScriptHost {
       writeComponentVariable: (component: ActorComponent, name: string, value: unknown) =>
         this.writeComponentVariable(component, name, value),
     };
-    this.code = new CodeClassTable({ ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId] });
+    this.code = new CodeClassTable({
+      ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId],
+      bindGlobalEvent: (self, guid, run) => this.bindGlobalEvent(self, guid, run),
+    });
     this.hostMembers = createHostMembers({
       ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
       eventDeltaSeconds: () => this.eventDeltaSeconds,
@@ -327,6 +330,9 @@ export class ScriptHost {
     this.byClassId.clear();
     for (const [classId, entries] of prepared) this.byClassId.set(classId, entries);
     this.code.replace([...prepared.values()].flat());
+    // A reload drops Code bindings: their handlers belong to the classes it replaced.
+    for (const key of this.codeGlobalEventBindings) this.globalEvents.forget(key);
+    this.codeGlobalEventBindings.clear();
     this.clearLineageCaches();
     const retained = new Set(scripts.map((script) => script.assetGuid));
     for (const key of this.orphanFlowStates.keys()) if (!retained.has(key.split("\0", 1)[0]!)) this.orphanFlowStates.delete(key);
@@ -675,7 +681,28 @@ export class ScriptHost {
     return this.globalEvents.registered();
   }
 
+  /** Code bindings of this session (`Engine.GlobalEvents.bind`), dropped by a script reload. */
+  private readonly codeGlobalEventBindings = new Set<object>();
+
+  /**
+   * `Engine.GlobalEvents.bind`: `run` receives Global Event `guid` for `self`, after the receivers registered before
+   * it, until the returned function unbinds it, `self` is destroyed or released, or scripts reload.
+   */
+  private bindGlobalEvent(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void {
+    const key = {};
+    this.codeGlobalEventBindings.add(key);
+    this.globalEvents.register({
+      key, classId: self.classId, self, exact: true,
+      handler: { event: globalEventEntryName(guid), run: run as (args: Record<string, unknown>, ctx: unknown) => unknown },
+    });
+    return () => {
+      this.codeGlobalEventBindings.delete(key);
+      this.globalEvents.forget(key);
+    };
+  }
+
   private handlesGlobalEvent(receiver: GlobalEventReceiverSpec, event: string): boolean {
+    if (receiver.handler) return receiver.handler.event === event;
     if (!receiver.exact) return this.lifecycleScriptsFor(receiver.classId, event) !== undefined;
     const loaded = this.byClassId.get(receiver.classId);
     return !!loaded && loaded.some((entry) => this.entryPointsFor(entry, event).length > 0);
@@ -700,6 +727,24 @@ export class ScriptHost {
       (receiver) => {
         const self = receiver.self;
         if (self && !this.canInvokeOwner(self)) return;
+        if (receiver.handler) {
+          // A Code binding runs its handler as a call on its object: the class table makes it the call in progress.
+          const ctx = this.acquireContext(self, deltaSeconds, tickIndex, args);
+          let keepContext = false;
+          try {
+            const result = receiver.handler.run(args, ctx);
+            if (isThenable(result)) {
+              keepContext = true;
+              result.then(undefined, (error) => this.reportLatentError(error, self));
+            }
+          } catch (error) {
+            this.services.reportError(error);
+            if (isInfiniteLoopError(error)) throw error;
+          } finally {
+            if (!keepContext) this.releaseContext(ctx);
+          }
+          return;
+        }
         const loaded = receiver.exact ? this.byClassId.get(receiver.classId) : this.eventScriptsFor(receiver.classId, event, self);
         if (!loaded || loaded.length === 0) return;
         this.dispatchEvent(loaded, event, self, deltaSeconds, tickIndex, args, receiver.extras?.());

@@ -1102,6 +1102,17 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     if (!automaticBlobSweepAllowed(getHostPlatform(), projectService.storagePort.getCurrentFolder(), webLocks)) return;
     return scheduleAutomaticBlobSweep(projectService);
   }, [projectGuid, projectService, route]);
+  // A project with Code assets builds the engine functions Code calls in idle time, loaded off the boot path.
+  const hasCodeAssets = useMemo(() => {
+    void registryEpoch;
+    return route === "editor" && (assetRegistry?.list() ?? []).some((asset) => asset.header.type === CODE_ASSET_TYPE);
+  }, [assetRegistry, registryEpoch, route]);
+  useEffect(() => {
+    if (!hasCodeAssets) return;
+    import("../lib/code-api").then((module) => module.scheduleCodeNodeApiBuild()).catch(() => {
+      // Not built ahead: the first Code compile or completion builds it.
+    });
+  }, [hasCodeAssets]);
   const pluginDescriptors = projectService.plugins;
   const pluginDiagnostics = projectService.pluginGraphDiagnostics;
   const showPluginContent = documentService.getState().showPluginContent === true;

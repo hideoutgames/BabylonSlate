@@ -1,0 +1,68 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  buildNodeApi,
+  NODE_API_EXCLUDED_CATEGORIES,
+  NODE_API_NAMESPACES,
+  nodeApiManifest,
+  nodeApiMathFunctions,
+  type NodeApiManifest,
+} from "@haptic/scripting";
+import { createDefaultNodeRegistry } from "./index";
+
+/**
+ * The committed list of every function Code can call and every node it cannot, with the reason.
+ * A new, renamed or changed node changes it, so the change is deliberate: rerun this test with
+ * HAPTIC_UPDATE_NODE_API_MANIFEST=1 to write it, and review the diff (the docs reference page reads it).
+ */
+const MANIFEST = new URL("./node-api-manifest.json", import.meta.url);
+
+/** One line per function and per excluded node, so a change reads as a one-line diff. */
+function manifestText(manifest: NodeApiManifest): string {
+  const rows = (entries: readonly unknown[]) => entries.map((entry) => `    ${JSON.stringify(entry)}`).join(",\n");
+  return `{\n  "functions": [\n${rows(manifest.functions)}\n  ],\n  "excluded": [\n${rows(manifest.excluded)}\n  ]\n}\n`;
+}
+
+describe("the node API", () => {
+  const registry = createDefaultNodeRegistry();
+  const api = buildNodeApi(registry);
+
+  it("is the committed manifest", () => {
+    const built = nodeApiManifest(api);
+    if (process.env.HAPTIC_UPDATE_NODE_API_MANIFEST === "1") writeFileSync(MANIFEST, manifestText(built));
+    const committed = JSON.parse(readFileSync(MANIFEST, "utf8")) as NodeApiManifest;
+    expect(built).toEqual(committed);
+  });
+
+  it("decides about every node: exposed once or excluded with a reason", () => {
+    // Hand-written functions are no node's.
+    const exposed = api.functions.filter((fn) => !fn.handWritten).map((fn) => fn.id);
+    const excluded = api.excluded.map((entry) => entry.id);
+    expect(new Set(exposed).size).toBe(exposed.length);
+    expect(exposed.filter((id) => excluded.includes(id))).toEqual([]);
+    expect([...exposed, ...excluded].sort()).toEqual(registry.list().map((def) => def.id).sort());
+    for (const entry of api.excluded) expect(entry.reason.trim(), entry.id).not.toBe("");
+  });
+
+  it("names every category: a namespace, or the reason it has none", () => {
+    const categories = [...new Set(registry.list().map((def) => def.category))];
+    expect(categories.filter((category) => !(category in NODE_API_NAMESPACES) && !(category in NODE_API_EXCLUDED_CATEGORIES))).toEqual([]);
+    expect(Object.keys(NODE_API_NAMESPACES).filter((category) => category in NODE_API_EXCLUDED_CATEGORIES)).toEqual([]);
+  });
+
+  it("has no two functions of one name in a namespace, nor in Math", () => {
+    const calls = api.functions.map((fn) => `${fn.namespace}.${fn.name}`);
+    expect(calls.filter((call, index) => calls.indexOf(call) !== index)).toEqual([]);
+    expect(() => nodeApiMathFunctions(api, new Set(Object.getOwnPropertyNames(Math)))).not.toThrow();
+  });
+
+  it("generates each function as one valid JavaScript expression", () => {
+    const latent = new Function("__latent", "return 0;");
+    for (const fn of api.functions) {
+      // Each is the right side of a module constant; it must parse as an expression on its own.
+      expect(() => new Function("__latent", `"use strict"; return ${fn.source};`), fn.id).not.toThrow();
+      expect(typeof new Function("__latent", `"use strict"; return ${fn.source};`)(latent), fn.id).toBe("function");
+    }
+    expect(api.latentDriver).toMatch(/^var __latent = /);
+  });
+});
