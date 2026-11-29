@@ -95,7 +95,7 @@ describe("an idle main physics world", () => {
   /**
    * A session whose world idles until bodies arrive, against a control whose backend never reports idle (so it
    * steps every tick, as before idling existed): the bodies, removed and added again with a trigger overlap, must
-   * move, report contacts and answer traces bit for bit alike.
+   * move, report contacts and answer traces and overlaps bit for bit alike.
    */
   it.each(["3d", "2d"] as const)("simulates %s bodies that arrive after idle ticks exactly as a world that stepped all along", async (kind) => {
     const run = async (control: boolean) => {
@@ -111,6 +111,7 @@ describe("an idle main physics world", () => {
         }
         const hit = runtime.getPhysicsSync()!.lineTrace({ x: 0, y: 10, z: 0 }, { x: 0, y: -10, z: 0 });
         traces.push(hit.hit ? [hit.actorId, hit.location?.y, hit.distance] : false);
+        traces.push([...runtime.getPhysicsSync()!.sphereOverlap({ x: 0, y: 0.25, z: 0 }, 0.5).actorIds].sort());
       };
       const tick = (count: number) => { for (let index = 0; index < count; index++) { runtime.tick(); record(); } };
       const add = () => {
@@ -139,7 +140,7 @@ describe("an idle main physics world", () => {
     expect(idled.steps).toBe(215 - 20 - 14);
     expect(idled.contacts.some((event) => event.kind === "overlapBegin")).toBe(true);
     expect(idled.contacts.some((event) => event.kind === "overlapEnd")).toBe(true);
-    expect(idled.traces.filter(Boolean).length).toBeGreaterThan(0);
+    expect(idled.traces.some((entry) => Array.isArray(entry) && entry.includes("sensor"))).toBe(true);
     expect(idled.poses).toEqual(control.poses);
     expect(idled.contacts).toEqual(control.contacts);
     expect(idled.traces).toEqual(control.traces);
