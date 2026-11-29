@@ -112,7 +112,7 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
 
   return (
     <PanelFrame data-testid="code-source-panel">
-      <KeyboardAwareEditorArea className="bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
+      <KeyboardAwareEditorArea className="h-full bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
         <LazyCodeBodyEditor
           language="typescript"
           ariaLabel="Code"
