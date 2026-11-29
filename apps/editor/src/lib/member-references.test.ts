@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   countMemberReferences,
   type MemberReferenceDocument,
+  type MemberReferenceSlot,
   type MemberReferenceTarget,
 } from "./member-references";
 
@@ -266,3 +267,71 @@ describe("countMemberReferences for other kinds", () => {
     expect(countMemberReferences([{ kind: "animVariable", variableId: "speed" }], [elsewhere]).total).toBe(0);
   });
 });
+
+describe("countMemberReferences for stored values and component lookups", () => {
+  const level = doc("Level", {
+    actors: [
+      { id: "a", classId: "Spinner", properties: { Mode: "Fast", Config: { Rate: 4 } } },
+      { id: "b", classId: "Spinner", properties: { Mode: "Slow" } },
+      { id: "c", classId: "Turret", properties: { Modes: ["Fast"] } },
+    ],
+  });
+  const data = doc("Data", {
+    fields: [{ id: "f", name: "Saved", typeId: "enum", typeClassId: "e1", defaultValue: "Fast" }],
+    keys: [{ name: "Mode", type: { kind: "enumRef", guid: "e1" }, defaultValue: "Fast" }],
+    entries: [{ id: "row", values: { Speed: "Fast" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "e1" }] }],
+  });
+  const probe = doc("Probe", {
+    nodes: [node("set", "saveGame.setField", { fieldId: "saved", typeId: "enum", typeClassId: "e1", "default:value": "Fast" })],
+    edges: [],
+  });
+  const variables: Record<string, MemberReferenceSlot[]> = {
+    Spinner: [{ name: "Mode", typeId: "enum", typeClassId: "e1" }, { name: "Config", typeId: "struct", typeClassId: "s1" }],
+    // Turret inherits nothing here but declares an Array of the Enum.
+    Turret: [{ name: "Modes", typeId: "enum", typeClassId: "e1", container: "array" }],
+  };
+  const options = {
+    classVariables: (classId: string) => variables[classId],
+    graphPins: (type: string) => type === "saveGame.setField" ? [{ id: "value", direction: "in", type: { kind: "enumRef", guid: "e1" } }] : undefined,
+  };
+
+  it.each<[string, MemberReferenceTarget, MemberReferenceDocument[], Array<[string, number]>]>([
+    ["placed actors' Enum values, single and in an Array", { kind: "enumMember", enumGuid: "e1", memberName: "Fast" }, [level], [["Level", 2]]],
+    ["a placed actor's Structure value that sets the field", { kind: "structField", structGuid: "s1", fieldName: "Rate" }, [level], [["Level", 1]]],
+    ["field, key and Data Tree values of the Enum", { kind: "enumMember", enumGuid: "e1", memberName: "Fast" }, [data], [["Data", 3]]],
+    ["a pin default typed from the node catalog when no pin list is saved", { kind: "enumMember", enumGuid: "e1", memberName: "Fast" }, [probe], [["Probe", 1]]],
+  ])("counts %s", (_label, target, docs, expected) => {
+    expect(countMemberReferences([target], docs, options).byAsset.map((entry) => [entry.assetName, entry.count])).toEqual(expected);
+  });
+
+  const lookups = (componentClassId: string) => ({
+    assetGuid: "walker",
+    assetName: "Walker",
+    isThisAsset: true,
+    selfClassId: "Walker",
+    content: {
+      nodes: [
+        node("named", "component.getNamed", { componentClassId, implicitSelf: true }),
+        node("first", "component.getFirstOfType", { "default:classId": componentClassId }),
+        node("other", "component.getNamed", { componentClassId, implicitSelf: false }),
+      ],
+      edges: [],
+    },
+  });
+  const componentParents: Record<string, string> = { MovementComponent: "ActorComponent", WalkMovement: "MovementComponent" };
+  const lookupParentOf = (id: string) => componentParents[id] ?? null;
+
+  it.each<[string, string[], number]>([
+    ["the last component of the class asked for goes", [], 2],
+    ["another component of that class stays", ["MovementComponent"], 0],
+    ["a component of a subclass of it stays", ["WalkMovement"], 0],
+  ])("counts Self lookups by class when %s", (_label, remainingClassIds, expected) => {
+    const result = countMemberReferences(
+      [{ kind: "componentLookup", classId: "Walker", deletedClassIds: ["MovementComponent"], remainingClassIds }],
+      [lookups("MovementComponent")],
+      { parentOf: lookupParentOf },
+    );
+    expect(result.total).toBe(expected);
+  });
+});
+

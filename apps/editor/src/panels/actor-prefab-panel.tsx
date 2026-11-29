@@ -256,7 +256,16 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     deleteCheck.requestDelete({
       owner: doc && ownClassId ? { path: doc.ref.path, content: doc.content, selfClassId: ownClassId } : null,
       targets: ownClassId
-        ? [...doomed].map((componentId) => ({ kind: "component" as const, classId: ownClassId, componentId }))
+        ? [
+            ...[...doomed].map((componentId) => ({ kind: "component" as const, classId: ownClassId, componentId })),
+            // Lookups by class on Self break when the last component of that class goes.
+            {
+              kind: "componentLookup" as const,
+              classId: ownClassId,
+              deletedClassIds: components.filter((component) => doomed.has(component.id)).map((component) => component.classId),
+              remainingClassIds: components.filter((component) => !doomed.has(component.id)).map((component) => component.classId),
+            },
+          ]
         : [],
       label: single ? prefabComponentLabelParts(single).name : `${doomed.size} Components`,
       plural: !single,

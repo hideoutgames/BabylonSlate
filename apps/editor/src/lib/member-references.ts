@@ -23,6 +23,12 @@ export type MemberReferenceTarget =
   /** A Script Interface the Class implements: Calls of it on Self. */
   | { kind: "interface"; classId: string; interfaceGuid: string }
   | { kind: "component"; classId: string; componentId: string }
+  /**
+   * Get Component Ref, Get Component and Get First Component Of Type on Self
+   * that look a component up by class: broken when the delete removes the
+   * Class's last component of the class they ask for.
+   */
+  | { kind: "componentLookup"; classId: string; deletedClassIds: readonly string[]; remainingClassIds: readonly string[] }
   | { kind: "structField"; structGuid: string; fieldName: string }
   | { kind: "enumMember"; enumGuid: string; memberName: string }
   | { kind: "interfaceMethod"; interfaceGuid: string; methodName: string }
@@ -56,11 +62,31 @@ export type MemberReferenceResult = {
   unchecked: number;
 };
 
+/** A typed value slot: a variable, field, pin or key declaration. */
+export type MemberReferenceSlot = {
+  name: string;
+  propertyKey?: string;
+  typeId?: string;
+  typeClassId?: string;
+  container?: string;
+  keyTypeId?: string;
+  keyTypeClassId?: string;
+};
+
+export type MemberReferencePin = { id: string; direction?: string; type?: unknown };
+
 export type MemberReferenceOptions = {
   /** Parent of a class id; used to tell a subclass reference from an unrelated one. */
   parentOf?: (classId: string) => string | null | undefined;
   /** Function graphs of this asset deleted in the same action: what they hold is not counted. */
   deletedFunctionIds?: ReadonlySet<string>;
+  /** A node's pins from the node catalog, for nodes whose document stores no `__pins`. */
+  graphPins?: (nodeType: string, data: Record<string, unknown>) => readonly MemberReferencePin[] | undefined;
+  /**
+   * A class's own declared variables, for values set on placed actors and
+   * components. Classes among the scanned documents use their content instead.
+   */
+  classVariables?: (classId: string) => readonly MemberReferenceSlot[] | undefined;
 };
 
 /** Whether a target is only ever referenced from its own asset. */
@@ -77,6 +103,7 @@ export function referenceTargetClassId(target: MemberReferenceTarget): string | 
     case "dispatcher":
     case "interface":
     case "component":
+    case "componentLookup":
       return target.classId || undefined;
     default:
       return undefined;
@@ -155,6 +182,12 @@ type MatchContext = {
   inHierarchy: (classId: string | undefined, targetClassId: string) => boolean;
   /** Functions this document's own class declares, by name. */
   declaredFunctions: ReadonlySet<string>;
+  /** The node's pins: stored, else from the catalog. */
+  pinsOf: (node: GraphNode) => readonly MemberReferencePin[];
+  /** Whether class `classId` is `ancestorId` or derives from it. */
+  isA: (classId: string, ancestorId: string) => boolean;
+  /** Component classes this document's own class adds (a subclass adding its own answers a lookup). */
+  ownComponentClassIds: readonly string[];
 };
 
 /** The class a node acts on: its bound class, else the document's own (Self). */
@@ -175,13 +208,19 @@ function hasPinDefault(node: GraphNode, pinId: string): boolean {
   return node.data[`default:${pinId}`] !== undefined;
 }
 
-/** Enum-typed input pins whose stored default is `memberName`. */
-function holdsEnumDefault(node: GraphNode, enumGuid: string, memberName: string): boolean {
-  const pins = Array.isArray(node.data.__pins) ? node.data.__pins : [];
+/** Input pins of `kind` (`enumRef` / `structRef`) and `guid` whose stored default satisfies `holds`. */
+function holdsTypedDefault(
+  node: GraphNode,
+  pins: readonly MemberReferencePin[],
+  kind: "enumRef" | "structRef",
+  guid: string,
+  holds: (value: unknown) => boolean,
+): boolean {
   return pins.some((pin) => {
-    if (!isRecord(pin) || !isRecord(pin.type)) return false;
-    if (pin.type.kind !== "enumRef" || pin.type.guid !== enumGuid) return false;
-    return node.data[`default:${String(pin.id)}`] === memberName;
+    if (!isRecord(pin.type) || pin.type.kind !== kind || pin.type.guid !== guid) return false;
+    if (pin.direction === "out") return false;
+    const value = node.data[`default:${pin.id}`];
+    return value !== undefined && holds(value);
   });
 }
 
@@ -222,7 +261,18 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     case "component":
       if (node.data.componentId !== target.componentId) return false;
       return ctx.inHierarchy(nodeClassId(node, doc), target.classId);
+    case "componentLookup": {
+      const lookup = selfComponentLookupClass(node, ctx.slice);
+      if (!lookup || !ctx.inHierarchy(doc.selfClassId, target.classId)) return false;
+      const answers = (classId: string) => ctx.isA(classId, lookup);
+      // Broken only when the last component that answers it goes, and a subclass adds none of its own.
+      return target.deletedClassIds.some(answers) && !target.remainingClassIds.some(answers) &&
+        (doc.isThisAsset || !ctx.ownComponentClassIds.some(answers));
+    }
     case "structField": {
+      const field = target.fieldName;
+      if (holdsTypedDefault(node, ctx.pinsOf(node), "structRef", target.structGuid,
+        (value) => isRecord(value) && Object.hasOwn(value, field))) return true;
       if (node.data.structGuid !== target.structGuid) return false;
       if (node.type === "struct.make") {
         const pinId = memberArgPinId(target.fieldName, MAKE_FIXED_PINS);
@@ -234,7 +284,8 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       return false;
     }
     case "enumMember": {
-      if (holdsEnumDefault(node, target.enumGuid, target.memberName)) return true;
+      if (holdsTypedDefault(node, ctx.pinsOf(node), "enumRef", target.enumGuid,
+        (value) => value === target.memberName)) return true;
       if (node.data.enumGuid !== target.enumGuid) return false;
       if (node.type === "enum.make") return node.data.value === target.memberName;
       if (node.type === "enum.switch") {
@@ -263,18 +314,121 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
   }
 }
 
-/** Member rows (not nodes) a delete leaves broken: Interface implementations and Enum variable defaults. */
+/** The class a lookup node asks Self for, when it looks a component up by a class literal on Self. */
+function selfComponentLookupClass(node: GraphNode, slice: GraphSlice): string | undefined {
+  if (node.type === "component.getNamed") {
+    return node.data.implicitSelf === true ? text(node.data.componentClassId) || "ActorComponent" : undefined;
+  }
+  if (node.type !== "component.get" && node.type !== "component.getFirstOfType") return undefined;
+  // A wired Class or Target is not known here.
+  if (edgeTouches(slice, node.id, "classId", "target")) return undefined;
+  if (node.type === "component.get" && edgeTouches(slice, node.id, "actor", "target")) return undefined;
+  return text(node.data["default:classId"]) || undefined;
+}
+
+/** Member rows (not nodes) a delete leaves broken: Interface implementations. */
 function memberMatches(target: MemberReferenceTarget, member: Record<string, unknown>): boolean {
   if (target.kind === "interfaceMethod") {
     const implemented = member.implementsInterface;
     return member.kind === "function" && isRecord(implemented) &&
       implemented.assetGuid === target.interfaceGuid && implemented.methodName === target.methodName;
   }
-  if (target.kind === "enumMember") {
-    return member.kind === "variable" && member.typeId === "enum" &&
-      member.typeClassId === target.enumGuid && member.defaultValue === target.memberName;
-  }
   return false;
+}
+
+type ValueTarget = Extract<MemberReferenceTarget, { kind: "enumMember" | "structField" }>;
+
+/** Whether a value stored in `slot` holds the Enum member or sets the Structure field. */
+function slotHolds(slot: MemberReferenceSlot, value: unknown, target: ValueTarget): boolean {
+  if (value === undefined || value === null) return false;
+  const typed = (typeId: string | undefined, typeClassId: string | undefined) =>
+    target.kind === "enumMember"
+      ? typeId === "enum" && typeClassId === target.enumGuid
+      : typeId === "struct" && typeClassId === target.structGuid;
+  const one = (entry: unknown) =>
+    target.kind === "enumMember" ? entry === target.memberName : isRecord(entry) && Object.hasOwn(entry, target.fieldName);
+  const items = Array.isArray(value) ? value : [];
+  if (slot.container === "map") {
+    // Map defaults are `{ key, value }` entries.
+    return items.some((entry) => isRecord(entry) &&
+      ((typed(slot.typeId, slot.typeClassId) && one(entry.value)) ||
+        (typed(slot.keyTypeId, slot.keyTypeClassId) && one(entry.key))));
+  }
+  if (!typed(slot.typeId, slot.typeClassId)) return false;
+  return slot.container === "array" ? items.some(one) : one(value);
+}
+
+function slotOfPinType(name: string, type: unknown): MemberReferenceSlot | null {
+  if (!isRecord(type)) return null;
+  const single = (spec: Record<string, unknown>) =>
+    spec.kind === "enumRef" ? { typeId: "enum", typeClassId: String(spec.guid) }
+      : spec.kind === "structRef" ? { typeId: "struct", typeClassId: String(spec.guid) } : null;
+  if (type.kind === "array" && isRecord(type.element)) {
+    const element = single(type.element);
+    return element ? { name, ...element, container: "array" } : null;
+  }
+  const slot = single(type);
+  return slot ? { name, ...slot } : null;
+}
+
+function slotsOf(rows: unknown): MemberReferenceSlot[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row) => isRecord(row) && typeof row.name === "string" ? [row as unknown as MemberReferenceSlot] : []);
+}
+
+/**
+ * Stored values that hold an Enum member or set a Structure field outside graph
+ * nodes: declared defaults (Class variables, Structure and Data Definition fields,
+ * Save Game fields, function inputs), Blackboard key defaults, property values
+ * on placed actors, components and tree nodes (by their class's variables), and
+ * Data Tree entry values (by the entry's schema).
+ */
+function forEachStoredValue(
+  content: unknown,
+  slotsForClass: (classId: string) => readonly MemberReferenceSlot[],
+  visit: (holder: object, slot: MemberReferenceSlot, value: unknown) => void,
+): void {
+  const walk = (value: unknown, depth: number) => {
+    if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return;
+    if (Array.isArray(value)) {
+      for (const entry of value) if (typeof entry === "object" && entry !== null) walk(entry, depth + 1);
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    if (Object.hasOwn(record, "defaultValue")) {
+      if (typeof record.typeId === "string") visit(record, record as unknown as MemberReferenceSlot, record.defaultValue);
+      const pinSlot = slotOfPinType(String(record.name ?? ""), record.type);
+      if (pinSlot) visit(record, pinSlot, record.defaultValue);
+    }
+    if (typeof record.classId === "string" && isRecord(record.properties)) {
+      const properties = record.properties;
+      for (const slot of slotsForClass(record.classId)) {
+        const key = slot.propertyKey ?? slot.name;
+        if (Object.hasOwn(properties, key)) visit(record, slot, properties[key]);
+      }
+    }
+    if (isRecord(record.values) && Array.isArray(record.schema)) {
+      for (const slot of slotsOf(record.schema)) {
+        if (Object.hasOwn(record.values, slot.name)) visit(record, slot, record.values[slot.name]);
+      }
+    }
+    for (const child of Object.values(record)) {
+      if (typeof child === "object" && child !== null) walk(child, depth + 1);
+    }
+  };
+  walk(content, 0);
+}
+
+/** A document's own declared variables: a Class graph's, or a Scene script's. */
+function documentVariables(content: unknown): MemberReferenceSlot[] {
+  const graph = isRecord(content) && isRecord(content.script) ? content.script : content;
+  if (!isRecord(graph) || !Array.isArray(graph.members)) return [];
+  return slotsOf(graph.members.filter((member) => isRecord(member) && member.kind === "variable" && !member.functionId));
+}
+
+function componentClassIds(content: unknown): string[] {
+  if (!isRecord(content) || !Array.isArray(content.components)) return [];
+  return content.components.flatMap((component) => isRecord(component) && typeof component.classId === "string" ? [component.classId] : []);
 }
 
 /** Behaviour Tree nodes, decorators and services whose key fields name the key. */
@@ -312,9 +466,21 @@ export function countDocumentReferences(
   options: MemberReferenceOptions = {},
 ): number {
   const parentOf = options.parentOf ?? (() => null);
-  const inHierarchy = (classId: string | undefined, targetClassId: string) =>
-    Boolean(classId) && walkAncestry(classId, parentOf).includes(targetClassId);
+  const isA = (classId: string, ancestorId: string) => walkAncestry(classId, parentOf).includes(ancestorId);
+  const inHierarchy = (classId: string | undefined, targetClassId: string) => Boolean(classId) && isA(classId!, targetClassId);
   const declaredFunctions = declaredFunctionNames(doc.content);
+  const ownComponentClassIds = componentClassIds(doc.content);
+  const pinsOf = (node: GraphNode): readonly MemberReferencePin[] => {
+    if (Array.isArray(node.data.__pins)) {
+      return node.data.__pins.flatMap((pin) => isRecord(pin) && typeof pin.id === "string" ? [pin as MemberReferencePin] : []);
+    }
+    const type = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
+    try {
+      return options.graphPins?.(type, node.data) ?? [];
+    } catch {
+      return [];
+    }
+  };
   // Function graphs this delete removes, including each deleted function's own body.
   const skipped = new Set(doc.isThisAsset ? options.deletedFunctionIds ?? [] : []);
   if (doc.isThisAsset) {
@@ -325,7 +491,7 @@ export function countDocumentReferences(
   const found = new Set<object>();
   forEachGraphSlice(doc.content, (slice, functionId) => {
     if (functionId && skipped.has(functionId)) return;
-    const ctx: MatchContext = { doc, slice, functionId, inHierarchy, declaredFunctions };
+    const ctx: MatchContext = { doc, slice, functionId, inHierarchy, declaredFunctions, pinsOf, isA, ownComponentClassIds };
     for (const node of slice.nodes) {
       if (scoped.some((target) => nodeMatches(target, node, ctx))) found.add(node);
     }
@@ -335,6 +501,14 @@ export function countDocumentReferences(
       if (scoped.some((target) => memberMatches(target, member))) found.add(member);
     }
   });
+  const valueTargets = scoped.filter((target): target is ValueTarget => target.kind === "enumMember" || target.kind === "structField");
+  if (valueTargets.length > 0) {
+    const slotsForClass = (classId: string) =>
+      walkAncestry(classId, parentOf).flatMap((id) => options.classVariables?.(id) ?? []);
+    forEachStoredValue(doc.content, slotsForClass, (holder, slot, value) => {
+      if (valueTargets.some((target) => slotHolds(slot, value, target))) found.add(holder);
+    });
+  }
   let count = found.size;
   for (const target of scoped) {
     if (target.kind === "blackboardKey") count += countBlackboardKeyUses(doc.content, target);
@@ -349,8 +523,14 @@ export function countMemberReferences(
   options: MemberReferenceOptions & { unchecked?: number } = {},
 ): MemberReferenceResult {
   const byAsset: MemberReferenceAsset[] = [];
+  // Classes among the documents declare their variables as they are now, unsaved edits included.
+  const declared = new Map(documents.flatMap((doc) => doc.selfClassId ? [[doc.selfClassId, documentVariables(doc.content)] as const] : []));
+  const scanOptions: MemberReferenceOptions = {
+    ...options,
+    classVariables: (classId) => declared.get(classId) ?? options.classVariables?.(classId),
+  };
   for (const doc of documents) {
-    const count = countDocumentReferences(targets, doc, options);
+    const count = countDocumentReferences(targets, doc, scanOptions);
     if (count > 0) {
       byAsset.push({ assetGuid: doc.assetGuid, assetName: doc.assetName, count, isThisAsset: doc.isThisAsset });
     }
