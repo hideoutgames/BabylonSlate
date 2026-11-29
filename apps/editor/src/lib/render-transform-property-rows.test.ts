@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, renderTransformOf, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { componentPropertyRows, type ComponentPropertyContext } from "./component-property-rows";
-import { actorRenderTransformPropertyRows } from "./render-transform-property-rows";
+import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "./render-transform-property-rows";
 
 const context: ComponentPropertyContext = { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: "2d", onPickAsset: () => {} };
 const row = <K extends PropertyRow["kind"]>(rows: PropertyRow[], id: string, kind: K) => {
@@ -44,18 +44,18 @@ describe("Render Transform rows", () => {
     expect(doc.get().map((actor) => actor.renderTransform?.translation)).toEqual([[0, 5], [4, 5]]);
   });
 
-  it("puts Render rows last on a 2D component's card, writes its renderTransform property and skips layout boxes", () => {
+  it("gives a 2D component its own Render Transform rows, kept out of its card's property rows, and none for layout boxes", () => {
     const writes: Array<[string, unknown]> = [];
     const panel: SerializedComponent = { id: "panel", classId: "2DPanelComponent", properties: { renderTransform: renderTransformOf({ shear: [10, 0] }) } };
-    const rows = componentPropertyRows("actor", panel, (property, value) => writes.push([property, value]), context);
-    const labels = rows.map((entry) => entry.label);
-    expect(labels.slice(-5)).toEqual(["Render Translation", "Render Rotation", "Render Scale", "Render Shear", "Render Pivot"]);
-    // The raw property is not listed as a row of its own.
-    expect(labels.filter((label) => /renderTransform/i.test(label))).toEqual([]);
+    const rows = componentRenderTransformPropertyRows("actor", panel, (property, value) => writes.push([property, value]));
+    expect(rows.map((entry) => entry.label)).toEqual(["Translation", "Rotation", "Scale", "Shear", "Pivot"]);
     expect(row(rows, "actor-panel-render-shear", "vector3").value).toEqual([10, 0, 0]);
     row(rows, "actor-panel-render-pivot", "vector3").onChange([0, 0, 0]);
     expect(writes).toEqual([["renderTransform", renderTransformOf({ shear: [10, 0], pivot: [0, 0] })]]);
+    // The card's own rows never list the raw property or these rows.
+    const own = componentPropertyRows("actor", panel, () => {}, context).map((entry) => entry.id);
+    expect(own.filter((id) => /render/i.test(id))).toEqual([]);
     const box: SerializedComponent = { id: "box", classId: "2DVerticalBoxComponent", properties: {} };
-    expect(componentPropertyRows("actor", box, () => {}, context).some((entry) => entry.label.startsWith("Render "))).toBe(false);
+    expect(componentRenderTransformPropertyRows("actor", box, () => {})).toEqual([]);
   });
 });

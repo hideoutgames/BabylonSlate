@@ -35,6 +35,7 @@ import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
 import { slottedComponentTransformRows } from "../lib/overlay-slot-property-rows";
+import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   componentPropertyRows,
@@ -220,6 +221,7 @@ export function PrefabComponentDetails({
     ? particleParameterOverrideRows(PREFAB_ROOT_ID, component,
       particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate)
     : [];
+  const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate);
   return (
     <div
       className="flex flex-col gap-3 p-3"
@@ -261,6 +263,9 @@ export function PrefabComponentDetails({
         />
         {parameterRows.length ? (
           <PropertyGrid title="Parameters" rows={parameterRows} data-testid={`particle-parameters-grid-${component.id}`} />
+        ) : null}
+        {renderTransformRows.length ? (
+          <PropertyGrid title="Render Transform" rows={renderTransformRows} data-testid={`render-transform-grid-${component.id}`} />
         ) : null}
         {component.classId === "2DDropdownComponent" ? <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} /> : null}
         {component.classId === "2DPanelComponent" ? (
@@ -367,6 +372,9 @@ export function PrefabComponentsDetails({
       ), component, shared.components));
   const rows = merge((component, update) =>
     componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }));
+  const renderTransformRows = selected.every((component) => hasComponentRenderTransform(component.classId))
+    ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update))
+    : [];
   const parameterRows = selected.every((component) => component.classId === "ParticleComponent")
     ? merge((component, update) => particleParameterOverrideRows(PREFAB_ROOT_ID, component,
       particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update))
@@ -383,6 +391,9 @@ export function PrefabComponentsDetails({
         {rows.length > 0 ? <PropertyGrid rows={rows} data-testid="inspector-prefab-multi-properties" /> : null}
         {parameterRows.length > 0 ? (
           <PropertyGrid title="Parameters" rows={parameterRows} data-testid="particle-parameters-grid-multi" />
+        ) : null}
+        {renderTransformRows.length > 0 ? (
+          <PropertyGrid title="Render Transform" rows={renderTransformRows} data-testid="render-transform-grid-multi" />
         ) : null}
       </div>
       <PrefabAssetPicker

@@ -11,7 +11,7 @@ import type { SnapshotSceneBinding } from "./snapshot-binding";
 
 const at = (matrix: Matrix, x: number, y: number) => {
   const point = Vector3.TransformCoordinates(new Vector3(x, y, 0), matrix);
-  return [Number(point.x.toFixed(6)), Number(point.y.toFixed(6))];
+  return [Number(point.x.toFixed(6)) + 0, Number(point.y.toFixed(6)) + 0];
 };
 const roll = (degrees: number) => Quaternion.RotationAxis(Vector3.Forward(), degrees * Math.PI / 180);
 const rollZ = (degrees: number): [number, number, number, number] => {
@@ -59,6 +59,17 @@ describe("render transforms on Babylon nodes", () => {
     expect(at(quad.computeWorldMatrix(true), 0.5, -0.5)).toEqual([7, -2]);
     setNodeRenderTransform(quad, null);
     expect(at(quad.computeWorldMatrix(true), 0.5, -0.5)).toEqual([2, -2]);
+  });
+
+  it("turns counter-clockwise on screen and pivots on the drawn top-left under a mirroring negative scale", () => {
+    const quad = MeshBuilder.CreatePlane("quad", { size: 1 }, scene);
+    quad.scaling.set(-2, 1, 1);
+    setNodeRenderTransform(quad, { actor: renderTransformOf({ rotation: 90 }) });
+    // The drawn left edge's middle (-1, 0) turns counter-clockwise to (0, -1).
+    expect(at(quad.computeWorldMatrix(true), 0.5, 0)).toEqual([0, -1]);
+    // Pivot 0, 0 is the drawn top-left (-1, 0.5): doubling about it sends the drawn bottom-right (1, -0.5) to (3, -1.5).
+    setNodeRenderTransform(quad, { actor: renderTransformOf({ scale: [2, 2], pivot: [0, 0] }) });
+    expect(at(quad.computeWorldMatrix(true), -0.5, -0.5)).toEqual([3, -1.5]);
   });
 
   it("draws a flat child root as a Babylon child of its parent would (Play matches the editor)", () => {

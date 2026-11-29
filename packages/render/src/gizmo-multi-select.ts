@@ -1,6 +1,8 @@
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { DeepImmutable } from "@babylonjs/core/types";
+import { renderLayoutWorldMatrix } from "./render-transform";
 
 const scratchScale = new Vector3();
 const scratchRotation = new Quaternion();
@@ -69,7 +71,9 @@ export function applyWorldDeltaToMesh(
   const parent = mesh.parent;
   if (parent) {
     parent.computeWorldMatrix(true);
-    parent.getWorldMatrix().invertToRef(scratchParentInverse);
+    // Laid-out poses throughout: a render transform moves only what is drawn, never what a drag writes.
+    if (isTransformNode(parent)) renderLayoutWorldMatrix(parent, scratchParentInverse).invertToRef(scratchParentInverse);
+    else parent.getWorldMatrix().invertToRef(scratchParentInverse);
     newWorld.multiplyToRef(scratchParentInverse, scratchLocal);
     local = scratchLocal;
   }
@@ -97,10 +101,10 @@ export function beginGizmoMultiSelectDrag(
   if (!attached) return null;
   attached.computeWorldMatrix(true);
   return {
-    pivotStartWorld: attached.getWorldMatrix().clone(),
+    pivotStartWorld: renderLayoutWorldMatrix(attached),
     followers: followerMeshes.map((mesh) => {
       mesh.computeWorldMatrix(true);
-      return { mesh, startWorld: mesh.getWorldMatrix().clone() };
+      return { mesh, startWorld: renderLayoutWorldMatrix(mesh) };
     }),
   };
 }
@@ -110,7 +114,7 @@ export function applyGizmoMultiSelectDrag(
   attached: AbstractMesh,
 ): void {
   attached.computeWorldMatrix(true);
-  applyGizmoMultiSelectDragTo(drag, attached.getWorldMatrix());
+  applyGizmoMultiSelectDragTo(drag, renderLayoutWorldMatrix(attached, scratchPivotWorld));
 }
 
 /** Followers take the delta that brings the pivot from its start to `pivotWorld`. */
@@ -125,6 +129,8 @@ export function applyGizmoMultiSelectDragTo(
 }
 
 const scratchComposed = Matrix.Identity();
+const scratchParentLayout = Matrix.Identity();
+const isTransformNode = (node: unknown): node is TransformNode => typeof (node as TransformNode | null)?.getPivotMatrix === "function";
 const scratchPivotWorld = Matrix.Identity();
 const scratchStartScale = new Vector3();
 const scratchStartRotation = new Quaternion();
@@ -151,7 +157,8 @@ export function axisScaledPivotWorld(
   const parent = mesh.parent;
   if (!parent) return scratchPivotWorld.copyFrom(scratchComposed);
   parent.computeWorldMatrix(true);
-  return scratchComposed.multiplyToRef(parent.getWorldMatrix(), scratchPivotWorld);
+  const parentWorld = isTransformNode(parent) ? renderLayoutWorldMatrix(parent, scratchParentLayout) : parent.getWorldMatrix();
+  return scratchComposed.multiplyToRef(parentWorld, scratchPivotWorld);
 }
 
 export function readMeshLocalTransform(mesh: AbstractMesh): {
