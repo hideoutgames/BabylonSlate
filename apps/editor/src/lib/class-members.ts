@@ -53,6 +53,10 @@ export {
   classAllowsMemberKind,
   functionLibraryShowsEventGraphEmpty,
   nextNewMemberName,
+  SCENE_ACTORS_FOLDER_KEY,
+  SCENE_ACTORS_FOLDER_LABEL,
+  sceneActorRows,
+  type SceneActorRow,
   variableFieldsForPickerType,
 } from "./class-member-sections";
 export {
@@ -62,6 +66,8 @@ export {
   dispatcherNodeData,
   freeDispatcherEventName,
   type DispatcherDropAction,
+  addOwnedActorGetNode,
+  type OwnedActorGetTarget,
   addVariableAccessNode,
   convertVariableGetNode,
   isObjectInstanceVariableType,

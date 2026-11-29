@@ -680,6 +680,34 @@ describe("validateGraphs", () => {
     expect(diags.some((d) => d.code === "member.missing_event")).toBe(true);
   });
 
+  it("errors member.read_only_variable for a Set of a read-only variable, never for its Get", () => {
+    const variableId = "engine:2DJoystickComponent:var:movementVector2D";
+    const properties = { variableId, variableName: "Movement Vector 2D", classId: "2DJoystickComponent", propertyKey: "movementVector2D" };
+    const vec2 = { kind: "vec2" } as const;
+    const graph: LogicGraph = {
+      id: "main",
+      kind: "event",
+      nodes: [
+        flowEntry(),
+        { id: "get", typeId: "variables.get", position: { x: 0, y: 80 }, pins: [pin("value", "Movement Vector 2D", "out", vec2)], properties },
+        { id: "set", typeId: "variables.set", position: { x: 200, y: 0 }, properties, pins: [
+          pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), pin("value", "Movement Vector 2D", "in", vec2),
+        ] },
+      ],
+      edges: [
+        execThen("entry", "set"),
+        { id: "data", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "set", targetPinId: "value" },
+      ],
+    };
+    const diags = (getOnly: boolean) => validateGraphs([graph], {
+      assetGuid: "a",
+      classId: "Hero",
+      members: [{ id: variableId, name: "Movement Vector 2D", kind: "variable", classId: "2DJoystickComponent", getOnly }],
+    }).filter((d) => d.code === "member.read_only_variable");
+    expect(diags(true).map((d) => d.nodeId)).toEqual(["set"]);
+    expect(diags(false)).toEqual([]);
+  });
+
   it("errors event.missing_component when a bound event's component is gone", () => {
     const graph: LogicGraph = {
       id: "main",

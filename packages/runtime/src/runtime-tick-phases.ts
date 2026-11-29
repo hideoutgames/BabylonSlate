@@ -11,7 +11,7 @@ import type { RuntimeComposition } from "./runtime-composition";
  * so a dilation change made during the tick applies from the next tick.
  * Phases, in order:
  * 1. Input: drain and resolve queued input, reset prints, log gamepad changes.
- * 2. World (timed): tweens, text reveal, painters, Scene Layer focus, the
+ * 2. World (timed): tweens, text reveal, painters, 2D Joystick vectors, Scene Layer focus, the
  *    World tick (actors, then physics through `onPhysics`), deferred owner
  *    work and streamed Scenes. The tick ends here when it stopped the session.
  * 3. Scene systems (timed): tween cleanup, Delays, animation graphs, tile
@@ -104,6 +104,8 @@ function tickWorld(rt: RuntimeComposition, pending: readonly RawInputEvent[], si
   rt.textAppear.advance(rt.world, simDt, canTickActor);
   rt.painters.beginFrame(rt.world, canTickActor);
   try {
+    // Before any script ticks: Event Tick reads this tick's stick, as its Input Axis values do.
+    rt.overlay.tickJoysticks(rt.resolver);
     rt.overlay.tickFocus(pending, rt.resolvedInput, simDt);
     rt.world.tick();
     // World committed actors queued by this tick; deliver their deferred

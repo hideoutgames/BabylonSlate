@@ -39,6 +39,7 @@ import { animExitTimeReached } from "@haptic/anim-graph";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { createUnavailableEditorDataApi } from "@haptic/scripting";
 import { RuntimeDataCatalog } from "./data-catalog";
+import { JOYSTICK_2D_VECTOR_KEY } from "./joystick2d-runtime";
 import { captureActorReferences, setCaptureProperty } from "./render-targets";
 import { callNativeComponentFunction, type ComponentFunctionHost } from "./script-component-functions";
 import type {
@@ -492,6 +493,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         if (name === "insideFrustum" && object instanceof ActorComponent && object.classId === "MeshComponent") {
           return services.insideFrustum?.(object) ?? false;
         }
+        // Published from the joystick's first tick; a Begin Play before it reads the released stick.
+        if (object instanceof ActorComponent && object.classId === "2DJoystickComponent" && name === JOYSTICK_2D_VECTOR_KEY &&
+          object.getVariable(name) === undefined) return { x: 0, y: 0 };
         if (object instanceof ActorComponent && object.classId === "RenderTargetCaptureComponent" && name === "actorIds") {
           return host.canInvokeOwner(object) ? captureActorReferences(object, (id) => services.findActor?.(id)) : [];
         }
