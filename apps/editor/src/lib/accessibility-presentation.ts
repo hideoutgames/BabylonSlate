@@ -6,18 +6,20 @@ import {
   systemPrefersReducedMotion,
 } from "@haptic/editor-kit";
 import type { EngineSettings } from "@haptic/vfs";
+import { setTextAutoCorrect } from "./text-auto-correct";
 
 /** The `--touch-target` token Touch Target Size multiplies. */
 export const BASE_TOUCH_TARGET_PX = 44;
 
 export type AccessibilityPresentation = Pick<
   EngineSettings,
-  "touchTargetScale" | "textSizePercent" | "holdTimeMs" | "doubleTapTimeMs" | "numberSnapStrength"
+  "touchTargetScale" | "textSizePercent" | "holdTimeMs" | "doubleTapTimeMs" | "numberSnapStrength" | "textAutoCorrect"
 >;
 
 /**
  * Applies the Engine Settings → Accessibility values that live outside React:
- * the root touch target and font size, gesture timing and scrub snapping.
+ * the root touch target and font size, gesture timing, scrub snapping and
+ * Auto-Correct in the document's text fields.
  * Defaults clear the root overrides so the stylesheet tokens apply.
  */
 export function applyAccessibilityPresentation(
@@ -29,6 +31,7 @@ export function applyAccessibilityPresentation(
   root.style.fontSize = settings.textSizePercent === 100 ? "" : `${settings.textSizePercent}%`;
   setGestureTiming({ holdMs: settings.holdTimeMs, doubleTapMs: settings.doubleTapTimeMs });
   setScrubSnapStrength(settings.numberSnapStrength);
+  setTextAutoCorrect(settings.textAutoCorrect, root.ownerDocument);
 }
 
 /**

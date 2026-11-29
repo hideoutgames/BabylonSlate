@@ -17,6 +17,7 @@ import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-sett
 import type { EngineSettings } from "@haptic/vfs";
 import { AppSettingsProvider, useAppSettings } from "./app-settings-context";
 import { EditorThemeProvider } from "./theme-context";
+import { setTextAutoCorrect } from "../lib/text-auto-correct";
 
 vi.mock("../lib/editor-themes", () => ({
   applyEditorTheme: () => {},
@@ -71,6 +72,8 @@ afterEach(() => {
   setReducedMotion(false);
   setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: DOUBLE_TAP_MS });
   setScrubSnapStrength(DEFAULT_SCRUB_SNAP_STRENGTH);
+  setTextAutoCorrect(true);
+  document.body.replaceChildren();
 });
 
 describe("EditorThemeProvider accessibility", () => {
@@ -88,6 +91,19 @@ describe("EditorThemeProvider accessibility", () => {
     await act(() => update!({ touchTargetScale: 1, textSizePercent: 100 }));
     expect(root.style.getPropertyValue("--touch-target")).toBe("");
     expect(root.style.fontSize).toBe("");
+  });
+
+  it("turns Auto-Correct off in the editor's text fields and restores them when turned back on", async () => {
+    stubDeviceReducedMotion(false);
+    const field = document.createElement("input");
+    field.setAttribute("autocapitalize", "words");
+    document.body.append(field);
+    const read = () => ["autocorrect", "autocapitalize", "spellcheck"].map((name) => field.getAttribute(name));
+    await renderWith({ textAutoCorrect: false });
+    expect(read()).toEqual(["off", "off", "false"]);
+
+    await act(() => update!({ textAutoCorrect: true }));
+    expect(read()).toEqual([null, "words", null]);
   });
 
   it("follows the device for System and overrides it for On and Off", async () => {
