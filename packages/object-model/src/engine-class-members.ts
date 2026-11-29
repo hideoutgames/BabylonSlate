@@ -171,7 +171,7 @@ function functionExportName(name: string): string {
   return /^[A-Za-z_$]/.test(cleaned) ? cleaned : `_${cleaned}`;
 }
 
-function eventMember(event: EngineScriptEvent, template: boolean): CodeBaseMember {
+function eventMember(event: EngineScriptEvent, template: boolean, chain: readonly string[]): CodeBaseMember {
   const name = METHOD_NAMES[event.eventType] ?? camelName(event.exportName.replace(/^on(?=[A-Z])/, ""));
   return {
     name,
@@ -186,7 +186,8 @@ function eventMember(event: EngineScriptEvent, template: boolean): CodeBaseMembe
     })),
     entry: event.exportName,
     eventType: event.eventType,
-    ...EVENT_RESULTS[event.eventType],
+    // A service's tick shares a task's event; only a task's finishes anything.
+    ...(event.eventType === "bt.event.tick" && !chain.includes("BTTask") ? {} : EVENT_RESULTS[event.eventType]),
     template,
   };
 }
@@ -230,7 +231,7 @@ export function codeBaseMembersFor(classId: string): CodeBaseMembers {
   const events = engineClassEvents(chain);
   const hasLifecycle = events.some((event) => LIFECYCLE_EVENT_TYPES.has(event.eventType));
   const members = [
-    ...events.map((event) => eventMember(event, !hasLifecycle || LIFECYCLE_EVENT_TYPES.has(event.eventType))),
+    ...events.map((event) => eventMember(event, !hasLifecycle || LIFECYCLE_EVENT_TYPES.has(event.eventType), chain)),
     ...engineClassOverridableFunctions(chain).map(functionMember),
   ];
   const entry: CodeBaseMembers = { classId, members };
