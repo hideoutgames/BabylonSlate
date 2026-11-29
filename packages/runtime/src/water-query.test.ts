@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Actor, ActorComponent } from "@haptic/object-model";
-import { createActor, createDefaultSceneSettings, createDefaultWaterDefinition, type SerializedActor } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, createDefaultWaterDefinition, normalizeRenderSettings, type SerializedActor } from "@haptic/core";
 import { compileGraph, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
@@ -115,13 +115,21 @@ describe("Project Water Blend Distance in Play", () => {
       transform: { position: [0, 0.4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [{ id: "river-surface", classId: "WaterRiverComponent", properties: { assetGuid: "water", width: 8, points: [[0, 0, -60], [0, 0, -10]] } }],
     }),
+    // A body far below the water: a world without one idles and evaluates no water for buoyancy.
+    createActor("floor", "Floor", {
+      transform: { position: [0, -100, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [
+        { id: "floor-body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
+        { id: "floor-shape", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 1, y: 1, z: 1 } } } },
+      ],
+    }),
   ];
   it.each([{ blendDistance: undefined, blends: true }, { blendDistance: 0, blends: false }])(
     "applies Water Blend Distance $blendDistance to the physics world's water, before and after the native backend loads",
     async ({ blendDistance, blends }) => {
       const runtime = createInProcessRuntime({
         seed: 1, dt: 1 / 60, physicsWorld: "3d",
-        renderSettings: blendDistance === undefined ? {} : { water: { blendDistance } },
+        renderSettings: normalizeRenderSettings(blendDistance === undefined ? {} : { water: { blendDistance } }),
         waters: { water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } },
         playScene: { name: "Water", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: actors() },
       });

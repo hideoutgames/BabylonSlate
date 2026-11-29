@@ -25,7 +25,7 @@ import {
 } from "@haptic/physics";
 import type { RuntimeDiagnostic } from "./diagnostics";
 import { componentIdFromColliderPhysicsId } from "./physics-collider-id";
-import { PhysicsWorldSync } from "./physics-sync";
+import { PhysicsWorldSync, type PhysicsPoseTracker } from "./physics-sync";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { sceneRealizationCancelled } from "./scene-realization-work";
 import type { ScriptHost } from "./script-host";
@@ -69,6 +69,8 @@ interface RuntimePhysicsWorldsOptions {
   waterBlendDistance?: number;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`); every world resolves preset colliders with them. */
   collisionPresets?: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[];
+  /** Display interpolation every world reports its dynamic and Movement poses to. */
+  interpolation?: PhysicsPoseTracker;
 }
 
 const vec3 = (value: readonly number[]) => ({ x: value[0], y: value[1], z: value[2] });
@@ -88,8 +90,8 @@ interface LayerPhysicsWorld {
  * The session's physics worlds: the main Scene world (3D or 2D, replaced when
  * the native backend loads or a Scene changes its world kind) and one 2D world
  * per Scene Layer instance that enables physics, with that layer's gravity.
- * A layer world is created on first need, steps natively only while it holds
- * bodies and is disposed with its layer; a layer without Enable Physics has
+ * A layer world is created on first need, steps natively only while it is not
+ * idle (`PhysicsBackend.idle`) and is disposed with its layer; a layer without Enable Physics has
  * none. Owns backend selection and swaps, gravity, the tile/sprite/model/water
  * content the worlds collide with, complex-collision mesh requests, contact
  * dispatch to scripts and the collision debug view. The driver keeps the
@@ -123,6 +125,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private models = new Map<string, ModelPayload>();
   private _pixelsPerUnit = 100;
   private readonly collisionPresets: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[] | undefined;
+  private readonly interpolation: PhysicsPoseTracker | undefined;
   /** Installed union: on-demand answers overlaid by the latest `loadModels` meshes. */
   private complexMeshes = new Map<string, CollisionTriangleMesh>();
   private lastProvidedComplexMeshes: ReadonlyMap<string, CollisionTriangleMesh> = new Map();
@@ -172,6 +175,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.tilesets = options.tilesets;
     this.waterBlendDistance = normalizeWaterBlendDistance(options.waterBlendDistance);
     this.collisionPresets = options.collisionPresets;
+    this.interpolation = options.interpolation;
     this.mainSync = new PhysicsWorldSync(
       createSoftwarePhysicsBackend(this.worldKind, vec3(this.currentGravity)),
       {
@@ -181,6 +185,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         observesContacts: this.observesContacts,
         contactReportingRevision: this.getContactHandlersRevision,
         collisionPresets: this.collisionPresets,
+        interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics,
       },
@@ -353,6 +358,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       observesContacts: this.observesContacts,
       contactReportingRevision: this.getContactHandlersRevision,
       collisionPresets: this.collisionPresets,
+      interpolation: this.interpolation,
       onCollidersPublished: this.occludersChanged,
     });
     this.nativeLayerBackend = layerBackend;
@@ -407,6 +413,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         observesContacts: this.observesContacts,
         contactReportingRevision: this.getContactHandlersRevision,
         collisionPresets: this.collisionPresets,
+        interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       });
@@ -456,10 +463,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   emitWaterTime(seconds: number): void {
     const world = this.host.world();
     const water = this.mainSync.water;
-    if (water.hasBodies || water.hasSurfaces(world)) this.host.emit({ type: "waterTime", seconds, frameId: this.host.frameId() + 1 });
+    if (water.hasSurfaces(world)) this.host.emit({ type: "waterTime", seconds, frameId: this.host.frameId() + 1 });
   }
 
-  /** One fixed step of each Scene Layer world in creation order, at the same water time; a world without bodies skips its native step. */
+  /** One fixed step of each Scene Layer world in creation order, at the same water time; an idle world skips its native step. */
   stepLayers(dt: number, waterTime: number, beforeStep: (sync: PhysicsWorldSync) => unknown): void {
     if (this.layerWorlds.size === 0) return;
     const world = this.host.world();
@@ -659,8 +666,8 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       observesContacts: this.observesContacts,
       contactReportingRevision: this.getContactHandlersRevision,
       collisionPresets: this.collisionPresets,
+      interpolation: this.interpolation,
       deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
-      skipEmptySteps: true,
     });
     this.bindContent(sync);
     return sync;

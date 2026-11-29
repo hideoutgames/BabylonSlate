@@ -12,6 +12,7 @@ import {
   type SerializedGraph,
   type SerializedScene,
   type SerializedSceneLayer,
+  defaultScalabilitySettings,
 } from "@haptic/core";
 import {
   blendSpaceNodeData,
@@ -600,7 +601,7 @@ describe("FeatureTest starter", () => {
       extensions: { value: Object.create(reopened.extensions, { assertTrustGatedNodesAllowed: { value: () => {} } }) },
     }) as ProjectService;
     const exported = await exportProjectGameArtifact(trusted, document, {
-      platform: "web", previewBuild: true,
+      platform: "web", previewBuild: true, scalability: defaultScalabilitySettings(),
       playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
     });
     if (!exported.ok) throw new Error(exported.error);

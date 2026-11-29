@@ -97,6 +97,7 @@ export * from "./particle-settings";
 
 export * from "./render-quality";
 export * from "./scalability";
+export * from "./scalability-settings";
 export * from "./environment-lighting";
 export * from "./render-effects";
 

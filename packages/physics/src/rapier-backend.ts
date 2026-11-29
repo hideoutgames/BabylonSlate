@@ -265,6 +265,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly RAPIER: RapierApi;
   private readonly world: InstanceType<RapierApi["World"]>;
   private readonly bodies = new Map<string, BodyRecord>();
+  /** A body was created or destroyed since the last step: removal events and refreshed overlaps settle in a step. */
+  private bodiesChanged = false;
   /** Dynamic bodies tracked for sleep transitions so static bodies cost O(0) on step(). */
   private readonly dynamicBodies = new Set<BodyRecord>();
   private readonly colliders = new Map<string, ColliderRecord>();
@@ -344,6 +346,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
 
   createBody(desc: RigidBodyDesc): void {
     desc = { ...desc, transform: normalizedPhysicsPose(desc.transform) };
+    this.bodiesChanged = true;
     if (desc.reportContacts !== undefined) this.reportingByActor.set(desc.actorId, desc.reportContacts);
     const R = this.RAPIER;
     let bodyDesc;
@@ -385,6 +388,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   destroyBody(bodyId: string): void {
     const record = this.bodies.get(bodyId);
     if (!record) return;
+    this.bodiesChanged = true;
     for (const [id, constraint] of this.constraints) {
       if (constraint.desc.bodyAId === bodyId || constraint.desc.bodyBId === bodyId) this.destroyConstraint(id);
     }
@@ -817,6 +821,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     return events;
   }
 
+  get idle(): boolean {
+    return this.bodies.size === 0 && !this.bodiesChanged;
+  }
+
   step(dt: number): void {
     this.world.timestep = dt;
     if (this.customHookColliders > 0) this.world.step(this.eventQueue, this.collisionHooks);
@@ -840,6 +848,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       this.pendingContacts.push({ kind: "overlapEnd", ...pair });
     }
     this.refreshingTriggerKeys.clear();
+    this.bodiesChanged = false;
   }
 
   lineTrace(start: Vec3, end: Vec3, options?: LineTraceOptions): HitResult {

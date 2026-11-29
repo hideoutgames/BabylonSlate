@@ -121,6 +121,7 @@ import {
   useOpenDocumentsOfKinds,
 } from "../lib/use-open-documents-of-kinds";
 import { projectCustomEasingCurves } from "../lib/custom-easing-curves";
+import { useRenderSettings } from "../lib/device-render-settings";
 import type { PostProcessPassPick } from "../components/post-process-pass-list";
 
 const NO_SEARCH_ITEMS: SearchDialogItem[] = [];
@@ -152,6 +153,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const { documentId } = useDocumentWorkspace();
   const { applySceneChange, updateProjectSettings } = useDocumentActions();
   const { projectDocument } = useProjectState();
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const { assetRegistry, registryEpoch } = useRegistryState();
   const areaEmissionStatus = useAreaEmissionStatus();
   const linkedScale = useLinkedScale();
@@ -846,6 +848,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           scene={scene}
           overlay={overlay}
           projectDocument={projectDocument}
+          renderSettings={renderSettings}
           changeScene={changeScene}
           classEntries={classEntries}
           pickerAssets={pickerAssets}

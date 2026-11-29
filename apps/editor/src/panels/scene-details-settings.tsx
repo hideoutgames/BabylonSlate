@@ -20,6 +20,7 @@ import {
   normalizeSceneLayerPostProcessStack,
   resolveRenderEffectsSettings,
   type ProjectDocument,
+  type RenderSettings,
   type SerializedScene,
 } from "@haptic/core";
 import { Button } from "@haptic/ui/components/button";
@@ -39,6 +40,8 @@ export interface SceneDetailsSettingsProps {
   scene: SerializedScene;
   overlay: boolean;
   projectDocument: ProjectDocument | null;
+  /** The project's render settings with this device's Scalability (`useRenderSettings`): the Shadows a Scene overrides are this device's. */
+  renderSettings: RenderSettings | undefined;
   changeScene: (update: (current: SerializedScene) => SerializedScene) => void;
   classEntries: ClassPickerEntry[];
   pickerAssets: AssetPickerEntry[];
@@ -66,8 +69,8 @@ export interface SceneDetailsSettingsProps {
 
 /**
  * The Inspector with no actor selected: Scene Settings, Post-Process Passes,
- * the overrides of each Project Settings → Rendering section a Scene can
- * override (`RENDERING_SETTINGS_SECTIONS`) and Scene Layers, then their
+ * the overrides of each rendering section a Scene can override
+ * (`RENDERING_SETTINGS_SECTIONS`: Shadows over this device's, the rest over Project Settings → Rendering) and Scene Layers, then their
  * pickers. Hook-free, so the Inspector's state survives a selection change.
  */
 export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
@@ -75,6 +78,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
     scene,
     overlay,
     projectDocument,
+    renderSettings,
     changeScene,
     classEntries,
     pickerAssets,
@@ -170,7 +174,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
   const overrideSections = overlay ? [] : RENDERING_SETTINGS_SECTIONS.filter((section) =>
     section.scene && section.available?.(projectRender) !== false && matches(`${section.title} ${section.scene.searchText}`));
   const overrideContext: RenderingSceneContext = {
-    render: projectRender,
+    render: renderSettings,
     settings: scene.settings,
     setSettings: (settings) => changeScene((current) => ({ ...current, settings })),
     environmentRows: <PropertyGrid rows={settingsRows.filter((row) => ENVIRONMENT_ROW_IDS.has(row.id))} />,

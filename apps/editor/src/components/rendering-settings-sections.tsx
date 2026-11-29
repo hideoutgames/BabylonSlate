@@ -5,12 +5,12 @@ import {
   normalizeEnvironmentLightingSettings,
   normalizeRenderEffectsOverrides,
   normalizeRenderEffectsSettings,
-  normalizeShadowSettings,
   normalizeWaterBlendDistance,
   pixelatedUpscaling,
   resolveRenderEffectsSettings,
   type ProjectDocument,
   type RenderProjectSettings,
+  type RenderSettings,
   type SceneSettings,
 } from "@haptic/core";
 import { LabelHint, NumberField } from "@haptic/editor-kit";
@@ -21,7 +21,6 @@ import { EnvironmentLightingFields, ENVIRONMENT_LIGHTING_SEARCH_TEXT } from "./e
 import { PlayPreviewSettingsFields } from "./play-preview-settings-fields";
 import { RenderEffectsFields, RENDER_EFFECTS_SEARCH_TEXT } from "./render-effects-fields";
 import { projectEffectsScope, sceneEffectsScope } from "./render-effects-scope";
-import { RenderQualityFields } from "./render-quality-fields";
 import { SceneLayerPostProcessSettings } from "./scene-layer-post-process-settings";
 import { ShadowSettingsFields, SHADOW_SETTINGS_SEARCH_TEXT } from "./shadow-settings-fields";
 import { LargeWorldRenderingField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
@@ -39,8 +38,11 @@ export interface RenderingProjectContext {
 
 /** What a section edits as a Scene's overrides in the Scene Inspector. */
 export interface RenderingSceneContext {
-  /** The project's render settings the overrides apply to; absent before a project loads. */
-  render: Partial<RenderProjectSettings> | undefined;
+  /**
+   * What the overrides apply to: the project's render settings with this device's Scalability (`useRenderSettings`),
+   * so the Shadows rows show this device's values; absent before a project loads.
+   */
+  render: RenderSettings | undefined;
   settings: SceneSettings;
   setSettings: (settings: SceneSettings) => void;
   /** Scene-only rows a section shows with its overrides (Environment Source and Texture). */
@@ -56,7 +58,8 @@ export interface RenderingSettingsSection {
   title: string;
   /** False hides the section in Project Settings and the Scene Inspector alike. */
   available?: (render: Partial<RenderProjectSettings> | undefined) => boolean;
-  project: (context: RenderingProjectContext) => ReactNode;
+  /** Absent for a section a Scene overrides but the project does not own (Shadows, which are this device's). */
+  project?: (context: RenderingProjectContext) => ReactNode;
   /**
    * Present when a Scene can override the section. The Scene Inspector shows
    * these sections in this list's order, with the title, and filters by
@@ -68,9 +71,10 @@ export interface RenderingSettingsSection {
 const isCel = (render: Partial<RenderProjectSettings> | undefined) => render?.mode === "cel";
 
 /**
- * Project Settings → Rendering, in order. The Scene Inspector's override
+ * Project Settings → Rendering, in order (the sections with `project`). The Scene Inspector's override
  * categories are the sections with `scene`, so a section's title, order,
- * availability and fields change in one place for both.
+ * availability and fields change in one place for both. Scalability and the Shadows values a Scene overrides are
+ * this device's, in Engine Settings → Scalability.
  */
 export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = [
   {
@@ -84,21 +88,12 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     ),
   },
   {
-    id: "scalability",
-    title: "Scalability",
-    project: ({ render, setRender }) => <RenderQualityFields hideTitle settings={render} onChange={setRender} />,
-  },
-  {
     id: "shadows",
     title: "Shadows",
-    project: ({ render, setRender }) => (
-      <ShadowSettingsFields hideTitle project={render.shadows}
-        onChange={(shadows) => setRender({ ...render, shadows: normalizeShadowSettings(shadows) })} />
-    ),
     scene: {
       searchText: SHADOW_SETTINGS_SEARCH_TEXT,
       render: ({ render, settings, setSettings }) => (
-        <ShadowSettingsFields hideTitle project={render?.shadows} overrides={settings.shadowOverrides ?? {}}
+        <ShadowSettingsFields hideTitle device={render?.shadows} overrides={settings.shadowOverrides ?? {}}
           onChange={(shadowOverrides) => setSettings({ ...settings, shadowOverrides })} />
       ),
     },

@@ -67,6 +67,11 @@ export interface FrameOptions {
    * decides from the frame's real delta.
    */
   physicsSteps?: number;
+  /**
+   * With `physicsSteps`: the display interpolation share this frame shows (trace replay), 0 to 1. Absent, a forced
+   * count shows the latest step (1).
+   */
+  physicsAlpha?: number;
 }
 
 /**
@@ -88,6 +93,10 @@ export class TickPipeline {
   private _frameDeltaSeconds = 0;
   /** The running frame's forced physics step count, or -1 when the accumulator decides. */
   private forcedPhysicsSteps = -1;
+  /** The running frame's forced interpolation share (with a forced step count). */
+  private forcedPhysicsAlpha = 1;
+  /** The share of a fixed step the running (or last) frame's display interpolation shows. */
+  private _physicsAlpha = 1;
   /** Physics steps the running frame took; -1 until its physics phase asks. */
   private framePhysicsSteps = -1;
   /** Real time in fixed steps at the start of the running frame (Tick Interval): `tick()` frames add exactly 1. */
@@ -154,12 +163,19 @@ export class TickPipeline {
   get framePoseTimeMs(): number { return this._framePoseTimeMs; }
   /** The running (or last) frame's real delta after the clamp, before time dilation. */
   get frameDeltaSeconds(): number { return this._frameDeltaSeconds; }
+  /**
+   * The display interpolation share for the running frame, set when its physics phase takes its steps: the real time
+   * the accumulator still holds over the fixed step (0 shows the previous step's pose, 1 the latest). A forced step
+   * count (`tick()`, Step) shows the latest step, so a stepped pose is the true pose; trace replay forces the
+   * recorded share.
+   */
+  get physicsAlpha(): number { return this._physicsAlpha; }
   /** The longest frame delta: `MAX_PHYSICS_STEPS_PER_FRAME` fixed steps. */
   get maxFrameDeltaSeconds(): number { return MAX_PHYSICS_STEPS_PER_FRAME * this.options.dt; }
 
   /** One frame of exactly the fixed step with exactly one physics step: Step, the console and deterministic tests. */
   tick(): void {
-    this.runFrame(this.options.dt, 1);
+    this.runFrame(this.options.dt, 1, 1);
   }
 
   /**
@@ -178,9 +194,11 @@ export class TickPipeline {
     this.snapshots.setPoseTime(this.clockMs);
     if (this.host.stopped()) return;
     const steps = options.physicsSteps;
+    const alpha = options.physicsAlpha;
     this._framePoseTimeMs = this.clockMs;
     try {
-      this.runFrame(delta, steps !== undefined && Number.isInteger(steps) && steps >= 0 ? steps : -1);
+      this.runFrame(delta, steps !== undefined && Number.isInteger(steps) && steps >= 0 ? steps : -1,
+        alpha !== undefined && Number.isFinite(alpha) ? Math.min(1, Math.max(0, alpha)) : 1);
     } finally {
       this._framePoseTimeMs = 0;
     }
@@ -196,6 +214,7 @@ export class TickPipeline {
     if (this.framePhysicsSteps >= 0) return 0;
     if (this.forcedPhysicsSteps >= 0) {
       this.framePhysicsSteps = this.forcedPhysicsSteps;
+      this._physicsAlpha = this.forcedPhysicsAlpha;
       return this.framePhysicsSteps;
     }
     const step = this.options.dt;
@@ -205,6 +224,7 @@ export class TickPipeline {
     this.physicsAccumulator = Math.max(0, this.physicsAccumulator - steps * step);
     if (owed > steps) this.physicsAccumulator = 0;
     this.framePhysicsSteps = steps;
+    this._physicsAlpha = Math.min(1, this.physicsAccumulator / step);
     return steps;
   }
 
@@ -227,11 +247,12 @@ export class TickPipeline {
   /** The next `frame()` ignores its delta (time spent paused). */
   discardNextElapsed(): void { this.elapsedReset = true; }
 
-  private runFrame(deltaSeconds: number, forcedPhysicsSteps: number): void {
+  private runFrame(deltaSeconds: number, forcedPhysicsSteps: number, forcedPhysicsAlpha: number): void {
     if (!this.host.canTick() || this._processing) return;
     this._processing = true;
     this._frameDeltaSeconds = deltaSeconds;
     this.forcedPhysicsSteps = forcedPhysicsSteps;
+    this.forcedPhysicsAlpha = forcedPhysicsAlpha;
     this.framePhysicsSteps = -1;
     this.stepClockEnd = this.stepClock + deltaSeconds / this.options.dt;
     const profiling = this.diagnosticRecorder?.recording === true;
@@ -317,6 +338,7 @@ export class TickPipeline {
         tickIndex: recordedTick,
         deltaSeconds: this._frameDeltaSeconds,
         physicsSteps: Math.max(0, this.framePhysicsSteps),
+        physicsAlpha: this.framePhysicsSteps >= 0 ? this._physicsAlpha : 1,
         timeDilation,
         scriptMs: this._lastScriptMs,
         physicsMs: this._lastPhysicsMs,

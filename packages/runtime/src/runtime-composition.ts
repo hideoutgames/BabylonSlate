@@ -32,6 +32,7 @@ import type { MovementWorldSync } from "./movement";
 import type { OwnerAdmission } from "./owner-admission";
 import type { Painter2DRuntime } from "./painter2d-runtime";
 import type { RagdollWorldSync } from "./ragdoll-sync";
+import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { RenderSlots } from "./render-slots";
 import type { RuntimeCamera } from "./runtime-camera";
@@ -196,6 +197,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly propertyWrites: RuntimePropertyWrites;
   readonly scalability: ScalabilitySession;
   readonly physics: RuntimePhysicsWorlds;
+  readonly physicsInterpolation: PhysicsInterpolation;
   readonly console: RuntimeConsole;
   readonly world: World;
   readonly snapshots: SnapshotPublisher;
@@ -263,6 +265,7 @@ export function registerRuntimeSubsystems(rt: RuntimeComposition): void {
   rt.subsystems.register(rt.springArmProbes);
   rt.subsystems.register(rt.dynamicMeshes);
   rt.subsystems.register(rt.movement);
+  rt.subsystems.register(rt.physicsInterpolation);
   rt.subsystems.register(rt.physics);
   rt.subsystems.register(rt.navigation);
   rt.subsystems.register(rt.animGraphs);

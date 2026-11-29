@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyScalabilityPatch, defaultScalabilitySettings, normalizeRenderProjectSettings, qualityPresetPatch, resolveRenderSettings } from "@haptic/core";
 import { compileGraph, validateGraphs, ENGINE_ENUMS, ENGINE_STRUCTS, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
@@ -14,7 +15,9 @@ async function run(graph: LogicGraph) {
   expect(validateGraphs([graph], { assetGuid: "scalability-class", knownGuids: new Set([...ENGINE_ENUMS, ...ENGINE_STRUCTS].map((type) => type.id)) }, { registry }).filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
-    renderSettings: { mode: "cel" }, frameCap: 30, onCommand: (command) => commands.push(command) });
+    // The session starts at Medium, as a device whose Engine Settings chose it starts Play.
+    renderSettings: resolveRenderSettings(normalizeRenderProjectSettings({ mode: "cel" }), applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("medium"))),
+    frameCap: 30, onCommand: (command) => commands.push(command) });
   const compiled = compileGraph(graph, { registry, assetGuid: "scalability-class" });
   // A Game Subsystem hears Scalability Changed; its On Init runs when the session starts.
   await runtime.loadScripts([{ assetGuid: "scalability-class", classId: "SettingsSubsystem", parentClassId: "GameSubsystem",
@@ -87,7 +90,7 @@ describe("compiled Class Graph scalability", () => {
       expect(runtime.getScalability().requested.render.quality?.lighting.maxLocalLights).toBe(3);
       runtime.invokeScriptEvent("SettingsSubsystem", "Restore", subsystem);
       expect(runtime.getScalability().requested.frameCap).toBe(30);
-      // The project's Medium tier, not Set Render Scale's 0.5.
+      // The Medium tier the session started with, not Set Render Scale's 0.5.
       expect(runtime.getScalability().requested.render.quality?.resolution.scale).toBe(0.85);
     } finally { runtime.stop(); }
   });

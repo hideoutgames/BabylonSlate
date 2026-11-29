@@ -15,6 +15,7 @@ const payload: TracePayload = {
       tickIndex: 1,
       deltaSeconds: 1 / 60,
       physicsSteps: 1,
+      physicsAlpha: 1,
       timeDilation: 1,
       scriptMs: 1,
       physicsMs: 0.5,
@@ -25,6 +26,7 @@ const payload: TracePayload = {
       tickIndex: 2,
       deltaSeconds: 1 / 120,
       physicsSteps: 0,
+      physicsAlpha: 1,
       timeDilation: 1,
       scriptMs: 2,
       physicsMs: 1,
@@ -53,6 +55,8 @@ describe("trace view helpers", () => {
     expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, timeDilation: undefined }] })).toBeNull();
     expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, deltaSeconds: undefined }] })).toBeNull();
     expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, physicsSteps: 0.5 }] })).toBeNull();
+    expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, physicsAlpha: undefined }] })).toBeNull();
+    expect(asTracePayload({ ...payload, frames: [{ ...payload.frames[0]!, physicsAlpha: 1.5 }] })).toBeNull();
     for (const invalid of [
       { byteBudget: -1 },
       { droppedFrames: 0.5 },
