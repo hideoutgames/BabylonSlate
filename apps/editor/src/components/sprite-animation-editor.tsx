@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -44,6 +46,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalSpriteAnimationEditing } from "../context/sprite-animation-editing-context";
 import { SpriteCollisionOverlay } from "./sprite-collision-overlay";
 import { objectContainRect } from "../lib/object-contain";
+import { usePreviewLoopActive } from "../lib/preview-loop";
 import { IconActionButton } from "./icon-action-button";
 import { PlaybackScrubber } from "./playback-controls";
 import { TexturePreviewStatus, useTexturePreviews } from "./texture-preview-status";
@@ -94,8 +97,8 @@ function newFrame(animation: SpriteAnimationPayload, afterCell?: number): Sprite
 
 const EMPTY_PAYLOAD: Record<string, unknown> = {};
 
-export function SpriteAnimationPreviewPanel(_props: IDockviewPanelProps) {
-  void _props;
+export function SpriteAnimationPreviewPanel(props: IDockviewPanelProps) {
+  const active = usePreviewLoopActive(props.api);
   const { documentId } = useDocumentWorkspace();
   const { applyAssetDocumentChange } = useDocumentActions();
   const doc = useOpenDocument(documentId);
@@ -104,6 +107,7 @@ export function SpriteAnimationPreviewPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="sprite-animation-preview-panel">
       <SpriteAnimationPreview
         payload={payload}
+        active={active}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
@@ -180,10 +184,13 @@ type PreviewView = "frame" | "sheet";
 export function SpriteAnimationPreview({
   payload,
   onChange,
+  active = true,
 }: {
   payload: Record<string, unknown>;
   /** A collision drag passes one merge key so the whole drag is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
+  /** Whether the preview tab is active on screen; paused tabs stop requesting animation frames. */
+  active?: boolean;
 }) {
   const animation = useAnimation(payload);
   const { resolved, views, sheetAtlas } = useResolvedSpriteAnimation(animation);
@@ -211,7 +218,7 @@ export function SpriteAnimationPreview({
   selectedFrameIndexRef.current = selectedFrameIndex;
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !active) return;
     const head = spriteAnimationPlayhead(
       animationRef.current,
       clock.get(),
@@ -243,7 +250,7 @@ export function SpriteAnimationPreview({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [clock, playing, setSelectedFrameIndex]);
+  }, [active, clock, playing, setSelectedFrameIndex]);
 
   const pivot = parseSpritePivot(frame?.pivot);
   const collision = parseSpriteCollision(frame?.collision);
@@ -254,11 +261,14 @@ export function SpriteAnimationPreview({
   // A Sprite frame shows the Sprite's collision; edit it in the Sprite.
   const fromSprite = animation.source === "frames" && Boolean(animation.frames[selectedFrameIndex]?.spriteGuid);
 
-  const seekToFrame = (index: number) => {
-    setPlaying(false);
-    setSelectedFrameIndex(index);
-    clock.set(spriteAnimationFrameStartMs(animation, index));
-  };
+  const seekToFrame = useCallback(
+    (index: number) => {
+      setPlaying(false);
+      setSelectedFrameIndex(index);
+      clock.set(spriteAnimationFrameStartMs(animationRef.current, index));
+    },
+    [clock, setSelectedFrameIndex],
+  );
 
   const seekToTime = (nextTimeMs: number) => {
     setPlaying(false);
@@ -431,11 +441,11 @@ export function SpriteAnimationPreview({
               index={index}
               url={previewFor(views[index]?.textureGuid).url}
               view={views[index]}
-              pixels={framePixels(views[index], resolved.frames[index])}
+              resolvedFrame={resolved.frames[index]}
               durationMs={entry.durationMsOverride ? entry.durationMs : undefined}
-              eventNames={(entry.events ?? []).map((event) => event.name || "Event")}
+              events={entry.events}
               selected={index === selectedFrameIndex}
-              onSelect={() => seekToFrame(index)}
+              onSelect={seekToFrame}
             />
           ))}
         </div>
@@ -444,29 +454,33 @@ export function SpriteAnimationPreview({
   );
 }
 
-function SpriteAnimationFrameThumb({
+const SpriteAnimationFrameThumb = memo(function SpriteAnimationFrameThumb({
   index,
   url,
   view,
-  pixels,
+  resolvedFrame,
   durationMs,
-  eventNames = [],
+  events,
   selected,
   onSelect,
 }: {
   index: number;
   url: string | null;
   view: SpriteAnimationFrameView | undefined;
-  pixels: { width: number; height: number } | null;
+  resolvedFrame: SpriteAnimationFrame | undefined;
   durationMs?: number;
   /** The frame's Animation Events, marked on the thumb. */
-  eventNames?: readonly string[];
+  events?: SpriteAnimationFrame["events"];
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (index: number) => void;
 }) {
+  const pixels = framePixels(view, resolvedFrame);
   const contain = pixels
     ? objectContainRect(1, 1, pixels.width, pixels.height)
     : { left: 0, top: 0, width: 1, height: 1 };
+  const eventTitle = events && events.length > 0
+    ? events.map((event) => event.name || "Event").join(", ")
+    : "";
   return (
     <Button
       type="button"
@@ -475,7 +489,7 @@ function SpriteAnimationFrameThumb({
       data-testid={`sprite-animation-frame-${index}`}
       aria-pressed={selected}
       aria-label={`Frame ${index + 1}`}
-      onClick={onSelect}
+      onClick={() => onSelect(index)}
       className={cn(
         "relative size-12 shrink-0 overflow-hidden rounded-md p-0 ring-1 ring-border hover:ring-foreground/40",
         selected && "ring-2 ring-(--graph-state-selected) hover:ring-(--graph-state-selected)",
@@ -497,17 +511,17 @@ function SpriteAnimationFrameThumb({
           {durationMs}
         </span>
       ) : null}
-      {eventNames.length > 0 ? (
+      {eventTitle ? (
         // The frame fires Animation Events as it starts: a marker naming them.
         <span
           className="absolute bottom-0.5 right-0.5 size-2 rotate-45 rounded-[1px] bg-primary ring-1 ring-background"
-          title={eventNames.join(", ")}
+          title={eventTitle}
           data-testid={`sprite-animation-frame-${index}-events`}
         />
       ) : null}
     </Button>
   );
-}
+});
 
 type PickerTarget = "frame" | "sheet";
 
@@ -526,24 +540,31 @@ export function SpriteAnimationDetails({
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const { assetRegistry, registryEpoch } = useRegistryState();
   const assetOpen = useAssetOpen();
-  const assets = useMemo(() => {
+  const pickerAssets = useMemo(() => {
     void registryEpoch;
+    if (pickerTarget === null) return [];
     return (assetRegistry?.list() ?? []).map((asset) => ({
       guid: asset.header.guid,
       name: asset.header.name,
       type: asset.header.type,
       path: asset.path,
     }));
-  }, [assetRegistry, registryEpoch]);
+  }, [assetRegistry, pickerTarget, registryEpoch]);
   const sheet = animation.source === "sheet";
   const frame = animation.frames[selectedFrameIndex];
   const shown = resolved.frames[selectedFrameIndex];
   const spriteGuid = !sheet ? frame?.spriteGuid : undefined;
   const imageGuid = spriteGuid ?? (frame?.textureGuid || null);
-  const imageAsset = imageGuid ? assets.find((asset) => asset.guid === imageGuid) : undefined;
-  const sheetTexture = animation.sheet.textureGuid
-    ? assets.find((asset) => asset.guid === animation.sheet.textureGuid)
-    : undefined;
+  const imageAsset = useMemo(() => {
+    void registryEpoch;
+    return imageGuid ? assetRegistry?.getByGuid(imageGuid)?.header : undefined;
+  }, [assetRegistry, imageGuid, registryEpoch]);
+  const sheetTexture = useMemo(() => {
+    void registryEpoch;
+    return animation.sheet.textureGuid
+      ? assetRegistry?.getByGuid(animation.sheet.textureGuid)?.header
+      : undefined;
+  }, [animation.sheet.textureGuid, assetRegistry, registryEpoch]);
   const cellCount = sheetAtlas ? spriteAnimationSheetCellCount(animation.sheet, sheetAtlas) : 0;
   const collision = parseSpriteCollision(shown?.collision);
   const pivot = parseSpritePivot(shown?.pivot);
@@ -572,7 +593,7 @@ export function SpriteAnimationDetails({
 
   /** A Sprite frame shows the Sprite; a Texture frame the whole Texture. Sizes come from the Texture. */
   const applyImage = (guid: string | null): void => {
-    const type = guid ? assets.find((asset) => asset.guid === guid)?.type : undefined;
+    const type = guid ? assetRegistry?.getByGuid(guid)?.header.type : undefined;
     if (guid && type === "Sprite") patchFrame({ spriteGuid: guid, textureGuid: "" }, undefined, ["width", "height"]);
     else patchFrame({ textureGuid: guid ?? "" }, undefined, ["spriteGuid", "width", "height"]);
   };
@@ -880,7 +901,7 @@ export function SpriteAnimationDetails({
         onOpenChange={(open) => {
           if (!open) setPickerTarget(null);
         }}
-        assets={assets}
+        assets={pickerAssets}
         allowedTypes={pickerTarget === "frame" ? ["Texture", "Sprite"] : ["Texture"]}
         onPick={(guid) => {
           if (pickerTarget === "sheet") patchSheet({ textureGuid: guid ?? "" });

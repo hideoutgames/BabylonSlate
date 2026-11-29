@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -58,33 +58,41 @@ function skeletonAttachPointLists(payload: unknown): { bones: string[]; sockets:
 export function AnimationPreviewPanel(props: IDockviewPanelProps) {
   const active = usePreviewLoopActive(props.api);
   const { documentId } = useDocumentWorkspace();
-  const { assetRegistry } = useRegistryState();
+  const { assetRegistry, registryEpoch } = useRegistryState();
   const doc = useOpenDocument(documentId);
-  const animation = normalizeAnimationPayload(asRecord(doc?.content));
-  const model = animation.modelGuid
-    ? assetRegistry?.getByGuid(animation.modelGuid)
-    : undefined;
+  const content = asRecord(doc?.content);
+  const animation = useMemo(() => normalizeAnimationPayload(content), [content]);
+  const model = useMemo(() => {
+    void registryEpoch;
+    return animation.modelGuid ? assetRegistry?.getByGuid(animation.modelGuid) : undefined;
+  }, [animation.modelGuid, assetRegistry, registryEpoch]);
   const source = useModelSourceBytes(model?.path);
-  const materialSlots =
-    model?.header.type === "Model"
-      ? normalizeModelPayload(model.header.payload ?? {}).materialSlots
-      : [];
-  const sourceAnim = animation.sourceAnimationGuid
-    ? assetRegistry?.getByGuid(animation.sourceAnimationGuid)
-    : undefined;
-  const sourceModelGuid =
-    sourceAnim && sourceAnim.header.type === "Animation"
-      ? normalizeAnimationPayload(sourceAnim.header.payload ?? {}).modelGuid
-      : null;
+  const modelPayload = model?.header.type === "Model" ? model.header.payload : undefined;
+  const materialSlots = useMemo<ModelMaterialSlot[]>(
+    () => (modelPayload !== undefined ? normalizeModelPayload(modelPayload ?? {}).materialSlots : []),
+    [modelPayload],
+  );
+  const sourceAnim = useMemo(() => {
+    void registryEpoch;
+    return animation.sourceAnimationGuid ? assetRegistry?.getByGuid(animation.sourceAnimationGuid) : undefined;
+  }, [animation.sourceAnimationGuid, assetRegistry, registryEpoch]);
+  const sourceAnimPayload = sourceAnim?.header.type === "Animation" ? sourceAnim.header.payload : undefined;
+  const sourceModelGuid = useMemo(
+    () => (sourceAnimPayload !== undefined ? normalizeAnimationPayload(sourceAnimPayload ?? {}).modelGuid : null),
+    [sourceAnimPayload],
+  );
   const sourceClip = useModelSourceBytes(
     sourceModelGuid ? assetRegistry?.getByGuid(sourceModelGuid)?.path : undefined,
   );
-  const skeleton = animation.skeletonGuid
-    ? assetRegistry?.getByGuid(animation.skeletonGuid)
-    : undefined;
-  const skeletonKind: SkeletonKind | null = skeleton
-    ? normalizeSkeletonPayload(skeleton.header.payload ?? {}).kind
-    : null;
+  const skeleton = useMemo(() => {
+    void registryEpoch;
+    return animation.skeletonGuid ? assetRegistry?.getByGuid(animation.skeletonGuid) : undefined;
+  }, [animation.skeletonGuid, assetRegistry, registryEpoch]);
+  const skeletonPayload = skeleton?.header.payload;
+  const skeletonKind = useMemo<SkeletonKind | null>(
+    () => (skeletonPayload !== undefined ? normalizeSkeletonPayload(skeletonPayload ?? {}).kind : null),
+    [skeletonPayload],
+  );
   const [showBones, setShowBones] = useState(false);
   return (
     <PanelFrame data-testid="animation-preview-panel">
@@ -320,7 +328,7 @@ const ADDITIVE_OPTIONS: Array<{ value: AnimationAdditive["base"] | "none"; label
  */
 function additiveRows(
   animation: AnimationPayload,
-  assets: ReadonlyArray<{ header: { guid: string; name: string; type: string } }>,
+  baseAnimation: { header: { name: string } } | undefined,
   onAdditive: ((additive: AnimationAdditive | undefined, mergeKey?: string) => void) | undefined,
   onPickBase: () => void,
 ): PropertyRow[] {
@@ -339,7 +347,6 @@ function additiveRows(
     ),
   }];
   if (additive?.base !== "animation") return rows;
-  const baseAnimation = assets.find((asset) => asset.header.guid === additive.animationGuid);
   rows.push(
     {
       id: "additiveAnimation",
@@ -376,18 +383,39 @@ export function AnimationEditor({
   /** Omitted: every row is read-only. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
-  const animation = normalizeAnimationPayload(payload);
-  const { assetRegistry } = useRegistryState();
+  const animation = useMemo(() => normalizeAnimationPayload(payload), [payload]);
+  const { assetRegistry, registryEpoch } = useRegistryState();
   const { readAssetChunk } = useDocumentActions();
   const [pickingBase, setPickingBase] = useState(false);
   const [rootMotionError, setRootMotionError] = useState<string | null>(null);
   // In the Animation editor, events selected on the Timeline open here and Add Event uses its playhead.
   const editing = useOptionalAnimationEditing();
-  const assets = assetRegistry?.list() ?? [];
-  const model = assets.find((asset) => asset.header.guid === animation.modelGuid);
-  const skeleton = animation.skeletonGuid
-    ? assets.find((asset) => asset.header.guid === animation.skeletonGuid)
-    : undefined;
+  const model = useMemo(() => {
+    void registryEpoch;
+    return animation.modelGuid ? assetRegistry?.getByGuid(animation.modelGuid) : undefined;
+  }, [animation.modelGuid, assetRegistry, registryEpoch]);
+  const skeleton = useMemo(() => {
+    void registryEpoch;
+    return animation.skeletonGuid ? assetRegistry?.getByGuid(animation.skeletonGuid) : undefined;
+  }, [animation.skeletonGuid, assetRegistry, registryEpoch]);
+  const baseAnimationGuid = animation.additive?.base === "animation" ? animation.additive.animationGuid : undefined;
+  const baseAnimation = useMemo(() => {
+    void registryEpoch;
+    return baseAnimationGuid ? assetRegistry?.getByGuid(baseAnimationGuid) : undefined;
+  }, [assetRegistry, baseAnimationGuid, registryEpoch]);
+  const skeletonPayload = skeleton?.header.payload;
+  const attachPoints = useMemo(
+    () => (skeletonPayload !== undefined ? skeletonAttachPointLists(skeletonPayload) : undefined),
+    [skeletonPayload],
+  );
+  const baseAssets = useMemo(() => {
+    void registryEpoch;
+    if (!pickingBase) return [];
+    return (assetRegistry?.list() ?? [])
+      .filter((asset) => asset.header.type === "Animation" &&
+        normalizeAnimationPayload(asset.header.payload ?? {}).skeletonGuid === animation.skeletonGuid)
+      .map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }));
+  }, [animation.skeletonGuid, assetRegistry, pickingBase, registryEpoch]);
   const rows: PropertyRow[] = [
     {
       id: "clipName",
@@ -450,9 +478,9 @@ export function AnimationEditor({
         onChange(additive ? { ...rest, additive } : rest, mergeKey);
       }
     : undefined;
-  rows.push(...additiveRows(animation, assets, setAdditive, () => setPickingBase(true)));
+  rows.push(...additiveRows(animation, baseAnimation, setAdditive, () => setPickingBase(true)));
   // Root motion samples the clip from the Animation's own Model file, for the bone chosen (or the first that travels).
-  const skeletonBones = skeleton ? skeletonAttachPointLists(skeleton.header.payload).bones : [];
+  const skeletonBones = attachPoints?.bones ?? [];
   const setRootMotion = onChange
     ? async (enabled: boolean, bone?: string) => {
         const { rootMotion: _previous, ...rest } = { ...payload, ...animation };
@@ -497,13 +525,6 @@ export function AnimationEditor({
       onChange: (next) => void setRootMotion?.(true, next),
     });
   }
-  // A base Animation is another Animation on this one's Skeleton.
-  const baseAssets = pickingBase
-    ? assets
-        .filter((asset) => asset.header.type === "Animation" &&
-          normalizeAnimationPayload(asset.header.payload ?? {}).skeletonGuid === animation.skeletonGuid)
-        .map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }))
-    : [];
   return (
     <div data-testid="animation-editor">
       <PropertyGrid rows={rows} />
@@ -526,7 +547,7 @@ export function AnimationEditor({
         events={animation.events ?? []}
         timed
         bones
-        attachPoints={skeleton ? skeletonAttachPointLists(skeleton.header.payload) : undefined}
+        attachPoints={attachPoints}
         newEventTimeMs={editing?.clock.get() ?? 0}
         selectedIds={editing?.selectedEventIds}
         mergeKeyPrefix="animation:event"

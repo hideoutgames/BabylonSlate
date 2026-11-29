@@ -21,29 +21,20 @@ import {
   behaviourTreeToSerialized,
   BT_CHILDREN_HANDLE,
   BT_COMPOSITE_CATALOG,
-  BT_DECORATOR_CATALOG,
-  BT_NODE_TYPE,
   BT_PARENT_HANDLE,
-  BT_SERVICE_CATALOG,
   BT_TASK_CATALOG,
   canReparentNode,
-  defaultPropertiesForClassId,
   deleteSubtree,
   duplicateSubtrees,
   hydrateBehaviourTreeForEditor,
   kindForCatalogClassId,
   moveAttachment,
-  parseBlackboardDocument,
-  pinsForBtKind,
   propertyFieldsForClassId,
   removeAttachment,
   titleForBtClassId,
-  validateBehaviourTree,
   wrapInSequence,
   type BehaviourTreeDocument,
-  type BlackboardDocument,
   type BtAbortMode,
-  type BtCatalogEntry,
   type BtNode,
   type BtPropertyField,
 } from "@haptic/behaviour-tree";
@@ -64,7 +55,6 @@ import {
   pinPickerColorVar,
   pinPickerLabel,
   useCatalogSearchState,
-  walkAncestry,
   type NestedMenuItem,
   type PropertyRow,
   type Vector3Value,
@@ -78,24 +68,21 @@ import {
   treeEdgeOptions,
   treeNodeTypes,
   type GraphFormatLayout,
-  type PaletteNode,
 } from "@haptic/graph-ui";
 import { defaultJsValue } from "@haptic/scripting";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
-import { asTree, commitBehaviourTreeGraphChange } from "../lib/behaviour-tree-graph-commit";
-import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
+import { commitBehaviourTreeGraphChange } from "../lib/behaviour-tree-graph-commit";
 import { pinDefaultPropertyRows } from "../lib/graph-inspector";
 import { documentBatch } from "../lib/document-batch";
-import { documentId } from "@haptic/core";
+import { useSharedBehaviourTreeDocument } from "../context/behaviour-tree-document-context";
 import {
-  useDocumentActions,
-  useOpenDocument,
-  useRegistryState,
-} from "../context/document-context";
-import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { useBehaviourTreeEditing } from "../context/behaviour-tree-editing-context";
+  useBehaviourTreeAttachmentCatalog,
+  useBehaviourTreeEditingActions,
+  useBehaviourTreeFocus,
+  useBehaviourTreeSelection,
+} from "../context/behaviour-tree-editing-context";
 import { usePlay } from "../context/play-context";
 import { useBreakpointStore } from "../context/breakpoints-context";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
@@ -108,22 +95,6 @@ const BT_HIDDEN_TOOLBAR_ACTIONS: Array<"copy" | "paste" | "breakLinks"> = [
   "paste",
   "breakLinks",
 ];
-
-function catalogPalette(entries: readonly BtCatalogEntry[]): PaletteNode[] {
-  return entries.map((entry) => ({
-    id: entry.classId,
-    title: entry.title,
-    category: entry.category,
-    nodeType: BT_NODE_TYPE,
-    pins: pinsForBtKind(kindForCatalogClassId(entry.classId)),
-    defaultData: {
-      title: entry.title,
-      classId: entry.classId,
-      kind: kindForCatalogClassId(entry.classId),
-      properties: defaultPropertiesForClassId(entry.classId),
-    },
-  }));
-}
 
 function vectorFromUnknown(value: unknown): [number, number, number] {
   if (Array.isArray(value) && value.length >= 3) {
@@ -150,215 +121,7 @@ function btFieldMergeKey(
 }
 
 function useBehaviourTreeDocument() {
-  const { documentId: workspaceDocumentId } = useDocumentWorkspace();
-  const { openDocument, applyAssetDocumentChange, loadAssetDocument } = useDocumentActions();
-  const { assetRegistry, registryEpoch } = useRegistryState();
-  const play = usePlay();
-  const entry = useOpenDocument(workspaceDocumentId);
-  const doc = useMemo(
-    () => asTree((entry?.content ?? {}) as Record<string, unknown>),
-    [entry?.content],
-  );
-  /** `mergeKey` groups one scrub's edits into one undo entry. */
-  const commit = useCallback(
-    (next: BehaviourTreeDocument, mergeKey?: string) => {
-      void applyAssetDocumentChange(
-        workspaceDocumentId,
-        next as unknown as Record<string, unknown>,
-        mergeKey,
-      );
-    },
-    [applyAssetDocumentChange, workspaceDocumentId],
-  );
-  const initialGraph = useMemo(
-    () => hydrateBehaviourTreeForEditor(behaviourTreeToSerialized(doc)),
-    [doc],
-  );
-  // The tree's guid names it to the running game; a Simulation's live node status and Blackboard are its.
-  const documentPath = entry?.ref.path;
-  const treeAsset = useMemo(() => {
-    void registryEpoch;
-    return documentPath ? assetRegistry?.getByPath(documentPath)?.header : undefined;
-  }, [assetRegistry, registryEpoch, documentPath]);
-  const treeGuid = treeAsset?.guid;
-  const treeName = treeAsset?.name ?? doc.name;
-  // Registry headers mutate without replacing the registry; the epoch tracks them.
-  const { assets, parentOf, paletteNodes, decoratorCatalog, serviceCatalog } = useMemo(() => {
-    void registryEpoch;
-    const list = assetRegistry?.list() ?? [];
-    const assets = list.map((asset) => {
-      const payload =
-        asset.header.payload && typeof asset.header.payload === "object"
-          ? (asset.header.payload as Record<string, unknown>)
-          : {};
-      return {
-        guid: asset.header.guid,
-        name: asset.header.name,
-        type: asset.header.type,
-        path: asset.path,
-        parentClass: asset.header.parentClass,
-        clipName: typeof payload.clipName === "string" ? payload.clipName : "",
-      };
-    });
-    const parentOf = classParentLookup(list);
-    const customEntries = (
-      kind: "BTTask" | "BTDecorator" | "BTService" | "BTComposite",
-    ) =>
-      assets.filter((asset) => {
-        if (asset.type !== "Class") return false;
-        const chain = walkAncestry(asset.parentClass ?? asset.name, parentOf);
-        return chain.includes(kind) || asset.parentClass === kind || asset.name === kind;
-      });
-    const paletteNodes: PaletteNode[] = [
-      ...catalogPalette(BT_COMPOSITE_CATALOG),
-      ...catalogPalette(BT_TASK_CATALOG),
-      ...customEntries("BTComposite").map((asset) => {
-        const kind = kindForCatalogClassId(asset.name, parentOf);
-        return {
-          id: asset.name,
-          title: titleForBtClassId(asset.name),
-          category: "Composites",
-          nodeType: BT_NODE_TYPE,
-          pins: pinsForBtKind(kind),
-          defaultData: {
-            title: titleForBtClassId(asset.name),
-            classId: asset.name,
-            kind,
-          },
-        };
-      }),
-      ...customEntries("BTTask").map((asset) => ({
-        id: asset.name,
-        title: titleForBtClassId(asset.name),
-        category: "Tasks",
-        nodeType: BT_NODE_TYPE,
-        pins: pinsForBtKind("task"),
-        defaultData: {
-          title: titleForBtClassId(asset.name),
-          classId: asset.name,
-          kind: "task" as const,
-        },
-      })),
-    ];
-    const decoratorCatalog: BtCatalogEntry[] = [
-      ...BT_DECORATOR_CATALOG,
-      ...customEntries("BTDecorator").map((asset) => ({
-        classId: asset.name,
-        title: titleForBtClassId(asset.name),
-        category: "Decorators" as const,
-        kind: "decorator" as const,
-      })),
-    ];
-    const serviceCatalog: BtCatalogEntry[] = [
-      ...BT_SERVICE_CATALOG,
-      ...customEntries("BTService").map((asset) => ({
-        classId: asset.name,
-        title: titleForBtClassId(asset.name),
-        category: "Services" as const,
-        kind: "service" as const,
-      })),
-    ];
-    return { assets, parentOf, paletteNodes, decoratorCatalog, serviceCatalog };
-  }, [assetRegistry, registryEpoch]);
-  const blackboardAsset = doc.blackboardGuid
-    ? assetRegistry?.getByGuid(doc.blackboardGuid)
-    : undefined;
-  const blackboardPath = blackboardAsset?.path;
-  const linkedBlackboardContent = useOpenDocument(
-    blackboardPath ? documentId({ kind: "blackboard", path: blackboardPath }) : null,
-  )?.content;
-  // A closed Blackboard loads from storage. Keep the path it was read from so
-  // a relink, or a load that finds nothing, never shows the previous keys.
-  const [loadedBlackboard, setLoadedBlackboard] = useState<{
-    path: string;
-    document: BlackboardDocument | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!blackboardPath) return;
-    if (linkedBlackboardContent && typeof linkedBlackboardContent === "object") {
-      return;
-    }
-    let cancelled = false;
-    void loadAssetDocument("blackboard", blackboardPath).then((payload) => {
-      if (cancelled) return;
-      setLoadedBlackboard({
-        path: blackboardPath,
-        document: payload && typeof payload === "object"
-          ? parseBlackboardDocument(payload as Record<string, unknown>)
-          : null,
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [blackboardPath, linkedBlackboardContent, loadAssetDocument]);
-  const blackboardDocument = useMemo(() => {
-    if (linkedBlackboardContent && typeof linkedBlackboardContent === "object") {
-      return parseBlackboardDocument(
-        linkedBlackboardContent as Record<string, unknown>,
-      );
-    }
-    return loadedBlackboard && loadedBlackboard.path === blackboardPath
-      ? loadedBlackboard.document
-      : null;
-  }, [blackboardPath, linkedBlackboardContent, loadedBlackboard]);
-  const blackboardKeyEntries = useMemo(
-    () => blackboardDocument?.keys ?? [],
-    [blackboardDocument],
-  );
-  const blackboardKeys = useMemo(
-    () => blackboardKeyEntries.map((key) => key.name),
-    [blackboardKeyEntries],
-  );
-  const blackboardGuid = blackboardAsset?.header.guid;
-  // A new object per render would re-render every node through the graph context.
-  const diagnostics = useMemo(
-    () =>
-      validateBehaviourTree(doc, {
-        assetGuid: blackboardGuid ?? "tree",
-        blackboardKeys: blackboardKeys.length > 0 ? blackboardKeys : undefined,
-        blackboardKeyEntries: blackboardDocument?.keys,
-      }),
-    [blackboardDocument, blackboardGuid, blackboardKeys, doc],
-  );
-  const openClass = useCallback(
-    (classId: string) => {
-      const asset = (assetRegistry?.list() ?? []).find(
-        (item) =>
-          item.header.type === "Class" &&
-          (classIdFromClassAsset(item) === classId || item.header.guid === classId),
-      );
-      if (!asset) return;
-      void openDocument({
-        kind: "graph",
-        path: asset.path,
-        label: asset.header.name,
-      });
-    },
-    [assetRegistry, openDocument],
-  );
-  return {
-    doc,
-    commit,
-    play,
-    treeGuid,
-    treeName,
-    initialGraph,
-    paletteNodes,
-    decoratorCatalog,
-    serviceCatalog,
-    assets,
-    parentOf,
-    blackboardAsset,
-    blackboardDocument,
-    blackboardKeys,
-    blackboardKeyEntries,
-    diagnostics,
-    openClass,
-    openDocument,
-    applyAssetDocumentChange,
-    documentId: workspaceDocumentId,
-  };
+  return useSharedBehaviourTreeDocument();
 }
 
 export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
@@ -366,29 +129,30 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
   const {
     doc,
     commit,
-    play,
     treeGuid,
     treeName,
-    initialGraph,
     paletteNodes,
     diagnostics,
     openClass,
     documentId,
   } = useBehaviourTreeDocument();
+  const play = usePlay();
+  const initialGraph = useMemo(
+    () => hydrateBehaviourTreeForEditor(behaviourTreeToSerialized(doc)),
+    [doc],
+  );
   const { sessionViewport, onSessionViewportChange } =
     useGraphSessionViewport(documentId);
   // While a Simulation debugs this tree, the canvas shows what the followed instance ran and each node's status.
   const runTrace = useBehaviourTreeRunTrace(treeGuid);
+  const { selectedId, attachmentId } = useBehaviourTreeSelection();
+  const { focusedNodeId, focusRequest } = useBehaviourTreeFocus();
   const {
-    selectedId,
-    attachmentId,
-    focusedNodeId,
-    focusRequest,
     setSelectedId,
     setSelectedIds,
     setAttachmentId,
     setAttachmentCatalog,
-  } = useBehaviourTreeEditing();
+  } = useBehaviourTreeEditingActions();
   const knownNodeIds = useRef<Set<string> | null>(null);
   /** The node the canvas last reported as selected, if any. */
   const canvasSelectedId = useRef<string | null>(null);
@@ -792,7 +556,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
 /** Tapping a row focuses its node; a double-tap or **Open** also brings the graph window forward. */
 export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   const { diagnostics } = useBehaviourTreeDocument();
-  const { focusNode } = useBehaviourTreeEditing();
+  const { focusNode } = useBehaviourTreeEditingActions();
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof diagnostics)[number] | null>(null);
   const selected = selectedDiagnostic && diagnostics.some((row) => row.code === selectedDiagnostic.code && row.message === selectedDiagnostic.message && row.nodeId === selectedDiagnostic.nodeId) ? selectedDiagnostic : null;
@@ -840,6 +604,68 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   );
 }
 
+function AttachmentCatalogDialog({
+  selectedNodeId,
+}: {
+  selectedNodeId: string | null;
+}) {
+  const { doc, commit, decoratorCatalog, serviceCatalog } = useBehaviourTreeDocument();
+  const { setAttachmentId } = useBehaviourTreeEditingActions();
+  const { attachmentCatalog, setAttachmentCatalog } = useBehaviourTreeAttachmentCatalog();
+  const catalogSearch = useCatalogSearchState();
+  const catalogEntries =
+    attachmentCatalog === "service" ? serviceCatalog : decoratorCatalog;
+  const filteredCatalog = useMemo(() => {
+    const needle = catalogSearch.search.trim().toLowerCase();
+    if (!needle) return catalogEntries;
+    return catalogEntries.filter((entry) =>
+      `${entry.title} ${entry.classId}`.toLowerCase().includes(needle),
+    );
+  }, [catalogEntries, catalogSearch.search]);
+
+  return (
+    <CatalogDialog
+      open={attachmentCatalog !== null}
+      onOpenChange={(open) => {
+        if (!open) setAttachmentCatalog(null);
+      }}
+      title={attachmentCatalog === "service" ? "Add Service" : "Add Decorator"}
+      categories={[{ id: "all", label: "All", count: catalogEntries.length }]}
+      activeCategoryId="all"
+      onCategoryChange={() => undefined}
+      search={catalogSearch.search}
+      onSearchChange={catalogSearch.setSearch}
+      data-testid="bt-attachment-catalog"
+    >
+      <div className="flex flex-col gap-2">
+        {filteredCatalog.map((entry) => (
+          <CatalogItemButton
+            key={entry.classId}
+            data-testid={`bt-attachment-item-${entry.classId}`}
+            onClick={() => {
+              if (!selectedNodeId) return;
+              const next =
+                attachmentCatalog === "service"
+                  ? addService(doc, selectedNodeId, entry.classId)
+                  : addDecorator(doc, selectedNodeId, entry.classId);
+              const node = next.nodes.find((row) => row.id === selectedNodeId);
+              const added =
+                attachmentCatalog === "service"
+                  ? node?.services.at(-1)?.id
+                  : node?.decorators.at(-1)?.id;
+              commit(next);
+              if (added) setAttachmentId(added);
+              setAttachmentCatalog(null);
+            }}
+          >
+            {entry.title}
+          </CatalogItemButton>
+        ))}
+      </div>
+    </CatalogDialog>
+  );
+}
+
 export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
   const {
@@ -851,15 +677,10 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
     blackboardKeys,
     blackboardKeyEntries,
     assets,
+    assetsByGuid,
   } = useBehaviourTreeDocument();
-  const {
-    selectedIds,
-    attachmentId,
-    attachmentCatalog,
-    setAttachmentId,
-    setAttachmentCatalog,
-  } = useBehaviourTreeEditing();
-  const catalogSearch = useCatalogSearchState();
+  const { selectedIds, attachmentId } = useBehaviourTreeSelection();
+  const { setAttachmentId, setAttachmentCatalog } = useBehaviourTreeEditingActions();
   const [assetPick, setAssetPick] = useState<BtAssetPick | null>(null);
   const selectedNodes = selectedIds.flatMap((id) => doc.nodes.find((node) => node.id === id) ?? []);
   // Several nodes show the rows they share; attachments stay per node.
@@ -885,7 +706,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
   ];
 
   const toRows = (
-    fields: BtPropertyField[],
+    fields: readonly BtPropertyField[],
     properties: Record<string, unknown>,
     write: (updates: Record<string, unknown>) => void,
   ): PropertyRow[] => {
@@ -1002,7 +823,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
       }
       if (field.kind === "asset") {
         const guid = typeof raw === "string" ? raw : "";
-        const picked = assets.find((asset) => asset.guid === guid);
+        const picked = guid ? assetsByGuid.get(guid) : undefined;
         return [
           {
             id: field.id,
@@ -1018,7 +839,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                 assetType: field.assetType ?? "Audio",
                 write: (value) => {
                   if (field.key === "clipAssetGuid") {
-                    const picked = assets.find((asset) => asset.guid === value);
+                    const picked = value ? assetsByGuid.get(value) : undefined;
                     write({
                       clipAssetGuid: value ?? "",
                       clipName:
@@ -1267,14 +1088,6 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
     );
   }
 
-  const catalogEntries =
-    attachmentCatalog === "service" ? serviceCatalog : decoratorCatalog;
-  const filteredCatalog = catalogEntries.filter((entry) => {
-    const needle = catalogSearch.search.trim().toLowerCase();
-    if (!needle) return true;
-    return `${entry.title} ${entry.classId}`.toLowerCase().includes(needle);
-  });
-
   return (
     <PanelFrame>
       <div data-testid="bt-details" className="flex flex-col gap-2 p-2">
@@ -1374,45 +1187,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         }}
         data-testid="bt-asset-picker"
       />
-      <CatalogDialog
-        open={attachmentCatalog !== null}
-        onOpenChange={(open) => {
-          if (!open) setAttachmentCatalog(null);
-        }}
-        title={attachmentCatalog === "service" ? "Add Service" : "Add Decorator"}
-        categories={[{ id: "all", label: "All", count: catalogEntries.length }]}
-        activeCategoryId="all"
-        onCategoryChange={() => undefined}
-        search={catalogSearch.search}
-        onSearchChange={catalogSearch.setSearch}
-        data-testid="bt-attachment-catalog"
-      >
-        <div className="flex flex-col gap-2">
-          {filteredCatalog.map((entry) => (
-            <CatalogItemButton
-              key={entry.classId}
-              data-testid={`bt-attachment-item-${entry.classId}`}
-              onClick={() => {
-                if (!selected) return;
-                const next =
-                  attachmentCatalog === "service"
-                    ? addService(doc, selected.id, entry.classId)
-                    : addDecorator(doc, selected.id, entry.classId);
-                const node = next.nodes.find((row) => row.id === selected.id);
-                const added =
-                  attachmentCatalog === "service"
-                    ? node?.services.at(-1)?.id
-                    : node?.decorators.at(-1)?.id;
-                commit(next);
-                if (added) setAttachmentId(added);
-                setAttachmentCatalog(null);
-              }}
-            >
-              {entry.title}
-            </CatalogItemButton>
-          ))}
-        </div>
-      </CatalogDialog>
+      <AttachmentCatalogDialog selectedNodeId={selected?.id ?? null} />
     </PanelFrame>
   );
 }

@@ -367,9 +367,14 @@ export class GraphDebugStore {
     for (const [nodeId, status] of next) if (this.statuses.get(nodeId) !== status) changed.push(nodeId);
     for (const nodeId of this.statuses.keys()) if (!next.has(nodeId)) changed.push(nodeId);
     this.statuses = next;
-    this.blackboardValues = message.blackboard;
+    const blackboardChanged = !sameDebugValue(this.blackboardValues, message.blackboard);
+    if (blackboardChanged) {
+      this.blackboardValues = message.blackboard;
+    }
     this.notifyStatuses(changed);
-    for (const listener of [...this.blackboardListeners]) listener();
+    if (blackboardChanged) {
+      for (const listener of [...this.blackboardListeners]) listener();
+    }
   }
 
   /**
@@ -497,4 +502,33 @@ export class GraphDebugStore {
     const message = this.request();
     for (const listener of [...this.requestListeners]) listener(message);
   }
+}
+
+/** Structural equality for sanitized Blackboard debug snapshots (no allocations on steady ticks). */
+function sameDebugValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!sameDebugValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  let countA = 0;
+  for (const key in recA) {
+    if (!Object.prototype.hasOwnProperty.call(recA, key)) continue;
+    countA += 1;
+    if (!Object.prototype.hasOwnProperty.call(recB, key) || !sameDebugValue(recA[key], recB[key])) {
+      return false;
+    }
+  }
+  let countB = 0;
+  for (const key in recB) {
+    if (Object.prototype.hasOwnProperty.call(recB, key)) countB += 1;
+  }
+  return countA === countB;
 }
