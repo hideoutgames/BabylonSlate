@@ -258,6 +258,12 @@ export type ControlMessage =
       extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
       /** Initial session render cap, shared with the renderer for console readback. */
       frameCap?: number;
+      /**
+       * What paces the worker's frames. `host`: the page's frame driver sends one `frame` signal per presented frame
+       * (with that frame's input) and the worker runs only those. `self` (the default, for hosts without a
+       * main-thread frame source): the worker's own animation frame, or a timer, drives it.
+       */
+      frameSource?: "host" | "self";
       /** Project Garbage Collection Interval, in ticks. */
       garbageCollectionIntervalTicks?: number;
       /** Serialized trace retention budget in bytes for this session. */
@@ -1419,7 +1425,14 @@ export type CommandMessage =
 
 export type BridgeHostMessage =
   | { channel: "control"; payload: ControlMessage }
-  | { channel: "input"; payload: ArrayBuffer | SharedArrayBuffer }
+  /**
+   * One game frame, sent once per presented frame by the host's frame driver (`frame-signal.ts`) to a worker loaded
+   * with `frameSource: "host"`. `frameTimeMs` is the epoch time the frame stands for (`SnapshotHeader.poseTimeMs`),
+   * `deltaSeconds` the smoothed real time since the previous signal, and `input` the encoded input events captured
+   * since then (transferred; null when there were none). The worker runs one `RuntimeDriver.frame` and answers
+   * `frameDone` with the same serial, whatever it ran.
+   */
+  | { channel: "frame"; serial: number; frameTimeMs: number; deltaSeconds: number; input: ArrayBuffer | null }
   | { channel: "snapshotLayoutAck"; generation: number }
   /** Hands a consumed transferable snapshot buffer back for reuse (no per-frame alloc). */
   | { channel: "recycleSnapshot"; payload: ArrayBuffer };
@@ -1429,7 +1442,16 @@ export type BridgeWorkerMessage =
   /** Plain commands emitted since the worker's last post, in emission order; hosts dispatch each as a lone `command`. */
   | { channel: "commands"; payload: CommandMessage[] }
   | { channel: "snapshot"; payload: ArrayBuffer; generation: number }
-  /** Zero-payload wake-up when a shared-memory snapshot is published while paused or before held markers. */
-  | { channel: "snapshotNotify"; generation: number }
+  /**
+   * Wake-up when a shared-memory snapshot is published outside a frame (while paused, a Step, before held markers).
+   * `frameId` is the runtime's frame id then: the host may now read shared poses up to it, as after `frameDone`.
+   */
+  | { channel: "snapshotNotify"; generation: number; frameId: number }
+  /**
+   * The answer to a `frame` signal, posted after every command and pose that frame produced, also when it ran no
+   * logic (paused, loading, a Save Game boundary) or threw. `frameId` is the runtime's frame id after it: a host
+   * reading shared-memory poses accepts none newer, so a pose never shows before its frame's commands.
+   */
+  | { channel: "frameDone"; serial: number; frameId: number }
   /** Posted once when the worker's module has evaluated: a host that never receives it reports the worker as not started. */
   | { channel: "ready" };

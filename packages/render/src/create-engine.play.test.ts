@@ -30,10 +30,12 @@ import { overlayVisualStyle } from "./overlay-visual-style";
 import {
   SNAPSHOT_FLAG_OVERLAY,
   SNAPSHOT_FLAG_VISIBLE,
+  SeqLockSnapshotPair,
   snapshotFloatCount,
   writeActorSlot,
   writeSnapshotHeader,
   type CommandMessage,
+  type GameFrameSource,
 } from "@haptic/bridge";
 import {
   createActor,
@@ -3112,6 +3114,118 @@ describe("Play createEngine view", () => {
     handle.pushSnapshot(posed(17, 1.7));
     handle.scheduler.requestPausedFrame();
     expect(frame(epoch + 17 * tickMs + 1)).toBeCloseTo(1.7, 6);
+  });
+
+  /** A Play view on a NullEngine whose frames run the Engine's frame observers and render loop at a chosen time. */
+  function gameFrameView() {
+    const engine = sharedEngine();
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const { handle } = playHandle(engine);
+    const renderLoop = runRenderLoop.mock.calls[0]![0]!;
+    const tickMs = 1000 / 60;
+    const epoch = 1_732_000_000_000;
+    let frameMs = epoch;
+    const epochClock = vi.spyOn(frameClock, "frameEpochMs").mockImplementation(() => frameMs);
+    const pageClock = vi.spyOn(frameClock, "frameClockMs").mockImplementation(() => frameMs - epoch);
+    handles.push({ dispose: () => { epochClock.mockRestore(); pageClock.mockRestore(); } });
+    const frame = (at: number) => {
+      frameMs = at;
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderLoop();
+      engine.onEndFrameObservable.notifyObservers(engine);
+      return handle.playVisualStates()[0]!.position[0];
+    };
+    const posed = (frameId: number, x: number) => {
+      const snapshot = actorSnapshot(frameId, x);
+      writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 1, scriptMs: 0, physicsMs: 0, poseTimeMs: epoch + frameId * tickMs });
+      return snapshot;
+    };
+    handle.applyCommand({ type: "assignMesh", slotId: 0, meshKind: "box", meshAssetGuid: null });
+    return { handle, frame, posed, tickMs, epoch };
+  }
+
+  it("shows a paired frame's newest pose as it is, and falls back to interpolating between poses when pairing breaks", () => {
+    const { handle, frame, posed, tickMs, epoch } = gameFrameView();
+    let paired = true;
+    const source: GameFrameSource = { beforeSample() {}, afterSample() {}, paired: () => paired, resetClock() {}, gatesSharedPoses: false };
+    handle.attachGameFrames(source);
+    // 60 Hz logic drawn at 120 Hz, the pose arriving a quarter frame late: paired frames show each pose as it is,
+    // the frame it arrives on, with no presentation delay and nothing between poses.
+    const shown: number[] = [];
+    for (let tick = 1; tick <= 16; tick++) {
+      handle.pushSnapshot(posed(tick, tick * 0.1));
+      shown.push(frame(epoch + tick * tickMs + tickMs / 4), frame(epoch + tick * tickMs + tickMs * 0.75));
+    }
+    for (let tick = 1; tick <= 16; tick++) {
+      expect(shown[(tick - 1) * 2]).toBeCloseTo(tick * 0.1, 6);
+      expect(shown[(tick - 1) * 2 + 1]).toBeCloseTo(tick * 0.1, 6);
+    }
+    // Pairing breaks (logic below the display rate): frames between poses interpolate again, by the presentation clock.
+    paired = false;
+    const unpaired: number[] = [];
+    for (let tick = 17; tick <= 40; tick++) {
+      handle.pushSnapshot(posed(tick, tick * 0.1));
+      unpaired.push(frame(epoch + tick * tickMs + 1), frame(epoch + tick * tickMs + 1 + tickMs / 2));
+    }
+    const between = unpaired.slice(24).filter((x) => Math.abs(x * 10 - Math.round(x * 10)) > 0.2);
+    expect(between.length).toBeGreaterThan(8);
+    const settled = unpaired.slice(24);
+    for (let index = 1; index < settled.length; index++) expect(settled[index]! - settled[index - 1]!).toBeCloseTo(0.05, 5);
+    // Paired again: the next frame draws the newest pose, not the point between poses the last frame drew.
+    paired = true;
+    expect(frame(epoch + 40 * tickMs + 1 + tickMs * 0.75)).toBeCloseTo(4, 6);
+  });
+
+  it("runs an in-process game frame before the frame samples and signals a worker frame after it, once per tick", () => {
+    const { handle, frame, posed, tickMs, epoch } = gameFrameView();
+    const order: string[] = [];
+    let logicFrame = 0;
+    const source: GameFrameSource = {
+      // An in-process runtime: its frame's pose is pushed before the view samples.
+      beforeSample: (now) => {
+        logicFrame++;
+        order.push(`logic ${logicFrame} at ${Math.round(now)}`);
+        handle.pushSnapshot(posed(logicFrame, logicFrame));
+      },
+      afterSample: () => order.push(`signal, showing ${handle.playVisualStates()[0]!.position[0]}`),
+      paired: () => true,
+      resetClock() {},
+      gatesSharedPoses: false,
+    };
+    handle.attachGameFrames(source);
+    const shown = [1, 2, 3].map((n) => frame(epoch + n * tickMs));
+    // Each frame shows the logic it ran itself: zero frames of latency.
+    expect(shown).toEqual([1, 2, 3]);
+    expect(order).toEqual(["logic 1 at 17", "signal, showing 1", "logic 2 at 33", "signal, showing 2", "logic 3 at 50", "signal, showing 3"]);
+    handle.attachGameFrames(null);
+    frame(epoch + 4 * tickMs);
+    expect(order).toHaveLength(6);
+  });
+
+  it("holds a shared-memory pose newer than the last answered frame until a later frame", () => {
+    const { handle, frame, epoch, tickMs } = gameFrameView();
+    const pair = SeqLockSnapshotPair.create(8, 1);
+    handle.applyCommand({ type: "snapshotLayout", capacity: 8, generation: 1, shared: pair.sharedBuffers()! });
+    handle.applyCommand({ type: "assignMesh", slotId: 0, meshKind: "box", meshAssetGuid: null });
+    handle.attachGameFrames({ beforeSample() {}, afterSample() {}, paired: () => true, resetClock() {}, gatesSharedPoses: true });
+    const publish = (frameId: number, x: number) => {
+      const buffer = pair.beginWrite();
+      writeSnapshotHeader(buffer, { frameId, tickIndex: frameId, actorCount: 1, scriptMs: 0, physicsMs: 0, layoutGeneration: 1, poseTimeMs: epoch + frameId * tickMs });
+      writeActorSlot(buffer, 0, { slotId: 0, position: { x, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE });
+      pair.publish();
+    };
+    publish(1, 1);
+    handle.releaseSnapshotFrame(1);
+    expect(frame(epoch + tickMs)).toBe(1);
+    // The worker wrote frame 2's pose before its answer reached the page: the frame keeps showing frame 1.
+    publish(2, 2);
+    expect(frame(epoch + 2 * tickMs)).toBe(1);
+    handle.releaseSnapshotFrame(2);
+    expect(frame(epoch + 3 * tickMs)).toBe(2);
+    // A pose published outside a frame (a Step) shows once its notice releases it.
+    publish(3, 3);
+    handle.notifySharedSnapshot!(3);
+    expect(frame(epoch + 4 * tickMs)).toBe(3);
   });
 
   it("moves the main Scene's Layer Camera between its tick poses at the time the frame shows the actors", () => {

@@ -114,6 +114,7 @@ import {
   isPublishedSnapshot,
   readSnapshotHeader,
   type CommandMessage,
+  type GameFrameSource,
 } from "@haptic/bridge";
 import type {
   MaterialDocument,
@@ -2214,8 +2215,18 @@ function initializeEngine(
   // Debug readout (`lastActorPositions`): decoded on read, once per buffered snapshot, never per push or frame.
   // A snapshot that leaves nothing to sample (cleared) keeps the positions of the last one that did; the clears
   // read them first, so a read after a clear sees the snapshot buffered before it, as one after each push would.
+  /**
+   * Play's game frames (`attachGameFrames`) and the newest frame the worker answered or announced (`frameDone`,
+   * `snapshotNotify`): while frames go to a worker, shared-memory poses of later frames wait, so a pose never shows
+   * before its frame's commands.
+   */
+  let gameFrames: GameFrameSource | null = null;
+  let releasedSnapshotFrame = 0;
+  /** The frame clock of a game-frame tick whose `afterSample` waits for this frame's snapshot sample. */
+  let gameFramePending: number | null = null;
+  const sharedFrameLimit = () => gameFrames?.gatesSharedPoses ? releasedSnapshotFrame : Number.POSITIVE_INFINITY;
   const syncSharedSnapshot = (): boolean => {
-    if (!snapshots.pollShared()) return false;
+    if (!snapshots.pollShared(sharedFrameLimit())) return false;
     notePlaySnapshotReceived(binding);
     appliedSnapshotIdentity = null;
     const tick = snapshots.latestTickIndex();
@@ -2518,7 +2529,21 @@ function initializeEngine(
       finishPresentation(key, pending);
     }
   }
+  /** Sample and apply the frame's snapshot; a game-frame tick then sends its signal, after the sample and before the draw. */
   function prepareSnapshot() {
+    try {
+      return prepareFrameSnapshot();
+    } finally {
+      signalGameFrame();
+    }
+  }
+  function signalGameFrame(): void {
+    const at = gameFramePending;
+    if (at === null) return;
+    gameFramePending = null;
+    gameFrames?.afterSample(at);
+  }
+  function prepareFrameSnapshot() {
     syncSharedSnapshot();
     // What a snapshot places from the pose (bone attachments, the lights and cameras they carry) reads the latest one.
     // Defer visibility publication to onBeforeRenderObservable after applySnapshotToScene updates cameras and actors.
@@ -2527,8 +2552,8 @@ function initializeEngine(
     if (!sampled) return null;
     const layoutGeneration = snapshots.layoutGeneration;
     // Actors that moved between the last two poses are posed at the time this frame shows, between them; a paused
-    // session's frames show the newest pose.
-    const presented = binding.paused ? null : snapshots.present(frameEpochMs());
+    // session's frames show the newest pose, and so does a frame the game-frame driver paired with its logic frame.
+    const presented = binding.paused ? null : snapshots.present(frameEpochMs(), gameFrames?.paired() === true);
     if (!binding.paused) presentLayerCamera();
     if (
       appliedSnapshotIdentity &&
@@ -2686,7 +2711,7 @@ function initializeEngine(
     outlineHost.refreshSettings();
     if (!worldLoading) runtimeScalability?.advance();
     if (!registeredView) syncLockedViewSize();
-    const sampled = snapshotAdmitted && appliedSnapshotIdentity && !snapshots.hasNewShared() ? admittedSnapshot : prepareSnapshot();
+    const sampled = snapshotAdmitted && appliedSnapshotIdentity && !snapshots.hasNewShared(sharedFrameLimit()) ? admittedSnapshot : prepareSnapshot();
     streamAdmission?.sync();
     // The frame's own time paces the cap, view blends and cables; performance.now() also counts the frame's work so far.
     const frameStart = frameClockMs();
@@ -3014,8 +3039,29 @@ function initializeEngine(
   onRollback(() => engine.stopRenderLoop(renderLoop));
   engine.runRenderLoop(renderLoop);
 
+  // Play's game-frame cadence: first among the Engine's frame-start observers, so an in-process runtime runs its frame
+  // before any view samples. The tick's signal leaves once this frame has sampled (`prepareSnapshot`), or at the
+  // frame's end when nothing sampled (a view that does not draw this frame).
+  const beginGameFrame = () => {
+    const source = gameFrames;
+    if (!source || disposed) return;
+    const now = frameClockMs();
+    if (!scheduler.shouldRunGameFrame(now)) return;
+    scheduler.noteGameFrame(now);
+    gameFramePending = now;
+    source.beforeSample(now);
+  };
+  const gameFrameStart = options.playMode ? engine.onBeginFrameObservable.add(beginGameFrame, undefined, true) : null;
+  const gameFrameEnd = options.playMode ? engine.onEndFrameObservable.add(signalGameFrame) : null;
+  onRollback(() => {
+    engine.onBeginFrameObservable.remove(gameFrameStart);
+    engine.onEndFrameObservable.remove(gameFrameEnd);
+  });
+
   const onVisibility = () => {
     const hidden = document.visibilityState === "hidden";
+    // Shown again: the first game frame carries no elapsed time (the game did not run while hidden).
+    if (!hidden && !scheduler.gateState().documentVisible) gameFrames?.resetClock();
     scheduler.setDocumentVisible(!hidden);
   };
   if (typeof document !== "undefined") {
@@ -3191,6 +3237,9 @@ function initializeEngine(
       engine.onContextLostObservable.remove(contextLostObserver);
       engine.onContextRestoredObservable.remove(contextRestoredObserver);
       engine.onEndFrameObservable.remove(presentationObserver);
+      engine.onBeginFrameObservable.remove(gameFrameStart);
+      engine.onEndFrameObservable.remove(gameFrameEnd);
+      gameFrames = null;
       releaseNearestTextures();
       releaseViewInput?.();
       releaseViewAdmission?.();
@@ -3378,9 +3427,18 @@ function initializeEngine(
       }
       scheduler.invalidate("snapshot");
     },
-    notifySharedSnapshot: () => {
+    notifySharedSnapshot: (frameId: number) => {
       if (disposed) return;
+      releasedSnapshotFrame = frameId;
       syncSharedSnapshot();
+    },
+    releaseSnapshotFrame: (frameId: number) => {
+      releasedSnapshotFrame = frameId;
+    },
+    attachGameFrames: (source: GameFrameSource | null) => {
+      if (!options.playMode) return;
+      gameFrames = source;
+      gameFramePending = null;
     },
     applyCommand: (command: CommandMessage) => {
       // A stopped view keeps its Scene until native release; queued commands

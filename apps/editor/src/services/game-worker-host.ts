@@ -1,22 +1,25 @@
 import {
   controlTransferables,
+  createFrameSignalPoster,
   dispatchCommandBatch,
   type BridgeHostMessage,
   type BridgeWorkerMessage,
   type CommandMessage,
   type ControlMessage,
+  type FrameSignal,
 } from "@haptic/bridge";
 import { recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
-import type { RawInputEvent } from "@haptic/input";
-import { encodeInputEvents } from "@haptic/input";
 
 export interface GameWorkerHost {
   postControl: (message: ControlMessage) => void;
-  pushInput: (events: readonly RawInputEvent[]) => void;
+  /** Send one frame signal with its input (`frame`): the session's `HostFrameDriver` target. */
+  postFrame: (signal: Readonly<FrameSignal>) => void;
+  /** The worker answered frame `serial` (`frameDone`); its poses up to `frameId` may be shown. */
+  onFrameDone: (handler: (serial: number, frameId: number) => void) => void;
   onCommand: (handler: (command: CommandMessage) => void) => void;
   onSnapshot: (handler: (buffer: Float32Array) => void) => void;
-  /** Wake-up notification when a shared-memory snapshot is published while paused or before held markers. */
-  onSnapshotNotify?: (handler: () => void) => void;
+  /** A shared-memory snapshot was published outside a frame (paused, before held markers), up to frame `frameId`. */
+  onSnapshotNotify?: (handler: (frameId: number) => void) => void;
   /** The worker cannot run: it failed to load or evaluate, never started, or cannot read a message. Reported once. */
   onFailure: (handler: (message: string) => void) => void;
   terminate: () => void;
@@ -89,7 +92,8 @@ function spawnGameWorkerHost(): GameWorkerHost {
 
   const commandHandlers: Array<(command: CommandMessage) => void> = [];
   const snapshotHandlers: Array<(buffer: Float32Array) => void> = [];
-  const snapshotNotifyHandlers: Array<() => void> = [];
+  const snapshotNotifyHandlers: Array<(frameId: number) => void> = [];
+  const frameDoneHandlers: Array<(serial: number, frameId: number) => void> = [];
   const failureHandlers: Array<(message: string) => void> = [];
   let installedGeneration = 0;
   let terminated = false;
@@ -140,8 +144,7 @@ function spawnGameWorkerHost(): GameWorkerHost {
     recycleMessage.payload = recycleTransfer[0] = buffer;
     post(recycleMessage, recycleTransfer);
   };
-  const inputMessage: Extract<BridgeHostMessage, { channel: "input" }> = { channel: "input", payload: new ArrayBuffer(0) };
-  const inputTransfer: [ArrayBuffer] = [new ArrayBuffer(0)];
+  const postFrame = createFrameSignalPoster(post);
 
   worker.onmessage = (event: MessageEvent<BridgeWorkerMessage>) => {
     const msg = event.data;
@@ -158,9 +161,13 @@ function spawnGameWorkerHost(): GameWorkerHost {
       dispatchCommandBatch(msg.payload, dispatchCommand, stopped);
       return;
     }
+    if (msg.channel === "frameDone") {
+      for (const handler of frameDoneHandlers) handler(msg.serial, msg.frameId);
+      return;
+    }
     if (msg.channel === "snapshotNotify") {
       if (msg.generation !== installedGeneration) return;
-      for (const handler of snapshotNotifyHandlers) handler();
+      for (const handler of snapshotNotifyHandlers) handler(msg.frameId);
       return;
     }
     if (msg.channel === "snapshot") {
@@ -184,10 +191,9 @@ function spawnGameWorkerHost(): GameWorkerHost {
 
   return {
     postControl: (message) => post({ channel: "control", payload: message }, controlTransferables(message)),
-    pushInput: (events) => {
-      const buffer = encodeInputEvents(events);
-      inputMessage.payload = inputTransfer[0] = buffer;
-      post(inputMessage, inputTransfer);
+    postFrame,
+    onFrameDone: (handler) => {
+      frameDoneHandlers.push(handler);
     },
     onCommand: (handler) => {
       commandHandlers.push(handler);

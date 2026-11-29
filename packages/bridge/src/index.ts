@@ -18,7 +18,6 @@ export {
   applySnapshotTick,
   isPublishedSnapshot,
   markSnapshotDirtyRow,
-  playInputStampTick,
   readActorSlotInto,
   readSnapshotHeader,
   snapshotActiveFloatCount,
@@ -40,6 +39,17 @@ export {
   type SharedSnapshotBuffers,
 } from "./seq-lock";
 export { TransferablePingPong } from "./transferable";
+export {
+  FRAME_WATCHDOG_MS,
+  FrameCredit,
+  FrameDeltaSmoother,
+  HostFrameDriver,
+  createFrameSignalPoster,
+  type FrameSignal,
+  type GameFrameSource,
+  type HostFrameDriverOptions,
+  type HostFrameTarget,
+} from "./frame-signal";
 export {
   type BridgeHostMessage,
   type BridgeWorkerMessage,

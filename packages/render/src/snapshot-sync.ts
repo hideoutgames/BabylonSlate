@@ -132,6 +132,8 @@ export class SnapshotSampler {
   /** The time the last `present` showed, when one ran since the last decode and before the decoded pose; else 0. */
   private pairShownTime = 0;
   private presentedSinceDecode = false;
+  /** Whether the last `present` drew moving slots short of (or past) their decoded poses. */
+  private drawnBetweenPoses = false;
   private readonly presented: SampledSnapshot;
 
   constructor(maxActors: number) {
@@ -227,19 +229,25 @@ export class SnapshotSampler {
     return true;
   }
 
-  /** True when the attached SAB has a newer published snapshot than the last polled one. */
-  hasNewShared(): boolean {
+  /**
+   * True when the attached SAB has a newer published snapshot than the last polled one, at or before frame
+   * `maxFrameId` (see {@link pollShared}).
+   */
+  hasNewShared(maxFrameId = Number.POSITIVE_INFINITY): boolean {
     if (!this.sharedPair) return false;
     const serial = this.sharedPair.publishedSerial();
-    return serial !== 0 && serial !== this.lastSerial;
+    return serial !== 0 && serial !== this.lastSerial && this.sharedFrameReleased(maxFrameId);
   }
 
   /**
    * Poll the attached SAB snapshot pair directly into the local buffer (copying only
    * dirty rows on steady-state frames). Returns true when a newer snapshot was read.
+   * A published snapshot of a frame after `maxFrameId` stays unread: a host whose worker answers each frame
+   * (`frameDone`) passes the newest frame answered, so a pose is never shown before the commands of its frame.
    */
-  pollShared(): boolean {
+  pollShared(maxFrameId = Number.POSITIVE_INFINITY): boolean {
     if (!this.sharedPair) return false;
+    if (!this.sharedFrameReleased(maxFrameId)) return false;
     const result = this.sharedPair.tryReadDirty(
       this.buffer,
       this.lastSerial,
@@ -260,6 +268,12 @@ export class SnapshotSampler {
     }
     this.buffered++;
     return true;
+  }
+
+  private sharedFrameReleased(maxFrameId: number): boolean {
+    if (maxFrameId === Number.POSITIVE_INFINITY) return true;
+    const frameId = this.sharedPair!.publishedFrameId();
+    return frameId !== null && frameId <= maxFrameId;
   }
 
   /** Buffers `buffer` as the latest snapshot; false when it is ignored (unpublished, another layout, too large). */
@@ -337,6 +351,7 @@ export class SnapshotSampler {
     this.shown = 0;
     this.shownFraction = 1;
     this.presentedSinceDecode = false;
+    this.drawnBetweenPoses = false;
     this.clock.reset();
   }
 
@@ -438,14 +453,19 @@ export class SnapshotSampler {
    * buffered snapshot was already applied, or null when nothing moves. A slot shows its newest pose as it is when
    * the snapshot carries no pose time, and when the slot is new, jumped, or its previous pose is from another
    * timeline (a pause, a load). Allocates nothing.
+   *
+   * `paired`: the newest pose is the logic frame this frame was meant to show (the host's frame driver paired them),
+   * so every slot shows it as it is, with no delay and no interpolation; the rows return only when the frame before
+   * drew slots between poses. The clock starts over, for the frames pairing breaks on.
    */
-  present(frameMs: number): SampledSnapshot | null {
+  present(frameMs: number, paired = false): SampledSnapshot | null {
     const sampled = this.sampledResult;
     if (!sampled || this.sampledAt !== this.buffered || this.poseTime <= 0) {
       this.shown = 0;
       this.shownFraction = 1;
       return null;
     }
+    if (paired) return this.presentNewest(sampled);
     const shown = this.clock.displayTime(frameMs, this.poseTime);
     this.shown = shown;
     // Frame-paired clocks (water, tile animation) are linear in pose time: shown by the pose pair, before it too.
@@ -483,6 +503,33 @@ export class SnapshotSampler {
       actor.scale.y = from[o + 8]! + (to[o + 8]! - from[o + 8]!) * t;
       actor.scale.z = from[o + 9]! + (to[o + 9]! - from[o + 9]!) * t;
     }
+    this.drawnBetweenPoses = true;
+    const presented = this.presented;
+    presented.frameId = sampled.frameId;
+    presented.tickIndex = sampled.tickIndex;
+    presented.actorCount = sampled.actorCount;
+    presented.dirtyCount = this.movingCount;
+    return presented;
+  }
+
+  /** A paired frame: the decoded poses as they are, written back only over rows the last frame drew between poses. */
+  private presentNewest(sampled: SampledSnapshot): SampledSnapshot | null {
+    this.clock.reset();
+    this.shown = 0;
+    this.shownFraction = 1;
+    this.presentedSinceDecode = false;
+    if (!this.drawnBetweenPoses) return null;
+    this.drawnBetweenPoses = false;
+    const to = this.poseTo;
+    for (let m = 0; m < this.movingCount; m++) {
+      const actor = this.scratch[this.moving[m]!]!;
+      const o = actor.slotId * POSE_FLOATS;
+      this.slotShownT[actor.slotId] = 1;
+      actor.position.x = to[o]!; actor.position.y = to[o + 1]!; actor.position.z = to[o + 2]!;
+      actor.rotation.x = to[o + 3]!; actor.rotation.y = to[o + 4]!; actor.rotation.z = to[o + 5]!; actor.rotation.w = to[o + 6]!;
+      actor.scale.x = to[o + 7]!; actor.scale.y = to[o + 8]!; actor.scale.z = to[o + 9]!;
+    }
+    if (this.movingCount === 0) return null;
     const presented = this.presented;
     presented.frameId = sampled.frameId;
     presented.tickIndex = sampled.tickIndex;

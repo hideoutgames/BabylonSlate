@@ -247,6 +247,8 @@ export interface RuntimeDriver {
    * between them, so a transport posts a pose only when it moved.
    */
   readonly snapshotSerial: number;
+  /** Frames run so far: the `frameId` the next snapshot write carries, and what a `frameDone` answer reports. */
+  readonly frameId: number;
   getWorld(): World;
   getDiagnostics(): SessionDiagnosticAggregator;
   /** Add a host/native console message to both live output and dumplog. */

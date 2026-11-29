@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene } from "@haptic/core";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
-import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { CommandMessage, ControlMessage, GameFrameSource, ScriptBundleEntry } from "@haptic/bridge";
 import {
   applyRuntimeSourceControl,
   compiledScriptKey,
@@ -85,7 +85,7 @@ describe.each(["worker", "in-process"] as const)(
         getSourceControls?: () => ControlMessage[];
         acquireSceneSources?: (sources: unknown, options: { prepare?: boolean; priority?: string }) => Promise<() => void>;
         onSceneStreamingPaused?: (paused: boolean) => void;
-        /** Collects the host's animation-frame callbacks instead of dropping them. */
+        /** Collects the Play view's game frames, one callback per frame (each queues the next), instead of dropping them. */
         frames?: FrameRequestCallback[];
         onRuntime?: (runtime: RuntimeDriver) => void;
         /** In-process mode: a worker that starts but cannot accept its boot controls. */
@@ -103,11 +103,6 @@ describe.each(["worker", "in-process"] as const)(
       } = {},
     ): Promise<RuntimeDriver> {
       vi.stubGlobal("window", Object.assign(new EventTarget(), { location: new URL("http://localhost/") }));
-      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-        options.frames?.push(callback);
-        return 1;
-      });
-      vi.stubGlobal("cancelAnimationFrame", () => {});
       vi.mocked(createEngine).mockReturnValue({
         applySceneEnvironment() {},
         engine: {},
@@ -121,6 +116,17 @@ describe.each(["worker", "in-process"] as const)(
         ownedScenes: () => [],
         applyCommand: options.applyCommand ?? (() => {}),
         pushSnapshot: options.pushSnapshot ?? (() => {}),
+        releaseSnapshotFrame() {},
+        // The view's game-frame cadence: each collected callback runs one tick around the frame's sample.
+        attachGameFrames(source: GameFrameSource | null) {
+          if (!source || !options.frames) return;
+          const frame = (now: number) => {
+            source.beforeSample(now);
+            source.afterSample(now);
+            options.frames!.push(frame);
+          };
+          options.frames.push(frame);
+        },
         setGameInputEnabled() {},
         publishSceneLayerSize() {},
         setSimulationEditMode() {},
@@ -172,7 +178,7 @@ describe.each(["worker", "in-process"] as const)(
       });
       if (mode === "in-process" && options.failingWorkerTerminate) {
         vi.mocked(createGameWorkerHost).mockReturnValue({
-          onCommand() {}, onSnapshot() {}, onFailure() {}, pushInput() {}, terminate: options.failingWorkerTerminate,
+          onCommand() {}, onSnapshot() {}, onFailure() {}, postFrame() {}, onFrameDone() {}, terminate: options.failingWorkerTerminate,
           postControl() { throw new DOMException("The load could not be cloned.", "DataCloneError"); },
         });
       } else if (mode === "in-process") {
@@ -186,7 +192,7 @@ describe.each(["worker", "in-process"] as const)(
         options.onWorker?.({ command: (command) => onCommand(command), snapshot: (buffer) => onSnapshot(buffer) });
         const silent = options.silentWorker;
         if (silent) vi.mocked(createGameWorkerHost).mockReturnValue({
-          onCommand() {}, onSnapshot() {}, pushInput() {}, postControl() {}, terminate: options.workerTerminate ?? (() => {}),
+          onCommand() {}, onSnapshot() {}, postFrame() {}, onFrameDone() {}, postControl() {}, terminate: options.workerTerminate ?? (() => {}),
           onFailure: (handler) => silent(handler),
         });
         else vi.mocked(createGameWorkerHost).mockReturnValue({
@@ -197,7 +203,8 @@ describe.each(["worker", "in-process"] as const)(
           onSnapshot: (handler) => {
             onSnapshot = handler;
           },
-          pushInput() {},
+          postFrame() {},
+          onFrameDone() {},
           terminate: options.workerTerminate ?? (() => {}),
           postControl(control) {
             // The session posts its boot controls before installing its handlers, as a real worker's replies are

@@ -125,6 +125,7 @@ describe.each([
 describe("worker entry snapshot transport", () => {
   type Post =
     | { kind: "snapshot"; frameId: number; buffer: ArrayBuffer }
+    | { kind: "frameDone"; serial: number; frameId: number }
     /** `batch` numbers the worker message the command arrived in. */
     | { kind: "command"; command: CommandMessage; batch: number };
   let send: ((control: ControlMessage) => void) | undefined;
@@ -170,6 +171,10 @@ describe("worker entry snapshot transport", () => {
       if (message.channel === "snapshotNotify") {
         return;
       }
+      if (message.channel === "frameDone") {
+        posts.push({ kind: "frameDone", serial: message.serial, frameId: message.frameId });
+        return;
+      }
       batch++;
       for (const command of message.channel === "commands" ? message.payload : [message.payload]) {
         posts.push({ kind: "command", command, batch });
@@ -205,8 +210,22 @@ describe("worker entry snapshot transport", () => {
     send(load);
     for (const control of before) send(control);
     send({ type: "play" });
-    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    // A host-paced worker requests no animation frames: the host's signals run its frames.
+    if (load.frameSource !== "host") await vi.waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    let serial = 0;
     return {
+      selfFrames: () => frames.length,
+      /** Deliver host frame signals, one display interval apart; returns the posts each one caused. */
+      sendFrames(count: number, input: () => ArrayBuffer | null = () => null) {
+        const caused: Post[][] = [];
+        for (let i = 0; i < count; i++) {
+          now += 1000 / 60;
+          const before = posts.length;
+          deliver({ channel: "frame", serial: ++serial, frameTimeMs: 1_700_000_000_000 + now, deltaSeconds: 1 / 60, input: input() });
+          caused.push(posts.slice(before));
+        }
+        return caused;
+      },
       deliver, posts, envelopes, emitted, runtime, saveStorage: () => saveStorage, readyAtImport, readyPosts: () => readyPosts,
       runFrames(count: number) {
         for (let i = 0; i < count; i++) {
@@ -214,7 +233,7 @@ describe("worker entry snapshot transport", () => {
           frames.shift()!(now);
         }
       },
-      kinds: (list = posts) => list.map((post) => post.kind === "snapshot" ? "snapshot" : post.command.type),
+      kinds: (list = posts) => list.map((post) => post.kind === "command" ? post.command.type : post.kind),
       snapshots: () => posts.flatMap((post) => post.kind === "snapshot" ? [post] : []),
       newestFrame() {
         const buffer = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
@@ -626,5 +645,102 @@ describe("worker entry snapshot transport", () => {
     const released = posts.slice(before);
     expect(kinds(released)).toEqual(["snapshot", "runtimeInspectorResult"]);
     expect(released[1]).toMatchObject({ command: { requestId: 2, success: true, payload: { kind: "mutation", effectiveValue: 42 } } });
+  });
+
+  describe("host frame signals", () => {
+    const scene = () => ({ ...createDefaultScene(), actors: [createActor("prop", "Prop")] });
+    /** Signals until Play has booted and the frames run, returning every pose so backpressure never holds one. */
+    async function untilRunning(worker: Awaited<ReturnType<typeof bootWorker>>, frame: { mock: { calls: unknown[] } }) {
+      let returned = 0;
+      for (let i = 0; i < 200 && (frame.mock.calls.length === 0 || !worker.kinds().includes("sceneRealized")); i++) {
+        worker.sendFrames(1);
+        const poses = worker.snapshots();
+        while (returned < poses.length) worker.deliver({ channel: "recycleSnapshot", payload: poses[returned++]!.buffer });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(frame.mock.calls.length).toBeGreaterThan(0);
+      return () => {
+        const poses = worker.snapshots();
+        while (returned < poses.length) worker.deliver({ channel: "recycleSnapshot", payload: poses[returned++]!.buffer });
+      };
+    }
+
+    it("runs one frame per signal with its delta, time and input, and answers after that frame's commands and pose", async () => {
+      const worker = await bootWorker({ type: "load", sceneAssetGuid: "main", frameSource: "host", scene: scene() });
+      expect(worker.selfFrames()).toBe(0);
+      const runFrame = worker.runtime.frame.bind(worker.runtime);
+      const frame = vi.spyOn(worker.runtime, "frame");
+      const input = vi.spyOn(worker.runtime, "pushInputBuffer");
+      // Before Play has booted, a signal runs nothing and is still answered.
+      const [early] = worker.sendFrames(1);
+      expect(frame).not.toHaveBeenCalled();
+      expect(early!.at(-1)).toEqual({ kind: "frameDone", serial: 1, frameId: 0 });
+      const recycle = await untilRunning(worker, frame);
+
+      frame.mockImplementation((delta, options) => {
+        runFrame(delta, options);
+        worker.runtime.reportLog("in frame");
+      });
+      const calls = frame.mock.calls.length;
+      const buffer = new ArrayBuffer(8);
+      const caused: Post[][] = [];
+      for (let i = 0; i < 3; i++) {
+        caused.push(...worker.sendFrames(1, () => buffer));
+        recycle();
+      }
+      expect(frame.mock.calls.length).toBe(calls + 3);
+      const [delta, options] = frame.mock.calls.at(-1)!;
+      expect(delta).toBe(1 / 60);
+      expect(options?.frameTimeMs).toBeGreaterThan(1_700_000_000_000);
+      expect(input).toHaveBeenCalledWith(buffer);
+      for (const posts of caused) {
+        const kinds = worker.kinds(posts);
+        // The frame's commands, then its pose, then the answer, last.
+        expect(kinds.at(-1)).toBe("frameDone");
+        expect(kinds.indexOf("log")).toBeLessThan(kinds.indexOf("snapshot"));
+        expect(kinds.indexOf("snapshot")).toBe(kinds.length - 2);
+        const done = posts.at(-1)!;
+        const pose = posts.at(-2)!;
+        if (done.kind !== "frameDone" || pose.kind !== "snapshot") throw new Error("Expected a pose and an answer");
+        expect(done.frameId).toBe(pose.frameId);
+      }
+      const serials = caused.map((posts) => { const done = posts.at(-1)!; return done.kind === "frameDone" ? done.serial : -1; });
+      expect(serials).toEqual([serials[0], serials[0]! + 1, serials[0]! + 2]);
+    });
+
+    it("answers every signal while paused and when the frame throws", async () => {
+      const worker = await bootWorker({ type: "load", sceneAssetGuid: "main", frameSource: "host", scene: scene() });
+      const frame = vi.spyOn(worker.runtime, "frame");
+      const recycle = await untilRunning(worker, frame);
+      const tick = () => worker.runtime.getWorld().clock.tickIndex;
+      const answered = (posts: Post[][]) => posts.map((caused) => caused.filter((post) => post.kind === "frameDone").length);
+
+      worker.deliver({ channel: "control", payload: { type: "setPaused", paused: true } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const at = tick();
+      expect(answered(worker.sendFrames(4))).toEqual([1, 1, 1, 1]);
+      expect(tick()).toBe(at);
+      worker.deliver({ channel: "control", payload: { type: "setPaused", paused: false } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      worker.sendFrames(2);
+      recycle();
+      expect(tick()).toBeGreaterThan(at);
+
+      const before = worker.posts.length;
+      frame.mockImplementationOnce(() => { throw new Error("frame failed"); });
+      expect(() => worker.sendFrames(1)).toThrow("frame failed");
+      expect(worker.posts.slice(before).at(-1)).toMatchObject({ kind: "frameDone" });
+    });
+
+    it("leaves a self-paced worker to its own frames, with smoothed deltas, and still answers a stray signal", async () => {
+      const worker = await bootWorker({ type: "load", sceneAssetGuid: "main", scene: scene() });
+      const frame = vi.spyOn(worker.runtime, "frame");
+      worker.runFrames(12);
+      expect(frame).toHaveBeenCalledTimes(12);
+      for (const [delta] of frame.mock.calls.slice(1)) expect(delta).toBeCloseTo(1 / 60, 9);
+      const [caused] = worker.sendFrames(1);
+      expect(frame).toHaveBeenCalledTimes(12);
+      expect(caused!.at(-1)).toMatchObject({ kind: "frameDone" });
+    });
   });
 });

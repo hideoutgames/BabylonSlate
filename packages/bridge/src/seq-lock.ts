@@ -11,7 +11,7 @@ import {
   snapshotDirtyMetaOffset,
   snapshotFloatCount,
 } from "./layout";
-import { isPublishedSnapshot, snapshotActiveFloatCount, snapshotDirtyView } from "./snapshot-buffer";
+import { isPublishedSnapshot, snapshotActiveFloatCount, snapshotDirtyView, snapshotFrameId } from "./snapshot-buffer";
 
 const SEQ_INDEX = 7;
 const MAX_READ_RETRIES = 64;
@@ -156,6 +156,22 @@ export class SeqLockSnapshotPair {
     return this.atomicControl
       ? Atomics.load(this.control, CTRL_PUBLISH_SERIAL) >>> 0
       : (this.control[CTRL_PUBLISH_SERIAL]! >>> 0);
+  }
+
+  /**
+   * The frame id in the newest published snapshot's header, read without copying it; null before the first publish or
+   * when every retry tore. A reader that must not run ahead of the writer's other messages checks it before reading.
+   */
+  publishedFrameId(): number | null {
+    for (let attempt = 0; attempt < MAX_READ_RETRIES; attempt++) {
+      const idx = this.publishedIndex();
+      const entry = this.buffers[idx]!;
+      const seq1 = this.getSeq(entry);
+      if ((seq1 & 1) === 1) continue;
+      const frameId = snapshotFrameId(entry.floats);
+      if (seq1 === this.getSeq(entry) && this.publishedIndex() === idx) return frameId;
+    }
+    return null;
   }
 
   /** The dirty-tail Uint32Array view of the active write buffer, or null when capacity is 0. */
