@@ -48,8 +48,11 @@ export class RagdollWorldSync implements RuntimeSubsystem {
   private readonly findActor = (guid: string): Actor | undefined => this.host.world.findActor(guid);
 
   sync(): void {
+    const owners = componentOwners(this.host.world, "RagdollComponent");
+    // A world without ragdolls allocates nothing per tick.
+    if (owners.length === 0 && this.states.size === 0) return;
     const candidates = new Map<Actor, { component: ActorComponent; count: number }>();
-    for (const actor of componentOwners(this.host.world, "RagdollComponent")) {
+    for (const actor of owners) {
       if (actor.destroyed || !this.host.eligible(actor)) continue;
       let component: ActorComponent | undefined;
       let count = 0;
@@ -150,6 +153,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
   }
 
   afterStep(): void {
+    if (this.states.size === 0) return;
     const active = [...this.states.values()].filter((state) => state.physics && this.host.eligible(state.actor));
     if (!active.length) return;
     const transforms = composeActorWorldTransforms(this.findActor, active.map((state) => state.actor));

@@ -765,6 +765,11 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     return events;
   }
 
+  /** Contacts come from the overlaps at each poll, so an empty world has nothing a step would settle. */
+  get idle(): boolean {
+    return this.bodies.size === 0;
+  }
+
   step(dt: number): void {
     this.assertLive();
     if (dt <= 0) return;
