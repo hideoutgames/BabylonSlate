@@ -34,7 +34,8 @@ export interface CodeMemberContext {
   ancestorMethods: readonly string[];
   /**
    * The engine members its base gives `this` (`this.getActorLocation()`, `code-api-members.ts`). A method of that
-   * name replaces the engine's for this class's code, so it is an override as TypeScript reads it.
+   * name replaces the engine's for this class's code, so it is an override as TypeScript reads it, and
+   * `super.<name>(…)` reaches the engine's.
    */
   inheritedMembers?: ReadonlySet<string>;
 }
@@ -105,7 +106,8 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
       });
     }
   }
-  const callable = new Set([...own.keys(), ...inherited, ...CODE_RESERVED_MEMBERS]);
+  // An engine member's super call runs the engine's, as an override of it does with `super.<name>(…)`.
+  const callable = new Set([...own.keys(), ...inherited, ...engineMembers, ...CODE_RESERVED_MEMBERS]);
   for (const call of analysis.superCalls) {
     if (callable.has(call.name) || call.name.startsWith("_")) continue;
     const title = everyBase.get(call.name)?.[0]?.title ?? humanizePropertyLabel(call.name);

@@ -131,7 +131,17 @@ In the **Code** window, typing `this.` suggests these members (and `tickEnabled`
 
 ## Override with auto-complete
 
-On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. Choosing one writes the whole method, marked `override`, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body.
+On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. After them come the methods you [inherit from the engine](#members-you-inherit), marked **Engine Member**, such as `getActorLocation`. Choosing one writes the whole method, marked `override`, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body:
+
+```ts
+override setActorLocation(location: HapticVector3): void {
+  super.setActorLocation(location);
+}
+```
+
+- An engine member's method is written with the parameter and return types `haptic.d.ts` gives it, so an external editor accepts it. One that waits, such as a tween, is written `async` and awaits the engine's.
+- Engine variables, such as a switcher's `initialIndex`, are not offered: a field of that name hides the engine's.
+- The engine members appear once the engine functions have loaded, a moment after you open the first Code asset; until then the list has the rest.
 
 Inside a method, typing `super.` lists the parents' methods.
 
@@ -150,8 +160,9 @@ export default class Door extends Actor {
 ```
 
 - **Which:** every [engine function](engine-functions.md) that acts on an object of the Parent's kind (its **Target** shows **Self**, or is the object it reads, writes or moves), with that object as `this`: an Actor class has `this.getActorLocation()`, `this.setActorLocation(location)`, `this.teleport(…)` and the rest; an Actor Component class has `this.getComponentRelativeLocation()`, `this.setVisibility(…)` and the rest; every class with an object has `this.getDisplayName()`. Engine classes' own variables and functions come too, such as a Scene Layer Actor Switcher's `this.currentIndex` (read-only) and `this.initialIndex`. Classes with no object, such as a Function Library or a Debug Command, have none.
+- **Scene Layer elements:** the Render Transform and layout functions (`this.setRenderTransformTranslation(…)`, `this.getLayoutSlot()`, `this.setSizeLimits(…)` and the rest) and their tweens act on a Scene Layer actor or a component on one, so only Scene Layer Actor classes (a switcher included) and Actor Component classes have them. Other classes, such as the Game Instance or a world Actor, call them as `Engine.SceneLayer.<function>(target, …)` on an element they hold. **Get Post Process Entry** reads a Scene's or the Scene Layers' passes, which no Code class is, so it is on none.
 - **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
-- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is a warning. A field with an inherited member's name is also reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
+- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is a warning. In the method, `super.<name>(…)` runs the engine's, as for any parent's method ([auto-complete](#override-with-auto-complete) writes it). A field with an inherited member's name is also reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
 - They work in every method, after an `await` and in a Global Event handler, as the engine functions do. In a constructor there is no call in progress yet, so they throw.
 - They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind, so `other.getActorLocation()` also works on another class's Actor. Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
 

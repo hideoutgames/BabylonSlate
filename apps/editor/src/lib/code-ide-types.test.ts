@@ -13,7 +13,9 @@ import {
   type CodeIdeTypesInput,
 } from "./code-ide-types";
 import { scriptContextMemberNames } from "./code-completions";
+import { codeNodeApi } from "./code-api";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
+import { codeEngineMemberStub, codeEngineMemberStubs } from "./code-override-completions";
 import { codeTemplateSource } from "./code-template";
 import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 
@@ -241,6 +243,25 @@ describe("an IDE reads Code assets without errors", () => {
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("Engine.Transform.getActorLocation()");
     expect(await typeCheck(sources)).toBe("");
+  }, 60_000);
+
+  it("type-checks override completion's stub of every engine member method, and has no member a base does not give", async () => {
+    codeNodeApi();
+    // One class per base overriding each of its engine member methods with the stub completion inserts.
+    const bases = ["Actor", "SceneLayerActor", "SceneLayerActorSwitcher", "ActorComponent", "GameInstance"];
+    const sources: Record<string, string> = {};
+    for (const base of bases) {
+      const stubs = codeEngineMemberStubs(base);
+      expect(stubs.length, base).toBeGreaterThan(0);
+      sources[`assets/Stubs/${base}Stubs.ts`] = `export default class ${base}Stubs extends ${base} {\n${stubs.map((stub) => codeEngineMemberStub(stub)).join("\n\n")}\n}\n`;
+    }
+    expect(sources["assets/Stubs/ActorStubs.ts"]).toContain("  override async tweenActorLocation(");
+    expect(sources["assets/Stubs/SceneLayerActorStubs.ts"]).toContain("  override setRenderTransformTranslation(");
+    sources["assets/Bad/Instance.ts"] = "export default class Instance extends GameInstance {\n  override init(): void {\n    this.setRenderTransformTranslation({ x: 1, y: 2 });\n  }\n}\n";
+    const output = await typeCheck(sources);
+    // The Scene Layer element's members are not a Game Instance's.
+    expect(output).toMatch(/Instance\.ts\(3,10\): error TS2339: Property 'setRenderTransformTranslation' does not exist/);
+    expect(output.split("\n").filter((line) => line.includes("error")).length).toBe(1);
   }, 60_000);
 
   it("reports a missing override and an override of nothing, as noImplicitOverride does, engine members on this included", async () => {

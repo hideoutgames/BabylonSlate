@@ -53,11 +53,15 @@ export function scriptContextMemberNames(): readonly string[] {
  * editor's default completions (the document's own declarations) apply. Authored code never runs to find them.
  */
 export function codeCompletionSource(
-  analysis: Pick<CodeSourceAnalysis, "fields" | "methods"> | null,
+  analysis: Pick<CodeSourceAnalysis, "fields" | "methods" | "members"> | null,
   parents?: CodeParentMembers,
   describe?: (member: CodeBaseMember) => string | undefined,
 ) {
-  const defined = new Set((analysis?.methods ?? []).map((method) => method.name));
+  // What the class declares, which override completion does not offer again: its methods, fields and accessors.
+  const defined = new Set([
+    ...(analysis?.methods ?? []).map((method) => method.name),
+    ...(analysis?.members ?? []).filter((member) => !member.static && member.kind !== "constructor").map((member) => member.name),
+  ]);
   return (context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
     const engineApi = codeApiCompletions(context);
     if (engineApi) return engineApi;

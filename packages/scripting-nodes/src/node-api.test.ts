@@ -44,6 +44,20 @@ describe("the node API", () => {
     for (const entry of api.excluded) expect(entry.reason.trim(), entry.id).not.toBe("");
   });
 
+  it("decides which classes have each function on this when its target is typed Object", () => {
+    // A target typed Object would make the function a member of every Code class (a Game Instance's
+    // this.setRenderTransform()): its node states the classes it works on in targetClasses, ["Object"] when all.
+    const undecided = api.functions.filter((fn) => fn.selfParam && fn.params[fn.selfParam.index]!.type === "Object"
+      && registry.get(fn.id)?.targetClasses === undefined).map((fn) => fn.id);
+    expect(undecided).toEqual([]);
+    const thisOf = (id: string) => api.functions.find((fn) => fn.id === id)?.selfParam?.classIds;
+    expect(thisOf("scene-layer.setRenderTransformTranslation")).toEqual(["SceneLayerActor", "ActorComponent"]);
+    expect(thisOf("tween.renderTransformScale")).toEqual(["SceneLayerActor", "ActorComponent"]);
+    expect(thisOf("object.getDisplayName")).toEqual(["Object"]);
+    // A target typed with its class needs no list.
+    expect(thisOf("transform.getLocation")).toEqual(["Actor"]);
+  });
+
   it("names every category: a namespace, or the reason it has none", () => {
     const categories = [...new Set(registry.list().map((def) => def.category))];
     expect(categories.filter((category) => !(category in NODE_API_NAMESPACES) && !(category in NODE_API_EXCLUDED_CATEGORIES))).toEqual([]);

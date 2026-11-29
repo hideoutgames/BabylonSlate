@@ -260,6 +260,8 @@ export const sceneObjectNodes: NodeDefinition[] = [
     category: "object",
     pure: true,
     description: "Returns an actor's or component's name, or the Class of any other object.",
+    // Any object answers (its name, else its Class), so every class with an object has it.
+    targetClasses: ["Object"],
     pins: () => [subject(pin("object", "Object", "in", objectRef("Object"))), pin("name", "Name", "out", STRING)],
     codegen: (ctx) => ({ name: `ctx.getDisplayName(${ctx.input("object")})` }),
   },
