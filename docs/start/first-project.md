@@ -56,7 +56,7 @@ To work with several projects at once, choose **Select** beside **Sort** and **V
 
 ## Save and close
 
-- Choose **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>) to save every changed document, new assets and the project settings. A new asset is unsaved until then. Haptic also auto-saves your edits. See [Undo and Saving](../editor/undo-and-saving.md).
+- Choose **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>) to save every changed document, new assets and the project settings. A new asset is unsaved until then. Haptic also auto-saves everything, new assets included, every 2 minutes. See [Undo and Saving](../editor/undo-and-saving.md).
 - To close the project, choose **Settings > Project Browser** in the toolbar. Haptic returns to the Homepage.
 
 If anything is unsaved, **Unsaved Documents** lists it. Choose **Save All**, **Discard** or **Cancel**.
