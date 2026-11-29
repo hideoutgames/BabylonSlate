@@ -51,6 +51,19 @@ describe("colliderAffectsNavigation", () => {
     expect(colliderAffectsNavigation(child, shape, byId)).toBe(true);
   });
 
+  it.each([
+    ["Auto on a static body", { affectsNavigation: "auto" }, [rigid("static")], false],
+    ["Auto with no body", {}, [], false],
+    ["Never", { affectsNavigation: "never" }, [rigid("static")], false],
+    ["Always on a static body", { affectsNavigation: "always" }, [rigid("static")], true],
+    ["Always on a dynamic body", { affectsNavigation: "always" }, [rigid("dynamic")], true],
+    ["Always on a Movement actor", { affectsNavigation: "always" }, [{ classId: "MovementComponent" }], true],
+    ["an Always trigger", { affectsNavigation: "always", isTrigger: true }, [], false],
+  ] as const)("in 3D carves with %s: %s", (_, properties, components, expected) => {
+    const shape = { classId: "ColliderComponent", properties: { shape: { kind: "box" }, ...properties } };
+    expect(colliderAffectsNavigation(actor("a", [...components, shape]), shape, undefined, "3d")).toBe(expected);
+  });
+
   it("reads an unknown setting as Auto and classifies bodies", () => {
     expect(parseColliderAffectsNavigation("sometimes")).toBe("auto");
     expect(navBodyMotion(actor("a", [{ classId: "BlockingVolumeComponent" }]))).toBe("static");

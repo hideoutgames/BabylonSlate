@@ -446,6 +446,30 @@ export class DocumentEditingService {
   }
 
   /**
+   * Files changed outside the editor (a foreground rescan, a pull): open
+   * instances follow every changed Class and Prefab that is not open. An open
+   * one follows its own reload (`syncAfterReload`), and its unsaved edits stay
+   * the template meanwhile.
+   */
+  async syncAfterFilesChanged(paths: readonly string[]): Promise<void> {
+    const registry = this.project.registry;
+    if (!registry || paths.length === 0) return;
+    const open = new Set([...this.documents.getState().openDocuments.values()].map((doc) => doc.ref.path));
+    const changedClasses: string[] = [];
+    const prefabGuids: string[] = [];
+    for (const path of paths) {
+      if (open.has(path)) continue;
+      const header = registry.getByPath(path)?.header;
+      if (header?.type === "Class") changedClasses.push(classIdForGraphPath(path));
+      else if (header?.type === "Prefab" && header.guid) prefabGuids.push(header.guid);
+    }
+    if (changedClasses.length === 0 && prefabGuids.length === 0) return;
+    const { graphs, parentOf } = this.classGraphsForPrefabSync();
+    const classIds = new Set(changedClasses.flatMap((classId) => descendantClassIds(classId, Object.keys(graphs), parentOf)));
+    await this.syncPrefabInstances({ classIds: [...classIds], prefabGuids });
+  }
+
+  /**
    * Replay the records sealed at open onto their documents, opening cold ones
    * first. Edits made since then are not replayed again. Stops without
    * resolving recovery when an authoring lock or another project takes over

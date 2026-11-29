@@ -944,9 +944,15 @@ describe("componentPropertyRows", () => {
     expect([navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["auto", "Auto", "Always", "Never"]);
     navigation.onChange("never");
     expect(box.update).toHaveBeenLastCalledWith("affectsNavigation", "never");
-    // 3D Colliders have neither 2D row.
+    // A 3D Collider has no Blocks, and its Affects Navigation reads Auto until set and says what Auto bakes in 3D.
     const box3d = rowsFor({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box" } } }, { physicsWorld: "3d" });
-    expect(box3d.rows.some((row) => row.id.endsWith("-affectsNavigation") || row.id.endsWith("-blocks"))).toBe(false);
+    expect(box3d.rows.some((row) => row.id.endsWith("-blocks"))).toBe(false);
+    const navigation3d = box3d.rows.find((row) => row.id.endsWith("-affectsNavigation"));
+    if (navigation3d?.kind !== "enum") throw new Error("Missing 3D Affects Navigation row");
+    expect([navigation3d.value, ...navigation3d.options.map((option) => option.value)]).toEqual(["auto", "auto", "always", "never"]);
+    expect(navigation3d.description).toMatch(/in 3D, only Mesh geometry carves/);
+    navigation3d.onChange("always");
+    expect(box3d.update).toHaveBeenLastCalledWith("affectsNavigation", "always");
 
     // Sprite Collision's shapes carry their own Blocks, and it needs a Sprite with an asset.
     const spriteShape = rowsOf({ kind: "sprite" }, [sprite("sprite-1")]);

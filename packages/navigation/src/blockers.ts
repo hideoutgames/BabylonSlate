@@ -416,6 +416,15 @@ function blockerWorldAffine(
   // A blocker never collapses below the bake's minimum extent on any axis.
   const scale = (actor.transform.scale ?? [1, 1, 1]).map((value) =>
     Math.sign(value || 1) * Math.max(Math.abs(value), 0.05));
+  return actorChainAffine(actor, actorsById, scale);
+}
+
+/** An actor's world transform through its parent chain, with `scale` standing for its own. */
+function actorChainAffine(
+  actor: BlockerActorBakeInput,
+  actorsById: ReadonlyMap<string, BlockerActorBakeInput>,
+  scale: readonly number[] | undefined,
+): Affine {
   let world = trsAffine(actor.transform.position, actor.transform.rotation, scale);
   const visited = new Set<string>(actor.id ? [actor.id] : []);
   for (let parentId = actor.parentId; parentId && !visited.has(parentId);) {
@@ -507,6 +516,100 @@ function solidIntersectsBakeBounds(
     min[axis] <= Math.max(bounds.min[axis], bounds.max[axis]) &&
     max[axis] >= Math.min(bounds.min[axis], bounds.max[axis]);
   return overlaps("x") && overlaps("y") && (viewportMode === "2d" || overlaps("z"));
+}
+
+/**
+ * A 3D Collider shape, as `@haptic/physics` parses one: navigation reads it structurally and does not depend on
+ * physics.
+ */
+export type NavColliderShape =
+  | { kind: "box"; halfExtents: NavPoint }
+  | { kind: "sphere"; radius: number }
+  | { kind: "capsule"; radius: number; halfHeight: number }
+  | { kind: "cylinder"; radius: number; height: number }
+  | { kind: "convex"; points: readonly NavPoint[] }
+  | { kind: "mesh"; positions: ArrayLike<number>; indices: ArrayLike<number> };
+
+const ZERO_POINT: NavPoint = { x: 0, y: 0, z: 0 };
+
+/**
+ * A closed solid standing for a 3D Collider shape in its own frame: a box is itself, a cylinder is itself (along
+ * local Y), a sphere or capsule is its upright bounding cylinder, a convex hull its bounding box, and a triangle mesh
+ * its own triangles (wound for Recast as Mesh geometry is). Null for a shape with nothing to bake.
+ */
+function colliderLocalSolid(shape: NavColliderShape): { positions: number[]; indices: number[] } | null {
+  switch (shape.kind) {
+    case "box":
+      return solidBlockerMesh({ kind: "box", pose: ZERO_POINT, size: { x: shape.halfExtents.x * 2, y: shape.halfExtents.y * 2, z: shape.halfExtents.z * 2 } });
+    case "cylinder":
+      return solidBlockerMesh({ kind: "cylinder", pose: ZERO_POINT, size: { x: shape.radius * 2, y: shape.height, z: shape.radius * 2 } });
+    case "sphere":
+      return solidBlockerMesh({ kind: "cylinder", pose: ZERO_POINT, size: { x: shape.radius * 2, y: shape.radius * 2, z: shape.radius * 2 } });
+    case "capsule":
+      return solidBlockerMesh({
+        kind: "cylinder", pose: ZERO_POINT,
+        size: { x: shape.radius * 2, y: (shape.halfHeight + shape.radius) * 2, z: shape.radius * 2 },
+      });
+    case "convex": {
+      if (shape.points.length === 0) return null;
+      const min = { x: Infinity, y: Infinity, z: Infinity };
+      const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+      for (const point of shape.points) {
+        for (const axis of ["x", "y", "z"] as const) {
+          min[axis] = Math.min(min[axis], point[axis]);
+          max[axis] = Math.max(max[axis], point[axis]);
+        }
+      }
+      return solidBlockerMesh({
+        kind: "box",
+        pose: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 },
+        size: { x: max.x - min.x, y: max.y - min.y, z: max.z - min.z },
+      });
+    }
+    case "mesh": {
+      const count = Math.floor(shape.indices.length / 3) * 3;
+      if (count === 0) return null;
+      const indices: number[] = [];
+      for (let i = 0; i < count; i += 3) indices.push(Number(shape.indices[i]), Number(shape.indices[i + 2]), Number(shape.indices[i + 1]));
+      return { positions: Array.from(shape.positions, Number), indices };
+    }
+  }
+}
+
+/**
+ * A 3D Collider's bake solid in world space: its shape (`colliderLocalSolid`) placed by the component's local
+ * transform under its actor's world transform through the parent chain, or null when the shape bakes nothing or the
+ * solid misses `bakeBounds`.
+ */
+export function colliderBakePart(
+  actor: BlockerActorBakeInput,
+  local: { position: readonly number[]; rotation?: readonly number[]; scale?: readonly number[] } | undefined,
+  shape: NavColliderShape,
+  actorsById: ReadonlyMap<string, BlockerActorBakeInput>,
+  bakeBounds?: NavBakeBounds,
+): NavBakeMeshPart | null {
+  const solid = colliderLocalSolid(shape);
+  if (!solid) return null;
+  const world = multiplyAffine(
+    actorChainAffine(actor, actorsById, actor.transform.scale),
+    trsAffine(local?.position ?? [0, 0, 0], local?.rotation, local?.scale),
+  );
+  const positions: number[] = [];
+  for (let i = 0; i + 2 < solid.positions.length; i += 3) {
+    const point = applyAffine(world, solid.positions[i]!, solid.positions[i + 1]!, solid.positions[i + 2]!);
+    positions.push(point.x, point.y, point.z);
+  }
+  const determinant =
+    world[0]! * (world[5]! * world[10]! - world[6]! * world[9]!) -
+    world[1]! * (world[4]! * world[10]! - world[6]! * world[8]!) +
+    world[2]! * (world[4]! * world[9]! - world[5]! * world[8]!);
+  // A mirrored transform flips the winding; keep the solid's faces outward.
+  const indices = solid.indices;
+  if (determinant < 0) {
+    for (let i = 0; i + 2 < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2]!, indices[i + 1]!];
+  }
+  if (bakeBounds && !solidIntersectsBakeBounds(positions, "3d", bakeBounds)) return null;
+  return { positions, indices };
 }
 
 /** Static unwalkable blockers become bake solids. Dynamic / cost are skipped. */

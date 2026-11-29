@@ -80,7 +80,7 @@ export type ColliderProperties = {
    * Only casts no 2D light shadow. A `sprite` shape's own shapes decide instead.
    */
   blocks: Collision2DBlocks;
-  /** 2D only: whether the Collider walls the nav bake and editor Drop (`colliderAffectsNavigation`). */
+  /** Whether the Collider carves the nav bake, and in 2D takes editor Drop (`colliderAffectsNavigation`). */
   affectsNavigation: ColliderAffectsNavigation;
   friction: number;
   restitution: number;

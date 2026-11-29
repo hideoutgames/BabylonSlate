@@ -1509,7 +1509,9 @@ describe("Play Scene Layer documents", () => {
       ], settings: { sceneLayers: [{ assetGuid: "hud", zOrder: 0 }] } }, requires: ["hud", "crate"] },
       { ...HUD, payload: { name: "HUD", actors: [{ id: "bar-1", name: "Bar", classId: "Health_Bar", components: [
         { ...baked("bar-1", panel, { marginLeft: 0.3, marginRight: 0.3 }), overrideKeys: ["marginLeft"] },
-      ] }] }, requires: ["bar"] },
+      ] },
+      // Built by hand: unmarked copies of the Class rows, which Play adopts rather than doubling.
+      { id: "bar-2", name: "Copied Bar", classId: "Health_Bar", components: [structuredClone(panel), structuredClone(label)] }] }, requires: ["bar"] },
       { guid: "bar", name: "Health Bar", type: "Class", path: "assets/Health Bar.class.hasset", parentClass: "SceneLayerActor",
         payload: { nodes: [], edges: [], components: [panel, label] } },
       { guid: "crate", name: "Crate", type: "Class", path: "assets/Crate.class.hasset", payload: { nodes: [], edges: [], components: [{ ...box, properties: { meshKind: "sphere" } }] } },
@@ -1526,14 +1528,21 @@ describe("Play Scene Layer documents", () => {
 
     expect(await acquire()).toEqual({
       // The instance's own left margin stays.
-      layer: [[["panel", { marginLeft: 0.3, marginRight: 0.1 }], ["label", { text: "HP" }]]],
+      layer: [
+        [["panel", { marginLeft: 0.3, marginRight: 0.1 }], ["label", { text: "HP" }]],
+        [["panel", { marginLeft: 0.1, marginRight: 0.1 }], ["label", { text: "HP" }]],
+      ],
       scene: [[["box", { meshKind: "sphere" }]], [["box", { meshKind: "box" }]]],
     });
 
     // An open Class tab's unsaved components win over its file, as for any working document.
     const ref = createDocumentRef("graph", "assets/Health Bar.class.hasset");
     const open: OpenDocument = { id: documentId(ref), ref, content: { nodes: [], edges: [], components: [panel] }, dirty: true, layout: null };
-    expect((await acquire(playDocumentOverrides(registry, [open]))).layer).toEqual([[["panel", { marginLeft: 0.3, marginRight: 0.1 }]]]);
+    expect((await acquire(playDocumentOverrides(registry, [open]))).layer).toEqual([
+      [["panel", { marginLeft: 0.3, marginRight: 0.1 }]],
+      // A copied row whose template row is gone stays an instance addition.
+      [["panel", { marginLeft: 0.1, marginRight: 0.1 }], [undefined, { text: "HP" }]],
+    ]);
 
     // A saved Prefab outside the closure still reaches the next preparation of the same Scene.
     await storage.writeBinary(ROCK.path, await encodeHasset({ header: {

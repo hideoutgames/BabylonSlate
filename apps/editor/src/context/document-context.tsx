@@ -336,6 +336,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const closeDocumentsForPathsRef = useRef<(paths: Iterable<string>) => void>(() => {});
   /** Set once the edit pipeline exists; reload resyncs Class and Prefab instances. */
   const documentsReloadedRef = useRef<(ids: readonly string[]) => void>(() => {});
+  /** Set once the edit pipeline exists; instances follow closed Classes and Prefabs changed on disk. */
+  const filesChangedOnDiskRef = useRef<(paths: readonly string[]) => void>(() => {});
   /** The registry epoch a remount that only re-read the files reached; it needs no Integrated status of its own. */
   const rereadEpochRef = useRef<number | null>(null);
   const noteRegistryReread = useCallback(() => {
@@ -374,6 +376,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sourceControlRef,
     journalBuffer,
     documentsReloadedRef,
+    filesChangedOnDiskRef,
   });
   // Asset writes that are not saves (a new asset, an import, a move or delete,
   // a Texture encode) advance the registry: Integrated status follows them too.
@@ -544,6 +547,10 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     documentsReloadedRef.current = (ids) => {
       void editing.syncAfterReload(ids)
         .catch((error) => { console.error("[editor] instance sync after a reload failed", error); });
+    };
+    filesChangedOnDiskRef.current = (paths) => {
+      void editing.syncAfterFilesChanged(paths)
+        .catch((error) => { console.error("[editor] instance sync after a change on disk failed", error); });
     };
   }, [editing]);
 
