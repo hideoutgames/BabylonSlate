@@ -174,17 +174,15 @@ export function createEditorViewportTools({
     for (const actorId of roots) {
       const mesh = editorSync.meshForActor(actorId);
       if (!mesh) continue;
-      const liveTransform = slotDrag?.authoredTransform(actorId, readMeshLocalTransform(mesh)) ?? readMeshLocalTransform(mesh);
       const meta = mesh.metadata as {
         text2dPendingWrap?: { wrapWidth: number; wrapHeight: number };
         text2dDragStartScale?: [number, number, number];
       } | null;
+      const meshTransform = readMeshLocalTransform(mesh);
+      if (meta?.text2dDragStartScale) meshTransform.scale = meta.text2dDragStartScale;
       live.push({
         actorId,
-        ...liveTransform,
-        ...(meta?.text2dDragStartScale
-          ? { scale: meta.text2dDragStartScale }
-          : {}),
+        ...(slotDrag?.authoredTransform(actorId, meshTransform) ?? meshTransform),
         ...(meta?.text2dPendingWrap
           ? { text2dWrap: meta.text2dPendingWrap }
           : {}),

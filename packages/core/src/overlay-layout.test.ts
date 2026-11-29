@@ -244,6 +244,15 @@ describe("slotted children", () => {
     expect(result.entries.get("label/text")!.rect).toEqual({ x: 10, y: 0, width: 1, height: 0.5 });
   });
 
+  it("leaves a Prefab preview's component stand-ins where their components are", () => {
+    const standIn = (id: string, classId: string, parentId: string | null) =>
+      createActor(id, id, { classId, parentId, components: [component(id, classId, { wrapWidth: 100, wrapHeight: 50 })] });
+    const label = standIn("label", "2DTextComponent", "panel");
+    label.transform.position = [1, 2, 0];
+    const source = [standIn("panel", "2DPanelComponent", null), label];
+    expect(resolveOverlayLayout(source).actors).toBe(source);
+  });
+
   it("keeps the children of actors that draw no rectangle free", () => {
     const caption = text("caption", "none");
     caption.parentId = null;

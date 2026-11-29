@@ -7,7 +7,7 @@ A Scene Layer is a flat 2D overlay that draws on top of the world: a HUD, a paus
 1. In the **Content Browser**, choose **New Asset > World > Scene Layer**, then double-tap it.
 2. The viewport is always 2D and unlit. The orange frame is the layer's design canvas ([Canvas size and scaling](#canvas-size-and-scaling)).
 3. Add actors with **+** in the **Outliner**. In a Scene Layer, **Featured** lists only the built-in 2D elements (**2D Panel**, **2D Text**, **2D Button** and the rest), and the **Overlay** category holds them too. You can also drag them from the **Assets** window, which lists the built-in 2D elements first ([Place from the Assets window](actors.md#place-from-the-assets-window)).
-4. Select an actor and use the box around it: drag inside to move, drag a handle to resize, drag the knob above it to rotate. For **2D Text**, resizing changes the text box rather than the letters. While the actor's **Scale** is linked in the **Inspector**, resizing keeps its proportions: an edge handle scales the other axis about the box's middle, and a corner keeps the aspect ratio.
+4. Select an actor and use the box around it: drag inside to move, drag a handle to resize, drag the knob above it to rotate. For **2D Text**, resizing changes the text box rather than the letters. A child placed by its parent cannot be moved ([Elements inside elements](#elements-inside-elements)). While the actor's **Scale** is linked in the **Inspector**, resizing keeps its proportions: an edge handle scales the other axis about the box's middle, and a corner keeps the aspect ratio.
 
 With several actors selected, the **Inspector** shows what they all have and edits them together, as in a scene ([Several actors](actors.md#several-actors)).
 
@@ -35,7 +35,7 @@ Overlay components work only in Scene Layers. Add them with **Add Component > Ov
 | Show things | [2D Texture](../components/2d-texture.md), [2D Material](../components/2d-material.md), [2D Panel](../components/2d-panel.md), [2D Text](../components/2d-text.md), [2D Rich Text](../components/2d-rich-text.md), [2D Painter](../components/2d-painter.md) |
 | React to input | [2D Button](../components/2d-button.md), [2D Focus Target](../components/2d-focus-target.md), [2D Joystick](../components/2d-joystick.md) |
 | Form controls | [2D Slider](../components/2d-slider.md), [2D Range Slider](../components/2d-range-slider.md), [2D Checkbox](../components/2d-checkbox.md), [2D Radio Button](../components/2d-radio-button.md), [2D Toggle](../components/2d-toggle.md), [2D Text Input](../components/2d-text-input.md), [2D Numeric Input](../components/2d-numeric-input.md), [2D Dropdown](../components/2d-dropdown.md), [2D Progress Bar](../components/2d-progress-bar.md) |
-| Layout | [2D Anchor](../components/2d-anchor.md), [2D Vertical Box](../components/2d-vertical-box.md), [2D Horizontal Box](../components/2d-horizontal-box.md), [2D Overlay Box](../components/2d-overlay-box.md), [2D Scroll Box](../components/2d-scroll-box.md), [2D Padding](../components/2d-padding.md), [2D Spacer](../components/2d-spacer.md), [2D Safe Area](../components/2d-safe-area.md) |
+| Layout | [2D Anchor](../components/2d-anchor.md), [2D Vertical Box](../components/2d-vertical-box.md), [2D Horizontal Box](../components/2d-horizontal-box.md), [2D Overlay Box](../components/2d-overlay-box.md), [2D Scroll Box](../components/2d-scroll-box.md), [2D Spacer](../components/2d-spacer.md), [2D Safe Area](../components/2d-safe-area.md) |
 | Clip and repeat | [2D Mask Panel](../components/2d-mask-panel.md), [2D Mask](../components/2d-mask.md), [2D Virtualized List](../components/2d-virtualized-list.md), [2D Virtualized Grid](../components/2d-virtualized-grid.md) |
 
 Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders and Physics Constraints also work on a layer. Lights, cameras, skyboxes, water, fog volumes and Scene Streaming do not.
@@ -58,6 +58,24 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 | Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root: one of the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
 
 The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it.
+
+## Elements inside elements
+
+An actor whose parent draws a rectangle is placed by that parent: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
+
+Such a child keeps its own size: resizing or stretching the parent never stretches it, so text keeps its letters' size and shape. It turns with its parent and fades with it as before. Its place comes from the **Slot** rows of its **Inspector**, which replace its Position:
+
+| Setting | Description |
+| --- | --- |
+| Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**. Where the child sits across its parent. Inside a layout box it starts as the box's own alignment; elsewhere it starts as **Center**. |
+| Vertical Alignment | **Top**, **Center**, **Bottom** or **Fill**. |
+| Margin Left, Margin Right, Margin Top, Margin Bottom | Space kept between the child and the parent's edges, in layer units. Default 0. |
+
+- **Fill** makes the child as wide (or tall) as its parent less the margins by changing its size, not by stretching it: a 2D Text or 2D Rich Text gets that text box, a form control or painter its Width or Height, and a panel, texture or material its Scale.
+- A parent that is not a layout box has **Padding Left**, **Padding Right**, **Padding Top** and **Padding Bottom** rows in its **Inspector**: space kept between its edges and all its children, in layer units. Layout boxes use their own padding settings.
+- Inside a Vertical or Horizontal Box, the box still stacks its children; a child's alignment places it across the box, and its margins add space around it. A child set to **Fill** along the stack takes a share of the leftover space.
+- In the viewport you can select such a child and resize or rotate it, but not move it, and it has no resize handles on an axis set to **Fill**. While several actors are selected, dragging moves only the free ones. While you resize the parent, its children keep their size.
+- Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again. **Set Actor Scale** still sizes it.
 
 ## Canvas size and scaling
 

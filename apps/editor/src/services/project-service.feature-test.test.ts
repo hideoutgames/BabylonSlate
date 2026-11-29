@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
+  isOverlaySlotBoxClass,
+  overlayLayoutSlotOf,
+  overlaySlotParent,
   type ProjectDocument,
   type SerializedComponent,
   type SerializedGraph,
@@ -280,6 +283,24 @@ describe("FeatureTest starter", () => {
     }
     expect({ direct: [...shown.direct].sort(), targeted: [...shown.targeted].sort(), overEarlier: shown.overEarlier })
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
+  });
+
+  it("places slotted children in a padded slot parent by every alignment kind, a Fill among them", async () => {
+    const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
+    const shown = { padded: false, fill: false, aligned: false, nested: false };
+    for (const layer of layers) {
+      const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
+      for (const actor of layer.actors) {
+        const parent = overlaySlotParent(actor, (id) => byId.get(id));
+        if (!parent) continue;
+        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom } = overlayLayoutSlotOf(actor);
+        if (parent.layoutPadding && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
+        if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
+        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && marginRight > 0 && marginBottom > 0) shown.aligned = true;
+        if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
+      }
+    }
+    expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true });
   });
 
   it("opens every scene without rewriting its Class and Prefab instances", async () => {

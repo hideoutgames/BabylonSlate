@@ -131,6 +131,13 @@ export function resolvedOverlaySlotAlignment(actor: { layoutSlot?: unknown }, pa
   return { horizontal: slot.horizontalAlignment ?? defaults.horizontal, vertical: slot.verticalAlignment ?? defaults.vertical };
 }
 
+/**
+ * A Prefab preview draws each Class component as an actor of that component's class, parented as the components are.
+ * Components of one actor are never slotted, so neither are their stand-ins: the preview matches a placed instance.
+ */
+const isComponentStandIn = (actor: SlotActor & { classId?: string }): boolean =>
+  actor.components.length === 1 && actor.components[0]!.classId === actor.classId;
+
 const isAnchorCarrier = (actor: SlotActor): boolean => {
   const components = live(actor);
   return components.length > 0 && components.every((component) => component.classId === "2DAnchorComponent");
@@ -152,8 +159,8 @@ function isHelper(actor: SlotActor, parent: SlotActor | undefined): boolean {
  * The slot parent that places `actor`, looking through 2D Anchor carriers as parenting does, or null when the actor is
  * free: its spatial parent draws no rectangle, or it is a helper (an anchor carrier, the interaction-only button).
  */
-export function overlaySlotParent<A extends SlotActor>(actor: A, actorById: (id: string) => A | undefined): A | null {
-  if (isAnchorCarrier(actor) || !actor.parentId) return null;
+export function overlaySlotParent<A extends SlotActor & { classId?: string }>(actor: A, actorById: (id: string) => A | undefined): A | null {
+  if (isAnchorCarrier(actor) || !actor.parentId || isComponentStandIn(actor)) return null;
   const direct = actorById(actor.parentId);
   if (isHelper(actor, direct)) return null;
   const seen = new Set([actor.id]);
