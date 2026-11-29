@@ -6,7 +6,7 @@ import { loadCodeTools } from "../lib/code-tools";
 import { FEATURE_TEST_CODE_SOURCES, featureTestCodeHopTree } from "../lib/feature-test/code";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
-import { codeGraphCompileClasses, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { codeGraphCompileClasses, codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry, validateSerializedGraph } from "./graph-validation";
 import { GraphScriptCompileCache, classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
 
@@ -631,6 +631,98 @@ describe("the parent is what extends names", () => {
   }
 }` }]);
     expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.bodyColumn])).toEqual([["warning", "code.tick_setting", 4, 10]]);
+  });
+});
+
+describe("a Debug Command's console command", () => {
+  const HEAL = `export default class Heal extends DebugCommand {
+  static override debugCommand = { name: "heal player", description: "Restores full health.", category: "Cheats" };
+  override run(amount: number, mode: "add" | "set" = "set", loud?: boolean, label: string = "hp") {
+    return mode + " " + amount + " " + loud + " " + label;
+  }
+}`;
+
+  it("is what the same Event On Command Run compiles to in a graph Debug Command", async () => {
+    const code = await compile([{ name: "Heal", parent: "DebugCommand", source: HEAL }]);
+    expect(code.diagnostics).toEqual([]);
+    const graph = { nodes: [{ id: "run", type: "flow.event.commandRun", position: { x: 0, y: 0 }, data: {
+      commandName: "heal player", description: "Restores full health.", category: "Cheats", parameters: [
+        { name: "amount", type: "float" },
+        { name: "mode", type: "enum", enumValues: ["add", "set"], optional: true, defaultValue: "set" },
+        { name: "loud", type: "bool", optional: true },
+        { name: "label", type: "string", optional: true, defaultValue: "hp" },
+      ] } }], edges: [] };
+    const [graphEntry] = compileGraphDocuments([{ path: "assets/Heal.class.hasset", content: graph, parentClassId: "DebugCommand" }]);
+    expect(graphEntry!.command).toBeDefined();
+    expect(code.bundles[0]!.command).toEqual(graphEntry!.command);
+    // The header a save stamps registers the same command for a closed asset.
+    expect((await codeHeaderForSave({ source: HEAL }, "DebugCommand", [], "Heal")).consoleCommand).toEqual(graphEntry!.command);
+    // A static is no variable of the class.
+    expect(codeHeaderMeta((await loadCodeTools()).analyze(HEAL, "DebugCommand")).variables).toEqual([]);
+  });
+
+  it("runs from the console with its parsed arguments, defaults filled", async () => {
+    const code = await compile([{ name: "Heal", parent: "DebugCommand", source: HEAL }]);
+    const { runtime } = await session(code.bundles);
+    try {
+      expect(runtime.executeConsoleCommand("heal player 5 add true")).toEqual({ success: true, output: "add 5 true hp" });
+      expect(runtime.executeConsoleCommand("heal player 2")).toEqual({ success: true, output: "set 2 undefined hp" });
+      expect(runtime.executeConsoleCommand("heal player 2 swap")).toMatchObject({ success: false });
+      expect(runtime.listConsoleCommands().find((command) => command.name === "heal player")).toMatchObject({ description: "Restores full health.", category: "Cheats" });
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("is named after the class without debugCommand, and only a class with its own run registers one", async () => {
+    const code = await compile([
+      { name: "Base", parent: "DebugCommand", source: "export default class Base extends DebugCommand {\n  override run(count: number) { return String(count); }\n}" },
+      // Inherits run: like a graph child without its own Event On Command Run, no command of its own.
+      { name: "Inherits", parent: "Base", source: "export default class Inherits extends Base {}" },
+      { name: "Own", parent: "Base", source: `export default class Own extends Base {
+  static override debugCommand = { description: "Its own." };
+  override run(count: number) { return "own " + count; }
+}` },
+    ]);
+    expect(code.diagnostics).toEqual([]);
+    const command = (classId: string) => code.bundles.find((bundle) => bundle.classId === classId)!.command;
+    expect(command("Base")).toEqual({ name: "base", description: "", category: "game", parameters: [{ name: "count", type: "float" }] });
+    expect(command("Inherits")).toBeUndefined();
+    expect(command("Own")).toEqual({ name: "own", description: "Its own.", category: "game", parameters: [{ name: "count", type: "float" }] });
+  });
+
+  it("reports a debugCommand it cannot read, arguments the console cannot pass and an engine command's name", async () => {
+    const problems = async (source: string, parent = "DebugCommand") =>
+      (await compile([{ name: "Cmd", parent, source }])).diagnostics.map((entry) => [entry.severity, entry.code, entry.message, entry.bodyLine, entry.bodyColumn]);
+    const command = (statics: string, run = "override run() {}") => `export default class Cmd extends DebugCommand {\n  ${statics}\n  ${run}\n}`;
+    expect(await problems(command("static override debugCommand = commandFor(1);"))).toEqual([
+      ["error", "code.debug_command", 'Line 2: debugCommand must be an object literal: { name: "…", description: "…", category: "…" }.', 2, 34],
+    ]);
+    expect(await problems(command('static override debugCommand = { name: "x", alias: "y", description: `d ${1}` };'))).toEqual([
+      ["error", "code.debug_command", "Line 2: debugCommand has no alias; it takes name, description and category.", 2, 47],
+      ["error", "code.debug_command", "Line 2: debugCommand.description must be a string literal.", 2, 72],
+    ]);
+    expect(await problems(command('static override debugCommand = { name: "help" };'))).toEqual([
+      ["error", "code.debug_command_name", "Line 2: The command name help is reserved by the engine; give debugCommand another name.", 2, 19],
+    ]);
+    expect(await problems(command("", "override run(target: Actor, count) {}"))).toEqual([
+      ["error", "code.debug_command_param", "Line 3: target is Actor; a command argument is a string, number, boolean or a union of string literals.", 3, 12],
+      ["error", "code.debug_command_param", "Line 3: count has no type; a command argument is a string, number, boolean or a union of string literals.", 3, 12],
+    ]);
+    // TypeScript reads the static as an override of Debug Command's (haptic.d.ts), so it is marked as one.
+    expect(await problems(command('static debugCommand = { name: "x" };'))).toEqual([
+      ["warning", "code.override_keyword", "Line 2: debugCommand overrides Debug Command's debugCommand; mark it override.", 2, 10],
+    ]);
+    expect(await problems(command('static override debugCommand = { name: "x" };', ""))).toEqual([
+      ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: this class has no run of its own, so it registers no command.", 2, 19],
+    ]);
+    expect(await problems('export default class Cmd extends Actor {\n  static debugCommand = { name: "x" };\n}', "Actor")).toEqual([
+      ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: only a Debug Command registers a console command.", 2, 10],
+    ]);
+    expect(await problems('export default class Cmd extends Actor {\n  static override debugCommand = { name: "x" };\n}', "Actor")).toEqual([
+      ["error", "code.override_missing", "Line 2: Actor has no static Debug Command.", 2, 19],
+      ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: only a Debug Command registers a console command.", 2, 19],
+    ]);
   });
 });
 

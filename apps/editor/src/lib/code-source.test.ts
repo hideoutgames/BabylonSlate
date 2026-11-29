@@ -61,6 +61,35 @@ export default class Door<T = number> extends Actor implements Options {
     expect(analysis.methods.map((method) => [method.name, method.params.map((param) => `${param.name}:${param.annotation}:${param.optional}`), method.returnAnnotation, method.line]))
       .toEqual([["open", ["by:number:false", "label:string:true"], "Promise<void>", 11]]);
   });
+
+  it("reads which methods are async, and literal parameter defaults", async () => {
+    const tools = await loadCodeTools();
+    const analysis = tools.analyze(`export default class Loader extends Actor {
+  async load(count = 3, mode: "a" | "b" = "b", at = { x: 1 }, computed = Date.now()): Promise<number> { return count; }
+  later(): Promise<number> { return Promise.resolve(1); }
+  *steps() {}
+}
+`, "Actor");
+    // Only the async keyword makes a method async; returning a Promise does not.
+    expect(analysis.methods.map((method) => [method.name, method.isAsync])).toEqual([["load", true], ["later", false], ["steps", false]]);
+    expect(analysis.methods[0]!.params.map((param) => [param.name, param.optional, param.defaultValue])).toEqual([
+      ["count", true, 3], ["mode", true, "b"], ["at", true, { x: 1 }], ["computed", true, undefined],
+    ]);
+  });
+
+  it("reads a static debugCommand as data, never as a field, and reports what is not a string literal", async () => {
+    const tools = await loadCodeTools();
+    const analysis = tools.analyze(`export default class Heal extends DebugCommand {
+  static override debugCommand: DebugCommandInfo = { name: "heal", "description": \`Restores.\`, category: 3 };
+  static other = { name: "x" };
+}
+`, "DebugCommand");
+    expect(analysis.debugCommand).toEqual({ name: "heal", description: "Restores.", line: 2, column: 19 });
+    expect(analysis.fields).toEqual([]);
+    expect(analysis.diagnostics.map(({ code, message, line, column }) => [code, message, line, column]))
+      .toEqual([["code.debug_command", "debugCommand.category must be a string literal.", 2, 106]]);
+    expect(tools.analyze("export default class Plain extends DebugCommand {}\n", "DebugCommand").debugCommand).toBeNull();
+  });
 });
 
 describe("the override keyword", () => {

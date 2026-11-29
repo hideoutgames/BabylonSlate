@@ -134,7 +134,8 @@ function constructorOption(ticks: boolean): Completion {
 export function codeDebugCommandInsertion(state: EditorState, from: number, to: number): TransactionSpec {
   const typed = typedStatic(state, from);
   const prefix = typed ? (typed[1] ? "" : "override ") : "static override ";
-  const text = `${prefix}${CODE_DEBUG_COMMAND_STATIC} = { name: "", description: "", category: "game" };`;
+  // Annotated as haptic.d.ts declares it, so a child class may name only what it changes.
+  const text = `${prefix}${CODE_DEBUG_COMMAND_STATIC}: DebugCommandInfo = { name: "", description: "", category: "game" };`;
   return { changes: { from, to, insert: text }, selection: { anchor: from + text.indexOf('""') + 1 } };
 }
 

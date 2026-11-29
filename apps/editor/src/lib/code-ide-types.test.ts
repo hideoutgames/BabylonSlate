@@ -238,6 +238,20 @@ describe("an IDE reads Code assets without errors", () => {
     // A Code child overrides its Code parent's method as well as the engine's.
     sources["assets/Code/Walker.ts"] = codeTemplateSource("Walker", "Mover", parentOf)
       .replace(/\n}\n$/, "\n\n  override move(speed: number): number {\n    return super.move(speed) * 2;\n  }\n}\n");
+    // A Debug Command names its console command with the static its base declares, and a Code child its own.
+    const heal = [
+      "export default class Heal extends DebugCommand {",
+      // Annotated, so a child may name only what it changes.
+      "  static override debugCommand: DebugCommandInfo = { name: \"heal player\", description: \"Restores full health.\" };",
+      "  override run(amount: number, mode: \"add\" | \"set\" = \"set\"): string {",
+      "    return mode + amount;",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    sources["assets/Code/Heal.ts"] = heal;
+    sources["assets/Code/HealAll.ts"] = "export default class HealAll extends Heal {\n  static override debugCommand = { category: \"Cheats\" };\n}\n";
+    sources["assets/Code/Plain.ts"] = "export default class Plain extends DebugCommand {\n  static override debugCommand = { name: \"plain\" };\n  override run() {}\n}\n";
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("Engine.Transform.getActorLocation()");
     expect(await typeCheck(sources)).toBe("");
@@ -250,7 +264,11 @@ describe("an IDE reads Code assets without errors", () => {
       // The engine member getActorLocation, as the editor reads it: an override.
       "assets/Bad/Inherited.ts": "export default class Inherited extends Actor {\n  getActorLocation() { return { x: 0, y: 0, z: 0 }; }\n}\n",
       "assets/Bad/Marked.ts": "export default class Marked extends Actor {\n  override getActorLocation() { return { x: 0, y: 0, z: 0 }; }\n}\n",
+      "assets/Bad/UnmarkedCommand.ts": "export default class UnmarkedCommand extends DebugCommand {\n  static debugCommand = { name: \"x\" };\n}\n",
+      "assets/Bad/WrongCommand.ts": "export default class WrongCommand extends DebugCommand {\n  static override debugCommand = { title: \"x\" };\n}\n",
     });
+    expect(output).toMatch(/UnmarkedCommand\.ts\(2,10\): error TS4114:/);
+    expect(output).toMatch(/WrongCommand\.ts\(1,22\): error TS2417:/);
     expect(output).toMatch(/Unmarked\.ts\(2,3\): error TS4114:/);
     expect(output).toMatch(/Nothing\.ts\(2,12\): error TS4113:/);
     expect(output).toMatch(/Inherited\.ts\(2,3\): error TS4114:/);

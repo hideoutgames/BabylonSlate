@@ -391,7 +391,12 @@ export function analyzeCodeSource(
     const position = at(node);
     const name = node.type === "Identifier" || node.type === "PrivateIdentifier" ? String(node.name) : "";
     const offset = name ? findOnLine(source, sourceStarts, position.line, node.type === "PrivateIdentifier" ? `#${name}` : name) : -1;
-    return offset >= 0 ? { line: position.line, column: offset - sourceStarts[position.line - 1]! + 1 } : position;
+    if (offset >= 0) return { line: position.line, column: offset - sourceStarts[position.line - 1]! + 1 };
+    // Any other node: its text, on the authored line at or after its stripped column (the strip only removes text).
+    const text = name ? "" : stripped.slice(node.start, node.end).split("\n")[0]!.slice(0, 40);
+    const lineStart = sourceStarts[position.line - 1] ?? 0;
+    const found = text ? source.slice(lineStart, sourceStarts[position.line] ?? source.length).indexOf(text, position.column - 1) : -1;
+    return found >= 0 ? { line: position.line, column: found + 1 } : position;
   };
   const report = (code: string, message: string, node: Node) => diagnostics.push({ code, message, ...authoredAt(node) });
   let declaration: Node | null = null;

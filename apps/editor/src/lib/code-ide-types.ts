@@ -157,9 +157,13 @@ const TICK_MEMBERS: readonly string[] = [
  * What a Debug Command declares its console command with (`static override debugCommand = { … }`), read from the
  * source by the compile; every key is optional, as on the Event On Command Run node.
  */
+const DEBUG_COMMAND_INFO: readonly string[] = [
+  "/** A Debug Command's `static override debugCommand`; annotate it with this when a child class names its own. */",
+  "interface DebugCommandInfo { name?: string; description?: string; category?: string }",
+];
 const DEBUG_COMMAND_STATIC: readonly string[] = [
   "/** The console command: its name (default: the class id lower-cased), description and category (default: game). */",
-  "static debugCommand?: { name?: string; description?: string; category?: string };",
+  "static debugCommand?: DebugCommandInfo;",
 ];
 
 /** A base's declaration: the base API on root bases, and the members it adds to its parent's. */
@@ -184,7 +188,8 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
     ...(base.id === "DebugCommand" ? DEBUG_COMMAND_STATIC : []),
     ...lines,
   ];
-  return body.length === 0 ? [`declare class ${base.id}${heritage} {}`] : [`declare class ${base.id}${heritage} {`, ...indent(body), "}"];
+  const declaration = body.length === 0 ? [`declare class ${base.id}${heritage} {}`] : [`declare class ${base.id}${heritage} {`, ...indent(body), "}"];
+  return base.id === "DebugCommand" ? [...DEBUG_COMMAND_INFO, ...declaration] : declaration;
 }
 
 /** A named part of `haptic.d.ts`; sections render in this order, each under its name. */
@@ -280,6 +285,8 @@ export function codeIdeMemberTable(): BaseClassMemberTable {
   return Object.fromEntries(ENGINE_BASE_CLASSES.map((id) => [id, codeBaseMembersFor(id).members.map((member) => ({
     name: member.name, kind: member.kind, params: member.params.map((param) => ({ name: param.name, type: param.type })),
     ...(member.returns ? { returns: member.returns } : {}), ...(member.description ? { description: member.description } : {}),
+    // A Debug Command's run takes the command's own arguments, and a string it returns is the command's output.
+    ...(member.eventType === "flow.event.commandRun" ? { params: [{ name: "...args", type: "any[]" }], returns: "string | void | Promise<string | void>" } : {}),
   }))]));
 }
 

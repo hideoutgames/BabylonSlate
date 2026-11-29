@@ -7,7 +7,6 @@ import { compileGraph, NodeRegistry, pinFieldName, type GraphEdge, type GraphNod
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi, codeNodeApiBuildMs } from "./code-api";
 import { loadCodeTools } from "./code-tools";
-import { codeConsoleCommand } from "./code-compile";
 import { compileCodeDocumentsWith, type CodeCompileOptions } from "../services/code-compiler";
 import { trustGateFindings } from "../services/trust-gate";
 
@@ -506,7 +505,6 @@ describe("engine functions in classes of every base", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
       seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
-      consoleCommands: [{ ...codeConsoleCommand("Cmd", { params: [] }), classId: "Cmd", assetGuid: "assets/Cmd.code.hasset" }],
     });
     await runtime.loadScripts(bundles);
     runtime.start();
