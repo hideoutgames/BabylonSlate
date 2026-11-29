@@ -14,7 +14,7 @@ describe("tilemap chain colliders", () => {
     const tileset = normalizeTilesetPayload({
       tileWidth: 16,
       tileHeight: 16,
-      tiles: [{ id: 1, collision: "full" }],
+      tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }],
     });
     let tilemap = createDefaultTilemapPayload();
     tilemap = {
@@ -90,7 +90,7 @@ describe("tilemap chain colliders", () => {
   });
 
   it("merges a collision floor that crosses a chunk border into one chain", () => {
-    const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: "full" }] });
+    const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] });
     let tilemap = {
       ...createDefaultTilemapPayload(),
       tilesets: [{ guid: "tileset-1", firstGid: 1, tileCount: 1 }],
@@ -116,8 +116,41 @@ describe("tilemap chain colliders", () => {
     runtime.stop();
   });
 
+  it("makes colliders only of shapes that block physics, and casts light only from shapes that block light", () => {
+    const shape = (blocks: string) => [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks }];
+    // Tile 1 blocks physics only, tile 2 light only; a gap keeps them from merging.
+    const tileset = normalizeTilesetPayload({ atlasWidth: 32, tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: shape("physics") }, { id: 2, collision: shape("light") }] });
+    let tilemap: TilemapPayload = {
+      ...createDefaultTilemapPayload(),
+      tilesets: [{ guid: "tileset-1", firstGid: 1, tileCount: 2 }],
+      tileWidth: 16,
+      tileHeight: 16,
+    };
+    tilemap = setTile(tilemap, "layer-1", 0, 0, 1);
+    tilemap = setTile(tilemap, "layer-1", 2, 0, 2);
+    const runtime = createInProcessRuntime({
+      seed: 4, maxActors: 8, preferSoftwarePhysics: true, physicsWorld: "2d",
+      pixelsPerUnit: 16, tilemaps: { "map-1": tilemap }, tilesets: { "tileset-1": tileset },
+    });
+    const world = runtime.getWorld();
+    const ground = world.createActor({ guid: "ground", classId: "Actor" });
+    ground.attachComponent(world.createComponent({ classId: "TilemapComponent", assetGuid: "map-1", variables: { assetGuid: "map-1" } }));
+    world.spawnActorNow(ground);
+    runtime.start();
+    runtime.tick();
+    const backend = runtime.getPhysicsSync()!.getBackend();
+    expect(backend.listDebugColliders().filter((collider) => collider.id.startsWith("tilemap:"))).toHaveLength(1);
+    expect(backend.sphereOverlap({ x: 0.5, y: 0.5, z: 0 }, 0.1).actorIds).toContain("ground");
+    expect(backend.sphereOverlap({ x: 2.5, y: 0.5, z: 0 }, 0.1).actorIds).toEqual([]);
+    // Only the Light Only cell (x 2..3, y 0..1) casts.
+    const outlines = runtime.getPhysicsSync()!.lightOutlines(ground);
+    expect(outlines.map((outline) => [Math.min(...outline.points.filter((_, i) => i % 2 === 0)), Math.max(...outline.points.filter((_, i) => i % 2 === 0))]))
+      .toEqual([[2, 3]]);
+    runtime.stop();
+  });
+
   it("puts an unbounded map's floor around its pivot, at negative cells too", () => {
-    const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: "full" }] });
+    const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] });
     // Cells -4..-1 of row -3, the pivot at map point (-2, -2): the floor spans x -2..2, y -1..0 around the actor.
     let tilemap: TilemapPayload = {
       ...createDefaultTilemapPayload(),
@@ -156,8 +189,8 @@ describe("tilemap chain colliders", () => {
       tileHeight: 16,
       terrains: [{ id: "ground", name: "Ground", style: "sides" }],
       tiles: [
-        { id: 1, collision: solid === 1 ? "full" : "none", terrain: { id: "ground", mask: 0 } },
-        { id: 2, collision: solid === 2 ? "full" : "none", terrain: { id: "ground", mask: TERRAIN_E | TERRAIN_W } },
+        { id: 1, collision: solid === 1 ? [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] : [], terrain: { id: "ground", mask: 0 } },
+        { id: 2, collision: solid === 2 ? [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] : [], terrain: { id: "ground", mask: TERRAIN_E | TERRAIN_W } },
       ],
     });
     let tilemap: TilemapPayload = {
@@ -194,7 +227,7 @@ describe("tilemap chain colliders", () => {
     const tileset = normalizeTilesetPayload({
       tileWidth: 16,
       tileHeight: 16,
-      tiles: [{ id: 1, collision: "full" }],
+      tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }],
     });
     let tilemap = createDefaultTilemapPayload();
     tilemap = {

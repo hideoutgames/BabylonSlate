@@ -81,7 +81,7 @@ describe("physics identities in previously duplicated scenes", () => {
         {
           ...collider,
           properties: {
-            shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+            shape: { kind: "sprite" },
           },
         },
         {
@@ -109,7 +109,7 @@ describe("physics identities in previously duplicated scenes", () => {
       const sprite = createDefaultSpritePayload();
       sprite.width = 100;
       sprite.height = 100;
-      sprite.collision = { x: 0, y: 0, width: 1, height: 1 };
+      sprite.collision = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
       sync.setSpriteContent({
         sprites: { sprite },
         spriteAnimations: {},

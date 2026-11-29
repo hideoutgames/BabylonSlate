@@ -60,18 +60,21 @@ function rectContains(rect: CanvasRect, point: CanvasPoint): boolean {
  * Names of pickable meshes whose origin projects inside a canvas rectangle;
  * used by 2D hold-marquee and by Drag Select in both viewport modes.
  * Hidden volumetric pick colliders (`visibility === 0`) are skipped so
- * origin-root helpers are not listed twice (icon + collider).
+ * origin-root helpers are not listed twice (icon + collider), unless
+ * `includeInvisible`: a 2D overlay's layout planes and 2D Text roots are
+ * such meshes and are the only mesh their actor has at its origin.
  */
 export function meshNamesInCanvasRect(
   scene: Scene,
   rect: CanvasRect,
   width: number,
   height: number,
+  options: { includeInvisible?: boolean } = {},
 ): string[] {
   scene.updateTransformMatrix();
   const hits: string[] = [];
   for (const mesh of scene.meshes) {
-    if (!mesh.isPickable || !mesh.isVisible || mesh.visibility === 0) continue;
+    if (!mesh.isPickable || !mesh.isVisible || (mesh.visibility === 0 && !options.includeInvisible)) continue;
     // A marquee can run before the next render, so the world matrix a freshly
     // moved or freshly created mesh carries is still stale.
     mesh.computeWorldMatrix(true);

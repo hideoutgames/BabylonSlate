@@ -284,29 +284,103 @@ describe("SceneLayer layout rendering", () => {
     document.actors = [parent, anchor, nested, content];
     const authored = structuredClone(document.actors);
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
+    // The content is slotted in the turned, scaled column: it keeps its own 1 × 1 size at the column's top left.
     const expectPosition = (expectedY: number) => {
       const mesh = scene.getMeshByName(editorMeshName("content"))!;
       expect(mesh.parent).toBe(scene.getMeshByName(editorMeshName("panel")));
       mesh.computeWorldMatrix(true);
       const position = mesh.getAbsolutePosition();
-      expect(position.x).toBeCloseTo(4);
+      expect(position.x).toBeCloseTo(3.5);
       expect(position.y).toBeCloseTo(expectedY);
       const rect = resolveOverlayLayout(document.actors).entries.get("content/visual")!.rect;
       expect(rect.x).toBeCloseTo(position.x);
       expect(rect.y).toBeCloseTo(position.y);
-      expect(rect.width).toBeCloseTo(2);
-      expect(rect.height).toBeCloseTo(4);
+      expect(rect.width).toBeCloseTo(1);
+      expect(rect.height).toBeCloseTo(1);
+      const scale = new Vector3();
+      mesh.getWorldMatrix().decompose(scale);
+      expect(Math.abs(scale.x)).toBeCloseTo(1);
+      expect(Math.abs(scale.y)).toBeCloseTo(1);
       expect(scene.getMeshByName(editorMeshName("anchor"))).toBeNull();
       expect(scene.getMeshByName(editorMeshName("nested"))).toBeNull();
     };
     apply();
-    expectPosition(-1);
+    expectPosition(-2.5);
     expect(document.actors).toEqual(authored);
     box.transform.position[0] = 2;
     apply();
-    expectPosition(1);
+    expectPosition(-0.5);
     expect(content.parentId).toBe("nested");
     expect(content.transform.position).toEqual([0, 0, 0]);
+  });
+});
+
+describe("slotted children in the editor viewport", () => {
+  it.each(["full", "incremental"] as const)("draws a child text at its own size inside a scaled parent and fills by wrap during %s apply", (mode) => {
+    const { engine, scene } = createTestEngine();
+    const sync = new EditorSceneSync(scene);
+    cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
+    const document = createDefaultScene("2d");
+    const button = createActor("button", "Button", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] });
+    button.transform.scale = [6, 3, 1];
+    const text = { id: "text", classId: "2DTextComponent", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50 } };
+    const label = createActor("label", "Label", { parentId: "button", components: [text],
+      layoutSlot: { horizontalAlignment: "left", marginLeft: 0.5, marginRight: 0, marginTop: 0, marginBottom: 0 } });
+    document.actors = [button, label];
+    const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
+    const world = () => {
+      const mesh = scene.getMeshByName(editorMeshName("label"))!;
+      mesh.computeWorldMatrix(true);
+      const scale = new Vector3(), position = new Vector3();
+      mesh.getWorldMatrix().decompose(scale, undefined, position);
+      return { scale, position };
+    };
+    apply();
+    expect(world().scale.x).toBeCloseTo(1);
+    expect(world().scale.y).toBeCloseTo(1);
+    expect(world().position.x).toBeCloseTo(-3 + 0.5 + 0.5);
+    document.actors = [{ ...button, transform: { ...button.transform, scale: [10, 2, 1] } }, label];
+    apply();
+    expect(world().scale.x).toBeCloseTo(1);
+    expect(world().scale.y).toBeCloseTo(1);
+    expect(world().position.x).toBeCloseTo(-5 + 0.5 + 0.5);
+    document.actors = [document.actors[0]!, { ...label, layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5, marginRight: 0.5, marginTop: 0, marginBottom: 0 } }];
+    apply();
+    const glyphBox = scene.getMeshByName(editorMeshName("label"))!.metadata as { text2dWrapWidth?: number };
+    expect(glyphBox.text2dWrapWidth).toBe(900);
+    expect(world().scale.x).toBeCloseTo(1);
+    expect(text.properties.wrapWidth).toBe(100);
+  });
+});
+
+describe("slotted components in the editor viewport", () => {
+  it.each(["full", "incremental"] as const)("draws a text component inside its actor's scaled button component at its own size during %s apply", (mode) => {
+    const { engine, scene } = createTestEngine();
+    const sync = new EditorSceneSync(scene);
+    cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
+    const document = createDefaultScene("2d");
+    const label = { id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
+      properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.5, marginTop: 0, marginBottom: 0 } } };
+    const button = createActor("button", "Button", { components: [{ id: "hit", classId: "2DPanelComponent", properties: {} }, label] });
+    button.transform.scale = [6, 2, 1];
+    document.actors = [button];
+    const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
+    const world = () => {
+      const mesh = scene.getMeshByName(editorComponentMeshName("button", "label"))!;
+      mesh.computeWorldMatrix(true);
+      const scale = new Vector3(), position = new Vector3();
+      mesh.getWorldMatrix().decompose(scale, undefined, position);
+      return { scale, position };
+    };
+    apply();
+    expect(world().scale.x).toBeCloseTo(1);
+    expect(world().scale.y).toBeCloseTo(1);
+    expect(world().position.x).toBeCloseTo(3 - 0.5 - 0.5);
+    document.actors = [{ ...button, transform: { ...button.transform, scale: [10, 3, 1] } }];
+    apply();
+    expect(world().scale.x).toBeCloseTo(1);
+    expect(world().scale.y).toBeCloseTo(1);
+    expect(world().position.x).toBeCloseTo(5 - 0.5 - 0.5);
   });
 });
 

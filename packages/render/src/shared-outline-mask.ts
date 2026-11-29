@@ -23,6 +23,22 @@ import { isBuiltInMirrorMaterial } from "./mirror-surface-state";
 import { bindMeshLatticeDeformer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { LATTICE_SAMPLER, LATTICE_UNIFORMS } from "./lattice-deformer-shader";
 
+/** Built-in Materials whose coverage the mask reproduces from their textures; a compiled Surface Material has a variant. */
+const BUILT_IN_COVERAGE = new Set(["StandardMaterial", "PBRMaterial", "PBRMetallicRoughnessMaterial", "PBRSpecularGlossinessMaterial", "BackgroundMaterial"]);
+export function reproducesOutlineCoverage(source: Material): boolean {
+  return isBuiltInMirrorMaterial(source) || BUILT_IN_COVERAGE.has(source.getClassName());
+}
+const warnedGeometryCoverage = new WeakSet<Material>();
+/**
+ * A Material with no outline variant (a User Interface, Particle or other non-Surface Material) outlines its whole
+ * geometry, a 2D visual's rectangle, since its own transparency is not followed. Said once per Material.
+ */
+function warnGeometryCoverage(source: Material): void {
+  if (warnedGeometryCoverage.has(source)) return;
+  warnedGeometryCoverage.add(source);
+  console.warn(`[render] Shared outlines follow the geometry, not the coverage, of material "${source.name}".`);
+}
+
 type MaskProgram = {
   source: Material; wrapper?: DrawWrapper; variant?: AuthoredOutlineVariant;
   /** Render id and instancing mode of the last successful render-time validation. */
@@ -127,8 +143,7 @@ export class SharedOutlineMaskRenderer {
     if (!program) {
       const variant = acquireAuthoredOutlineVariant(source);
       // The built-in mirror surface is opaque and draws its plain plane: the position-only mask reproduces it.
-      if (!variant && !isBuiltInMirrorMaterial(source) && !["StandardMaterial", "PBRMaterial", "PBRMetallicRoughnessMaterial", "PBRSpecularGlossinessMaterial", "BackgroundMaterial"].includes(source.getClassName()))
-        throw new Error(`Shared outlines cannot reproduce the coverage of custom material "${source.name}".`);
+      if (!variant && !reproducesOutlineCoverage(source)) warnGeometryCoverage(source);
       program = { source, variant }; this.programs.set(subMesh, program);
     }
     // Any other validation, including a probe, invalidates the draw shortcut.

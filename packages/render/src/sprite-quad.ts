@@ -42,7 +42,7 @@ export function populateSpriteQuadGeometry(
 /**
  * XY-plane quad showing a whole texture (not BABYLON.Sprite). Sized from the
  * image's pixels / pixelsPerUnit and offset so the pivot sits at the mesh
- * origin, the same origin `spriteCollisionToBox2d` uses.
+ * origin, the same origin its collision shapes use (`spriteCollision2DFrame`).
  */
 export function createSpriteQuad(
   scene: Scene,

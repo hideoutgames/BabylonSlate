@@ -1,27 +1,38 @@
 import { describe, expect, it } from "vitest";
 import {
   TEXT2D_APPEAR_TRANSITIONS,
-  countText2DRevealCharacters,
   parseText2DAppearProperties,
   sampleText2DAppearTransition,
-  text2DAppearDuration,
   text2DAppearSoundPlan,
   parseText2DLetterPoses,
+  text2DCharacterStarted,
   text2DCustomAppearModeClassId,
   text2DLetterPoseAt,
   text2DCharacterReveal,
+  text2DFormattedText,
   text2DFormattedUnits,
+  text2DRevealTimeline,
+  text2DRevealTimelineFrom,
   text2DShownLetters,
+  type Text2DAppearProperties,
 } from "./text2d-appear";
 import { createRichText2DComponent, createText2DComponent, parseText2DProperties } from "./text2d";
 import { setCustomEasingCurves } from "./easing";
+
+type Timing = Partial<Pick<Text2DAppearProperties, "appearModes" | "appearTransition" | "appearInterval" | "appearDuration">>;
+/** The timeline of `count` characters without pauses. */
+const duration = (count: number, timing: Timing) => text2DRevealTimelineFrom(count, null, timing).duration;
+const reveal = (progress: number, index: number, count: number, timing: Timing) =>
+  text2DCharacterReveal(progress, index, text2DRevealTimelineFrom(count, null, timing), timing.appearTransition);
+const count = (properties: { text: string; rich?: boolean }) => text2DFormattedText(properties.text, undefined, properties).count;
+const rounded = (values: ArrayLike<number>) => Array.from(values, (value) => Number(value.toFixed(6)) + 0);
 
 describe("rich text appear properties", () => {
   it("preserves existing visible text while authoring reveal settings only for rich text", () => {
     const legacy = parseText2DProperties({ text: "Old scene" }, { rich: true });
     expect(legacy.appearStart).toBe("revealed");
-    expect(text2DAppearDuration(9, legacy)).toBe(0);
-    expect(text2DCharacterReveal(1, 8, 9, legacy)).toBe(1);
+    expect(duration(9, legacy)).toBe(0);
+    expect(reveal(1, 8, 9, legacy)).toBe(1);
     const rich = createRichText2DComponent("rich").properties;
     expect(rich).toMatchObject({ appearModes: [], appearInterval: 0.1, appearDuration: 0.3 });
     expect(createText2DComponent("plain").properties).not.toHaveProperty("appearModes");
@@ -36,7 +47,7 @@ describe("rich text appear properties", () => {
     });
     expect(parsed).toEqual({
       appearModes: ["scale", "fade"], appearTransition: "cubicOut", appearInterval: 0.1,
-      appearDuration: 0.3, appearStart: "hidden", appearProgress: 1,
+      appearDuration: 0.3, appearStart: "hidden", appearProgress: 1, appearSizeToRevealed: false,
       appearSound: false, appearSoundAssetGuid: null, appearSoundPlay: "everyLetter", appearSoundOffset: 0,
     });
     expect(parseText2DAppearProperties({ appearModes: ["fade", "instant", "slide"] }).appearModes).toEqual(["instant"]);
@@ -44,6 +55,9 @@ describe("rich text appear properties", () => {
       .toMatchObject({ appearInterval: 0, appearDuration: 0 });
     expect(parseText2DAppearProperties({ appearProgress: Infinity })).not.toHaveProperty("appearProgress");
     expect(parseText2DAppearProperties({ appearProgress: -0.5 }).appearProgress).toBe(0);
+    // Size To Revealed is on only when set to true.
+    expect(parseText2DAppearProperties({ appearSizeToRevealed: true }).appearSizeToRevealed).toBe(true);
+    expect(parseText2DAppearProperties({ appearSizeToRevealed: "true" }).appearSizeToRevealed).toBe(false);
   });
 });
 
@@ -59,14 +73,14 @@ describe("post-format reveal units", () => {
     });
     expect(units[2]).toMatchObject({ kind: "glyph", ch: "😀", style: { bold: true }, effects: { rotate: 45 } });
     expect(units[4]).toMatchObject({ kind: "glyph", ch: "Z", style: { bold: false }, effects: { waveSpeed: 0, rotate: 0 } });
-    expect(countText2DRevealCharacters({ text })).toBe(4);
-    expect(countText2DRevealCharacters({ text: "[b]\n[/b]" })).toBe(0);
+    expect(count({ text })).toBe(4);
+    expect(count({ text: "[b]\n[/b]" })).toBe(0);
   });
 
   it("times literal unknown markup and plain text exactly as displayed", () => {
-    expect(countText2DRevealCharacters({ text: "[x]" })).toBe(3);
-    expect(countText2DRevealCharacters({ text: "[b]A[/b]", rich: false })).toBe(8);
-    expect(countText2DRevealCharacters({ text: "" })).toBe(0);
+    expect(count({ text: "[x]" })).toBe(3);
+    expect(count({ text: "[b]A[/b]", rich: false })).toBe(8);
+    expect(count({ text: "" })).toBe(0);
   });
 });
 
@@ -74,45 +88,97 @@ describe("appear timeline", () => {
   const linear = parseText2DAppearProperties({ appearModes: ["fade"], appearTransition: "linear" });
 
   it("includes the last transition in duration and supports backwards traversal of the same timeline", () => {
-    expect(text2DAppearDuration(3, linear)).toBeCloseTo(0.5);
+    expect(duration(3, linear)).toBeCloseTo(0.5);
     // Halfway through 0.5 seconds, letters started at 0, 0.1, and 0.2 seconds.
-    expect(text2DCharacterReveal(0.5, 0, 3, linear)).toBeCloseTo(5 / 6);
-    expect(text2DCharacterReveal(0.5, 1, 3, linear)).toBeCloseTo(0.5);
-    expect(text2DCharacterReveal(0.5, 2, 3, linear)).toBeCloseTo(1 / 6);
-    expect(text2DCharacterReveal(0.2, 2, 3, linear)).toBe(0);
-    expect(text2DCharacterReveal(0.2, 0, 3, linear)).toBeCloseTo(1 / 3);
-    expect(text2DCharacterReveal(0, 0, 3, linear)).toBe(0);
-    expect(text2DCharacterReveal(1, 2, 3, linear)).toBe(1);
+    expect(reveal(0.5, 0, 3, linear)).toBeCloseTo(5 / 6);
+    expect(reveal(0.5, 1, 3, linear)).toBeCloseTo(0.5);
+    expect(reveal(0.5, 2, 3, linear)).toBeCloseTo(1 / 6);
+    expect(reveal(0.2, 2, 3, linear)).toBe(0);
+    expect(reveal(0.2, 0, 3, linear)).toBeCloseTo(1 / 3);
+    expect(reveal(0, 0, 3, linear)).toBe(0);
+    expect(reveal(1, 2, 3, linear)).toBe(1);
   });
 
   it("reveals every character together when interval is zero", () => {
     const simultaneous = { ...linear, appearInterval: 0, appearTransition: "cubicOut" as const };
-    expect(text2DAppearDuration(20, simultaneous)).toBeCloseTo(0.3);
-    expect(text2DCharacterReveal(0.5, 0, 20, simultaneous)).toBeCloseTo(0.875);
-    expect(text2DCharacterReveal(0.5, 19, 20, simultaneous)).toBeCloseTo(0.875);
+    expect(duration(20, simultaneous)).toBeCloseTo(0.3);
+    expect(reveal(0.5, 0, 20, simultaneous)).toBeCloseTo(0.875);
+    expect(reveal(0.5, 19, 20, simultaneous)).toBeCloseTo(0.875);
   });
 
   it("keeps Instant character staggering without creating a fade or transition tail", () => {
     const instant = parseText2DAppearProperties({ appearModes: ["instant"] });
-    expect(text2DAppearDuration(3, instant)).toBeCloseTo(0.2);
-    expect(text2DCharacterReveal(0, 0, 3, instant)).toBe(0);
-    expect(text2DCharacterReveal(0.25, 0, 3, instant)).toBe(1);
-    expect(text2DCharacterReveal(0.25, 1, 3, instant)).toBe(0);
-    expect(text2DCharacterReveal(0.5, 1, 3, instant)).toBe(1);
-    expect(text2DCharacterReveal(1, 2, 3, instant)).toBe(1);
-    expect(text2DAppearDuration(3, { ...linear, appearTransition: "instant" })).toBeCloseTo(0.2);
+    expect(duration(3, instant)).toBeCloseTo(0.2);
+    expect(reveal(0, 0, 3, instant)).toBe(0);
+    expect(reveal(0.25, 0, 3, instant)).toBe(1);
+    expect(reveal(0.25, 1, 3, instant)).toBe(0);
+    expect(reveal(0.5, 1, 3, instant)).toBe(1);
+    expect(reveal(1, 2, 3, instant)).toBe(1);
+    expect(duration(3, { ...linear, appearTransition: "instant" })).toBeCloseTo(0.2);
   });
 
   it("lets Off and zero-duration playback snap between fully hidden and fully visible", () => {
     const off = parseText2DAppearProperties({});
-    expect(text2DAppearDuration(3, off)).toBe(0);
-    expect(text2DAppearDuration(0, linear)).toBe(0);
-    expect(text2DCharacterReveal(0, 0, 3, off)).toBe(0);
-    expect(text2DCharacterReveal(1, 2, 3, off)).toBe(1);
-    expect(text2DCharacterReveal(0.5, 0, 3, off)).toBe(0);
+    expect(duration(3, off)).toBe(0);
+    expect(duration(0, linear)).toBe(0);
+    expect(reveal(0, 0, 3, off)).toBe(0);
+    expect(reveal(1, 2, 3, off)).toBe(1);
+    expect(reveal(0.5, 0, 3, off)).toBe(0);
     const instant = { ...linear, appearDuration: 0, appearInterval: 0 };
-    expect(text2DCharacterReveal(0.5, 0, 3, instant)).toBe(0);
-    expect(text2DCharacterReveal(1, 2, 3, instant)).toBe(1);
+    expect(reveal(0.5, 0, 3, instant)).toBe(0);
+    expect(reveal(1, 2, 3, instant)).toBe(1);
+  });
+});
+
+describe("reveal pauses", () => {
+  const timing = { rich: true, appearModes: ["fade"] as const, appearTransition: "linear" as const, appearInterval: 0.1, appearDuration: 0.3 };
+  const timeline = (text: string, overrides: Timing = {}) => text2DRevealTimeline({ ...timing, appearModes: [...timing.appearModes], ...overrides, text });
+
+  it("delays the character after a pause and every later one, adding pauses before one character together", () => {
+    // H i, then 0.5 s, then " you", then 0.25 + 0.25 s, then "!".
+    const hold = timeline("Hi[pause=0.5] [b]you[/b][pause=0.25][pause=0.25]!");
+    expect(hold.count).toBe(7);
+    expect(rounded(hold.starts)).toEqual([0, 0.1, 0.7, 0.8, 0.9, 1, 1.6]);
+    expect(hold.duration).toBeCloseTo(1.9);
+    // Through a line break and out of a style span, the pause still belongs to the next character.
+    expect(rounded(timeline("A[pause=1]\nB").starts)).toEqual([0, 1.1]);
+    expect(rounded(timeline("[b]A[pause=1][/b][img=icon]").starts)).toEqual([0, 1.1]);
+    // Instant letters wait out the pause too.
+    expect(timeline("A[pause=1]B", { appearModes: ["instant"] }).duration).toBeCloseTo(1.1);
+  });
+
+  it("lengthens the timeline by a trailing pause and does nothing with Appear Modes Off or nothing to reveal", () => {
+    expect(timeline("AB[pause=1]").duration).toBeCloseTo(1.4);
+    expect(timeline("A[pause=1]B", { appearModes: [] }).duration).toBe(0);
+    expect(timeline("[pause=1]").duration).toBe(0);
+    expect(text2DFormattedText("AB[pause=1]").pauses).toEqual(new Float64Array([0, 0, 1]));
+    expect(text2DFormattedText("AB").pauses).toBeNull();
+    expect(text2DFormattedText("A[pause=1]B", undefined, { rich: false }).pauses).toBeNull();
+  });
+
+  it("holds the reveal during a pause: the next letter neither starts nor shows until it ends", () => {
+    // A starts at 0 and B at 1.1 s of a 1.4 s reveal.
+    const hold = timeline("A[pause=1]B");
+    const at = (seconds: number) => seconds / hold.duration;
+    expect(text2DCharacterReveal(at(0.15), 0, hold, "linear")).toBeCloseTo(0.5);
+    expect(text2DCharacterReveal(at(0.6), 0, hold, "linear")).toBe(1);
+    expect(text2DCharacterReveal(at(0.6), 1, hold, "linear")).toBe(0);
+    expect(text2DCharacterStarted(at(0.6), 1, hold)).toBe(false);
+    expect(text2DCharacterStarted(at(1.15), 1, hold)).toBe(true);
+    expect(text2DCharacterReveal(at(1.25), 1, hold, "linear")).toBeCloseTo(0.5);
+    expect(text2DCharacterStarted(1, 1, hold)).toBe(true);
+    expect(text2DCharacterStarted(0, 0, hold)).toBe(false);
+  });
+
+  it("sounds no letter during a pause and keeps a loop playing to the end of the timeline", () => {
+    const properties = (play: string) => parseText2DProperties({
+      text: "Hi[pause=0.5] [b]you[/b][pause=0.5]!", appearModes: ["fade"], appearInterval: 0.1, appearDuration: 0.3,
+      appearSound: true, appearSoundAssetGuid: "beep", appearSoundPlay: play,
+    }, { rich: true });
+    expect(rounded(text2DAppearSoundPlan(properties("everyLetter"))!.times)).toEqual([0, 0.1, 0.8, 0.9, 1, 1.6]);
+    expect(text2DAppearSoundPlan(properties("loop"))!.loop!.stop).toBeCloseTo(1.9);
+    // A trailing pause keeps the loop going until Appear Finished.
+    expect(text2DAppearSoundPlan({ ...properties("loop"), text: "AB[pause=1]" })!.loop!.stop).toBeCloseTo(1.4);
   });
 });
 
@@ -130,14 +196,14 @@ describe("appear easing", () => {
     expect(custom.appearTransition).toBe("class:Raised");
     expect(parseText2DAppearProperties({ appearModes: ["fade"], appearTransition: "class:" }).appearTransition).toBe("cubicOut");
     // Not baked: Linear. Letters start at 0, 0.1 and 0.2 s of a 0.5 s reveal, each for 0.3 s.
-    expect(text2DCharacterReveal(0.5, 1, 3, custom)).toBeCloseTo(0.5);
+    expect(reveal(0.5, 1, 3, custom)).toBeCloseTo(0.5);
     try {
       // From 0.5 at Alpha 0 to 1 at Alpha 1.
       setCustomEasingCurves({ Raised: Array.from({ length: 129 }, (_, index) => 0.5 + index / 256) });
-      expect(text2DCharacterReveal(0.5, 1, 3, custom)).toBe(0.75);
-      expect(text2DCharacterReveal(0.5, 2, 3, custom)).toBeCloseTo(0.5 + 1 / 12);
-      expect(text2DCharacterReveal(0.2, 2, 3, custom)).toBe(0);
-      expect(text2DCharacterReveal(0.8, 0, 3, custom)).toBe(1);
+      expect(reveal(0.5, 1, 3, custom)).toBe(0.75);
+      expect(reveal(0.5, 2, 3, custom)).toBeCloseTo(0.5 + 1 / 12);
+      expect(reveal(0.2, 2, 3, custom)).toBe(0);
+      expect(reveal(0.8, 0, 3, custom)).toBe(1);
       expect(sampleText2DAppearTransition("class:Raised", 0)).toBe(0.5);
     } finally { setCustomEasingCurves({}); }
   });
@@ -200,12 +266,17 @@ describe("appear easing", () => {
     expect(text2DCustomAppearModeClassId("class:Rise")).toBe("Rise");
     expect(text2DCustomAppearModeClassId("fade")).toBeNull();
     // A custom mode alone still gives the reveal a timeline.
-    expect(text2DAppearDuration(3, { appearModes: ["class:Rise"], appearInterval: 0.1, appearDuration: 0.3 })).toBeCloseTo(0.5);
+    expect(duration(3, { appearModes: ["class:Rise"], appearInterval: 0.1, appearDuration: 0.3 })).toBeCloseTo(0.5);
   });
 
   it("lists the letters a reveal shows: no whitespace or line breaks, an image as a letter without a character", () => {
-    expect(text2DShownLetters({ text: "A b\n[img=icon]C", rich: true, appearModes: ["fade"] })).toEqual([
-      { index: 0, character: "A" }, { index: 2, character: "b" }, { index: 3, character: "" }, { index: 4, character: "C" },
+    expect(text2DShownLetters({ text: "A b\n[img=icon]C", rich: true, appearModes: ["fade"], appearInterval: 0.25 })).toEqual([
+      { index: 0, character: "A", start: 0 }, { index: 2, character: "b", start: 0.5 },
+      { index: 3, character: "", start: 0.75 }, { index: 4, character: "C", start: 1 },
+    ]);
+    // A pause delays the letters after it.
+    expect(text2DShownLetters({ text: "A[pause=2] b", rich: true, appearModes: ["fade"], appearInterval: 0.25 })).toEqual([
+      { index: 0, character: "A", start: 0 }, { index: 2, character: "b", start: 2.5 },
     ]);
     // Appear Modes Off has no timeline, so no letter is shown.
     expect(text2DShownLetters({ text: "Ab", rich: true, appearModes: [] })).toEqual([]);

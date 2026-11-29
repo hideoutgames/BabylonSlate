@@ -297,6 +297,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly particleEffects: RuntimeParticleEffects;
   /** Sprite Animation clips actors show, for trace frames and restore. */
   readonly spriteClips = new SpriteClipTrace();
+  /** Each actor's shown sprite frame as last sent with its 2D light casters (`spriteLightKey`). */
+  private readonly spriteLightKeys = new WeakMap<Actor, unknown>();
   readonly assetPreloads = new RuntimeAssetPreloads(command => this.emit(command));
   /** Blocking Scene stream and asset loads hold the simulation here; a settled hold resumes it. */
   readonly blocks = new SimulationBlocks({
@@ -1134,6 +1136,13 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.spriteClips.set(actor, clip);
     this.physics.forActor(actor)?.setActorSpriteClip(actor, clip &&
       { assetGuid: clip.assetGuid, clipName: clip.clipName, normalisedTime: clip.normalisedTime, flipX: clip.flipX, flipY: clip.flipY });
+    // A new frame may bring other light shapes; only a changed frame or flip re-sends them.
+    if (actor.sceneLayerId) return;
+    const key = this.physics.spriteLightKey(actor);
+    if (this.spriteLightKeys.get(actor) === key) return;
+    this.spriteLightKeys.set(actor, key);
+    const slotId = this.renderSlots.recordedSlot(actor);
+    if (slotId !== undefined) this.renderEmitter.emitActorOccluders2D(actor, slotId);
   }
 
   /** The render slot this actor's own commands target (`RenderSlots.actorSlot`). */

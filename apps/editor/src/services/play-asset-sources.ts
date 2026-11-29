@@ -1,7 +1,7 @@
 import {
   SourceRevisionChangedError, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  parseText2DProperties, readTimelineClipSummaries, renderEffectsAssetGuids, timelineClipSummaries,
-  type CollisionTriangleMesh, type ProjectDocument, type SerializedScene,
+  normalizePrefab, parseText2DProperties, readTimelineClipSummaries, renderEffectsAssetGuids, timelineClipSummaries,
+  type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
 import {
   AssetFormatVersionError, AssetLoadError, isAssetSourceRevisionChanged, AUDIO_DEFAULT_SOURCE_CHUNK, FONT_FACETYPE_CHUNK_ID, FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID,
@@ -34,6 +34,8 @@ const NAMED_BY_STRING_BASES: readonly string[] = [
   CUSTOM_EASING_CURVE_CLASS_ID,
 ];
 import { assetHeaderDependencyMetadata, classIdFromClassAsset } from "../lib/content-browser-helpers";
+import { registryClassParentLookup } from "../lib/class-asset-lookup";
+import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 import {
   PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, describePlayAssetForMessage,
   playRequiredAssetError, playRequiredAssetErrorOf, type PlayAssetFailure, type PlayAssetProblemContext,
@@ -97,6 +99,74 @@ export function playDocumentOverrides(registry: AssetRegistry, documents: readon
     });
   }
   return overrides;
+}
+
+type InstanceDocument = { actors: SerializedActor[] };
+
+function isInstanceActor(actor: unknown): boolean {
+  const row = actor as { classId?: unknown; components?: unknown } | null;
+  return typeof row?.classId === "string" && Array.isArray(row.components);
+}
+
+/** A Scene or Scene Layer payload whose actors sync can read; anything else is left to its normalizer. */
+function instanceDocument(type: string, payload: Record<string, unknown>): InstanceDocument | null {
+  if (type !== "Scene" && type !== "SceneLayer") return null;
+  const actors = payload.actors;
+  return Array.isArray(actors) && actors.every(isInstanceActor) ? payload as unknown as InstanceDocument : null;
+}
+
+/** A Prefab asset's components as Play reads them: its working document, else its saved header. */
+function playPrefabComponents(host: PlayAssetSourceHost, guid: string): SerializedComponent[] | undefined {
+  const asset = host.registry.getByGuid(guid);
+  const payload = host.documentOverrides?.get(guid)?.payload ?? (asset?.header.type === "Prefab" ? asset.header.payload : undefined);
+  return payload ? normalizePrefab(payload).components : undefined;
+}
+
+/**
+ * Brings the Class and Prefab instances of the Scenes and Scene Layers among `guids` up to their templates, as
+ * the editor keeps open documents (`syncSceneActorsFromPrefabs`), so a closed document never plays the
+ * components baked when it was last saved. Classes come from the documents this preparation read (working
+ * documents included), Prefab assets from `playPrefabComponents`. Returns the guids whose payload changed.
+ */
+function syncPlayInstances(host: PlayAssetSourceHost, documents: Map<string, RegistryLoadedAsset>, guids: readonly string[]): string[] {
+  const owners = guids.flatMap((guid) => {
+    const value = documents.get(guid)!;
+    const document = instanceDocument(value.document.type, value.document.payload);
+    return document ? [{ guid, value, document }] : [];
+  });
+  if (owners.length === 0) return [];
+  const classGraphs: Record<string, SerializedGraph> = {};
+  for (const [guid, value] of documents) {
+    const asset = value.document.type === "Class" ? host.registry.getByGuid(guid) : undefined;
+    if (asset) classGraphs[classIdFromClassAsset(asset)] = value.document.payload as unknown as SerializedGraph;
+  }
+  const templates = instanceTemplatesForDocuments(owners.map(({ document }) => document), {
+    classGraphs, parentOf: registryClassParentLookup(host.registry), prefabComponents: (guid) => playPrefabComponents(host, guid),
+  });
+  const changed: string[] = [];
+  for (const { guid, value, document } of owners) {
+    const synced = syncSceneActorsFromPrefabs(document, templates);
+    if (synced === document) continue;
+    documents.set(guid, { ...value, document: { ...value.document, payload: synced as unknown as Record<string, unknown> } });
+    changed.push(guid);
+  }
+  return changed;
+}
+
+/**
+ * The Prefab assets the instances of the closure's Scenes and Scene Layers were placed from, each with the
+ * identity of the template Play synced them to: Prefabs stay out of the closure (their components are baked),
+ * so their revisions would not otherwise key the prepared content.
+ */
+function playPrefabTemplateInputs(host: PlayAssetSourceHost, documents: ReadonlyMap<string, RegistryLoadedAsset>): Array<[string, string]> {
+  const guids = new Set<string>();
+  for (const value of documents.values()) {
+    for (const actor of instanceDocument(value.document.type, value.document.payload)?.actors ?? []) {
+      if (actor.prefabGuid) guids.add(actor.prefabGuid);
+    }
+  }
+  return [...guids].sort().map((guid) => [guid,
+    host.documentOverrides?.get(guid)?.cacheKey ?? host.registry.getByGuid(guid)?.locator?.revision ?? "none"]);
 }
 
 export interface PlayAssetSourceHost {
@@ -538,21 +608,44 @@ async function acquirePlayAssetSourcesAttempt(
   try {
     // First read authored documents to select the exact binary representations.
     const documents = new Map<string, RegistryLoadedAsset>();
+    /** Documents whose Class and Prefab instances `syncPlayInstances` has brought up to date. */
+    const instancesSynced = new Set<string>();
     const fontModes = new Map<string, Set<string>>();
     // `required` in insertion order. Fonts discovered while reading documents append to it,
     // so the document pass below walks it by index rather than iterating a snapshot.
     const order = [...required];
+    /** Adds `guids` and what they require to the closure; documents new to it are read after the current ones. */
+    const requireAssets = async (guids: readonly string[], what: string) => {
+      for (const [dependency, revision] of await currentRequiredPlayAssets(host, guids, options.signal, catalogRevisions, trust, referrers)) {
+        const previous = catalogRevisions.get(dependency);
+        if (previous && previous !== revision) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, dependency)} changed while resolving ${what}; retry`);
+        catalogRevisions.set(dependency, revision);
+        if (!required.has(dependency)) { required.add(dependency); order.push(dependency); }
+      }
+    };
     const requireFont = async (guid: string | null | undefined, chunks: readonly string[], referrer?: string) => {
       if (!guid) return;
       if (referrer && !referrers.has(guid) && !catalogRevisions.has(guid)) referrers.set(guid, referrer);
       const modes = fontModes.get(guid) ?? new Set<string>();
       for (const chunk of chunks) modes.add(chunk);
       fontModes.set(guid, modes);
-      for (const [dependency, revision] of await currentRequiredPlayAssets(host, [guid], options.signal, catalogRevisions, trust, referrers)) {
-        const previous = catalogRevisions.get(dependency);
-        if (previous && previous !== revision) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, dependency)} changed while resolving font dependencies; retry`);
-        catalogRevisions.set(dependency, revision);
-        if (!required.has(dependency)) { required.add(dependency); order.push(dependency); }
+      await requireAssets([guid], "font dependencies");
+    };
+    const requireDocumentFonts = async (guid: string, payload: Record<string, unknown>) => {
+      const actors = Array.isArray(payload.actors) ? payload.actors as Array<{ components?: unknown[] }> : [];
+      const components = [
+        ...(Array.isArray(payload.components) ? payload.components : []),
+        ...actors.flatMap((actor) => actor.components ?? []),
+      ] as Array<{ classId?: string; properties?: Record<string, unknown> }>;
+      for (const component of components) {
+        if (component.classId === "Text3DComponent") {
+          const font = component.properties?.fontAssetGuid;
+          if (typeof font === "string") await requireFont(font, [FONT_FACETYPE_CHUNK_ID], guid);
+        } else if (component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent") {
+          const text = parseText2DProperties(component.properties);
+          await requireFont(text.fontAssetGuid ?? project.settings.fonts.defaultFontGuid,
+            text.renderer === "msdf" ? [FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID] : ["source"], guid);
+        }
       }
     };
     for (const [guid, modes] of options.fontModes ?? []) {
@@ -572,27 +665,28 @@ async function acquirePlayAssetSourcesAttempt(
         document: { guid, type: header.type, name: header.name, version: header.version, payload: override.payload },
       } : await scope.acquire<RegistryLoadedAsset>(guid, undefined, { signal: options.signal, priority: options.priority, dependencies: "none", refresh: false });
     });
-    for (let index = 0; index < order.length; index++) {
-      const guid = order[index]!;
-      const value = await readDocument(order, index);
-      if (value.revision !== catalogRevisions.get(guid)) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, guid)} changed after resolving its dependencies; retry`);
-      documents.set(guid, value);
-      const payload = value.document.payload;
-      const actors = Array.isArray(payload.actors) ? payload.actors as Array<{ components?: unknown[] }> : [];
-      const components = [
-        ...(Array.isArray(payload.components) ? payload.components : []),
-        ...actors.flatMap((actor) => actor.components ?? []),
-      ] as Array<{ classId?: string; properties?: Record<string, unknown> }>;
-      for (const component of components) {
-        if (component.classId === "Text3DComponent") {
-          const guid = component.properties?.fontAssetGuid;
-          if (typeof guid === "string") await requireFont(guid, [FONT_FACETYPE_CHUNK_ID], value.document.guid);
-        } else if (component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent") {
-          const text = parseText2DProperties(component.properties);
-          await requireFont(text.fontAssetGuid ?? project.settings.fonts.defaultFontGuid,
-            text.renderer === "msdf" ? [FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID] : ["source"], value.document.guid);
-        }
+    let read = 0;
+    for (;;) {
+      for (; read < order.length; read++) {
+        const guid = order[read]!;
+        const value = await readDocument(order, read);
+        if (value.revision !== catalogRevisions.get(guid)) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, guid)} changed after resolving its dependencies; retry`);
+        documents.set(guid, value);
+        await requireDocumentFonts(value.document.guid, value.document.payload);
       }
+      // Every Class an instance names is in the closure (an actor's Class is a required dependency), so the
+      // documents read so far hold all the templates. A synced document can name fonts and assets its stored
+      // form did not (a Prefab's new component): they join the closure and are read on the next pass.
+      for (const guid of syncPlayInstances(host, documents, [...documents.keys()].filter((guid) => !instancesSynced.has(guid)))) {
+        const { type, payload } = documents.get(guid)!.document;
+        await requireDocumentFonts(guid, payload);
+        const dependencies = assetHeaderDependencyMetadata(type, payload, host.registry.list()).requiredDependencies
+          .filter((dependency) => !required.has(dependency));
+        for (const dependency of dependencies) if (!referrers.has(dependency)) referrers.set(dependency, guid);
+        if (dependencies.length > 0) await requireAssets(dependencies, "synced instance dependencies");
+      }
+      for (const guid of documents.keys()) instancesSynced.add(guid);
+      if (read >= order.length) break;
     }
     const compileScripts = async (): Promise<CompiledScripts> => {
       const inputs = order.map((guid) => [guid, catalogRevisions.get(guid)!] as const);
@@ -822,7 +916,7 @@ async function acquirePlayAssetSourcesAttempt(
     options.signal.throwIfAborted();
     const cpuBytes = documentBytes * 8;
     const cachedContent = root ? await scope.acquire(root, {
-      key: `play-content:metadata-v2:${JSON.stringify([revisions.sort(([a], [b]) => a.localeCompare(b)), workingInputs, [...fontModes].sort(([a], [b]) => a.localeCompare(b)).map(([guid, modes]) => [guid, [...modes].sort()]), project.settings.fonts, project.settings.twoD, project.settings.audio.audioMixerGuid])}`,
+      key: `play-content:metadata-v2:${JSON.stringify([revisions.sort(([a], [b]) => a.localeCompare(b)), workingInputs, playPrefabTemplateInputs(host, documents), [...fontModes].sort(([a], [b]) => a.localeCompare(b)).map(([guid, modes]) => [guid, [...modes].sort()]), project.settings.fonts, project.settings.twoD, project.settings.audio.audioMixerGuid])}`,
       estimate: { sourceBytes: 0, decodedBytes: cpuBytes, temporaryBytes: sourceBytes },
       load: async (_asset, signal) => {
         signal.throwIfAborted();

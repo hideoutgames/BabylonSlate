@@ -49,7 +49,7 @@ function isTweened2DProperty(classId: string, key: string): boolean {
   if (classId === "2DAnchorComponent") return key === "offsetX" || key === "offsetY";
   if (classId === "2DScrollBoxComponent" && (key === "scrollX" || key === "scrollY")) return true;
   if (TEXT_2D_COMPONENTS.has(classId)) return TWEENED_TEXT_PROPERTIES.has(key);
-  return isOverlayLayoutClass(classId) && classId !== "2DPaddingComponent" && (key === "width" || key === "height");
+  return isOverlayLayoutClass(classId) && (key === "width" || key === "height");
 }
 
 /**

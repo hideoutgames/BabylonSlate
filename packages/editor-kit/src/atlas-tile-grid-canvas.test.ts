@@ -27,7 +27,7 @@ function recordingContext() {
     lineWidth: 1,
     globalAlpha: 1,
   } as Record<string, unknown>;
-  for (const op of ["setTransform", "clearRect", "fillRect", "strokeRect", "beginPath", "moveTo", "lineTo", "stroke", "arc", "fill", "save", "restore", "rect", "clip"]) {
+  for (const op of ["setTransform", "clearRect", "fillRect", "strokeRect", "beginPath", "moveTo", "lineTo", "stroke", "arc", "fill", "save", "restore", "rect", "clip", "closePath", "setLineDash"]) {
     ctx[op] = (...args: unknown[]) => {
       calls.push({ op, args, fill: ctx.fillStyle, stroke: ctx.strokeStyle, alpha: ctx.globalAlpha as number });
     };
@@ -35,7 +35,7 @@ function recordingContext() {
   return { ctx: ctx as unknown as Parameters<typeof drawAtlasTileGrid>[0], calls };
 }
 
-const COLORS = { foreground: "fg", background: "bg", primary: "primary", selected: "amber" };
+const COLORS = { foreground: "fg", background: "bg", primary: "primary", selected: "amber", physics: "teal", light: "yellow" };
 
 describe("atlas tile grid geometry", () => {
   it("names tiles by column and row, and nothing outside the grid", () => {
@@ -72,8 +72,9 @@ describe("drawAtlasTileGrid", () => {
       tileWidth: 16,
       tileHeight: 16,
       tiles: [
-        { id: 1, collision: "full" },
-        { id: 2, collision: { kind: "chain", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] } },
+        { id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] },
+        // Y down: from the tile's bottom-left to its top-right, Light Only.
+        { id: 2, collision: [{ kind: "chain", points: [{ x: 0, y: 1 }, { x: 1, y: 0 }], loop: false, blocks: "light" }] },
       ],
     }));
     const { ctx, calls } = recordingContext();
@@ -97,9 +98,12 @@ describe("drawAtlasTileGrid", () => {
       ["bg", 0.6, 10, 5, 32, 32],
       ["fg", 0.1, 10, 5, 32, 32],
     ]);
-    // The chain runs from the tile's bottom-left to its top-right, in surface pixels.
+    // The chain runs from the tile's bottom-left to its top-right, in surface pixels, dashed in the Light Only colour.
     const chain = calls.filter((call) => call.op === "moveTo" || call.op === "lineTo").slice(0, 2).map((call) => call.args);
     expect(chain).toEqual([[42, 37], [74, 5]]);
+    const stroke = calls.find((call) => call.op === "stroke");
+    expect(stroke?.stroke).toBe("yellow");
+    expect(calls.find((call) => call.op === "setLineDash")?.args).toEqual([[3, 2]]);
     // The unselected tile gets the 1 px border; the selected one the background halo and the 2 px ring.
     expect(calls.filter((call) => call.op === "rect").map((call) => call.args)).toEqual([[10.5, 5.5, 31, 31]]);
     expect(calls.filter((call) => call.op === "strokeRect").map((call) => [call.stroke, ...call.args])).toEqual([
@@ -107,6 +111,26 @@ describe("drawAtlasTileGrid", () => {
       ["amber", 43, 6, 30, 30],
     ]);
     expect(calls.filter((call) => call.op === "arc")).toHaveLength(2);
+  });
+
+  it("tints each full-cell box in its Blocks colour and outlines every other shape of a tile", () => {
+    const tileset = ensureTilesetTiles(normalizeTilesetPayload({
+      atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16,
+      tiles: [
+        { id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physics" }] },
+        { id: 2, collision: [
+          { kind: "box", x: 0, y: 0.5, width: 0.5, height: 0.5, blocks: "physicsAndLight" },
+          { kind: "circle", x: 0.5, y: 0.5, radius: 0.25, blocks: "physics" },
+        ] },
+      ],
+    }));
+    const { ctx, calls } = recordingContext();
+    drawAtlasTileGrid(ctx, { tileset, view: { scale: 1, x: 0, y: 0 }, width: 32, height: 16, dpr: 1, selected: new Set(), hover: 0, colors: COLORS });
+    expect(calls.filter((call) => call.op === "fillRect").map((call) => [call.fill, ...call.args])).toEqual([["teal", 0, 0, 16, 16]]);
+    // The box and circle of tile 2, each stroked in its own colour.
+    expect(calls.filter((call) => call.op === "stroke").slice(0, 2).map((call) => call.stroke)).toEqual(["primary", "teal"]);
+    expect(calls.find((call) => call.op === "rect")?.args).toEqual([16, 8, 8, 8]);
+    expect(calls.find((call) => call.op === "arc")?.args).toEqual([24, 8, 4, 0, Math.PI * 2]);
   });
 
   it("costs the cells in view, not the size of the atlas", () => {

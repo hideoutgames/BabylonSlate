@@ -72,7 +72,7 @@ describe("applyAnimStateToScene", () => {
       textureGuid: "hero-tex",
       pixelsPerUnit: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 16,
       height: 16,
     };
@@ -122,7 +122,7 @@ describe("applyAnimStateToScene", () => {
       textureGuid: "sprite-tex",
       pixelsPerUnit: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 100,
       height: 100,
     };
@@ -135,7 +135,7 @@ describe("applyAnimStateToScene", () => {
           textureGuid: "frame-a",
           durationMs: 100,
           pivot: { x: 0.5, y: 0.5 },
-          collision: { x: 0, y: 0, width: 1, height: 1 },
+          collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
           width: 100,
           height: 100,
         },
@@ -143,7 +143,7 @@ describe("applyAnimStateToScene", () => {
           textureGuid: "frame-b",
           durationMs: 100,
           pivot: { x: 0, y: 1 },
-          collision: { x: 0, y: 0, width: 1, height: 1 },
+          collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
           width: 100,
           height: 100,
         },
@@ -204,7 +204,7 @@ describe("applyAnimStateToScene", () => {
     const frame = {
       textureGuid: "frame",
       durationMs: 100,
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 100,
       height: 100,
     };
@@ -241,7 +241,7 @@ describe("applyAnimStateToScene", () => {
       textureGuid: "sheet",
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 16,
       height: 16,
     };
@@ -273,7 +273,7 @@ describe("applyAnimStateToScene", () => {
         textureGuid: "sheet",
         durationMs: 100,
         pivot: { x: 0.25, y: 0.5 },
-        collision: { x: 0, y: 0, width: 1, height: 1 },
+        collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
         width: 100,
         height: 100,
         cell: 2,
@@ -302,7 +302,7 @@ describe("applyAnimStateToScene", () => {
           textureGuid: "frame-a",
           durationMs: 100,
           pivot: { x: 0.5, y: 0.5 },
-          collision: { x: 0, y: 0, width: 1, height: 1 },
+          collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
           width: 200,
           height: 100,
         },
@@ -331,7 +331,7 @@ describe("applyAnimStateToScene", () => {
       textureGuid: null,
       pixelsPerUnit: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 16,
       height: 16,
     };
@@ -694,7 +694,7 @@ describe("applyAnimStateToScene", () => {
       textureGuid,
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 16,
       height: 16,
     });
@@ -702,7 +702,7 @@ describe("applyAnimStateToScene", () => {
       textureGuid: "hero-tex",
       pixelsPerUnit: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 16,
       height: 16,
     };
@@ -806,7 +806,7 @@ describe("sceneAnimHostFromBinding", () => {
       textureGuid: null,
       pixelsPerUnit: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 16,
       height: 16,
     };

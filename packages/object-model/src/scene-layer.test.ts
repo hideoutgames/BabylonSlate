@@ -65,7 +65,7 @@ describe("SceneLayer object model", () => {
 
   it.each([
     "2DAnchorComponent", "2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent",
-    "2DOverlayBoxComponent", "2DPaddingComponent", "2DSpacerComponent", "2DPainterComponent", "2DJoystickComponent",
+    "2DOverlayBoxComponent", "2DSpacerComponent", "2DPainterComponent", "2DJoystickComponent",
     "2DButtonComponent", "2DFocusTargetComponent", "2DMaterialComponent", "2DTextureComponent", "2DTextComponent",
     "2DRichTextComponent", "2DPanelComponent", "2DSliderComponent", "2DRangeSliderComponent", "2DCheckboxComponent",
     "2DRadioButtonComponent", "2DToggleComponent", "2DTextInputComponent", "2DNumericInputComponent", "2DDropdownComponent",

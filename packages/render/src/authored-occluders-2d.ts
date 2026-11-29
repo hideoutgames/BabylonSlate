@@ -1,70 +1,94 @@
-import {
-  decodeTileGid, spriteCollisionToBox2d, tilemapLayerChains, tilemapPivot, tilemapTilesetGuids,
-} from "@haptic/assets";
-import type { SerializedActor, SerializedTransform } from "@haptic/core";
-import { bakeColliderLocal, occluder2DShapes, parseColliderProperties, type ColliderDesc, type ColliderShape, type Occluder2DShape, type Vec3 } from "@haptic/physics";
+import { collision2DLightOutlines, spriteCollision2DFrame, tilemapLightOutlines, tilemapTilesetGuids } from "@haptic/assets";
+import { collision2DBlocksLight, parseMovementProperties, type SerializedActor, type SerializedTransform } from "@haptic/core";
+import { colliderShapeOutline2D, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
 import type { MeshAssetContext } from "./mesh-assets";
 
-const local = (transform: SerializedTransform | undefined, offset = { x: 0, y: 0 }) => ({
-  position: { x: (transform?.position[0] ?? 0) + offset.x, y: (transform?.position[1] ?? 0) + offset.y, z: transform?.position[2] ?? 0 },
+const local = (transform: SerializedTransform | undefined) => ({
+  position: { x: transform?.position[0] ?? 0, y: transform?.position[1] ?? 0, z: transform?.position[2] ?? 0 },
   rotation: { x: transform?.rotation[0] ?? 0, y: transform?.rotation[1] ?? 0, z: transform?.rotation[2] ?? 0, w: transform?.rotation[3] ?? 1 },
   scale: { x: transform?.scale[0] ?? 1, y: transform?.scale[1] ?? 1, z: transform?.scale[2] ?? 1 },
 });
 
-function desc(id: string, baked: ReturnType<typeof bakeColliderLocal>): ColliderDesc {
-  return { id, bodyId: "", friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0, ...baked };
+/** The actor's world pose a body caster depends on: its 2D scale and its angle about Z. */
+export type AuthoredBodyPose = { scale: { x: number; y: number }; angle: number };
+
+/**
+ * The editor's 2D shadow casters of one actor, from its document, as Play builds them: `shapes`
+ * (`SpriteTileColliders.lightOutlines`) are each solid Collider whose Blocks casts (only with `colliders2D`, a 2D
+ * physics Scene), its Sprite image's Light Only shapes (and its Physics And Light ones while a non-trigger Sprite
+ * Collision Collider makes them collide) and its Tilemap's Blocks Light layers, in the actor's frame before its world
+ * scale, which `Occluder2DGroup` applies with its pose. `bodyShapes` (`PhysicsWorldSync.bodyLightOutlines`, 2D
+ * physics only) are a Blocking Volume's box and a Movement capsule, in the body's frame and world size.
+ */
+export function authoredOccluders2D(
+  actor: SerializedActor,
+  assets: MeshAssetContext | undefined,
+  colliders2D: boolean,
+  pose: AuthoredBodyPose = { scale: { x: 1, y: 1 }, angle: 0 },
+): { shapes: Occluder2DShape[]; bodyShapes: Occluder2DShape[] } {
+  const outlines: Occluder2DShape[] = [];
+  let spriteCollider = false;
+  let solid = false;
+  for (const component of actor.components) {
+    if (component.classId !== "ColliderComponent" || !colliders2D) continue;
+    let collider: ReturnType<typeof parseColliderProperties>;
+    try { collider = parseColliderProperties(component.properties, "2d"); } catch { continue; }
+    if (collider.isTrigger) continue;
+    if (collider.blocks !== "light") solid = true;
+    if (collider.shape.kind === "sprite") { spriteCollider = true; continue; }
+    if (!collision2DBlocksLight(collider.blocks)) continue;
+    const outline = colliderShapeOutline2D(collider.shape);
+    if (outline) outlines.push(...transformOutlines2D([outline], local(component.transform)));
+  }
+  const guid = (value: unknown) => typeof value === "string" ? value : "";
+  const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
+  const spritePayload = sprite ? assets?.spritePayloads?.get(guid(sprite.properties.assetGuid)) : undefined;
+  if (sprite && spritePayload) {
+    const frame = spriteCollision2DFrame({
+      pivot: spritePayload.pivot,
+      pixelWidth: spritePayload.width ?? 100,
+      pixelHeight: spritePayload.height ?? 100,
+      pixelsPerUnit: spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : assets?.pixelsPerUnit ?? 100,
+    });
+    const shapes = spritePayload.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && shape.blocks === "physicsAndLight"));
+    outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, frame), local(sprite.transform)));
+  }
+  const tilemapComponent = actor.components.find((component) => component.classId === "TilemapComponent");
+  const tilemap = tilemapComponent ? assets?.tilemaps?.get(guid(tilemapComponent.properties.assetGuid)) : undefined;
+  const tilesets = assets?.tilesets;
+  if (tilemapComponent && tilemap && tilesets && tilemapTilesetGuids(tilemap).length > 0) {
+    const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
+    const shapes = tilemapLightOutlines(tilemap, tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu);
+    outlines.push(...transformOutlines2D(shapes, local(tilemapComponent.transform)));
+  }
+  return { shapes: outlines, bodyShapes: colliders2D ? bodyOccluders(actor, pose, solid || !!tilemapComponent) : [] };
 }
 
 /**
- * The editor's 2D shadow casters of one actor in a 2D physics Scene, from its document, as Play's 2D world builds its
- * colliders (`PhysicsColliderSets`): each solid Collider's 2D shape (a box sized by the actor's Sprite collision box, as
- * the sprite's static image gives it), and each collision layer of its Tilemap as one merged outline. In the actor's
- * frame, its world scale baked in.
+ * A Blocking Volume's box (half the actor's scale, at least 0.05) and a Movement capsule (world size, upright),
+ * as `PhysicsColliderSets` builds them, in the body's frame. `solid` says the actor has shapes of its own, which a
+ * Movement steering a dynamic Rigid Body keeps instead of the capsule.
  */
-export function authoredOccluders2D(actor: SerializedActor, assets: MeshAssetContext | undefined, actorScale: Vec3): Occluder2DShape[] {
-  const colliders: ColliderDesc[] = [];
-  const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
-  const spriteGuid = typeof sprite?.properties.assetGuid === "string" ? sprite.properties.assetGuid : "";
-  const spritePayload = spriteGuid ? assets?.spritePayloads?.get(spriteGuid) : undefined;
-  for (const component of actor.components) {
-    if (component.classId === "ColliderComponent") {
-      const collider = parseColliderProperties(component.properties, "2d");
-      if (collider.isTrigger) continue;
-      let shape: ColliderShape = collider.shape;
-      let offset = { x: 0, y: 0 };
-      if (shape.kind === "box2d" && spritePayload) {
-        const mapped = spriteCollisionToBox2d({
-          collision: spritePayload.collision, pivot: spritePayload.pivot,
-          pixelWidth: spritePayload.width ?? 100, pixelHeight: spritePayload.height ?? 100,
-          pixelsPerUnit: spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : assets?.pixelsPerUnit ?? 100,
-        });
-        shape = { kind: "box2d", halfExtents: mapped.halfExtents };
-        offset = mapped.translation;
-      }
-      colliders.push(desc(component.id, bakeColliderLocal(shape, local(component.transform, offset), actorScale)));
-    }
-    if (component.classId === "TilemapComponent") {
-      const guid = typeof component.properties.assetGuid === "string" ? component.properties.assetGuid : "";
-      const tilemap = guid ? assets?.tilemaps?.get(guid) : undefined;
-      const tilesets = assets?.tilesets;
-      if (!tilemap || !tilesets || tilemapTilesetGuids(tilemap).length === 0) continue;
-      const fallback = tilesets.get(tilemapTilesetGuids(tilemap)[0] ?? "") ?? tilesets.values().next().value;
-      if (!fallback) continue;
-      const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
-      for (const layer of tilemap.layers) {
-        if (!layer.collision) continue;
-        const chains = tilemapLayerChains({
-          chunks: layer.chunks, chunkSize: tilemap.chunkSize, tileset: fallback,
-          worldTileWidth: tilemap.tileWidth / ppu, worldTileHeight: tilemap.tileHeight / ppu,
-          resolveGid: (gid) => decodeTileGid(tilemap, gid, tilesets), pivot: tilemapPivot(tilemap),
-        });
-        chains.forEach((chain, index) => {
-          if (chain.points.length < 2) return;
-          const shape: ColliderShape = { kind: "chain", points: chain.points, loop: chain.loop };
-          colliders.push(desc(`${component.id}:${layer.id}:${index}`, bakeColliderLocal(shape, local(component.transform), actorScale)));
-        });
-      }
-    }
+function bodyOccluders(actor: SerializedActor, pose: AuthoredBodyPose, solid: boolean): Occluder2DShape[] {
+  const outlines: Occluder2DShape[] = [];
+  const has = (classId: string) => actor.components.some((component) => component.classId === classId);
+  const volume = actor.components.some((component) => component.classId === "BlockingVolumeComponent");
+  if (volume) {
+    const hx = Math.max(Math.abs(pose.scale.x) / 2, 0.05), hy = Math.max(Math.abs(pose.scale.y) / 2, 0.05);
+    outlines.push({ closed: true, points: [-hx, -hy, hx, -hy, hx, hy, -hx, hy] });
   }
-  return occluder2DShapes(colliders);
+  const movements = actor.components.filter((component) => component.classId === "MovementComponent");
+  const rigid = actor.components.find((component) => component.classId === "RigidBodyComponent");
+  const motion = rigid ? parseRigidBodyProperties(rigid.properties).motionType : null;
+  if (movements.length !== 1 || has("NavAgentComponent") || has("RagdollComponent") || has("WaterBuoyancyComponent") || motion === "static") return outlines;
+  if (motion === "dynamic" && (solid || volume)) return outlines;
+  const props = parseMovementProperties(movements[0]!.properties);
+  const capsule = colliderShapeOutline2D({ kind: "capsule2d", radius: props.radius, halfHeight: Math.max(0, props.height / 2 - props.radius) });
+  // Upright in the world: turned back by the actor's angle in its body's frame.
+  if (capsule) outlines.push(...transformOutlines2D([capsule], {
+    position: { x: 0, y: 0, z: 0 },
+    rotation: { x: 0, y: 0, z: Math.sin(-pose.angle / 2), w: Math.cos(-pose.angle / 2) },
+    scale: { x: 1, y: 1, z: 1 },
+  }));
+  return outlines;
 }

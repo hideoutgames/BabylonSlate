@@ -16,6 +16,7 @@ import { createDefaultMigrationRegistry, playerFilesHaveKtx2Transcoder, type Ind
 import { collectExportReachability, type AppIconImages, type ExportArtifact } from "@haptic/exporter";
 import { readAppIconSource, renderAppIconImages } from "../lib/app-icon";
 import { collectAudioReverbFlushScenes, flushAudioReverbForSave } from "../lib/audio-reverb-bake";
+import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import {
@@ -239,6 +240,17 @@ export async function exportProjectGameArtifact(
       playerFilesHaveKtx2Transcoder(playerFiles),
     audioReverbBakeFailures: new Map<string, unknown>([...reverbScenes.unreadable, ...reverbUnsaved]),
   });
+  // A synced instance can name assets its saved document did not (a Prefab's new component), which its
+  // document then requires when the game loads it.
+  const exportedAssets = loaded.instancesSyncedGuids.size === 0 ? indexedAssets : indexedAssets.map((asset) => {
+    if (!loaded.instancesSyncedGuids.has(asset.guid)) return asset;
+    const metadata = assetHeaderDependencyMetadata(asset.type, loaded.payloadByGuid(asset.guid) as Record<string, unknown>, list);
+    return {
+      ...asset,
+      dependencies: [...new Set([...asset.dependencies, ...metadata.dependencies])],
+      ...(asset.requiredDependencies ? { requiredDependencies: [...new Set([...asset.requiredDependencies, ...metadata.requiredDependencies])] } : {}),
+    };
+  });
   return collectAndExportGame({
     startupSceneGuid,
     project: exportDocument
@@ -256,7 +268,7 @@ export async function exportProjectGameArtifact(
     reverbDecayScale: exportDocument?.settings.audio.reverbDecayScale,
     reverbDampingScale: exportDocument?.settings.audio.reverbDampingScale,
     alwaysPackageFolders: exportDocument?.settings.alwaysPackageFolders,
-    assets: indexedAssets,
+    assets: exportedAssets,
     plugins,
     projectPluginOverrides,
     preset,

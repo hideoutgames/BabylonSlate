@@ -185,7 +185,8 @@ export function genericRows(
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
   for (const [key, value] of Object.entries(component.properties)) {
-    if (skip.has(key)) continue;
+    // Slot data and padding have their own rows (`componentSlotPropertyRows`).
+    if (skip.has(key) || key === "layoutSlot" || key === "layoutPadding") continue;
     const id = rowId(actorId, component.id, key);
     if (typeof value === "number") {
       rows.push({

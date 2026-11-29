@@ -41,7 +41,7 @@ describe("packedContentFromGame", () => {
       { guid: "walk-anim", type: "SpriteAnimation", encoding: "json" },
       { guid: "run-anim", type: "SpriteAnimation", encoding: "json" },
     ], {
-      hero: { textureGuid: "hero-tex", pivot: { x: 0.5, y: 1 }, collision: { x: 0.25, y: 0, width: 0.5, height: 1 } },
+      hero: { textureGuid: "hero-tex", pivot: { x: 0.5, y: 1 }, collision: [{ kind: "box" as const, x: 0.25, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" as const }] },
       "walk-anim": { frames: [{ spriteGuid: "hero" }] },
       "run-anim": { source: "sheet", sheet: { textureGuid: "sheet-tex", cellWidth: 32, cellHeight: 32 }, frames: [{ cell: 2 }] },
     });
@@ -52,7 +52,7 @@ describe("packedContentFromGame", () => {
       width: 48,
       height: 96,
       pivot: { x: 0.5, y: 1 },
-      collision: { x: 0.25, y: 0, width: 0.5, height: 1 },
+      collision: [{ kind: "box" as const, x: 0.25, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" as const }],
     });
     expect(content.spriteAnimationPayloads.get("run-anim")?.frames[0]).toMatchObject({
       textureGuid: "sheet-tex",
@@ -72,7 +72,7 @@ describe("packedContentFromGame", () => {
       textureGuid: "hero-tex",
       pixelsPerUnit: 32,
       pivot: { x: 0.5, y: 1 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
       width: 48,
       height: 96,
     });

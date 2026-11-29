@@ -216,7 +216,7 @@ export function light2DPropertyRows(
         kind: "boolean",
         id: rowId(actorId, component.id, "castShadows"),
         label: "Cast Shadows",
-        description: "Solid 2D colliders block the light; needs the scene's 2D physics world.",
+        description: "Shapes that block light cast shadows: Light Only shapes, Colliders, and Sprite shapes through Sprite Collision.",
         value: properties.castShadows,
         onChange: (next) => update("castShadows", next),
       },

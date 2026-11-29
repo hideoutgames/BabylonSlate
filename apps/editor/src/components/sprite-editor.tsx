@@ -3,21 +3,26 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { Maximize2Icon, RotateCcwIcon, ScanIcon, SquareDashedIcon } from "lucide-react";
 import {
   AssetPicker,
+  Collision2DOverlay,
+  Collision2DShapeList,
   PanelFrame,
   PropertyGrid,
   ToolbarStrip,
   assetRowIdentity,
+  useCollision2DSelection,
   usePanZoomSurface,
   type PanZoomBase,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import {
-  parseSpriteCollision,
+  defaultSpriteCollision2D,
+  fullCollision2DBlocks,
   parseSpritePayload,
   parseSpritePivot,
-  type SpriteCollision,
+  type Collision2D,
   type SpritePayload,
 } from "@haptic/assets";
+import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
 import { Button } from "@haptic/ui/components/button";
 import { Separator } from "@haptic/ui/components/separator";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -29,8 +34,7 @@ import {
   useRegistryState,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { SpriteCollisionOverlay } from "./sprite-collision-overlay";
-import { TexturePreviewStatus, useTexturePreview } from "./texture-preview-status";
+import { TexturePreviewStatus, useImageNaturalSize, useTexturePreview } from "./texture-preview-status";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { usePanZoomDrive } from "../lib/use-pan-zoom-drive";
 
@@ -44,6 +48,7 @@ export function SpritePreviewPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="sprite-preview-panel">
       <SpritePreview
         payload={payload}
+        selectionKey={`${documentId}:sprite`}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
@@ -62,6 +67,7 @@ export function SpriteDetailsPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="sprite-details-panel">
       <SpriteEditor
         payload={payload}
+        selectionKey={`${documentId}:sprite`}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
@@ -76,15 +82,19 @@ const CHECKERBOARD =
 /** Surface pixels kept clear around a fitted frame. */
 const FIT_INSET = 24;
 
-const isFullFrame = (box: SpriteCollision) => box.x === 0 && box.y === 0 && box.width === 1 && box.height === 1;
+/** Whether a collision list is the default one full-image Physics And Light box. */
+const isDefaultCollision = (shapes: Collision2D) => fullCollision2DBlocks(shapes) === "physicsAndLight";
 
 export function SpritePreview({
   payload,
   onChange,
+  selectionKey = "sprite",
 }: {
   payload: Record<string, unknown>;
   /** A collision drag passes one merge key so the whole drag is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
+  /** Names the shared shape selection with the Inspector's shape list. */
+  selectionKey?: string;
 }) {
   const sprite = parseSpritePayload(payload);
   const preview = useTexturePreview(sprite.textureGuid);
@@ -103,9 +113,10 @@ export function SpritePreview({
   const zoomDrive = usePanZoomDrive(panZoom);
   const scale = view?.scale ?? 1;
 
-  const writeCollision = (next: SpriteCollision) => {
+  const [selectedShape, selectShape] = useCollision2DSelection(selectionKey);
+  const writeCollision = (next: Collision2D, mergeKey?: string) => {
     if (!onChange) return;
-    onChange({ ...sprite, collision: next }, "sprite:collision");
+    onChange({ ...sprite, collision: next }, mergeKey);
   };
 
   return (
@@ -152,8 +163,8 @@ export function SpritePreview({
           variant="ghost"
           size="sm"
           className={TOOL_ITEM}
-          disabled={!onChange || isFullFrame(collision)}
-          onClick={() => writeCollision({ x: 0, y: 0, width: 1, height: 1 })}
+          disabled={!onChange || isDefaultCollision(collision)}
+          onClick={() => { writeCollision(defaultSpriteCollision2D()); selectShape(null); }}
           data-testid="sprite-collision-reset"
         >
           <RotateCcwIcon />
@@ -198,7 +209,15 @@ export function SpritePreview({
             </div>
             <SpritePivotMarker x={pivot.x} y={pivot.y} />
             {showCollision ? (
-              <SpriteCollisionOverlay collision={collision} pixels={framePixels} onChange={writeCollision} />
+              <Collision2DOverlay
+                shapes={collision}
+                selected={selectedShape}
+                onSelect={selectShape}
+                pixels={framePixels}
+                mergeKey="sprite:collision"
+                onChange={onChange ? writeCollision : undefined}
+                data-testid="sprite-collision"
+              />
             ) : null}
           </div>
         ) : (
@@ -234,12 +253,17 @@ function SpritePivotMarker({ x, y }: { x: number; y: number }) {
 export function SpriteEditor({
   payload,
   onChange,
+  selectionKey = "sprite",
 }: {
   payload: Record<string, unknown>;
   /** `mergeKey` groups one scrub's edits into one undo entry. */
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
+  /** Names the shared shape selection with the Preview's collision overlay. */
+  selectionKey?: string;
 }) {
   const sprite = parseSpritePayload(payload);
+  const [selectedShape, selectShape] = useCollision2DSelection(selectionKey);
+  const imageSize = useImageNaturalSize(useTexturePreview(sprite.textureGuid).url);
   const [pickerOpen, setPickerOpen] = useState(false);
   /** Continuous field edit: one scrub on `field` is one undo step. */
   const edit = (next: SpritePayload, field: string) =>
@@ -281,19 +305,22 @@ export function SpriteEditor({
       axes: ["X", "Y"],
       onChange: ([x, y]) => edit({ ...sprite, pivot: parseSpritePivot({ x, y }) }, "pivot"),
     },
-    {
-      id: "collision",
-      kind: "vector3",
-      label: "Collision",
-      value: [sprite.collision.x, sprite.collision.y, sprite.collision.width, sprite.collision.height],
-      axes: ["X", "Y", "W", "H"],
-      onChange: ([x, y, width, height]) =>
-        edit({ ...sprite, collision: parseSpriteCollision({ x, y, width, height }) }, "collision"),
-    },
   ];
   return (
     <div data-testid="sprite-editor">
       <PropertyGrid rows={rows} />
+      <FieldSet className="gap-1 px-3 py-2" data-testid="sprite-collision-section">
+        <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
+        <Collision2DShapeList
+          shapes={sprite.collision}
+          selected={selectedShape}
+          onSelect={selectShape}
+          pixels={imageSize}
+          mergeKey="sprite:collision"
+          onChange={(collision, mergeKey) => onChange({ ...sprite, collision } as unknown as Record<string, unknown>, mergeKey)}
+          data-testid="sprite-collision-shapes"
+        />
+      </FieldSet>
       <AssetPicker
         open={pickerOpen}
         onOpenChange={setPickerOpen}

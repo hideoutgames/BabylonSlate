@@ -72,9 +72,46 @@ In such a project, new scenes start framing the design resolution at one design 
 
 ## 2D physics
 
-A scene with **Physics World** set to **2D (Rapier)** simulates on the X/Y plane. Use a [Rigid Body](../components/rigid-body.md) and a [Collider](../components/collider.md) with a 2D shape (box2d, circle or capsule2d); a sprite's collision box can size a box2d Collider for you. Tilemap layers with **Collision** on become solid ground with no extra components. In 2D, physics nodes such as [Line Trace](../scripting/class/line-trace.md) use the X and Y of their vectors.
+A scene with **Physics World** set to **2D (Rapier)** simulates on the X/Y plane. Use a [Rigid Body](../components/rigid-body.md) and a [Collider](../components/collider.md) with a 2D shape (Box 2D, Circle, Capsule 2D, or **Sprite Collision** to use the Sprite's own shapes). Tilemap layers with **Collision** on become solid ground with no extra components. In 2D, physics nodes such as [Line Trace](../scripting/class/line-trace.md) use the X and Y of their vectors.
 
 A scene uses one physics world. Streamed scenes must match it. See [Physics](../physics/index.md).
+
+## Collision shapes
+
+[Tileset](../assets/tileset.md) tiles, [Sprites](../assets/sprite.md) and [Sprite Animation](../assets/sprite-animation.md) frames describe their collision the same way: a list of shapes drawn over the image, edited with the same tools.
+
+| Shape | What it is |
+| --- | --- |
+| Box | A rectangle. A box over a whole tile is a solid tile: neighbouring solid tiles merge into one outline. |
+| Circle | A circle. Its radius is measured across the image's width. |
+| Polygon | A closed outline, convex or concave. |
+| Chain | A line through points, one-sided for light. Turn on **Loop** to close it. |
+
+Each shape has **Blocks**:
+
+| Blocks | Physics | 2D light shadows |
+| --- | --- | --- |
+| Physics And Light (default) | Collides, and traces, sweeps and overlaps find it | Casts |
+| Physics Only | Collides | Casts nothing |
+| Light Only | Never collides, and no trace or overlap finds it | Casts |
+
+When a shape casts a 2D light shadow:
+
+- **Light Only** shapes cast on their own: they need no Collider or Rigid Body, and work in a scene of either physics world.
+- A Sprite's (or frame's) **Physics And Light** shapes cast only while they collide: the actor needs a non-trigger [Collider](../components/collider.md) with the **Sprite Collision** shape, and its collision must be on. A Sprite with no such Collider casts nothing but its Light Only shapes.
+- A tile's shapes cast on Tilemap layers with **Blocks Light** on; whether the layer's **Collision** is on does not matter.
+- **Physics Only** shapes never cast.
+
+### Edit shapes
+
+The editor draws the shapes over the image in their Blocks colour: **Physics And Light** in the accent colour, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
+
+- **Add Shape** adds a Box, Circle, Polygon or Chain. Tap a shape in the list or on the image to select it; the trash button deletes it.
+- The selected shape's **Blocks**, its **Position** and **Size** (a Box), **Center** and **Radius** (a Circle), and **Loop** (a Chain). Values are in the image's pixels.
+- On the image, drag a selected shape to move it. A Box has a handle on each edge and corner, a Circle a handle on its edge for the radius. A Polygon or Chain has a handle on each point and a **+** handle in the middle of each edge: drag it to add a point there. Double-tap a point, or select it and press Delete, to remove it.
+- Edges and points snap to whole pixels.
+
+Shape positions are measured over the image from its top-left corner, so 0, 0 is the top-left and 1, 1 the bottom-right.
 
 ## HUDs and menus
 

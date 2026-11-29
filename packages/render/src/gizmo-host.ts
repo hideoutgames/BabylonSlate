@@ -15,7 +15,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { ViewportMode } from "@haptic/core";
 import { mapCanvasPointer, type PointerCanvasSize } from "./pick-coords";
 import type { RenderScheduler } from "./render-scheduler";
-import { createOverlayTransformBox } from "./overlay-transform-box";
+import { createOverlayTransformBox, type OverlayBoxGestureMask } from "./overlay-transform-box";
 import { linkedAxisScale, type ScaleVector } from "./linked-axis-scale";
 import { ownedUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
@@ -76,8 +76,11 @@ export interface GizmoHost {
    * read when a drag starts.
    */
   setLinkedScale: (linked: boolean) => void;
-  /** `tool` overrides the active tool for this attachment (a spline point always translates). */
-  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], attach?: { tool?: GizmoTool }) => void;
+  /**
+   * `tool` overrides the active tool for this attachment (a spline point always translates); `overlayGestures` limits
+   * what the 2D box offers (a slotted Scene Layer child).
+   */
+  attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], attach?: { tool?: GizmoTool; overlayGestures?: OverlayBoxGestureMask | null }) => void;
   attachedMesh: () => AbstractMesh | null;
   /** True while a gizmo handle drag is in progress. */
   isDragging: () => boolean;
@@ -458,6 +461,7 @@ export function createGizmoHost(
   let attached: AbstractMesh | null = null;
   let overlayVisuals: AbstractMesh[] = [];
   let forcedTool: GizmoTool | null = null;
+  let overlayGestures: OverlayBoxGestureMask | null = null;
   const activeTool = () => forcedTool ?? tool;
   const overlay = () => manipulator === "overlay-box" && !forcedTool;
   let releaseLease: (() => void) | null = null;
@@ -661,7 +665,7 @@ export function createGizmoHost(
       position.attachedMesh = null;
       rotation.attachedMesh = null;
       scale.attachedMesh = null;
-      overlayBox?.attachTo(attached, overlayVisuals);
+      overlayBox?.attachTo(attached, overlayVisuals, overlayGestures);
     } else {
       position.attachedMesh = current === "translate" ? attached : null;
       rotation.attachedMesh = current === "rotate" ? attached : null;
@@ -746,6 +750,7 @@ export function createGizmoHost(
       attached = mesh;
       overlayVisuals = visuals ? [...visuals] : [];
       forcedTool = mesh ? attach?.tool ?? null : null;
+      overlayGestures = mesh ? attach?.overlayGestures ?? null : null;
       applyAttachment();
     },
     attachedMesh: () => attached,

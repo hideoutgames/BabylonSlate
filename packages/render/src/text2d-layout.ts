@@ -1,5 +1,5 @@
 import {
-  text2DFormattedUnits,
+  text2DFormattedText,
   parseText2DProperties,
   type RichTextEffects,
   type RichTextStyle,
@@ -42,12 +42,28 @@ export type Text2DLayoutItem = {
   hoverPhase: number;
   rotatePhase: number;
   uvs?: GlyphMetrics["uvs"];
+  /** The line it lies on, top first (`Text2DLayout.lines`). */
+  line: number;
+  /** A glyph's or image's pen position after it, from its line's start; 0 for an underline. */
+  advanceEnd: number;
 };
+
+export type Text2DLayoutLine = { width: number; height: number };
 
 export type Text2DLayout = {
   items: Text2DLayoutItem[];
   width: number;
   height: number;
+  /** Each line's width (the sum of its advances) and height, top first. */
+  lines: Text2DLayoutLine[];
+  /** What placed the lines, so part of the text can be placed the same way (`text2DRevealedLineShift`). */
+  alignment: Text2DAlignment;
+  verticalAlignment: Text2DVerticalAlignment;
+  /** Wrap width in world units; 0 when the text does not wrap. */
+  wrapWidth: number;
+  /** Reveal characters and the seconds of `[pause]` around them, as `text2DFormattedText` gives them. */
+  revealCount: number;
+  pauses: Float64Array | null;
 };
 
 export type LayoutText2DInput = {
@@ -123,7 +139,7 @@ function rotatePhaseFor(index: number): number {
   return (index * 2.3999632297 + 1.1) % (Math.PI * 2);
 }
 
-function unitsFrom(input: LayoutText2DInput) {
+function formattedFrom(input: LayoutText2DInput) {
   const defaults: RichTextStyle = {
     bold: input.bold,
     italic: input.italic,
@@ -133,7 +149,7 @@ function unitsFrom(input: LayoutText2DInput) {
     outline: input.outline,
     outlineColor: [...input.outlineColor] as [number, number, number],
   };
-  return text2DFormattedUnits(input.text, defaults, { rich: input.rich });
+  return text2DFormattedText(input.text, defaults, { rich: input.rich });
 }
 
 function lineShiftX(
@@ -160,6 +176,7 @@ function flushLine(
   wrapWorld: number,
   items: Text2DLayoutItem[],
   separateUnderlines = false,
+  lineIndex = 0,
 ): { width: number; height: number } {
   if (line.length === 0) {
     return { width: 0, height: 0 };
@@ -176,6 +193,7 @@ function flushLine(
   const imageCenterY = Number.isFinite(inkTop) ? (inkTop + inkBottom) / 2 : 0;
   const shift = lineShiftX(alignment, lineWidth, wrapWorld);
   let cursorX = shift;
+  let pen = 0;
   for (const entry of line) {
     const x = cursorX + entry.bearingX + entry.width / 2;
     const y = cursorY + (entry.kind === "image" ? imageCenterY : entry.bearingY);
@@ -194,6 +212,9 @@ function flushLine(
       hoverPhase: hoverPhaseFor(entry.index),
       rotatePhase: rotatePhaseFor(entry.index),
       uvs: entry.uvs,
+      line: lineIndex,
+      // Summed as `lineWidth` is, so the last item's end is the line's width exactly.
+      advanceEnd: pen += entry.advance,
     });
     cursorX += entry.advance;
   }
@@ -217,6 +238,8 @@ function flushLine(
       index: runIndex,
       hoverPhase: 0,
       rotatePhase: 0,
+      line: lineIndex,
+      advanceEnd: 0,
     });
     runStart = null;
   };
@@ -272,7 +295,8 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
     lineAdvance += entry.advance;
   };
 
-  for (const span of unitsFrom(input)) {
+  const formatted = formattedFrom(input);
+  for (const span of formatted.units) {
     if (span.kind === "lineBreak") {
       breakLine();
       continue;
@@ -323,12 +347,41 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
       : vertical === "bottom"
         ? -frameHeight / 2 + totalHeight
         : totalHeight / 2;
-  for (const row of lines) {
+  lines.forEach((row, lineIndex) => {
     cursorY -= row.height / 2;
-    flushLine(row.pending, cursorY, input.alignment, wrapWorld, items, input.separateUnderlines);
+    flushLine(row.pending, cursorY, input.alignment, wrapWorld, items, input.separateUnderlines, lineIndex);
     cursorY -= row.height / 2;
-  }
-  return { items, width: totalWidth, height: totalHeight };
+  });
+  return {
+    items, width: totalWidth, height: totalHeight,
+    lines: lines.map(({ width, height }) => ({ width, height })),
+    alignment: input.alignment, verticalAlignment: vertical, wrapWidth: wrapWorld,
+    revealCount: formatted.count, pauses: formatted.pauses,
+  };
+}
+
+/**
+ * How far line `line` moves sideways when it is laid out from its first `revealedWidth` of advance instead of its
+ * whole width, as `layoutText2D` aligns lines; 0 at its whole width. Wrapping breaks before a glyph that would pass
+ * the wrap width, so every prefix of the text breaks into the same lines and only their alignment moves.
+ */
+export function text2DRevealedLineShift(layout: Text2DLayout, line: number, revealedWidth: number): number {
+  const entry = layout.lines[line];
+  if (!entry) return 0;
+  return lineShiftX(layout.alignment, revealedWidth, layout.wrapWidth) - lineShiftX(layout.alignment, entry.width, layout.wrapWidth);
+}
+
+/**
+ * How far every line moves up or down when only the first `presentLines` lines are laid out, as `layoutText2D`
+ * places the block in its frame: top-aligned text stays, centred text grows from the middle and bottom-aligned text
+ * from the bottom; 0 with every line present.
+ */
+export function text2DRevealedBlockShift(layout: Text2DLayout, presentLines: number): number {
+  let present = 0;
+  for (let line = 0; line < Math.min(presentLines, layout.lines.length); line++) present += layout.lines[line]!.height;
+  const missing = present - layout.height;
+  if (layout.verticalAlignment === "top" || missing === 0) return 0;
+  return layout.verticalAlignment === "bottom" ? missing : missing / 2;
 }
 
 export function layoutText2DFromProperties(

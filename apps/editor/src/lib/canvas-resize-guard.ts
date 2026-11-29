@@ -55,7 +55,9 @@ export type CanvasResizeGuard = ((canvas: CanvasSize) => void) & {
  * Call `resize` when the canvas integer CSS size actually changes, then hold
  * rendering until the size has been stable for `CANVAS_RESIZE_HOLD_MS`. The
  * canvas's first size is no drag: it applies without a hold, so a loading view
- * presents its first frames at once.
+ * presents its first frames at once. Nor is a canvas shown again after it had
+ * no layout box (a hidden dock tab): it resizes at once, even at its old size,
+ * since the view skipped every resize while hidden.
  */
 export function createCanvasResizeGuard(
   resize: () => void,
@@ -64,6 +66,7 @@ export function createCanvasResizeGuard(
   let lastWidth = Number.NaN;
   let lastHeight = Number.NaN;
   let holding = false;
+  let hidden = false;
   let timer: unknown = null;
   const holdMs = options.holdMs ?? CANVAS_RESIZE_HOLD_MS;
   const schedule =
@@ -92,13 +95,18 @@ export function createCanvasResizeGuard(
   const apply = ((canvas: CanvasSize) => {
     const width = Math.floor(canvas.clientWidth);
     const height = Math.floor(canvas.clientHeight);
-    if (width <= 0 || height <= 0) return;
-    if (width === lastWidth && height === lastHeight) return;
+    if (width <= 0 || height <= 0) {
+      if (!Number.isNaN(lastWidth)) hidden = true;
+      return;
+    }
+    const shown = hidden;
+    hidden = false;
+    if (!shown && width === lastWidth && height === lastHeight) return;
     const first = Number.isNaN(lastWidth);
     lastWidth = width;
     lastHeight = height;
     resize();
-    if (!first) beginOrExtendHold();
+    if (!first && !shown) beginOrExtendHold();
   }) as CanvasResizeGuard;
 
   apply.dispose = () => {

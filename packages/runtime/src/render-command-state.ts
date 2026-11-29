@@ -13,6 +13,8 @@ export class RenderCommandState implements RuntimeSubsystem {
   readonly light2DSlots = new Set<number>();
   /** Slots whose last `setOccluders2D` sent shapes. */
   readonly occluder2DSlots = new Set<number>();
+  /** The last 2D shadow casters sent per slot, so an unchanged frame or republish sends nothing. */
+  readonly occluder2DSignatures = new Map<number, string>();
   /** Slots whose last `setActorOutlines` sent outlines. */
   readonly outlineSlots = new Set<number>();
   /** Last `setActorDeformers` payload per slot, serialized. */
@@ -36,6 +38,7 @@ export class RenderCommandState implements RuntimeSubsystem {
     this.areaLightSlots.delete(slotId);
     this.light2DSlots.delete(slotId);
     this.occluder2DSlots.delete(slotId);
+    this.occluder2DSignatures.delete(slotId);
     this.outlineSlots.delete(slotId);
     this.deformerSnapshots.delete(slotId);
     if (owner) {

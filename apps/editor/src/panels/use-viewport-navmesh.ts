@@ -49,7 +49,10 @@ export function useViewportNavmesh({
       if (!handle?.editor || !current) {
         return { positions: [], indices: [] };
       }
-      return collectNavBakeGeometry(handle.editor.sync, current, extras);
+      return collectNavBakeGeometry(handle.editor.sync, current, {
+        ...extras,
+        spriteAssets: handle.editor.sync.spriteCollisionAssets(),
+      });
     });
     return () => registerNavBakeCollector(null);
   }, [registerNavBakeCollector, engineRef, sceneRef]);

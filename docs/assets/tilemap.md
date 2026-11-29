@@ -89,7 +89,8 @@ The shortcuts work while **Paint** has keyboard focus: tap or click the map firs
 | --- | --- |
 | Layer Name | The layer's name. |
 | Visible | Hidden layers keep their tiles but do not draw. |
-| Collision | Makes the layer's solid tiles collide. On for new layers. |
+| Collision | Makes the layer's tile shapes that block physics collide. On for new layers. |
+| Blocks Light | Makes the layer's tile shapes that block light cast 2D light shadows. On for new layers. |
 | Sorting Layer, Order In Layer | Draw order of this layer within the map. |
 | Parallax | How far the layer moves with the camera in Play. 1, 1 stays fixed to the world; 0, 0 follows the camera. Default 1, 1. |
 
@@ -105,7 +106,7 @@ A bounded map has a size: cell 0, 0 is its bottom-left corner, it sits at the ac
 
 ## Notes
 
-- Layers with **Collision** on become solid ground from their Full and Chain tiles. No Rigid Body or Collider is needed. Use a Scene whose **Physics World** is **2D (Rapier)**.
+- Layers with **Collision** on become solid ground from their tiles' shapes that block physics. No Rigid Body or Collider is needed. Use a Scene whose **Physics World** is **2D (Rapier)**.
 - The Tilemap component's own **Sorting Layer** and **Order In Layer** place the whole map among other sprites.
 - In the Content Browser, a Tilemap's thumbnail shows the tiles its visible layers paint. Saving the map, or a Tileset or Texture it uses, draws it again.
 
