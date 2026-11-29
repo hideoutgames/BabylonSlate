@@ -34,8 +34,11 @@ export function importerForExtension(extension: string): Importer | undefined {
   return Object.hasOwn(IMPORTERS_BY_EXTENSION, key) ? IMPORTERS_BY_EXTENSION[key] : undefined;
 }
 
-/** Converted to GLB before import (FBX, OBJ, STL), or read with a model (MTL, BIN). */
-const CONVERTED_IMPORT_EXTENSIONS = ["obj", "mtl", "bin", "fbx", "stl"];
+/**
+ * Converted to GLB before import (FBX, OBJ, STL), read with a model (MTL, BIN), or read with a Code
+ * asset (TS: the `<Name>.ts` source beside its `<Name>.code.hasset`, `pairCodeSourceImports`).
+ */
+const CONVERTED_IMPORT_EXTENSIONS = ["obj", "mtl", "bin", "fbx", "stl", "ts"];
 
 /** Comma-separated `accept` for the Content Browser file picker (no OBJ — converted first). */
 export function registeredImportAccept(): string {

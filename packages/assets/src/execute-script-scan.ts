@@ -1,4 +1,5 @@
-import { CODE_ASSET_TYPE, codeAssetSourceText, findExecuteScriptNodes, type ExecuteScriptAsset } from "@haptic/core";
+import { CODE_ASSET_TYPE, codeAssetSourceText, codeSourcePathFor, findExecuteScriptNodes, type ExecuteScriptAsset } from "@haptic/core";
+import { decodeCodeSource } from "./code-asset-files";
 import { DOCUMENT_CHUNK_ID } from "./document-chunk";
 import { decodeHassetChunk, readHassetHeader } from "./hasset";
 import { HASSET_MAX_NESTING_DEPTH } from "./import-limits";
@@ -52,9 +53,15 @@ export function executeScriptInImportResults(results: readonly ImportResult[], p
  * `AssetRegistry.importFile` checks its results again and refuses Execute Script it was not
  * told was confirmed, so a file this misjudges fails its import instead of slipping through.
  */
-export async function executeScriptInImportFile(fileName: string, bytes: Uint8Array, path = fileName): Promise<ExecuteScriptAsset[]> {
+export async function executeScriptInImportFile(
+  fileName: string,
+  bytes: Uint8Array,
+  path = fileName,
+  /** The batch's other files by path: a `.code.hasset`'s source is the `.ts` beside it. */
+  sidecars?: ReadonlyMap<string, Uint8Array>,
+): Promise<ExecuteScriptAsset[]> {
   if (importerForExtension(extensionOf(fileName)) !== importHasset) return [];
-  const results = await importHasset(bytes, { fileName, existingGuids: new Set() });
+  const results = await importHasset(bytes, { fileName: path, existingGuids: new Set(), sidecars });
   return executeScriptInImportResults(results, path);
 }
 
@@ -84,13 +91,16 @@ async function pluginAssetFindings(
   readBlob: (sha256: string) => Promise<Uint8Array>,
   depth: number,
   out: ExecuteScriptAsset[],
+  /** The `.ts` source beside a top-level Code asset, as the editor reads it. */
+  codeSource?: Uint8Array,
 ): Promise<void> {
   const header = readHassetHeader(bytes);
   // Each file reads as the editor would read it: its document chunk, inline or from the plugin's blobs.
   const document = header.chunks.some((chunk) => chunk.id === DOCUMENT_CHUNK_ID)
     ? parsedDocumentChunk(await decodeHassetChunk(bytes, DOCUMENT_CHUNK_ID, readBlob))
     : null;
-  const finding = assetFinding({ guid: header.guid, name: header.name, type: header.type, path }, [document, header.payload]);
+  const source = codeSource && header.type === CODE_ASSET_TYPE ? [{ source: decodeCodeSource(codeSource) }] : [];
+  const finding = assetFinding({ guid: header.guid, name: header.name, type: header.type, path }, [...source, document, header.payload]);
   if (finding) out.push(finding);
   if (depth >= HASSET_MAX_NESTING_DEPTH) return;
   for (const entry of header.chunks) {
@@ -119,10 +129,11 @@ export async function executeScriptInPluginFiles(files: InspectedHplugin["files"
     return blob;
   };
   const found: ExecuteScriptAsset[] = [];
+  const byPath = new Map(incoming.files.map((file) => [file.path, file.data]));
   for (const file of incoming.files) {
     if (!file.path.toLowerCase().endsWith(".hasset")) continue;
     try {
-      await pluginAssetFindings(file.data, file.path, readBlob, 0, found);
+      await pluginAssetFindings(file.data, file.path, readBlob, 0, found, byPath.get(codeSourcePathFor(file.path)));
     } catch (error) {
       throw new Error(`${file.path} could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }

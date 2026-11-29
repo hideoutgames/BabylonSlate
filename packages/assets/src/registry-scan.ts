@@ -1,4 +1,4 @@
-import { isStorageNotFound, SourceRevisionChangedError, type ProjectStorageReader } from "@haptic/core";
+import { codeAssetPathForSource, codeSourcePathFor, isCodeAssetPath, isStorageNotFound, SourceRevisionChangedError, type ProjectStorageReader } from "@haptic/core";
 import { createReadAhead } from "./bounded-concurrency";
 import type { ContentRoot } from "./content-root";
 import { readAssetCatalog } from "./payload-loader";
@@ -40,6 +40,25 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
       slots.push({ run, index: run.length - 1 });
     }
   }
+  // Code sources (`<Name>.ts`) are companions, never indexed; a Code asset's mtime folds in its source's.
+  const sourceMtimes = new Map<string, number | null>();
+  for (const entry of entries) {
+    const path = `${dir}/${entry.name}`;
+    if (!entry.isDir && codeAssetPathForSource(path)) {
+      sourceMtimes.set(path, entry.mtime ?? null);
+      host.noteCompanion(path, true);
+    }
+  }
+  const scannedMtime = (path: string, mtime: number | null): number | null => {
+    if (!isCodeAssetPath(path)) return mtime;
+    const source = codeSourcePathFor(path);
+    if (!sourceMtimes.has(source)) {
+      host.noteCompanion(source, false);
+      return mtime;
+    }
+    const sourceMtime = sourceMtimes.get(source) ?? null;
+    return mtime === null ? sourceMtime : sourceMtime === null ? mtime : Math.max(mtime, sourceMtime);
+  };
   const readCatalog = createReadAhead(SCAN_CATALOG_READS, (path: string) => readScannedCatalog(storage, path, sizes.get(path)));
   let nextSlot = 0;
   try {
@@ -69,7 +88,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
         host.changed();
         continue;
       }
-      host.indexHeader(root.id, path, header, false, entry.mtime ?? null, locator);
+      host.indexHeader(root.id, path, header, false, scannedMtime(path, entry.mtime ?? null), locator);
     }
   } finally {
     // Reads left running must not outlive the scan: the read scope ends when it returns.

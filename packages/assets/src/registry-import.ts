@@ -1,4 +1,5 @@
-import { classIdForAssetPath, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
+import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
 import { executeScriptInImportResults, UnconfirmedExecuteScriptError } from "./execute-script-scan";
@@ -36,6 +37,12 @@ export async function createAssetUnlocked(host: RegistryHost, rootId: string, re
 async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: string, result: ImportResult, conflict: string, pending: PendingWrites | null = null): Promise<IndexedAsset> {
   const storage = host.storageOf(root);
   if (await storage.exists(path)) throw new Error(conflict);
+  // A Code asset's source goes to its `.ts` file, whose name must be free too.
+  const code = result.type === CODE_ASSET_TYPE ? splitCodeResult(result) : null;
+  if (code) {
+    result = code.result;
+    if (await storage.exists(codeSourcePathFor(path))) throw new Error(`Asset already exists: ${codeSourcePathFor(path)}`);
+  }
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   if (dir && !pending) {
     await storage.mkdir(dir, true);
@@ -84,11 +91,32 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
     chunks: split ? [split.document, ...result.chunks] : result.chunks,
     writeBlob: (sha256, data) => host.blobsOf(root).writeBlob(sha256, data),
   });
+  // The source first, so an interrupted create never leaves a Code asset without it.
+  if (code?.source !== undefined) {
+    const sourcePath = codeSourcePathFor(path);
+    if (pending) pending.stage(sourcePath, encodeCodeSource(code.source));
+    else await storage.writeBinary(sourcePath, encodeCodeSource(code.source));
+  }
   if (pending) pending.stage(path, bytes);
   else await storage.writeBinary(path, bytes);
   const header = readHassetHeader(bytes);
   const mtime = await host.statMtime(storage, path);
   return host.indexCreatedHeader(root.id, path, header, mtime);
+}
+
+/**
+ * A Code result's source, taken out of its document (in-memory documents carry it), and the result
+ * storing only the settings. `source` is undefined when the result has none (a `.code.hasset` imported
+ * without its `.ts`): the asset is created without a source file.
+ */
+function splitCodeResult(result: ImportResult): { result: ImportResult; source: string | undefined } {
+  const index = result.chunks.findIndex((chunk) => chunk.id === DOCUMENT_CHUNK_ID);
+  const document = index >= 0 ? JSON.parse(textDecoder.decode(result.chunks[index]!.data)) as Record<string, unknown> : result.payload;
+  const source = typeof document.source === "string" ? document.source : undefined;
+  if (index < 0) return { result: { ...result, payload: { ...codeAssetSettings(document) } }, source };
+  const chunks = [...result.chunks];
+  chunks[index] = { ...chunks[index]!, data: textEncoder.encode(JSON.stringify(codeAssetSettings(document))) };
+  return { result: { ...result, chunks }, source };
 }
 
 /** What `importFile` takes besides the file: its importer's options, progress and cancellation. */
@@ -153,7 +181,8 @@ export async function importFile(
         await attachToExistingAsset(host, result.attachToGuid, result);
         continue;
       }
-      const relativePath = joinRelative(folderRelative, `${sanitizeFileName(result.name)}.hasset`);
+      // A Code asset's file keeps its suffix, which names its `.ts` source and its class id.
+      const relativePath = joinRelative(folderRelative, `${sanitizeFileName(result.name)}${result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset"}`);
       created.push({ asset: await host.createAsset(rootId, relativePath, result), result });
       signal?.throwIfAborted();
     }

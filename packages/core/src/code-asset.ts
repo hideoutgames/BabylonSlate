@@ -4,6 +4,37 @@ export const CODE_ASSET_TYPE = "Code";
 /** File suffix New Asset writes a Code asset with. */
 export const CODE_ASSET_FILE_SUFFIX = ".code.hasset";
 
+/** Extension of a Code asset's source file, `<Name>.ts` beside `<Name>.code.hasset`. */
+export const CODE_SOURCE_FILE_EXTENSION = ".ts";
+
+/** Whether a path names a Code asset's `.code.hasset` (by its suffix, case-insensitively). */
+export function isCodeAssetPath(path: string): boolean {
+  return path.toLowerCase().endsWith(CODE_ASSET_FILE_SUFFIX);
+}
+
+/**
+ * The source file of the Code asset at `assetPath`: `<Name>.ts` in the same folder, `<Name>` being the
+ * asset file's base name. The `.ts` file is the asset's only copy of its source.
+ */
+export function codeSourcePathFor(assetPath: string): string {
+  const stem = isCodeAssetPath(assetPath)
+    ? assetPath.slice(0, assetPath.length - CODE_ASSET_FILE_SUFFIX.length)
+    : assetPath.replace(/\.hasset$/i, "");
+  return `${stem}${CODE_SOURCE_FILE_EXTENSION}`;
+}
+
+/** The `.code.hasset` a `.ts` file would be the source of, or null for any other path. */
+export function codeAssetPathForSource(sourcePath: string): string | null {
+  if (!sourcePath.endsWith(CODE_SOURCE_FILE_EXTENSION) || sourcePath.endsWith(".d.ts")) return null;
+  return `${sourcePath.slice(0, sourcePath.length - CODE_SOURCE_FILE_EXTENSION.length)}${CODE_ASSET_FILE_SUFFIX}`;
+}
+
+/** The source file's name (`assets/Code/Mover.code.hasset` → `Mover.ts`), as messages name it. */
+export function codeSourceFileName(assetPath: string): string {
+  const path = codeSourcePathFor(assetPath);
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
 /** The engine component that runs a Code asset's class on any actor. */
 export const CODE_COMPONENT_CLASS_ID = "CodeComponent";
 /** The Code Component's asset property: the Code asset whose class it runs. */
@@ -31,7 +62,10 @@ export function isClassAssetType(type: string | null | undefined): type is Class
  * the default-exported class name in `source` is cosmetic.
  */
 export interface CodeAssetPayload {
-  /** TypeScript (or plain JavaScript) module text with one `export default class … extends …`. */
+  /**
+   * TypeScript (or plain JavaScript) module text with one `export default class … extends …`. Stored in
+   * the asset's `.ts` file (`codeSourcePathFor`), never in the `.code.hasset`; documents carry it in memory.
+   */
   source: string;
   /** Whether the class's `tick` runs. */
   tickEnabled: boolean;
@@ -39,6 +73,19 @@ export interface CodeAssetPayload {
   tickInterval: number;
   /** Class field values that replace the initialisers in `source`, by field name. */
   defaults: Record<string, unknown>;
+  /** In memory only: the `.ts` file was missing when the document was read, so `source` is empty. */
+  sourceMissing?: true;
+}
+
+/** What a `.code.hasset` stores in its document chunk: everything but the source. */
+export type CodeAssetSettings = Omit<CodeAssetPayload, "source" | "sourceMissing">;
+
+/** The stored part of a Code payload, normalized. */
+export function codeAssetSettings(value: unknown): CodeAssetSettings {
+  const { source: _source, sourceMissing: _missing, ...settings } = normalizeCodeAsset(value);
+  void _source;
+  void _missing;
+  return settings;
 }
 
 /** The longest Tick Interval a Code class takes, as for Actor Defaults. */
@@ -63,6 +110,7 @@ export function normalizeCodeAsset(value: unknown): CodeAssetPayload {
     tickEnabled: record.tickEnabled !== false,
     tickInterval: interval,
     defaults: isRecord(record.defaults) ? { ...record.defaults } : {},
+    ...(record.sourceMissing === true ? { sourceMissing: true as const } : {}),
   };
 }
 
