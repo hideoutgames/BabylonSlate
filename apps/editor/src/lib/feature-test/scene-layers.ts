@@ -915,8 +915,7 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
 
 /**
  * Bottom Horizontal Box (box padding): the Card Switcher, a Spacer and one
- * instance of every item and card Class. The samples keep those Classes in
- * Play's required closure: Switcher entries and `itemClassId` are soft refs.
+ * instance of every item and card Class, so each Class also shows as placed.
  */
 function addClassRow(refs: LayerRefs, addActor: AddActor): void {
   const row = "ft-ui-class-row";

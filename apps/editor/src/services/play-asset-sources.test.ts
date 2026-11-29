@@ -9,6 +9,7 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import {
   AssetFormatVersionError,
   AssetRegistry,
+  collectAssetDependencyMetadata,
   buildBoxGlbFixture,
   createDefaultMigrationRegistry,
   createRegistryAssetLoadingService,
@@ -1552,6 +1553,39 @@ describe("Play Scene Layer documents", () => {
     await registry.reindexPath(ROCK.path);
     expect((await acquire()).scene[1]!.map(([sourceId]) => sourceId)).toEqual(["box", "lid"]);
     loading.dispose();
+  });
+});
+
+describe("Play through nested Scene Layer Actors", () => {
+  it("prepares the Classes a list item Class's Switcher creates, and a deep subclass's instance with every Class's overrides", async () => {
+    const row = (id: string, classId: string, properties: Record<string, unknown>) => ({ id, classId, properties, parentId: null });
+    const panel = row("panel", "2DPanelComponent", { marginLeft: 0.1, marginRight: 0.1 });
+    const classAsset = (classId: string, parentClass: string, payload: Record<string, unknown>) =>
+      ({ guid: classId.toLowerCase(), name: classId, type: "Class", path: `assets/${classId}.class.hasset`, parentClass, payload: { nodes: [], edges: [], ...payload } });
+    // Main lists the HUD; the HUD holds a Menu; the Menu's list makes Rows; each Row switches to a Card.
+    // Card → Card_Mid (owns the panel's left margin) → Card_Base. Nothing else names Row, Card or their parents.
+    const assets: FixtureAsset[] = [
+      { ...MAIN, payload: { name: "Main", actors: [], settings: { sceneLayers: [{ assetGuid: "hud", zOrder: 0 }] } } },
+      { ...HUD, payload: { name: "HUD", actors: [
+        { id: "menu", name: "Menu", classId: "Menu", components: [] },
+        // Saved before the Card Classes changed: its panel still has the old margins.
+        { id: "card", name: "Card", classId: "Card", parentId: "menu", components: [{ id: "card-panel", classId: "2DPanelComponent", sourceId: "panel", properties: { marginLeft: 0, marginRight: 0 }, parentId: null }] },
+      ] } },
+      classAsset("Menu", "SceneLayerActor", { components: [row("list", "2DVirtualizedListComponent", { itemClassId: "Row", itemCount: 4 })] }),
+      classAsset("Row", "SceneLayerActorSwitcher", { actorDefaults: { properties: { sceneLayerActors: [{ classId: "Card", defaults: {} }] } } }),
+      classAsset("Card", "Card_Mid", {}),
+      classAsset("Card_Mid", "Card_Base", { components: [{ ...panel, properties: { marginLeft: 0.3, marginRight: 0.9 }, overrideKeys: ["marginLeft"] }] }),
+      classAsset("Card_Base", "SceneLayerActor", { components: [panel] }),
+    ];
+    const classes = assets.filter((asset) => asset.type === "Class").map((asset) => ({ guid: asset.guid, classId: asset.name, parentClassId: asset.parentClass }));
+    const { host, loading } = await missingAssetFixture(assets.map((asset) => ({ ...asset,
+      requires: collectAssetDependencyMetadata(asset.type, asset.payload, { classes, parentClass: asset.parentClass }).requiredDependencies })));
+    const prepared = await acquirePlayAssetSources(host, ["main"], { consumer: "Play Scene", signal: new AbortController().signal });
+    try {
+      expect(prepared.game.manifest.assets.map((asset) => asset.guid).sort()).toEqual(["card", "card_base", "card_mid", "hud", "main", "menu", "row"]);
+      expect(prepared.game.sceneLayers.get("hud")!.actors[1]!.components.map((component) => [component.sourceId, component.properties]))
+        .toEqual([["panel", { marginLeft: 0.3, marginRight: 0.1 }]]);
+    } finally { prepared.release(); loading.dispose(); }
   });
 });
 
