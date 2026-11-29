@@ -6,7 +6,7 @@ import type { AudioLibrary, AudioSelectionLibrary } from "./audio-service";
 import type { ParticleLibrary } from "./particle-service";
 import type { AudioPlaybackBackend } from "./audio-playback-backend";
 import type { RagdollCaptureResult } from "./ragdoll-pose";
-import type { RenderProjectSettings, ScalabilityAcknowledgement } from "@haptic/core";
+import type { RenderSettings, ScalabilityAcknowledgement } from "@haptic/core";
 import type { SceneOutlineSelection } from "./scene-outline-host";
 import type { SceneLayerLoadIdentity, SceneLoadCount } from "./scene-load-readiness";
 import type { SceneStreamIdentity } from "./scene-streaming-readiness";
@@ -25,7 +25,6 @@ import type {
   SerializedScene,
   ViewportMode,
 } from "@haptic/core";
-import type { RenderShadingSettings } from "./render-settings";
 import type {
   SpriteAnimationPayload,
   SpritePayload,
@@ -260,8 +259,8 @@ export interface EngineHandle {
   spawnableWarmStats: () => { materials: number; models: number; ms: number } | null;
   /** Release startup source ownership after its actors have retired. */
   releaseInitialSources: () => void;
-  /** Project render mode and defaults; scene overrides remain independent. */
-  setRenderSettings: (settings: RenderShadingSettings) => void;
+  /** The project's rendering settings with this device's Scalability (`resolveRenderSettings`); Scene overrides stay independent. */
+  setRenderSettings: (settings: RenderSettings) => void;
   /**
    * An editor view's camera previews and frustum guides frame orthographic cameras pixel-matched over the design
    * resolution (`setScenePixelMatchedLens`), or with null at their Orthographic Size. Play frames its own from its
@@ -426,7 +425,11 @@ export interface CreateEngineOptions {
   environmentColor?: readonly [number, number, number];
   /** Optional fps cap. Play sessions pass project `playFrameCap` (default 60). */
   frameCap?: number;
-  renderSettings?: Partial<RenderProjectSettings>;
+  /**
+   * The project's rendering settings with this device's (or the packaged game's) Scalability. Absent only for a view
+   * with no project, which draws at the renderer's defaults.
+   */
+  renderSettings?: RenderSettings;
   onScalabilityApplied?: (acknowledgement: ScalabilityAcknowledgement) => void;
   onRagdollPoseCaptured?: (result: RagdollCaptureResult) => void;
   /** Reports changes to the visibility bitset of `whenVisible` animated actors so the worker can skip off-screen evaluation. */
@@ -435,7 +438,7 @@ export interface CreateEngineOptions {
   onInsideFrustum?: (inside: Uint32Array, maxWatchId: number, serial: number) => void;
   /** Reports the tick index polled from an attached shared-memory snapshot pair (for worker input stamping). */
   onSharedSnapshotTick?: (tickIndex: number) => void;
-  onRuntimeOutputChanged?: (settings: RenderProjectSettings) => void;
+  onRuntimeOutputChanged?: (settings: RenderSettings) => void;
   /** Sprite asset payloads keyed by guid so Play can bake clip UVs from animState. */
   spritePayloads?: ReadonlyMap<string, SpritePayload>;
   waterPayloads?: ReadonlyMap<string, import("@haptic/core").WaterDefinition>;

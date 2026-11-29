@@ -27,7 +27,7 @@ import type {
   MaterialParameterCatalog,
   ParticleParameterCatalog,
   OverlaySafeAreaInsets,
-  RenderProjectSettings,
+  RenderSettings,
   RenderTargetPayload,
   RenderTargetTexturePayload,
   RuntimeAssetLoadState,
@@ -52,6 +52,7 @@ import type { RuntimeDiagnostic, SessionDiagnosticAggregator } from "./diagnosti
 import type { LogSeverity } from "./log-ring";
 import type { FrameOptions } from "./tick-pipeline";
 import type { PhysicsWorldSync } from "./physics-sync";
+import type { PhysicsPose } from "./physics-interpolation";
 import type { CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { AcquireRuntimeScene } from "./scene-source";
 import type { CompiledScript } from "./script-host";
@@ -80,7 +81,8 @@ export interface RuntimeDriverOptions {
   timelineClipAssets?: import("@haptic/core").TimelineClipAssetCatalogEntry[];
   /** Packaged authored assets the Asset Registry nodes query; omitted means an empty catalog. */
   assetCatalog?: readonly import("@haptic/core").RuntimeAssetCatalogEntry[];
-  renderSettings?: Partial<RenderProjectSettings>;
+  /** The project's rendering settings with the Scalability the session starts from (`RenderSettings`). */
+  renderSettings?: RenderSettings;
   /** Initial render cap for console readback; does not change the simulation step. */
   frameCap?: number;
   /** Serialized trace retention budget in bytes for this session. */
@@ -298,6 +300,12 @@ export interface RuntimeDriver {
   /** Upgrade from software to Havok/Rapier when available. */
   loadPhysics(): Promise<void>;
   getPhysicsSync(): PhysicsWorldSync | null;
+  /**
+   * The actor's true local pose, as the latest physics step left it, while display interpolation shows it at a blend
+   * of its last two steps (`actor.transform`); null when the actor shows its true pose. Save Game and replication
+   * read this, never the displayed pose.
+   */
+  physicsPose(actor: Actor): PhysicsPose | null;
   /** A Scene Layer instance's own physics world; null when the layer did not enable physics. */
   getSceneLayerPhysicsSync(layerGuid: string): PhysicsWorldSync | null;
   createSceneLayer(

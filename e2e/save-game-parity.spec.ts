@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createDefaultScene, PROJECT_FILE, type SaveGameDefinition, type SerializedGraph } from "../packages/core/src/index";
+import { createDefaultScene, normalizeRenderSettings, PROJECT_FILE, type SaveGameDefinition, type SerializedGraph } from "../packages/core/src/index";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -157,7 +157,7 @@ test("exported game restores OPFS progress after a cold page reload", async ({ p
   const artifact = await exportGame({
     platform: "web",
     bundleDebugger: true, startupSceneGuid: "start", gameInstanceClass: "SaveFlow",
-    renderSettings: { customResolution: false, width: 640, height: 360, blackBars: false, upscaling: "smooth" },
+    renderSettings: normalizeRenderSettings({ customResolution: false, width: 640, height: 360, blackBars: false, upscaling: "smooth" }),
     physicsWorld: "2d",
     saveGame: { projectId: "export-save-game", definition, preview: false },
     scripts: [{ ...compiled, assetGuid: "save-flow-class", classId: "SaveFlow", parentClassId: "GameInstance" }],

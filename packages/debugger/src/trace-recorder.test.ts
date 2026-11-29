@@ -6,6 +6,7 @@ function frame(tickIndex: number, snapshotText?: string): TraceFrame {
     tickIndex,
     deltaSeconds: 0.5,
     physicsSteps: 1,
+    physicsAlpha: 1,
     timeDilation: 1,
     scriptMs: 0,
     physicsMs: 0,
@@ -23,6 +24,7 @@ describe("TraceRecorder", () => {
       tickIndex: 1,
       deltaSeconds: 1 / 30,
       physicsSteps: 2,
+      physicsAlpha: 1,
       timeDilation: 1,
       scriptMs: 1.5,
       physicsMs: 0.5,
@@ -64,6 +66,7 @@ describe("TraceRecorder", () => {
       tickIndex: 0,
       deltaSeconds: 0,
       physicsSteps: 0,
+      physicsAlpha: 1,
       timeDilation: 1,
       scriptMs: 0,
       physicsMs: 0,
@@ -98,13 +101,13 @@ describe("TraceRecorder", () => {
   });
 
   it.each([
-    { byteBudget: 369, retained: [2, 3] },
-    { byteBudget: 368, retained: [3] },
+    { byteBudget: 403, retained: [2, 3] },
+    { byteBudget: 402, retained: [3] },
   ])(
     "evicts oldest frames at the $byteBudget-byte boundary and resets between recordings",
     ({ byteBudget, retained }) => {
       const recorder = new TraceRecorder({ byteBudget });
-      // Terminal metadata reserves 134 bytes; two 117-byte frames plus their comma fit at 369.
+      // Terminal metadata reserves 134 bytes; two 134-byte frames plus their comma fit at 403.
       for (let recording = 0; recording < 2; recording++) {
         recorder.start({ seed: 7 });
         for (let tick = 1; tick <= 3; tick++) recorder.recordFrame(frame(tick));
@@ -121,8 +124,8 @@ describe("TraceRecorder", () => {
   );
 
   it("keeps evicting the oldest frames exactly across thousands of recorded frames", () => {
-    // 134 metadata bytes plus two 120-byte four-digit frames and their comma.
-    const byteBudget = 375;
+    // 134 metadata bytes plus two 137-byte four-digit frames and their comma.
+    const byteBudget = 409;
     const recorder = new TraceRecorder({ byteBudget });
     recorder.start({ seed: 7 });
     for (let tick = 1; tick <= 5000; tick++) recorder.recordFrame(frame(tick));
@@ -165,7 +168,7 @@ describe("TraceRecorder", () => {
   });
 
   it("stops before an oversized frame can evict complete frames or exceed the retained budget", () => {
-    const recorder = new TraceRecorder({ byteBudget: 369 });
+    const recorder = new TraceRecorder({ byteBudget: 403 });
     recorder.start({ seed: 7 });
     for (let tick = 1; tick <= 3; tick++) recorder.recordFrame(frame(tick));
     recorder.recordFrame(frame(4, "x".repeat(1024)));
@@ -174,9 +177,9 @@ describe("TraceRecorder", () => {
     const payload = recorder.stop("session-ended")!;
     expect(payload.frames.map((entry) => entry.tickIndex)).toEqual([2, 3]);
     expect(payload.retention).toEqual({
-      byteBudget: 369, droppedFrames: 2, complete: false, stopReason: "oversized-frame",
+      byteBudget: 403, droppedFrames: 2, complete: false, stopReason: "oversized-frame",
     });
-    expect(new TextEncoder().encode(JSON.stringify(payload)).byteLength).toBeLessThanOrEqual(369);
+    expect(new TextEncoder().encode(JSON.stringify(payload)).byteLength).toBeLessThanOrEqual(403);
     expect(recorder.stop()).toBeNull();
 
     recorder.start({ seed: 7 });
@@ -184,7 +187,7 @@ describe("TraceRecorder", () => {
     const restarted = recorder.stop()!;
     expect(restarted.frames.map((entry) => entry.tickIndex)).toEqual([1]);
     expect(restarted.retention).toEqual({
-      byteBudget: 369, droppedFrames: 0, complete: true, stopReason: "requested",
+      byteBudget: 403, droppedFrames: 0, complete: true, stopReason: "requested",
     });
   });
 

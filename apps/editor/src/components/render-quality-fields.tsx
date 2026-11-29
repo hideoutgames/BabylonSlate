@@ -1,11 +1,10 @@
 import {
   QUALITY_GROUPS,
-  pixelatedUpscaling,
   QUALITY_LEVELS,
   qualityGroupLabel,
   qualityPresetPatch,
   resolveRenderingQuality,
-  applyProjectQualityPatch,
+  applyScalabilityPatch,
   qualitySettingPatch,
   QUALITY_TARGET_LABELS,
   LOD_DISTANCE_SCALE_MAX,
@@ -27,7 +26,7 @@ import {
   WATER_TARGET_SCALE_MAX,
   WATER_TARGET_SCALE_MIN,
   resolveLocalLightBudget,
-  type RenderProjectSettings,
+  type ScalabilitySettings,
   type QualityGroup,
   type QualityLevel,
   type WaterReflectionMode,
@@ -102,19 +101,23 @@ const reflectionLabels: Record<WaterReflectionMode, string> = {
   screenSpace: "Screen Space",
   planar: "Planar",
 };
+/** This device's Scalability presets and quality fields (Engine Settings → Scalability). */
 export function RenderQualityFields({
   settings,
   onChange,
+  pixelated = false,
   hideTitle = false,
 }: {
-  settings: RenderProjectSettings;
-  onChange: (settings: RenderProjectSettings) => void;
+  settings: ScalabilitySettings;
+  onChange: (settings: ScalabilitySettings) => void;
+  /** The open project's Upscaling is Pixelated, which overrides Resolution Scale and Anti-Aliasing. */
+  pixelated?: boolean;
   hideTitle?: boolean;
 }) {
   const effective = resolveRenderingQuality(settings);
   const apply = (level: QualityLevel, group?: QualityGroup) => {
     onChange(
-      applyProjectQualityPatch(settings, qualityPresetPatch(level, group)),
+      applyScalabilityPatch(settings, qualityPresetPatch(level, group)),
     );
   };
   const edit = <G extends QualityGroup>(
@@ -122,7 +125,7 @@ export function RenderQualityFields({
     patch: Parameters<typeof qualitySettingPatch<G>>[1],
   ) =>
     onChange(
-      applyProjectQualityPatch(settings, qualitySettingPatch(group, patch)),
+      applyScalabilityPatch(settings, qualitySettingPatch(group, patch)),
     );
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
@@ -200,10 +203,10 @@ export function RenderQualityFields({
             step={0.05}
             onChange={(scale) => edit("resolution", { scale })}
           />
-          {pixelatedUpscaling(settings) ? (
+          {pixelated ? (
             <FieldDescription data-testid="quality-resolution-pixelated">
-              Upscaling is Pixelated: Play and exported games draw at full
-              resolution, so Resolution Scale does not apply.
+              This project's Upscaling is Pixelated: Play and packaged games
+              draw at full resolution, so Resolution Scale does not apply.
             </FieldDescription>
           ) : null}
         </Field>
@@ -509,9 +512,10 @@ export function RenderQualityFields({
               </SelectGroup>
             </SelectContent>
           </Select>
-          {pixelatedUpscaling(settings) ? (
+          {pixelated ? (
             <FieldDescription data-testid="quality-antialiasing-pixelated">
-              Upscaling is Pixelated: the world draws without anti-aliasing.
+              This project's Upscaling is Pixelated: the world draws without
+              anti-aliasing.
             </FieldDescription>
           ) : null}
         </Field>

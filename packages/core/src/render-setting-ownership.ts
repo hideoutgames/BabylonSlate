@@ -3,6 +3,7 @@
  * imports this module, so no build ships it.
  */
 import type { RenderProjectSettings } from "./project";
+import type { ScalabilitySettings } from "./scalability-settings";
 import type { SceneSettings, ScenePostProcessEntry } from "./scene";
 import type { EffectiveRenderingQuality, QualityGroup } from "./render-quality";
 
@@ -67,8 +68,6 @@ export const SCALABILITY_FIELD_OWNERS = {
 
 /** Artistic intent and structural Engine/output choices are independent of scalability. */
 export const PROJECT_RENDER_SETTING_OWNERS = {
-  quality: "scalability",
-  shadows: "shadows",
   mode: "independent",
   cel: "independent",
   environmentLighting: "independent",
@@ -86,6 +85,12 @@ export const PROJECT_RENDER_SETTING_OWNERS = {
   keyof RenderProjectSettings,
   QualityGroup | "scalability" | "independent"
 >;
+
+/** The device's Scalability (Engine Settings): every quality group and Shadows. */
+export const DEVICE_RENDER_SETTING_OWNERS = {
+  quality: "scalability",
+  shadows: "shadows",
+} as const satisfies Record<keyof ScalabilitySettings, QualityGroup | "scalability">;
 
 /** Scene content owns feature intent; only shadow cost overrides enter scalability. */
 export const SCENE_RENDER_SETTING_OWNERS = {

@@ -44,7 +44,7 @@ Below the settings are collapsible sections:
 | Section | Description |
 | --- | --- |
 | Post-Process Passes | Ordered full-screen passes. **Add Pass** picks a post-process Material; each pass has **Enabled** and **Scalable** switches. |
-| Shadows | Shadow overrides for this Scene. |
+| Shadows | Shadow overrides for this Scene, applied over each device's Shadows in **Engine Settings > Scalability**. See [Override shadows in a scene](../graphics/shadows.md#override-shadows-in-a-scene). |
 | Environment Lighting | Image-based lighting for this Scene, including **Environment Source** and **Environment Texture**. |
 | Post Processing | Overrides of the project's post-processing effects for this Scene. |
 | CEL Shading | Overrides for this Scene. Shown only when the project uses the CEL render mode. |

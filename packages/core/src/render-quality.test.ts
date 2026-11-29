@@ -7,17 +7,13 @@ import {
   resolveRenderingQuality,
   qualityPresetPatch,
   qualitySettingPatch,
-  applyProjectQualityPatch,
   resolveLocalLightBudget,
   normalizeRenderingQuality,
   RENDER_QUALITY_PROFILES,
   qualitySettingsFingerprint,
 } from "./render-quality";
-import {
-  DEFAULT_RENDER_PROJECT_SETTINGS,
-  normalizeProjectSettings,
-  normalizeRenderProjectSettings,
-} from "./project";
+import { DEFAULT_RENDER_PROJECT_SETTINGS } from "./project";
+import { applyScalabilityPatch, defaultScalabilitySettings, normalizeRenderSettings, normalizeScalabilitySettings } from "./scalability-settings";
 
 describe("rendering quality sessions", () => {
   it("replaces the complete shadow category including a saved Manual budget when applying presets", () => {
@@ -45,7 +41,7 @@ describe("rendering quality sessions", () => {
     expect(qualityGroupLabel(session.effective(), "shadows")).toBe("custom");
     session.execute("shadows", "high");
     expect(session.effective().shadows).toMatchObject({ firstCascadeScale: 1, preset: "high" });
-    expect(applyProjectQualityPatch(normalizeRenderProjectSettings({ shadows: { profile: "high", firstCascadeScale: 2 } }), qualityPresetPatch("high"))
+    expect(applyScalabilityPatch(normalizeScalabilitySettings({ shadows: { profile: "high", firstCascadeScale: 2 } }), qualityPresetPatch("high"))
       .shadows).toMatchObject({ firstCascadeScale: 1, preset: "high" });
   });
   it("sets the shadow filter quality from the console and refuses one that does not exist", () => {
@@ -150,25 +146,25 @@ describe("rendering quality sessions", () => {
     expect(session.effective().shadows.localLightMode).toBe("auto");
   });
   it("preserves Custom provenance through save/load even when a manual value matches another preset", () => {
-    let render = applyProjectQualityPatch(
-      DEFAULT_RENDER_PROJECT_SETTINGS,
+    let scalability = applyScalabilityPatch(
+      defaultScalabilitySettings(),
       qualityPresetPatch("high"),
     );
-    render = applyProjectQualityPatch(
-      render,
+    scalability = applyScalabilityPatch(
+      scalability,
       qualitySettingPatch("textures", {
         anisotropy: 16,
         byteBudget: 2048 * 1024 ** 2,
       }),
     );
-    const saved = normalizeProjectSettings(
-      JSON.parse(JSON.stringify({ render })),
-    ).render;
+    const saved = normalizeScalabilitySettings(
+      JSON.parse(JSON.stringify(scalability)),
+    );
     expect(qualityGroupLabel(resolveRenderingQuality(saved), "textures")).toBe(
       "custom",
     );
     expect(saved.quality?.textures.profile).toBe("high");
-    const reapplied = applyProjectQualityPatch(
+    const reapplied = applyScalabilityPatch(
       saved,
       qualityPresetPatch("ultra", "textures"),
     );
@@ -303,12 +299,9 @@ describe("rendering quality sessions", () => {
     for (const level of ["low", "medium", "high", "ultra"] as const) expect(RENDER_QUALITY_PROFILES[level].geometry.occlusionCulling).toBe(true);
   });
   it("detects legacy mismatched shadow settings without overwriting their values", () => {
-    const settings = normalizeProjectSettings({
-      render: {
-        ...DEFAULT_RENDER_PROJECT_SETTINGS,
-        shadows: { distance: 321, maxLocalLights: 9, profile: "medium" },
-      },
-    } as never).render;
+    const settings = normalizeScalabilitySettings({
+      shadows: { distance: 321, maxLocalLights: 9, profile: "medium" },
+    });
     expect(settings.shadows).toMatchObject({
       distance: 321,
       maxLocalLights: 9,
@@ -341,7 +334,7 @@ describe("rendering quality sessions", () => {
     expect(qualityGroupLabel(requested, "shadows")).toBe("custom");
   });
   it("keeps artistic and structural settings independent from every preset", () => {
-    const authored = {
+    const authored = normalizeRenderSettings({
       ...DEFAULT_RENDER_PROJECT_SETTINGS,
       mode: "cel" as const,
       width: 1234,
@@ -353,9 +346,9 @@ describe("rendering quality sessions", () => {
         rotationYDegrees: 90,
         celStrength: 0.5,
       },
-    };
+    });
     for (const level of QUALITY_LEVELS) {
-      const changed = applyProjectQualityPatch(
+      const changed = applyScalabilityPatch(
         authored,
         qualityPresetPatch(level),
       );

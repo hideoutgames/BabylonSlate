@@ -46,7 +46,7 @@ Vignette and Color Grading apply in both pipelines.
 
 ## Quality
 
-Post-processing cost follows the **Post Processing** group in **Project Settings > Rendering > Scalability**.
+Post-processing cost follows the **Post Processing** group in **Engine Settings > Scalability**, which belongs to this device.
 
 | Level | Post Processing Resolution Scale | Anti-Aliasing | Allow Ambient Occlusion | Allow Reflections | Allow Volumetric Lighting | Ambient Occlusion Detail | Volumetric Detail |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -112,4 +112,4 @@ To post-process only part of a layer, add a [Post Processing Panel](../component
 
 ## Editor preview
 
-To skip post-processing while you edit, turn on **Override Project Rendering** in **Engine Settings > Viewport**, then turn off **Post-Processing**. This affects only the editor and Play preview; exported games are unchanged.
+To skip post-processing while you edit, turn on **Override Scalability** in **Engine Settings > Viewport**, then turn off **Post-Processing**. This affects only the editor and Play preview; exported games are unchanged.

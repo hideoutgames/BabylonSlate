@@ -8,11 +8,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import {
-  applyProjectQualityPatch,
-  DEFAULT_RENDER_PROJECT_SETTINGS,
-  normalizeProjectSettings,
+  defaultScalabilitySettings,
+  normalizeScalabilitySettings,
   normalizeShadowSettings,
-  qualityPresetPatch,
 } from "@haptic/core";
 import { RenderQualityFields } from "./render-quality-fields";
 import { ShadowSettingsFields } from "./shadow-settings-fields";
@@ -21,29 +19,18 @@ if (typeof window.PointerEvent === "undefined")
   window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
 afterEach(cleanup);
 
+/** This device's Scalability as Engine Settings saves and reloads it, starting at the device default (High). */
 function Fields() {
-  const [settings, setSettings] = useState(() =>
-    applyProjectQualityPatch(
-      DEFAULT_RENDER_PROJECT_SETTINGS,
-      qualityPresetPatch("high"),
-    ),
-  );
+  const [settings, setSettings] = useState(defaultScalabilitySettings);
   const save: typeof setSettings = (next) =>
-    setSettings(
-      (previous) =>
-        normalizeProjectSettings(
-          JSON.parse(
-            JSON.stringify({
-              render: typeof next === "function" ? next(previous) : next,
-            }),
-          ),
-        ).render,
+    setSettings((previous) =>
+      normalizeScalabilitySettings(JSON.parse(JSON.stringify(typeof next === "function" ? next(previous) : next))),
     );
   return (
     <>
       <RenderQualityFields settings={settings} onChange={save} />
       <ShadowSettingsFields
-        project={settings.shadows}
+        device={settings.shadows}
         onChange={(shadows) =>
           save({ ...settings, shadows: normalizeShadowSettings(shadows) })
         }

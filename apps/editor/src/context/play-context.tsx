@@ -62,6 +62,7 @@ import {
   useSaveState,
 } from "./document-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { useRenderSettings } from "../lib/device-render-settings";
 import { useValidation } from "./validation-context";
 import { PreviewSessionReport } from "../components/preview-session-report";
 import type { SessionReportLocationSources } from "../lib/session-report-locations";
@@ -342,6 +343,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   } = useDocumentActions();
   const activeDocumentId = useActiveDocumentId();
   const { projectDocument } = useProjectState();
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   // One object per identity, so an unrelated document edit does not re-render the running game's overlay.
   const projectName = projectDocument?.metadata.name;
   const projectVersion = projectDocument?.metadata.version;
@@ -1294,7 +1296,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
               projectDocument?.settings.playPreview ??
               DEFAULT_PLAY_PREVIEW_PROJECT_SETTINGS
             }
-            render={projectDocument?.settings.render}
+            render={renderSettings}
             onClose={handleClose}
           />
   ) : null;

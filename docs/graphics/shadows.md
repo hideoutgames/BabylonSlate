@@ -1,6 +1,6 @@
 # Shadows
 
-Real-time shadows come from lights with **Cast Shadows** on and fall on meshes that receive shadows. Project settings control their quality and cost; each scene can override them.
+Real-time shadows come from lights with **Cast Shadows** on and fall on meshes that receive shadows. Their quality and cost are part of each device's [Scalability](../editor/settings.md#scalability); each scene can override them.
 
 ## Turn on shadows
 
@@ -23,7 +23,7 @@ Shadows have a budget separate from the [light budget](lighting.md#light-budget)
 
 ## Shadow settings
 
-Open **Project Settings > Rendering > Shadows**. The defaults below are the High level, which new projects use.
+Open **Engine Settings > Scalability > Shadows**. These settings belong to this device: the editor, Play and Preview Build use them, and a game you package starts with the packaging device's values. The defaults below are the High level, which a device starts with.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ No quality level uses a **Directional Map Size** of 8192, so choosing it makes *
 
 ## Quality levels
 
-The **Shadows Quality** setting in **Scalability** applies one of these sets. Changing any field afterwards makes it **Custom**.
+The **Shadows Quality** setting in **Engine Settings > Scalability** applies one of these sets. Changing any field afterwards makes it **Custom**.
 
 | Level | Distance | Map size | First cascade detail | Cascades | Half-size far cascades | Filter quality | Local shadow lights | Local map size | Smallest far caster | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -128,8 +128,10 @@ The sun's shadow map has a limited number of texels, so small objects resting on
 ## Override shadows in a scene
 
 1. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
-2. Open **Shadows**. Each field shows its project value.
-3. Choose **Override** on a field to change it for this scene only. **Reset To Project** follows the project again.
+2. Open **Shadows**. Each field shows this device's value from **Engine Settings > Scalability**.
+3. Choose **Override** on a field to change it for this scene only. **Reset To Device** follows this device's value again.
+
+A scene's overrides are saved with the scene, so they apply on every device, on top of that device's Shadows.
 
 ## Fix common problems
 

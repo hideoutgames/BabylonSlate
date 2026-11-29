@@ -50,7 +50,7 @@ Light icons in the viewport show each light's state:
 
 ## Light budget
 
-Each scene can light a limited number of local (point, spot and area) lights at once. Set it in **Project Settings > Rendering > Scalability**:
+Each scene can light a limited number of local (point, spot and area) lights at once. Set it in **Engine Settings > Scalability**, for this device:
 
 - **Local Light Budget Mode**: **Auto** follows the Lighting quality level (4, 16, 64 or 256 lights from Low to Ultra). **Manual** lets you set **Local Light Budget**.
 - The directional sun and one fill light use separate slots.

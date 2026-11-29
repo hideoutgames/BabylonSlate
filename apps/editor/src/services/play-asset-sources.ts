@@ -28,6 +28,7 @@ import {
 } from "./play-asset-problems";
 import { ownedActorsOfScene, ownedTimelineClipsOfScene } from "../lib/owned-actor-gets";
 import { persistableDocumentContent } from "../lib/scene-layer-document";
+import { deviceRenderSettings } from "../lib/device-render-settings";
 import type { OpenDocument } from "./document-service";
 import { trustGateFindings, untrustedNodesMessage, type TrustGateFinding } from "./trust-gate";
 import { extensionNodesFingerprint } from "./extension-nodes";
@@ -543,7 +544,7 @@ async function acquirePlayAssetSourcesAttempt(
   const game: EditorPlayGameSource = {
     manifest: {
       assetCatalogVersion: 1, startupSceneGuid: roots.find((id) => host.registry.getByGuid(id)?.header.type === "Scene") ?? "",
-      bundleDebugger: true, render: project.settings.render, playFrameCap: project.settings.playFrameCap,
+      bundleDebugger: true, render: deviceRenderSettings(project.settings.render), playFrameCap: project.settings.playFrameCap,
       garbageCollectionIntervalTicks: project.settings.garbageCollectionIntervalTicks,
       pixelsPerUnit: project.settings.twoD.pixelsPerUnit, sortingLayers: project.settings.twoD.sortingLayers,
       pixelPerfect: project.settings.twoD.pixelPerfect, nearestTextures: nearestTextureFiltering(project.settings.twoD), physicsWorld: "3d",

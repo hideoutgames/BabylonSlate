@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loadPlayerDistFiles } from "../apps/editor/src/services/load-player-files";
-import { normalizeRenderProjectSettings } from "../packages/core/src/index";
+import { normalizeRenderSettings } from "../packages/core/src/index";
 import { exportGame, GAME_MANIFEST_FILE } from "../packages/exporter/src/index";
 import type { PlayerTestHandle } from "../apps/player/src/boot";
 import { previewPlacementScene } from "./preview-scene-fixture";
@@ -44,7 +44,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
   const rendererMessages: string[] = [];
   page.on("console", (message) => { if (message.type() === "warning" || message.type() === "error") rendererMessages.push(message.text()); });
   page.on("pageerror", (error) => errors.push(error.message));
-  const renderSettings = normalizeRenderProjectSettings({
+  const renderSettings = normalizeRenderSettings({
     mode: "cel",
     cel: { shadowBands: 5, lightMixing: "blend", specularEnabled: false },
     shadows: { enabled: false },

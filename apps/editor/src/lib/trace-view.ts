@@ -27,6 +27,7 @@ export function asTracePayload(content: unknown): TracePayload | null {
         Number.isInteger(row.tickIndex) &&
         Number.isFinite(row.deltaSeconds) &&
         Number.isInteger(row.physicsSteps) &&
+        typeof row.physicsAlpha === "number" && row.physicsAlpha >= 0 && row.physicsAlpha <= 1 &&
         Number.isFinite(row.timeDilation) &&
         Number.isFinite(row.scriptMs) &&
         Number.isFinite(row.physicsMs) &&

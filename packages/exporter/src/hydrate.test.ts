@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_COLLISION_PRESETS, DEFAULT_RENDER_PROJECT_SETTINGS } from "@haptic/core";
+import { DEFAULT_COLLISION_PRESETS, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings } from "@haptic/core";
 import { createDefaultSpriteAnimationPayload, getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
 import { createDefaultMaterialDocument, createDefaultMaterialInstanceDocument } from "@haptic/shader-graph";
 import { packedContentFromGame, packedSourceControls } from "./hydrate";
@@ -11,7 +11,7 @@ const encoder = new TextEncoder();
 function sources(assets: GameAssetIndexEntry[], payloads: Record<string, unknown> = {}): GameSourceContent {
   return {
     manifest: {
-      assetCatalogVersion: 1, startupSceneGuid: "scene", globalFallback: "sans-serif", sceneLayerPostProcessStack: [], bundleDebugger: false, render: DEFAULT_RENDER_PROJECT_SETTINGS,
+      assetCatalogVersion: 1, startupSceneGuid: "scene", globalFallback: "sans-serif", sceneLayerPostProcessStack: [], bundleDebugger: false, render: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60, garbageCollectionIntervalTicks: 60, pixelsPerUnit: 100, pixelPerfect: false, nearestTextures: false, sortingLayers: ["Default"], physicsWorld: "2d", platform: "web", collisionPresets: [...DEFAULT_COLLISION_PRESETS], assets,
     },
     scripts: [], scenes: new Map(), sceneLayers: new Map(), textureBytes: new Map(), areaEmissions: new Map(),

@@ -32,6 +32,7 @@ import {
   type ExportPreset,
   type PluginEnableOverride,
   type RenderProjectSettings,
+  type RenderSettings,
   type SceneLayerPostProcessEntry,
   isErr,
   isOk,
@@ -143,7 +144,8 @@ export type CollectExportGameParams = {
   audioReverbByGuid?: (guid: string) => Uint8Array | null;
   /** Raw binary Landscape (`HPLD`) and Foliage (`HPFG`) chunks owned by a Scene. */
   componentChunksByGuid?: (guid: string) => ReadonlyArray<{ chunkId: string; bytes: Uint8Array; sha256?: string }>;
-  renderSettings: RenderProjectSettings;
+  /** The project's rendering settings with the packaging device's Scalability: the game's starting values. */
+  renderSettings: RenderSettings;
   defaultFontGuid?: string | null;
   /** Project Global Fallback, written to game.json for the player's font stacks. */
   globalFallback?: string;

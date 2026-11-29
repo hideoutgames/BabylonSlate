@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { loadPlayerDistFiles } from "../apps/editor/src/services/load-player-files";
-import { DEFAULT_RENDER_PROJECT_SETTINGS } from "../packages/core/src/index.ts";
+import { DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings } from "../packages/core/src/index.ts";
 import {
   exportGame,
   GAME_MANIFEST_FILE,
@@ -28,13 +28,13 @@ async function packTinyGame(playerBaseURL: string) {
     platform: "web",
     bundleDebugger: false,
     startupSceneGuid: "scene-guid-export",
-    renderSettings: {
+    renderSettings: normalizeRenderSettings({
       ...DEFAULT_RENDER_PROJECT_SETTINGS,
       customResolution: true,
       width: 640,
       height: 360,
       blackBars: true,
-    },
+    }),
     scripts: [],
     assets: [
       {

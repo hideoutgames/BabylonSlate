@@ -16,16 +16,27 @@ import {
 } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
+/** Engine Settings → Scalability: this device's quality and Shadows, which save at once. */
+async function openScalability(page: Page) {
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("engine-settings").click();
+  await page.getByTestId("engine-settings-modal-category-scalability").click();
+  await openSection(page, "engine-settings-modal", "Quality");
+  await openSection(page, "engine-settings-modal", "Shadows");
+}
+async function closeScalability(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
+  await waitForSceneViewportReady(page);
+}
 async function openRendering(page: Page) {
   await page.getByTestId("settings-menu").click();
   await page.getByTestId("project-settings").click();
   await page.getByTestId("settings-modal-category-rendering").click();
-  await openSection(page, "Scalability");
-  await openSection(page, "Shadows");
 }
-async function openSection(page: Page, title: string) {
+async function openSection(page: Page, modal: string, title: string) {
   const toggle = page
-    .getByTestId("settings-modal")
+    .getByTestId(modal)
     .getByRole("button", { name: title, exact: true });
   if ((await toggle.getAttribute("aria-expanded")) !== "true")
     await toggle.click();
@@ -50,7 +61,7 @@ async function commitRendering(page: Page) {
   await waitForSceneViewportReady(page);
 }
 
-test("scalability updates budgets, persists Custom and preserves independent settings and an admitted Ultra sun", async ({
+test("this device's Scalability updates budgets, persists Custom beside the project's own settings and admits an Ultra sun", async ({
   page,
 }, testInfo) => {
   test.setTimeout(180_000);
@@ -82,7 +93,7 @@ test("scalability updates budgets, persists Custom and preserves independent set
   );
   await openMinimalTestProject(page, files);
   await openMainScene(page);
-  await openRendering(page);
+  await openScalability(page);
   await choose(page, "Overall Quality", "High");
   await choose(page, "Local Shadow Budget Mode", "Manual");
   await page
@@ -105,11 +116,15 @@ test("scalability updates budgets, persists Custom and preserves independent set
   await expect(
     page.getByText(/Current Auto Budget: 8 local shadow lights/),
   ).toBeVisible();
+  await closeScalability(page);
+  // Project Settings → Rendering keeps the project's own settings, and no Scalability or Shadows.
+  await openRendering(page);
+  await expect(page.getByTestId("settings-modal").getByRole("button", { name: "Scalability", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("settings-modal").getByRole("button", { name: "Shadows", exact: true })).toHaveCount(0);
   await choose(page, "Render Mode", "CEL");
   await openEnvironment(page);
   await page.getByLabel("Environment Rotation", { exact: true }).fill("45");
   await page.getByLabel("Environment Rotation", { exact: true }).press("Tab");
-  await expect(value(page, "Overall Quality")).toHaveText("Ultra");
   await commitRendering(page);
   const readAllocation = () => page.evaluate(
     () =>
@@ -145,17 +160,21 @@ test("scalability updates budgets, persists Custom and preserves independent set
   await expect(
     page.getByLabel("Environment Rotation", { exact: true }),
   ).toHaveValue("45");
+  await commitRendering(page);
+  await openScalability(page);
+  await expect(value(page, "Overall Quality")).toHaveText("Ultra");
   await page.getByLabel("Texture Budget (MiB)", { exact: true }).fill("2000");
   await page.getByLabel("Texture Budget (MiB)", { exact: true }).press("Tab");
   await expect(value(page, "Textures Quality")).toHaveText("Custom");
-  await commitRendering(page);
+  await closeScalability(page);
   // Scene Details has no Rendering override section.
   await expect(page.getByTestId("scene-render-pipeline")).toHaveCount(0);
   await expect(page.getByTestId("save-all-project")).toBeEnabled();
   await saveAllIfEnabled(page, 30_000);
+  // Reopened, the project keeps its settings and this device its Scalability.
   await openTestProject(page);
   await openMainScene(page);
-  await openRendering(page);
+  await openScalability(page);
   await expect(value(page, "Textures Quality")).toHaveText("Custom");
   await expect(
     page.getByLabel("Texture Budget (MiB)", { exact: true }),
@@ -165,6 +184,8 @@ test("scalability updates budgets, persists Custom and preserves independent set
   await expect(
     page.getByLabel("Texture Budget (MiB)", { exact: true }),
   ).toHaveValue("768");
+  await closeScalability(page);
+  await openRendering(page);
   await expect(value(page, "Render Mode")).toHaveText("CEL");
   await page.screenshot({
     path: testInfo.outputPath("scalability-categories.png"),

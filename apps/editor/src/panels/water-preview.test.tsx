@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { IndexedAsset } from "@haptic/assets";
-import { createDefaultWaterDefinition, type WaterDefinition } from "@haptic/core";
+import { createDefaultWaterDefinition, defaultScalabilitySettings, type WaterDefinition } from "@haptic/core";
 import { WaterPreviewPanel } from "./water-panels";
+import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 
 const WATER_PATH = "assets/Lake.water.hasset";
 
@@ -175,19 +176,26 @@ describe("WaterPreviewPanel", () => {
     expect(frames).toHaveLength(1);
   });
 
-  it("applies project render settings, Water quality included, to the existing preview scene without its post-processing", () => {
+  it("applies project render settings and this device's Scalability, Water quality included, to the existing preview scene without its post-processing", () => {
     const effects = { colorPipeline: { mode: "sceneLinear" } };
-    harness.projectDocument = { settings: { render: { mode: "pbr", quality: { water: { shadingDetail: "high" } }, effects } } };
+    const device = (shadingDetail: "high" | "low") => {
+      const scalability = defaultScalabilitySettings();
+      act(() => receiveActiveAppSettingsUpdate({ scalability: { ...scalability, quality: { ...scalability.quality, water: { ...scalability.quality.water, shadingDetail } } } }));
+    };
+    device("high");
+    harness.projectDocument = { settings: { render: { mode: "pbr", effects } } };
     const rerender = renderPreview();
     const scene = harness.hosts[0]!.scene;
-    expect(harness.renderSettings).toEqual([{ scene, settings: { mode: "pbr", quality: { water: { shadingDetail: "high" } } } }]);
-    // A project Scalability change reaches the same scene; the preview never rebuilds for it.
-    harness.projectDocument = { settings: { render: { mode: "pbr", quality: { water: { shadingDetail: "low" } }, effects } } };
+    expect(harness.renderSettings).toMatchObject([{ scene, settings: { mode: "pbr", quality: { water: { shadingDetail: "high" } } } }]);
+    expect(harness.renderSettings[0]!.settings).not.toHaveProperty("effects");
+    // A Scalability change in Engine Settings reaches the same scene; the preview never rebuilds for it.
+    device("low");
     rerender();
-    expect(harness.renderSettings.at(-1)).toEqual({ scene, settings: { mode: "pbr", quality: { water: { shadingDetail: "low" } } } });
+    expect(harness.renderSettings.at(-1)).toMatchObject({ scene, settings: { mode: "pbr", quality: { water: { shadingDetail: "low" } } } });
     expect(harness.hosts).toHaveLength(1);
     expect(harness.meshes).toHaveLength(1);
     expect(scene.isDisposed).toBe(false);
+    device("high");
   });
 
   it("rebuilds for a Style or Custom Material change and for edits to anything that material reaches", async () => {

@@ -127,8 +127,10 @@ describe("fixed physics steps inside variable frames", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene([faller()]) });
     runtime.realizePlayWorld();
     runtime.start();
+    /** Where the latest step left the body (`physicsPose`), not the blend shown between steps. */
     const pose = () => {
-      const { position, rotation } = runtime.getWorld().findActor("ball")!.transform;
+      const actor = runtime.getWorld().findActor("ball")!;
+      const { position, rotation } = runtime.physicsPose(actor) ?? actor.transform;
       return { position: { ...position }, rotation: { ...rotation } };
     };
     return { runtime, pose };
@@ -208,7 +210,9 @@ describe("Movement input in variable frames", () => {
     runtime.start();
     try {
       const steps = runFrames(runtime, deltas).reduce((sum, frame) => sum + frame.physicsSteps, 0);
-      return { x: runtime.getWorld().findActor("hero")!.transform.position.x, steps };
+      const hero = runtime.getWorld().findActor("hero")!;
+      // Where the latest step left the character, not the blend shown between steps.
+      return { x: (runtime.physicsPose(hero) ?? hero.transform).position.x, steps };
     } finally { runtime.stop(); }
   }
 

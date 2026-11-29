@@ -18,7 +18,7 @@ The game keeps running while the console is open, and pressing the game does not
 - You can also name arguments: `slomo rate=0.5`.
 - On/off commands accept `on` or `off` (also `true`, `false`, `1`, `0`, `yes`, `no`). With no argument they mean `on`.
 - Commands that set a value print the current value when you leave the value out: `volume` prints the master volume.
-- Quality, frame cap and volume changes last for the session. The next Play starts from your project settings.
+- Quality, frame cap and volume changes last for the session, and `reset` returns to the values the session started with. The next Play starts again from this device's **Engine Settings > Scalability** and your project settings; a packaged game starts from the Scalability baked in when it was packaged.
 
 ## Commands
 

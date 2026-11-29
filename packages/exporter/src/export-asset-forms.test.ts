@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RENDER_PROJECT_SETTINGS } from "@haptic/core";
+import { DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings } from "@haptic/core";
 import { exportGame } from "./export-game";
 import { stripEditorOnlyFields } from "./export-asset-forms";
 
@@ -42,7 +42,7 @@ describe("stripEditorOnlyFields", () => {
 describe("exported asset forms", () => {
   async function exported() {
     const result = await exportGame({
-      platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [{ assetGuid: "hero-class", classId: "Hero", source: "", anchors: [], entryPoints: [] }],
       assets: [
         { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: json({ actors: [], folders: [] }), requiredDependencies: ["hero-class", "walk", "settings"] },

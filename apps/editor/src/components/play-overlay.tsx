@@ -36,8 +36,9 @@ import {
   DEFAULT_PLAY_FRAME_CAP,
   DEFAULT_PLAY_PREVIEW_PROJECT_SETTINGS,
   DEFAULT_RENDER_PROJECT_SETTINGS,
+  normalizeRenderSettings,
   type PlayPreviewProjectSettings,
-  type RenderProjectSettings,
+  type RenderSettings,
   type AudioProjectSettings,
   type SerializedScene,
   type SerializedSceneLayer,
@@ -115,6 +116,8 @@ import { useInspectWorldPoll } from "../lib/use-inspect-world-poll";
 import { useDebugConsoleLogs } from "../lib/use-debug-console-logs";
 import { usePlay } from "../context/play-context";
 
+/** Play without a project's settings (tests, a closed project): the defaults with the default Scalability. */
+const DEFAULT_PLAY_RENDER_SETTINGS = normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS);
 export interface PlayOverlayProps {
   sessionOwner?: GameSessionOwner<PlaySessionResult>;
   sessionTicket?: GameSessionTicket;
@@ -160,8 +163,11 @@ export interface PlayOverlayProps {
   sceneLayerPostProcessStack?: import("@haptic/core").SceneLayerPostProcessEntry[];
   /** Project Play Preview letterbox; snapshotted when the session starts. */
   playPreview?: PlayPreviewProjectSettings;
-  /** Project render size; snapshotted when the session starts. */
-  render?: RenderProjectSettings;
+  /**
+   * The project's rendering settings with this device's Scalability (`useRenderSettings`); snapshotted when the
+   * session starts, so a later Engine Settings change reaches the next session.
+   */
+  render?: RenderSettings;
   animGraphs?: ReadonlyArray<{ guid: string; document: unknown }>;
   behaviourTrees?: ReadonlyArray<{ guid: string; document: unknown }>;
   blackboards?: ReadonlyArray<{ guid: string; document: unknown }>;
@@ -428,7 +434,7 @@ function PlayOverlayView({
   focusNavigation,
   sceneLayerPostProcessStack,
   playPreview = DEFAULT_PLAY_PREVIEW_PROJECT_SETTINGS,
-  render = DEFAULT_RENDER_PROJECT_SETTINGS,
+  render = DEFAULT_PLAY_RENDER_SETTINGS,
   animGraphs,
   behaviourTrees,
   blackboards,

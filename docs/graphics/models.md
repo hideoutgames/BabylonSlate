@@ -54,7 +54,7 @@ Haptic simplifies eligible meshes when a model loads and switches to simpler ver
 - Eligible meshes have at least 1024 triangles. Each mesh gets up to three simpler levels.
 - Levels take over when the model's bounds shrink below 1/2, 1/4 and 1/8 of the view height. **LOD Distance Scale** moves these switch points.
 
-Project-wide settings are in the **Geometry** group of **Project Settings > Rendering > Scalability**:
+Settings for every model are in the **Geometry** group of **Engine Settings > Scalability**, for this device:
 
 | Setting | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |

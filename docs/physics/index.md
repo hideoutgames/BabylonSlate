@@ -17,7 +17,10 @@ A 2D world simulates on the X/Y plane. Bodies in a Scene Layer never collide wit
 
 Scripts run once per displayed frame, but physics simulates in fixed steps of 1/60 second, so it behaves the same at any frame rate. Each frame runs the steps the time since the last frame owes: at 30 frames a second most frames run two steps, at 120 about every other frame runs one, and a frame can run none. A long frame runs at most four steps.
 
-- Bodies show where the last step left them, so on a display faster than 60 Hz a falling or rolling body can move in small stairs.
+- Moving bodies, Movement characters and ragdolls are shown between their last two physics steps, blended by how far the frame is into the next step, so they move smoothly at any refresh rate. What you see is up to one physics step behind the simulation.
+- Scripts read the pose that is shown: [Get Actor Location](../scripting/class/get-actor-location.md) on a falling body, or a camera that follows it, moves as smoothly as the body is drawn. Traces and overlaps see the last step instead (see [Traces and queries](collision.md#traces-and-queries)).
+- Moving a body from a script, with **Set Actor Location**, **Teleport** or **Move Character**, places it there at once; it is blended again from that place once physics moves it.
+- **Save Game** stores where the last physics step left a body, not the blended pose.
 - [Event On Hit](../scripting/class/event-on-hit.md) and the overlap events run after each step, so a frame can deliver several or none.
 - Movement keeps the input your scripts give in a frame for every step of that frame. See [Movement](movement.md).
 

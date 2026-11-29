@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { renderingApplicationPolicy, ScalabilitySession, type ScalabilityTransaction } from "./scalability";
+import { normalizeRenderSettings } from "./scalability-settings";
 
 function session() {
   const transactions: ScalabilityTransaction[] = [];
-  const settings = new ScalabilitySession({ mode: "cel", width: 800, height: 450 }, 30, { shadowOverrides: { distance: 75 } }, (value) => transactions.push(value));
+  const settings = new ScalabilitySession(normalizeRenderSettings({ mode: "cel", width: 800, height: 450 }), 30, { shadowOverrides: { distance: 75 } }, (value) => transactions.push(value));
   return { settings, transactions };
 }
 describe("runtime scalability session", () => {

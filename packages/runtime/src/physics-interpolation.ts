@@ -1,0 +1,232 @@
+import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
+import type { RuntimeSubsystem } from "./runtime-subsystems";
+
+/** Doubles per tracked actor: the previous step's local position (3) and rotation (4), then the latest step's. */
+const STRIDE = 14;
+const CURR = 7;
+const INITIAL_CAPACITY = 16;
+
+/** A local position and rotation; `copyTruePose` fills one in place. */
+export interface PhysicsPose {
+  position: { x: number; y: number; z: number };
+  rotation: { x: number; y: number; z: number; w: number };
+}
+
+/**
+ * Display interpolation of physics poses inside the game worker. Game logic runs once per frame while physics steps
+ * at a fixed rate, so a frame falls between two steps; every actor whose pose the latest step wrote (a dynamic body,
+ * a Movement character, a ragdoll root, in the main world or a Scene Layer world) shows the blend of its last two
+ * step poses at the accumulator's share of a step, and scripts read that displayed pose.
+ *
+ * Per frame with steps: `beginSteps` puts each tracked actor's true pose back (source `"physics"`, so the body is not
+ * re-dirtied and nothing feeds the blend back into physics); physics writers call `track` before each pose write;
+ * `afterStep` shifts the history (`prev = curr`, `curr` = the pose the step wrote) and drops actors the step did not
+ * write. `present(alpha)` then writes `lerp(prev, curr, alpha)` (normalized lerp on the shorter arc for rotation);
+ * a frame without a step re-blends the same pair. An actor whose two poses are equal writes nothing.
+ *
+ * A script-sourced transform write (Set Actor Location, Teleport, Move Character, Save Game load, an Inspector edit),
+ * a parent or Scene Layer change and destruction drop the actor: it shows what was written until physics writes it
+ * again, and the history restarts from that pose. A Scene change needs nothing more: departing actors are destroyed. Poses are actor-local, indexed by a dense slot per tracked actor;
+ * nothing allocates per frame unless the tracked set outgrows its arrays.
+ */
+export class PhysicsInterpolation implements RuntimeSubsystem {
+  private readonly actors: Actor[] = [];
+  private readonly slots = new Map<Actor, number>();
+  private poses = new Float64Array(INITIAL_CAPACITY * STRIDE);
+  /** The current step wrote this slot's actor. */
+  private touched = new Uint8Array(INITIAL_CAPACITY);
+  /** After `settle`: the actor may hold a blend that is no longer `curr`; the next `present` writes `curr`. */
+  private stale = new Uint8Array(INITIAL_CAPACITY);
+  private unsubscribe: (() => void) | null = null;
+  private readonly position = { x: 0, y: 0, z: 0 };
+  private readonly rotation = { x: 0, y: 0, z: 0, w: 1 };
+  private readonly observer: WorldChangeObserver = {
+    onActorTransformChanged: (actor, source) => {
+      // `"physics"` is readback, a motor, a ragdoll or this store itself; anything else is a script's pose.
+      if (source === "script" && this.actors.length > 0) this.drop(actor);
+    },
+    onActorDestroyed: (actor) => this.drop(actor),
+    onActorParentChanged: (actor) => this.drop(actor),
+    onActorLayerChanged: (actor) => this.drop(actor),
+  };
+
+  /** Follow the World's transform writes; the store starts empty. */
+  observe(world: World): void {
+    this.unsubscribe?.();
+    this.clear();
+    this.unsubscribe = world.addChangeObserver(this.observer);
+  }
+
+  /** Actors shown at a blend of their last two step poses. */
+  get size(): number { return this.actors.length; }
+
+  /**
+   * A physics writer is about to write `actor`'s pose in this step. An actor not yet tracked starts its history at
+   * the pose it holds before the write, so its first step blends from where it was shown.
+   */
+  track(actor: Actor): void {
+    let slot = this.slots.get(actor);
+    if (slot === undefined) {
+      slot = this.actors.length;
+      this.reserve(slot + 1);
+      this.actors.push(actor);
+      this.slots.set(actor, slot);
+      const base = slot * STRIDE;
+      this.readPose(actor, base + CURR);
+      this.poses.copyWithin(base, base + CURR, base + STRIDE);
+      this.stale[slot] = 0;
+    }
+    this.touched[slot] = 1;
+  }
+
+  /** Before the frame's first physics step: every tracked actor holds its true pose again. */
+  beginSteps(): void {
+    const actors = this.actors;
+    for (let slot = 0; slot < actors.length; slot++) {
+      this.touched[slot] = 0;
+      this.stale[slot] = 0;
+      this.writeSlot(actors[slot]!, slot * STRIDE + CURR);
+    }
+  }
+
+  /** After a step's readback: written actors shift their history; the rest are at rest and leave the store. */
+  afterStep(): void {
+    const actors = this.actors;
+    for (let slot = actors.length - 1; slot >= 0; slot--) {
+      if (this.touched[slot] === 0) { this.removeSlot(slot); continue; }
+      this.touched[slot] = 0;
+      const base = slot * STRIDE;
+      this.poses.copyWithin(base, base + CURR, base + STRIDE);
+      this.readPose(actors[slot]!, base + CURR);
+    }
+  }
+
+  /** End of the physics phase: show each tracked actor at `alpha` (0 = the previous step, 1 = the latest). */
+  present(alpha: number): void {
+    const actors = this.actors;
+    const poses = this.poses;
+    const t = alpha > 0 ? (alpha < 1 ? alpha : 1) : 0;
+    for (let slot = 0; slot < actors.length; slot++) {
+      const base = slot * STRIDE;
+      const stale = this.stale[slot] === 1;
+      this.stale[slot] = 0;
+      if (samePose(poses, base)) {
+        if (stale) this.writeSlot(actors[slot]!, base + CURR);
+        continue;
+      }
+      if (t === 1) { this.writeSlot(actors[slot]!, base + CURR); continue; }
+      if (t === 0) { this.writeSlot(actors[slot]!, base); continue; }
+      const p = this.position;
+      p.x = poses[base]! + (poses[base + 7]! - poses[base]!) * t;
+      p.y = poses[base + 1]! + (poses[base + 8]! - poses[base + 1]!) * t;
+      p.z = poses[base + 2]! + (poses[base + 9]! - poses[base + 2]!) * t;
+      const ax = poses[base + 3]!, ay = poses[base + 4]!, az = poses[base + 5]!, aw = poses[base + 6]!;
+      let bx = poses[base + 10]!, by = poses[base + 11]!, bz = poses[base + 12]!, bw = poses[base + 13]!;
+      // The shorter arc: q and -q are the same rotation.
+      if (ax * bx + ay * by + az * bz + aw * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
+      const x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t, w = aw + (bw - aw) * t;
+      const length = Math.hypot(x, y, z, w);
+      const r = this.rotation;
+      if (length > 0) { r.x = x / length; r.y = y / length; r.z = z / length; r.w = w / length; }
+      else { r.x = ax; r.y = ay; r.z = az; r.w = aw; }
+      actors[slot]!.writeTransformPoseFromPhysics(p, r);
+    }
+  }
+
+  /**
+   * Physics time was dropped (a pause change, a settled blocking load): the next blend could start behind what is
+   * shown. Each actor's history collapses to its true pose, which the next `present` shows.
+   */
+  settle(): void {
+    for (let slot = 0; slot < this.actors.length; slot++) {
+      const base = slot * STRIDE;
+      this.poses.copyWithin(base, base + CURR, base + STRIDE);
+      this.stale[slot] = 1;
+    }
+  }
+
+  /**
+   * The actor's true local pose (the latest physics step's) while it is shown at a blend: what Save Game stores and
+   * what replication will send. False, leaving `out` alone, when the actor shows its true pose (`actor.transform`).
+   */
+  copyTruePose(actor: Actor, out: PhysicsPose): boolean {
+    const slot = this.slots.get(actor);
+    if (slot === undefined) return false;
+    const poses = this.poses;
+    const base = slot * STRIDE + CURR;
+    out.position.x = poses[base]!; out.position.y = poses[base + 1]!; out.position.z = poses[base + 2]!;
+    out.rotation.x = poses[base + 3]!; out.rotation.y = poses[base + 4]!; out.rotation.z = poses[base + 5]!; out.rotation.w = poses[base + 6]!;
+    return true;
+  }
+
+  /** Stop tracking `actor`; it keeps the pose it holds. */
+  drop(actor: Actor): void {
+    const slot = this.slots.get(actor);
+    if (slot !== undefined) this.removeSlot(slot);
+  }
+
+  retireActor(actor: Actor): void { this.drop(actor); }
+
+  dispose(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.clear();
+  }
+
+  private clear(): void {
+    this.actors.length = 0;
+    this.slots.clear();
+  }
+
+  private removeSlot(slot: number): void {
+    const actors = this.actors;
+    const last = actors.length - 1;
+    this.slots.delete(actors[slot]!);
+    if (slot !== last) {
+      const moved = actors[last]!;
+      actors[slot] = moved;
+      this.slots.set(moved, slot);
+      this.poses.copyWithin(slot * STRIDE, last * STRIDE, (last + 1) * STRIDE);
+      this.touched[slot] = this.touched[last]!;
+      this.stale[slot] = this.stale[last]!;
+    }
+    actors.length = last;
+  }
+
+  private reserve(count: number): void {
+    if (count <= this.touched.length) return;
+    let capacity = this.touched.length * 2;
+    while (capacity < count) capacity *= 2;
+    const poses = new Float64Array(capacity * STRIDE);
+    poses.set(this.poses);
+    this.poses = poses;
+    const touched = new Uint8Array(capacity);
+    touched.set(this.touched);
+    this.touched = touched;
+    const stale = new Uint8Array(capacity);
+    stale.set(this.stale);
+    this.stale = stale;
+  }
+
+  private readPose(actor: Actor, offset: number): void {
+    const { position, rotation } = actor.transform;
+    const poses = this.poses;
+    poses[offset] = position.x; poses[offset + 1] = position.y; poses[offset + 2] = position.z;
+    poses[offset + 3] = rotation.x; poses[offset + 4] = rotation.y; poses[offset + 5] = rotation.z; poses[offset + 6] = rotation.w;
+  }
+
+  private writeSlot(actor: Actor, offset: number): void {
+    const poses = this.poses;
+    const p = this.position;
+    const r = this.rotation;
+    p.x = poses[offset]!; p.y = poses[offset + 1]!; p.z = poses[offset + 2]!;
+    r.x = poses[offset + 3]!; r.y = poses[offset + 4]!; r.z = poses[offset + 5]!; r.w = poses[offset + 6]!;
+    actor.writeTransformPoseFromPhysics(p, r);
+  }
+}
+
+/** Whether a slot's previous and latest poses are the same, coordinate for coordinate. */
+function samePose(poses: Float64Array, base: number): boolean {
+  for (let index = 0; index < CURR; index++) if (!Object.is(poses[base + index], poses[base + CURR + index])) return false;
+  return true;
+}

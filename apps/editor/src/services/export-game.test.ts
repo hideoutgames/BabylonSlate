@@ -13,6 +13,7 @@ import {
   isOk,
   SCENE_SCHEMA_VERSION,
   type SerializedGraph,
+  normalizeRenderSettings,
 } from "@haptic/core";
 import { createImportedMaterialDocument } from "@haptic/shader-graph";
 import { AUDIO_REVERB_CHUNK_ID, collectAssetDependencyMetadata, createDefaultPluginSettings, createExtensionSettings, normalizeExtensionContributions, type IndexedAsset } from "@haptic/assets";
@@ -91,7 +92,7 @@ describe("collectAndExportGame", () => {
       startupSceneGuid: "scene", assets: assetsFromIndexed(indexed),
       plugins: [], projectPluginOverrides: {}, parentOf: () => null,
       ...loaded,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60,
       physicsWorld: "3d", playerFiles,
     });
     if (!isOk(result)) throw new Error(result.error);
@@ -131,7 +132,7 @@ describe("collectAndExportGame", () => {
         platform: "web",
         startupSceneGuid: "scene", assets: assetsFromIndexed(indexed),
         plugins: [], projectPluginOverrides: {}, parentOf: () => null, ...loaded,
-        renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
       });
     };
     // An unused stale asset does not block the game.
@@ -161,7 +162,7 @@ describe("collectAndExportGame", () => {
         platform: "web",
         startupSceneGuid: "main", assets: assetsFromIndexed(indexed),
         plugins: [], projectPluginOverrides: {}, parentOf: () => null, ...loaded,
-        renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
       });
     };
     expect(isOk(await exportAfterBakeFailed("assets/Unused.scene.hasset"))).toBe(true);
@@ -186,7 +187,7 @@ describe("collectAndExportGame", () => {
       plugins: [], projectPluginOverrides: {}, parentOf: () => null,
       sceneByGuid: () => scene, graphByGuid: () => null,
       bytesByGuid: () => new TextEncoder().encode(JSON.stringify(scene)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles, previewBuild,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles, previewBuild,
       focusNavigation: normalizeFocusNavigationSettings({ enabled: false, navigationInputGuid: "menu-axis", activateInputGuid: "accept", repeatDelay: 0.7, wrap: true }),
     });
     if (!isOk(result)) throw new Error(result.error);
@@ -252,7 +253,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: (guid) => guid === "scene-main" ? scene : null,
       graphByGuid: (guid) => graphs[guid] ?? null,
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : graphs[guid] ?? {})),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -304,7 +305,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: (guid) => guid === "scene-main" ? scene : null,
       graphByGuid: (guid) => guid === "class-hero" ? heroGraph : null,
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : heroGraph)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
       previewBuild: options.previewBuild,
       ...(options.assertTrustGatedNodesAllowed ? { assertTrustGatedNodesAllowed: options.assertTrustGatedNodesAllowed } : {}),
     });
@@ -352,7 +353,7 @@ describe("collectAndExportGame", () => {
       graphByGuid: () => null,
       payloadByGuid: (guid) => guid === "code-door" ? payload : null,
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : payload)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
       previewBuild: false,
       ...(assertTrustGatedNodesAllowed ? { assertTrustGatedNodesAllowed } : {}),
     });
@@ -415,7 +416,7 @@ describe("collectAndExportGame", () => {
       graphByGuid: () => null,
       payloadByGuid: (guid) => guid === "evil" ? crafted : null,
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "evil" ? crafted : plainScene)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles, previewBuild: true,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles, previewBuild: true,
     });
     expect(result).toEqual({ ok: false, error: expect.stringContaining("Evil (assets/evil.hasset) claims to be compiled script code") });
   });
@@ -444,7 +445,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: (guid) => (guid === "scene-main" ? scene : null),
       graphByGuid: (guid) => (guid.startsWith("class-") ? empty : null),
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : empty)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -479,7 +480,7 @@ describe("collectAndExportGame", () => {
         sceneByGuid: () => scene,
         graphByGuid: () => null,
         bytesByGuid: (guid) => new TextEncoder().encode(guid),
-        renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
         playFrameCap: 60,
         physicsWorld: "3d",
         playerFiles,
@@ -536,7 +537,7 @@ describe("collectAndExportGame", () => {
         sceneByGuid: (guid) => (guid === "scene-start" ? start : secondary),
         graphByGuid: () => null,
         bytesByGuid: (guid) => new TextEncoder().encode(guid),
-        renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
         playFrameCap: 60,
         physicsWorld: "3d",
         playerFiles,
@@ -573,7 +574,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: () => null,
       graphByGuid: () => null,
       bytesByGuid: () => null,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -625,7 +626,7 @@ describe("collectAndExportGame", () => {
         guid === "scene-1"
           ? new TextEncoder().encode(JSON.stringify(scene))
           : new TextEncoder().encode("{}"),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -676,7 +677,7 @@ describe("collectAndExportGame", () => {
           return new TextEncoder().encode(JSON.stringify(material));
         return null;
       },
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -707,7 +708,7 @@ describe("collectAndExportGame", () => {
         if (guid === "mat-rock") throw new Error("Storage unavailable");
         return new TextEncoder().encode(JSON.stringify(scene));
       },
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -728,7 +729,7 @@ describe("collectAndExportGame", () => {
       plugins: [], projectPluginOverrides: {}, parentOf: () => null, sceneByGuid: (guid) => guid === "scene" ? scene : null, graphByGuid: () => null,
       payloadByGuid: (guid) => payloads[guid] ?? null,
       bytesByGuid: (guid) => payloads[guid] ? new TextEncoder().encode(JSON.stringify(payloads[guid])) : null,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
     });
     expect(result.ok).toBe(true);
     if (!isOk(result)) return;
@@ -761,7 +762,7 @@ describe("collectAndExportGame", () => {
         guid === "scene-1"
           ? new TextEncoder().encode(JSON.stringify(scene))
           : new TextEncoder().encode("{}"),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -791,7 +792,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: (guid) => (guid === "scene-1" ? scene : null),
       graphByGuid: (guid) => (guid === "class-game" ? { nodes: [], edges: [] } : null),
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-1" ? scene : {})),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -833,7 +834,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: (guid) => (guid === "scene-1" ? scene : null),
       graphByGuid: (guid) => (guid === "class-broken" ? graph : null),
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-1" ? scene : graph)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -875,7 +876,7 @@ describe("collectAndExportGame", () => {
         guid === "scene-1"
           ? new TextEncoder().encode(JSON.stringify(scene))
           : new TextEncoder().encode(guid),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -901,7 +902,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: () => scene,
       graphByGuid: () => null,
       bytesByGuid: () => new TextEncoder().encode(JSON.stringify(scene)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -955,7 +956,7 @@ describe("collectAndExportGame", () => {
           guid === "scene-1"
             ? new TextEncoder().encode(JSON.stringify(scene))
             : new TextEncoder().encode("{}"),
-        renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
         playFrameCap: 60,
         physicsWorld: "3d",
         playerFiles,
@@ -1003,7 +1004,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: () => scene,
       graphByGuid: () => null,
       bytesByGuid: () => new TextEncoder().encode(JSON.stringify(scene)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1096,7 +1097,7 @@ describe("collectAndExportGame", () => {
         guid === "scene-1"
           ? new TextEncoder().encode(JSON.stringify(scene))
           : new TextEncoder().encode(JSON.stringify(guid === "class-1" ? tagGraph : doc)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1160,7 +1161,7 @@ describe("collectAndExportGame", () => {
       graphByGuid: () => null,
       bytesByGuid: () => new TextEncoder().encode(JSON.stringify(scene)),
       navmeshByGuid: (guid) => (guid === "scene-1" ? nav : null),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1210,7 +1211,7 @@ describe("collectAndExportGame", () => {
         if (guid === "tex-1") return ktx2;
         return null;
       },
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1242,7 +1243,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: () => scene, graphByGuid: () => null,
       bytesByGuid: (guid) => guid === "scene-1" ? new TextEncoder().encode(JSON.stringify(scene)) : new Uint8Array([1]),
       areaEmissionBytesByGuid: () => { throw new Error("Corrupt area emission"); },
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
     });
     if (!isOk(result)) throw new Error(result.error);
     const types = result.value.manifest.assets.map((entry) => entry.type);
@@ -1264,7 +1265,7 @@ describe("collectAndExportGame", () => {
       graphByGuid: () => null,
       bytesByGuid: () => new TextEncoder().encode(JSON.stringify(scene)),
       audioReverbByGuid: (guid) => (guid === "scene-1" ? field : null),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1317,7 +1318,7 @@ describe("collectAndExportGame", () => {
         return null;
       },
       fontFacetypeBytesByGuid: (guid) => (guid === "font-1" ? facetype : null),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1357,7 +1358,7 @@ describe("collectAndExportGame", () => {
       graphByGuid: () => null,
       bytesByGuid: (guid) => guid === "scene-1" ? new TextEncoder().encode(JSON.stringify(scene)) : null,
       fontFacetypeBytesByGuid: (guid) => (guid === "font-1" ? facetype : null),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1408,7 +1409,7 @@ describe("collectAndExportGame", () => {
         guid === "font-1" ? new Uint8Array([9]) : null,
       fontMsdfPngByGuid: (guid) =>
         guid === "font-1" ? new Uint8Array([8]) : null,
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1444,7 +1445,7 @@ describe("collectAndExportGame", () => {
       sceneByGuid: () => scene,
       graphByGuid: () => null,
       bytesByGuid: () => new TextEncoder().encode(JSON.stringify(scene)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       infiniteLoopDetection: false,
@@ -1483,7 +1484,7 @@ describe("collectAndExportGame", () => {
         guid === "scene-1"
           ? new TextEncoder().encode(JSON.stringify(scene))
           : new Uint8Array([1, 2, 3]),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1515,7 +1516,7 @@ describe("collectAndExportGame", () => {
         guid === "scene-1"
           ? new TextEncoder().encode(JSON.stringify(scene))
           : new Uint8Array([1, 2, 3]),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       playerFiles,
@@ -1560,7 +1561,7 @@ describe("collectAndExportGame", () => {
         guid === "scene-1"
           ? new TextEncoder().encode(JSON.stringify(scene))
           : new Uint8Array([1, 2, 3]),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 60,
       physicsWorld: "3d",
       pixelsPerUnit: 64,
