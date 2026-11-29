@@ -54,7 +54,7 @@ function actorSphere(root: AbstractMesh): ActorSphere | null {
  *
  * A state is absolute: posing the latest one gives the pose that posing every one in turn gives. So a state is not
  * posed as it arrives but before the next snapshot is applied and before each render (`flush`), and a slot that got
- * several since (the worker ran catch-up ticks in one advance) is posed once, from its latest. The exception is a
+ * several since (the worker ran several frames between two renders) is posed once, from its latest. The exception is a
  * state with a change that steps or traces on every pose (`posesEveryCommand`: Spring Bones advance by each
  * command's time step): it is posed as it arrives, as before.
  *

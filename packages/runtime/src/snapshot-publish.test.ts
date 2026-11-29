@@ -128,10 +128,10 @@ function published(runtime: RuntimeDriver) {
   return { header, poses };
 }
 
-/** Everything a host consumes except wall-clock timings and the seq-lock counter. */
+/** Everything a host consumes except wall-clock timings, the host's pose time and the seq-lock counter. */
 function comparable(runtime: RuntimeDriver) {
   const { header, poses } = published(runtime);
-  return { header: { ...header, scriptMs: 0, physicsMs: 0, seq: 0 }, poses };
+  return { header: { ...header, scriptMs: 0, physicsMs: 0, poseTimeMs: 0, seq: 0 }, poses };
 }
 
 function slotPose(frame: { poses: ActorSlot[] }, slotId: number | undefined): ActorSlot | undefined {
@@ -155,9 +155,9 @@ function countWholeWorldReads(actor: Actor): () => number {
   return () => reads;
 }
 
-function burst(runtime: RuntimeDriver): void {
-  // Over one dt per tick of backlog: advance() runs its four-tick catch-up cap.
-  runtime.advance(1);
+/** Four host frames of one fixed step each: every one runs one frame of game logic and publishes once, as a Step does. */
+function fourFrames(runtime: RuntimeDriver): void {
+  for (let frame = 0; frame < 4; frame += 1) runtime.frame(1 / 60);
 }
 
 describe("snapshot publishing", () => {
@@ -171,7 +171,7 @@ describe("snapshot publishing", () => {
     });
   });
 
-  it("composes only dirty actors once per catch-up burst and once per bare tick", async () => {
+  it("composes only dirty actors and writes once per frame and once per bare tick", async () => {
     countPublishWork();
     const { runtime, slots } = await launch(scene([
       createActor("still", "Still"),
@@ -180,17 +180,17 @@ describe("snapshot publishing", () => {
     try {
       const stillReads = countWholeWorldReads(runtime.getWorld().findActor("still")!);
       const writesBefore = runtime.snapshotSerial;
-      burst(runtime);
+      fourFrames(runtime);
       expect(runtime.getWorld().clock.tickIndex).toBe(4);
-      // Untouched actors are never recomposed on incremental publishes; the burst writes once.
+      // Untouched actors are never recomposed on incremental publishes; each frame writes once.
       expect(stillReads()).toBe(0);
-      expect(runtime.snapshotSerial - writesBefore).toBe(1);
+      expect(runtime.snapshotSerial - writesBefore).toBe(4);
       expect(slotPose(published(runtime), slots.get("mover"))?.position.x).toBe(4);
 
       runtime.tick();
       runtime.tick();
       expect(stillReads()).toBe(0);
-      expect(runtime.snapshotSerial - writesBefore).toBe(3);
+      expect(runtime.snapshotSerial - writesBefore).toBe(6);
       expect(slotPose(published(runtime), slots.get("mover"))?.position.x).toBe(6);
     } finally {
       runtime.stop();
@@ -289,18 +289,18 @@ describe("snapshot publishing", () => {
     }
   });
 
-  it("publishes a burst's final tick after despawning actors removed in earlier ticks", async () => {
+  it("publishes the last frame after despawning actors removed in earlier frames", async () => {
     const { runtime, commands, slots, despawnTicks } = await launch(scene([
       createActor("doomed", "Doomed", { classId: "Doomed" }),
       createActor("mover", "Mover", { classId: "Mover" }),
     ]));
     try {
       const doomedSlot = slots.get("doomed");
-      burst(runtime);
+      fourFrames(runtime);
       expect(commands.filter((command) => command.type === "despawn")).toEqual([
         { type: "despawn", slotId: doomedSlot, actorGuid: "doomed" },
       ]);
-      // Doomed destroys itself in the third tick (ctx.tickIndex 2), before the burst ends.
+      // Doomed destroys itself in the third frame (ctx.tickIndex 2), before the last.
       expect(despawnTicks).toEqual([3]);
       const frame = published(runtime);
       expect(frame.header.tickIndex).toBe(4);
@@ -314,7 +314,7 @@ describe("snapshot publishing", () => {
   it.each([
     ["pauses the session", "Pauser"],
     ["starts a blocking stream load", "Blocker"],
-  ])("still publishes the last simulated tick when a burst tick %s", async (_label, classId) => {
+  ])("publishes as per-tick stepping does when a frame %s", async (_label, classId) => {
     // The interrupting actor ticks first in the third tick (ctx.tickIndex 2). A pause lets
     // that tick finish and publish; a blocking load stops the Mover and skips the publish.
     const actors = () => [
@@ -322,19 +322,19 @@ describe("snapshot publishing", () => {
       createActor("mover", "Mover", { classId: "Mover" }),
       streamTarget(),
     ];
-    const deferred = await launch(scene(actors()));
+    const framed = await launch(scene(actors()));
     const perTick = await launch(scene(actors()));
     try {
-      burst(deferred.runtime);
+      fourFrames(framed.runtime);
       for (let tick = 0; tick < 4; tick += 1) perTick.runtime.tick();
       const lastTick = classId === "Pauser" ? 3 : 2;
-      expect(deferred.runtime.getWorld().clock.tickIndex).toBe(3);
-      const frame = published(deferred.runtime);
+      expect(framed.runtime.getWorld().clock.tickIndex).toBe(3);
+      const frame = published(framed.runtime);
       expect(frame.header.tickIndex).toBe(lastTick);
-      expect(slotPose(frame, deferred.slots.get("mover"))?.position.x).toBe(lastTick);
-      expect(comparable(deferred.runtime)).toEqual(comparable(perTick.runtime));
+      expect(slotPose(frame, framed.slots.get("mover"))?.position.x).toBe(lastTick);
+      expect(comparable(framed.runtime)).toEqual(comparable(perTick.runtime));
     } finally {
-      deferred.runtime.stop();
+      framed.runtime.stop();
       perTick.runtime.stop();
     }
   });
@@ -348,54 +348,54 @@ describe("snapshot publishing", () => {
       createActor("mover", "Mover", { classId: "Mover" }),
       streamTarget(),
     ];
-    const deferred = await launch(scene(actors()));
+    const framed = await launch(scene(actors()));
     const perTick = await launch(scene(actors()));
     const lifecycle = (commands: CommandMessage[]) =>
       commands.filter((command) => command.type === "spawn" || command.type === "despawn");
     try {
-      burst(deferred.runtime);
+      fourFrames(framed.runtime);
       for (let tick = 0; tick < 4; tick += 1) perTick.runtime.tick();
-      for (const { runtime, commands } of [deferred, perTick]) {
+      for (const { runtime, commands } of [framed, perTick]) {
         expect(runtime.getWorld().findActor("doomed")).toBeUndefined();
         expect(commands.some((command) => command.type === "despawn")).toBe(false);
       }
       // Doomed keeps its slot until the streamed scene's readiness publish, so the
       // streamed actor cannot take it over.
-      for (const { commands } of [deferred, perTick]) {
+      for (const { commands } of [framed, perTick]) {
         await vi.waitFor(() => expect(commands.some((command) => command.type === "sceneStreamRealized")).toBe(true));
       }
-      expect(lifecycle(deferred.commands)).toEqual(lifecycle(perTick.commands));
-      expect(deferred.commands.filter((command) => command.type === "despawn")).toEqual([
-        { type: "despawn", slotId: deferred.slots.get("doomed"), actorGuid: "doomed" },
+      expect(lifecycle(framed.commands)).toEqual(lifecycle(perTick.commands));
+      expect(framed.commands.filter((command) => command.type === "despawn")).toEqual([
+        { type: "despawn", slotId: framed.slots.get("doomed"), actorGuid: "doomed" },
       ]);
-      expect(comparable(deferred.runtime)).toEqual(comparable(perTick.runtime));
+      expect(comparable(framed.runtime)).toEqual(comparable(perTick.runtime));
     } finally {
-      deferred.runtime.stop();
+      framed.runtime.stop();
       perTick.runtime.stop();
     }
   });
 
-  it("lays out overlay actors moved by a tick stopped by a blocking load before writing the burst", async () => {
+  it("lays out overlay actors moved by a frame stopped by a blocking load as per-tick stepping does", async () => {
     const playScene = () => ({
       ...scene([streamTarget()]),
       settings: { ...createDefaultSceneSettings(), sceneLayers: [{ assetGuid: "list", zOrder: 0, enabled: true }] },
     });
-    const deferred = await launch(playScene());
+    const framed = await launch(playScene());
     const perTick = await launch(playScene());
     // Scene Layer actor guids are scoped to their layer instance.
-    const second = deferred.runtime.getWorld().getSceneLayers()[0]!.guid + ":second";
+    const second = framed.runtime.getWorld().getSceneLayers()[0]!.guid + ":second";
     try {
-      const before = slotPose(published(deferred.runtime), deferred.slots.get(second));
+      const before = slotPose(published(framed.runtime), framed.slots.get(second));
       expect(before).toBeDefined();
-      burst(deferred.runtime);
+      fourFrames(framed.runtime);
       for (let tick = 0; tick < 4; tick += 1) perTick.runtime.tick();
       // The row moved itself in the third tick (ctx.tickIndex 2); the box puts it back.
-      const frame = published(deferred.runtime);
+      const frame = published(framed.runtime);
       expect(frame.header.tickIndex).toBe(2);
-      expect(slotPose(frame, deferred.slots.get(second))).toEqual(before);
-      expect(comparable(deferred.runtime)).toEqual(comparable(perTick.runtime));
+      expect(slotPose(frame, framed.slots.get(second))).toEqual(before);
+      expect(comparable(framed.runtime)).toEqual(comparable(perTick.runtime));
     } finally {
-      deferred.runtime.stop();
+      framed.runtime.stop();
       perTick.runtime.stop();
     }
   });
@@ -454,7 +454,7 @@ describe("snapshot publishing", () => {
     }
   });
 
-  it("catch-up bursts publish the frames per-tick publishing would", async () => {
+  it("frames publish the snapshots per-tick stepping would", async () => {
     const yaw30: [number, number, number, number] = [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)];
     const actors = () => [
       createActor("pivot", "Pivot", { classId: "Mover", ...pose([2, 0, -1], yaw30, [2, 2, 2]) }),
@@ -468,26 +468,26 @@ describe("snapshot publishing", () => {
       createActor("orphan", "Orphan", { parentId: "late", ...pose([0, 1, 0]) }),
       createActor("spawner", "Spawner", { classId: "Spawner" }),
     ];
-    const deferred = await launch(scene(actors()), navMesh);
+    const framed = await launch(scene(actors()), navMesh);
     const perTick = await launch(scene(actors()), navMesh);
     const lifecycle = (commands: CommandMessage[]) =>
       commands.filter((command) => command.type === "spawn" || command.type === "despawn");
     try {
-      for (const { runtime } of [deferred, perTick]) {
+      for (const { runtime } of [framed, perTick]) {
         expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 })).toBe(true);
         expect(runtime.setNavAgentTarget("walker", { x: -4, y: 0, z: 4 })).toBe(true);
       }
       for (let round = 0; round < 5; round += 1) {
-        burst(deferred.runtime);
+        fourFrames(framed.runtime);
         for (let tick = 0; tick < 4; tick += 1) perTick.runtime.tick();
-        expect(comparable(deferred.runtime)).toEqual(comparable(perTick.runtime));
+        expect(comparable(framed.runtime)).toEqual(comparable(perTick.runtime));
       }
-      expect(deferred.runtime.getWorld().clock.tickIndex).toBe(20);
-      expect(lifecycle(deferred.commands)).toEqual(lifecycle(perTick.commands));
-      // Late destroys itself in the second burst's third tick (ctx.tickIndex 6).
-      expect(deferred.despawnTicks).toEqual([7]);
+      expect(framed.runtime.getWorld().clock.tickIndex).toBe(20);
+      expect(lifecycle(framed.commands)).toEqual(lifecycle(perTick.commands));
+      // Late destroys itself in the second round's third frame (ctx.tickIndex 6).
+      expect(framed.despawnTicks).toEqual([7]);
     } finally {
-      deferred.runtime.stop();
+      framed.runtime.stop();
       perTick.runtime.stop();
     }
   });

@@ -45,7 +45,7 @@ it("advances registered motors without traversing unrelated actors, including a 
   });
   const tick = () => physics.step(1 / 60, world, 0, 0, () => {
     world.enumerationAllowed = false;
-    try { movement.step(1 / 60, physics); }
+    try { movement.latchFrameInput(); movement.step(1 / 60, physics); }
     finally { world.enumerationAllowed = true; }
   });
   const addMotorActor = () => {
@@ -87,6 +87,7 @@ it("reports the motor steps whose transition events ran scripts, so physics read
   });
   const reported: boolean[] = [];
   const tick = () => physics.step(1 / 60, world, 0, 0, () => {
+    movement.latchFrameInput();
     const scripted = movement.step(1 / 60, physics);
     reported.push(scripted);
     return scripted;
@@ -126,6 +127,7 @@ describe("the Movement component that moves an actor", () => {
     const motor = (maxSpeed: number) => world.createComponent({ classId: "MovementComponent", variables: { maxSpeed } });
     const step = () => {
       moved.length = 0;
+      movement.latchFrameInput();
       movement.step(1 / 60, physics);
       return [...moved];
     };
@@ -148,7 +150,7 @@ describe("the Movement component that moves an actor", () => {
     expect(step()).toEqual([2]);
   });
 
-  it("moves by root motion's velocity for one step in place of its input, then steers again", () => {
+  it("moves by root motion's velocity for the frame it was given in place of its input, then steers again", () => {
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry(),
       componentHooksFor: () => ({ onCreation: (component) => movement.initialize(component) }),
     });
@@ -169,10 +171,12 @@ describe("the Movement component that moves an actor", () => {
     actor.attachComponent(motor);
     world.spawnActorNow(actor);
     expect(movement.applyRootMotion(actor, { x: 1.2, z: -0.6 })).toBe(true);
+    movement.latchFrameInput();
     movement.step(1 / 60, physics);
     expect(translations[0]!.x).toBeCloseTo(1.2 / 60, 9);
     expect(translations[0]!.z).toBeCloseTo(-0.6 / 60, 9);
     // Without Braking, the speed root motion left carries on until something steers it.
+    movement.latchFrameInput();
     movement.step(1 / 60, physics);
     expect(translations[1]!.x).toBeCloseTo(1.2 / 60, 9);
   });

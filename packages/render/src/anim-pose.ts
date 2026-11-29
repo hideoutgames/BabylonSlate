@@ -1020,8 +1020,8 @@ const NO_BLENDS: readonly AnimLayerBlend[] = [];
 
 /**
  * Whether a state must be posed for every command rather than only its latest: Spring Bones integrate each command's
- * time step, so skipping catch-up commands would change their trajectory. Stateless world-space IK / Foot Placement
- * still re-evaluate every frame (`posesEveryTime`) when flushed, so they coalesce across catch-up commands.
+ * time step, so skipping commands that arrived together would change their trajectory. Stateless world-space IK / Foot
+ * Placement still re-evaluate every frame (`posesEveryTime`) when flushed, so they coalesce across such commands.
  */
 export function posesEveryCommand(modifiers: readonly AnimBoneModifier[] | undefined): boolean {
   if (!modifiers) return false;

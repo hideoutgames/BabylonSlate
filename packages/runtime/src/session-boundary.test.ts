@@ -28,18 +28,18 @@ describe("runtime session boundaries", () => {
       expect(reply).toMatchObject({ success: true, sessionGeneration: 7, requestId: 1,
         paused: true, pauseReasons: ["user"], tickIndex: 1, sceneAssetGuid: "root" });
       expect(reply.commandRevision).toBe(commands.length);
-      runtime.advance(20); runtime.tick();
+      runtime.frame(20); runtime.tick();
       expect(runtime.getWorld().clock.tickIndex).toBe(1);
     } finally { runtime.stop(); }
   });
 
-  it("composes user, lifecycle and loading holds and rebases elapsed time on the final resume", async () => {
+  it("composes user, lifecycle and loading holds and drops the elapsed time on the final resume", async () => {
     const runtime = makeRuntime({ dt: 0.1 });
     let requestId = 0;
     const pause = (reason: "user" | "lifecycle" | "loading", paused: boolean) => runtime.requestSessionBoundary({
       sessionGeneration: 7, requestId: ++requestId, action: { kind: "pause", reason, paused } });
     try {
-      runtime.realizePlayWorld(); runtime.start(); runtime.advance(0.15);
+      runtime.realizePlayWorld(); runtime.start(); runtime.frame(0.15);
       expect(runtime.getWorld().clock.tickIndex).toBe(1);
       await pause("user", true); await pause("lifecycle", true); await pause("loading", true);
       runtime.executeConsoleCommand("resume");
@@ -47,10 +47,11 @@ describe("runtime session boundaries", () => {
       runtime.tick();
       expect(runtime.getWorld().clock.tickIndex).toBe(1);
       expect((await pause("loading", false)).paused).toBe(false);
-      runtime.advance(300);
-      expect(runtime.getWorld().clock.tickIndex).toBe(1);
-      runtime.advance(0.1);
-      expect(runtime.getWorld().clock.tickIndex).toBe(2);
+      // The first frame after the resume carries none of the paused time.
+      runtime.frame(300);
+      expect(runtime.getWorld().clock).toMatchObject({ tickIndex: 2, dt: 0 });
+      runtime.frame(0.1);
+      expect(runtime.getWorld().clock).toMatchObject({ tickIndex: 3, dt: 0.1 });
     } finally { runtime.stop(); }
   });
 
@@ -60,13 +61,13 @@ describe("runtime session boundaries", () => {
     const boundary = (action: SessionBoundaryRequest["action"]) =>
       runtime.requestSessionBoundary({ sessionGeneration: 7, requestId: ++requestId, action });
     try {
-      runtime.realizePlayWorld(); runtime.start(); runtime.advance(0.15);
+      runtime.realizePlayWorld(); runtime.start(); runtime.frame(0.15);
       expect(runtime.getWorld().clock.tickIndex).toBe(1);
       expect(await boundary({ kind: "step" })).toMatchObject({ success: false, reason: "Pause the game before stepping.", tickIndex: 1 });
       await boundary({ kind: "pause", reason: "user", paused: true });
       expect(await boundary({ kind: "step" })).toMatchObject({ success: true, paused: true, pauseReasons: ["user"], tickIndex: 2 });
       expect(await boundary({ kind: "step" })).toMatchObject({ success: true, paused: true, tickIndex: 3 });
-      runtime.advance(1);
+      runtime.frame(1);
       expect(runtime.getWorld().clock.tickIndex).toBe(3);
       await boundary({ kind: "pause", reason: "lifecycle", paused: true });
       expect(await boundary({ kind: "step" })).toMatchObject({ success: false, paused: true, tickIndex: 3 });
@@ -80,17 +81,17 @@ describe("runtime session boundaries", () => {
     const hold = (paused: boolean) => runtime.requestSessionBoundary({
       sessionGeneration: 7, requestId: ++requestId, action: { kind: "pause", reason: "rendering", paused } });
     try {
-      runtime.realizePlayWorld(); runtime.start(); runtime.advance(0.15);
+      runtime.realizePlayWorld(); runtime.start(); runtime.frame(0.15);
       expect(runtime.getWorld().clock.tickIndex).toBe(1);
       expect(await hold(true)).toMatchObject({ success: true, paused: true, pauseReasons: ["rendering"] });
-      runtime.advance(2); runtime.tick();
+      runtime.frame(2); runtime.tick();
       expect(runtime.getWorld().clock.tickIndex).toBe(1);
       expect((await hold(false)).paused).toBe(false);
-      // The elapsed time that spans the hold is discarded, not replayed as a burst of ticks.
-      runtime.advance(2);
-      expect(runtime.getWorld().clock.tickIndex).toBe(1);
-      runtime.advance(0.1);
-      expect(runtime.getWorld().clock.tickIndex).toBe(2);
+      // The elapsed time that spans the hold is discarded, not run as one long frame.
+      runtime.frame(2);
+      expect(runtime.getWorld().clock).toMatchObject({ tickIndex: 2, dt: 0 });
+      runtime.frame(0.1);
+      expect(runtime.getWorld().clock).toMatchObject({ tickIndex: 3, dt: 0.1 });
     } finally { runtime.stop(); }
   });
 

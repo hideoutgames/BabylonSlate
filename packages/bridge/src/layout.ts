@@ -1,6 +1,6 @@
 /** Snapshot Float32Array layout — locked in .agents/reference/architecture/bridge.md */
 
-export const SNAPSHOT_HEADER_FLOATS = 16;
+export const SNAPSHOT_HEADER_FLOATS = 19;
 export const SNAPSHOT_ACTOR_STRIDE = 16;
 export const SNAPSHOT_LAYOUT_VERSION = 2;
 /** Two uint32 metadata words after the actor rows: `[publishSerial, dirtyFlags]`. */

@@ -21,7 +21,7 @@ Pauses or resumes the game.
 
 ## Notes
 
-- Takes effect from the next simulation step. [**Is Game Paused**](is-game-paused.md) reports the new state at once.
+- Takes effect from the next frame. [**Is Game Paused**](is-game-paused.md) reports the new state at once.
 - While the game is paused, only these keep running:
   - actors whose class has **Tick On Pause** in **Actor Defaults**, with their components;
   - every actor in a Scene Layer that has **Tick On Pause**, and that layer's Scene Layer Script;

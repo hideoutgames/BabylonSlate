@@ -79,18 +79,20 @@ describe("stack map helpers", () => {
 });
 
 describe("runtime driver extras", () => {
-  it("pauses, advances with catch-up, and reports errors", () => {
+  it("pauses, runs frames with a clamped delta, and reports errors", () => {
     const runtime = createInProcessRuntime({ seed: 3, maxActors: 4 });
     runtime.start();
     runtime.pause();
     runtime.tick();
+    runtime.frame(1 / 60);
     expect(runtime.getWorld().clock.tickIndex).toBe(0);
     runtime.resume();
-    // The first frame after Resume spans the pause and must not catch up.
-    runtime.advance(1);
-    expect(runtime.getWorld().clock.tickIndex).toBe(0);
-    runtime.advance(1);
-    expect(runtime.getWorld().clock.tickIndex).toBeGreaterThan(0);
+    // The first frame after Resume spans the pause: it runs, but carries none of that time.
+    runtime.frame(1);
+    expect(runtime.getWorld().clock).toMatchObject({ tickIndex: 1, dt: 0 });
+    // A long frame carries at most four fixed steps of time.
+    runtime.frame(1);
+    expect(runtime.getWorld().clock).toMatchObject({ tickIndex: 2, dt: 4 / 60 });
     runtime.pushInputBuffer(
       encodeInputEvents([
         { kind: "key", tick: 0, code: "KeyA", phase: "down" },

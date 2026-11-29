@@ -18,7 +18,7 @@ Use it for state that must outlive a scene, such as the score or the chosen char
 | [Event On Scene Finish Loading](class/event-on-scene-finish-loading.md) | When that scene has finished loading. |
 | [Event On First Scene Loaded](class/event-on-first-scene-loaded.md) | Once per session, when the first scene has finished loading. |
 | [Event On Scene Exit](class/event-on-scene-exit.md) | When the current scene is left, after its actors are removed. |
-| [Event Tick](class/event-tick.md) | Every simulation step, before the actors tick. |
+| [Event Tick](class/event-tick.md) | Every frame, before the actors tick. |
 | [Event On End](class/event-on-end.md) | Once, when Play stops or the game quits. Changing scenes never runs it. |
 
 [Event On Game Loaded](class/event-on-game-loaded.md) runs after Load Game restores a save, and [Event On Scalability Changed](class/event-on-scalability-changed.md) when the renderer answers a quality request. On Game Loaded runs only on the Game Instance and Game Subsystems, so other objects that need it bind to an [Event Dispatcher](event-dispatchers.md) the Game Instance calls from it.

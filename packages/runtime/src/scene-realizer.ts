@@ -438,7 +438,7 @@ export class SceneRealizer implements RuntimeSubsystem {
       this.host.recordSimulationStart({ sceneAssetGuid: guid, sceneInstanceId: work.sceneInstance.guid, sceneLoadId: loadId });
       checkpoint();
       this.host.emit({ type: "activeScene", sceneAssetGuid: guid, sceneLoadId: loadId });
-      this.host.emit({ type: "sceneCamera", camera: { ...work.sceneInstance.camera.state }, bounds: { ...scene.settings.cameraBounds2D } });
+      this.host.emit({ type: "sceneCamera", camera: { ...work.sceneInstance.camera.state }, bounds: { ...scene.settings.cameraBounds2D }, poseTimeMs: 0 });
       checkpoint();
       for (const serialized of scene.actors) {
         checkpoint();

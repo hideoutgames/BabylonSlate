@@ -16,4 +16,5 @@ Runs when the actor's collider stops overlapping another actor it was overlappin
 ## Notes
 
 - Pairs with [**Event On Begin Overlap**](event-on-begin-overlap.md), and needs **Generate Overlap Events** on in **Actor Defaults** (on by default).
+- Runs after the physics step that found the change. Physics steps at a fixed rate, not once per frame, so a frame can run several steps or none. See [Physics](../../physics/index.md#physics-steps-and-frames).
 - Belongs to a **Collider** component on an Actor.
