@@ -309,8 +309,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`vibrateDevice`](class/vibrate-device.md)`(duration?: Float)` | `void` | Vibrates the phone or tablet for a set time. |
 | [`getCursorPosition`](class/get-cursor-position.md)`()` | `{ position: Vector2, pressed: Bool }` | Returns the pointer position over the game view. |
 | [`getTouchCount`](class/get-touch-count.md)`()` | `Int` | Returns how many touches the game view has this tick. |
-| [`getTouch`](class/get-touch.md)`(index?: Int)` | `{ valid: Bool, touch: Touch, finger: Int, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | This tick's touch at Index, lowest Finger first. |
-| [`findTouch`](class/find-touch.md)`(finger?: Int)` | `{ found: Bool, touch: Touch, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | This tick's touch with the given Finger. |
+| [`getTouch`](class/get-touch.md)`(index?: Int)` | `{ valid: Bool, touch: Touch, finger: Int, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | This frame's touch at Index, lowest Finger first. |
+| [`findTouch`](class/find-touch.md)`(finger?: Int)` | `{ found: Bool, touch: Touch, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | This frame's touch with the given Finger. |
 | [`projectTouchToScene`](class/project-touch-to-scene.md)`(finger?: Int, channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through a touch and returns what it hits. |
 | [`getDeviceMotion`](class/get-device-motion.md)`()` | `{ available: Bool, tilt: Vector2, acceleration: Vector3, rotationRate: Vector3 }` | Returns how the phone or tablet is tilted, moving and turning. |
 | [`calibrateTilt`](class/calibrate-tilt.md)`()` | `void` | Makes the device's current pose zero tilt. |
@@ -498,8 +498,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setPhysicsLinearVelocity`](class/set-physics-linear-velocity.md)`(target?: Actor, velocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body velocity, in units per second, or adds to it with Add To Current. Only a Dynamic body moves by its velocity. Also `this.setPhysicsLinearVelocity()` in Code classes of Actor. |
 | [`getPhysicsAngularVelocityInDegrees`](class/get-physics-angular-velocity-in-degrees.md)`(target?: Actor)` | `Vector3` | Target's Rigid Body spin in degrees per second about each world axis. Zero without a body. Also `this.getPhysicsAngularVelocityInDegrees()` in Code classes of Actor. |
 | [`setPhysicsAngularVelocityInDegrees`](class/set-physics-angular-velocity-in-degrees.md)`(target?: Actor, angularVelocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body spin, in degrees per second about each world axis, or adds to it with Add To Current. In 2D only Z turns. Also `this.setPhysicsAngularVelocityInDegrees()` in Code classes of Actor. |
-| [`addForce`](class/add-force.md)`(target?: Actor, force: Vector3)` | `void` | Pushes Target's Rigid Body for this frame: an impulse of Force times the frame's Delta Seconds, so calling it every frame accelerates the body steadily. Also `this.addForce()` in Code classes of Actor. |
-| [`addTorque`](class/add-torque.md)`(target?: Actor, torque: Vector3)` | `void` | Twists Target's Rigid Body for this frame about its center of mass: Torque is a world axis whose length is the strength, applied for the frame's Delta Seconds. Also `this.addTorque()` in Code classes of Actor. |
+| [`addForce`](class/add-force.md)`(target?: Actor, force: Vector3)` | `void` | Pushes Target's Rigid Body for this frame, or for this physics step in Event Physics Tick: an impulse of Force times Get Delta Seconds, so calling it every frame accelerates the body steadily. Also `this.addForce()` in Code classes of Actor. |
+| [`addTorque`](class/add-torque.md)`(target?: Actor, torque: Vector3)` | `void` | Twists Target's Rigid Body for this frame (or physics step, in Event Physics Tick) about its center of mass: Torque is a world axis whose length is the strength, applied for Get Delta Seconds. Also `this.addTorque()` in Code classes of Actor. |
 | [`getMotionType`](class/get-motion-type.md)`(target?: Actor)` | `MotionType` | The Motion Type of Target's Rigid Body. Static when Target has none. Also `this.getMotionType()` in Code classes of Actor. |
 | [`setMotionType`](class/set-motion-type.md)`(target?: Actor, motionType?: MotionType)` | `void` | Sets the Motion Type of Target's Rigid Body: Dynamic simulates, Kinematic follows the actor's transform and pushes Dynamic bodies, Static never moves. Also `this.setMotionType()` in Code classes of Actor. |
 | [`setActorEnableCollision`](class/set-actor-enable-collision.md)`(target?: Actor, enabled?: Bool)` | `void` | Turns all of Target's collision off or back on. While off, its shapes block and overlap nothing and traces and overlaps skip it; its Rigid Body keeps simulating. Also `this.setActorEnableCollision()` in Code classes of Actor. |
@@ -634,7 +634,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setScalabilityPreset`](class/set-scalability-preset.md)`(preset?: ScalabilityPreset)` | `ScalabilityResult` | Apply a session quality tier. CEL/PBR, outline appearance and artistic effects remain independently authored. |
 | [`setRenderScale`](class/set-render-scale.md)`(scale?: Float)` | `ScalabilityResult` | Set the 3D world render scale (0.25 to 1). Wait for the settings-changed event for effective values. |
 | [`setRenderResolution`](class/set-render-resolution.md)`(width?: Int, height?: Int)` | `ScalabilityResult` | Lock the output dimensions with letterboxing. Reset Scalability To Defaults restores the authored output policy. |
-| [`setFrameCap`](class/set-frame-cap.md)`(framesPerSecond?: Float)` | `ScalabilityResult` | Cap presentation frames per second. The fixed simulation step is unchanged. |
+| [`setFrameCap`](class/set-frame-cap.md)`(framesPerSecond?: Float)` | `ScalabilityResult` | Cap the game's frames per second, which also sets how often game logic runs; 0 follows the display's refresh rate. A cap runs at the fastest even division of the refresh rate at or below it. The physics rate is unchanged. |
 | [`setShadowsEnabled`](class/set-shadows-enabled.md)`(enabled?: Bool)` | `ScalabilityResult` | Enable or disable shadows for this session while retaining shadow settings. |
 | [`setAntiAliasing`](class/set-anti-aliasing.md)`(mode?: AntiAliasingMode)` | `ScalabilityResult` | Set the world view's edge anti-aliasing for this session: MSAA 4x, MSAA 2x, FXAA or off. The view prepares its replacement graph before acknowledging the request. |
 | [`setVignetteColor`](class/set-vignette-color.md)`(color?: Color)` | `ScalabilityResult` | Set the display-space vignette tint without changing its enablement or weight. |
@@ -773,8 +773,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getDeltaSeconds`](class/get-delta-seconds.md)`()` | `Float` | Returns the length of the current simulation step in seconds, scaled by time dilation. |
-| [`getCurrentFrameCount`](class/get-current-frame-count.md)`()` | `Int` | Returns how many frames the game has finished since Play started. |
+| [`getDeltaSeconds`](class/get-delta-seconds.md)`()` | `Float` | Returns the time since the previous frame in seconds, scaled by time dilation. |
+| [`getCurrentFrameCount`](class/get-current-frame-count.md)`()` | `Int` | Returns how many logic frames the game has finished since Play started. |
 | [`getTimeNow`](class/get-time-now.md)`()` | `Time` | Returns the current time of day in UTC as a Time structure of Hour, Minute, Second and Millisecond. |
 | [`getDateNow`](class/get-date-now.md)`()` | `Date` | Returns today's date in UTC as a Date structure of Year, Month, Day, Day Of Week and Day Of Year. |
 | [`getLocalTimeNow`](class/get-local-time-now.md)`()` | `Time` | Returns the current time of day in the device's time zone as a Time structure. |
@@ -811,7 +811,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | --- | --- | --- |
 | [`delay`](class/delay.md)`(duration: Float)` | `Promise<void>` | Continues after Duration seconds of game time. Waits: use `await`. |
 | [`retriggerableDelay`](class/retriggerable-delay.md)`(duration: Float)` | `Promise<void>` | Delay that starts over each time it is called. Waits: use `await`. |
-| [`delayOneTick`](class/delay-one-tick.md)`()` | `Promise<void>` | Continues on the next tick. Waits: use `await`. |
+| [`delayOneTick`](class/delay-one-tick.md)`()` | `Promise<void>` | Continues on the next frame. Waits: use `await`. |
 | [`clearTimerByHandle`](class/clear-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Stops the timer; it will not run its event again. |
 | [`pauseTimerByHandle`](class/pause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Holds the timer where it is until Unpause Timer By Handle. |
 | [`unpauseTimerByHandle`](class/unpause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Lets a paused timer count on from where it stopped. |
