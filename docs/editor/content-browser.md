@@ -8,7 +8,7 @@ It is always the first document tab and cannot be closed. Press <kbd>Alt</kbd>+<
 
 - **Folders** on the left shows the folder tree. Drag the divider (**Resize Folders**) to change its width. With **Filter** set, the tree lists only assets of the ticked types; every folder still shows.
 - The asset grid on the right shows the selected folder. Double-tap an asset to open it, or a folder to go into it.
-- Each tile shows the asset's name and, below it, its type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
+- Each tile shows the asset's name and, below it, its type. An asterisk (**\***) after the name means the asset is unsaved: a new asset you have not saved yet, or one with unsaved changes in an open tab (see [New assets are unsaved until you save](undo-and-saving.md#new-assets-are-unsaved-until-you-save)). A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
 - On a phone, choose the folder button above the grid to open **Folders**.
 
 The toolbar above the grid has:
@@ -16,7 +16,7 @@ The toolbar above the grid has:
 | Control | Use |
 | --- | --- |
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
-| New Asset | Open a menu with **Folder** first under **Structure**, **Class** next under its own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
+| New Asset | Open a menu with **Folder** first under **Structure**, **Class** next under its own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is unsaved until you choose **Save All**. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
 | Search assets… | Filter the grid by name. In the top **assets** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **assets**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**. |
@@ -51,7 +51,7 @@ Double-tap empty space in the grid to open the **New Asset** menu there. Hold or
 
 ### Create from assets
 
-The **Create** items build a new asset from the selected assets. Each one appears only when every selected asset is of a type it takes, and no folder is selected. The new asset goes in the same folder as its source (the first selected asset, in name order) and opens. When one choice makes several assets, none of them opens.
+The **Create** items build a new asset from the selected assets. Each one appears only when every selected asset is of a type it takes, and no folder is selected. The new asset goes in the same folder as its source (the first selected asset, in name order) and opens. When one choice makes several assets, none of them opens. Like **New Asset**, they are unsaved until you choose **Save All**.
 
 New assets are named after their source. If that name is taken by an asset of the same type in the folder, `_1`, `_2`, … is added.
 
