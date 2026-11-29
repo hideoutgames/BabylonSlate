@@ -1,7 +1,11 @@
-import { SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
+import { CODE_ASSET_TYPE, SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
+import { readCodeSource } from "./code-asset-files";
+import { codeHeaderWithSourceReferences } from "./code-asset-references";
+import type { BlobStore } from "./blob-store";
 import type { ContentRoot } from "./content-root";
 import type { HassetHeader } from "./hasset";
 import { copyBlobChunks } from "./registry-asset-moves";
+import { syncStoredCodeReferences } from "./registry-companions";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { FOLDER_MARKER_NAME, type RegistryHost } from "./registry-types";
 import { copyStorageTree, moveStorageTree } from "./storage-move";
@@ -118,6 +122,7 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
   }
   host.repathGuidConflicts(relocate);
   if (assets.length > 0) host.changed();
+  await indexMovedCodeAssets(host, root.id, storage, host.blobsOf(root), assets.map((asset) => ({ asset, path: relocate(asset.path) })));
   for (const folder of [...host.knownFolders]) {
     if (isWithinFolder(folder, fromPath)) host.removeKnownFolder(folder);
   }
@@ -188,10 +193,30 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     host.indexHeader(target.id, path, headers.get(asset.path)!, false, await host.statMtime(targetStorage, path));
   }
   host.repathGuidConflicts(relocate);
+  await indexMovedCodeAssets(host, target.id, targetStorage, targetBlobs, assets.map((asset) => ({ asset, path: relocate(asset.path) })));
   for (const folder of [...host.knownFolders]) {
     if (isWithinFolder(folder, fromPath)) host.removeKnownFolder(folder);
   }
   for (const folder of folders) host.addKnownFolder(folder ? `${toPath}/${folder}` : toPath);
+}
+
+/**
+ * Re-indexes the Code assets a folder move relocated from their `.ts` as it is now (an edit made outside the editor
+ * since the last write included), rewriting a stored reference copy that differs, as a single asset's move does.
+ */
+async function indexMovedCodeAssets(
+  host: RegistryHost,
+  rootId: string,
+  storage: ProjectStorage,
+  blobs: BlobStore,
+  moved: ReadonlyArray<{ asset: { header: HassetHeader }; path: string }>,
+): Promise<void> {
+  for (const { asset, path } of moved) {
+    if (asset.header.type !== CODE_ASSET_TYPE) continue;
+    const source = (await readCodeSource(storage, path))?.source ?? null;
+    const stored = await syncStoredCodeReferences(storage, blobs, path, await storage.readBinary(path), source);
+    host.indexHeader(rootId, path, codeHeaderWithSourceReferences(stored, source), false, await host.statMtime(storage, path));
+  }
 }
 
 /**

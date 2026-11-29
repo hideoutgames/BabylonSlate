@@ -342,7 +342,9 @@ export class AssetRegistry {
     const pending = options.signal ? undefined : this.locatorRequests.get(guid);
     if (pending?.asset === asset) return pending.promise;
     const promise = (async () => {
-      const { header, locator } = await readAssetCatalog(this.storageForAsset(asset), asset.path, options);
+      const { header: stored, locator } = await readAssetCatalog(this.storageForAsset(asset), asset.path, options);
+      // A Code header's dependencies come from its `.ts` now, as at every other indexing.
+      const header = await headerFollowingCodeSource(this.storageForAsset(asset), asset.path, stored);
       options.signal?.throwIfAborted();
       const now = this.byGuid.get(guid);
       if (header.guid !== guid) throw new SourceRevisionChangedError(`Asset changed while resolving its catalog entry: ${guid}`);
@@ -1025,7 +1027,7 @@ export class AssetRegistry {
     // The same catalog indexed again (a save's re-index after a read already indexed its bytes) keeps the entry: its
     // identity is what in-flight reads check for a change, so replacing it would fail them for nothing. A locator's
     // revision digests the header, so an equal locator means an equal header, unless a Code asset's dependencies
-    // followed its `.ts` (`headerFollowingCodeSource`), which the locator does not cover.
+    // followed its `.ts` (`codeHeaderWithSourceReferences`), which the locator does not cover.
     const same = this.byGuid.get(header.guid);
     if (!placeholder && same && !same.placeholder && same.rootId === rootId && same.path === path &&
       this.byPath.get(path) === same && same.locator && locator && sameLocator(same.locator, locator) &&
