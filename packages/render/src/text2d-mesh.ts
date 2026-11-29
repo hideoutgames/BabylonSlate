@@ -14,11 +14,14 @@ import {
   parseText2DProperties,
   resolveText2DRenderer,
   text2DCharacterReveal,
+  text2DCharacterStarted,
   text2DLetterPoseAt,
+  text2DRevealTimelineFrom,
   type RichTextStyle,
   type SceneLayerHitTest,
   type Text2DProperties,
   type Text2DRenderer,
+  type Text2DRevealTimeline,
 } from "@haptic/core";
 import { applyAlbedoTexture, type MeshAssetContext } from "./mesh-assets";
 import {
@@ -45,6 +48,8 @@ import { applyOverlayVisualStyle, setOverlayLetterTint } from "./overlay-visual-
 import {
   combineText2DEffects,
   layoutText2DFromProperties,
+  text2DRevealedBlockShift,
+  text2DRevealedLineShift,
   type GlyphMetricsProvider,
   type Text2DEffectContext,
   type Text2DLayoutItem,
@@ -402,6 +407,46 @@ function hasBuiltInEffects(item: Text2DLayoutItem): boolean {
   );
 }
 
+/**
+ * Size To Revealed: where each line of a revealing text moves so the text lies as if only the letters that have started
+ * appearing were typed (`text2DRevealedLineShift`, `text2DRevealedBlockShift`). A letter counts from the moment it
+ * starts, so a fading letter never makes the text jitter. Every offset is 0 at full reveal. `pixelsPerUnit` rounds the
+ * offsets to whole pixels for a pixel font; 0 leaves them as they are.
+ */
+function typedLines(layout: Text2DLayout, pixelsPerUnit: number) {
+  const unitLine = new Int32Array(layout.revealCount);
+  const unitEnd = new Float64Array(layout.revealCount);
+  for (const item of layout.items) {
+    if (item.kind === "underline" || item.index >= layout.revealCount) continue;
+    unitLine[item.index] = item.line;
+    unitEnd[item.index] = item.advanceEnd;
+  }
+  const revealed = new Float64Array(layout.lines.length);
+  const snap = (value: number) => pixelsPerUnit > 0 ? Math.round(value * pixelsPerUnit) / pixelsPerUnit : value;
+  const typed = {
+    /** By line. */
+    shiftX: new Float64Array(layout.lines.length),
+    shiftY: 0,
+    place(progress: number, timeline: Text2DRevealTimeline) {
+      typed.shiftX.fill(0);
+      typed.shiftY = 0;
+      if (progress >= 1) return;
+      revealed.fill(0);
+      let present = 0;
+      // Starts never decrease along the text, so the started letters are the first ones.
+      for (let index = 0; index < layout.revealCount && text2DCharacterStarted(progress, index, timeline); index++) {
+        revealed[unitLine[index]!] = unitEnd[index]!;
+        present = unitLine[index]! + 1;
+      }
+      for (let line = 0; line < layout.lines.length; line++) {
+        typed.shiftX[line] = snap(text2DRevealedLineShift(layout, line, revealed[line]!));
+      }
+      typed.shiftY = snap(text2DRevealedBlockShift(layout, present));
+    },
+  };
+  return typed;
+}
+
 function attachEffects(
   scene: Scene,
   parent: Mesh,
@@ -409,8 +454,9 @@ function attachEffects(
   batches: readonly Mesh[],
   bundle: VisualBundle,
   properties: Text2DProperties,
-  characterCount: number,
+  layout: Text2DLayout,
   pixelsPerUnit: number,
+  pixel: boolean,
   isPaused?: () => boolean,
 ): void {
   let progress: number | undefined;
@@ -418,6 +464,7 @@ function attachEffects(
   const fade = modes.includes("fade");
   const scale = modes.includes("scale");
   const slide = modes.includes("slide");
+  const timeline = text2DRevealTimelineFrom(layout.revealCount, layout.pauses, properties);
   const entries = glyphs.map((entry) => ({
     ...entry,
     restScale: entry.mesh.scaling.clone(),
@@ -426,17 +473,20 @@ function attachEffects(
     slideOffset: 0,
     revealVisibility: 1,
     revealScale: 1,
+    typedX: 0,
+    typedY: 0,
     tintR: 1,
     tintG: 1,
     tintB: 1,
   }));
+  const typed = properties.appearSizeToRevealed && modes.length > 0 ? typedLines(layout, pixel ? pixelsPerUnit : 0) : null;
   const effectEntries = entries.filter((entry) => hasBuiltInEffects(entry.item));
   let poses: ArrayLike<number> = parseText2DLetterPoses(properties.letterPoses);
   const applyPose = (entry: (typeof entries)[number]) => {
     const { mesh, item, restRotation, restScale, sample, slideOffset } = entry;
     const pose = text2DLetterPoseAt(poses, item.index);
-    const x = item.x + sample.x + pose.offsetX / pixelsPerUnit;
-    const y = item.y + sample.y - slideOffset + pose.offsetY / pixelsPerUnit;
+    const x = item.x + entry.typedX + sample.x + pose.offsetX / pixelsPerUnit;
+    const y = item.y + entry.typedY + sample.y - slideOffset + pose.offsetY / pixelsPerUnit;
     const rotation = restRotation + sample.rotation + pose.rotation * Math.PI / 180;
     const scaleX = restScale.x * entry.revealScale * pose.scaleX;
     const scaleY = restScale.y * entry.revealScale * pose.scaleY;
@@ -458,18 +508,23 @@ function attachEffects(
   const applyReveal = (value: number) => {
     if (progress === value) return;
     progress = value;
+    typed?.place(value, timeline);
     for (const entry of entries) {
       const { item } = entry;
-      const reveal = text2DCharacterReveal(value, item.index, characterCount, properties);
+      const reveal = text2DCharacterReveal(value, item.index, timeline, properties.appearTransition);
       entry.revealVisibility = fade ? Math.max(0, Math.min(1, reveal)) : reveal !== 0 ? 1 : 0;
       entry.revealScale = scale ? Math.max(0, reveal) : 1;
       entry.slideOffset = slide ? (1 - reveal) * item.style.size / pixelsPerUnit : 0;
+      if (typed) {
+        entry.typedX = typed.shiftX[item.line] ?? 0;
+        entry.typedY = typed.shiftY;
+      }
       applyPose(entry);
     }
     // Batches exist only while no reveal mode is set, and then every character
     // is hidden until the whole timeline completes, so they share one sample.
     if (batches.length > 0) {
-      const visibility = text2DCharacterReveal(value, 0, characterCount, properties) !== 0 ? 1 : 0;
+      const visibility = text2DCharacterReveal(value, 0, timeline) !== 0 ? 1 : 0;
       for (const batch of batches) if (batch.visibility !== visibility) batch.visibility = visibility;
     }
   };
@@ -940,7 +995,6 @@ export function createText2DMesh(
     refreshText2DMaterials(parent, assets);
 
     if (rich) {
-      const count = layout.items.reduce((total, item) => Math.max(total, item.index + 1), 0);
       attachEffects(
         scene,
         parent,
@@ -948,8 +1002,9 @@ export function createText2DMesh(
         [...batches.values()].map((batch) => batch.mesh),
         bundle,
         parsed,
-        count,
+        layout,
         ppu,
+        pixel,
         options.isPaused ?? (() => assets?.paused === true),
       );
     }

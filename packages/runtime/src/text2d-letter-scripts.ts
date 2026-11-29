@@ -1,6 +1,6 @@
 import {
-  countText2DRevealCharacters, text2DCharacterReveal, text2DCustomAppearModeClassId,
-  text2DFormattedUnits, TEXT2D_LETTER_POSE_STRIDE, type Text2DProperties,
+  text2DCharacterReveal, text2DCustomAppearModeClassId, text2DFormattedText, text2DRevealTimelineFrom,
+  TEXT2D_LETTER_POSE_STRIDE, type Text2DFormattedUnit, type Text2DProperties, type Text2DRevealTimeline,
 } from "@haptic/core";
 import {
   EngineObject, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
@@ -29,7 +29,8 @@ type LetterState = {
   /** Text and scripted Classes the letters and instances were built for. */
   signature: string;
   properties: Text2DProperties;
-  count: number;
+  /** The reveal timeline of `properties`, which the Appear Modes' alphas follow. */
+  timeline: Text2DRevealTimeline;
   letters: PackedLetterObject[];
   modes: ScriptedClass[];
   effectCalls: EffectCall[];
@@ -227,7 +228,7 @@ export class Text2DLetterScripts {
       state.working.set(state.rest);
       for (const mode of state.modes) {
         for (const letter of state.letters) {
-          const alpha = text2DCharacterReveal(progress, letter.letterIndex, state.count, state.properties);
+          const alpha = text2DCharacterReveal(progress, letter.letterIndex, state.timeline, state.properties.appearTransition);
           host.invokeEvent(mode.classId, RICH_TEXT_LETTER_APPEAR_EVENT.exportName, mode.self, { letter, alpha });
         }
       }
@@ -312,7 +313,8 @@ export class Text2DLetterScripts {
     if (previous && previous.revision === revision) return previous;
     if (!previous && this.idle.get(component) === revision) return null;
     const properties = this.properties(component);
-    const units = text2DFormattedUnits(properties.text, undefined, { rich: true }).filter((unit) => unit.kind !== "lineBreak");
+    const formatted = text2DFormattedText(properties.text, undefined, { rich: true });
+    const units = formatted.units.filter((unit) => unit.kind !== "lineBreak");
     const modeIds = properties.appearModes.flatMap((mode) => text2DCustomAppearModeClassId(mode) ?? []);
     const effectIds = [...new Set(units.flatMap((unit) => unit.effects.custom?.map((effect) => effect.name) ?? []))];
     if (modeIds.length === 0 && effectIds.length === 0) {
@@ -326,9 +328,10 @@ export class Text2DLetterScripts {
       return null;
     }
     const signature = JSON.stringify([properties.text, modeIds]);
+    const timeline = text2DRevealTimelineFrom(formatted.count, formatted.pauses, properties);
     const state: LetterState = previous?.signature === signature
-      ? { ...previous, revision, properties, appearProgress: Number.NaN }
-      : this.build(component, previous, signature, properties, units, modeIds);
+      ? { ...previous, revision, properties, timeline, appearProgress: Number.NaN }
+      : this.build(component, previous, signature, properties, timeline, units, modeIds);
     state.revision = revision;
     this.states.set(component, state);
     return state;
@@ -339,7 +342,8 @@ export class Text2DLetterScripts {
     previous: LetterState | undefined,
     signature: string,
     properties: Text2DProperties,
-    units: ReturnType<typeof text2DFormattedUnits>,
+    timeline: Text2DRevealTimeline,
+    units: readonly Text2DFormattedUnit[],
     modeIds: readonly string[],
   ): LetterState {
     if (previous) for (const letter of previous.letters) letter.destroyed = true;
@@ -396,7 +400,7 @@ export class Text2DLetterScripts {
       return self ? [{ classId, self }] : [];
     });
     return {
-      revision: 0, signature, properties, count: countText2DRevealCharacters(properties), letters, modes,
+      revision: 0, signature, properties, timeline, letters, modes,
       effectCalls: [...effectCalls.values()], instances, rest, working, appear, appearProgress: Number.NaN,
       sent: previous?.sent ?? NO_POSES,
     };
