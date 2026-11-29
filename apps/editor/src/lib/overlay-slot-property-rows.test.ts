@@ -95,8 +95,13 @@ describe("transform groups", () => {
     expect(groups.zOrder.map((entry) => entry.id)).toEqual(["actor-z-order"]);
     expect(groups.size.map((entry) => entry.label)).toEqual(["Width", "Height"]);
     // The column's children fill its width by default: Width says why it cannot be set.
-    expect(groups.size[0]).toMatchObject({ disabled: true, status: "Fill sets the width" });
-    const height = groups.size[1]!;
+    // Empty, not the stored scale, which is not what draws.
+    expect(groups.size[0]).toMatchObject({ kind: "text", value: "", readOnly: true, disabled: true, status: "Fill sets the width" });
+    // Its Fill Size sets its height along the column too.
+    expect(groups.size[1]).toMatchObject({ kind: "text", value: "", disabled: true, status: "Fill sets the height" });
+    // An Auto slot is its own height along the column, whatever its alignment: Height edits its scale.
+    const auto = { ...doc.get("d"), layoutSlot: {} };
+    const height = overlayTransformGroups(transform(auto, (scale) => writes.push(scale)), [auto], doc.lookup).size[1]!;
     if (height.kind !== "number") throw new Error("expected a number row");
     height.onChange(2.5);
     expect(writes).toEqual([[1, 2.5, 1]]);
@@ -189,7 +194,8 @@ describe("component rows", () => {
     const transform = spatialTransformPropertyRows("inset", "2d", identitySerializedTransform(), () => {});
     const slotted = slottedComponentTransformRows(transform, inset, [hit, inset]);
     expect(slotted.map((entry) => entry.label)).toEqual(["Z-Order", "Width", "Height"]);
-    expect(slotted[2]).toMatchObject({ disabled: true, status: "Fill sets the height" });
+    expect(slotted[2]).toMatchObject({ kind: "text", value: "", disabled: true, status: "Fill sets the height" });
+    expect(slotted[1]).toMatchObject({ kind: "number", value: 1 });
     expect(slottedComponentTransformRows(transform, label, [hit, label]).map((entry) => entry.id)).toEqual(["inset-z-order"]);
   });
 });

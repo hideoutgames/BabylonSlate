@@ -89,6 +89,18 @@ const componentSizesToContent = (component: SerializedComponent) =>
   overlayClassSizesToContent(component.classId) && normalizeOverlayLayoutContainer(component.properties.layoutContainer)?.sizeToContent === true;
 const STC_STATUS = "Size To Content sets the size";
 
+/**
+ * Whether a slot fills its parent on each axis: Fill alignment, and on a stack's main axis also Size Fill (an Auto
+ * slot is the element's own size there, whatever its alignment).
+ */
+function slotFills(slot: ResolvedOverlaySlot, schema: OverlaySlotSchema): { width: boolean; height: boolean } {
+  const main = schema.kind === "stack" ? schema.axis : null;
+  return {
+    width: slot.horizontalAlignment === "fill" && (main !== "horizontal" || slot.size === "fill"),
+    height: slot.verticalAlignment === "fill" && (main !== "vertical" || slot.size === "fill"),
+  };
+}
+
 /** What a Fill or Size To Content sets of an element's own size, as the status a disabled Width or Height row shows. */
 function fillStatus(width: boolean, height: boolean, sized: boolean): { width?: string; height?: string } {
   if (sized) return { width: STC_STATUS, height: STC_STATUS };
@@ -206,13 +218,25 @@ export function overlaySizeLimitPropertyRows(actors: readonly SerializedActor[],
     (key, value) => update((actor) => withOverlayLayoutSize(actor, { ...normalizeOverlayLayoutSize(actor.layoutSize), [key]: value })));
 }
 
-/** A transform row split into Width and Height number rows (its X and Y), each disabled with `status` when layout sets it. */
+/**
+ * A row for an axis layout sizes (Fill, Size To Content): an empty disabled field that says why. The stored scale is
+ * not what draws, and the laid-out size is the viewport's, settled after this render, so neither is shown.
+ */
+const laidOutAxisRow = (id: string, label: string, reason: string): PropertyRow => ({
+  kind: "text", id, label, value: "", readOnly: true, disabled: true, status: reason, onChange: () => {},
+});
+
+/**
+ * A transform row split into Width and Height number rows (its X and Y); an axis layout sets is an empty disabled
+ * field with `status` saying why (`laidOutAxisRow`).
+ */
 function sizeRowsFrom(scale: PropertyRow | undefined, idPrefix: string, status: { width?: string; height?: string }): PropertyRow[] {
   if (!scale || scale.kind !== "vector3") return [];
-  const axisRow = (axis: 0 | 1, label: string, reason: string | undefined): PropertyRow => ({
+  const axisRow = (axis: 0 | 1, label: string, reason: string | undefined): PropertyRow => reason
+    ? laidOutAxisRow(`${idPrefix}-size-${axis ? "height" : "width"}`, label, reason) : ({
     kind: "number", id: `${idPrefix}-size-${axis ? "height" : "width"}`, label,
     value: Math.abs(scale.value[axis]), defaultValue: scale.defaultValue ? Math.abs(scale.defaultValue[axis]) : 1, min: 0, precision: 2,
-    mixed: scale.mixedAxes?.[axis] ?? false, disabled: Boolean(reason) || scale.disabled, ...(reason ? { status: reason } : {}),
+    mixed: scale.mixedAxes?.[axis] ?? false, disabled: scale.disabled,
     onChange: (value) => {
       const next = [...scale.value] as typeof scale.value;
       next[axis] = value;
@@ -240,10 +264,16 @@ export function overlayTransformGroups(rows: readonly PropertyRow[], actors: rea
   const textures = actors.some((actor) => actor.components.some((component) => component.classId === "2DTextureComponent"));
   let size: PropertyRow[] = [];
   if (visuals && scale) {
-    const slots = actors.map((actor) => resolveOverlaySlot(actor.layoutSlot, overlaySlotSchema(overlaySlotParent(actor, lookup)!)));
-    const status = fillStatus(slots.every((slot) => slot.horizontalAlignment === "fill"), slots.every((slot) => slot.verticalAlignment === "fill"), actors.every(sizesToContent));
-    // A Texture's own size is its pixels times its scale: it keeps its Scale row.
-    size = textures ? [{ ...scale, ...(status.width && status.height ? { disabled: true, status: status.width } : {}) }] : sizeRowsFrom(scale, "actor", status);
+    const fills = actors.map((actor) => {
+      const schema = overlaySlotSchema(overlaySlotParent(actor, lookup)!);
+      return slotFills(resolveOverlaySlot(actor.layoutSlot, schema), schema);
+    });
+    const status = fillStatus(fills.every((fill) => fill.width), fills.every((fill) => fill.height), actors.every(sizesToContent));
+    // A Texture's own size is its pixels times its scale: it keeps its Scale row, empty while layout sets both axes.
+    const laid = [status.width, status.height].filter(Boolean).join("; ");
+    size = !textures ? sizeRowsFrom(scale, "actor", status)
+      : status.width && status.height ? [laidOutAxisRow(scale.id, scale.label, status.width === status.height ? status.width : laid)]
+      : [{ ...scale, ...(laid ? { status: `${laid}; Scale sets the other axis` } : {}) }];
   }
   return { transform: rows.filter((row) => !layoutIds.has(row.id)), size, zOrder: rows.filter((row) => row.id === "actor-z-order") };
 }
@@ -307,10 +337,10 @@ export function slottedComponentTransformRows(rows: readonly PropertyRow[], comp
   const parent = parentComponentOf(component, siblings);
   const sized = componentSizesToContent(component);
   if (!parent) return rows.map((row) => sized && row.id.endsWith("-scale") ? { ...row, disabled: true, status: STC_STATUS } : row);
-  const slot = resolveOverlaySlot(component.properties.layoutSlot, overlaySlotSchemaForComponent(parent));
+  const schema = overlaySlotSchemaForComponent(parent), fills = slotFills(resolveOverlaySlot(component.properties.layoutSlot, schema), schema);
   const scale = rows.find((row) => row.id.endsWith("-scale"));
   const prefix = scale?.id.slice(0, -"-scale".length) ?? component.id;
   const size = isOverlayScaleSizedClass(component.classId) && component.classId !== "2DTextureComponent"
-    ? sizeRowsFrom(scale, prefix, fillStatus(slot.horizontalAlignment === "fill", slot.verticalAlignment === "fill", sized)) : [];
+    ? sizeRowsFrom(scale, prefix, fillStatus(fills.width, fills.height, sized)) : [];
   return [...rows.filter((row) => row.id.endsWith("-z-order")), ...size];
 }
