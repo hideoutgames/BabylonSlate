@@ -128,7 +128,7 @@ describe("MarginField", () => {
       />,
     );
     expect(combined().value).toBe("0, \u2014, 0, 0");
-    expect((screen.getByRole("textbox", { name: "Margin Top" }) as HTMLInputElement).value).toBe("Mixed Values");
+    expect((screen.getByRole("textbox", { name: "Margin Top" }) as HTMLInputElement).value).toBe("\u2014");
     const left = screen.getByRole("textbox", { name: "Margin Left" });
     fireEvent.focus(left);
     fireEvent.change(left, { target: { value: "5" } });
@@ -136,7 +136,7 @@ describe("MarginField", () => {
     fireEvent.blur(left);
     const top = screen.getByRole("textbox", { name: "Margin Top" });
     fireEvent.focus(top);
-    fireEvent.change(top, { target: { value: "Mixed Values+1" } });
+    fireEvent.change(top, { target: { value: "\u2014+1" } });
     expect(onItemValuesChange).toHaveBeenLastCalledWith([[0, 2, 0, 0], [0, 3, 0, 0]]);
     fireEvent.blur(top);
     typeCombined("3");

@@ -391,16 +391,19 @@ export function slottedComponentTransformRows(rows: readonly PropertyRow[], comp
   return [...rows.filter((row) => row.id.endsWith("-z-order")), ...size];
 }
 
-/** Components a slot resizes through their own properties (`resizeComponent` in the layout): texts, UI controls, Painters. */
+/** Components a slot resizes through their own properties (`resizeComponent` in the layout): texts, UI controls, Painters, Joysticks. */
 const RESIZED_TEXT = new Set(["2DTextComponent", "2DRichTextComponent"]);
-const resizedByProperties = (classId: string) => RESIZED_TEXT.has(classId) || isUIControl2DClass(classId) || classId === "2DPainterComponent";
+const JOYSTICK = "2DJoystickComponent";
+const resizedByProperties = (classId: string) => RESIZED_TEXT.has(classId) || isUIControl2DClass(classId) || classId === "2DPainterComponent" || classId === JOYSTICK;
+/** A Joystick takes the radius of the smaller side of the size its slot gives it, so a Fill on either axis sets it. */
+const RADIUS_STATUS = "Fill sets the radius";
 
 /** Which of a component's own axes layout sets, as the status a disabled row shows; with what it draws when known. */
 export type ComponentLayoutAxes = { width?: string; height?: string; size?: readonly [number, number]; pixelsPerUnit: number };
 
 /**
  * The axes of a component that a slot sizes through its own properties (a 2D Text's Wrap Width and Wrap Height, a UI
- * control's or Painter's Width and Height): an axis its own slot fills under a parent component, or, for a root part of
+ * control's or Painter's Width and Height, a Joystick's Background Radius): an axis its own slot fills under a parent component, or, for a root part of
  * a slotted actor without a root layout box, an axis the actor's slot fills (the actor's parts are resized to the
  * actor's cell). Null when layout sets neither.
  */
@@ -428,10 +431,15 @@ export function componentLayoutAxes(actor: SerializedActor, component: Serialize
 /**
  * A component's own size rows with the axes layout sets (`componentLayoutAxes`) disabled, saying why and showing the
  * laid-out size: a 2D Text's Wrap Width and Wrap Height in pixels, a UI control's or Painter's Width and Height in layer
- * units. Other rows pass through.
+ * units, a Joystick's Background Radius (half its laid-out smaller side). Other rows pass through.
  */
 export function withComponentLayoutAxes(rows: readonly PropertyRow[], actorId: string, component: SerializedComponent, axes: ComponentLayoutAxes | null | undefined): PropertyRow[] {
   if (!axes) return [...rows];
+  if (component.classId === JOYSTICK) {
+    const id = `${actorId}-${component.id}-radius`;
+    const radius = axes.size ? { value: Math.min(Math.abs(axes.size[0]), Math.abs(axes.size[1])) / 2, mixed: false } : undefined;
+    return rows.map((row) => row.id === id ? laidOutAxisRow(id, row.label, RADIUS_STATUS, radius) : row);
+  }
   const text = RESIZED_TEXT.has(component.classId);
   const keys: Record<"width" | "height", string> = text ? { width: "wrapWidth", height: "wrapHeight" } : { width: "width", height: "height" };
   const scale = text ? axes.pixelsPerUnit : 1;

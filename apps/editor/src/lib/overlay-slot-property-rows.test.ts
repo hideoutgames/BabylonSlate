@@ -281,6 +281,21 @@ describe("laid-out sizes", () => {
     const holderLaidOut = overlayLaidOut([holder], options);
     const slotted = slottedComponentTransformRows(spatialTransformPropertyRows("inset", "2d", identitySerializedTransform(), () => {}), inset, holder.components,
       { size: holderLaidOut.size("holder", "inset"), scale: holderLaidOut.scale("holder", "inset") });
+    // A Joystick filling a 1.5 high panel takes half the smaller side as its radius: 0.75, not its own 1.
+    const pad: SerializedComponent = { id: "pad", classId: "2DJoystickComponent", parentId: "hit", properties: { radius: 1, layoutSlot: { verticalAlignment: "fill" } } };
+    const stick = createActor("stick", "Stick", { classId: "SceneLayerActor", components: [{ ...hit, transform: { ...identitySerializedTransform(), scale: [5, 1.5, 1] } }, pad] });
+    const stickRows = componentPropertyRows("stick", pad, () => {}, {
+      ...context, actorComponents: () => stick.components,
+      componentLayoutAxes: (_id, component) => componentLayoutAxes(stick, component, () => undefined, overlayLaidOut([stick], options)),
+    });
+    expect(row(stickRows, "stick-pad-radius")).toMatchObject({ kind: "number", value: 0.75, disabled: true, status: "Fill sets the radius" });
+    // Unslotted, its Radius stays its own.
+    const free = row(componentPropertyRows("stick", { ...pad, parentId: null }, () => {}, {
+      ...context, actorComponents: () => stick.components,
+      componentLayoutAxes: (_id, component) => componentLayoutAxes(stick, component, () => undefined, overlayLaidOut([stick], options)),
+    }), "stick-pad-radius");
+    expect(free).toMatchObject({ kind: "number", value: 1 });
+    expect(free.disabled).toBeFalsy();
     // The 2 high panel less the 0.25 Top margin.
     expect(slotted[2]).toMatchObject({ kind: "number", value: 1.75, disabled: true, status: "Fill sets the height" });
   });

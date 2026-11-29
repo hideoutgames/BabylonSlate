@@ -142,4 +142,9 @@ describe("Mixed Values in numeric expressions", () => {
     expect(evaluateNumericExpression("Mixed Values", 7)).toBe(7);
     expect(evaluateNumericExpression("Mixed Valuez", 7)).toBeUndefined();
   });
+
+  it("takes the short mixed mark a narrow field shows the same way", () => {
+    expect(evaluateNumericExpression("—+1", 2)).toBe(3);
+    expect(evaluateNumericExpression("—", 7)).toBe(7);
+  });
 });

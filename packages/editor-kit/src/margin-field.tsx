@@ -4,6 +4,7 @@ import { Button } from "@haptic/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
 import { NumericDragField } from "./numeric-drag-field";
+import { MIXED_VALUES_MARK } from "./numeric-expression";
 import { SelectAllInput } from "./select-all-input";
 import {
   applyMarginEntry,
@@ -137,6 +138,8 @@ export function MarginField({
         aria-label={`${name} ${label}`}
         value={value[index]!}
         mixed={sideMixed}
+        // A side field is too narrow for Mixed Values: it shows the combined field's mark (and takes it in sums).
+        mixedLabel={MIXED_VALUES_MARK}
         itemValues={sideMixed ? sideItems : undefined}
         onItemsChange={sideMixed && items ? (values) => onItemValuesChange!(items.map((item, at) => withMarginSide(item, index, values[at]!))) : undefined}
         onItemsEnd={sideMixed && items ? (values) => onItemValuesCommit?.(items.map((item, at) => withMarginSide(item, index, values[at]!))) : undefined}
@@ -212,7 +215,8 @@ export function MarginField({
           id={sidesId}
           role="group"
           aria-label={`${name} Sides`}
-          className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 pr-7 pointer-coarse:pr-[var(--touch-target)]"
+          // The control column's full width: a narrow fixed label column, then each side's field to the row's right edge.
+          className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1"
         >
           {MARGIN_SIDES.flatMap((_, index) => side(index))}
         </div>
