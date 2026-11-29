@@ -729,6 +729,8 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Layer", typeId: "int", propertyKey: "layer" },
       { name: "Mask", typeId: "int", propertyKey: "mask" },
       { name: "Overlap Mask", typeId: "int", propertyKey: "overlapMask" },
+      // Measured by the renderer on demand (`InsideFrustumWatches` in the runtime), never stored on the component.
+      { name: "Inside Frustum", typeId: "bool", propertyKey: "insideFrustum", getOnly: true },
     ],
     functions: [GET_MATERIAL],
   },

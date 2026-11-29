@@ -66,6 +66,7 @@ import { exportProjectGameArtifact } from "./export-game-artifact";
 import { acquirePlayAssetSources, requiredProjectAssets } from "./play-asset-sources";
 import { createPlayContentService } from "./play-content-service";
 import { ProjectService } from "./project-service";
+import { classIdForGraphPath } from "./script-compiler";
 import { SourceControlService } from "./source-control-service";
 import { runProjectScene } from "../testing/run-project-scene";
 
@@ -233,6 +234,18 @@ describe("FeatureTest starter", () => {
     const spriteFrames = animations.filter((animation) => animation.source === "frames" && animation.frames.some((frame) => frame.spriteGuid));
     const sheets = animations.filter((animation) => animation.source === "sheet" && animation.sheet.textureGuid && animation.frames.length > 1);
     expect({ spriteFrames: spriteFrames.length > 0, sheets: sheets.length > 0 }).toEqual({ spriteFrames: true, sheets: true });
+  });
+
+  it("reads a placed Mesh component's Inside Frustum from a Class graph", async () => {
+    const registry = reopened.registry!;
+    const readers: string[] = [];
+    for (const asset of registry.list().filter((entry) => entry.header.type === "Class")) {
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      if (graph.nodes.some((node) => node.type === "variables.get" && node.data?.classId === "MeshComponent" &&
+        node.data?.propertyKey === "insideFrustum")) readers.push(classIdForGraphPath(asset.path));
+    }
+    const placed = new Set((await sceneDocuments()).flatMap((scene) => scene.actors.map((actor) => actor.classId)));
+    expect(readers.filter((classId) => placed.has(classId))).toEqual(["FT_RenderFrustumWatcher"]);
   });
 
   it("overrides the project's Post Processing in a Scene", async () => {

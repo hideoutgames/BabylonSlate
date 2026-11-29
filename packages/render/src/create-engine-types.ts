@@ -419,6 +419,8 @@ export interface CreateEngineOptions {
   onRagdollPoseCaptured?: (result: RagdollCaptureResult) => void;
   /** Reports changes to the visibility bitset of `whenVisible` animated actors so the worker can skip off-screen evaluation. */
   onAnimVisibility?: (visible: Uint32Array, maxSlotId: number) => void;
+  /** Inside Frustum: the watched components' bitset (`insideFrustum` control), when an answer or the newest watch changed. */
+  onInsideFrustum?: (inside: Uint32Array, maxWatchId: number, serial: number) => void;
   /** Reports the tick index polled from an attached shared-memory snapshot pair (for worker input stamping). */
   onSharedSnapshotTick?: (tickIndex: number) => void;
   onRuntimeOutputChanged?: (settings: RenderProjectSettings) => void;

@@ -489,6 +489,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const progress = services.text2DAppearProgress?.(object) ?? 1;
           return name === "isRevealed" ? progress === 1 : progress;
         }
+        if (name === "insideFrustum" && object instanceof ActorComponent && object.classId === "MeshComponent") {
+          return services.insideFrustum?.(object) ?? false;
+        }
         if (object instanceof ActorComponent && object.classId === "RenderTargetCaptureComponent" && name === "actorIds") {
           return host.canInvokeOwner(object) ? captureActorReferences(object, (id) => services.findActor?.(id)) : [];
         }
