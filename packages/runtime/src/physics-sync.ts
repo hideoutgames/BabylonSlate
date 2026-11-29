@@ -16,7 +16,7 @@ import {
   type Vec3,
   type TeleportOptions,
 } from "@haptic/physics";
-import { writeObservedPose, type Actor, type ActorComponent, type World, type WorldChangeObserver } from "@haptic/object-model";
+import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import {
   PhysicsChainComposer,
   PhysicsCompositionScratch,
@@ -42,7 +42,11 @@ import type { ModelContent } from "./physics-mesh-colliders";
 import { PhysicsQueryChannels } from "./physics-query-channels";
 import { PhysicsReadback, actorLocalPhysicsTransform } from "./physics-readback";
 import { componentOwners } from "./world-component-index";
+import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { SpriteClipPlayback, SpriteContent, TileContent } from "./physics-sprite-tile-colliders";
+
+/** What a physics world tells display interpolation. */
+export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track">;
 
 export { actorLocalPhysicsTransform } from "./physics-readback";
 
@@ -83,8 +87,6 @@ export class PhysicsWorldSync {
     string,
     { px: number; py: number; pz: number; rx: number; ry: number; rz: number; rw: number; settleTicks: number }
   >();
-  /** Actor currently written by `moveMovement`, whose own transform notification should not self-dirty `dirtyTransforms`. */
-  private suppressTransformDirtyActor: Actor | null = null;
   /** Reused linear velocity scratch for `movementBody`. */
   private readonly linearVelocityScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly characterByActor = new Map<string, string>();
@@ -175,6 +177,12 @@ export class PhysicsWorldSync {
   private readonly collisionOff = new Set<string>();
   /** Told when an actor's 2D light casters may have changed (its published set, or its Enable Collision). */
   private readonly collidersPublished: ((actor: Actor) => void) | undefined;
+  /** Display interpolation: told before physics writes a dynamic body's or a Movement character's pose. */
+  private readonly interpolation: PhysicsPoseTracker | undefined;
+  private readonly beforePoseWrite = (actor: Actor, actorId: string): void => {
+    // Kinematic bodies other than Movement's capsule follow their actor's per-frame value and are not blended.
+    if (this.dynamicBodyActors.has(actorId) || this.movementControllerDescriptors.has(actorId)) this.interpolation?.track(actor);
+  };
 
   private readonly worldObserver: WorldChangeObserver = {
     onActorSpawned: (actor) => {
@@ -219,7 +227,6 @@ export class PhysicsWorldSync {
       // (a camera, a prop without collision) is never queued: a participant it gains later marks structure.
       if (
         source === "script" &&
-        actor !== this.suppressTransformDirtyActor &&
         !this.dirtyTransforms.has(actor) &&
         this.participates(actor)
       ) {
@@ -324,6 +331,11 @@ export class PhysicsWorldSync {
       collisionPresets?: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[];
       /** Told when an actor's published collider set changes or its body retires (`publishedColliders`). */
       onCollidersPublished?: (actor: Actor) => void;
+      /**
+       * Display interpolation (`PhysicsInterpolation`): told just before a step writes the pose of a dynamic body or
+       * a Movement character to its actor. Omitted: poses show as each step leaves them.
+       */
+      interpolation?: PhysicsPoseTracker;
     },
   ) {
     this.backend = backend;
@@ -337,6 +349,7 @@ export class PhysicsWorldSync {
     this.observedLayerId = options?.sceneLayerId;
     this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff);
     this.collidersPublished = options?.onCollidersPublished;
+    this.interpolation = options?.interpolation;
     this.classifier = new PhysicsBodyClassifier(backend.kind, this.colliders.meshes);
     // Hosts read reassigned state (`actors`, `world`, `worldTransforms`, the
     // hosting map) through closures, never as captured values.
@@ -357,6 +370,7 @@ export class PhysicsWorldSync {
       candidateActors: () => this.candidateActors(),
       passTransforms: () => this.worldTransforms,
       updatePassBodyPose: this.updatePassBodyPose,
+      beforePoseWrite: this.beforePoseWrite,
     });
     this.channels = new PhysicsQueryChannels({
       structuralRevision: () => this.world?.structuralRevision ?? 0,
@@ -1678,12 +1692,9 @@ export class PhysicsWorldSync {
       cachedWorld.rotation.w = moved.rotation.w;
     }
     const local = actorLocalPhysicsTransform(moved, actor, transforms());
-    this.suppressTransformDirtyActor = actor;
-    try {
-      writeObservedPose(actor.transform, local.position, local.rotation);
-    } finally {
-      this.suppressTransformDirtyActor = null;
-    }
+    // A motor's move is physics' write: it does not re-dirty the actor's own body, and it is blended for display.
+    this.interpolation?.track(actor);
+    actor.writeTransformPoseFromPhysics(local.position, local.rotation);
     return { position: moved.position, velocity: moved.velocity, grounded: moved.grounded };
   }
 

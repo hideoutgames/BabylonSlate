@@ -25,7 +25,7 @@ import {
 } from "@haptic/physics";
 import type { RuntimeDiagnostic } from "./diagnostics";
 import { componentIdFromColliderPhysicsId } from "./physics-collider-id";
-import { PhysicsWorldSync } from "./physics-sync";
+import { PhysicsWorldSync, type PhysicsPoseTracker } from "./physics-sync";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { sceneRealizationCancelled } from "./scene-realization-work";
 import type { ScriptHost } from "./script-host";
@@ -69,6 +69,8 @@ interface RuntimePhysicsWorldsOptions {
   waterBlendDistance?: number;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`); every world resolves preset colliders with them. */
   collisionPresets?: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[];
+  /** Display interpolation every world reports its dynamic and Movement poses to. */
+  interpolation?: PhysicsPoseTracker;
 }
 
 const vec3 = (value: readonly number[]) => ({ x: value[0], y: value[1], z: value[2] });
@@ -123,6 +125,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private models = new Map<string, ModelPayload>();
   private _pixelsPerUnit = 100;
   private readonly collisionPresets: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[] | undefined;
+  private readonly interpolation: PhysicsPoseTracker | undefined;
   /** Installed union: on-demand answers overlaid by the latest `loadModels` meshes. */
   private complexMeshes = new Map<string, CollisionTriangleMesh>();
   private lastProvidedComplexMeshes: ReadonlyMap<string, CollisionTriangleMesh> = new Map();
@@ -172,6 +175,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.tilesets = options.tilesets;
     this.waterBlendDistance = normalizeWaterBlendDistance(options.waterBlendDistance);
     this.collisionPresets = options.collisionPresets;
+    this.interpolation = options.interpolation;
     this.mainSync = new PhysicsWorldSync(
       createSoftwarePhysicsBackend(this.worldKind, vec3(this.currentGravity)),
       {
@@ -181,6 +185,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         observesContacts: this.observesContacts,
         contactReportingRevision: this.getContactHandlersRevision,
         collisionPresets: this.collisionPresets,
+        interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics,
       },
@@ -353,6 +358,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       observesContacts: this.observesContacts,
       contactReportingRevision: this.getContactHandlersRevision,
       collisionPresets: this.collisionPresets,
+      interpolation: this.interpolation,
       onCollidersPublished: this.occludersChanged,
     });
     this.nativeLayerBackend = layerBackend;
@@ -407,6 +413,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         observesContacts: this.observesContacts,
         contactReportingRevision: this.getContactHandlersRevision,
         collisionPresets: this.collisionPresets,
+        interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       });
@@ -659,6 +666,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       observesContacts: this.observesContacts,
       contactReportingRevision: this.getContactHandlersRevision,
       collisionPresets: this.collisionPresets,
+      interpolation: this.interpolation,
       deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       skipEmptySteps: true,
     });

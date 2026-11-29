@@ -9,6 +9,7 @@ import {
   type World,
 } from "@haptic/object-model";
 import type { OwnerAdmission } from "./owner-admission";
+import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { SaveGameWorld } from "./save-game-world";
 import type { SceneRealizer } from "./scene-realizer";
@@ -32,6 +33,8 @@ interface SessionBoundariesHost {
   blocks(): Pick<SimulationBlocks, "active">;
   sceneRealizer(): Pick<SceneRealizer, "blocked" | "realizing" | "loadId">;
   physics(): Pick<RuntimePhysicsWorlds, "main">;
+  /** Display interpolation: Save Game stores a blended actor's true pose. */
+  physicsInterpolation(): Pick<PhysicsInterpolation, "copyTruePose">;
   actorHooks(): SceneActorHooks;
   canSpawnActorClass(classId: string): boolean;
   realizeActor(actor: Actor): void;
@@ -144,6 +147,7 @@ export class SessionBoundaries {
         for (const actor of actors) this.host.physics().main.teleportActor(actor, world);
         this.host.publishSnapshot();
       },
+      copyTruePose: (actor, out) => this.host.physicsInterpolation().copyTruePose(actor, out),
       reportError: (error) => { this.host.reportError(error); },
     });
     this.saveGameWorld = state;

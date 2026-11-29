@@ -1,5 +1,6 @@
 import { SaveGameError, newGuid, type SaveGameDefinition, type SaveGameValue, type Transform } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, type World } from "@haptic/object-model";
+import type { PhysicsPose } from "./physics-interpolation";
 
 interface SavedActor {
   id: string;
@@ -48,6 +49,11 @@ export interface SaveGameWorldHost {
   realize(actor: Actor): void;
   remove(actor: Actor): void;
   synchronize(actors: readonly Actor[]): void;
+  /**
+   * Fill `out` with the actor's true physics pose when display interpolation shows it at a blend
+   * (`PhysicsInterpolation.copyTruePose`); false when its transform is its true pose.
+   */
+  copyTruePose?(actor: Actor, out: PhysicsPose): boolean;
   reportError(error: unknown): void;
 }
 
@@ -237,6 +243,8 @@ export class SaveGameWorld {
     if (actor.destroyed) return saved;
     if (selected.transform) {
       saved.transform = structuredClone(actor.transform);
+      // A physics body shown between two steps saves where the latest step left it, not its blended display pose.
+      this.host.copyTruePose?.(actor, saved.transform);
       const parentGuid = actor.getVariable("parentId");
       const parent = typeof parentGuid === "string" ? this.host.world.findActor(parentGuid) : undefined;
       if (parent && !this.identity.has(parent) && this.host.isSpawned(parent)) {
