@@ -122,6 +122,8 @@ function texture(index: number): IndexedAsset {
 function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
   const root = projectContentRoot();
   docs.assetRegistry = {
+    isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
     getRoot: (id: string) => (id === "project" ? root : undefined),
     list: () => assets,
     folderTree: () => ({
@@ -442,6 +444,8 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
       ({ ...assets.find((asset) => asset.header.guid === guid)!, rootId, path: `${plugin.contentPath}/${relative}` }));
     const moveFolder = vi.fn(async () => {});
     docs.assetRegistry = {
+      isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
       getRoot: (id: string) => id === "project" ? root : { ...root, id, kind: "plugin", pathPrefix: plugin.contentPath },
       list: (filter?: { rootId?: string }) => assets.filter((asset) => !filter?.rootId || asset.rootId === filter.rootId),
       folderTree: (id: string) => id === "project"
@@ -544,6 +548,8 @@ describe("ContentBrowserWorkspace grid window", () => {
     docs.pluginDescriptors = [plugin];
     const root = projectContentRoot();
     docs.assetRegistry = {
+      isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
       getRoot: (id: string) => id === "project" ? root : { ...root, id, pathPrefix: plugin.contentPath },
       list: () => [],
       folderTree: (id: string) => id === "project" ? {
@@ -1348,6 +1354,8 @@ describe("ContentBrowserWorkspace grid window", () => {
     docs.pluginDescriptors = [plugin];
     const root = projectContentRoot();
     docs.assetRegistry = {
+      isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
       getRoot: (id: string) => id === "project" ? root : { ...root, id, pathPrefix: plugin.contentPath, readOnly: true },
       list: () => [],
       folderTree: (id: string) => ({ name: "assets", path: id === "project" ? "assets" : plugin.contentPath, children: [], assets: [] }),
@@ -1377,6 +1385,8 @@ describe("ContentBrowserWorkspace grid window", () => {
     const root = projectContentRoot();
     const assets = [top, shallow, deep, knight];
     docs.assetRegistry = {
+      isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
       getRoot: (id: string) => (id === "project" ? root : undefined),
       list: () => assets,
       folderTree: () => ({
