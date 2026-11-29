@@ -516,7 +516,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
       { id: "delete-track", label: "Delete Track", icon: <Trash2Icon />, variant: "destructive", testId: "timeline-row-menu-delete",
         // The track declares a dispatcher on the clip's class, so its Call, Bind and Unbind nodes break.
         onSelect: () => deleteCheck.requestDelete({
-          owner: ownerDocument ? { path: ownerDocument.ref.path, content: ownerDocument.content } : null,
+          owner: ownerDocument?.ref.path ? { path: ownerDocument.ref.path, content: ownerDocument.content } : null,
           targets: row.eventTrack ? [{ kind: "timelineTrack", clipId: clip.id, name: row.eventTrack.name }] : [],
           label: row.eventTrack?.name ?? "Track",
           perform: () => commitRef.current(removeTimelineEventTrack(clipRef.current, row.id)),
