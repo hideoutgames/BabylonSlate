@@ -54,6 +54,8 @@ export interface ExternalChangeDeps {
   sourceControlRef: RefObject<SourceControlService>;
   /** A reloaded document's earlier edits leave crash recovery. */
   journalBuffer: JournalBuffer;
+  /** Set once the edit pipeline exists; Class and Prefab instances follow reloaded documents. */
+  documentsReloadedRef: RefObject<(ids: readonly string[]) => void>;
 }
 
 /** Every path a classification found changed, added, deleted or reaching an open document. */
@@ -79,6 +81,7 @@ export function useExternalChanges({
   noteRegistryReread,
   sourceControlRef,
   journalBuffer,
+  documentsReloadedRef,
 }: ExternalChangeDeps) {
   const [externalChangePrompt, setExternalChangePrompt] =
     useState<ExternalChangeClassification | null>(null);
@@ -157,8 +160,9 @@ export function useExternalChanges({
       if (reads.contents.length > 0) void journalBuffer.flush();
       if (reads.deleted.length > 0) closeDocumentsForPathsRef.current(reads.deleted);
       bump();
+      if (reads.contents.length > 0) documentsReloadedRef.current(reads.contents.map(({ id }) => id));
     },
-    [bump, closeDocumentsForPathsRef, documentService, editSessionRef, journalBuffer, projectService],
+    [bump, closeDocumentsForPathsRef, documentService, documentsReloadedRef, editSessionRef, journalBuffer, projectService],
   );
 
   /**

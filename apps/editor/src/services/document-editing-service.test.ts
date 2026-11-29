@@ -301,7 +301,7 @@ describe("DocumentEditingService", () => {
       const sceneId = await open({ kind: "scene", path, label: "Level" }, { ...createDefaultScene("2d"), actors: [instance] });
       sourceControl.onOpenDocument(path);
 
-      await editing.syncPrefabInstances({ quiet: true });
+      await editing.syncPrefabInstances({ quiet: true, documentIds: [sceneId] });
       const synced = documents.getDocument(sceneId)!;
       expect((synced.content as SerializedScene).actors[0]!.components.map((component) => component.sourceId))
         .toEqual([sprite.id]);
@@ -341,7 +341,7 @@ describe("DocumentEditingService", () => {
     const opened = documents.getDocument(sceneId)!.content;
     saves.mockClear();
 
-    await editing.syncPrefabInstances({ quiet: true });
+    await editing.syncPrefabInstances({ quiet: true, documentIds: [sceneId] });
 
     expect(documents.getDocument(sceneId)!.content).toBe(opened);
     expect(editSession.getStack(sceneId).canUndo).toBe(true);
