@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { GlobalEventDetailsPanel, GlobalEventGraphPanel, globalEventPreviewGraph } from "./global-event-panels";
+import { GlobalEventDetailsPanel, GlobalEventGraphPanel } from "./global-event-panels";
+import { globalEventPreviewGraph } from "../lib/global-event-editing";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
