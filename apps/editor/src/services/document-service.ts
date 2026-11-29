@@ -416,7 +416,7 @@ export class DocumentService {
     this.pendingLoads.clear();
     for (const scope of this.assetScopes.values()) scope.dispose();
     this.assetScopes.clear();
-    // Text Editor tabs belong to the fields of the documents being dropped.
+    // Text Editor tabs edit the documents of the project being dropped.
     clearTextEditorSessions();
     const closedKinds = [...this.state.openDocuments.values()].map(
       (doc) => doc.ref.kind,
