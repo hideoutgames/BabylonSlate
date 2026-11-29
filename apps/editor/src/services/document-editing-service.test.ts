@@ -380,7 +380,9 @@ describe("DocumentEditingService", () => {
         path, rootId: "project",
         header: { type: "Class", name: path, guid: `guid:${path}`, parentClass, payload: classHeaderMeta({ components }) },
       }));
-      (project as unknown as { registry: unknown }).registry = { list: () => assets, getByPath: () => undefined, getByGuid: () => undefined };
+      (project as unknown as { registry: unknown }).registry = {
+        list: () => assets, getByPath: (path: string) => assets.find((asset) => asset.path === path), getByGuid: () => undefined,
+      };
       return assets;
     };
 
@@ -479,6 +481,26 @@ describe("DocumentEditingService", () => {
       await editing.syncPrefabsForSources([classRef]);
 
       expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]);
+    });
+
+    it("follows a closed Class changed on disk as one Undo step of the layer, and leaves an open Class to its own reload", async () => {
+      const { documents, editSession, editing, open, project } = createEditing();
+      const headers = withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor", components: [panel] }]);
+      await open(layerRef, layerWith(placed()));
+      await editing.syncPrefabInstances();
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel"]);
+
+      // What a rescan or a pull finds: the saved header now lists the label too.
+      headers[0]!.header.payload = classHeaderMeta({ components: [panel, label] });
+      await editing.syncAfterFilesChanged([classPath, "assets/Other.scene.hasset"]);
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]);
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(1);
+
+      // An open Class tab stays the template until its own reload.
+      await open(classRef, graph([panel, label]));
+      headers[0]!.header.payload = classHeaderMeta({ components: [panel] });
+      await editing.syncAfterFilesChanged([classPath]);
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]);
     });
 
     it("follows a Class reloaded from disk, and syncs a Scene Layer reloaded from disk as when opened", async () => {

@@ -1,4 +1,5 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AssetLoadError } from "@haptic/assets";
@@ -679,9 +680,22 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
             materialName: string | null;
           }
         >;
+        /** Where a component's stand-in centre falls in the canvas, as 0-1 fractions (top-left origin), for a test to click it. */
+        actorCanvasFraction: (componentId: string) => { x: number; y: number } | null;
       };
     };
     host.__hapticPrefabViewportTest = {
+      actorCanvasFraction: (componentId) => {
+        const mesh = engineRef.current?.editor?.sync.meshForActor(componentId);
+        const camera = mesh?.getScene().activeCamera;
+        if (!mesh || !camera) return null;
+        mesh.computeWorldMatrix(true);
+        const ndc = Vector3.TransformCoordinates(
+          mesh.getBoundingInfo().boundingBox.centerWorld,
+          camera.getViewMatrix().multiply(camera.getProjectionMatrix()),
+        );
+        return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
+      },
       diagnostics: () => {
         const handle = engineRef.current;
         if (!handle) return null;
