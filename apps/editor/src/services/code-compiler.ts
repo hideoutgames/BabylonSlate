@@ -5,12 +5,13 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import { documentId, normalizeCodeAsset } from "@haptic/core";
+import { documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
 import { ENGINE_BASE_CLASSES, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import {
   CODE_SOURCE_NODE_ID,
+  codeConsoleCommand,
   codeHeaderMeta,
   compileCodeAsset,
   type CodeAncestor,
@@ -152,13 +153,22 @@ export function codeRootClass(parentClassId: string, parentOf?: (classId: string
   return ancestry.find((id) => engineParentOf(id) !== undefined) ?? "Object";
 }
 
-/** `codeHeaderMeta` of a Code payload, reading its source with the tools (loaded on first use). */
-export async function codeHeaderMetaForSave(
+/**
+ * What a saved Code asset's header holds, reading its source with the tools (loaded on first use): its
+ * `codeHeaderMeta`, and for a Debug Command class the console command it registers (`codeConsoleCommand`).
+ */
+export async function codeHeaderForSave(
   payload: unknown,
   parentClassId: string | null | undefined,
   assets: readonly ClassAssetRef[] = [],
-): Promise<CodeHeaderMeta> {
+  classId = "",
+): Promise<{ meta: CodeHeaderMeta; consoleCommand?: ConsoleCommandMetadata }> {
   const tools = await loadCodeTools();
   const parent = parentClassId?.trim() || "Object";
-  return codeHeaderMeta(tools.analyze(normalizeCodeAsset(payload).source, parent), payload, codeRootClass(parent, classParentLookup(assets)));
+  const parentOf = classParentLookup(assets);
+  const analysis = tools.analyze(normalizeCodeAsset(payload).source, parent);
+  const meta = codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf));
+  const isCommand = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).includes("DebugCommand");
+  if (!isCommand || !classId) return { meta };
+  return { meta, consoleCommand: codeConsoleCommand(classId, analysis.methods.find((method) => method.name === "run")) };
 }

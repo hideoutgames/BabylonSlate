@@ -1,4 +1,4 @@
-import { isEditorUtilityObjectClass } from "@haptic/core";
+import { isClassAssetType, isEditorUtilityObjectClass } from "@haptic/core";
 import type { ClassPickerEntry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "./content-browser-helpers";
 
@@ -17,7 +17,7 @@ export function editorUtilityObjectClassEntries(
     },
   ];
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     const id = classIdFromClassAsset(asset);
     if (id === "EditorUtilityObject") continue;
     if (!isEditorUtilityObjectClass(id, parentOf)) continue;
