@@ -50,8 +50,9 @@ export function readVectorAsUnboxed(
   const expr = ctx.input(pinName);
   const axes = VEC_AXES[kind];
   const readAxis = (axis: string): string => {
-    if (kind === "rotator") return `${tmp}?.${axis} ?? 0`;
-    if (kind === "quat") return `${tmp}?.${axis} ?? ${axis === "w" ? "1" : "0"}`;
+    // Parenthesized: callers splice axes into arithmetic, where `a ?? 0 - b` reads as `a ?? (0 - b)`.
+    if (kind === "rotator") return `(${tmp}?.${axis} ?? 0)`;
+    if (kind === "quat") return `(${tmp}?.${axis} ?? ${axis === "w" ? "1" : "0"})`;
     return `${tmp}.${axis}`;
   };
   return makeUnboxed(kind, axes.map(readAxis), `${tmp} = (${expr})`);

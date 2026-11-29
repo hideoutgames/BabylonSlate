@@ -57,7 +57,8 @@ describe("behaviour-tree nodes", () => {
     const get = nodeById("bt.blackboard.get").codegen(
       mockCtx({ input: () => '"alert"' }),
     );
-    expect(get).toEqual({ out: 'ctx.getBlackboard("alert")' });
+    // A stored array or Map comes out shared, so a variable set from it never updates the Blackboard in place.
+    expect(get).toEqual({ out: '__cowShare(ctx.getBlackboard("alert"))' });
 
     const emits: string[] = [];
     nodeById("bt.blackboard.set").codegen(

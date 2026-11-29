@@ -14,6 +14,7 @@ import {
   type ExecTarget,
 } from "./compile-graph-index";
 import {
+  cowShared,
   emitBody,
   epochFragment,
   isLoopBodyReadOnlyFor,
@@ -26,6 +27,7 @@ import {
   type EmitAlong,
 } from "./compile-codegen-state";
 import { makeCtx } from "./compile-expressions";
+import { mayBeCowContainer } from "./cow-helpers";
 import { declareDataOuts, emitOutputProbe } from "./compile-statements";
 
 /**
@@ -33,6 +35,14 @@ import { declareDataOuts, emitOutputProbe } from "./compile-statements";
  * Each gets none, so a Break in its body leaves the With Break loop around it,
  * the loop the validator accepted the Break for.
  */
+/**
+ * Reads an element, key or value out of the iterated container: shared when the pin can hold an
+ * array or Map, which stays reachable from the container.
+ */
+function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expression: string) => string {
+  return mayBeCowContainer(findPin(node, pinId)?.type) ? (expression) => cowShared(s, expression) : (expression) => expression;
+}
+
 function pushLoop(s: CodegenState, kind: StructuredFlowMeta["kind"], opening: BodyLine): boolean {
   if (!isBreakableLoopKind(kind)) return false;
   s.loopStack.push({ label: `__loop_${s.nextLabel++}`, opening });
@@ -238,6 +248,7 @@ export function emitStructuredFlow(
     } else if (meta.kind === "forEach" || meta.kind === "forEachWithBreak") {
       const arrayExpr = ctx.input(meta.arrayPin);
       const elementSlot = ctx.output(meta.elementPin);
+      const element = elementRead(s, node, meta.elementPin);
       const source = `__src_${jsIdent(node.id)}`;
       const iter = `__i_${jsIdent(node.id)}`;
       const readOnly = isLoopBodyReadOnlyFor(s, node, meta.loopBodyPin, meta.arrayPin);
@@ -254,7 +265,7 @@ export function emitStructuredFlow(
         );
         if (s.instrumentLoops) emitBody(s, `        ${loopCheck(s, anchor.nodeId)}`, anchor);
         emitBody(s, `        ${indexSlot} = ${iter};`, anchor);
-        emitBody(s, `        ${elementSlot} = ${source}[${iter}];`, anchor);
+        emitBody(s, `        ${elementSlot} = ${element(`${source}[${iter}]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
         const breakable = pushLoop(s, meta.kind, opening);
         along(
@@ -279,7 +290,7 @@ export function emitStructuredFlow(
         );
         if (s.instrumentLoops) emitBody(s, `      ${loopCheck(s, anchor.nodeId)}`, anchor);
         emitBody(s, `      ${indexSlot} = ${iter};`, anchor);
-        emitBody(s, `      ${elementSlot} = ${snap}[${iter}];`, anchor);
+        emitBody(s, `      ${elementSlot} = ${element(`${snap}[${iter}]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
         const breakable = pushLoop(s, meta.kind, opening);
         along(
@@ -298,6 +309,8 @@ export function emitStructuredFlow(
       const mapExpr = ctx.input(meta.mapPin);
       const keySlot = ctx.output(meta.keyPin);
       const valueSlot = ctx.output(meta.valuePin);
+      const key = elementRead(s, node, meta.keyPin);
+      const value = elementRead(s, node, meta.valuePin);
       const iter = `__i_${jsIdent(node.id)}`;
       const readOnly = isLoopBodyReadOnlyFor(s, node, meta.loopBodyPin, meta.mapPin);
       emitBody(s, `  {`, anchor);
@@ -315,8 +328,8 @@ export function emitStructuredFlow(
         );
         if (s.instrumentLoops) emitBody(s, `        ${loopCheck(s, anchor.nodeId)}`, anchor);
         emitBody(s, `        ${indexSlot} = ${iter}++;`, anchor);
-        emitBody(s, `        ${keySlot} = ${keyVar};`, anchor);
-        emitBody(s, `        ${valueSlot} = ${valVar};`, anchor);
+        emitBody(s, `        ${keySlot} = ${key(keyVar)};`, anchor);
+        emitBody(s, `        ${valueSlot} = ${value(valVar)};`, anchor);
         emitOutputProbe(s, node, ctx);
         const breakable = pushLoop(s, meta.kind, opening);
         along(
@@ -343,8 +356,8 @@ export function emitStructuredFlow(
         );
         if (s.instrumentLoops) emitBody(s, `      ${loopCheck(s, anchor.nodeId)}`, anchor);
         emitBody(s, `      ${indexSlot} = ${iter};`, anchor);
-        emitBody(s, `      ${keySlot} = ${snap}[${iter}][0];`, anchor);
-        emitBody(s, `      ${valueSlot} = ${snap}[${iter}][1];`, anchor);
+        emitBody(s, `      ${keySlot} = ${key(`${snap}[${iter}][0]`)};`, anchor);
+        emitBody(s, `      ${valueSlot} = ${value(`${snap}[${iter}][1]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
         const breakable = pushLoop(s, meta.kind, opening);
         along(

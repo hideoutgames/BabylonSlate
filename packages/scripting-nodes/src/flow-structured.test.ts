@@ -510,6 +510,76 @@ describe("structured flow compile + runtime", () => {
     expect(stored).toEqual([1, 2, 1, 2]);
   });
 
+  it("snapshots For Each when a Pure Call read in the body can update the iterated array in place", () => {
+    const registry = createDefaultNodeRegistry();
+    const listProp = { variableName: "Items", typeId: "int", container: "array", implicitSelf: true };
+    // The called function: Items = Remove Array Item At(Items, 0), a linear in-place update.
+    const calleeGraph: LogicGraph = {
+      id: "dropFirst",
+      kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"),
+        node(registry, "get", "variables.get", listProp),
+        node(registry, "remove", "array.removeIndex", { "default:index": 0 }),
+        node(registry, "set", "variables.set", listProp),
+      ],
+      edges: [
+        edge("e1", "entry", "execOut", "remove", "execIn"),
+        edge("e2", "remove", "execOut", "set", "execIn"),
+        edge("e3", "get", "value", "remove", "array"),
+        edge("e4", "remove", "out", "set", "value"),
+      ],
+    };
+    const callee = compileGraph(calleeGraph, { assetGuid: "a", registry });
+    expect(callee.source).toContain("__arr_cow");
+    // Items = Append([1, 2, 3], 4) is uniquely owned; For Each Items logs the element, then a Pure Call's result.
+    const loopGraph: LogicGraph = {
+      id: "pureCallBody",
+      kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"),
+        node(registry, "make", "array.make", { count: 3, "default:item0": 1, "default:item1": 2, "default:item2": 3 }),
+        node(registry, "append", "array.append", { "default:item": 4 }),
+        node(registry, "set", "variables.set", listProp),
+        node(registry, "get", "variables.get", listProp),
+        node(registry, "loop", "flow.forEach"),
+        node(registry, "logElement", "debug.log"),
+        node(registry, "pureFn", "functions.call", {
+          classId: "Actor", functionName: "DropFirst", implicitSelf: true, pure: true,
+          pins: [{ name: "r", typeId: "int", direction: "out" }],
+        }),
+        node(registry, "logCall", "debug.log"),
+      ],
+      edges: [
+        edge("e1", "entry", "execOut", "set", "execIn"),
+        edge("e2", "make", "out", "append", "array"),
+        edge("e3", "append", "out", "set", "value"),
+        edge("e4", "set", "execOut", "loop", "execIn"),
+        edge("e5", "get", "value", "loop", "array"),
+        edge("e6", "loop", "loopBody", "logElement", "execIn"),
+        edge("e7", "loop", "element", "logElement", "message"),
+        edge("e8", "logElement", "execOut", "logCall", "execIn"),
+        edge("e9", "pureFn", "r", "logCall", "message"),
+      ],
+    };
+    const compiled = compileGraph(loopGraph, { assetGuid: "a", registry });
+    const vars = new Map<string, unknown>();
+    const logs: string[] = [];
+    const ctx = stubCtx({
+      logs,
+      self: { guid: "actor", destroyed: false },
+      getVariable: (k: string) => vars.get(k),
+      setVariable: (k: string, v: unknown) => vars.set(k, v),
+      invokeFunction: () => {
+        (loadModule(callee.source).run as (c: unknown) => void)(ctx);
+        return { r: 0 };
+      },
+    });
+    (loadModule(compiled.source).run as (c: unknown) => void)(ctx);
+    expect(logs).toEqual(["1", "0", "2", "0", "3", "0", "4", "0"]);
+    expect(vars.get("Items")).toEqual([]);
+  });
+
   it("iterates read-only For Each Map directly without __mapEntries while snapshotting mutating loops", () => {
     const registry = createDefaultNodeRegistry();
     const mapProp = { variableName: "Scores", typeId: "int", container: "map", keyTypeId: "string", implicitSelf: true };

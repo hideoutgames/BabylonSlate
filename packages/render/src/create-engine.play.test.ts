@@ -3858,6 +3858,74 @@ describe("Play createEngine view", () => {
     }
   });
 
+  it("re-lists the camera preview's meshes after a batched setMeshAssets rebuilds them", () => {
+    const engine = sharedEngine();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    // The preview RTT is not in the scene's texture list: read it from the draw that refreshes it.
+    const previewRenders = vi.spyOn(RenderTargetTexture.prototype, "render");
+    try {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+      handles.push(handle);
+      const camera = createActor("cam", "Camera", {
+        components: [{ id: "camera", classId: "CameraComponent", properties: { fieldOfView: 60 } }],
+      });
+      const sceneData = { ...createDefaultScene(), actors: [camera, createActor("a", "A", { components: [createMeshComponent("c1", "box")] })] };
+      handle.loadScene(sceneData);
+      handle.editor!.syncSelectionDebug({ sceneData, selectedActorIds: [camera.id] });
+      const preview = previewRenders.mock.contexts.at(-1) as RenderTargetTexture;
+      const previous = handle.editor!.sync.meshForActor("a")!;
+      expect(preview.renderList).toContain(previous);
+
+      // A Texture install rebuilds every mesh; inside the batch the rebuild waits for the batch's apply.
+      handle.batchEditorApply!(() => {
+        handle.setMeshAssets({ textureBytes: new Map([["tex-1", new Uint8Array([1, 2, 3, 4])]]) });
+      });
+
+      const rebuilt = handle.editor!.sync.meshForActor("a")!;
+      expect(previous.isDisposed()).toBe(true);
+      expect(rebuilt.isDisposed()).toBe(false);
+      expect(preview.renderList).toContain(rebuilt);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
+    } finally {
+      previewRenders.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-lists the camera preview's meshes after a loadScene rebuilds them", () => {
+    const engine = sharedEngine();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    // The preview RTT is not in the scene's texture list: read it from the draw that refreshes it.
+    const previewRenders = vi.spyOn(RenderTargetTexture.prototype, "render");
+    try {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+      handles.push(handle);
+      const camera = createActor("cam", "Camera", {
+        components: [{ id: "camera", classId: "CameraComponent", properties: { fieldOfView: 60 } }],
+      });
+      const withMesh = (meshKind: string) =>
+        ({ ...createDefaultScene(), actors: [camera, createActor("a", "A", { components: [createMeshComponent("c1", meshKind)] })] });
+      const sceneData = withMesh("box");
+      handle.loadScene(sceneData);
+      // The editor re-syncs the selection for a new scene before its apply reaches the viewport.
+      handle.editor!.syncSelectionDebug({ sceneData, selectedActorIds: [camera.id] });
+      const preview = previewRenders.mock.contexts.at(-1) as RenderTargetTexture;
+      const previous = handle.editor!.sync.meshForActor("a")!;
+      expect(preview.renderList).toContain(previous);
+
+      handle.loadScene(withMesh("sphere"));
+
+      const rebuilt = handle.editor!.sync.meshForActor("a")!;
+      expect(previous.isDisposed()).toBe(true);
+      expect(rebuilt.isDisposed()).toBe(false);
+      expect(preview.renderList).toContain(rebuilt);
+      expect(preview.renderList!.filter((mesh) => mesh.isDisposed())).toEqual([]);
+    } finally {
+      previewRenders.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("awaits a rendering-quality replaced post-process generation at shared teardown", async () => {
     const engine = sharedEngine();
     const document = createDefaultMaterialDocument("Blur", "postProcess");
