@@ -1,5 +1,6 @@
 export { AssetReferenceNode, assetReferenceNodeTypes, assetReferenceEdgeTypes } from "./asset-reference-node";
 export * from "./graph-editor";
+export { searchPaletteNodes } from "./node-palette-search";
 export {
   estimateGraphNodeSize,
   graphNodesBounds,

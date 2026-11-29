@@ -7,6 +7,7 @@ import {
   type AnimEvalState,
   type AnimGraphDocument,
   type AnimGraphVariable,
+  type AnimStateFacts,
 } from "@haptic/anim-graph";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import type { GraphRunEvent, GraphRunTrace } from "@haptic/graph-ui";
@@ -80,6 +81,11 @@ export class AnimGraphPreviewSession {
   private readonly listeners = new Set<() => void>();
   private readonly runListeners = new Set<(run: GraphRunEvent) => void>();
   private readonly holdListeners = new Set<(held: boolean) => void>();
+  private cachedCallbacks: {
+    host: ScriptHost | null;
+    guid: string;
+    inputs: Pick<NonNullable<Parameters<typeof evaluateAnimGraph>[3]>, "decideTransition" | "poseData">;
+  } | null = null;
   private readonly variableStore: VariableStore = {
     getVariable: (name) => this.values[name],
     setVariable: (name, value) => {
@@ -129,7 +135,7 @@ export class AnimGraphPreviewSession {
   /**
    * Loads the graph's compiled rule and pose-data scripts into a fresh host; the previous one keeps running until then.
    * The preview runs on its own whenever its window shows, so it never loads a script carrying a trust-gated node
-   * (Execute JavaScript, or a pure Extension node a rule may hold): that code runs only in Play, under Workspace Trust.
+   * (Execute Script, or a pure Extension node a rule may hold): that code runs only in Play, under Workspace Trust.
    */
   async loadScripts(bundles: readonly ScriptBundleEntry[]): Promise<void> {
     const generation = ++this.hostGeneration;
@@ -144,28 +150,52 @@ export class AnimGraphPreviewSession {
     this.host = host;
   }
 
+  private evaluationCallbacks(host: ScriptHost | null, guid: string) {
+    if (this.cachedCallbacks && this.cachedCallbacks.host === host && this.cachedCallbacks.guid === guid) {
+      return this.cachedCallbacks.inputs;
+    }
+    const ruleExtras: { variableStore: VariableStore; animFacts?: AnimStateFacts } = {
+      variableStore: this.variableStore,
+    };
+    const poseExtras: { variableStore: VariableStore; animFacts?: AnimStateFacts } = {
+      variableStore: this.variableStore,
+    };
+    const inputs: Pick<NonNullable<Parameters<typeof evaluateAnimGraph>[3]>, "decideTransition" | "poseData"> = {
+      // A rule not loaded yet (or that failed to compile) holds its transition shut, rather than passing as a game's
+      // missing rule would.
+      decideTransition: (transition, facts) => {
+        if (!host) return CLOSED_RULE;
+        ruleExtras.animFacts = facts;
+        return host.invokeAnimRule(animRuleScriptClassId(guid, transition.id), null, ruleExtras) ?? CLOSED_RULE;
+      },
+      poseData: (key, facts) => {
+        if (!host) return undefined;
+        if (facts) poseExtras.animFacts = facts;
+        else delete poseExtras.animFacts;
+        return host.invokeAnimPose(animPoseScriptClassId(guid, key), null, poseExtras);
+      },
+    };
+    this.cachedCallbacks = { host, guid, inputs };
+    return inputs;
+  }
+
   /** Advances the graph by `dtSeconds` of game time (already scaled by Speed), or 0 to show where it stands. */
   tick(dtSeconds: number): void {
     const doc = this.doc;
     if (!doc) return;
     const previous = this.snapshot.state;
-    const host = this.host;
-    const guid = this.graphGuid;
-    const state = evaluateAnimGraph(doc, previous, Math.max(0, dtSeconds), {
-      // A rule not loaded yet (or that failed to compile) holds its transition shut, rather than passing as a game's
-      // missing rule would.
-      decideTransition: (transition, facts) =>
-        host?.invokeAnimRule(animRuleScriptClassId(guid, transition.id), null, { variableStore: this.variableStore, animFacts: facts })
-          ?? CLOSED_RULE,
-      poseData: (key, facts) =>
-        host?.invokeAnimPose(animPoseScriptClassId(guid, key), null, {
-          variableStore: this.variableStore,
-          ...(facts ? { animFacts: facts } : {}),
-        }),
-    });
+    const state = evaluateAnimGraph(
+      doc,
+      previous,
+      Math.max(0, dtSeconds),
+      this.evaluationCallbacks(this.host, this.graphGuid),
+    );
     this.publish({ state, values: this.values });
     if (!this.snapshot.active) return;
-    const nodes = [state.stateId, ...Object.keys(state.blendWeights).filter((id) => id !== state.stateId && state.blendWeights[id]! > 0)];
+    const nodes: string[] = [state.stateId];
+    for (const id in state.blendWeights) {
+      if (id !== state.stateId && state.blendWeights[id]! > 0) nodes.push(id);
+    }
     const edge = previous && previous.stateId !== state.stateId
       ? animTransitionEdgeId(doc.stateMachine.transitions, previous.stateId, state.stateId)
       : undefined;
@@ -221,6 +251,7 @@ export class AnimGraphPreviewSession {
   dispose(): void {
     this.hostGeneration += 1;
     this.host = null;
+    this.cachedCallbacks = null;
     this.listeners.clear();
     this.runListeners.clear();
     this.holdListeners.clear();

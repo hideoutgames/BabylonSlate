@@ -91,4 +91,42 @@ describe("rotator nodes", () => {
     });
     expect(logged).toEqual([expected]);
   });
+
+  // A boxed A read through a nullish default must stay one operand of `A - B` when B is unboxed.
+  it.each([
+    [{ pitch: 10, yaw: 20, roll: 30 }, "true"],
+    [{ pitch: 0, yaw: 0, roll: 0 }, "false"],
+  ])("Nearly Equal Rotator compares a boxed A with an unboxed Make Rotator B (B %o)", (b, expected) => {
+    const registry = createDefaultNodeRegistry();
+    const rotatorVar = { variableName: "Aim", typeId: "rotator", implicitSelf: true };
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "getA", "variables.get", rotatorVar),
+        node(registry, "makeB", "struct.makeRotator", { "default:pitch": b.pitch, "default:yaw": b.yaw, "default:roll": b.roll }),
+        node(registry, "eq", "rotator.nearlyEqual"),
+        node(registry, "log", "debug.log"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "getA", sourcePinId: "value", targetNodeId: "eq", targetPinId: "a" },
+        { id: "e3", sourceNodeId: "makeB", sourcePinId: "out", targetNodeId: "eq", targetPinId: "b" },
+        { id: "e4", sourceNodeId: "eq", sourcePinId: "out", targetNodeId: "log", targetPinId: "message" },
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    // The unboxed comparison, not the boxed `__rot_nearlyEqual` helper.
+    expect(compiled.source).not.toContain("__rot_nearlyEqual");
+    const body = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+    const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => void;
+    const logged: string[] = [];
+    onBeginPlay({
+      getVariable: () => ({ pitch: 10, yaw: 20, roll: 30 }),
+      formatValue: String,
+      log: (_severity: string, _category: string, message: string) => logged.push(message),
+    });
+    expect(logged).toEqual([expected]);
+  });
 });

@@ -1,10 +1,10 @@
-import type { TrustGateKind } from "@haptic/core";
+import type { ScriptBodyTransform, TrustGateKind } from "@haptic/core";
 import type { PinType } from "./types";
 import type { GraphNode, GraphPin, LogicGraph } from "./ir";
 import { registerDevelopmentOnlyByDefaultTypeId } from "./development-only";
 import type { StructuredFlowMeta } from "./structured-flow";
 
-/** 1-based line in a hoist chunk mapped to an ExecuteJavaScript body line. */
+/** 1-based line in a hoist chunk mapped to an Execute Script body line. */
 export type HoistBodyAnchor = {
   relativeLine: number;
   bodyLine: number;
@@ -61,6 +61,11 @@ export type CodegenContext = {
    */
   isOutputWired?(pinId: string): boolean;
   /**
+   * True when an outgoing edge reads the output pin with this id. Unlike
+   * `isOutputWired`, execution tracing and breakpoints do not count.
+   */
+  hasOutputConsumer?(pinId: string): boolean;
+  /**
    * Deduplicate and hoist an immutable module-scope constant (`Object.freeze(...)`),
    * returning its identifier so hot loops allocate nothing for constant fallbacks.
    */
@@ -83,7 +88,7 @@ export type CodegenContext = {
   /** Emit a statement with an optional anchor override. */
   emit(statement: string, anchorNodeId?: string): void;
   /**
-   * Hoist a module-scope function (ExecuteJavaScript).
+   * Hoist a module-scope function (Execute Script).
    * `bodyAnchors` are 1-based lines within this chunk that map to the user body.
    */
   hoist(
@@ -95,6 +100,8 @@ export type CodegenContext = {
    * `(yield <thenable>)`, never `await`. Latent definitions are marked automatically.
    */
   requestAsync(): void;
+  /** The compile's `transformScriptBody`: strips an Execute Script body's types, keeping its lines. */
+  transformScriptBody?: ScriptBodyTransform;
   /**
    * True when Call Function should `await` the target (Delay or other latent
    * work inside that Function).

@@ -245,6 +245,72 @@ describe("EditorDebugOverlay", () => {
     return handle;
   }
 
+  it("re-lists its preview's meshes on the next drawn tick after the scene's meshes change, kept through hidden and paused ticks", async () => {
+    const { scene } = createHandle();
+    const kept = MeshBuilder.CreateBox("kept", {}, scene);
+    const replaced = MeshBuilder.CreateBox("replaced", {}, scene);
+    let now = 0;
+    let shown = true;
+    const overlay = new EditorDebugOverlay(scene, { now: () => now, previewFrameRate: () => 2, isShown: () => shown });
+    overlay.sync({ sceneData: sceneWith([cameraActor()]), selectedActorIds: ["cam"] });
+    const rtt = overlay.previewTexture!;
+    expect(rtt.renderList).toEqual(expect.arrayContaining([kept, replaced]));
+
+    // A rebuild nobody reports: one mesh disposed, one created; nothing calls refreshRenderTargets.
+    replaced.dispose();
+    const created = MeshBuilder.CreateBox("created", {}, scene);
+    // Babylon notifies an addition a deferral late; let it arrive so the observer, not only the count, marks the list.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // A tick that does not draw (off screen, paused, or before the interval) keeps the stale mark.
+    shown = false;
+    now = 500;
+    overlay.tick();
+    overlay.setPaused(true);
+    shown = true;
+    now = 1000;
+    overlay.tick();
+    expect(overlay.previewRenderCount).toBe(1);
+    // The mesh count is unchanged (one out, one in): only the observers' mark can make the next draw re-filter.
+    overlay.setPaused(false);
+    now = 1500;
+    overlay.tick();
+    expect(overlay.previewRenderCount).toBe(2);
+    expect(rtt.renderList).toContain(kept);
+    expect(rtt.renderList).toContain(created);
+    expect(rtt.renderList).not.toContain(replaced);
+    overlay.dispose();
+  });
+
+  it("re-lists an addition drawn before Babylon notifies it", () => {
+    const { scene } = createHandle();
+    let now = 0;
+    const overlay = new EditorDebugOverlay(scene, { now: () => now, previewFrameRate: () => 2 });
+    overlay.sync({ sceneData: sceneWith([cameraActor()]), selectedActorIds: ["cam"] });
+    const created = MeshBuilder.CreateBox("created", {}, scene);
+    now = 500;
+    overlay.tick();
+    expect(overlay.previewTexture!.renderList).toContain(created);
+    overlay.dispose();
+  });
+
+  it("observes the scene's meshes with one observer pair however often a lens is selected, and none once stopped", () => {
+    const { scene } = createHandle();
+    const observers = () => [scene.onNewMeshAddedObservable.observers.length, scene.onMeshRemovedObservable.observers.length];
+    // Babylon unregisters a removed observer a deferral later; `hasObservers` already leaves it out.
+    const observed = () => [scene.onNewMeshAddedObservable.hasObservers(), scene.onMeshRemovedObservable.hasObservers()];
+    expect(observed()).toEqual([false, false]);
+    const overlay = new EditorDebugOverlay(scene, { now: () => 0 });
+    const sceneData = sceneWith([cameraActor(), captureActor()]);
+    for (const selected of [["cam"], [], ["rt"], ["cam"], []]) {
+      overlay.sync({ sceneData, selectedActorIds: selected });
+      expect(observers()).toEqual([1, 1]);
+    }
+    overlay.stop();
+    expect(observed()).toEqual([false, false]);
+    overlay.dispose();
+    expect(observed()).toEqual([false, false]);
+  });
+
   it("creates frustum lines and a preview RTT at the configured rate when a camera actor is selected", () => {
     const { scene } = createHandle();
     const helper = createEditorCameraModel(scene, "other-camera-helper");

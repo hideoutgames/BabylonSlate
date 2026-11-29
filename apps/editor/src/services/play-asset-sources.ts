@@ -109,7 +109,7 @@ export interface PlayAssetSourceHost {
   verifiedRevisions?: Map<string, string>;
   /**
    * Workspace Trust for trust-gated nodes (`EditorExtensionService.assertTrustGatedNodesAllowed`):
-   * called with what the compiled scripts carry (Execute JavaScript, Open URL, Extension nodes) before
+   * called with what the compiled scripts carry (Execute Script, Open URL, Extension nodes) before
    * any acquisition (the startup set and every later slot) publishes them; it throws to refuse.
    * Omitted, every such script is refused, so a host cannot run one without deciding.
    */

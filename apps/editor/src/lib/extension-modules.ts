@@ -1,4 +1,5 @@
 import type { ExtensionCodeFile } from "@haptic/assets";
+import { loadSucrase } from "./typescript-strip";
 import { applyPlatformDirectives, EXTENSION_HOST_MODULE, type ExtensionModule, type ExtensionModuleBundle, type PlatformSymbol } from "@haptic/core";
 
 type Sucrase = typeof import("sucrase");
@@ -116,7 +117,7 @@ export async function linkExtensionModules(
   symbols: ReadonlySet<PlatformSymbol>,
 ): Promise<ExtensionModuleBundle> {
   // Loaded only when extension code is linked, never with the editor route.
-  const [sucrase, acorn] = await Promise.all([import("sucrase"), import("acorn")]);
+  const [sucrase, acorn] = await Promise.all([loadSucrase(), import("acorn")]);
   const sources = new Map(files.map((file) => [file.path, file.source]));
   if (!/\.(?:ts|js)$/.test(entry)) throw new Error("Extension entries must be JavaScript (.js) or TypeScript (.ts) files.");
   if (!sources.has(entry)) throw new Error(`Extension entry is missing: ${entry}`);

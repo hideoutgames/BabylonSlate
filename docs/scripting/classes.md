@@ -4,7 +4,7 @@ A Class defines a kind of object: its parent class, variables, functions, events
 
 ## Create a class
 
-1. In the **Content Browser**, choose **New Asset > Scripting > Class**.
+1. In the **Content Browser**, choose **New Asset > Class**.
 2. Enter a **Name**.
 3. Pick a **Parent Class**. Engine classes are listed first; your own classes appear under the class they inherit from.
 4. Choose **Create**, then double-tap the new asset to open it.

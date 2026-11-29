@@ -18,6 +18,7 @@ import {
   accessLocation,
   allocGuardTemp,
   allocScalarTemp,
+  cowShared,
   emitBody,
   emptyMapSentinel,
   loopCheck,
@@ -35,7 +36,7 @@ function pooledDefault(s: CodegenState, type: GraphPin["type"]): string {
     type,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteJavaScript,
+    !s.hasExecuteScript,
   );
 }
 
@@ -79,7 +80,7 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
     undefined,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteJavaScript,
+    !s.hasExecuteScript,
   );
   s.exprCache.set(key, lit);
   return lit;
@@ -308,6 +309,9 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       if (s.traceExecution || s.checkBreakpoints) return true;
       return s.index.outgoing(node.id).some((edge) => edge.sourcePinId === pinId);
     },
+    hasOutputConsumer(pinId) {
+      return s.index.outgoing(node.id).some((edge) => edge.sourcePinId === pinId);
+    },
     poolConstant(literal) { return poolFrozenConstant(s, literal); },
     allocTemp() { return allocScalarTemp(s); },
     isLinearSelfUpdate: s.linearSelfUpdates.has(node.id),
@@ -363,6 +367,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       s.isAsync = true;
     },
     isLatentFunction: s.options.isLatentFunction,
+    transformScriptBody: s.options.transformScriptBody,
   };
 }
 
@@ -409,9 +414,10 @@ export function ensurePure(s: CodegenState, node: GraphNode) {
       // neither does a plain read (`ctx.deltaSeconds`, an output slot), which costs less.
       const memoized = s.sharedOutputs.has(`${node.id}:${outPin.id}`) &&
         !PLAIN_READ.test(guarded) && !s.pureExpressions.isConstant(node, outPin);
+      const value = s.fannedOutContainers.has(`${node.id}:${outPin.id}`) ? cowShared(s, guarded) : guarded;
       const expression = memoized
-        ? memoExpression(s, `out:${node.id}:${outPin.id}`, guarded)
-        : s.pureExpressions.expression(node, outPin, guarded);
+        ? memoExpression(s, `out:${node.id}:${outPin.id}`, value)
+        : s.pureExpressions.expression(node, outPin, value);
       s.exprCache.set(`${node.id}:${outPin.id}`, tracedPureOutput(s, node, outPin, expression));
     }
   }

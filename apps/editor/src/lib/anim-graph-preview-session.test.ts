@@ -58,7 +58,7 @@ describe("AnimGraphPreviewSession", () => {
   });
 
   it.each([
-    { nodeId: "js", kind: "executeJavaScript" as const, title: "Execute JavaScript" },
+    { nodeId: "js", kind: "executeScript" as const, title: "Execute Script" },
     { nodeId: "ext", kind: "extension" as const, title: "Read Sensor" },
   ])("never loads a rule script that carries a trust-gated node ($title), as the preview runs without a click", async (gated) => {
     const doc = locomotion();
@@ -98,6 +98,27 @@ describe("AnimGraphPreviewSession", () => {
     ]);
     session.setPlaying(false);
     expect(holds).toEqual([false, true]);
+  });
+
+  it("keeps lighting a state it stays in on every tick, as each run's highlight fades, and lights nothing paused or closed", async () => {
+    const session = await startSession();
+    const runs: GraphRunEvent[] = [];
+    session.runTrace.subscribe((run) => runs.push(run));
+    session.setActive(true);
+    session.tick(ANIM_PREVIEW_STEP_SECONDS);
+    session.tick(ANIM_PREVIEW_STEP_SECONDS);
+    session.tick(ANIM_PREVIEW_STEP_SECONDS);
+    expect(runs).toEqual([
+      { nodes: ["idle"], edges: [] },
+      { nodes: ["idle"], edges: [] },
+      { nodes: ["idle"], edges: [] },
+    ]);
+    session.setPlaying(false);
+    session.advanceRealTime(ANIM_PREVIEW_STEP_SECONDS);
+    session.setPlaying(true);
+    session.setActive(false);
+    session.advanceRealTime(ANIM_PREVIEW_STEP_SECONDS);
+    expect(runs).toHaveLength(3);
   });
 
   it("advances real time only while playing, scaled by Speed, and Step advances one tick and pauses", async () => {

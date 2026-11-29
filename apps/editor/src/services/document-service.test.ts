@@ -16,7 +16,7 @@ import {
   type DocumentRevisions,
 } from "./document-service";
 import { ProjectService } from "./project-service";
-import { getTextEditorSession, upsertTextEditorSession } from "./text-editor-sessions";
+import { clearTextEditorSessions, getTextEditorSession, upsertTextEditorSession } from "./text-editor-sessions";
 
 function activeDocument(service: DocumentService) {
   const id = service.getState().activeDocumentId;
@@ -44,7 +44,8 @@ describe("DocumentService Text Editor tabs", () => {
   function addSession(source: string) {
     upsertTextEditorSession({
       id: sessionId(source), sourceDocumentId: source, title: "Formula", mode: "formula",
-      value: "y = 1", readOnly: false, names: [], error: null, commit: () => {},
+      binding: { source: { kind: "graph", path: source.slice("graph:".length) }, field: { kind: "graph-node", property: "formula", location: { graph: "logic" }, functionId: null, nodeId: "n1" } },
+      value: "y = 1", readOnly: false, names: [], error: null, fieldMounted: true,
     });
   }
 
@@ -82,6 +83,35 @@ describe("DocumentService Text Editor tabs", () => {
     expect(service.getState().tabOrder).toEqual([CONTENT_BROWSER_ID, graph]);
     expect(service.getState().activeDocumentId).toBe(graph);
     expect(getTextEditorSession(sessionId(graph))).toBeUndefined();
+  });
+
+  it("follows its document to a new path: the session edits the moved asset and the tab keeps its place", async () => {
+    const service = new DocumentService();
+    service.ensureContentBrowserTab();
+    const graph = await service.openDocument(createMockProjectService(), { kind: "graph", path: MAIN_CLASS_FILE, label: "Main" });
+    addSession(graph);
+    addSession("graph:assets/Other.class.hasset");
+    const id = service.openTransientDocument(textRef(graph));
+    service.repathDocument("graph", MAIN_CLASS_FILE, "assets/Moved/Hero.class.hasset");
+
+    const movedSource = "graph:assets/Moved/Hero.class.hasset";
+    const movedTab = `text-editor:${sessionId(movedSource)}`;
+    expect(service.getDocument(id)).toBeUndefined();
+    expect(service.getState().tabOrder).toEqual([CONTENT_BROWSER_ID, movedSource, movedTab]);
+    expect(service.getState().activeDocumentId).toBe(movedTab);
+    expect(service.getDocument(movedTab)?.ref.path).toBe(sessionId(movedSource));
+    expect(getTextEditorSession(sessionId(graph))).toBeUndefined();
+    expect(getTextEditorSession(sessionId(movedSource))).toMatchObject({
+      sourceDocumentId: movedSource,
+      binding: { source: { kind: "graph", path: "assets/Moved/Hero.class.hasset" } },
+    });
+    // Another document's session stays where it was.
+    expect(getTextEditorSession(sessionId("graph:assets/Other.class.hasset"))?.sourceDocumentId).toBe("graph:assets/Other.class.hasset");
+
+    // Closing it still returns to its (moved) document.
+    service.closeDocument(movedTab);
+    expect(service.getState().activeDocumentId).toBe(movedSource);
+    clearTextEditorSessions();
   });
 
   it("opens only transient kinds without a read", () => {

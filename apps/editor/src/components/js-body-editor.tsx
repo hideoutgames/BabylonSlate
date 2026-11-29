@@ -12,6 +12,10 @@ import { codeCompletions } from "./code-completion";
 import { useKeybindings } from "../context/keybind-context";
 import { codeMirrorKey } from "../lib/code-editor-keys";
 import type { EditorCommandId, ResolvedKeybinds } from "../lib/editor-keybinds";
+import { REVEAL_CARET_EVENT } from "../shell/use-on-screen-keyboard-inset";
+
+/** `typescript` also reads plain JavaScript; Execute Script bodies and Text Editor code tabs use it. */
+export type CodeBodyLanguage = "javascript" | "typescript" | "glsl";
 
 export type JsBodyEditorProps = {
   value: string;
@@ -94,7 +98,7 @@ const ACCESSORY = [
  * Touch-friendly code body editor (CodeMirror 6). Screens render it through
  * `LazyCodeBodyEditor`, so CodeMirror loads only when a code body is shown.
  */
-export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false }: JsBodyEditorProps & { language: "javascript" | "glsl" }) {
+export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const readOnlyRef = useRef(readOnly);
@@ -123,13 +127,13 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         tooltips({ parent: document.body }),
         lineNumbers(),
         history(),
-        language === "glsl" ? glslLanguage : javascript(),
+        language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }),
         syntaxHighlighting(codeHighlight),
         bracketMatching(),
         // Its built-in keys would also take Ctrl-Space, Enter and Escape; the Keybinds ones replace them.
         autocompletion({ defaultKeymap: false }),
-        (language === "glsl" ? glslLanguage : javascript().language).data.of({ autocomplete: (context: import("@codemirror/autocomplete").CompletionContext) => codeCompletions(context, language, namesRef.current) }),
-        EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : "JavaScript Function Body") }),
+        (language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }).language).data.of({ autocomplete: (context: import("@codemirror/autocomplete").CompletionContext) => codeCompletions(context, language, namesRef.current) }),
+        EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : language === "typescript" ? "TypeScript Function Body" : "JavaScript Function Body") }),
         completionKeysCompartment.current.of(completionKeys(keybindsApplied.current)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((update) => {
@@ -159,7 +163,11 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
     const view = new EditorView({ state, parent: hostRef.current });
     viewRef.current = view;
     if (autoFocus) view.focus();
+    // A keyboard-aware page that changed size (the on-screen keyboard opened) brings the caret back.
+    const revealCaret = () => view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
+    view.dom.addEventListener(REVEAL_CARET_EVENT, revealCaret);
     return () => {
+      view.dom.removeEventListener(REVEAL_CARET_EVENT, revealCaret);
       view.destroy();
       viewRef.current = null;
     };
@@ -223,14 +231,19 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         // Selection intentionally enabled for code editing.
         style={{ userSelect: "text", WebkitUserSelect: "text" }}
       />
-      {compact ? null : <div className="hidden flex-wrap gap-1 border-t p-1 pointer-coarse:flex" data-testid="js-accessory-bar">
-        <Button type="button" variant="outline" size="touch" disabled={readOnly} onPointerDown={(event) => event.preventDefault()} onClick={() => { if (viewRef.current) { viewRef.current.focus(); startCompletion(viewRef.current); } }}>Complete</Button>
+      {compact ? null : <div
+        // One row that scrolls sideways, so it never takes a second row above the on-screen keyboard.
+        className="no-scrollbar hidden shrink-0 touch-pan-x flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-t p-1 pointer-coarse:flex"
+        data-testid="js-accessory-bar"
+      >
+        <Button type="button" variant="outline" size="touch" className="shrink-0" disabled={readOnly} onPointerDown={(event) => event.preventDefault()} onClick={() => { if (viewRef.current) { viewRef.current.focus(); startCompletion(viewRef.current); } }}>Complete</Button>
         {ACCESSORY.map((token) => (
           <Button
             key={token}
             type="button"
             variant="outline"
             size="touch"
+            className="shrink-0"
             disabled={readOnly}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => insert(token)}

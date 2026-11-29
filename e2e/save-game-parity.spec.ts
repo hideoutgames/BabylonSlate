@@ -20,7 +20,7 @@ const definition: SaveGameDefinition = {
 const graph: SerializedGraph = {
   nodes: [
     { id: "loaded", type: "flow.event.firstSceneLoaded", position: { x: 0, y: 0 }, data: {} },
-    { id: "save", type: "debug.executeJavaScript", position: { x: 300, y: 0 }, data: { async: true, body: `
+    { id: "save", type: "debug.executeScript", position: { x: 300, y: 0 }, data: { async: true, body: `
 const loaded = await ctx.loadGame();
 if (!loaded.ok && loaded.error.code !== "missing") {
   ctx.print("Save Failed: " + loaded.error.code, "save", 60, { x: 1, y: 1, z: 1, w: 1 });
@@ -58,7 +58,7 @@ test("editor Play and Preview Build share persistent preview progress", async ({
   files.set("assets/SaveFlow.class.hasset", await encodeAssetDocument({ guid: "save-flow-class", name: "SaveFlow", type: "Class", version: createDefaultMigrationRegistry().currentVersion("Class"), payload: { ...graph } }, { parentClass: "GameInstance" }));
   await openMinimalTestProject(page, files);
   await openMainScene(page);
-  // Opened from files, the project is not trusted here, and its Game Instance runs Execute JavaScript.
+  // Opened from files, the project is not trusted here, and its Game Instance runs Execute Script.
   await expectPlayRefusedUntilTrusted(page, ["SaveFlow"]);
   await trustProject(page);
   await clickPlayAndWaitForOverlay(page);

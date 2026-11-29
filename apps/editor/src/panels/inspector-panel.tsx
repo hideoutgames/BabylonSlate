@@ -26,13 +26,7 @@ import {
 } from "@haptic/core";
 import {
   animCachedPoseNames,
-  animGraphMembersFromVariables,
-  patchStateGraph,
-  decorateTransitionRuleGraph,
-  persistTransitionRuleGraph,
-  findReverseTransition,
   parseAnimGraphDocument,
-  patchTransition,
 } from "@haptic/anim-graph";
 import {
   useDocumentActions,
@@ -59,11 +53,14 @@ import { classDocumentShowsPrefab, classIdFromClassAsset } from "../lib/content-
 import { physicsWorldFromOpenDocuments } from "./add-component-catalog";
 import {
   applyLogicGraphCommit,
-  commitLogicGraph,
   collectScriptInterfacesForPalette,
-  logicGraphEditMergeKey,
-  serializedGraphFromDocument,
 } from "../lib/logic-graph-document";
+import {
+  commitGraphAtLocation,
+  graphAtLocation,
+  LOGIC_GRAPH_LOCATION,
+  type GraphLocation,
+} from "../lib/graph-location";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
 import { isDataGraphNode } from "../lib/data-graph";
 import { isNumericOperatorNode } from "@haptic/scripting-nodes";
@@ -97,7 +94,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
   const documentActions = useDocumentActions();
-  const { applyAssetDocumentChange, reparentClassDocument } = documentActions;
+  const { reparentClassDocument } = documentActions;
   const { projectDocument } = useProjectState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   // The open world Scene or Scene Layer sets the physics world.
@@ -120,7 +117,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   } = usePrefabEditing();
   const viewportMode = useOptionalSceneEditing()?.viewportMode ?? "3d";
   const [parentClassPickOpen, setParentClassPickOpen] = useState(false);
-  const [selectedJsPin, selectJsPin] = useState<string | null>(null);
+  const [selectedScriptPin, selectScriptPin] = useState<string | null>(null);
   const [parentClassError, setParentClassError] = useState<string | null>(null);
   const [classPinPick, setClassPinPick] = useState<{
     pinId: string;
@@ -192,45 +189,23 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       : null,
     [animDimension, parsedAnim, poseState],
   );
+  // The graph the Inspector edits: a state's graph or a transition rule in its own tab, else the document's logic graph.
+  const ruleTransitionId = ruleTransition?.id ?? null;
+  const poseStateId = poseSource ? poseState?.id ?? null : null;
+  const graphLocation = useMemo<GraphLocation>(
+    () => poseStateId ? { graph: "anim-state", stateId: poseStateId }
+      : ruleTransitionId ? { graph: "anim-rule", transitionId: ruleTransitionId }
+        : LOGIC_GRAPH_LOCATION,
+    [poseStateId, ruleTransitionId],
+  );
   const graph = useMemo(
-    () => poseSource && parsedAnim
-      ? { ...poseSource, members: animGraphMembersFromVariables(parsedAnim.variables) }
-      : ruleTransition && parsedAnim
-      ? {
-          ...decorateTransitionRuleGraph(
-            ruleTransition.ruleGraph,
-            !findReverseTransition(
-              parsedAnim.stateMachine.transitions,
-              ruleTransition.fromStateId,
-              ruleTransition.toStateId,
-            ),
-          ),
-          members: animGraphMembersFromVariables(parsedAnim.variables),
-        }
-      : serializedGraphFromDocument(doc?.ref.kind ?? "", doc?.content),
-    [doc?.content, doc?.ref.kind, parsedAnim, ruleTransition, poseSource],
+    () => graphAtLocation(doc?.ref.kind ?? "", doc?.content, graphLocation),
+    [doc?.content, doc?.ref.kind, graphLocation],
   );
   const persistGraph = (next: SerializedGraph) => {
     if (!doc) return;
-    if (poseState && parsedAnim) {
-      void applyAssetDocumentChange(
-        documentId,
-        patchStateGraph(parsedAnim, poseState.id, { nodes: next.nodes, edges: next.edges }) as unknown as Record<string, unknown>,
-      );
-      return;
-    }
-    if (ruleTransition && parsedAnim) {
-      const ruleKey = logicGraphEditMergeKey(graph, next);
-      void applyAssetDocumentChange(
-        documentId,
-        patchTransition(parsedAnim, ruleTransition.id, {
-          ruleGraph: persistTransitionRuleGraph(next),
-        }) as unknown as Record<string, unknown>,
-        ruleKey ? `anim-rule:${ruleTransition.id}:${ruleKey}` : undefined,
-      );
-      return;
-    }
-    applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, next));
+    const commit = commitGraphAtLocation(doc.ref.kind, doc.content, graphLocation, graph, next);
+    if (commit) applyLogicGraphCommit(documentActions, documentId, commit);
   };
   // Rename Event opens the event node's inline header rename in the Event Graph.
   const renameEvent = useCustomEventRename();
@@ -275,7 +250,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       isDataGraphNode(node.type) ||
       node.type === "struct.make" ||
       node.type === "struct.break" ||
-      node.type === "debug.executeJavaScript" ||
+      node.type === "debug.executeScript" ||
       node.type === "tags.select" ||
       // Operand types follow the wires, which the saved node may not hold yet.
       isNumericOperatorNode(node.type) ||
@@ -635,12 +610,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         hydratedInspectGraph={hydratedInspectGraph}
         selectedNode={selectedNode}
         activeFunctionId={activeFunctionId}
+        graphLocation={graphLocation}
         classId={graphClassId}
         focusBodyLine={focusDiagnostic?.bodyLine}
         catalogs={catalogs}
         persistGraph={persistGraph}
-        selectedJsPin={selectedJsPin}
-        selectJsPin={selectJsPin}
+        selectedScriptPin={selectedScriptPin}
+        selectScriptPin={selectScriptPin}
         onRenameEvent={renameEvent}
         classPinPick={classPinPick}
         setClassPinPick={setClassPinPick}

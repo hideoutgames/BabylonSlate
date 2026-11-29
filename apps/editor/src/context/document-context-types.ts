@@ -169,7 +169,7 @@ export interface DocumentContextValue {
   createProjectPlugin: (displayName: string) => Promise<PluginDescriptor>;
   deleteProjectPlugin: (guid: string) => Promise<void>;
   exportPlugin: (guid: string) => Promise<Uint8Array>;
-  /** Returns `executeJavaScript` without writing unless `options.allowExecuteJavaScript` confirms the plugin's Execute JavaScript. */
+  /** Returns `executeScript` without writing unless `options.allowExecuteScript` confirms the plugin's Execute Script. */
   importPlugin: (
     bytes: Uint8Array,
     decision?: "keep" | "replace",
@@ -328,7 +328,8 @@ export interface DocumentContextValue {
   keepRecovery: (options?: { replaceChanged?: boolean }) => void;
   /** Closes `recoveryNotice` (its Cancel or OK). */
   dismissRecoveryNotice: () => void;
-  openDocument: (ref: DocumentRef) => Promise<void>;
+  /** Opens (or activates) an asset tab; `activate: false` opens it behind the active tab. */
+  openDocument: (ref: DocumentRef, options?: { activate?: boolean }) => Promise<void>;
   /** Loads a canonical working document without creating or activating a tab. */
   ensureAssetDocument: (ref: DocumentRef) => Promise<string>;
   /**

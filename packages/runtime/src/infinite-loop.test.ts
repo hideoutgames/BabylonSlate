@@ -50,7 +50,7 @@ function jsGraph(
     kind: "event",
     nodes: [
       node(registry, "entry", eventTypeId),
-      node(registry, "js", "debug.executeJavaScript", {
+      node(registry, "js", "debug.executeScript", {
         inputs: [],
         outputs: [],
         body,

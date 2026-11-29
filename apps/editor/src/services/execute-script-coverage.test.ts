@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
-import { ASSET_TYPES, findExecuteJavaScriptNodes, normalizeEmbeddedScript, type SerializedGraph } from "@haptic/core";
+import { ASSET_TYPES, findExecuteScriptNodes, normalizeEmbeddedScript, type SerializedGraph } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { createExtensionSettings, normalizeExtensionContributions } from "@haptic/assets";
 import { compileAnimGraphScripts, compileGraphDocuments } from "./script-compiler";
@@ -10,41 +10,41 @@ import { EMBEDDED_SCRIPT_OWNER_TYPES, SCRIPT_ASSET_TYPES } from "./play-asset-so
 import { trustGateFindings, untrustedNodesMessage } from "./trust-gate";
 
 /**
- * The import scan (`findExecuteJavaScriptNodes`) and the Play and export gate (the compiler's
- * `trustGatedNodes`) must see the same Execute JavaScript in every asset type that holds a
+ * The import scan (`findExecuteScriptNodes`) and the Play and export gate (the compiler's
+ * `trustGatedNodes`) must see the same Execute Script in every asset type that holds a
  * script graph. Every asset type is listed here, either with a document carrying the node where its
  * editor stores it and the compile path Play and export use, or as holding no script graph; a new
  * type fails until it is placed.
  */
 const ENTRY = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
-const executeJavaScript = (id: string) =>
-  ({ id, type: "debug.executeJavaScript", position: { x: 200, y: 0 }, data: { body: `ctx.log(${JSON.stringify(id)});`, inputs: [], outputs: [] } });
+const executeScript = (id: string) =>
+  ({ id, type: "debug.executeScript", position: { x: 200, y: 0 }, data: { body: `ctx.log(${JSON.stringify(id)});`, inputs: [], outputs: [] } });
 const wire = (source: string, target: string, sourceHandle = "execOut") =>
   ({ id: `${source}-${target}`, source, target, sourceHandle, targetHandle: "execIn" });
-const scriptGraph = (nodeId: string): SerializedGraph => ({ nodes: [ENTRY, executeJavaScript(nodeId)], edges: [wire("begin", nodeId)] });
+const scriptGraph = (nodeId: string): SerializedGraph => ({ nodes: [ENTRY, executeScript(nodeId)], edges: [wire("begin", nodeId)] });
 
-/** The Execute JavaScript nodes a compiled script's trust gate records. */
-const executeJavaScriptIds = (script: ScriptBundleEntry) =>
-  (script.trustGatedNodes ?? []).filter((node) => node.kind === "executeJavaScript").map((node) => node.nodeId);
+/** The Execute Script nodes a compiled script's trust gate records. */
+const executeScriptIds = (script: ScriptBundleEntry) =>
+  (script.trustGatedNodes ?? []).filter((node) => node.kind === "executeScript").map((node) => node.nodeId);
 
 type Fixture = { document: Record<string, unknown>; compile: (document: Record<string, unknown>) => string[] };
 
 const compiledClass = (content: SerializedGraph, classId = "Hero") =>
   compileGraphDocuments([{ path: `assets/${classId}.class.hasset`, content, parentClassId: "Actor" }], { throwOnError: true })
-    .flatMap(executeJavaScriptIds);
+    .flatMap(executeScriptIds);
 const embeddedScript = (document: Record<string, unknown>, classId: string) =>
   compiledClass(normalizeEmbeddedScript(document.script)!, classId);
 const animationGraph = (dimension: "3d" | "2d"): Fixture => {
   const graph = createDefaultAnimGraph("Loco", { dimension });
   graph.animationObject = {
     ...graph.animationObject,
-    nodes: [...graph.animationObject.nodes, executeJavaScript("animation")],
+    nodes: [...graph.animationObject.nodes, executeScript("animation")],
     edges: [wire("event-initialize", "animation")],
   };
   return {
     document: graph as unknown as Record<string, unknown>,
     compile: (document) => compileAnimGraphScripts([{ guid: "loco", path: "assets/Loco.hasset", document }], { throwOnError: true })
-      .flatMap(executeJavaScriptIds),
+      .flatMap(executeScriptIds),
   };
 };
 
@@ -55,7 +55,7 @@ const SCRIPT_GRAPH_FIXTURES: Record<string, Fixture> = {
       members: [{ id: "fn", kind: "function", name: "Fire", pins: [] }],
       functionGraphs: {
         fn: {
-          nodes: [{ id: "entry", type: "flow.function.input", position: { x: 0, y: 0 }, data: {} }, executeJavaScript("inFunction")],
+          nodes: [{ id: "entry", type: "flow.function.input", position: { x: 0, y: 0 }, data: {} }, executeScript("inFunction")],
           edges: [wire("entry", "inFunction", "exec")],
         },
       },
@@ -78,7 +78,7 @@ const NO_SCRIPT_GRAPH = [
   "Texture", "Tilemap", "Tileset", "Timeline", "TimelineClip2D", "TimelineClip3D", "Trace", "VectorCurve", "Water",
 ];
 
-describe("Execute JavaScript coverage of script graph assets", () => {
+describe("Execute Script coverage of script graph assets", () => {
   it("places every asset type, and gives every type the Play compile reads a script fixture", () => {
     expect([...Object.keys(SCRIPT_GRAPH_FIXTURES), ...NO_SCRIPT_GRAPH].sort()).toEqual([...ASSET_TYPES].sort());
     for (const type of [...SCRIPT_ASSET_TYPES, ...EMBEDDED_SCRIPT_OWNER_TYPES]) expect(Object.keys(SCRIPT_GRAPH_FIXTURES)).toContain(type);
@@ -87,12 +87,12 @@ describe("Execute JavaScript coverage of script graph assets", () => {
   it.each(Object.entries(SCRIPT_GRAPH_FIXTURES))("%s: the import scan finds each node the compiler ships", (_type, fixture) => {
     const compiled = fixture.compile(fixture.document);
     expect(compiled.length).toBeGreaterThan(0);
-    expect(findExecuteJavaScriptNodes(fixture.document).map((node) => node.nodeId).sort()).toEqual([...compiled].sort());
+    expect(findExecuteScriptNodes(fixture.document).map((node) => node.nodeId).sort()).toEqual([...compiled].sort());
   });
 });
 
 /**
- * Which nodes Workspace Trust gates is the user's decision: Execute JavaScript with a body, Open URL and
+ * Which nodes Workspace Trust gates is the user's decision: Execute Script with a body, Open URL and
  * every Extension node; Copy To Clipboard and Execute Console Command are not gated.
  */
 describe("Trust-gated nodes", () => {
@@ -108,10 +108,10 @@ describe("Trust-gated nodes", () => {
   }]));
   afterAll(() => syncExtensionNodes(defaultNodeRegistry(), []));
 
-  it("gates exactly Execute JavaScript and Open URL among the built-in nodes", () => {
+  it("gates exactly Execute Script and Open URL among the built-in nodes", () => {
     const gated = defaultNodeRegistry().list().filter((definition) => definition.trustGate && !definition.id.startsWith("extension."));
     expect(gated.map((definition) => [definition.id, definition.trustGate]).sort()).toEqual([
-      ["debug.executeJavaScript", "executeJavaScript"],
+      ["debug.executeScript", "executeScript"],
       ["system.openUrl", "openUrl"],
     ]);
   });
@@ -121,7 +121,7 @@ describe("Trust-gated nodes", () => {
     const graph: SerializedGraph = {
       nodes: [
         ENTRY,
-        executeJavaScript("js"),
+        executeScript("js"),
         { id: "url", type: "system.openUrl", position: { x: 400, y: 0 }, data: { "default:url": "https://example.com/" } },
         { id: "ext", type: "extension.net-guid.ping", position: { x: 600, y: 0 }, data: {} },
         { id: "copy", type: "system.copyToClipboard", position: { x: 800, y: 0 }, data: { "default:text": "hi" } },
@@ -131,7 +131,7 @@ describe("Trust-gated nodes", () => {
     };
     const scripts = compileGraphDocuments([{ path: "assets/Hero.class.hasset", content: graph, parentClassId: "Actor" }], { throwOnError: true });
     expect(scripts.flatMap((script) => script.trustGatedNodes ?? [])).toEqual([
-      { nodeId: "js", kind: "executeJavaScript", title: "Execute JavaScript" },
+      { nodeId: "js", kind: "executeScript", title: "Execute Script" },
       { nodeId: "url", kind: "openUrl", title: "Open URL" },
       { nodeId: "ext", kind: "extension", title: "Ping Server" },
     ]);

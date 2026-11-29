@@ -7,6 +7,7 @@ import { createPureExpressions } from "./pure-expressions";
 import { subjectAccessOf } from "./compile-pin-values";
 import type { CompileAnchor, CompileOptions } from "./compile-types";
 import { collapseReroutes } from "./reroute";
+import { COW_HELPERS } from "./cow-helpers";
 import {
   execSuccessorEdges,
   indexGraph,
@@ -60,12 +61,17 @@ export type CodegenState = {
   readonly constPool: Map<string, string>;
   /** Deduplicated module-scope hoisted pure helper expressions (`expression -> var name`). */
   readonly hoistedPureHelpers: Map<string, string>;
-  /** True when the graph contains an ExecuteJavaScript node (disables shared empty Map sentinel). */
-  readonly hasExecuteJavaScript: boolean;
+  /** True when the graph contains an ExecuteScript node (disables shared empty Map sentinel). */
+  readonly hasExecuteScript: boolean;
   /** Container mutator node ids proven to be linear self-updates (`SetVar(v, Mutate(GetVar(v)))`). */
   readonly linearSelfUpdates: ReadonlySet<string>;
   /** `variables.get` node ids reading an array/map whose value escapes and must be marked shared. */
   readonly sharedContainerReads: ReadonlySet<string>;
+  /**
+   * Array/map data outputs (`<node id>:<pin id>`, Get Variable excluded) that more than one wire
+   * reads: their value is marked shared where it is materialised, so no consumer mutates it in place.
+   */
+  readonly fannedOutContainers: ReadonlySet<string>;
   readonly body: BodyLine[];
   readonly loopStack: LoopFrame[];
   nextLabel: number;
@@ -142,8 +148,8 @@ export function createCodegenState(
 ): CodegenState {
   graph = withResolvedPinTypes(collapseReroutes(graph));
   const index = indexGraph(graph);
-  const hasExecuteJavaScript = graph.nodes.some((node) => node.typeId === "debug.executeJavaScript");
-  const { linearSelfUpdates, sharedContainerReads } = analyzeContainerOwnership(graph, index);
+  const hasExecuteScript = graph.nodes.some((node) => node.typeId === "debug.executeScript");
+  const { linearSelfUpdates, sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(graph, index);
   const hoisted: HoistChunk[] = [];
   const hoistedPureHelpers = new Map<string, string>();
   const hoistPureHelper = (namePrefix: string, source: string): string => {
@@ -163,9 +169,10 @@ export function createCodegenState(
     accessLocations: new Set(),
     constPool: new Map(),
     hoistedPureHelpers,
-    hasExecuteJavaScript,
+    hasExecuteScript,
     linearSelfUpdates,
     sharedContainerReads,
+    fannedOutContainers,
     body: [],
     loopStack: [],
     nextLabel: 0,
@@ -283,7 +290,7 @@ const OPAQUE_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
   "dispatcher.call",
   "dispatcher.bind",
   "variables.setByRef",
-  "debug.executeJavaScript",
+  "debug.executeScript",
   "actor.spawn",
   "actor.destroy",
   "component.add",
@@ -307,8 +314,8 @@ function variableStoreKey(node: GraphNode): string {
  * Conservatively proves that `loopNode`'s body (`loopBodyPin`) cannot mutate
  * the container fed into `containerPinId`, so `For Each` / `For Each Map` can
  * iterate directly without cloning a snapshot. Falls back to `false` whenever
- * aliasing, external callbacks, latent suspension, or `ExecuteJavaScript` is
- * possible.
+ * aliasing, external callbacks (including a Pure Call any body node reads),
+ * latent suspension, or `ExecuteScript` is possible.
  */
 export function isLoopBodyReadOnlyFor(
   s: CodegenState,
@@ -316,7 +323,7 @@ export function isLoopBodyReadOnlyFor(
   loopBodyPin: string,
   containerPinId: string,
 ): boolean {
-  if (s.hasExecuteJavaScript) return false;
+  if (s.hasExecuteScript) return false;
   const inEdge = s.index.incoming(loopNode.id, containerPinId);
   if (!inEdge) return false;
   const srcNode = s.index.node(inEdge.sourceNodeId);
@@ -336,6 +343,8 @@ export function isLoopBodyReadOnlyFor(
   }
 
   const visited = new Set<string>();
+  // Data dependencies already walked: a Pure Call among them can run a function that writes the container.
+  const dataVisited = new Set<string>();
   const queue: ExecTarget[] = [...execSuccessorEdges(s.index, loopNode.id, loopBodyPin)];
   while (queue.length > 0) {
     const target = queue.pop()!;
@@ -353,6 +362,7 @@ export function isLoopBodyReadOnlyFor(
     const def = s.options.registry.get(node.typeId);
     if (!def || def.latent === true) return false;
     if (OPAQUE_LOOP_BODY_NODES.has(node.typeId)) return false;
+    if (someDataDependency(s.index, dataInputSources(s.index, node), runsScriptCode, dataVisited)) return false;
 
     if (node.typeId === "variables.set") {
       const setVarKey = variableIdentityKey(node);
@@ -387,9 +397,48 @@ function variableIdentityKey(node: GraphNode): string | undefined {
   return `self:${propertyKey}`;
 }
 
+/** A data dependency that can run script code when it is read: a Pure Call or Execute Script. */
+function runsScriptCode(dep: GraphNode): boolean {
+  return dep.typeId === "debug.executeScript" || dep.typeId === "functions.call";
+}
+
+/** Source node ids wired into `node`'s data input pins, except `skipPinId`. */
+function dataInputSources(index: GraphIndex, node: GraphNode, skipPinId?: string): string[] {
+  const sources: string[] = [];
+  for (const pin of node.pins) {
+    if (pin.direction !== "in" || pin.kind !== "data" || pin.id === skipPinId) continue;
+    const edge = index.incoming(node.id, pin.id);
+    if (edge) sources.push(edge.sourceNodeId);
+  }
+  return sources;
+}
+
+/**
+ * True when `matches` holds for a node among `roots` and their transitive data inputs. Nodes in
+ * `visited` were already walked without a match and are skipped.
+ */
+function someDataDependency(
+  index: GraphIndex,
+  roots: readonly string[],
+  matches: (dep: GraphNode) => boolean,
+  visited = new Set<string>(),
+): boolean {
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const dep = index.node(id);
+    if (!dep) continue;
+    if (matches(dep)) return true;
+    stack.push(...dataInputSources(index, dep));
+  }
+  return false;
+}
+
 /**
  * Returns true if any pure data dependency feeding `node`'s non-container input
- * pins reads the same variable (`varKey`) or calls an opaque node. Used to keep
+ * pins reads the same variable (`varKey`) or runs script code. Used to keep
  * multi-step COW chains sound so step 1's in-place mutation cannot be observed
  * by step 2's other argument expressions.
  */
@@ -399,38 +448,22 @@ function sideInputsReadVariable(
   skipPinId: string,
   varKey: string,
 ): boolean {
-  const visited = new Set<string>();
-  const stack: string[] = [];
-  for (const pin of node.pins) {
-    if (pin.direction !== "in" || pin.kind !== "data" || pin.id === skipPinId) continue;
-    const edge = index.incoming(node.id, pin.id);
-    if (edge) stack.push(edge.sourceNodeId);
-  }
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (visited.has(id)) continue;
-    visited.add(id);
-    const dep = index.node(id);
-    if (!dep) continue;
-    if (dep.typeId === "debug.executeJavaScript" || dep.typeId === "functions.call") return true;
-    if (dep.typeId === "variables.get" && variableIdentityKey(dep) === varKey) return true;
-    for (const pin of dep.pins) {
-      if (pin.direction !== "in" || pin.kind !== "data") continue;
-      const edge = index.incoming(dep.id, pin.id);
-      if (edge) stack.push(edge.sourceNodeId);
-    }
-  }
-  return false;
+  return someDataDependency(
+    index,
+    dataInputSources(index, node, skipPinId),
+    (dep) => runsScriptCode(dep) || (dep.typeId === "variables.get" && variableIdentityKey(dep) === varKey),
+  );
 }
 
 /**
- * Identifies linear container self-updates (`SetVar(v, Mutate...(GetVar(v)))`)
- * and `variables.get` reads of containers whose references escape to non-observer nodes.
+ * Identifies linear container self-updates (`SetVar(v, Mutate...(GetVar(v)))`),
+ * `variables.get` reads of containers whose references escape to non-observer nodes,
+ * and other container outputs that several wires read.
  */
 function analyzeContainerOwnership(
   graph: LogicGraph,
   index: GraphIndex,
-): { linearSelfUpdates: Set<string>; sharedContainerReads: Set<string> } {
+): { linearSelfUpdates: Set<string>; sharedContainerReads: Set<string>; fannedOutContainers: Set<string> } {
   const linearSelfUpdates = new Set<string>();
   const linearReadNodes = new Set<string>();
 
@@ -517,7 +550,7 @@ function analyzeContainerOwnership(
     if (node.typeId !== "variables.get") continue;
     if (linearReadNodes.has(node.id)) continue;
     const outPin = findPin(node, "value");
-    if (!outPin || (outPin.type.kind !== "array" && outPin.type.kind !== "map")) continue;
+    if (!outPin || !isContainerType(outPin.type)) continue;
     const outs = index.outgoing(node.id).filter((edge) => edge.sourcePinId === "value");
     const escapes = outs.some((edge) => {
       const target = index.node(edge.targetNodeId);
@@ -528,7 +561,32 @@ function analyzeContainerOwnership(
     if (escapes) sharedContainerReads.add(node.id);
   }
 
-  return { linearSelfUpdates, sharedContainerReads };
+  // One container value read by several consumers has several owners. A linear chain step has
+  // one consumer, so this never touches it; Get Variable reads are handled above.
+  const fannedOutContainers = new Set<string>();
+  for (const node of graph.nodes) {
+    if (node.typeId === "variables.get") continue;
+    for (const pin of node.pins) {
+      if (pin.direction !== "out" || pin.kind !== "data" || !isContainerType(pin.type)) continue;
+      const readers = index.outgoing(node.id).filter((edge) => edge.sourcePinId === pin.id).length;
+      if (readers > 1) fannedOutContainers.add(`${node.id}:${pin.id}`);
+    }
+  }
+
+  return { linearSelfUpdates, sharedContainerReads, fannedOutContainers };
+}
+
+function isContainerType(type: GraphNode["pins"][number]["type"]): boolean {
+  return type.kind === "array" || type.kind === "map";
+}
+
+/**
+ * `expression` marked shared for copy-on-write mutators (`__cowShare`), hoisting the COW helpers:
+ * the value reaches more than one owner, so none may mutate it in place.
+ */
+export function cowShared(s: CodegenState, expression: string): string {
+  if (!s.hoisted.some((chunk) => chunk.source === COW_HELPERS)) s.hoisted.push({ nodeId: "", source: COW_HELPERS });
+  return `__cowShare(${expression})`;
 }
 
 function sharedPureOutputs(graph: LogicGraph, index: GraphIndex, options: CompileOptions): Set<string> {
@@ -590,7 +648,7 @@ export function poolFrozenConstant(s: CodegenState, literal: string): string {
   return name;
 }
 
-/** Module-scope shared empty Map sentinel (used only in graphs without ExecuteJavaScript). */
+/** Module-scope shared empty Map sentinel (used only in graphs without ExecuteScript). */
 export function emptyMapSentinel(s: CodegenState): string {
   const key = "__EMPTY_MAP_SENTINEL__";
   const existing = s.constPool.get(key);

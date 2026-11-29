@@ -1,8 +1,9 @@
 import type { GraphNode } from "./ir";
+import type { CompileAnchor } from "./compile-types";
 import type { CodegenContext, NodeDefinition } from "./node-registry";
 import { jsIdent } from "./compile-events";
 import { deadReference, pooledDefaultValueLiteral, reportDeadReference, subjectPinsOf } from "./compile-pin-values";
-import { accessLocation, emitBody, emptyMapSentinel, poolFrozenConstant, traceProbe, type CodegenState } from "./compile-codegen-state";
+import { accessLocation, cowShared, emitBody, emptyMapSentinel, poolFrozenConstant, traceProbe, type CodegenState } from "./compile-codegen-state";
 import { inputExpression, makeCtx, tracedRead } from "./compile-expressions";
 
 /** An exec node runs: the followed instance records it, and a breakpoint on it stops the session. */
@@ -47,6 +48,7 @@ export function emitStatementNode(
   if (def.latent) s.isAsync = true;
   if (subjects.length === 0) {
     def.codegen(ctx);
+    shareFannedOutContainers(s, node, ctx, anchor);
     declareDataOuts(s, node, ctx, usedOutputs);
     emitOutputProbe(s, node, ctx);
     return { ctx };
@@ -55,6 +57,7 @@ export function emitStatementNode(
   emitBody(s, `  if (${condition}) {`, anchor);
   const start = s.body.length;
   def.codegen(ctx);
+  shareFannedOutContainers(s, node, ctx, anchor);
   declareDataOuts(s, node, ctx, usedOutputs);
   if (s.body.length === start) {
     // The node emitted nothing (its work is a continuation): no empty block.
@@ -74,12 +77,26 @@ export function emitStatementNode(
   return { ctx, condition };
 }
 
+/** A container output that several wires read is marked shared once the node has written it. */
+function shareFannedOutContainers(
+  s: CodegenState,
+  node: GraphNode,
+  ctx: CodegenContext,
+  anchor: Omit<CompileAnchor, "line">,
+): void {
+  for (const p of node.pins) {
+    if (p.kind !== "data" || p.direction !== "out" || !s.fannedOutContainers.has(`${node.id}:${p.id}`)) continue;
+    const slot = ctx.output(p.id);
+    emitBody(s, `  ${slot} = ${cowShared(s, slot)};`, anchor);
+  }
+}
+
 function pooledDefault(s: CodegenState, type: GraphNode["pins"][number]["type"]): string {
   return pooledDefaultValueLiteral(
     type,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteJavaScript,
+    !s.hasExecuteScript,
   );
 }
 

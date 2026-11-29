@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPositionFreeGraphSelector } from "../lib/position-free-graph";
+import { useTypeScriptStripper } from "../lib/use-typescript-stripper";
 import type { IDockviewPanelProps } from "dockview-react";
 import { LazyGlslCodePreview } from "../components/lazy-code-editors";
 import {
@@ -447,6 +448,7 @@ export function GraphPanel(
 
   // Without saved content the default graph is validated; with it, the position-free content.
   const validationGraph = positionFreeContent ?? graph;
+  const transformScriptBody = useTypeScriptStripper(validationGraph);
   // Edit-time validation is debounced so typing in a node does not re-run the
   // whole pass on every keystroke; save and pre-Preview sweeps are immediate.
   useEffect(() => {
@@ -493,6 +495,7 @@ export function GraphPanel(
           parentOf,
           otherClassGraphs,
           subsystemClasses,
+          transformScriptBody,
         }),
         ...(ownedActors
           ? ownedGetDiagnostics(graphPayload, ownedActors, { assetGuid, graphId: documentId },
@@ -528,6 +531,7 @@ export function GraphPanel(
     documentId,
     positionFreeContent,
     validationGraph,
+    transformScriptBody,
     hierarchy,
     knownClassIds,
     memberSymbols,
@@ -739,11 +743,11 @@ export function GraphPanel(
     (nodeId: string, data: Record<string, unknown>) => {
       const type = nodeTypeById.get(nodeId);
       if (type === CREATE_EVENT_NODE_TYPE_ID) return renderCreateEventBody(nodeId, data);
-      return type === "debug.executeJavaScript" ? (
+      return type === "debug.executeScript" ? (
         <div className="w-88 border-t px-3 py-2">
           <LazyGlslCodePreview
             value={String(data.body ?? "")}
-            language="javascript"
+            language="typescript"
           />
         </div>
       ) : null;

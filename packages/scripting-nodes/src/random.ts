@@ -14,6 +14,7 @@ import {
   VEC3,
   ENGINE_SEED_STRUCT_ID,
 } from "@haptic/scripting";
+import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { RANDOM_RANGE_NODES, rangePin } from "./curves-ranges";
 
 /**
@@ -46,7 +47,7 @@ function outFallback(ctx: CodegenContext, pinId: string): string {
 }
 
 const ARRAY_ITEM_READ = (value: string, ctx: CodegenContext) => ({
-  item: `((d) => d.index < 0 ? ${outFallback(ctx, "item")} : d.item)(${value})`,
+  item: shareIfContainerType(ctx, outputPinType(ctx, "item"), `((d) => d.index < 0 ? ${outFallback(ctx, "item")} : d.item)(${value})`),
   index: `(${value}).index`,
 });
 

@@ -1132,6 +1132,40 @@ export function parseAnimGraphDocument(
   };
 }
 
+/** Structural equality for JSON-like clip metadata (events, additive, rootMotion, blendSpace). */
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+    return false;
+  }
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!sameJsonValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  let countA = 0;
+  for (const key in recA) {
+    if (!Object.prototype.hasOwnProperty.call(recA, key)) continue;
+    const valA = recA[key];
+    if (valA === undefined) continue;
+    countA += 1;
+    if (!Object.prototype.hasOwnProperty.call(recB, key) || !sameJsonValue(valA, recB[key])) {
+      return false;
+    }
+  }
+  let countB = 0;
+  for (const key in recB) {
+    if (!Object.prototype.hasOwnProperty.call(recB, key)) continue;
+    if (recB[key] !== undefined) countB += 1;
+  }
+  return countA === countB;
+}
+
 function resolvePoseGraphClips(
   graph: SerializedGraph,
   byGuid: ReadonlyMap<string, AnimClipCatalogEntry>,
@@ -1140,7 +1174,7 @@ function resolvePoseGraphClips(
   const nodes = graph.nodes.map((node) => {
     if (isBlendSpacePlayerType(node.type)) {
       const blendSpace = resolvedBlendSpace(node.type, node.data.assetGuid, byGuid);
-      if (JSON.stringify(node.data.blendSpace ?? null) === JSON.stringify(blendSpace)) return node;
+      if (sameJsonValue(node.data.blendSpace ?? null, blendSpace)) return node;
       changed = true;
       const data: Record<string, unknown> = { ...node.data };
       if (blendSpace) data.blendSpace = blendSpace; else delete data.blendSpace;
@@ -1164,9 +1198,9 @@ function resolvePoseGraphClips(
       node.data.clipName === clipName &&
       node.data.durationMs === durationMs &&
       node.data.frameCount === frameCount &&
-      JSON.stringify(node.data.events ?? null) === JSON.stringify(events ?? null) &&
-      JSON.stringify(node.data.additive ?? null) === JSON.stringify(additive ?? null) &&
-      JSON.stringify(node.data.rootMotion ?? null) === JSON.stringify(rootMotion ?? null)
+      sameJsonValue(node.data.events ?? null, events ?? null) &&
+      sameJsonValue(node.data.additive ?? null, additive ?? null) &&
+      sameJsonValue(node.data.rootMotion ?? null, rootMotion ?? null)
     ) return node;
     changed = true;
     const data: Record<string, unknown> = { ...node.data, clipName };

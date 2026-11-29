@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CrosshairIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
@@ -15,8 +15,6 @@ import {
 } from "@haptic/render";
 import {
   nextSkeletonSocketName,
-  normalizeAnimationPayload,
-  normalizeModelPayload,
   normalizeSkeletonPayload,
   quaternionToEulerDegrees,
   skeletonBoneTree,
@@ -45,6 +43,40 @@ import { ModelSourceReadError } from "./model-editor";
 import { SkeletonPreviewCanvas } from "./skeleton-preview-canvas";
 import { asRecord } from "../lib/as-record";
 
+function sameSockets(a: readonly SkeletonSocket[], b: readonly SkeletonSocket[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const sa = a[i]!;
+    const sb = b[i]!;
+    if (
+      sa.name !== sb.name ||
+      sa.bone !== sb.bone ||
+      sa.position[0] !== sb.position[0] ||
+      sa.position[1] !== sb.position[1] ||
+      sa.position[2] !== sb.position[2] ||
+      sa.rotation[0] !== sb.rotation[0] ||
+      sa.rotation[1] !== sb.rotation[1] ||
+      sa.rotation[2] !== sb.rotation[2] ||
+      sa.rotation[3] !== sb.rotation[3] ||
+      sa.scale[0] !== sb.scale[0] ||
+      sa.scale[1] !== sb.scale[1] ||
+      sa.scale[2] !== sb.scale[2]
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function payloadSkeletonGuid(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const raw = (payload as Record<string, unknown>).skeletonGuid;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export function SkeletonPreviewPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
@@ -52,15 +84,17 @@ export function SkeletonPreviewPanel(_props: IDockviewPanelProps) {
   const doc = useOpenDocument(documentId);
   const { assetRegistry } = useRegistryState();
   const content = asRecord(doc?.content);
-  const skeleton = normalizeSkeletonPayload(content);
+  const skeleton = useMemo(() => normalizeSkeletonPayload(content), [content]);
   const source = useModelSourceBytes(
     skeleton.modelGuid ? assetRegistry?.getByGuid(skeleton.modelGuid)?.path : undefined,
   );
   const editing = useOptionalSkeletonEditing();
   // The markers rebuild only when a socket changes.
-  const socketsKey = JSON.stringify(skeleton.sockets);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by content
-  const sockets = useMemo(() => skeleton.sockets, [socketsKey]);
+  const stableSocketsRef = useRef<readonly SkeletonSocket[]>(skeleton.sockets);
+  if (!sameSockets(stableSocketsRef.current, skeleton.sockets)) {
+    stableSocketsRef.current = skeleton.sockets;
+  }
+  const sockets = stableSocketsRef.current;
   return (
     <PanelFrame data-testid="skeleton-preview-panel">
       <SkeletonPreview
@@ -242,22 +276,43 @@ function SkeletonEditor({
   skeletonGuid: string | null;
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
-  const skeleton = normalizeSkeletonPayload(payload);
-  const { assetRegistry } = useRegistryState();
+  const skeleton = useMemo(() => normalizeSkeletonPayload(payload), [payload]);
+  const { assetRegistry, registryEpoch } = useRegistryState();
   const editing = useOptionalSkeletonEditing();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const assets = assetRegistry?.list() ?? [];
-  const model = assets.find((asset) => asset.header.guid === skeleton.modelGuid);
+  const model = useMemo(() => {
+    void registryEpoch;
+    return skeleton.modelGuid ? assetRegistry?.getByGuid(skeleton.modelGuid) : undefined;
+  }, [assetRegistry, registryEpoch, skeleton.modelGuid]);
   // Any Model on this Skeleton can be the preview.
-  const models = skeletonGuid
-    ? assets.filter((asset) => asset.header.type === "Model" &&
-      normalizeModelPayload(asset.header.payload ?? {}).skeletonGuid === skeletonGuid)
-    : [];
-  const animationCount = skeletonGuid
-    ? assets.filter((asset) => asset.header.type === "Animation" &&
-      normalizeAnimationPayload(asset.header.payload ?? {}).skeletonGuid === skeletonGuid).length
-    : 0;
+  const { models, animationCount } = useMemo(() => {
+    void registryEpoch;
+    if (!skeletonGuid) return { models: [], animationCount: 0 };
+    const assets = assetRegistry?.list() ?? [];
+    const matchedModels: typeof assets = [];
+    let animCount = 0;
+    for (const asset of assets) {
+      if (asset.header.type === "Model" && payloadSkeletonGuid(asset.header.payload) === skeletonGuid) {
+        matchedModels.push(asset);
+      } else if (asset.header.type === "Animation" && payloadSkeletonGuid(asset.header.payload) === skeletonGuid) {
+        animCount += 1;
+      }
+    }
+    return { models: matchedModels, animationCount: animCount };
+  }, [assetRegistry, registryEpoch, skeletonGuid]);
+  const pickerModelAssets = useMemo(
+    () =>
+      modelPickerOpen
+        ? models.map((asset) => ({
+            guid: asset.header.guid,
+            name: asset.header.name,
+            type: asset.header.type,
+            path: asset.path,
+          }))
+        : [],
+    [modelPickerOpen, models],
+  );
   const rows: PropertyRow[] = [
     {
       id: "kind",
@@ -321,12 +376,17 @@ function SkeletonEditor({
     nameError: (name) => (nameTaken(name.trim(), selectedSocket.name) ? "A bone or socket already has this name." : undefined),
     patch: (change, field) => patchSocket(selectedSocket.name, change, field),
   }) : [];
-  const socketsByBone = new Map<string, SkeletonSocket[]>();
-  for (const socket of skeleton.sockets) {
-    const list = socketsByBone.get(socket.bone) ?? [];
-    list.push(socket);
-    socketsByBone.set(socket.bone, list);
-  }
+  const socketsByBone = useMemo(() => {
+    const map = new Map<string, SkeletonSocket[]>();
+    for (const socket of skeleton.sockets) {
+      const list = map.get(socket.bone) ?? [];
+      list.push(socket);
+      map.set(socket.bone, list);
+    }
+    return map;
+  }, [skeleton.sockets]);
+  const boneTree = useMemo(() => skeletonBoneTree(skeleton.bones), [skeleton.bones]);
+  const boneNames = useMemo(() => new Set(skeleton.bones.map((bone) => bone.name)), [skeleton.bones]);
   const socketNode = (socket: SkeletonSocket, depth: number): TreeViewNode => ({
     id: `${SOCKET_ID_PREFIX}${socket.name}`,
     label: socket.name,
@@ -338,7 +398,7 @@ function SkeletonEditor({
   });
   const visible: TreeViewNode[] = [];
   let hiddenBelow: number | null = null;
-  for (const { bone, depth, hasChildren } of skeletonBoneTree(skeleton.bones)) {
+  for (const { bone, depth, hasChildren } of boneTree) {
     if (hiddenBelow !== null && depth > hiddenBelow) continue;
     hiddenBelow = null;
     const sockets = socketsByBone.get(bone.name) ?? [];
@@ -348,7 +408,6 @@ function SkeletonEditor({
     if (expanded) for (const socket of sockets) visible.push(socketNode(socket, depth + 1));
   }
   // A socket whose bone the Skeleton no longer has lists at the end, so it can be fixed or removed.
-  const boneNames = new Set(skeleton.bones.map((bone) => bone.name));
   for (const socket of skeleton.sockets) if (!boneNames.has(socket.bone)) visible.push(socketNode(socket, 0));
   const selectedId = editing?.selectedSocket ? `${SOCKET_ID_PREFIX}${editing.selectedSocket}` : (editing?.selectedBone ?? null);
   return (
@@ -425,12 +484,7 @@ function SkeletonEditor({
       <AssetPicker
         open={modelPickerOpen}
         onOpenChange={setModelPickerOpen}
-        assets={models.map((asset) => ({
-          guid: asset.header.guid,
-          name: asset.header.name,
-          type: asset.header.type,
-          path: asset.path,
-        }))}
+        assets={pickerModelAssets}
         allowedTypes={["Model"]}
         title="Pick Preview Model"
         allowNone={false}

@@ -4,7 +4,7 @@ A class with a parent and a logic graph: the variables, functions and events of 
 
 ## Create
 
-1. In the **Content Browser**, choose **New Asset > Scripting > Class**.
+1. In the **Content Browser**, choose **New Asset > Class**.
 2. Enter a **Name**.
 3. Pick a **Parent Class** from the list. Use **Search Classes** to filter it. Engine classes come first; your own classes sit under the class they inherit from.
 4. Choose **Create**.

@@ -1,6 +1,6 @@
 import type { DebugBehaviourTree } from "@haptic/bridge";
 import { sanitizeInspectValue } from "@haptic/object-model";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   humanizePropertyLabel,
   PropertyGrid,
@@ -43,17 +43,25 @@ export function DebugBehaviourTreeDialog({
   const [selected, setSelected] = useState<string | null>(null);
   const key = (tree: DebugBehaviourTree) =>
     `${tree.actorGuid}:${tree.slotId}:${tree.treeGuid}`;
-  const tree = trees.find((entry) => key(entry) === selected) ?? trees[0];
+  const tree = open ? (trees.find((entry) => key(entry) === selected) ?? trees[0]) : undefined;
   const label = (entry: DebugBehaviourTree) =>
     `${entry.actorName} (${entry.treeName})`;
-  const active = new Set(tree?.stack.map((entry) => entry.nodeId) ?? []);
-  if (tree?.btNodeId) active.add(tree.btNodeId);
-  const names = new Map(
-    tree?.nodes.map((node) => [
-      node.id,
-      humanizePropertyLabel(node.classId || node.kind),
-    ]) ?? [],
-  );
+  const active = useMemo(() => {
+    const ids = new Set<string>();
+    if (!open || !tree) return ids;
+    for (const entry of tree.stack) ids.add(entry.nodeId);
+    if (tree.btNodeId) ids.add(tree.btNodeId);
+    return ids;
+  }, [open, tree]);
+  const treeNodes = tree?.nodes;
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!open || !treeNodes) return map;
+    for (const node of treeNodes) {
+      map.set(node.id, humanizePropertyLabel(node.classId || node.kind));
+    }
+    return map;
+  }, [open, treeNodes]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -137,25 +145,28 @@ export function DebugBehaviourTreeDialog({
                           </SelectableText>
                         </p>
                       )}
-                      {[
-                        ...node.decorators.map((item) => ({
-                          ...item,
-                          role: "Decorator",
-                        })),
-                        ...node.services.map((item) => ({
-                          ...item,
-                          role: "Service",
-                        })),
-                      ].map((item) => (
-                        <p key={item.id} className="mt-1 text-muted-foreground">
-                          <SelectableText>
-                            {item.role}: {humanizePropertyLabel(item.classId)} ·{" "}
-                            {humanizePropertyLabel(
-                              tree.lastResults[item.id] ?? "idle",
-                            )}
-                          </SelectableText>
-                        </p>
-                      ))}
+                      {node.decorators.length > 0 &&
+                        node.decorators.map((item) => (
+                          <p key={item.id} className="mt-1 text-muted-foreground">
+                            <SelectableText>
+                              Decorator: {humanizePropertyLabel(item.classId)} ·{" "}
+                              {humanizePropertyLabel(
+                                tree.lastResults[item.id] ?? "idle",
+                              )}
+                            </SelectableText>
+                          </p>
+                        ))}
+                      {node.services.length > 0 &&
+                        node.services.map((item) => (
+                          <p key={item.id} className="mt-1 text-muted-foreground">
+                            <SelectableText>
+                              Service: {humanizePropertyLabel(item.classId)} ·{" "}
+                              {humanizePropertyLabel(
+                                tree.lastResults[item.id] ?? "idle",
+                              )}
+                            </SelectableText>
+                          </p>
+                        ))}
                     </li>
                   ))}
                 </ul>

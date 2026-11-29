@@ -10,6 +10,7 @@ import {
   TRANSFORM,
   VEC3,
 } from "@haptic/scripting";
+import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { titleCaseEnumMember } from "./enum";
 import { bindUnboxedComponents, withSetup } from "./unboxed-helpers";
@@ -109,11 +110,12 @@ export const structNodes: NodeDefinition[] = [
       const value = ctx.input("in");
       const out: Record<string, string> = {};
       for (const field of structFieldsOf(ctx.node.properties)) {
-        out[memberArgPinId(field.name, BREAK_PIN_IDS)] =
+        const pinId = memberArgPinId(field.name, BREAK_PIN_IDS);
+        out[pinId] =
           structGuidOf(ctx.node.properties) === "engine:InputType" &&
           field.name === "Name"
             ? `((v) => ctx.getInputState?.(v)?.input.Name ?? v?.Name ?? "")(${value})`
-            : `(${value})[${JSON.stringify(field.name)}]`;
+            : shareIfContainerType(ctx, outputPinType(ctx, pinId), `(${value})[${JSON.stringify(field.name)}]`);
       }
       return out;
     },
