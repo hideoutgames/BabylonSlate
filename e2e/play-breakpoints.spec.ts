@@ -81,8 +81,7 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await expect(island.getByRole("button", { name: "Next Frame" })).toBeVisible();
   // The editor is back and read-only while Play is stopped.
   expect(await editorQuiet(page)).toBe(false);
-  await expect(page.locator('[data-testid="document-authoring-lock-banner"]:visible').first())
-    .toHaveAttribute("title", "Read-only while Play is stopped");
+  await expect(graphPanel(page).getByTestId("graph-editor")).toHaveAttribute("data-readonly", "true");
   const stoppedAt = await tickIndex(page);
   await page.waitForTimeout(300);
   expect(await tickIndex(page)).toBe(stoppedAt);
