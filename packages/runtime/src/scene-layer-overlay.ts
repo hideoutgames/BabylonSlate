@@ -327,6 +327,8 @@ export class SceneLayerOverlay {
           result = this.layout.update(layer.guid, this.layerActors(layer.guid), this.host.pixelsPerUnit(), texturePixelSizes, safeAreaInsets, text) ?? result;
         }
         if (!result || layer.destroyed) continue;
+        // Box sizes and poses are what box render transforms turn about.
+        this.renderTransforms.noteLayout();
         const transforms = new Map(result.actors.flatMap(actor => actor.components.map(component => [overlayLayoutKey(actor.id, component.id), component.transform] as const)));
         this.host.emit({ type: "sceneLayerLayout", layerId: layer.guid, entries: [...result.entries].flatMap(([key, entry]) => {
           const slotId = this.host.guidSlot(entry.actorId);

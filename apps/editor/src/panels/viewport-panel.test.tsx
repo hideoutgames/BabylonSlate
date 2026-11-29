@@ -94,6 +94,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       mode: "3d" as "2d" | "3d",
       shapeEditTarget: null as SceneShapeEditTarget | null,
       setViewportDropApi: vi.fn<(api: import("../context/scene-editing-context").ViewportDropApi | null) => void>(),
+      setOverlayLayoutOptions: vi.fn(),
     },
     documents: {
       projectDocument: null as ReturnType<typeof createEmptyProject> | null,
@@ -208,6 +209,7 @@ vi.mock("../context/scene-editing-context", () => ({
     setDragSelectActive: vi.fn(),
     setFrameActorHandler: vi.fn(),
     setViewportDropApi: selection.setViewportDropApi,
+    setOverlayLayoutOptions: selection.setOverlayLayoutOptions,
     previewGameCamera: false,
     saveEditorCameraPose: vi.fn(),
     loadEditorCameraPose: vi.fn(() => null),

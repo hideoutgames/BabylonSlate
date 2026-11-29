@@ -119,6 +119,84 @@ test("a render-transformed button draws moved in the editor and Play while its h
   await page.getByTestId("play-overlay-close").click();
 });
 
+/**
+ * The direction, in degrees counter-clockwise on screen, of the long axis of a canvas's bright pixels (every channel
+ * above 200): the principal axis of their positions.
+ */
+const brightAxisDegrees = (page: Page, testId: string) => page.getByTestId(testId).evaluate((canvas: HTMLCanvasElement) => {
+  const copy = document.createElement("canvas");
+  copy.width = canvas.width; copy.height = canvas.height;
+  const context = copy.getContext("2d", { willReadFrequently: true })!;
+  context.drawImage(canvas, 0, 0);
+  const { data, width, height } = context.getImageData(0, 0, copy.width, copy.height);
+  let count = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+    const offset = (row * width + column) * 4;
+    if (data[offset]! <= 200 || data[offset + 1]! <= 200 || data[offset + 2]! <= 200) continue;
+    const x = column, y = height - row;
+    count++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+  }
+  if (count < 100) return null;
+  const mx = sx / count, my = sy / count;
+  const cxx = sxx / count - mx * mx, cyy = syy / count - my * my, cxy = sxy / count - mx * my;
+  return { count, degrees: 0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180 / Math.PI };
+});
+
+test("a layout box component's render transform turns and scales what it holds in the editor and Play, about the box", async ({ page }) => {
+  test.setTimeout(240_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layerGuid = "00000000-0000-4000-8000-000000000091";
+  const panelGuid = "00000000-0000-4000-8000-000000000092";
+  const material = createDefaultMaterialDocument("Card Blue", "ui");
+  material.nodes[0]!.properties.value = [0.1, 0.2, 0.55];
+  files.set("assets/Card Blue.material.hasset", await encodeAssetDocument({ guid: panelGuid, type: "Material", name: "Card Blue",
+    version: versions.currentVersion("Material"), payload: material as unknown as Record<string, unknown> }));
+  const text = (id: string, value: string): SerializedComponent => {
+    const base = createText2DComponent(id);
+    return { ...base, parentId: "box", properties: { ...base.properties, text: value, size: 30, color: [1, 1, 1], alignment: "center", wrapWidth: 0, wrapHeight: 0 } };
+  };
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+  layer.actors = [
+    // A 12 × 7 panel holding a Vertical Box of three texts; the box, not the panel, is turned 20° and scaled 1.3.
+    createActor("card", "Card", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [12, 7, 1] }, components: [
+      { id: "panel", classId: "2DPanelComponent", properties: { source: "material", materialGuid: panelGuid } },
+      // In front of the panel, as its contents.
+      { id: "box", classId: "2DVerticalBoxComponent", parentId: "panel", transform: { position: [0, 0, -0.05], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties: { widthMode: "content", heightMode: "content", gap: 0.15,
+        renderTransform: renderTransformOf({ rotation: 20, scale: [1.3, 1.3] }) } },
+      text("first", "Render Transform on a box"), text("second", "turns everything it holds"), text("third", "about the box's own centre"),
+    ] }),
+  ];
+  files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }, { dependencies: [panelGuid] }));
+  const scene = createDefaultScene();
+  scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  scene.settings.environmentColor = [0, 0, 0];
+  scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }, { dependencies: [layerGuid] }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+
+  // Editor: the card selected frames its laid-out panel, and the box's card has its own Render Transform group.
+  await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  await workspace.getByTestId("tree-row-actor:card").click();
+  const group = page.getByTestId("render-transform-grid-box");
+  await expect(group).toBeVisible();
+  await page.waitForTimeout(1500);
+  save("box-render-transform-editor", await page.screenshot());
+
+  // Play: the texts' long axis turns with the box, 20° counter-clockwise.
+  await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
+  await clickPlayAndWaitForOverlay(page);
+  await expect.poll(async () => (await brightAxisDegrees(page, "play-canvas"))?.degrees ?? 0, { timeout: 30_000 }).toBeGreaterThan(15);
+  expect((await brightAxisDegrees(page, "play-canvas"))!.degrees).toBeLessThan(25);
+  save("box-render-transform-play", await page.screenshot({ clip: (await page.getByTestId("play-canvas").boundingBox())! }));
+  await page.getByTestId("play-overlay-close").click();
+});
+
 type ViewportHost = { __hapticViewportTest: { actorCanvasFraction: (id: string) => { x: number; y: number } | null } };
 
 test("the editor's box moves and resizes a render-transformed actor in its laid-out frame, and a slotted child follows without drift", async ({ page }) => {

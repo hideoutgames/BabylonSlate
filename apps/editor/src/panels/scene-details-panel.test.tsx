@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import type { RenderEffectsSettings, SerializedComponent, SerializedScene, ShadowOverrides, TagDefinition } from "@haptic/core";
+import type { RenderEffectsSettings, SerializedActor, SerializedComponent, SerializedScene, ShadowOverrides, TagDefinition } from "@haptic/core";
 import {
   ACTOR_TAGS_PROPERTY,
   normalizeTagContainer,
@@ -62,6 +62,8 @@ const harness = vi.hoisted(() => ({
   /** Assets a test creates after mount; the registry mock lists them. */
   createdAssets: [] as Array<{ header: Record<string, unknown>; path: string }>,
   documentKind: "scene" as "scene" | "scene-layer",
+  /** The layout inputs the viewport publishes (null: its fonts are not registered yet). */
+  overlayLayoutOptions: null as import("@haptic/core").OverlayLayoutOptions | null,
   documentId: "scene:assets/Main.scene.hasset",
   render: {
     mode: "pbr" as "pbr" | "cel",
@@ -93,6 +95,7 @@ vi.mock("../context/scene-editing-context", async (importOriginal) => ({
     shapeEditTarget: harness.shapeEditTarget,
     setShapeEditTarget: harness.setShapeEditTarget,
   }),
+  useOptionalSceneEditing: () => ({ overlayLayoutOptions: harness.overlayLayoutOptions }),
   selectionAfterLockChange: (await importOriginal<typeof import("../context/scene-editing-context")>()).selectionAfterLockChange,
 }));
 
@@ -213,6 +216,7 @@ beforeEach(() => {
   harness.setShapeEditTarget.mockReset();
   harness.setSelectedActorIds.mockReset();
   harness.documentKind = "scene";
+  harness.overlayLayoutOptions = null;
   harness.documentId = "scene:assets/Main.scene.hasset";
   harness.sceneLayerPostProcessStack = [];
   harness.updateProjectSettings.mockReset();
@@ -684,6 +688,35 @@ describe("SceneDetailsPanel authoring", () => {
       expect(screen.getByTestId("property-actor-z-order")).toBeTruthy();
       expect(screen.queryByTestId("property-actor-rotation-x")).toBeNull();
     }
+  });
+
+  it("shows a Fill element's laid-out Width from the current document, so a sibling's edit shows in the same render", () => {
+    const panel = (id: string, scaleX: number, extra: Partial<SerializedActor> = {}) => ({
+      ...createActor(id, id, { classId: "SceneLayerActor", parentId: "row", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
+      transform: { ...identitySerializedTransform(), scale: [scaleX, 1, 1] as [number, number, number] }, ...extra,
+    });
+    const actors = (autoWidth: number) => [
+      createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { width: 10, height: 2 } }] }),
+      panel("auto", autoWidth),
+      panel("fill", 9, { layoutSlot: { size: "fill" } }),
+    ];
+    scene().viewportMode = "2d";
+    scene().actors = actors(3);
+    harness.documentKind = "scene-layer";
+    harness.selectedActorIds = ["fill"];
+    const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const width = () => screen.getByTestId("property-actor-size-width") as HTMLInputElement;
+    // Before the viewport has registered its fonts there is no laid-out size to show.
+    expect(width().value).toBe("");
+    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(width().value).toBe("7");
+    expect(width().disabled).toBe(true);
+    expect(screen.getByText("Fill sets the width")).toBeTruthy();
+    // The Auto sibling grows to 4: the Fill panel's 6 shows in the render that shows the edit, with no viewport round trip.
+    harness.scene = { ...scene(), actors: actors(4) };
+    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(width().value).toBe("6");
   });
 
   it("excludes Outliner anchors from mixed-selection transform and visibility edits", () => {
@@ -1525,7 +1558,13 @@ describe("SceneDetailsPanel authoring", () => {
     harness.scene = sceneLayerToEditorScene(createDefaultSceneLayer());
     const { rerender } = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("property-scene-layer-canvas-size").textContent).toContain("Fullscreen");
-    expect(screen.getByTestId("property-scene-layer-canvas-root").textContent).toContain("Center");
+    // Root Pivot is the nine-point grid: the centre cell is pressed, and a cell picks its point.
+    expect(screen.getByRole("group", { name: "Root Pivot" })).toBeTruthy();
+    expect(screen.getByTestId("property-scene-layer-canvas-root-center").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Bottom Right" }));
+    expect(persistableDocumentContent("scene-layer", harness.applySceneChange.mock.calls.at(-1)![1])).toMatchObject({
+      settings: { canvas: { rootAnchor: "bottomRight" } },
+    });
     expect(screen.getByTestId("property-scene-layer-canvas-scaling").textContent).toContain("Fit To Screen");
     expect(screen.queryByTestId("property-row-scene-layer-canvas-custom-size")).toBeNull();
 

@@ -439,13 +439,12 @@ function layerCanvasRows(
   }
   rows.push(
     {
-      kind: "enum",
+      kind: "anchor-grid",
       id: "scene-layer-canvas-root",
       label: "Root Pivot",
       description: "The canvas point at the layer's origin, and the point of the screen it lines up with in Play.",
       value: canvas.rootAnchor,
       defaultValue: defaults.rootAnchor,
-      verbatim: true,
       options: SCENE_LAYER_ANCHORS.map((anchor) => ({ value: anchor, label: SCENE_LAYER_ANCHOR_LABELS[anchor] })),
       onChange: (rootAnchor) => set({ rootAnchor: rootAnchor as SceneLayerAnchor }),
     },

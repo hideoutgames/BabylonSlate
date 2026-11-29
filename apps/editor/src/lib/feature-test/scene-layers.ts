@@ -997,8 +997,9 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
   const flex = "ft-ui-flex";
   add({ ...layerActor(flex, "Size To Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture)], { position: [8.07, -3.39, BACK_Z], folderId }),
     layoutContainer: { ...padding(0.06), sizeToContent: true } });
+  // The row box's own Render Transform tilts the buttons it places about the box's centre; their slots stay put.
   add(layerActor(`${flex}-row`, "Flex Row", [
-    ui(`${flex}-row-box`, "2DHorizontalBoxComponent", { width: 2.7, heightMode: "content", gap: 0.06 }),
+    ui(`${flex}-row-box`, "2DHorizontalBoxComponent", { width: 2.7, heightMode: "content", gap: 0.06, renderTransform: renderTransformOf({ rotation: -3 }) }),
   ], { parentId: flex, position: [0, 0, -0.45] }));
   const button = (id: string, name: string, label: Record<string, unknown>, layoutSlot: Record<string, unknown>, rich = false, layoutSize?: Record<string, number>) => {
     add({ ...layerActor(id, name, [ui(`${id}-panel`, "2DPanelComponent", {

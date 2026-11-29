@@ -44,7 +44,7 @@ describe("Render Transform rows", () => {
     expect(doc.get().map((actor) => actor.renderTransform?.translation)).toEqual([[0, 5], [4, 5]]);
   });
 
-  it("gives a 2D component its own Render Transform rows, kept out of its card's property rows, and none for layout boxes", () => {
+  it("gives a 2D component its own Render Transform rows, kept out of its card's property rows, layout boxes included", () => {
     const writes: Array<[string, unknown]> = [];
     const panel: SerializedComponent = { id: "panel", classId: "2DPanelComponent", properties: { renderTransform: renderTransformOf({ shear: [10, 0] }) } };
     const rows = componentRenderTransformPropertyRows("actor", panel, (property, value) => writes.push([property, value]));
@@ -55,7 +55,17 @@ describe("Render Transform rows", () => {
     // The card's own rows never list the raw property or these rows.
     const own = componentPropertyRows("actor", panel, () => {}, context).map((entry) => entry.id);
     expect(own.filter((id) => /render/i.test(id))).toEqual([]);
+    // A layout box turns what it holds: it has the same rows, written to its own property.
+    const boxWrites: Array<[string, unknown]> = [];
     const box: SerializedComponent = { id: "box", classId: "2DVerticalBoxComponent", properties: {} };
-    expect(componentRenderTransformPropertyRows("actor", box, () => {})).toEqual([]);
+    const boxRows = componentRenderTransformPropertyRows("actor", box, (property, value) => boxWrites.push([property, value]));
+    expect(boxRows.map((entry) => entry.label)).toEqual(["Translation", "Rotation", "Scale", "Shear", "Pivot"]);
+    row(boxRows, "actor-box-render-rotation", "number").onChange(30);
+    expect(boxWrites).toEqual([["renderTransform", renderTransformOf({ rotation: 30 })]]);
+    expect(componentPropertyRows("actor", box, () => {}, context).map((entry) => entry.id).filter((id) => /render/i.test(id))).toEqual([]);
+    // Parts that hold nothing and helpers have none.
+    for (const classId of ["2DSpacerComponent", "2DMaskComponent", "2DAnchorComponent"]) {
+      expect(componentRenderTransformPropertyRows("actor", { id: "part", classId, properties: {} }, () => {})).toEqual([]);
+    }
   });
 });

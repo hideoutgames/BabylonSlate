@@ -26,7 +26,11 @@ const applyGraphChange = vi.hoisted(() =>
     async () => true,
   ),
 );
-const sceneEditing = vi.hoisted(() => ({ viewportMode: "3d" as "2d" | "3d" }));
+const sceneEditing = vi.hoisted(() => ({
+  viewportMode: "3d" as "2d" | "3d",
+  /** The layout inputs the Prefab preview publishes once its fonts are registered. */
+  overlayLayoutOptions: null as import("@haptic/core").OverlayLayoutOptions | null,
+}));
 const classState = vi.hoisted(() => ({ parentClass: "Actor" }));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -59,6 +63,9 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
           },
           { id: "prefab-movement", classId: "MovementComponent", properties: {} },
           { id: "prefab-badge", classId: "2DMaterialComponent", properties: { materialGuid: null, hitTest: "ignore" } },
+          // A 4 x 2 panel whose child panel fills its width.
+          { id: "prefab-frame", classId: "2DPanelComponent", properties: {}, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
+          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5 } } },
         ],
       },
       layout: null,
@@ -111,7 +118,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 })));
 
 vi.mock("../context/scene-editing-context", () => ({
-  useOptionalSceneEditing: () => ({ viewportMode: sceneEditing.viewportMode }),
+  useOptionalSceneEditing: () => ({ viewportMode: sceneEditing.viewportMode, overlayLayoutOptions: sceneEditing.overlayLayoutOptions }),
 }));
 
 vi.mock("../context/validation-context", () => ({
@@ -155,6 +162,7 @@ afterEach(() => {
   cleanup();
   applyGraphChange.mockClear();
   sceneEditing.viewportMode = "3d";
+  sceneEditing.overlayLayoutOptions = null;
   classState.parentClass = "Actor";
 });
 
@@ -217,6 +225,21 @@ describe("Inspector prefab component details", () => {
     );
     expect(movement?.properties.radius).toBe(0.6);
     expect(movement?.transform).toBeUndefined();
+  });
+
+  it("shows a slotted component's laid-out Width from its stand-in, once the preview's fonts are registered", () => {
+    sceneEditing.viewportMode = "2d";
+    const view = renderInspector({ selectedComponentId: "prefab-fill" });
+    const width = () => screen.getByTestId("property-prefab-fill-size-width") as HTMLInputElement;
+    expect(width().value).toBe("");
+    sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    view.unmount();
+    renderInspector({ selectedComponentId: "prefab-fill" });
+    // The 4 wide frame less the 0.5 Left margin; Height stays the component's own, editable.
+    expect(width().value).toBe("3.5");
+    expect(width().disabled).toBe(true);
+    expect(screen.getByText("Fill sets the width")).toBeTruthy();
+    expect((screen.getByTestId("property-prefab-fill-size-height") as HTMLInputElement).disabled).toBe(false);
   });
 
   it("keeps class member details when Prefab Root is selected", () => {

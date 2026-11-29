@@ -1,4 +1,4 @@
-import { NestedMenu, NumericDragField, type NestedMenuItem } from "@haptic/editor-kit";
+import { AnchorGridControl, NestedMenu, NumericDragField, type NestedMenuItem } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
   SCENE_LAYER_ANCHOR_LABELS,
@@ -11,6 +11,8 @@ import {
 } from "@haptic/core";
 import { ChevronDownIcon, FrameIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+
+const ROOT_PIVOT_OPTIONS = SCENE_LAYER_ANCHORS.map((anchor) => ({ value: anchor, label: SCENE_LAYER_ANCHOR_LABELS[anchor] }));
 
 /**
  * SceneLayerActor Prefab island controls: how the orange frame is sized
@@ -51,23 +53,23 @@ export function SceneLayerActorFrameControls({
     },
     { type: "separator", id: "frame-separator" },
     {
-      type: "submenu",
+      // The nine frame points as the Inspector's anchor grid, beside the menu like a submenu.
+      type: "panel",
       id: "frame-root-pivot",
       label: "Root Pivot",
       disabled,
       testId: "prefab-frame-root-pivot",
-      items: [{
-        type: "radio-group",
-        id: "frame-root-anchor",
-        value: design.rootAnchor,
-        onValueChange: (value) => onChange({ ...design, rootAnchor: value as SceneLayerAnchor }),
-        items: SCENE_LAYER_ANCHORS.map((anchor) => ({
-          id: anchor,
-          label: SCENE_LAYER_ANCHOR_LABELS[anchor],
-          value: anchor,
-          testId: `prefab-frame-root-${anchor}`,
-        })),
-      }],
+      contentTestId: "prefab-frame-root-panel",
+      content: (
+        <AnchorGridControl
+          options={ROOT_PIVOT_OPTIONS}
+          value={design.rootAnchor}
+          disabled={disabled}
+          onChange={(value) => onChange({ ...design, rootAnchor: value as SceneLayerAnchor })}
+          aria-label="Root Pivot"
+          data-testid="prefab-frame-root"
+        />
+      ),
     },
   ];
   return (

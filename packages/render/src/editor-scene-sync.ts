@@ -9,9 +9,12 @@ import { applyMaterialBounds } from "./material-bounds";
 import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
-import { DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isSceneLayerAnchorActor, resolveOverlayLayout, type OverlayLayoutOptions } from "@haptic/core";
-import { setNodeRenderTransform } from "./render-transform";
-import { overlayLayoutTextOf } from "./text2d-layout-fonts";
+import {
+  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
+  resolveOverlayLayout, type OverlayLayoutOptions,
+} from "@haptic/core";
+import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
+import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
@@ -756,7 +759,7 @@ export class EditorSceneSync {
       yield 0.6 + 0.1 * ++index / actorCount;
     }
     // Render transforms after parenting, so each pivot reads its laid-out world scale before the freeze below.
-    for (const actor of sceneData.actors) this.applyRenderTransforms(actor);
+    for (const actor of sceneData.actors) this.applyRenderTransforms(actor, actorsById);
     // Editor cables simulate per frame from the live actor roots (no collision).
     syncEditorCablePreviews(this.scene, sceneData.actors, {
       rootForActor: (actorId) => this.meshes.get(actorId) ?? null,
@@ -986,7 +989,7 @@ export class EditorSceneSync {
 
   /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */
   overlayLayoutOptions(): OverlayLayoutOptions {
-    return { pixelsPerUnit: this.assets?.pixelsPerUnit, textureSize: (guid) => this.assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(this.assets) };
+    return editorOverlayLayoutOptions(this.assets);
   }
 
   meshForActor(actorId: string): Mesh | null {
@@ -1167,10 +1170,54 @@ export class EditorSceneSync {
   }
 
   /**
-   * The actor's render transform on its root (carried to its components and child actors through Babylon parenting)
-   * and its components' on their own visuals (`render-transform.ts`); nodes that no longer have one are cleared.
+   * The layout boxes of its parent actor that place `actor` (its root box, and the boxes holding that) and have a
+   * render transform, innermost first, read from the boxes' own (invisible) visuals.
    */
-  private applyRenderTransforms(actor: SerializedActor): void {
+  private boxFollows(actor: SerializedActor, actorsById: ReadonlyMap<string, SerializedActor>): RenderTransformBoxFollow[] {
+    if (isSceneLayerAnchorActor(actor)) return [];
+    // Its spatial parent, through 2D Anchor carriers, as layout reads it.
+    let parent: SerializedActor | undefined;
+    const seen = new Set([actor.id]);
+    let id = actor.parentId;
+    while (id && !seen.has(id)) {
+      seen.add(id);
+      parent = actorsById.get(id);
+      if (!parent || !isSceneLayerAnchorActor(parent)) break;
+      id = parent.parentId;
+    }
+    if (!parent || isSceneLayerAnchorActor(parent)) return [];
+    const owner = parent;
+    const box = overlayActorRootBox(owner);
+    const root = box ? this.meshes.get(owner.id) : undefined;
+    if (!box || !root || root.isDisposed() || !isEditorActorOrigin(root)) return [];
+    const parts = visualMeshesOfActorRoot(root);
+    const byId = new Map(owner.components.map((component) => [component.id, component]));
+    const follows: RenderTransformBoxFollow[] = [];
+    const visited = new Set<string>();
+    for (let component: SerializedComponent | undefined = box; component && !visited.has(component.id); component = component.parentId ? byId.get(component.parentId) : undefined) {
+      visited.add(component.id);
+      if (!isOverlaySlotBoxClass(component.classId)) continue;
+      const transform = componentRenderTransformOf(component);
+      if (isIdentityRenderTransform(transform)) continue;
+      const name = editorComponentMeshName(owner.id, component.id);
+      const mesh = parts.find((part) => part.name === name);
+      if (!mesh) continue;
+      const { minimum, maximum } = mesh.getBoundingInfo().boundingBox;
+      follows.push({
+        transform, rect: { minX: minimum.x, maxX: maximum.x, minY: minimum.y, maxY: maximum.y },
+        frame: (out) => mesh.isDisposed() ? null : renderLayoutWorldMatrix(mesh, out),
+      });
+    }
+    return follows;
+  }
+
+  /**
+   * The actor's render transform on its root (carried to its components and child actors through Babylon parenting),
+   * the boxes of its parent that place it (also on its root), and its components' on their own visuals
+   * (`render-transform.ts`; a layout box's invisible visual carries what it holds); nodes that no longer have one are
+   * cleared.
+   */
+  private applyRenderTransforms(actor: SerializedActor, actorsById: ReadonlyMap<string, SerializedActor>): void {
     const root = this.meshes.get(actor.id);
     const previous = this.renderTransformNodes.get(actor.id);
     const next = new Set<Mesh>();
@@ -1180,11 +1227,24 @@ export class EditorSceneSync {
       const names = new Set(actor.components.map((component) => editorComponentMeshName(actor.id, component.id)));
       const visuals = origin ? parts.filter((mesh) => names.has(mesh.name)) : parts;
       const actorTransform = actor.renderTransform && !isIdentityRenderTransform(actor.renderTransform) ? actor.renderTransform : null;
-      if (actorTransform) {
-        setNodeRenderTransform(root, { actor: actorTransform, actorRectSources: () => visuals.filter((mesh) => !mesh.isDisposed()) });
+      const boxes = this.boxFollows(actor, actorsById);
+      // A Post Processing Panel's transform turns the whole actor, its picture, about the panel's square.
+      let wholeActorComponent: RenderTransformBoxFollow | null = null;
+      const panel = origin ? actor.components.find((component) => component.classId === POST_PROCESSING_PANEL_CLASS_ID &&
+        !isIdentityRenderTransform(componentRenderTransformOf(component))) : undefined;
+      const panelMesh = panel && parts.find((part) => part.name === editorComponentMeshName(actor.id, panel.id));
+      if (panel && panelMesh) {
+        wholeActorComponent = {
+          transform: componentRenderTransformOf(panel), rect: { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 },
+          frame: (out) => panelMesh.isDisposed() ? null : renderLayoutWorldMatrix(panelMesh, out),
+        };
+      }
+      if (actorTransform || boxes.length || wholeActorComponent) {
+        setNodeRenderTransform(root, { actor: actorTransform, wholeActorComponent, boxes, actorRectSources: () => visuals.filter((mesh) => !mesh.isDisposed()) });
         next.add(root);
       }
       for (const component of origin ? actor.components : []) {
+        if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) continue;
         const transform = componentRenderTransformOf(component);
         if (isIdentityRenderTransform(transform)) continue;
         const mesh = parts.find((part) => part.name === editorComponentMeshName(actor.id, component.id));

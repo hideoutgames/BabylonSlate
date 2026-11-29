@@ -9,14 +9,16 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import type { SceneLayerPostProcessPanelPayload } from "@haptic/bridge";
-import type { MaterialParameterValue, ScenePostProcessEntry } from "@haptic/core";
+import { renderTransformOf, type MaterialParameterValue, type ScenePostProcessEntry } from "@haptic/core";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   POST_PROCESS_PANEL_CONTENT_MASK,
   POST_PROCESS_PANEL_HIDDEN_MASK,
+  postProcessPanelTargetSize,
   ScenePostProcessPanels,
 } from "./post-process-panels";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
+import { renderLayoutWorldMatrix, setNodeRenderTransform } from "./render-transform";
 
 const DEFAULT_MASK = 0x0fffffff;
 const engines: NullEngine[] = [];
@@ -207,5 +209,151 @@ describe("ScenePostProcessPanels", () => {
     expect(panels.allowsPick(visual, 100, 50, 100)).toBe(true);
     expect(panels.allowsPick(visual, 70, 50, 100)).toBe(false);
     expect(panels.allowsPick(visual, 100, 30, 100)).toBe(false);
+  });
+});
+
+describe("Post Processing Panels under a render transform", () => {
+  /** The same points, to float error. */
+  const near = (actual: number[], expected: number[]) => {
+    expect(actual).toHaveLength(expected.length);
+    expected.forEach((value, index) => expect(actual[index]).toBeCloseTo(value, 5));
+  };
+  /** Where a world point lands in a camera's view, as NDC x, y. */
+  const ndc = (camera: TargetCamera, x: number, y: number) => {
+    const point = Vector3.TransformCoordinates(new Vector3(x, y, 0), camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
+    return [point.x, point.y];
+  };
+  /** NDC of a point in the plain orthographic window of a camera at the origin looking along +Z, as the layer's is. */
+  const windowNdc = (camera: TargetCamera, x: number, y: number) =>
+    [(x - camera.orthoLeft!) / (camera.orthoRight! - camera.orthoLeft!) * 2 - 1, (y - camera.orthoBottom!) / (camera.orthoTop! - camera.orthoBottom!) * 2 - 1];
+  const world = (mesh: AbstractMesh, x: number, y: number) => {
+    const point = Vector3.TransformCoordinates(new Vector3(x, y, 0), mesh.computeWorldMatrix(true));
+    return [point.x, point.y];
+  };
+  const laidOut = (mesh: AbstractMesh, x: number, y: number) => {
+    const point = Vector3.TransformCoordinates(new Vector3(x, y, 0), renderLayoutWorldMatrix(mesh));
+    return [point.x, point.y];
+  };
+  const resultQuad = (scene: Scene, slotId: number) => scene.meshes.find((mesh) => mesh.name === `postProcessPanelResult:${slotId}`)!;
+  const square = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const;
+
+  it("draws its content untransformed into its target and its result quad with the transform, once, for a translation", () => {
+    const { scene, panels, actor, views, frame } = layer();
+    const { root, visual } = actor(1, [1, 0.5], [4, 2]);
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [2, 0] }) });
+    panels.set([panel(1, [1])]);
+    frame();
+    frame();
+    // The target is the laid-out rectangle (x -1..3, y -0.5..1.5).
+    expect(panels.views()).toEqual([{ slotId: 1, width: 40, height: 20, presented: true, rect: { x: 90, y: 45, width: 40, height: 20 } }]);
+    const camera = views[0]!.camera;
+    for (const [x, y] of square) {
+      // The content draws 2 right, and the view sees it where it is laid out.
+      near(world(visual, x, y), [laidOut(visual, x, y)[0]! + 2, laidOut(visual, x, y)[1]!]);
+      near(ndc(camera, ...world(visual, x, y) as [number, number]), windowNdc(camera, ...laidOut(visual, x, y) as [number, number]));
+      // The processed picture is drawn moved with it.
+      near(world(resultQuad(scene, 1), x, y), world(visual, x, y));
+    }
+    // Without it, the view and the quad are as they are without render transforms.
+    setNodeRenderTransform(root, null);
+    frame();
+    expect(views[0]!.camera.getProjectionMatrix().asArray()).toEqual(views[0]!.camera.getProjectionMatrix(true).asArray());
+    expect(resultQuad(scene, 1).getPivotMatrix().isIdentity()).toBe(true);
+    near(world(resultQuad(scene, 1), 0.5, 0.5), [3, 1.5]);
+  });
+
+  it("turns and slants the processed picture exactly, and takes an ancestor's transform out and back the same way", () => {
+    const { scene, panels, actor, views, frame } = layer();
+    const holder = actor(9, [0, 0], [1, 1]);
+    const { root, visual } = actor(1, [1, 0.5], [4, 2], holder.root);
+    setNodeRenderTransform(holder.root, { actor: renderTransformOf({ rotation: -20 }), actorRectSources: () => [holder.visual] });
+    setNodeRenderTransform(root, { actor: renderTransformOf({ rotation: 30, shear: [10, 0] }) });
+    panels.set([panel(1, [1])]);
+    frame();
+    frame();
+    expect(panels.views()[0]!.rect).toEqual({ x: 90, y: 45, width: 40, height: 20 });
+    const camera = views[0]!.camera;
+    for (const [x, y] of [...square, [0.1, 0.3]] as const) {
+      near(ndc(camera, ...world(visual, x, y) as [number, number]), windowNdc(camera, ...laidOut(visual, x, y) as [number, number]));
+      // The result's corners are the content's drawn corners: a turned, slanted quad, not an upright re-capture.
+      near(world(resultQuad(scene, 1), x, y), world(visual, x, y));
+    }
+    expect(world(visual, 0.5, 0.5)).not.toEqual(laidOut(visual, 0.5, 0.5));
+  });
+
+  it("draws an inner panel's result in the outer view with only the inner panel's own transform", () => {
+    const { scene, panels, actor, views, frame } = layer();
+    const outer = actor(1, [0, 0], [8, 6]);
+    // A flat root following its parent's, as Play's are.
+    const inner = actor(2, [1, 1], [2, 2]);
+    setNodeRenderTransform(outer.root, { actor: renderTransformOf({ rotation: 45 }) });
+    setNodeRenderTransform(inner.root, { actor: renderTransformOf({ translation: [1, 0] }), inherit: outer.root });
+    panels.set([panel(2, [2], 1), panel(1, [1], null)]);
+    frame();
+    frame();
+    const outerCamera = views.find((view) => view.slotId === 1)!.camera, innerCamera = views.find((view) => view.slotId === 2)!.camera;
+    const innerQuad = resultQuad(scene, 2);
+    for (const [x, y] of square) {
+      // The inner view takes both transforms out of its content.
+      near(ndc(innerCamera, ...world(inner.visual, x, y) as [number, number]), windowNdc(innerCamera, ...laidOut(inner.visual, x, y) as [number, number]));
+      // The outer view sees the inner result moved by the inner panel's own transform alone.
+      const [lx, ly] = laidOut(inner.visual, x, y);
+      near(ndc(outerCamera, ...world(innerQuad, x, y) as [number, number]), windowNdc(outerCamera, lx! + 1, ly!));
+    }
+  });
+
+  it("decides what is on screen from the transformed quad and keeps the laid-out rectangle for its target", () => {
+    const { panels, actor, frame } = layer();
+    // Laid out at x 7..11, past the right edge (x 10); drawn 4 left at x 3..7, wholly on screen.
+    const { root, visual } = actor(1, [9, 0], [4, 2]);
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [-4, 0] }) });
+    panels.set([panel(1, [1])]);
+    frame();
+    frame();
+    expect(panels.views()[0]!.rect).toEqual({ x: 170, y: 40, width: 40, height: 20 });
+    expect(visual.layerMask).toBe(POST_PROCESS_PANEL_CONTENT_MASK);
+    // Laid out on screen, drawn wholly off it: nothing of it shows.
+    root.position.x = 0;
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [30, 0] }) });
+    frame();
+    expect(panels.views()[0]!.rect).toBeNull();
+    expect(visual.layerMask).toBe(POST_PROCESS_PANEL_HIDDEN_MASK);
+    // Laid out wholly off screen, drawn on it.
+    root.position.x = 30;
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [-30, 0] }) });
+    frame();
+    expect(panels.views()[0]!.rect).toEqual({ x: 380, y: 40, width: 40, height: 20 });
+    expect(visual.layerMask).toBe(POST_PROCESS_PANEL_CONTENT_MASK);
+    // Hits stay on the laid-out rectangle, as every render-transformed element's do.
+    expect(panels.allowsPick(visual, 400, 50, 100)).toBe(true);
+    expect(panels.allowsPick(visual, 100, 50, 100)).toBe(false);
+  });
+
+  it("renders a very large laid-out rectangle at a lower resolution over the whole rectangle instead of cropping it", () => {
+    const { panels, actor, views, frame } = layer();
+    // Laid out 60 × 30 units (600 × 300 pixels of a 200 × 100 output), drawn at a tenth of that size, on screen.
+    const { root } = actor(1, [0, 0], [60, 30]);
+    setNodeRenderTransform(root, { actor: renderTransformOf({ scale: [0.1, 0.1] }) });
+    panels.set([panel(1, [1])]);
+    frame();
+    const view = panels.views()[0]!;
+    expect(view.rect).toEqual({ x: -200, y: -100, width: 600, height: 300 });
+    // 180 000 pixels is 9 outputs; 4 allow 80 000: the same aspect at 2 / 3 scale, 400 × 200.
+    expect([view.width, view.height]).toEqual([400, 200]);
+    const camera = views[0]!.camera;
+    expect(camera.outputRenderTarget?.getSize()).toEqual({ width: 400, height: 200 });
+    expect([camera.orthoLeft, camera.orthoRight, camera.orthoBottom, camera.orthoTop].map((value) => Number(value!.toFixed(6)))).toEqual([-30, 30, -15, 15]);
+  });
+});
+
+describe("postProcessPanelTargetSize", () => {
+  it("keeps the rectangle's own pixels while it fits, and scales both sides down by one factor when it does not", () => {
+    // Fits: exactly the rectangle, as without the cap.
+    expect(postProcessPanelTargetSize({ x: 0, y: 0, width: 640, height: 360 }, 1280, 720, 4096)).toEqual({ width: 640, height: 360 });
+    expect(postProcessPanelTargetSize({ x: -10, y: 5, width: 2560, height: 1440 }, 1280, 720, 4096)).toEqual({ width: 2560, height: 1440 });
+    // Past the largest texture on a side: that side at the limit, the other by the same factor.
+    expect(postProcessPanelTargetSize({ x: 0, y: 0, width: 8192, height: 1024 }, 4096, 4096, 4096)).toEqual({ width: 4096, height: 512 });
+    // Past four outputs' pixels: 1600 × 900 is 1 440 000, four 320 × 180 outputs 230 400, so 0.4 of each side.
+    expect(postProcessPanelTargetSize({ x: 0, y: 0, width: 1600, height: 900 }, 320, 180, 4096)).toEqual({ width: 640, height: 360 });
   });
 });
