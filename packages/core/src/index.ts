@@ -58,6 +58,8 @@ export * from "./game-environment";
 export * from "./curve-assets";
 export * from "./camera-shake";
 export * from "./code-asset";
+export * from "./asset-reference";
+export * from "./code-calls";
 export * from "./global-parameters";
 export * from "./global-event";
 export * from "./tween";

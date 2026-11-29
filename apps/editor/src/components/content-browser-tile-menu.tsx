@@ -33,6 +33,7 @@ import {
 } from "../lib/content-browser-helpers";
 import { contentBrowserFolderOps } from "../lib/plugin-ui";
 import { copyText } from "../lib/diagnostic-info";
+import { formatAssetReference } from "@haptic/core";
 import type { ContentBrowserCopyProgress } from "./content-browser-copy-progress-dialog";
 import type { ImportProgress } from "./import-progress-dialog";
 import type { ContentBrowserTileHit } from "./content-browser-grid-tiles";
@@ -346,7 +347,9 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
       onSelect: () => {
         const guid = menuTargetGuidsRef.current[0];
         if (!guid) return;
-        void copyText(guid).then((ok) => {
+        // `<path>#<guid>`: the guid finds the asset after a rename or move, the path tells people which it is.
+        const reference = formatAssetReference({ guid, path: assetRegistry?.getByGuid(guid)?.path ?? "" });
+        void copyText(reference).then((ok) => {
           if (!ok) setOperationError("Could not copy the asset reference.");
         });
       },

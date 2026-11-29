@@ -1,3 +1,4 @@
+import { parseAssetReference } from "./asset-reference";
 export type Rgb = [number, number, number];
 
 export type ParseRichTextDefaults = {
@@ -162,7 +163,9 @@ function parseTagInner(inner: string): ParsedTag | null {
   const attrs: Record<string, string> = {};
   if (rest.startsWith("=")) {
     const after = rest.slice(1);
-    const space = after.search(/\s/);
+    // An Asset Reference (`<path>#<guid>`) may hold spaces in its path: it runs to the end of its guid.
+    const reference = /^.*#[^\s#]+/.exec(after)?.[0];
+    const space = reference ? (after.length > reference.length ? reference.length : -1) : after.search(/\s/);
     if (space < 0) {
       primary = after;
     } else {
@@ -424,7 +427,8 @@ export function parseRichText(
       continue;
     }
     if (VOID_TAGS.has(tag.name)) {
-      const guid = (tag.primary ?? "").trim();
+      // An image names its Texture by guid or by Asset Reference (Copy Asset Reference).
+      const guid = tag.name === "img" ? parseAssetReference(tag.primary)?.guid ?? "" : (tag.primary ?? "").trim();
       if (guid) {
         const sizeRaw = tag.attrs.size;
         const sizeNum = sizeRaw !== undefined ? Number(sizeRaw) : current().size;
