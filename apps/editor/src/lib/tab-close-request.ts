@@ -6,7 +6,9 @@ import { tabCloseDecision, type TabCloseDecision } from "./dirty-document-prompt
  * unsaved-changes prompt when any is dirty. Text still being typed (an
  * Inspector field's or a Text Editor tab's draft) is committed first, so a
  * draft for an asset being closed makes it dirty and the prompt covers it.
- * Null when none of them is open.
+ * Null when none of them is open. Only the tabs' edits are asked about: an
+ * unsaved new asset whose tab closes stays in the Content Browser, unsaved,
+ * so it is left to Save All and the project-close prompt.
  */
 export function tabCloseRequest(
   ids: readonly string[],

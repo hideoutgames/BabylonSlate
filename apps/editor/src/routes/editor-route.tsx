@@ -47,7 +47,11 @@ import { TestAudioHostStats } from "../lib/test-audio-host-stats";
 import { TestParticleHostStats } from "../lib/test-particle-host-stats";
 import { profileRegion } from "../lib/render-profile";
 import { useRetainedValue } from "../lib/use-retained-value";
-import { shouldPromptBeforeUnload } from "../lib/dirty-document-prompts";
+import {
+  shouldPromptBeforeUnload,
+  unsavedWorkCount,
+  unsavedWorkLabels,
+} from "../lib/dirty-document-prompts";
 import { tabCloseRequest } from "../lib/tab-close-request";
 
 // Test builds only (`?gallery` needs test mode), so production editor builds
@@ -251,7 +255,7 @@ function RecoveryDialog() {
  * re-render on every edit. Request handlers read open documents when they run.
  */
 function EditorChromeAndPrompts() {
-  const { dirtyDocuments, projectDirty } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const { pendingExclusiveScene, externalChangePrompt } = useEditorShellState();
   const {
     setAutoSavePaused,
@@ -322,10 +326,7 @@ function EditorChromeAndPrompts() {
   const promptNames = pendingTabClose
     ? dirtyDocuments.filter((doc) => pendingTabClose.includes(doc.id)).map((doc) => doc.ref.label)
     : projectClosePrompt
-      ? [
-          ...dirtyDocuments.map((doc) => doc.ref.label),
-          ...(projectDirty ? ["Project Settings"] : []),
-        ]
+      ? unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty })
       : exclusiveDirtyNames;
 
   const requestCloseTabs = (ids: readonly string[]) => {
@@ -477,18 +478,20 @@ function EditorChromeAndPrompts() {
 
 /** Browser leave protection and the dirty count while anything is unsaved. */
 function UnsavedChangesGuard() {
-  const { dirtyDocuments, projectDirty } = useSaveState();
-  const unsaved = dirtyDocuments.length + Number(Boolean(projectDirty));
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
+  const work = { dirtyDocuments, unsavedAssets, projectDirty };
+  const unsaved = unsavedWorkCount(work);
+  const prompt = shouldPromptBeforeUnload(work);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!shouldPromptBeforeUnload(unsaved)) return;
+      if (!prompt) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [unsaved]);
+  }, [prompt]);
 
   return (
     <span className="sr-only" data-testid="dirty-count">

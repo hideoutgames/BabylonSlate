@@ -61,7 +61,10 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
   readonly getReadMetrics?: () => StorageReadMetrics;
   readonly listStagedWrites?: (path: string) => Promise<DirEntry[]>;
 
-  constructor(private readonly inner: ProjectStorage) {
+  private readonly inner: ProjectStorage;
+
+  constructor(inner: ProjectStorage) {
+    this.inner = inner;
     if (inner.needsReconnect) this.needsReconnect = () => inner.needsReconnect!();
     if (inner.reconnectFolder) this.reconnectFolder = (validate) => inner.reconnectFolder!(validate);
     if (inner.deleteProject) this.deleteProject = (handle) => inner.deleteProject!(handle);

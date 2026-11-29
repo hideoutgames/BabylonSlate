@@ -604,6 +604,16 @@ export class AssetRegistry {
     return this.withCreationWrite(() => createAssetUnlocked(this.host, rootId, relativePath, result, options));
   }
 
+  /**
+   * Drop a discarded unsaved asset from the index without touching storage
+   * (its pending file is already gone). Files on disk are deleted with `deleteAsset`.
+   */
+  forgetUnsavedAsset(guid: string): void {
+    const asset = this.byGuid.get(guid);
+    if (!asset || this.pendingWrites?.isPending(asset.path)) return;
+    this.removeFromIndex(asset);
+  }
+
   /** True while `path` is a new asset held in memory, never saved (`createAsset`'s `pending`). */
   isUnsaved(path: string): boolean {
     return this.pendingWrites?.isPending(path) ?? false;

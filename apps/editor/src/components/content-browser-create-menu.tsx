@@ -155,7 +155,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     return derivedAssetNameFor(base, (candidate) => isNewAssetNameTaken(paths, folder, type, candidate));
   };
 
-  /** Writes a built document asset beside `source`. */
+  /** Creates a built document asset beside `source`, unsaved until Save All. */
   const writeBeside = async (
     registry: AssetRegistry,
     source: IndexedAsset,
@@ -166,10 +166,10 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     const { folder, browse } = besideFolder(source);
     const name = freeName(folder, type, base, registry);
     const fileName = newAssetFileName(type, name);
-    return registry.createAsset(browse.rootId, browse.relative ? `${browse.relative}/${fileName}` : fileName, build(newAssetGuid(), name));
+    return registry.createAsset(browse.rootId, browse.relative ? `${browse.relative}/${fileName}` : fileName, build(newAssetGuid(), name), { pending: true });
   };
 
-  /** Writes beside `source` through New Asset's path (Class parent checks, Data validation). */
+  /** Creates beside `source` through New Asset's path (Class parent checks, Data validation), unsaved until Save All. */
   const createProjectAssetBeside = (
     registry: AssetRegistry,
     source: IndexedAsset,
@@ -180,6 +180,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     const { folder, browse } = besideFolder(source);
     return createProjectAsset({
       registry,
+      pending: true,
       rootId: browse.rootId,
       folderRelative: browse.relative,
       type,

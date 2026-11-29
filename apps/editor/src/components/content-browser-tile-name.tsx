@@ -1,5 +1,26 @@
 import { InlineRenameInput, SelectableText } from "@haptic/editor-kit";
 import { CardTitle } from "@haptic/ui/components/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
+
+/**
+ * The tab title's unsaved "*" beside an asset's name: a never-saved new asset
+ * or one with unsaved edits in an open tab. Named and explained by its tooltip.
+ */
+function UnsavedMarker() {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span />}
+        aria-label="Unsaved Changes"
+        data-testid="content-item-unsaved"
+        className="shrink-0 text-muted-foreground"
+      >
+        *
+      </TooltipTrigger>
+      <TooltipContent>Unsaved Changes</TooltipContent>
+    </Tooltip>
+  );
+}
 
 /**
  * A grid tile's name row: the title, or its inline rename field in the same
@@ -10,10 +31,13 @@ export function ContentBrowserTileName({
   renameValue = name,
   editing,
   onRenameDone,
+  unsaved = false,
   "aria-label": label,
   "data-testid": testId,
 }: {
   name: string;
+  /** Shows the unsaved "*" after the name. */
+  unsaved?: boolean;
   /** The field's starting text, when it differs from the shown name. */
   renameValue?: string;
   editing: boolean;
@@ -36,8 +60,9 @@ export function ContentBrowserTileName({
     );
   }
   return (
-    <CardTitle className="h-5 truncate text-xs leading-5 font-medium">
-      <SelectableText>{name}</SelectableText>
+    <CardTitle className="flex h-5 min-w-0 gap-0.5 text-xs leading-5 font-medium">
+      <SelectableText className="min-w-0 truncate">{name}</SelectableText>
+      {unsaved ? <UnsavedMarker /> : null}
     </CardTitle>
   );
 }

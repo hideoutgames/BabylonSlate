@@ -34,7 +34,7 @@ function summaryLine(summary: PublishSummary): string {
 export default function PublishProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { publishToNewRepository, summarizeProjectForPublish } = useDocumentActions();
   const { projectDocument } = useProjectState();
-  const { dirtyDocuments, projectDirty } = useSaveState();
+  const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const [host, setHost] = useState<ApiHost>("github");
   const origin = API_HOSTS[host].origin;
   const { credential, api } = useHostAccount(origin);
@@ -61,7 +61,8 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
   const chosen = owners?.find((entry) => entry.name === owner) ?? owners?.[0] ?? null;
   const shownError = error ?? ownersError;
   const trimmed = name.trim();
-  const unsaved = dirtyDocuments.length > 0 || projectDirty;
+  // Publish commits the files on disk: never-saved assets would be left out.
+  const unsaved = dirtyDocuments.length > 0 || unsavedAssets.length > 0 || projectDirty;
   const reason = !credential
     ? `Sign in to ${API_HOSTS[host].label} to publish.`
     : !chosen
