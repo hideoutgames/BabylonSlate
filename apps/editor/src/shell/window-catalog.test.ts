@@ -5,6 +5,7 @@ import {
   primaryDockPanel,
   resolveDockInitialWidth,
 } from "./window-catalog";
+import { canFocusLayout } from "./layout-ops";
 
 describe("resolveDockInitialWidth", () => {
   it("converts a width ratio against the DockView host", () => {
@@ -117,13 +118,10 @@ describe("listDockWindows", () => {
     expect(primaryDockPanel("camera-shake")).toBe("camera-shake-preview");
   });
 
-  it("opens a Code asset on its one Code window, with no Inspector", () => {
-    const windows = listDockWindows("code");
-    expect(windows.map((entry) => [entry.id, entry.component, entry.title])).toEqual([
-      ["code-source", "code-source", "Code"],
-    ]);
-    expect(primaryDockPanel("code")).toBe("code-source");
-    expect(isDockviewDocumentKind("code")).toBe(true);
+  // A Code tab is its code editor: no windows, so no Windows menu entries, Focus or saved dock layout.
+  it("gives a Code asset no DockView windows", () => {
+    expect(isDockviewDocumentKind("code")).toBe(false);
+    expect(canFocusLayout("code")).toBe(false);
   });
 
   it("opens a Global Event on its read-only Graph with the Inspector beside it", () => {
@@ -161,7 +159,7 @@ describe("listDockWindows", () => {
       "global-parameter-collection", "timeline", "timeline-clip-2d", "script-interface", "global-event", "sprite", "sprite-animation",
       "tileset", "tilemap", "material", "material-function", "material-instance", "plugin-settings", "anim-graph-3d",
       "anim-graph-2d", "blend-space", "behaviour-tree", "audio", "save-game", "input-action", "audio-mixer",
-      "audio-channel", "sound-attenuation", "camera-shake", "code", "particle-emitter", "particle-graph", "particle-system",
+      "audio-channel", "sound-attenuation", "camera-shake", "particle-emitter", "particle-graph", "particle-system",
       "water", "render-target", "model", "skeleton", "animation", "skybox-creator", "trace", "texture", "font",
       "blackboard", "extension-asset",
     ] as const;

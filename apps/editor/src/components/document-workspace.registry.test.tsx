@@ -85,6 +85,9 @@ vi.mock("../shell/dockview-shell", () => ({
   ),
 }));
 vi.mock("./document-lock-banner", () => ({ DocumentLockBanner: () => null }));
+vi.mock("./code-asset-editor", () => ({
+  CodeAssetEditor: ({ active }: { active: boolean }) => <div data-testid="code-editor-stub" data-active={String(active)} />,
+}));
 
 /** Resave a Class with another parent, as a save or external change reindexes it. */
 async function reparent(registry: AssetRegistry, name: string, parentClass: string) {
@@ -148,6 +151,18 @@ describe("Source Control tab", () => {
     expect(workspace.querySelector("[data-testid='prefab-docks']")?.getAttribute("data-kind")).toBe("source-control");
     // Its windows know the tab's document, so the Actors and Diff windows count as hidden behind another tab.
     expect(workspace.querySelector("[data-workspace-document='source-control'] [data-testid='prefab-docks']")).toBeTruthy();
+  });
+});
+
+describe("Code tab", () => {
+  it("is its code editor, with no DockView windows", async () => {
+    state.tabs = ["door"];
+    state.mountedIds = new Set(state.tabs);
+    state.documents = [{ id: "door", ref: { kind: "code", path: "assets/Door.code.hasset", label: "Door" }, content: { source: "" }, layout: null, dirty: false }];
+    render(<DocumentWorkspace />);
+    const workspace = screen.getByTestId("document-workspace-code");
+    expect((await screen.findByTestId("code-editor-stub")).getAttribute("data-active")).toBe("true");
+    expect(workspace.querySelector("[data-testid='prefab-docks']")).toBeNull();
   });
 });
 
