@@ -86,6 +86,9 @@ Compact Mode changes only sizes. Touch gestures, such as holding to open a menu 
 - **Double-Tap Time** (default 350 ms): the longest gap between two taps that still counts as a double-tap, from 200 to 1000 ms. Double-clicking with a mouse follows the device's own setting.
 - **Number Snap Strength** (default **Normal**): how long dragging a number field pauses on round values, such as 0.1, 0.25, 1, 10 and 100. **Off**, **Light**, **Normal** or **Strong**.
 - **Viewport Zoom Buttons** (default off): adds **Zoom In** and **Zoom Out** buttons to the bottom-right corner of viewports and asset previews, so you can zoom without a pinch or a mouse wheel: the Scene, Scene Layer, Prefab and Timeline Clip viewports, and the Material, Model, Animation, Animation Graph, Blend Space, Skeleton, Water, Texture, Sprite and Skybox Creator previews. Tap a button to zoom one step, or hold it to keep zooming. With **Reduce Motion** on, each tap jumps straight to the next step.
+- **Auto-Correct** (default on): turn it off to stop the on-screen keyboard correcting words, capitalising the first letter and suggesting spellings while you type in the editor's text fields, such as names, search fields and text assets. On leaves each field as the device normally behaves. Off also hides spell-check underlines with a hardware keyboard. It applies to the editor only, not to text fields in your game. Name fields that you rename in place and the code editor already have these turned off.
+
+  How well this works depends on the keyboard: on iPhone and iPad it turns off auto-correction, auto-capitalisation and spelling suggestions. On Android, keyboards treat it as a request, and some, such as Gboard, may still show suggestions. Whether the predictive text bar above the keyboard shows is up to the device's keyboard settings.
 
 **Graph Pins**
 
