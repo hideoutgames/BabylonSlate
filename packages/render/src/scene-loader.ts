@@ -9,6 +9,7 @@ import { CreateSphereVertexData } from "@babylonjs/core/Meshes/Builders/sphereBu
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { resolveOverlayLayout } from "@haptic/core";
+import { overlayLayoutTextOf } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { bindEditorCable, configureCableMesh, findEditorCableMesh, hasEditorCableMeshes, pruneEditorCables, updateCablePreview } from "./cable-mesh";
 import { authoredActorMatrices, authoredComponentActorTransform, authoredTransformMatrix } from "./authored-transform-matrices";
@@ -685,7 +686,7 @@ export function applySceneToBabylonScene(
   sceneData: SerializedScene,
   assets?: MeshAssetContext,
 ): void {
-  const layout = resolveOverlayLayout(sceneData.actors, { pixelsPerUnit: assets?.pixelsPerUnit, textureSize: guid => assets?.texturePixelSizes?.get(guid) });
+  const layout = resolveOverlayLayout(sceneData.actors, { pixelsPerUnit: assets?.pixelsPerUnit, textureSize: guid => assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(assets) });
   sceneData = { ...sceneData, actors: layout.actors };
   clearSceneMeshes(scene);
 

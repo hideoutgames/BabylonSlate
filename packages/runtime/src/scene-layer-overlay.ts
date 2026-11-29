@@ -16,6 +16,7 @@ import {
   type PixelMatchedContext,
   type SceneLayerRect,
   type OverlaySafeAreaInsets,
+  type Text2DLayoutFonts,
 } from "@haptic/core";
 import type { RawInputEvent, ResolvedInputTick } from "@haptic/input";
 import {
@@ -35,6 +36,7 @@ import { SceneLayerActorSwitchers } from "./scene-layer-actor-switcher";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
 import { SceneLayerLayout } from "./scene-layer-layout";
+import { SceneLayerTextLayout, type SceneLayerTextReveals } from "./scene-layer-text-layout";
 import { SceneLayerVirtualization } from "./scene-layer-virtualization";
 import { SceneLayerPostProcessPanels } from "./scene-layer-post-process-panels";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
@@ -57,6 +59,10 @@ interface SceneLayerOverlayDeps {
   render: Pick<RenderCommandEmitter, "emitMeshAssignment">;
   audioParticles: Pick<AudioParticleEmitter, "emitAudio" | "emitParticles">;
   texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
+  /** The layout fonts the host measured at load; text measures from them. */
+  text2dLayoutFonts?: Text2DLayoutFonts;
+  /** The reveal runtime: drawn Rich Text and Size To Revealed reveals, which text layout measures. */
+  textReveals?: () => SceneLayerTextReveals | undefined;
   /** The project's design resolution in pixels (`sceneLayerDesignResolution`): a Fullscreen canvas's size. */
   designResolution: { width: number; height: number };
   /** Post Processing Panels hand the compositor their Material Objects' values. */
@@ -94,6 +100,7 @@ interface SceneLayerOverlayHost {
  */
 export class SceneLayerOverlay {
   private readonly layout = new SceneLayerLayout();
+  private readonly textLayout: SceneLayerTextLayout;
   private readonly virtualization = new SceneLayerVirtualization();
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
   private actorGuids: ActorGuidIndex | null = null;
@@ -120,6 +127,7 @@ export class SceneLayerOverlay {
   constructor(deps: SceneLayerOverlayDeps, host: SceneLayerOverlayHost) {
     this.deps = deps;
     this.host = host;
+    this.textLayout = new SceneLayerTextLayout(deps.text2dLayoutFonts, () => deps.textReveals?.());
     const { world, admission, uiControls } = deps;
     this.postProcessPanels = new SceneLayerPostProcessPanels({
       world,
@@ -258,6 +266,11 @@ export class SceneLayerOverlay {
     }
   }
 
+  /** A later load's layout fonts (a source acquisition): text lays out again from them on the next layout. */
+  addText2DLayoutFonts(fonts: Text2DLayoutFonts): void {
+    this.textLayout.add(fonts);
+  }
+
   /** Lay out every Scene Layer, creating or retiring virtualized actors, and emit each layer's layout. */
   applyLayouts(): void {
     // Virtual layout creates and retires ordinary UI actors. Their lifecycle
@@ -276,13 +289,14 @@ export class SceneLayerOverlay {
           top: this.safeAreaInsetsPixels.top * view.height / this.canvasHeight,
           bottom: this.safeAreaInsetsPixels.bottom * view.height / this.canvasHeight,
         };
-        let result = this.layout.update(layer.guid, this.layerActors(layer.guid), this.host.pixelsPerUnit(), texturePixelSizes, safeAreaInsets);
+        const text = this.textLayout.layout();
+        let result = this.layout.update(layer.guid, this.layerActors(layer.guid), this.host.pixelsPerUnit(), texturePixelSizes, safeAreaInsets, text);
         // Only this layer's actors own its virtual items; the index holds them without scanning the World.
         if (this.virtualization.sync(layer.guid, this.layerActors(layer.guid), result?.entries ?? this.layout.entries(layer.guid),
           (owner, classId, defaults) => this.spawnActor(owner, classId, defaults),
           (actor) => this.removeActorSubtree(actor), () => this.actorGuidIndex())) {
           // Syncing spawned or retired actors; layerActors re-reads the index they invalidated.
-          result = this.layout.update(layer.guid, this.layerActors(layer.guid), this.host.pixelsPerUnit(), texturePixelSizes, safeAreaInsets) ?? result;
+          result = this.layout.update(layer.guid, this.layerActors(layer.guid), this.host.pixelsPerUnit(), texturePixelSizes, safeAreaInsets, text) ?? result;
         }
         if (!result || layer.destroyed) continue;
         const transforms = new Map(result.actors.flatMap(actor => actor.components.map(component => [overlayLayoutKey(actor.id, component.id), component.transform] as const)));

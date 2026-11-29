@@ -346,6 +346,10 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
               ),
               ...(supportsOverlayVisualStyle(component.classId) ? { overlayStyle: parseOverlayVisualStyle(variables ?? Object.fromEntries(component.variables)) } : {}),
               ...(component.classId === "CableComponent" ? { cable: this.host.cables().assign(component) } : {}),
+              ...(component.classId === "2DPanelComponent" ? { overlayPanel: {
+                ...parseOverlayPanelProperties(overlayPanelVariables(component)),
+                ...(overlayPanelLayoutDest.get(component) ?? overlayPanelDestFromScale(actor.transform.scale.x * component.transform.scale.x, actor.transform.scale.y * component.transform.scale.y)),
+              } } : {}),
               ...(variables ? { joystick: parseJoystick2DProperties(variables) } : {}),
               ...(isUIControl2DClass(component.classId) ? { uiControl: { classId: component.classId, properties: this.host.uiControls().payload(component) } } : {}),
               ...(component.classId === "2DPainterComponent" ? { painter: this.host.painters().payload(component) } : {}),

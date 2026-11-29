@@ -1,4 +1,4 @@
-import { normalizeOverlayLayoutPadding, normalizeOverlayLayoutSlot, type OverlayLayoutPadding, type OverlayLayoutSlot } from "./overlay-slot";
+import { normalizeOverlayLayoutBlocks, type OverlayLayoutContainer, type OverlayLayoutSize, type OverlayLayoutSlot } from "./overlay-slot";
 import { normalizeCelShadingOverrides } from "./cel-shading";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
 import { normalizeFoliageGroups, normalizeSerializedFoliageProperties, type FoliageGroup } from "./foliage";
@@ -113,10 +113,12 @@ export interface SerializedActor {
    * ignores folders entirely.
    */
   folderId: string | null;
-  /** Scene Layer slot data, read when the actor's parent is a slot parent (`overlaySlotParent`); omitted at defaults. */
+  /** Scene Layer slot data, read when the actor's parent is a slot parent (`overlaySlotParent`); omitted when it stores none. */
   layoutSlot?: OverlayLayoutSlot;
-  /** Scene Layer padding for this actor's slotted children; omitted at 0. */
-  layoutPadding?: OverlayLayoutPadding;
+  /** Scene Layer container settings for this actor's slotted children (Padding, Size To Content); omitted at defaults. */
+  layoutContainer?: OverlayLayoutContainer;
+  /** Scene Layer Min and Max Width and Height; omitted without limits. */
+  layoutSize?: OverlayLayoutSize;
 }
 
 /**
@@ -524,9 +526,8 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
   };
 }
 
-function layoutBlocks(source: { layoutSlot?: unknown; layoutPadding?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutPadding"> {
-  const layoutSlot = normalizeOverlayLayoutSlot(source.layoutSlot), layoutPadding = normalizeOverlayLayoutPadding(source.layoutPadding);
-  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutPadding ? { layoutPadding } : {}) };
+function layoutBlocks(source: { layoutSlot?: unknown; layoutContainer?: unknown; layoutSize?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutContainer" | "layoutSize"> {
+  return normalizeOverlayLayoutBlocks(source);
 }
 
 /**

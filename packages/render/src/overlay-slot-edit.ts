@@ -1,8 +1,10 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import {
+  normalizeOverlayLayoutContainer,
+  overlayActorSizesToContent,
   overlaySlotParent,
   overlaySlotParentComponent,
-  resolvedOverlaySlotAlignment,
+  resolvedOverlayActorSlot,
   resolveOverlayLayout,
   type OverlayLayoutOptions,
   type SerializedActor,
@@ -14,12 +16,17 @@ import { isText2DOverlayMesh } from "./overlay-transform-box";
 type ActorLookup = (id: string) => SerializedActor | undefined;
 type Vec3 = [number, number, number];
 
-/** What the 2D box offers a slotted actor (no move, no handles on its Fill axes); null for a free actor. */
+/**
+ * What the 2D box offers an actor whose size layout decides: a slotted actor (no move, no handles on its Fill axes) and
+ * a Size To Content one (no handles: its children size it); null for a free actor the box resizes.
+ */
 export function overlaySlotGestures(actor: SerializedActor | undefined, lookup: ActorLookup): OverlayBoxGestureMask | null {
-  const parent = actor ? overlaySlotParent(actor, lookup) : null;
-  if (!actor || !parent) return null;
-  const alignment = resolvedOverlaySlotAlignment(actor, parent);
-  return { move: false, resizeX: alignment.horizontal !== "fill", resizeY: alignment.vertical !== "fill" };
+  if (!actor) return null;
+  const sized = normalizeOverlayLayoutContainer(actor.layoutContainer)?.sizeToContent === true && overlayActorSizesToContent(actor);
+  const parent = overlaySlotParent(actor, lookup);
+  if (!parent) return sized ? { move: true, resizeX: false, resizeY: false } : null;
+  const slot = resolvedOverlayActorSlot(actor, parent);
+  return { move: false, resizeX: !sized && slot.horizontalAlignment !== "fill", resizeY: !sized && slot.verticalAlignment !== "fill" };
 }
 
 export const sameOverlayGestures = (a: OverlayBoxGestureMask | null, b: OverlayBoxGestureMask | null): boolean =>

@@ -1,19 +1,22 @@
-import { resolveOverlayLayout, UI_CONTROL_2D_CLASS_IDS, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
+import { resolveOverlayLayout, UI_CONTROL_2D_CLASS_IDS, type OverlayLayoutText, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { SceneLayerLayoutGate } from "./scene-layer-layout-gate";
-import { actorLayoutName, actorLayoutPadding, actorLayoutParentId, actorLayoutSlot, actorLayoutVisible, actorVirtualItem, layoutProperties } from "./scene-layer-layout-inputs";
+import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisible, actorVirtualItem, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 type CachedPose = { authored: SerializedTransform; applied: SerializedTransform };
-/** The sizes a Fill slot wrote to a component's variables, and the values it replaced. */
+/** The sizes a slot wrote to a component's variables, and the values it replaced. */
 type CachedSize = { authored: Record<string, unknown>; applied: Record<string, unknown> };
-/** The variables Fill resizes: a text box's wrap, a UI control's or Painter's width and height. */
-const FILL_KEYS = ["wrapWidth", "wrapHeight", "width", "height"] as const;
-const FILL_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent", "2DPainterComponent", ...UI_CONTROL_2D_CLASS_IDS]);
+/** The variables a slot resizes: a text box's wrap, a UI control's or Painter's width and height, a Joystick's radius. */
+const FILL_KEYS = ["wrapWidth", "wrapHeight", "width", "height", "radius"] as const;
+const FILL_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "2DJoystickComponent", ...UI_CONTROL_2D_CLASS_IDS]);
+
+/** How a layer's text lays out: the layout fonts the session measured, and what texts draw beyond their variables. */
+export type SceneLayerLayoutText = { layout: OverlayLayoutText; inputs: SceneLayerTextInputs };
 
 /**
- * A slotted 2D Panel's destination as its layout resolved it (`layoutDestWidth`/`layoutDestHeight`): its local scale
- * cancels its parent's, so the panel slices for this size, not its scale.
+ * A 2D Panel's destination as its layout resolved it (`layoutDestWidth`/`layoutDestHeight`): the size it draws, its own
+ * world scale, so every panel component of an actor slices for its own size.
  */
 export const overlayPanelLayoutDest = new WeakMap<ActorComponent, { destWidth: number; destHeight: number }>();
 const serialize = (t: Transform): SerializedTransform => ({ position: [t.position.x, t.position.y, t.position.z], rotation: [t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w], scale: [t.scale.x, t.scale.y, t.scale.z] });
@@ -41,8 +44,8 @@ export class SceneLayerLayout {
     return current;
   }
   /** The authored values of what Fill wrote to a component, so the layout always reads the authored size. */
-  private sized(component: ActorComponent): Record<string, unknown> {
-    const properties = layoutProperties(component), cached = this.sizes.get(component);
+  private sized(component: ActorComponent, text: SceneLayerTextInputs | undefined): Record<string, unknown> {
+    const properties = layoutProperties(component, text), cached = this.sizes.get(component);
     if (!cached) return properties;
     for (const key of Object.keys(cached.applied)) {
       // A value written since (a script) replaces the authored one.
@@ -78,12 +81,12 @@ export class SceneLayerLayout {
     return changed;
   }
   /** `source` as the gate compares it: live variables, which hold the sizes Fill wrote, not the authored ones. */
-  private recordable(source: SerializedActor[], owners: ReadonlyArray<Actor | ActorComponent>): SerializedActor[] {
+  private recordable(source: SerializedActor[], owners: ReadonlyArray<Actor | ActorComponent>, text: SceneLayerTextInputs | undefined): SerializedActor[] {
     const filled = new Map<string, ActorComponent>();
     for (const owner of owners) if (owner instanceof ActorComponent && Object.keys(this.sizes.get(owner)?.applied ?? {}).length) filled.set(owner.guid, owner);
     if (filled.size === 0) return source;
     return source.map(actor => actor.components.some(c => filled.has(c.id))
-      ? { ...actor, components: actor.components.map(c => { const live = filled.get(c.id); return live ? { ...c, properties: layoutProperties(live) } : c; }) }
+      ? { ...actor, components: actor.components.map(c => { const live = filled.get(c.id); return live ? { ...c, properties: layoutProperties(live, text) } : c; }) }
       : actor);
   }
   /** The actors whose drawn size the layouts since the last call changed. */
@@ -92,15 +95,16 @@ export class SceneLayerLayout {
     this.resized.clear();
     return actors;
   }
-  update(layerId: string, actors: readonly Actor[], pixelsPerUnit: number, texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}): OverlayLayoutResult | null {
+  update(layerId: string, actors: readonly Actor[], pixelsPerUnit: number, texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText): OverlayLayoutResult | null {
+    const textInputs = text?.inputs;
     // Nothing the layout reads has changed since it last ran: skip building its inputs.
-    if (this.gate.unchanged(layerId, actors, this.owners.get(layerId), pixelsPerUnit, texturePixelSizes, safeAreaInsets)) return null;
+    if (this.gate.unchanged(layerId, actors, this.owners.get(layerId), pixelsPerUnit, texturePixelSizes, safeAreaInsets, textInputs)) return null;
     const owners = actors.filter(actor => actor.sceneLayerId === layerId && !actor.destroyed).flatMap(actor => [actor, ...actor.components.filter(component => !component.destroyed)]);
     const source: SerializedActor[] = actors.filter(a => a.sceneLayerId === layerId && !a.destroyed).map(a => ({
       id: a.guid, classId: a.classId, name: actorLayoutName(a), parentId: actorLayoutParentId(a),
       transform: this.authored(a), visible: actorLayoutVisible(a), locked: false, folderId: null,
-      ...slotBlocks(a),
-      components: a.components.filter(c => !c.destroyed).map(c => ({ id: c.guid, classId: c.classId, parentId: c.parentId, transform: this.authored(c), properties: this.sized(c) })),
+      ...actorLayoutBlocks(a),
+      components: a.components.filter(c => !c.destroyed).map(c => ({ id: c.guid, classId: c.classId, parentId: c.parentId, transform: this.authored(c), properties: this.sized(c, textInputs) })),
     }));
     const virtualItems: Record<string, VirtualizedItem> = {};
     for (const actor of actors) {
@@ -113,15 +117,15 @@ export class SceneLayerLayout {
       const size = texturePixelSizes[guid];
       return [[guid, size?.width, size?.height]];
     }));
-    const inputs = [source, pixelsPerUnit, sizes, { ...safeAreaInsets }, virtualItems];
+    const inputs = [source, pixelsPerUnit, sizes, { ...safeAreaInsets }, virtualItems, textInputs?.revision];
     const previousInputs = this.inputs.get(layerId);
     const previousOwners = this.owners.get(layerId);
     if (previousInputs && previousOwners && samePlainData(previousInputs, inputs) && previousOwners.length === owners.length && owners.every((owner, index) => previousOwners[index] === owner)) {
       // Equal to what was laid out, so what was read now stands in for it.
-      this.gate.record(layerId, actors, previousOwners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners), virtualItems);
+      this.gate.record(layerId, actors, previousOwners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners, textInputs), virtualItems, textInputs);
       return null;
     }
-    const result = resolveOverlayLayout(source, { pixelsPerUnit, safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], includeUnmanagedBounds: true });
+    const result = resolveOverlayLayout(source, { pixelsPerUnit, safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], text: text?.layout, includeUnmanagedBounds: true });
     const byId = new Map(actors.map(a => [a.guid, a]));
     const apply = (target: Actor | ActorComponent, transform: SerializedTransform) => {
       target.transform = live(transform);
@@ -151,7 +155,7 @@ export class SceneLayerLayout {
     this.results.set(layerId, result);
     this.inputs.set(layerId, inputs);
     this.owners.set(layerId, owners);
-    this.gate.record(layerId, actors, owners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, owners), virtualItems);
+    this.gate.record(layerId, actors, owners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, owners, textInputs), virtualItems, textInputs);
     return result;
   }
   remove(layerId: string): void {
@@ -160,7 +164,3 @@ export class SceneLayerLayout {
   clear(): void { this.results.clear(); this.inputs.clear(); this.owners.clear(); this.gate.clear(); this.poses = new WeakMap(); this.sizes = new WeakMap(); this.resized.clear(); }
 }
 
-function slotBlocks(actor: Actor): Pick<SerializedActor, "layoutSlot" | "layoutPadding"> {
-  const layoutSlot = actorLayoutSlot(actor), layoutPadding = actorLayoutPadding(actor);
-  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutPadding ? { layoutPadding } : {}) };
-}

@@ -1,0 +1,795 @@
+import { text2DFormattedText } from "./text2d-appear";
+import { parseText2DProperties, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
+import type { RichTextEffects, RichTextStyle } from "./rich-text";
+
+export type GlyphSource = "bitmap" | "msdf";
+
+export type GlyphMetrics = {
+  width: number;
+  height: number;
+  bearingX: number;
+  bearingY: number;
+  advance: number;
+  source: GlyphSource;
+  /** Visible glyph bounds relative to the quad center, in world-space Y. */
+  inkBounds?: { top: number; bottom: number };
+  uvs?: { u0: number; v0: number; u1: number; v1: number };
+};
+
+export type GlyphMetricsProvider = {
+  measureGlyph(ch: string, style: RichTextStyle): GlyphMetrics;
+  measureImage(guid: string, sizePx: number): { width: number; height: number };
+};
+
+export type Text2DLayoutItem = {
+  kind: "glyph" | "image" | "underline";
+  ch?: string;
+  guid?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  style: RichTextStyle;
+  effects: RichTextEffects;
+  source: GlyphSource;
+  index: number;
+  hoverPhase: number;
+  rotatePhase: number;
+  uvs?: GlyphMetrics["uvs"];
+  /** The line it lies on, top first (`Text2DLayout.lines`). */
+  line: number;
+  /** A glyph's or image's pen position after it, from its line's start; 0 for an underline. */
+  advanceEnd: number;
+};
+
+export type Text2DLayoutLine = { width: number; height: number };
+
+export type Text2DLayout = {
+  items: Text2DLayoutItem[];
+  width: number;
+  height: number;
+  /** Each line's width (the sum of its advances) and height, top first. */
+  lines: Text2DLayoutLine[];
+  /** What placed the lines, so part of the text can be placed the same way (`text2DRevealedLineShift`). */
+  alignment: Text2DAlignment;
+  verticalAlignment: Text2DVerticalAlignment;
+  /** Wrap width in world units; 0 when the text does not wrap. */
+  wrapWidth: number;
+  /** Reveal characters and the seconds of `[pause]` around them, as `text2DFormattedText` gives them. */
+  revealCount: number;
+  pauses: Float64Array | null;
+};
+
+export type LayoutText2DInput = {
+  text: string;
+  rich: boolean;
+  size: number;
+  color: [number, number, number];
+  alignment: Text2DAlignment;
+  verticalAlignment?: Text2DVerticalAlignment;
+  wrapWidth: number;
+  wrapHeight?: number;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  outline: number;
+  outlineColor: [number, number, number];
+  /** Reveal underlines with their formatted character rather than the entire run. */
+  separateUnderlines?: boolean;
+  pixelsPerUnit: number;
+  metrics: GlyphMetricsProvider;
+};
+
+type Pending = {
+  kind: "glyph" | "image";
+  ch?: string;
+  guid?: string;
+  width: number;
+  height: number;
+  advance: number;
+  bearingX: number;
+  bearingY: number;
+  style: RichTextStyle;
+  effects: RichTextEffects;
+  source: GlyphSource;
+  inkBounds?: GlyphMetrics["inkBounds"];
+  uvs?: GlyphMetrics["uvs"];
+  index: number;
+};
+
+
+function emptyEffects(): RichTextEffects {
+  return {
+    shake: 0,
+    waveSpeed: 0,
+    waveIntensity: 0,
+    hover: 0,
+    rotate: 0,
+  };
+}
+
+function hoverPhaseFor(index: number): number {
+  return (index * 1.6180339887 + 0.37) % (Math.PI * 2);
+}
+
+function rotatePhaseFor(index: number): number {
+  return (index * 2.3999632297 + 1.1) % (Math.PI * 2);
+}
+
+function formattedFrom(input: LayoutText2DInput) {
+  const defaults: RichTextStyle = {
+    bold: input.bold,
+    italic: input.italic,
+    underline: input.underline,
+    color: [...input.color] as [number, number, number],
+    size: input.size,
+    outline: input.outline,
+    outlineColor: [...input.outlineColor] as [number, number, number],
+  };
+  return text2DFormattedText(input.text, defaults, { rich: input.rich });
+}
+
+function lineShiftX(
+  alignment: Text2DAlignment,
+  lineWidth: number,
+  wrapWorld: number,
+): number {
+  if (wrapWorld > 0) {
+    if (alignment === "left") return -wrapWorld / 2;
+    if (alignment === "right") return wrapWorld / 2 - lineWidth;
+    return -lineWidth / 2;
+  }
+  return alignment === "center"
+    ? -lineWidth / 2
+    : alignment === "right"
+      ? -lineWidth
+      : 0;
+}
+
+function flushLine(
+  line: Pending[],
+  cursorY: number,
+  alignment: Text2DAlignment,
+  wrapWorld: number,
+  items: Text2DLayoutItem[],
+  separateUnderlines = false,
+  lineIndex = 0,
+): { width: number; height: number } {
+  if (line.length === 0) {
+    return { width: 0, height: 0 };
+  }
+  const lineWidth = line.reduce((sum, entry) => sum + entry.advance, 0);
+  const lineHeight = Math.max(...line.map((entry) => entry.height), 0);
+  let inkTop = -Infinity;
+  let inkBottom = Infinity;
+  for (const entry of line) {
+    if (entry.kind !== "glyph" || !entry.ch?.trim()) continue;
+    inkTop = Math.max(inkTop, entry.bearingY + (entry.inkBounds?.top ?? entry.height / 2));
+    inkBottom = Math.min(inkBottom, entry.bearingY + (entry.inkBounds?.bottom ?? -entry.height / 2));
+  }
+  const imageCenterY = Number.isFinite(inkTop) ? (inkTop + inkBottom) / 2 : 0;
+  const shift = lineShiftX(alignment, lineWidth, wrapWorld);
+  let cursorX = shift;
+  let pen = 0;
+  for (const entry of line) {
+    const x = cursorX + entry.bearingX + entry.width / 2;
+    const y = cursorY + (entry.kind === "image" ? imageCenterY : entry.bearingY);
+    items.push({
+      kind: entry.kind,
+      ch: entry.ch,
+      guid: entry.guid,
+      x,
+      y,
+      width: entry.width,
+      height: entry.height,
+      style: entry.style,
+      effects: entry.effects,
+      source: entry.source,
+      index: entry.index,
+      hoverPhase: hoverPhaseFor(entry.index),
+      rotatePhase: rotatePhaseFor(entry.index),
+      uvs: entry.uvs,
+      line: lineIndex,
+      // Summed as `lineWidth` is, so the last item's end is the line's width exactly.
+      advanceEnd: pen += entry.advance,
+    });
+    cursorX += entry.advance;
+  }
+  const underlineThickness = Math.max(lineHeight * 0.06, 0.004);
+  const underlineY = cursorY - lineHeight / 2;
+  let runStart: number | null = null;
+  let runEnd = 0;
+  let runStyle = line[0]!.style;
+  let runIndex = line[0]!.index;
+  const flushUnderline = () => {
+    if (runStart === null) return;
+    items.push({
+      kind: "underline",
+      x: (runStart + runEnd) / 2,
+      y: underlineY,
+      width: Math.max(runEnd - runStart, 0.001),
+      height: underlineThickness,
+      style: runStyle,
+      effects: emptyEffects(),
+      source: "bitmap",
+      index: runIndex,
+      hoverPhase: 0,
+      rotatePhase: 0,
+      line: lineIndex,
+      advanceEnd: 0,
+    });
+    runStart = null;
+  };
+  cursorX = shift;
+  for (let index = 0; index < line.length; index++) {
+    const entry = line[index]!;
+    const left = cursorX + entry.bearingX;
+    const right = left + entry.width;
+    if (entry.style.underline) {
+      if (runStart === null) {
+        runStart = left;
+        runStyle = entry.style;
+        runIndex = entry.index;
+      }
+      const next = line[index + 1];
+      runEnd = separateUnderlines && next?.style.underline
+        ? cursorX + entry.advance + next.bearingX
+        : right;
+      if (separateUnderlines) flushUnderline();
+    } else {
+      flushUnderline();
+    }
+    cursorX += entry.advance;
+  }
+  flushUnderline();
+  return { width: lineWidth, height: lineHeight };
+}
+
+/** How far past its wrap width a line may run before it breaks: a layout given a width equal to its own lines' (a Fill cell around natural text) never breaks over rounding. */
+const WRAP_TOLERANCE = 1e-6;
+
+/** Layout glyph/image quads in world units (pixels / pixelsPerUnit). */
+export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
+  const ppu = input.pixelsPerUnit > 0 ? input.pixelsPerUnit : 100;
+  const wrapWorld = input.wrapWidth > 0 ? input.wrapWidth / ppu : 0;
+  const wrapHeightWorld = input.wrapHeight && input.wrapHeight > 0 ? input.wrapHeight / ppu : 0;
+  const vertical = input.verticalAlignment ?? "center";
+  const items: Text2DLayoutItem[] = [];
+  const lines: Array<{ pending: Pending[]; width: number; height: number }> = [];
+  let line: Pending[] = [];
+  let lineAdvance = 0;
+  const defaultLineHeight = input.size / ppu;
+
+  const breakLine = () => {
+    const flushed = flushLine(line, 0, input.alignment, wrapWorld, []);
+    lines.push({ pending: line, width: flushed.width, height: flushed.height || defaultLineHeight });
+    line = [];
+    lineAdvance = 0;
+  };
+
+  const pushPending = (entry: Pending) => {
+    if (wrapWorld > 0 && lineAdvance > 0 && lineAdvance + entry.advance > wrapWorld + WRAP_TOLERANCE) {
+      breakLine();
+    }
+    line.push(entry);
+    lineAdvance += entry.advance;
+  };
+
+  const formatted = formattedFrom(input);
+  for (const span of formatted.units) {
+    if (span.kind === "lineBreak") {
+      breakLine();
+      continue;
+    }
+    if (span.kind === "image") {
+      const size = span.size > 0 ? span.size : input.size;
+      const measured = input.metrics.measureImage(span.guid, size);
+      pushPending({
+        kind: "image",
+        guid: span.guid,
+        width: measured.width,
+        height: measured.height,
+        advance: measured.width,
+        bearingX: 0,
+        bearingY: 0,
+        style: span.style,
+        effects: span.effects,
+        source: "bitmap",
+        index: span.index,
+      });
+      continue;
+    }
+    const metrics = input.metrics.measureGlyph(span.ch, span.style);
+    pushPending({
+      kind: "glyph",
+      ch: span.ch,
+      width: metrics.width,
+      height: metrics.height,
+      advance: metrics.advance,
+      bearingX: metrics.bearingX,
+      bearingY: metrics.bearingY,
+      style: span.style,
+      effects: span.effects,
+      source: metrics.source,
+      inkBounds: metrics.inkBounds,
+      uvs: metrics.uvs,
+      index: span.index,
+    });
+  }
+  if (line.length > 0 || lines.length === 0) breakLine();
+
+  const totalHeight = lines.reduce((sum, entry) => sum + entry.height, 0);
+  const totalWidth = Math.max(0, ...lines.map((entry) => entry.width));
+  const frameHeight = wrapHeightWorld > 0 ? wrapHeightWorld : totalHeight;
+  let cursorY =
+    vertical === "top"
+      ? frameHeight / 2
+      : vertical === "bottom"
+        ? -frameHeight / 2 + totalHeight
+        : totalHeight / 2;
+  lines.forEach((row, lineIndex) => {
+    cursorY -= row.height / 2;
+    flushLine(row.pending, cursorY, input.alignment, wrapWorld, items, input.separateUnderlines, lineIndex);
+    cursorY -= row.height / 2;
+  });
+  return {
+    items, width: totalWidth, height: totalHeight,
+    lines: lines.map(({ width, height }) => ({ width, height })),
+    alignment: input.alignment, verticalAlignment: vertical, wrapWidth: wrapWorld,
+    revealCount: formatted.count, pauses: formatted.pauses,
+  };
+}
+
+/**
+ * How far line `line` moves sideways when it is laid out from its first `revealedWidth` of advance instead of its
+ * whole width, as `layoutText2D` aligns lines; 0 at its whole width. Wrapping breaks before a glyph that would pass
+ * the wrap width, so every prefix of the text breaks into the same lines and only their alignment moves.
+ */
+export function text2DRevealedLineShift(layout: Text2DLayout, line: number, revealedWidth: number): number {
+  const entry = layout.lines[line];
+  if (!entry) return 0;
+  return lineShiftX(layout.alignment, revealedWidth, layout.wrapWidth) - lineShiftX(layout.alignment, entry.width, layout.wrapWidth);
+}
+
+/**
+ * How far every line moves up or down when only the first `presentLines` lines are laid out, as `layoutText2D`
+ * places the block in its frame: top-aligned text stays, centred text grows from the middle and bottom-aligned text
+ * from the bottom; 0 with every line present.
+ */
+export function text2DRevealedBlockShift(layout: Text2DLayout, presentLines: number): number {
+  let present = 0;
+  for (let line = 0; line < Math.min(presentLines, layout.lines.length); line++) present += layout.lines[line]!.height;
+  const missing = present - layout.height;
+  if (layout.verticalAlignment === "top" || missing === 0) return 0;
+  return layout.verticalAlignment === "bottom" ? missing : missing / 2;
+}
+
+export function layoutText2DFromProperties(
+  properties: unknown,
+  options: {
+    rich: boolean;
+    pixelsPerUnit: number;
+    metrics: GlyphMetricsProvider;
+  },
+): { parsed: Text2DProperties; layout: Text2DLayout } {
+  const parsed = parseText2DProperties(properties, { rich: options.rich });
+  return {
+    parsed,
+    layout: layoutText2D({
+      text: parsed.text,
+      rich: options.rich,
+      size: parsed.size,
+      color: parsed.color,
+      alignment: parsed.alignment,
+      verticalAlignment: parsed.verticalAlignment,
+      wrapWidth: parsed.wrapWidth,
+      wrapHeight: parsed.wrapHeight,
+      bold: parsed.bold,
+      italic: parsed.italic,
+      underline: parsed.underline,
+      outline: parsed.outline,
+      outlineColor: parsed.outlineColor,
+      separateUnderlines: options.rich && parsed.appearModes.length > 0,
+      pixelsPerUnit: options.pixelsPerUnit,
+      metrics: options.metrics,
+    }),
+  };
+}
+
+/*
+ * Glyph metrics shared by every host. A host measures raw glyphs from its fonts (`Text2DFontSource`); the cells and
+ * advances below are computed from those numbers alone, so the renderer, the editor's layout and Play's layout in the
+ * game worker (from the `Text2DFontMetricsTable` the host measured at load) lay text out identically.
+ */
+
+/** The size, in pixels, bitmap glyphs are measured at; a glyph's cell at any size is scaled from it. */
+export const TEXT2D_REFERENCE_SIZE = 100;
+/** The bundled 5 × 7 face a bitmap glyph falls back to when no font can paint it. */
+export const TEXT2D_SOFTWARE_COLUMNS = 5;
+export const TEXT2D_SOFTWARE_ROWS = 7;
+
+/** One glyph of a CSS font stack at `TEXT2D_REFERENCE_SIZE` px: its advance width and its ink above and below the alphabetic top. */
+export type Text2DRawGlyph = { width: number; ascent: number; descent: number };
+/** One glyph of a pixel font at its native size, in whole pixels: its advance and its ink left of the pen and right of it. */
+export type Text2DRawPixelGlyph = { advance: number; left: number; right: number };
+/** A pixel font's line box at its native size, in whole pixels. */
+export type Text2DRawPixelLine = { ascent: number; descent: number };
+
+/** Raw measurements of a host's fonts; null where it cannot measure (no 2D canvas): the glyph then takes the bundled face's cell. */
+export interface Text2DFontSource {
+  glyph(stack: string, ch: string, bold: boolean, italic: boolean): Text2DRawGlyph | null;
+  pixelGlyph(stack: string, pixelSize: number, ch: string, bold: boolean, italic: boolean): Text2DRawPixelGlyph | null;
+  pixelLine(stack: string, pixelSize: number, bold: boolean, italic: boolean): Text2DRawPixelLine | null;
+}
+
+/** An MSDF atlas's glyph metrics (`msdf-bmfont` JSON): everything layout and drawing read from it. */
+export type Text2DMsdfGlyph = { x: number; y: number; width: number; height: number; xoffset: number; yoffset: number; xadvance: number };
+export type Text2DMsdfAtlas = { size: number; scaleW: number; scaleH: number; chars: Map<number, Text2DMsdfGlyph> };
+
+function decodeJson(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+/** Parse an msdf-bmfont JSON atlas; null when it holds no glyph list. */
+export function parseText2DMsdfAtlas(bytes: Uint8Array): Text2DMsdfAtlas | null {
+  const parsed = decodeJson(bytes) as { info?: { size?: number }; common?: { scaleW?: number; scaleH?: number }; chars?: Array<Record<string, unknown>> } | null;
+  if (!parsed || !Array.isArray(parsed.chars)) return null;
+  const chars = new Map<number, Text2DMsdfGlyph>();
+  for (const entry of parsed.chars) {
+    const id = Number(entry.id);
+    if (!Number.isFinite(id)) continue;
+    chars.set(id, {
+      x: Number(entry.x) || 0, y: Number(entry.y) || 0, width: Number(entry.width) || 0, height: Number(entry.height) || 0,
+      xoffset: Number(entry.xoffset) || 0, yoffset: Number(entry.yoffset) || 0, xadvance: Number(entry.xadvance) || 0,
+    });
+  }
+  return {
+    size: parsed.info?.size && parsed.info.size > 0 ? parsed.info.size : 32,
+    scaleW: parsed.common?.scaleW && parsed.common.scaleW > 0 ? parsed.common.scaleW : 1,
+    scaleH: parsed.common?.scaleH && parsed.common.scaleH > 0 ? parsed.common.scaleH : 1,
+    chars,
+  };
+}
+
+/** The bundled face's cell for a bitmap glyph, in pixels: the cell a glyph takes when no font can paint it. */
+export function text2DSoftwareGlyphCell(style: Pick<RichTextStyle, "size" | "bold" | "outline">): { width: number; height: number; scale: number; outlinePx: number } {
+  const scale = Math.max(1, Math.round(style.size / TEXT2D_SOFTWARE_ROWS));
+  const outlinePx = Math.max(0, Math.round(style.outline));
+  return {
+    width: TEXT2D_SOFTWARE_COLUMNS * scale + (style.bold ? scale : 0) + outlinePx * 2 + 2,
+    height: TEXT2D_SOFTWARE_ROWS * scale + outlinePx * 2 + 2,
+    scale,
+    outlinePx,
+  };
+}
+
+/** The padding a bitmap glyph's cell keeps around its ink, in pixels. */
+export const text2DBitmapGlyphPad = (outline: number): number => Math.max(2, Math.ceil(outline) + 1);
+
+/** A bitmap glyph's cell in pixels at `style`'s size, scaled from its raw reference measure. */
+export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number } {
+  const size = Math.max(1, Math.round(style.size)), scale = size / TEXT2D_REFERENCE_SIZE, pad = text2DBitmapGlyphPad(style.outline);
+  const ascent = raw.ascent > 0 ? raw.ascent * scale : style.size * 0.8;
+  const descent = raw.descent > 0 ? raw.descent * scale : style.size * 0.25;
+  return {
+    width: Math.max(1, Math.ceil((raw.width > 0 ? raw.width * scale : style.size * 0.5) + pad * 2)),
+    height: Math.max(1, Math.ceil(ascent + descent + pad * 2)),
+    pad,
+  };
+}
+
+/** A span's whole-number scale of a pixel font: its size in multiples of the native size, at least 1. */
+export function text2DPixelScaleOf(style: Pick<RichTextStyle, "size">, pixelSize: number): number {
+  return Math.max(1, Math.round(style.size / Math.max(1, pixelSize)));
+}
+
+/** A pixel-font glyph's cell at its native size, in pixels: the pen column (`originX`), baseline row and outline width. */
+export function text2DPixelGlyphCell(raw: Text2DRawPixelGlyph, line: Text2DRawPixelLine, style: Pick<RichTextStyle, "size" | "outline">, pixelSize: number) {
+  const outline = Math.max(0, Math.round(style.outline / text2DPixelScaleOf(style, pixelSize)));
+  const pad = outline + 1;
+  return { width: pad + raw.left + raw.right + pad, height: pad + line.ascent + line.descent + pad, originX: pad + raw.left, baseline: pad + line.ascent, advance: raw.advance, outline };
+}
+
+/** What a text's glyphs are measured from: its CSS stack, its Pixel Size when the Font is a pixel font, and its MSDF atlas when it draws MSDF. */
+export type Text2DFontFace = { stack: string; pixelSize: number; msdf?: Text2DMsdfAtlas | null };
+
+/**
+ * The glyph metrics of one text's face, in layer units: what `layoutText2D` lays it out with. Whitespace advances 0.4 em
+ * on a bitmap face; an MSDF glyph missing from its atlas takes its bitmap cell. Drawing hosts add ink bounds; neither
+ * they nor anything else a host adds changes a layout's size.
+ */
+export function text2DGlyphMetrics(face: Text2DFontFace, pixelsPerUnit: number, source?: Text2DFontSource | null): GlyphMetricsProvider {
+  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
+  const bitmap: GlyphMetricsProvider = {
+    measureGlyph(ch, style) {
+      if (!ch.trim()) {
+        const world = style.size / ppu;
+        return { width: world * 0.4, height: world, bearingX: 0, bearingY: 0, advance: world * 0.4, source: "bitmap" };
+      }
+      const raw = source?.glyph(face.stack, ch, style.bold, style.italic) ?? null;
+      const cell = raw ? text2DBitmapGlyphCell(raw, style) : text2DSoftwareGlyphCell(style);
+      return { width: cell.width / ppu, height: cell.height / ppu, bearingX: 0, bearingY: 0, advance: cell.width / ppu, source: "bitmap" };
+    },
+    measureImage(_guid, sizePx) {
+      const height = sizePx / ppu;
+      return { width: height, height };
+    },
+  };
+  if (face.pixelSize > 0) {
+    return {
+      measureGlyph(ch, style) {
+        const raw = source?.pixelGlyph(face.stack, face.pixelSize, ch, style.bold, style.italic) ?? null;
+        const line = raw ? source?.pixelLine(face.stack, face.pixelSize, style.bold, style.italic) ?? null : null;
+        if (!raw || !line) return bitmap.measureGlyph(ch, style);
+        const cell = text2DPixelGlyphCell(raw, line, style, face.pixelSize), unit = text2DPixelScaleOf(style, face.pixelSize) / ppu;
+        return { width: cell.width * unit, height: cell.height * unit, bearingX: -cell.originX * unit, bearingY: 0, advance: cell.advance * unit, source: "bitmap" };
+      },
+      measureImage: bitmap.measureImage,
+    };
+  }
+  const atlas = face.msdf;
+  if (!atlas) return bitmap;
+  return {
+    measureGlyph(ch, style) {
+      const glyph = atlas.chars.get(ch.codePointAt(0) ?? -1);
+      if (!glyph || glyph.width <= 0) return bitmap.measureGlyph(ch, style);
+      const scale = style.size / atlas.size / ppu;
+      return {
+        width: glyph.width * scale, height: glyph.height * scale, bearingX: glyph.xoffset * scale, bearingY: -glyph.yoffset * scale,
+        advance: glyph.xadvance * scale, source: "msdf",
+        uvs: { u0: glyph.x / atlas.scaleW, v0: 1 - (glyph.y + glyph.height) / atlas.scaleH, u1: (glyph.x + glyph.width) / atlas.scaleW, v1: 1 - glyph.y / atlas.scaleH },
+      };
+    },
+    measureImage: bitmap.measureImage,
+  };
+}
+
+/** The fonts a host's texts resolve their faces from: CSS stacks and Pixel Sizes by Font guid, and the MSDF atlases of Fonts with both MSDF parts. */
+export type Text2DFontCatalog = {
+  fontCssStack?: string;
+  fontCssStackByGuid?: ReadonlyMap<string, string>;
+  fontPixelSize?: number;
+  fontPixelSizeByGuid?: ReadonlyMap<string, number>;
+  /** The parsed atlas of a Font whose MSDF JSON and PNG both exist; null or undefined otherwise. */
+  msdfAtlas?: (fontGuid: string) => Text2DMsdfAtlas | null | undefined;
+};
+
+export const DEFAULT_TEXT2D_FONT_STACK = "sans-serif";
+
+/** A text's face: its Font's CSS stack (or the project default's), Pixel Size, and MSDF atlas when it draws MSDF. */
+export function resolveText2DFontFace(parsed: Pick<Text2DProperties, "fontAssetGuid" | "renderer">, catalog: Text2DFontCatalog | undefined): Text2DFontFace {
+  const guid = parsed.fontAssetGuid;
+  const named = guid ? catalog?.fontCssStackByGuid?.get(guid) : undefined;
+  const stack = named?.trim() ? named : catalog?.fontCssStack?.trim() || DEFAULT_TEXT2D_FONT_STACK;
+  const size = named?.trim() ? catalog?.fontPixelSizeByGuid?.get(guid!) ?? 0 : catalog?.fontPixelSize ?? 0;
+  const pixelSize = Number.isInteger(size) && size > 0 ? size : 0;
+  // A pixel font draws its own bitmap glyphs: a distance field would round them.
+  const msdf = !pixelSize && parsed.renderer === "msdf" && guid ? catalog?.msdfAtlas?.(guid) ?? null : null;
+  return { stack, pixelSize, msdf };
+}
+
+/** Lay a 2D Text or Rich Text component's properties out as the renderer draws them; `wrapWidth` replaces its own. */
+export function layoutText2DComponent(properties: unknown, options: { rich: boolean; pixelsPerUnit: number; fonts?: Text2DFontCatalog; source?: Text2DFontSource | null; wrapWidth?: number }): Text2DLayout {
+  const parsed = parseText2DProperties(properties, { rich: options.rich });
+  const face = resolveText2DFontFace(parsed, options.fonts);
+  const metrics = text2DGlyphMetrics(face, options.pixelsPerUnit, options.source);
+  return layoutText2D({
+    text: parsed.text, rich: options.rich, size: face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size, color: parsed.color,
+    alignment: parsed.alignment, verticalAlignment: parsed.verticalAlignment, wrapWidth: options.wrapWidth ?? parsed.wrapWidth, wrapHeight: parsed.wrapHeight,
+    bold: parsed.bold, italic: parsed.italic, underline: parsed.underline, outline: parsed.outline, outlineColor: parsed.outlineColor,
+    separateUnderlines: options.rich && parsed.appearModes.length > 0, pixelsPerUnit: options.pixelsPerUnit, metrics,
+  });
+}
+
+/**
+ * The part of a laid-out text a Size To Revealed reveal shows once its first `started` reveal characters have started,
+ * by the rule the renderer moves its lines with (`typedLines`): a line is as wide as the pen after its last started letter
+ * or image (its whole width once its last one has started), and present once one of its letters or images has started;
+ * whitespace never counts. `complete` (a finished reveal) gives the whole layout.
+ */
+export function text2DRevealedExtent(layout: Text2DLayout, started: number, complete = false): { width: number; height: number } {
+  if (complete) return { width: layout.width, height: layout.height };
+  const lines = layout.lines.length;
+  const revealed = new Float64Array(lines);
+  const lastVisible = new Int32Array(lines).fill(-1);
+  const visible = (item: Text2DLayoutItem) => item.kind !== "underline" && item.index < layout.revealCount && !(item.kind === "glyph" && !item.ch?.trim());
+  for (const item of layout.items) if (visible(item)) lastVisible[item.line] = Math.max(lastVisible[item.line]!, item.index);
+  let present = 0;
+  for (const item of layout.items) {
+    if (!visible(item) || item.index >= started) continue;
+    revealed[item.line] = item.index === lastVisible[item.line] ? layout.lines[item.line]!.width : Math.max(revealed[item.line]!, item.advanceEnd);
+    present = Math.max(present, item.line + 1);
+  }
+  let width = 0, height = 0;
+  for (let line = 0; line < present; line++) { width = Math.max(width, revealed[line]!); height += layout.lines[line]!.height; }
+  return { width, height };
+}
+
+/**
+ * Raw glyph measurements a host took at load, keyed by CSS stack (`glyphs`: per variant `bold * 2 + italic`, each glyph's
+ * `[width, ascent, descent]` at `TEXT2D_REFERENCE_SIZE`) and by `stack|pixelSize` for pixel fonts (each glyph's
+ * `[advance, left, right]` and the line boxes). Play's game worker lays text out from it exactly as the renderer that
+ * measured it draws.
+ */
+export type Text2DFontMetricsTable = {
+  glyphs: Record<string, Array<Record<string, [number, number, number]>>>;
+  pixel: Record<string, { lines: Array<[number, number] | null>; glyphs: Array<Record<string, [number, number, number]>> }>;
+};
+
+/** A glyph or face the table lacks, as a request to measure it (`variant` = bold × 2 + italic; `pixelSize` 0 for a bitmap face). */
+export type Text2DGlyphRequest = { stack: string; pixelSize: number; ch: string; variant: number };
+
+/** A guess for a glyph a table lacks, in raw reference units: 0.6 em wide, the canvas fallbacks above and below. */
+const ESTIMATED_GLYPH: Text2DRawGlyph = Object.freeze({ width: TEXT2D_REFERENCE_SIZE * 0.6, ascent: TEXT2D_REFERENCE_SIZE * 0.8, descent: TEXT2D_REFERENCE_SIZE * 0.25 });
+
+/**
+ * A font source answering from a measured table. A glyph or face the table lacks is estimated and reported to `missing`
+ * once, so the host can measure it and add it (`mergeText2DFontMetricsTable`), after which layout runs again.
+ */
+export function text2DTableFontSource(table: Text2DFontMetricsTable, missing?: (request: Text2DGlyphRequest) => void): Text2DFontSource {
+  const reported = new Set<string>();
+  const miss = (stack: string, pixelSize: number, ch: string, variant: number) => {
+    const key = `${stack}|${pixelSize}|${variant}|${ch}`;
+    if (!missing || reported.has(key)) return;
+    reported.add(key);
+    missing({ stack, pixelSize, ch, variant });
+  };
+  return {
+    glyph(stack, ch, bold, italic) {
+      const variant = (bold ? 2 : 0) + (italic ? 1 : 0), raw = table.glyphs[stack]?.[variant]?.[ch];
+      if (raw) return { width: raw[0], ascent: raw[1], descent: raw[2] };
+      miss(stack, 0, ch, variant);
+      return ESTIMATED_GLYPH;
+    },
+    pixelGlyph(stack, pixelSize, ch, bold, italic) {
+      const variant = (bold ? 2 : 0) + (italic ? 1 : 0), raw = table.pixel[`${stack}|${pixelSize}`]?.glyphs[variant]?.[ch];
+      if (raw) return { advance: raw[0], left: raw[1], right: raw[2] };
+      miss(stack, pixelSize, ch, variant);
+      return { advance: Math.round(pixelSize * 0.6), left: 0, right: Math.round(pixelSize * 0.6) };
+    },
+    pixelLine(stack, pixelSize, bold, italic) {
+      const line = table.pixel[`${stack}|${pixelSize}`]?.lines[(bold ? 2 : 0) + (italic ? 1 : 0)];
+      return line ? { ascent: line[0], descent: line[1] } : { ascent: Math.ceil(pixelSize * 0.8), descent: Math.ceil(pixelSize * 0.2) };
+    },
+  };
+}
+
+/** Add `addition`'s glyphs to `table` in place; true when it added any. */
+export function mergeText2DFontMetricsTable(table: Text2DFontMetricsTable, addition: Text2DFontMetricsTable): boolean {
+  let added = false;
+  for (const [stack, variants] of Object.entries(addition.glyphs)) {
+    const target = table.glyphs[stack] ??= [{}, {}, {}, {}];
+    variants.forEach((glyphs, variant) => {
+      const into = target[variant] ??= {};
+      for (const [ch, raw] of Object.entries(glyphs ?? {})) if (!into[ch]) { into[ch] = raw; added = true; }
+    });
+  }
+  for (const [key, face] of Object.entries(addition.pixel)) {
+    const target = table.pixel[key] ??= { lines: [null, null, null, null], glyphs: [{}, {}, {}, {}] };
+    face.lines.forEach((line, variant) => { if (line && !target.lines[variant]) { target.lines[variant] = line; added = true; } });
+    face.glyphs.forEach((glyphs, variant) => {
+      const into = target.glyphs[variant] ??= {};
+      for (const [ch, raw] of Object.entries(glyphs ?? {})) if (!into[ch]) { into[ch] = raw; added = true; }
+    });
+  }
+  return added;
+}
+
+/** Measure `requests` from `source` into a table (`Text2DFontMetricsTable`); what the source cannot measure is left out. */
+export function measureText2DFontMetricsTable(source: Text2DFontSource, requests: Iterable<Text2DGlyphRequest>): Text2DFontMetricsTable {
+  const table: Text2DFontMetricsTable = { glyphs: {}, pixel: {} };
+  for (const { stack, pixelSize, ch, variant } of requests) {
+    const bold = variant >= 2, italic = variant % 2 === 1;
+    if (pixelSize > 0) {
+      const face = table.pixel[`${stack}|${pixelSize}`] ??= { lines: [null, null, null, null], glyphs: [{}, {}, {}, {}] };
+      if (!face.lines[variant]) {
+        const line = source.pixelLine(stack, pixelSize, bold, italic);
+        if (line) face.lines[variant] = [line.ascent, line.descent];
+      }
+      const raw = source.pixelGlyph(stack, pixelSize, ch, bold, italic);
+      if (raw) face.glyphs[variant]![ch] = [raw.advance, raw.left, raw.right];
+      continue;
+    }
+    const raw = source.glyph(stack, ch, bold, italic);
+    if (raw) (table.glyphs[stack] ??= [{}, {}, {}, {}])[variant]![ch] = [raw.width, raw.ascent, raw.descent];
+  }
+  return table;
+}
+
+/** Printable ASCII and Latin-1: the glyphs a load measures for every face, beside the characters its texts hold. */
+export const TEXT2D_BASE_CHARACTERS: readonly string[] = Object.freeze([
+  ...Array.from({ length: 0x7f - 0x20 }, (_, index) => String.fromCodePoint(0x20 + index)),
+  ...Array.from({ length: 0x100 - 0xa0 }, (_, index) => String.fromCodePoint(0xa0 + index)),
+  "–", "—", "‘", "’", "“", "”", "…", "•", "€",
+]);
+
+/** Every glyph request a set of faces needs for the base characters and `texts`' characters, in all four variants. */
+export function text2DGlyphRequests(faces: Iterable<{ stack: string; pixelSize: number }>, texts: Iterable<string> = []): Text2DGlyphRequest[] {
+  const characters = new Set(TEXT2D_BASE_CHARACTERS);
+  for (const text of texts) for (const ch of text) if (ch !== "\n") characters.add(ch);
+  const seen = new Set<string>(), requests: Text2DGlyphRequest[] = [];
+  for (const face of faces) {
+    const key = `${face.stack}|${face.pixelSize}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (let variant = 0; variant < 4; variant++) for (const ch of characters) requests.push({ stack: face.stack, pixelSize: face.pixelSize, ch, variant });
+  }
+  return requests;
+}
+
+/** An MSDF atlas's glyphs as plain numbers: per glyph `id, x, y, width, height, xoffset, yoffset, xadvance`. */
+export type Text2DPackedMsdfAtlas = { size: number; scaleW: number; scaleH: number; glyphs: number[] };
+
+/**
+ * What Play's game worker lays 2D Text out with, measured by the host that draws it at load: the Fonts' CSS stacks and
+ * Pixel Sizes by guid (the default under ""), the MSDF glyph metrics of Fonts with both MSDF parts, and the raw glyph
+ * measurements of every face (`Text2DFontMetricsTable`). Plain data: it crosses to the worker in a control.
+ */
+export type Text2DLayoutFonts = {
+  fontCssStack: string;
+  fontCssStackByGuid: Record<string, string>;
+  fontPixelSize: number;
+  fontPixelSizeByGuid: Record<string, number>;
+  msdf: Record<string, Text2DPackedMsdfAtlas>;
+  table: Text2DFontMetricsTable;
+};
+
+export function packText2DMsdfAtlas(atlas: Text2DMsdfAtlas): Text2DPackedMsdfAtlas {
+  const glyphs: number[] = [];
+  for (const [id, glyph] of atlas.chars) glyphs.push(id, glyph.x, glyph.y, glyph.width, glyph.height, glyph.xoffset, glyph.yoffset, glyph.xadvance);
+  return { size: atlas.size, scaleW: atlas.scaleW, scaleH: atlas.scaleH, glyphs };
+}
+
+export function unpackText2DMsdfAtlas(packed: Text2DPackedMsdfAtlas): Text2DMsdfAtlas {
+  const chars = new Map<number, Text2DMsdfGlyph>();
+  for (let at = 0; at + 7 < packed.glyphs.length; at += 8) {
+    const [id, x, y, width, height, xoffset, yoffset, xadvance] = packed.glyphs.slice(at, at + 8) as [number, number, number, number, number, number, number, number];
+    chars.set(id, { x, y, width, height, xoffset, yoffset, xadvance });
+  }
+  return { size: packed.size, scaleW: packed.scaleW, scaleH: packed.scaleH, chars };
+}
+
+/** A font catalog answering from measured layout fonts (MSDF atlases unpacked once). */
+export function text2DLayoutFontCatalog(fonts: Text2DLayoutFonts): Text2DFontCatalog {
+  const atlases = new Map<string, Text2DMsdfAtlas>();
+  return {
+    fontCssStack: fonts.fontCssStack,
+    fontCssStackByGuid: new Map(Object.entries(fonts.fontCssStackByGuid)),
+    fontPixelSize: fonts.fontPixelSize,
+    fontPixelSizeByGuid: new Map(Object.entries(fonts.fontPixelSizeByGuid)),
+    msdfAtlas: (guid) => {
+      const packed = fonts.msdf[guid];
+      if (!packed) return null;
+      let atlas = atlases.get(guid);
+      if (!atlas) { atlas = unpackText2DMsdfAtlas(packed); atlases.set(guid, atlas); }
+      return atlas;
+    },
+  };
+}
+
+/** `into` with `addition`'s Fonts and glyphs added (a later load's stacks win); `into` is changed in place and returned. */
+export function mergeText2DLayoutFonts(into: Text2DLayoutFonts, addition: Text2DLayoutFonts): Text2DLayoutFonts {
+  into.fontCssStack = addition.fontCssStack || into.fontCssStack;
+  into.fontPixelSize = addition.fontPixelSize;
+  Object.assign(into.fontCssStackByGuid, addition.fontCssStackByGuid);
+  Object.assign(into.fontPixelSizeByGuid, addition.fontPixelSizeByGuid);
+  Object.assign(into.msdf, addition.msdf);
+  mergeText2DFontMetricsTable(into.table, addition.table);
+  return into;
+}
+
+/** The texts of a Scene Layer document's 2D Text and Rich Text components: their characters are measured at load. */
+export function text2DLayoutTexts(actors: Iterable<{ components: readonly { classId: string; properties: Readonly<Record<string, unknown>> }[] }>): string[] {
+  const texts: string[] = [];
+  for (const actor of actors) {
+    for (const component of actor.components) {
+      if ((component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent") && typeof component.properties.text === "string") texts.push(component.properties.text);
+    }
+  }
+  return texts;
+}
+

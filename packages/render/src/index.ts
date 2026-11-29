@@ -92,6 +92,7 @@ export * from "./text3d-mesh";
 export * from "./text2d-layout";
 export * from "./text2d-mesh";
 export * from "./text2d-bitmap";
+export * from "./text2d-layout-fonts";
 export * from "./default-typeface";
 export * from "./default-material";
 export * from "./material-block-registry";

@@ -1056,6 +1056,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.physics.registerWaterContent(content);
   }
 
+  addText2DLayoutFonts(fonts: import("@haptic/core").Text2DLayoutFonts): void {
+    this.overlay.addText2DLayoutFonts(fonts);
+  }
+
   registerTileContent(options: {
     tilemaps: Readonly<Record<string, TilemapPayload>> | ReadonlyMap<string, TilemapPayload>;
     tilesets: Readonly<Record<string, TilesetPayload>> | ReadonlyMap<string, TilesetPayload>;

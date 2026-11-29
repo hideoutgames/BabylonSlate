@@ -189,6 +189,8 @@ export interface RuntimeDriverOptions {
    */
   pixelMatchedCameras?: boolean;
   texturePixelSizes?: Readonly<Record<string, { width: number; height: number }>>;
+  /** The 2D Text layout fonts the host measured at load: Scene Layer layout measures text from them (`SceneLayerTextLayout`). */
+  text2dLayoutFonts?: import("@haptic/core").Text2DLayoutFonts;
   /**
    * Hold OnSceneFinishLoading until `notifySceneModelsReady`. Every worker
    * `load` sets this; in-process tests leave it false.
@@ -368,6 +370,8 @@ export interface RuntimeDriver {
   registerBlackboard(guid: string, document: BlackboardDocument): void;
   registerSceneContent(content: RuntimeSceneContent): void;
   registerWaterContent(content: ReadonlyMap<string, WaterDefinition> | Readonly<Record<string, WaterDefinition>>): void;
+  /** Add a source acquisition's 2D Text layout fonts; Scene Layer text lays out again from them. */
+  addText2DLayoutFonts(fonts: import("@haptic/core").Text2DLayoutFonts): void;
   registerTileContent(options: {
     tilemaps: Readonly<Record<string, TilemapPayload>> | ReadonlyMap<string, TilemapPayload>;
     tilesets: Readonly<Record<string, TilesetPayload>> | ReadonlyMap<string, TilesetPayload>;

@@ -98,7 +98,8 @@ export function createActorFromSerialized(
       parentId: serialized.parentId,
       // Scene Layer slot data, read by the layout like the parent link.
       ...(serialized.layoutSlot ? { layoutSlot: structuredClone(serialized.layoutSlot) } : {}),
-      ...(serialized.layoutPadding ? { layoutPadding: structuredClone(serialized.layoutPadding) } : {}),
+      ...(serialized.layoutContainer ? { layoutContainer: structuredClone(serialized.layoutContainer) } : {}),
+      ...(serialized.layoutSize ? { layoutSize: structuredClone(serialized.layoutSize) } : {}),
     },
     transform: runtimeTransformFromSerialized(serialized.transform),
     hooks: hooksFor?.(serialized.classId),

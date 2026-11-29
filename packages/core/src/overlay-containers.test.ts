@@ -36,16 +36,17 @@ describe("SceneLayer containers", () => {
   });
 
   it("combines device and authored safe insets in scaled containers and respects disabled sides", () => {
-    const root = createActor("root", "Root", { components: [component("safe", "2DSafeAreaComponent", { width: 10, height: 8, insetLeft: 1, safeRight: false }), component("child", "2DMaterialComponent", { widthMode: "fill", heightMode: "fill" }, "safe")] });
+    const root = createActor("root", "Root", { components: [component("safe", "2DSafeAreaComponent", { width: 10, height: 8, insetLeft: 1, safeRight: false }), component("child", "2DMaterialComponent", { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } }, "safe")] });
     root.transform.scale = [2, 2, 1];
     const result = resolveOverlayLayout([root], { safeAreaInsets: { left: 2, right: 9, top: 2, bottom: 0 } });
-    expect(result.entries.get("root/child")!.rect).toEqual({ x: 2, y: -1, width: 16, height: 14 });
+    // Insets are layer units, as padding is: 1 authored + 2 device on the left, 2 on top, none on the disabled right.
+    expect(result.entries.get("root/child")!.rect).toEqual({ x: 1.5, y: -1, width: 17, height: 14 });
     expect(root.components[1]!.transform).toEqual(identitySerializedTransform());
 
     // A content-sized safe area measures the same scaled inset it arranges with.
     const fitted = createActor("fitted", "Fitted", { components: [
       component("safe", "2DSafeAreaComponent", { widthMode: "content", heightMode: "content" }),
-      component("child", "2DMaterialComponent", { width: 4, height: 3, widthMode: "fixed", heightMode: "fixed" }, "safe"),
+      { ...component("child", "2DMaterialComponent", {}, "safe"), transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 3, 1] } },
     ] });
     fitted.transform.scale = [2, 2, 1];
     const fittedResult = resolveOverlayLayout([fitted], { safeAreaInsets: { left: 2, top: 2 } });
@@ -59,7 +60,7 @@ describe("SceneLayer containers", () => {
     mask.transform!.position = [0.5, 0, 0];
     const root = createActor("root", "Root", { components: [
       component("panel", "2DMaskPanelComponent", { width: 4, height: 4, paddingLeft: 1 }),
-      component("content", "2DMaterialComponent", { width: 8, height: 8, widthMode: "fixed", heightMode: "fixed" }, "panel"),
+      { ...component("content", "2DMaterialComponent", {}, "panel"), transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [8, 8, 1] } },
       component("sibling", "2DMaterialComponent"), mask,
     ] });
     const child = createActor("child", "Child", { parentId: "root", components: [component("visual", "2DMaterialComponent")] });

@@ -434,6 +434,10 @@ function handleControl(msg: ControlMessage): void {
       ensureRuntime().registerWaterContent(new Map(msg.waters.map((entry) => [entry.guid, normalizeWaterDefinition(entry.document)])));
       return;
     }
+    case "loadText2DLayoutFonts": {
+      ensureRuntime().addText2DLayoutFonts(msg.fonts);
+      return;
+    }
     case "loadTilemaps": {
       const rt = ensureRuntime();
       const tilemaps: Record<string, ReturnType<typeof normalizeTilemapPayload>> =

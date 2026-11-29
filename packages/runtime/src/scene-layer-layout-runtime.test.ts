@@ -240,7 +240,7 @@ describe("SceneLayer layout runtime", () => {
       document.settings.canvas = customCanvas(extent, extent);
       document.actors = [createActor(id, id, { classId: "SceneLayerActor", components: [
         { id: `${id}-safe`, classId: "2DSafeAreaComponent", properties: { width: 10, height: 10 } },
-        { id: `${id}-content`, classId: "2DMaterialComponent", parentId: `${id}-safe`, properties: { widthMode: "fill", heightMode: "fill" } },
+        { id: `${id}-content`, classId: "2DMaterialComponent", parentId: `${id}-safe`, properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } },
       ] })];
       return document;
     };

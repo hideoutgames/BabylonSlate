@@ -276,6 +276,8 @@ export type ControlMessage =
       /** Pixel-Perfect Mode with Nearest Texture Filtering: orthographic cameras are pixel-matched (`pixelMatchedView`). */
       pixelMatchedCameras?: boolean;
       texturePixelSizes?: Record<string, { width: number; height: number }>;
+      /** The 2D Text layout fonts the host measured for this load, so Scene Layer layout measures text as the renderer draws it. */
+      text2dLayoutFonts?: import("@haptic/core").Text2DLayoutFonts;
       /** Authored scene document. When present, Play instantiates these actors. */
       scene?: SerializedScene;
       seed?: number;
@@ -364,6 +366,11 @@ export type ControlMessage =
   | {
       type: "loadWater";
       waters: Array<{ guid: string; document: unknown }>;
+    }
+  /** A source acquisition's 2D Text layout fonts, added to those the load carried (`SceneLayerTextLayout.add`). */
+  | {
+      type: "loadText2DLayoutFonts";
+      fonts: import("@haptic/core").Text2DLayoutFonts;
     }
   | {
       type: "loadTilemaps";
@@ -774,6 +781,19 @@ export type CommandMessage =
       camera?: PlayCameraProperties;
       /** Extra renderable components parented to the actor origin mesh. */
       parts?: Array<{
+        /** A 2D Panel part's own slicing and destination (each panel of an actor slices for its own drawn size). */
+        overlayPanel?: {
+          source: "texture" | "material";
+          textureGuid: string | null;
+          materialGuid: string | null;
+          marginLeft: number;
+          marginRight: number;
+          marginTop: number;
+          marginBottom: number;
+          hitTest?: "ignore" | "block" | "passThrough";
+          destWidth?: number;
+          destHeight?: number;
+        };
         light?: PlayLightProperties;
         camera?: PlayCameraProperties;
         joystick?: import("@haptic/core").Joystick2DProperties;

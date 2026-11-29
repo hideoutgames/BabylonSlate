@@ -224,6 +224,8 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
     render: rt.renderEmitter,
     audioParticles: rt.audioParticles,
     texturePixelSizes: options.texturePixelSizes ?? {},
+    text2dLayoutFonts: options.text2dLayoutFonts,
+    textReveals: () => rt.textAppear,
     designResolution: sceneLayerDesignResolution(options.renderSettings),
     materialParameters: () => rt.materialParameters,
   }, {
