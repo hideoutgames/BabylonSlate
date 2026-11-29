@@ -29,7 +29,7 @@ import {
   type ViewportShadingMode,
 } from "./viewport-shading-mode";
 import { isText2DOverlayMesh } from "./overlay-transform-box";
-import { OverlaySlotDrag, overlaySlotGestures, sameOverlayGestures } from "./overlay-slot-edit";
+import { OverlaySlotDrag, overlaySlotGestures } from "./overlay-slot-edit";
 import { createGizmoHost, type GizmoHost } from "./gizmo-host";
 import { createWaterHandles } from "./water-handles";
 import { createSplineHandles } from "./spline-handles";
@@ -261,7 +261,7 @@ export function createEditorViewportTools({
       if (pointDrag) return;
       const roots = selectionGizmoRoots(lastSelectedActorIds, parentIdOf);
       slotDrag = options.overlayTransformBox
-        ? new OverlaySlotDrag((id) => editorSync.lastSceneActor(id), roots, (id) => editorSync.meshForActor(id))
+        ? new OverlaySlotDrag((id) => editorSync.lastSceneActor(id), roots)
         : null;
       const followers = roots
         .filter((id) => !slotDrag?.slotted(id))
@@ -341,11 +341,19 @@ export function createEditorViewportTools({
   const pointHandles = (): ShapeHandlesHost<never>[] => [splineHandles, deformerHandles];
   // A selected spline or deformer point takes the translate gizmo until a viewport
   // tap outside the handles or a new selection returns it to the actor.
-  // The 2D transform box frames every selected root, not just the one it
-  // attaches to: the others follow its drags through the multi-select delta.
+  /** A slotted Scene Layer actor: its slot places and sizes it, so the 2D box only outlines it. */
+  const slotGestures = (id: string | null) => id && options.overlayTransformBox
+    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId)) : "edit";
+  const slotted = (id: string) => slotGestures(id) === "outline";
+  // The 2D transform box frames every selected root it acts on, not just the
+  // one it attaches to: the others follow its drags through the multi-select
+  // delta. Attached to a free root, it leaves slotted roots out (they only get
+  // their selection outline); attached to a slotted one, every root is slotted
+  // or locked and the box is one outline around them all.
   const selectionBoxVisuals = (attachId: string) => {
     if (!options.overlayTransformBox) return editorSync.visualMeshesForActor(attachId);
-    const roots = selectionGizmoRoots(lastSelectedActorIds, parentIdOf);
+    const free = !slotted(attachId);
+    const roots = selectionGizmoRoots(lastSelectedActorIds, parentIdOf).filter((id) => !free || !slotted(id));
     if (roots.length < 2) return editorSync.visualMeshesForActor(attachId);
     return roots.flatMap((id) => {
       const mesh = editorSync.meshForActor(id);
@@ -363,14 +371,12 @@ export function createEditorViewportTools({
     if (locked) return false;
     return mesh.isPickable || isEditorModelPlaceholder(mesh);
   };
-  const slotGestures = (id: string | null) => id && options.overlayTransformBox
-    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId)) : null;
   // A selection that mixes free and slotted actors moves by a free one, so the slotted ones stay put.
-  const selectionAttachId = () => pickGizmoAttachActorId(lastSelectedActorIds, parentIdOf, (id) => attachable(id) && !slotGestures(id)) ??
+  const selectionAttachId = () => pickGizmoAttachActorId(lastSelectedActorIds, parentIdOf, (id) => attachable(id) && !slotted(id)) ??
     pickGizmoAttachActorId(lastSelectedActorIds, parentIdOf, attachable);
   /** The visuals the gizmo was last attached with; the 2D box reads their bounds every frame. */
   let attachedVisuals: readonly AbstractMesh[] = [];
-  let attachedGestures: ReturnType<typeof slotGestures> = null;
+  let attachedGestures: ReturnType<typeof slotGestures> = "edit";
   const attachSelectionGizmo = () => {
     const point = splineHandles.selectedNode() ?? deformerHandles.selectedNode();
     if (point) {
@@ -393,7 +399,7 @@ export function createEditorViewportTools({
     const mesh = attachId ? editorSync.meshForActor(attachId) : null;
     const visuals = attachId ? selectionBoxVisuals(attachId) : [];
     const same = mesh === gizmos.attachedMesh() && visuals.length === attachedVisuals.length &&
-      visuals.every((visual, index) => visual === attachedVisuals[index]) && sameOverlayGestures(slotGestures(attachId), attachedGestures);
+      visuals.every((visual, index) => visual === attachedVisuals[index]) && slotGestures(attachId) === attachedGestures;
     if (!same) attachSelectionGizmo();
   };
   onRollback(() => splineHandles.dispose());
@@ -669,7 +675,8 @@ export function createEditorViewportTools({
     dropSelectedActors: (selectedActorIds, maxDistance) => {
       const sceneData = editorSync.serializedScene();
       return sceneData ? calculateEditorDropTransforms({
-        sceneData, selectedActorIds, maxDistance, meshForActor: (id) => editorSync.meshForActor(id),
+        // Slots place their actors; Drop moves only free ones.
+        sceneData, selectedActorIds: selectedActorIds.filter((id) => !slotted(id)), maxDistance, meshForActor: (id) => editorSync.meshForActor(id),
         assets: { modelBytes: binding.modelBytes, modelSources: binding.modelSources, modelPayloads: binding.modelPayloads,
           spritePayloads: binding.spritePayloads, tilemaps: binding.tilemaps, tilesets: binding.tilesets,
           pixelsPerUnit: binding.pixelsPerUnit },

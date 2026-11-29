@@ -511,32 +511,32 @@ describe("createOverlayTransformBox", () => {
     layer.dispose();
   });
 
-  it("offers a slotted child no move and no handles on its Fill axis, but still resizes the other and rotates", () => {
+  it("draws only the frame as an outline: nothing to pick, and no gesture starts, until it is attached to edit again", () => {
     const { scene } = createHandle();
     const layer = new UtilityLayerRenderer(scene);
     const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
     const onDragStart = vi.fn(), onDragEnd = vi.fn();
     const box = createOverlayTransformBox(layer, scene, { onDragStart, onDragEnd });
-    box.attachTo(mesh, [], { move: false, resizeX: false, resizeY: true });
+    box.attachTo(mesh, [], "outline");
     const util = layer.utilityLayerScene;
-    const enabled = (id: string) => util.getMeshByName(`overlay-box-handle-${id}`)!.isEnabled(false);
-    expect(["e", "w", "ne", "nw", "se", "sw"].map(enabled)).toEqual([false, false, false, false, false, false]);
-    expect(["n", "s"].map(enabled)).toEqual([true, true]);
-    const interior = dragOf(util.getMeshByName("overlay-box-interior"));
-    interior.onDragStartObservable.notifyObservers(dragAt(0, 0));
-    interior.onDragObservable.notifyObservers(dragAt(2, 3));
-    interior.onDragEndObservable.notifyObservers(dragAt(2, 3));
-    expect([mesh.position.x, mesh.position.y]).toEqual([0, 0]);
+    const parts = ["interior", "rotate", "rotate-stem", ...["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((id) => `handle-${id}`)];
+    // Babylon picks only enabled meshes, so the viewport's hit test misses the outline and its own tap, pan and marquee run.
+    const enabled = () => parts.map((part) => util.getMeshByName(`overlay-box-${part}`)!.isEnabled());
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(true);
+    expect(enabled()).toEqual(parts.map(() => false));
+    for (const part of ["interior", "rotate", "handle-ne"]) {
+      const drag = dragOf(util.getMeshByName(`overlay-box-${part}`));
+      drag.onDragStartObservable.notifyObservers(dragAt(0.5, 0.5));
+      drag.onDragObservable.notifyObservers(dragAt(2, 3));
+      drag.onDragEndObservable.notifyObservers(dragAt(2, 3));
+    }
+    expect([mesh.position.x, mesh.position.y, mesh.scaling.x, mesh.scaling.y]).toEqual([0, 0, 1, 1]);
+    expect(mesh.rotationQuaternion).toBeNull();
+    expect(box.isDragging()).toBe(false);
     expect(onDragStart).not.toHaveBeenCalled();
     expect(onDragEnd).not.toHaveBeenCalled();
-    const north = dragOf(util.getMeshByName("overlay-box-handle-n"));
-    north.onDragStartObservable.notifyObservers(dragAt(0, 0.5));
-    north.onDragObservable.notifyObservers(dragAt(0, 1.5));
-    north.onDragEndObservable.notifyObservers(dragAt(0, 1.5));
-    expect(mesh.scaling.y).toBeCloseTo(2);
-    expect(onDragEnd).toHaveBeenCalledTimes(1);
     box.attachTo(mesh);
-    expect(enabled("e")).toBe(true);
+    expect(enabled()).toEqual(parts.map(() => true));
     box.dispose();
     layer.dispose();
   });

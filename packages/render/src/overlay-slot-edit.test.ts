@@ -1,11 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { describe, expect, it } from "vitest";
 import { createActor, type SerializedActor } from "@haptic/core";
-import { createTestEngine } from "./test-support/test-engine";
 import { OverlaySlotDrag, overlaySlotGestures } from "./overlay-slot-edit";
-
-const cleanup: Array<() => void> = [];
-afterEach(() => { while (cleanup.length) cleanup.pop()!(); });
 
 function layer(): SerializedActor[] {
   const button = createActor("button", "Button", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] });
@@ -18,26 +13,23 @@ function layer(): SerializedActor[] {
 }
 
 describe("slotted 2D box drags", () => {
-  it("offers a slotted actor no move and no handles on its Fill axis, and a free actor everything", () => {
+  it("outlines a slotted actor only, whatever its alignment, and lets a free actor edit", () => {
     const actors = layer(), lookup = (id: string) => actors.find((actor) => actor.id === id);
-    expect(overlaySlotGestures(lookup("label"), lookup)).toEqual({ move: false, resizeX: true, resizeY: false });
-    expect(overlaySlotGestures(lookup("free"), lookup)).toBeNull();
+    expect(overlaySlotGestures(lookup("label"), lookup)).toBe("outline");
+    const centred = { ...lookup("label")!, layoutSlot: undefined };
+    expect(overlaySlotGestures(centred, lookup)).toBe("outline");
+    expect(overlaySlotGestures(lookup("free"), lookup)).toBe("edit");
+    expect(overlaySlotGestures(undefined, lookup)).toBe("edit");
   });
 
-  it("commits a slotted actor's own scale times the drag's factor and never a position", () => {
-    const { engine, scene } = createTestEngine();
-    cleanup.push(() => { scene.dispose(); engine.dispose(); });
+  it("commits a slotted root's authored transform, never its laid-out mesh pose, and a free root's live pose", () => {
     const actors = layer(), lookup = (id: string) => actors.find((actor) => actor.id === id);
-    // The laid-out mesh carries a local scale that cancels the parent's 4 × 2.
-    const mesh = MeshBuilder.CreatePlane("label", { size: 1 }, scene);
-    mesh.scaling.set(0.125, 0.25, 1);
-    const free = MeshBuilder.CreatePlane("free", { size: 1 }, scene);
-    const meshes = new Map([["label", mesh], ["free", free]]);
-    const drag = new OverlaySlotDrag(lookup, ["label", "free"], (id) => meshes.get(id) ?? null);
+    const drag = new OverlaySlotDrag(lookup, ["label", "free"]);
     expect(drag.slotted("label")).toBe(true);
     expect(drag.slotted("free")).toBe(false);
-    const live = { position: [9, 9, -2] as [number, number, number], rotation: [0, 0, 0.5, 0.8660254] as [number, number, number, number], scale: [0.25, 0.25, 1] as [number, number, number] };
-    expect(drag.authoredTransform("label", live)).toEqual({ position: [3, 1, -2], rotation: live.rotation, scale: [1, 0.5, 1] });
+    // The laid-out mesh carries its slot's position and a local scale that cancels the parent's 4 × 2.
+    const live = { position: [9, 9, -2] as [number, number, number], rotation: [0, 0, 0.5, 0.8660254] as [number, number, number, number], scale: [0.125, 0.25, 1] as [number, number, number] };
+    expect(drag.authoredTransform("label", live)).toEqual({ position: [3, 1, -2], rotation: [0, 0, 0, 1], scale: [0.5, 0.5, 1] });
     expect(drag.authoredTransform("free", live)).toBe(live);
   });
 });
