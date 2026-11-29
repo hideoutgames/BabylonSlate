@@ -22,7 +22,7 @@ import {
   withOpenScenesForPalette,
   type PaletteSceneDocument,
 } from "../lib/logic-graph-document";
-import { useClassGraphsWithEngineBases } from "../lib/use-class-graphs";
+import { useClassGraphsWithEngineBases, useSceneLayerScriptGraphs } from "../lib/use-class-graphs";
 import {
   MATERIAL_DOCUMENT_KINDS,
   useOpenDocumentsOfKinds,
@@ -129,7 +129,13 @@ export function useGraphPanelCatalogs() {
     return classParentLookup(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
   // Header-derived parts follow the registry; an edit lays the open tabs over them.
-  const otherClassGraphs = useClassGraphsWithEngineBases();
+  const classGraphs = useClassGraphsWithEngineBases();
+  // Scene Layer Scripts join as `SceneLayer:<guid>` classes: a reference to the layer reaches their members.
+  const sceneLayerScripts = useSceneLayerScriptGraphs();
+  const otherClassGraphs = useMemo(
+    () => Object.keys(sceneLayerScripts.graphs).length ? { ...classGraphs, ...sceneLayerScripts.graphs } : classGraphs,
+    [classGraphs, sceneLayerScripts],
+  );
   const functionLibraryHeaders = useMemo(() => {
     void registryEpoch;
     return collectFunctionLibraryHeaders({
@@ -255,5 +261,6 @@ export function useGraphPanelCatalogs() {
     materialDomains,
     dataAssets,
     timelineAssets,
+    sceneLayerNames: sceneLayerScripts.names,
   };
 }

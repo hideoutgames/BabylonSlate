@@ -191,6 +191,7 @@ export function GraphPanel(
     materialDomains,
     dataAssets,
     timelineAssets,
+    sceneLayerNames,
   } = useGraphPanelCatalogs();
   const graphContent = useMemo(
     () => serializedGraphFromDocument(doc?.ref.kind ?? "", doc?.content),
@@ -270,11 +271,12 @@ export function GraphPanel(
     for (const [guid, schema] of Object.entries(typeSchemas.enums)) {
       names[guid] = schema.name;
     }
-    // A Scene's or Timeline Asset's Class reads as its asset's name in a pin menu's type header.
+    // A Scene's, Scene Layer's or Timeline Asset's Class reads as its asset's name in a pin menu's type header.
     for (const scene of sceneDocuments) names[sceneAssetClassId(scene.guid)] = scene.name;
     for (const asset of timelineAssets ?? []) names[asset.classId] = asset.name;
+    Object.assign(names, sceneLayerNames);
     return names;
-  }, [sceneDocuments, timelineAssets, typeSchemas]);
+  }, [sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas]);
   const hydrateOptions = useMemo((): HydrateGraphOptions => ({
     parentOf,
     inputAssets,
