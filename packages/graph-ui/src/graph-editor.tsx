@@ -13,6 +13,7 @@ import {
   useReactFlow,
   useStore,
   useStoreApi,
+  useUpdateNodeInternals,
   type Connection,
   type DefaultEdgeOptions,
   type Edge,
@@ -69,6 +70,8 @@ import {
   type SerializedPin,
 } from "./graph-types";
 import type { PinTypeNames } from "./pin-default-preview";
+import { describePin } from "./pin-type-description";
+import { PIN_MENU_OPEN_ATTRIBUTE } from "./use-node-menu";
 import { GraphEditorProvider, type GraphPreviewedNode } from "./graph-editor-context";
 import { GraphNodeBodyContext, GraphNodeStateStore, stablePinDisplayTypes } from "./graph-node-state";
 import { buildReferencePins, buildWiredPins } from "./pin-connections";
@@ -383,11 +386,18 @@ export interface GraphEditorProps {
    */
   contextMenuItemsForNode?: (nodeId: string) => NestedMenuItem[];
   /**
-   * Host actions for a pin's menu (a right-click on a script-style pin), read once each time it opens. They
-   * follow the graph's own Break Links (shown when the pin has wires and the graph is editable). With no
-   * items at all the right-click opens the node's menu instead.
+   * Host actions for a pin's menu (a right-click or touch hold on a script-style pin), read once each time it
+   * opens. The menu always opens, read-only too: a header naming the pin's shown type (`describePin`), then
+   * the graph's own Break Links (when the pin has wires and the graph is editable), then these.
    */
   contextMenuItemsForPin?: (nodeId: string, pinId: string) => NestedMenuItem[];
+  /**
+   * The node menu's **Refresh Node** (editable canvases only) for these nodes (the menu's node, or the
+   * selection it opened on): the host re-derives them from their definitions and commits the result as
+   * one change, if anything changed. The canvas then rebuilds its own view of them from the host's graph
+   * either way, so without this it still re-measures and re-renders them.
+   */
+  onRefreshNodes?: (nodeIds: string[]) => void;
   /** The node whose output the host previews, tagged and ringed in the warning colour (Material **Preview Node**). */
   previewedNode?: GraphPreviewedNode | null;
   contextMenuItemsForAttachment?: (
@@ -745,6 +755,36 @@ function toCanvasNodes(
   );
 }
 
+/**
+ * Refresh Node on the canvas's side: each of `ids` rebuilt from the host's node as a host refresh
+ * builds it (new data and pin objects, its node component re-resolved), keeping where it sits, its
+ * selection and its measured size. New objects render the node again and miss every cache keyed by
+ * them (shown pin types, pin indexes, Node Connection Assistant pins). A node the host graph lacks
+ * gets new objects from its own data. Never a graph change: the content is the host's.
+ */
+function refreshCanvasNodes(
+  current: CanvasNode[],
+  ids: readonly string[],
+  hostNodes: GraphDocument["nodes"],
+  knownTypes: NodeTypes,
+  dragHandle?: string,
+): CanvasNode[] {
+  const targets = new Set(ids);
+  const host = new Map(hostNodes.map((node) => [node.id, node]));
+  return current.map((node) => {
+    if (!targets.has(node.id)) return node;
+    const source = host.get(node.id);
+    const data: Record<string, unknown> = { ...((source?.data ?? node.data) as Record<string, unknown>) };
+    if (hasSerializedPins(data)) data.__pins = data.__pins.map((pin) => ({ ...pin }));
+    if (!source) return { ...node, data };
+    if (typeof data.__nodeType !== "string") data.__nodeType = source.type;
+    return withDragHandle(
+      { ...node, type: resolveNodeType(data.__nodeType as string, data, knownTypes), data },
+      dragHandle,
+    );
+  });
+}
+
 // Node arrays and pin lists are React state: replaced on change, never edited in
 // place. A lookup builds its index once per array instead of scanning for each pin.
 const nodeIndexes = new WeakMap<CanvasNode[], Map<string, CanvasNode>>();
@@ -1098,6 +1138,7 @@ function GraphEditorCanvas({
   nodesFocusable = true,
   contextMenuItemsForNode: hostContextMenuItemsForNode,
   contextMenuItemsForPin: hostContextMenuItemsForPin,
+  onRefreshNodes: hostOnRefreshNodes,
   previewedNode = null,
   contextMenuItemsForAttachment: hostContextMenuItemsForAttachment,
   onAttachmentDoubleClick: hostOnAttachmentDoubleClick,
@@ -1125,6 +1166,7 @@ function GraphEditorCanvas({
   const onAttachmentSelect = useStableHostCallback(hostOnAttachmentSelect);
   const contextMenuItemsForNode = useStableHostCallback(hostContextMenuItemsForNode);
   const contextMenuItemsForPin = useStableHostCallback(hostContextMenuItemsForPin);
+  const onRefreshNodes = useStableHostCallback(hostOnRefreshNodes);
   const contextMenuItemsForAttachment = useStableHostCallback(hostContextMenuItemsForAttachment);
   const onAttachmentDoubleClick = useStableHostCallback(hostOnAttachmentDoubleClick);
   const onNodeRenameCommit = useStableHostCallback(hostOnNodeRenameCommit);
@@ -3472,7 +3514,49 @@ function GraphEditorCanvas({
     if (changed) commitGraph(nextNodes, currentEdges);
   }, [commitGraph, formatLayout, nodesDraggable]);
 
-  // Copy, Paste, Duplicate, Delete and Break Links for the selection, with their keys.
+  // Refresh Node: the host re-derives the nodes from their definitions (`onRefreshNodes`), then, once that
+  // has rendered, the canvas rebuilds its own copies of them from the host's graph, as a host refresh
+  // does (`refreshCanvasNodes`), so a node that stopped following its data renders again from it.
+  const [refreshRequest, setRefreshRequest] = useState<{ ids: readonly string[] } | null>(null);
+  const [measureRequest, setMeasureRequest] = useState<{ ids: readonly string[] } | null>(null);
+  const updateNodeInternals = useUpdateNodeInternals();
+  const refreshNodes = useCallback((nodeIds: string[]) => {
+    if (nodeIds.length === 0) return;
+    onRefreshNodes?.(nodeIds);
+    setRefreshRequest({ ids: nodeIds });
+  }, [onRefreshNodes]);
+  useEffect(() => {
+    if (!refreshRequest) return;
+    setNodes((current) => refreshCanvasNodes(current, refreshRequest.ids, initialGraph.nodes, knownTypes, nodeDragHandle));
+    setMeasureRequest({ ids: refreshRequest.ids });
+    // Only a new request refreshes; the host graph it reads is the one rendered with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshRequest]);
+  // After the rebuilt nodes render: their handles are measured again and a stale pin highlight goes.
+  useEffect(() => {
+    if (!measureRequest) return;
+    updateNodeInternals([...measureRequest.ids]);
+    const ids = new Set(measureRequest.ids);
+    for (const cell of wrapperRef.current?.querySelectorAll(`[${PIN_MENU_OPEN_ATTRIBUTE}]`) ?? []) {
+      const nodeId = cell.closest(".react-flow__node")?.getAttribute("data-id");
+      if (nodeId && ids.has(nodeId)) cell.removeAttribute(PIN_MENU_OPEN_ATTRIBUTE);
+    }
+  }, [measureRequest, updateNodeInternals]);
+  const refreshMenuItem = useCallback(
+    (nodeIds: string[]): NestedMenuItem => ({
+      id: "refresh-node",
+      label: "Refresh Node",
+      onSelect: () => { refreshNodes(nodeIds); },
+    }),
+    [refreshNodes],
+  );
+  // A Behaviour Tree node's own menu (`tree-node.tsx`): the selection when it opened on a selected node.
+  const refreshNodeMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
+    const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
+    return [refreshMenuItem(selected.includes(nodeId) ? selected : [nodeId])];
+  }, [refreshMenuItem]);
+
+  // Copy, Paste, Duplicate, Delete, Break Links and Refresh Node for the selection, with their keys.
   const graphItems = useCallback(
     (currentNodes: CanvasNode[], currentEdges: Edge[]): NestedMenuItem[] => {
       const selectedIds = new Set(
@@ -3534,7 +3618,10 @@ function GraphEditorCanvas({
           disabled: !hasLinks,
           onSelect: () => { breakSelectionLinks(); },
         });
+      } else if (items.length > 0) {
+        items.push({ type: "separator", id: "refresh-node-separator" });
       }
+      items.push(refreshMenuItem([...selectedIds]));
       return items;
     },
     [
@@ -3545,6 +3632,7 @@ function GraphEditorCanvas({
       duplicateSelection,
       hiddenToolbar,
       pasteClipboard,
+      refreshMenuItem,
     ],
   );
 
@@ -3590,10 +3678,18 @@ function GraphEditorCanvas({
       readOnly,
     ],
   );
-  // The menu of a script-style pin: Break Links (when it has wires and the graph is editable),
-  // then the host's items. It leaves the selection alone.
+  // The menu of a script-style pin: a header naming its shown type (a resolved wildcard's), then Break
+  // Links (when it has wires and the graph is editable), then the host's items. It leaves the selection alone.
   const resolvePinMenu = useCallback(
     (nodeId: string, pinId: string): NestedMenuItem[] => {
+      const pin = pinOnNode(graphStateRef.current.nodes, nodeId, pinId);
+      const header: NestedMenuItem[] = pin
+        ? [{
+          type: "label",
+          id: "pin-type",
+          label: describePin(pin, pinDisplayTypesRef.current.get(pinTypeKey(nodeId, pinId)), pinTypeNames),
+        }]
+        : [];
       const builtIn: NestedMenuItem[] = [];
       if (!readOnly && !hiddenToolbar.has("breakLinks") && pinLinkIds(nodeId, pinId).size > 0) {
         builtIn.push({
@@ -3602,9 +3698,12 @@ function GraphEditorCanvas({
           onSelect: () => { removeGraphElements(new Set(), pinLinkIds(nodeId, pinId)); },
         });
       }
-      return joinMenuGroups([builtIn, contextMenuItemsForPin?.(nodeId, pinId) ?? []]);
+      const actions = joinMenuGroups([builtIn, contextMenuItemsForPin?.(nodeId, pinId) ?? []]);
+      return actions.length > 0 && header.length > 0
+        ? [...header, { type: "separator", id: "pin-type-separator" }, ...actions]
+        : [...header, ...actions];
     },
-    [contextMenuItemsForPin, hiddenToolbar, pinLinkIds, readOnly, removeGraphElements],
+    [contextMenuItemsForPin, hiddenToolbar, pinLinkIds, pinTypeNames, readOnly, removeGraphElements],
   );
 
   // A pin's menu, opened by a right-click or a touch hold on its glyph or name, claims the gesture
@@ -3638,22 +3737,26 @@ function GraphEditorCanvas({
     (nodeId: string, target: EventTarget | null): { items: NestedMenuItem[]; pinCell?: Element } => {
       const pin = pinMenuTargetOf(target);
       if (pin && pin.nodeId === nodeId) {
+        // Every pin has a menu: at least its type header.
         const items = resolvePinMenu(nodeId, pin.pinId);
         if (items.length > 0) {
           claimPinMenuGesture();
           return { items, pinCell: pin.cell };
         }
       }
+      // A read-only canvas with nothing for nodes neither opens a node menu nor moves the selection.
+      if (readOnly && !contextMenuItemsForNode && !breakpoints) return { items: [] };
       return { items: resolveNodeMenu(nodeId) };
     },
-    [claimPinMenuGesture, resolveNodeMenu, resolvePinMenu],
+    [breakpoints, claimPinMenuGesture, contextMenuItemsForNode, readOnly, resolveNodeMenu, resolvePinMenu],
   );
   const nodeMenu = useMemo(
     () => ({
-      enabled: !readOnly || Boolean(contextMenuItemsForNode) || Boolean(contextMenuItemsForPin) || Boolean(breakpoints),
+      // Always: a pin's menu names its type even on a read-only canvas.
+      enabled: true,
       resolve: resolveMenuAt,
     }),
-    [breakpoints, contextMenuItemsForNode, contextMenuItemsForPin, readOnly, resolveMenuAt],
+    [resolveMenuAt],
   );
 
 
@@ -4170,6 +4273,7 @@ function GraphEditorCanvas({
       onAttachmentSelect,
       onAttachmentDoubleClick,
       contextMenuItemsForNode,
+      refreshNodeMenuItems: readOnly ? undefined : refreshNodeMenuItems,
       contextMenuItemsForAttachment,
       onEdgeDoubleClick,
       nodeMenu,
@@ -4206,6 +4310,7 @@ function GraphEditorCanvas({
       onAttachmentSelect,
       onAttachmentDoubleClick,
       contextMenuItemsForNode,
+      refreshNodeMenuItems,
       contextMenuItemsForAttachment,
       onEdgeDoubleClick,
       nodeMenu,
