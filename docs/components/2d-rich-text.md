@@ -19,12 +19,21 @@ Rich Text has every setting of [2D Text](2d-text.md), plus the settings that rev
 | Appear Transition | The curve each character follows, such as Linear, Cubic Out (default) or Bounce Out, or Instant. Your [custom easing curves](../scripting/curves-and-ranges.md#custom-easing-curves) follow, listed as their Class name followed by **(Custom)**. |
 | Time Between Characters | Seconds between one character starting and the next. 0 starts them together. Default 0.1. |
 | Character Reveal Duration | Seconds each character takes to appear. Default 0.3. |
+| Size To Revealed | Places the text as if only the letters revealed so far were there, as if they were being typed. Centred and right-aligned lines grow from their alignment, and with **Vertical Alignment** Center or Bottom the block grows line by line. Lines still break where the whole text breaks. Off by default. See [Size To Revealed](#size-to-revealed). |
 | Appear Sound | Plays a sound while the text appears. Off by default. The three settings below show only while it is on. |
 | Sound | The [Audio](../assets/audio.md) asset to play. |
 | Sound Play | When the sound plays: Every Letter (default), Every Other Letter, Every Third Letter, Every Fourth Letter, Once or Loop Until Finished. |
 | Sound Offset | Seconds to wait after a letter starts appearing before its sound plays, for syncing the sound with the letter. Default 0. |
 
 The transition, timing and sound settings are greyed out when they do not apply, such as with Appear Modes Off. They keep their values.
+
+## Size To Revealed
+
+- A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place.
+- Left-aligned, top-aligned text looks the same as without it.
+- The editor shows the whole text, and so does the text once it is fully revealed.
+- **Play Reverse** shrinks the text again as letters hide.
+- Layout boxes, such as a Vertical Box, and clicks on the text still use the size of the whole text.
 
 ## Appear sound
 
@@ -33,6 +42,7 @@ The transition, timing and sound settings are greyed out when they do not apply,
 - **Loop Until Finished** starts the sound after **Sound Offset** and stops it when the last character has appeared.
 - The sound plays when the text reveals forwards, from **Play On Start**, **Trigger Appear** or **Play**. **Play Reverse** is silent and stops a looping sound.
 - A reveal that continues from part-way plays only the sounds of the letters still to appear.
+- A `[pause]` plays no letter sounds. **Loop Until Finished** keeps playing through a pause, including one at the end of the text.
 
 ## Reveal events
 
@@ -45,7 +55,7 @@ Add these from **Add Event** in the **Class** window of the actor that has the c
 | [Event On Disappear Finished](../scripting/class/event-on-disappear-finished.md) | Each time **Play Reverse** reaches fully hidden. |
 
 - **Play Reverse** never runs Event On Letter Shown, and a reveal that continues from part-way runs it only for the letters that start at or after that point.
-- The finish events run only when a play gets the text there: not when it was already at that end, and not for the state the text starts in.
+- The finish events run only when a play gets the text there: not when it was already at that end, not for the state the text starts in, and not for **Set Appear Hidden** or **Set Appear Revealed**.
 - With **Appear Modes** Off the text appears and hides at once: the finish events still run, and no letter is shown one by one.
 - The events run after the reveal and the letters have moved for that tick. One that **Play** or **Play Reverse** causes at once runs at the start of the next tick.
 
@@ -65,6 +75,7 @@ Tags use square brackets and can nest. Close them with the same name, such as `[
 | `[hover=1]` | Bobs each letter up and down. The number is the strength. |
 | `[rotate=45]` | Rocks each letter back and forth by up to that many degrees. |
 | `[fx=ClassName strength=2]` | Runs your own [Letter Effect](#custom-appear-modes-and-effects) Class on the letters inside. Strength is optional and defaults to 1. Add the Class's own [keywords](#tag-keywords), such as `speed=3`. |
+| `[pause=0.5]` | Holds the reveal for that many seconds before the next letter starts, such as `Wait...[pause=1] now!`. It needs no closing tag and shows nothing. Pauses in a row add up, one at the end of the text delays **Event On Appear Finished**, and **Play Reverse** waits them out too. A value that is not a number above 0 does nothing; one tag holds at most 60 seconds. With **Appear Modes** Off it does nothing. |
 
 ## Custom appear modes and effects
 
@@ -125,7 +136,7 @@ A **Rich Text Decorator** is a [Class](../scripting/classes.md) that adds a tag 
 
 - **Markup** replaces the whole tag, from the opening tag through its closing tag, or just the opening tag when it has none. It can use any tag, including other custom tags and tags in **Content**.
 - Read the tag's other keywords with [Get Tag Value](../scripting/class/get-tag-value.md), such as `rarity` for `rarity=epic`. Every keyword is available; no **Get Keys** is needed.
-- Tag names are not case-sensitive. They start with a letter and use letters, numbers and hyphens. A built-in tag name, such as `color` or `fx`, cannot be used.
+- Tag names are not case-sensitive. They start with a letter and use letters, numbers and hyphens. A built-in tag name, such as `color`, `fx` or `pause`, cannot be used.
 - When two Classes return the same tag, the one whose name comes first alphabetically handles it, and the Output Log shows a warning naming both.
 - Tags of one name pair like brackets: in `[q]a[q]b[/q]c[/q]` the inner pair closes first. A tag without a closing tag replaces only itself.
 - Custom tags expand up to eight levels deep: markup that keeps producing custom tags stops there and shows the rest as written. Very long results stop being expanded at 100 000 characters.
@@ -138,8 +149,8 @@ A **Rich Text Decorator** is a [Class](../scripting/classes.md) that adds a tag 
 ## Notes
 
 - Scene Layers only.
-- Tags use no reveal time. Each inline image counts as one character. The whole text decides the wrapping, so text does not reflow as it appears.
-- Control the reveal from a graph. **Trigger Appear** restarts from hidden, **Play** continues toward fully revealed and **Play Reverse** continues toward hidden. The read-only **Appear Progress** variable runs from 0 to 1, and **Is Revealed** is true at 1.
+- Tags other than `[pause]` use no reveal time. Each inline image counts as one character. The whole text decides the wrapping, so text does not reflow as it appears.
+- Control the reveal from a graph. **Trigger Appear** restarts from hidden, **Play** continues toward fully revealed and **Play Reverse** continues toward hidden. **Set Appear Hidden** hides every letter at once and **Set Appear Revealed** shows every letter at once; both stop the reveal and its sound, and a later **Play** or **Trigger Appear** reveals from there as usual. The read-only **Appear Progress** variable runs from 0 to 1, and **Is Revealed** is true at 1.
 - **Refresh Text** runs the [custom tags](#custom-tags) of the text again.
 - Letter effects pause while the game is paused.
 - **Set Text** and [Event On Text Changed](../scripting/class/event-on-text-changed.md) work as on 2D Text.

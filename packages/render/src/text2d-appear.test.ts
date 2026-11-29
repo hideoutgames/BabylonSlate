@@ -148,6 +148,67 @@ it("reveals all characters simultaneously with zero interval and reverses the sa
   expect(root.getChildMeshes().every((child) => child.visibility === 0)).toBe(true);
 });
 
+it("holds the reveal through a pause: the letters after it stay hidden until it ends", () => {
+  const { scene } = host();
+  // A at 0 s, B at 1.1 s (a 1 s pause), each for 0.2 s, then a 0.5 s trailing pause: a 1.8 s timeline.
+  const root = createText2DMesh(scene, "paused", {
+    text: "A[pause=1]B[pause=0.5]", size: 32, appearModes: ["fade"], appearTransition: "linear",
+    appearInterval: 0.1, appearDuration: 0.2, appearStart: "hidden",
+  }, undefined, { rich: true, metrics });
+  const [a, b] = root.getChildMeshes();
+  const at = (seconds: number) => { updateText2DAppear(root, seconds / 1.8); return [a!.visibility, b!.visibility].map((value) => Number(value.toFixed(6))); };
+  expect(at(0.1)).toEqual([0.5, 0]);
+  expect(at(1)).toEqual([1, 0]);
+  expect(at(1.2)).toEqual([1, 0.5]);
+  expect(at(1.5)).toEqual([1, 1]);
+  // Backwards along the same timeline.
+  expect(at(1.2)).toEqual([1, 0.5]);
+  expect(at(0.5)).toEqual([1, 0]);
+});
+
+it("lays out the letters that have started as if typed with Size To Revealed, and the whole text at full reveal", () => {
+  const { scene } = host();
+  const properties = {
+    // A and B at 0 and 0.1 s, then a 1 s pause, C and D at 1.2 and 1.3 s, 0.1 s each: a 1.4 s timeline.
+    text: "AB[pause=1]CD", size: 32, alignment: "center", appearModes: ["fade"], appearTransition: "linear",
+    appearInterval: 0.1, appearDuration: 0.1, appearStart: "hidden", appearSizeToRevealed: true,
+  };
+  const typed = createText2DMesh(scene, "typed", properties, undefined, { rich: true, metrics });
+  const plain = createText2DMesh(scene, "plain", { ...properties, appearSizeToRevealed: false }, undefined, { rich: true, metrics });
+  const xs = (root: Mesh, seconds: number) => {
+    updateText2DAppear(root, seconds / 1.4);
+    return root.getChildMeshes().map((child) => Number(child.position.x.toFixed(6)) + 0);
+  };
+  // Each letter is 0.16 wide. "AB" centred, mid-fade and during the pause; then "ABC"; then the whole line.
+  expect(xs(typed, 0.15)).toEqual([-0.08, 0.08, 0.24, 0.4]);
+  expect(xs(typed, 0.9)).toEqual([-0.08, 0.08, 0.24, 0.4]);
+  expect(xs(typed, 1.25)).toEqual([-0.16, 0, 0.16, 0.32]);
+  expect(xs(typed, 1.4)).toEqual([-0.24, -0.08, 0.08, 0.24]);
+  expect(xs(typed, 0.9)).toEqual([-0.08, 0.08, 0.24, 0.4]);
+  // Without the option the line keeps its place.
+  expect(xs(plain, 0.15)).toEqual([-0.24, -0.08, 0.08, 0.24]);
+});
+
+it("grows a Size To Revealed block line by line and moves underlines with their line", () => {
+  const { scene } = host();
+  const root = createText2DMesh(scene, "lines", {
+    text: "[u]A[/u]\nBC", size: 32, alignment: "center", verticalAlignment: "center", appearModes: ["fade"],
+    appearTransition: "linear", appearInterval: 0.1, appearDuration: 0.1, appearStart: "hidden", appearSizeToRevealed: true,
+  }, undefined, { rich: true, metrics });
+  const children = root.getChildMeshes();
+  const [a, b, c] = children.filter((child) => !child.name.includes(":underline:"));
+  const underline = children.find((child) => child.name.includes(":underline:"))!;
+  const pose = () => [a!.position.y, b!.position.y, c!.position.x, underline.position.y].map((value) => Number(value.toFixed(6)) + 0);
+  // Two 0.32 lines: the first alone sits at the middle with its underline below it (the hidden second line moves along);
+  // then both lines, with B alone centred on the second.
+  updateText2DAppear(root, 0.05 / 0.3);
+  expect(pose()).toEqual([0, -0.32, 0.24, -0.16]);
+  updateText2DAppear(root, 0.15 / 0.3);
+  expect(pose()).toEqual([0.16, -0.16, 0.16, 0]);
+  updateText2DAppear(root, 1);
+  expect(pose()).toEqual([0.16, -0.16, 0.08, 0]);
+});
+
 it("reveals along a custom Appear Transition from the curves this realm holds, and as Linear before they arrive", () => {
   const { scene } = host();
   const root = createText2DMesh(scene, "custom", {

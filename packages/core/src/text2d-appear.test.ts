@@ -25,7 +25,7 @@ const duration = (count: number, timing: Timing) => text2DRevealTimelineFrom(cou
 const reveal = (progress: number, index: number, count: number, timing: Timing) =>
   text2DCharacterReveal(progress, index, text2DRevealTimelineFrom(count, null, timing), timing.appearTransition);
 const count = (properties: { text: string; rich?: boolean }) => text2DFormattedText(properties.text, undefined, properties).count;
-const rounded = (values: ArrayLike<number>) => Array.from(values, (value) => Number(value.toFixed(6)));
+const rounded = (values: ArrayLike<number>) => Array.from(values, (value) => Number(value.toFixed(6)) + 0);
 
 describe("rich text appear properties", () => {
   it("preserves existing visible text while authoring reveal settings only for rich text", () => {
