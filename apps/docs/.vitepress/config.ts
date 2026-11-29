@@ -9,6 +9,7 @@ import {
 } from "../src/rewrite-repo-links";
 import { docsSidebar, NODE_GRAPHS } from "../src/sidebar";
 import { installNodePreviews } from "../src/node-previews/markdown";
+import { installEngineFunctionLines, readEngineFunctions } from "../src/engine-functions";
 import type { NodePreviews } from "../src/node-previews/types";
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -103,6 +104,7 @@ export default defineConfig({
     config(md) {
       installRepoLinkRewriter(md);
       installNodePreviews(md, nodePreviews);
+      installEngineFunctionLines(md, readEngineFunctions());
     },
   },
   vite: {

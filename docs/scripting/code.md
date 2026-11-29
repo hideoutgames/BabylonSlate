@@ -103,6 +103,44 @@ On an empty line in the class body (not inside a method), start typing a method 
 
 Inside a method, typing `super.` lists the parents' methods.
 
+## Calling engine functions
+
+The engine's nodes are also functions you call from code, under `Engine`, by category:
+
+```ts
+async beginPlay() {
+  Engine.Transform.setActorLocation(this.self, { x: 0, y: 2, z: 0 });
+  const hit = Engine.Physics.lineTrace({ x: 0, y: 2, z: 0 }, { x: 0, y: -10, z: 0 });
+  if (hit.hit) this.log("ground at", hit.distance);
+  await Engine.Timers.delay(1);
+  Engine.Audio.playSound(this.clickSound);
+}
+```
+
+- **Names**: `Engine.<Category>.<function>`. The category is the node's category in **Add Node** without spaces (**Scene Layer** is `SceneLayer`), and the function is the node's title in camelCase: **Set Actor Location** is `setActorLocation`, **Sin (Degrees)** is `sinDegrees`, **Spawn Actor (Blocking)** is `spawnActorBlocking`.
+- **Parameters** are the node's inputs, in the order the node shows them. Leave one out and it has the value its pin has with nothing connected: its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location.
+- **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `{ hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success.
+- **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
+- **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it; it returns a changed copy, as the node does.
+- **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: `Engine.Math.add({ x: 1, y: 2 }, 3)`.
+
+Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. Typing `Engine.` in the **Code** window lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
+
+### Math
+
+In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.
+
+### What is not a function
+
+Some nodes have no function, because code already has a way to do it or because they only make sense in a graph:
+
+- Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods.
+- Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
+- Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes, **Math Expression** and the Save Game field nodes, and nodes that write a variable passed by reference, such as the seeded **Random** nodes.
+- **Tags** nodes, Animation Graph, Behaviour Tree and Rich Text nodes, editor-only nodes and nodes that extensions add.
+
+If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
+
 ## Variables and defaults
 
 A field with a starting value is a variable of the class:
@@ -146,10 +184,13 @@ Haptic removes the TypeScript types when it compiles the code and does not check
 
 Code runs without a sandbox, with the same access as the rest of your game. A project that came from somewhere else must be trusted on this computer before its Code assets run, as for [Execute Script](typescript.md#trusted-projects): until then **Play**, **Simulate**, **Preview Build** and packaging stop with a message naming them. Projects you create in Haptic are trusted.
 
+When the code calls `Engine.System.openUrl`, the message also names **Open URL**.
+
 When you import assets or plugins that contain Code assets, Haptic lists them, with their full source, before anything is written ([Importing Assets](../editor/importing.md#assets-with-scripts)).
 
 ## Related
 
 - [Code](../assets/code.md)
 - [Code Component](../components/code-component.md)
+- [Engine Functions](engine-functions.md)
 - [Scripts in TypeScript](typescript.md)

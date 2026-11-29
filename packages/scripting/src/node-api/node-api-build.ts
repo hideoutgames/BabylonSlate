@@ -43,6 +43,7 @@ export interface NodeApiFunction {
   returns: string;
   /** The result object's keys when it has several outputs; empty otherwise. */
   fields: string[];
+  /** The node's tooltip; empty when its title says it all. */
   description: string;
   /** Whether it waits (a latent node): it returns a Promise to `await`. */
   async: boolean;
@@ -446,7 +447,7 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
     params,
     returns,
     fields,
-    description: def.description?.trim() || def.title,
+    description: def.description?.trim() ?? "",
     async: compiled.async,
     ...(compiled.trust ? { trust: compiled.trust } : {}),
     source: compiled.source,

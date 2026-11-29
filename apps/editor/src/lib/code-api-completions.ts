@@ -22,7 +22,7 @@ function functionCompletion(fn: NodeApiFunction): Completion {
     label: fn.name,
     type: "function",
     detail: codeNodeApiSignature(fn),
-    info: fn.description,
+    info: fn.description || fn.title,
     apply: applyCall(fn),
   };
 }
