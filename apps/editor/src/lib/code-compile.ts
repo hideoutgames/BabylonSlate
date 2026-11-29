@@ -13,16 +13,17 @@
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import {
   classHeaderMeta,
-  CODE_LIFECYCLE_METHODS,
-  codeLifecycleMethod,
   humanizePropertyLabel,
   normalizeCodeAsset,
   type CodeAssetPayload,
   type ClassHeaderMeta,
-  type CodeLifecycleMethod,
+  type ConsoleCommandMetadata,
 } from "@haptic/core";
+import type { CodeBaseMember, CodeBaseMemberParam, CodeBaseMemberResult } from "@haptic/object-model";
+import { engineMembersByName } from "./code-members";
 import { jsIdent } from "@haptic/scripting";
-import { hasCodeSourceErrors, type CodeField, type CodeMethod, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
+import { hasCodeSourceErrors, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
+import { codeMemberDiagnostics } from "./code-validation";
 
 /** The export that defines a Code asset's class (`CODE_DEFINE_EXPORT` in the runtime). */
 export const CODE_DEFINE_EXPORT = "__define";
@@ -33,7 +34,7 @@ export const CODE_MODULE_LINE_OFFSET = 1;
 /** The node id a Code asset's anchors and diagnostics carry: the whole source. */
 export const CODE_SOURCE_NODE_ID = "source";
 
-/** A Code ancestor's analysis, as the child's compile reads it: which lifecycle methods it defines. */
+/** A Code ancestor's analysis, as the child's compile reads it: which engine members it defines. */
 export interface CodeAncestor {
   classId: string;
   analysis: Pick<CodeSourceAnalysis, "methods">;
@@ -49,12 +50,20 @@ export interface CodeCompileInput {
   className: string;
   parentClassId: string;
   payload: unknown;
-  /** The class's lifecycle: the lifecycle methods a graph Class of its root engine base offers. */
-  lifecycle: readonly CodeLifecycleMethod[];
+  /** The engine members of its root engine base (`codeBaseMembersFor`). */
+  members: readonly CodeBaseMember[];
+  /** Its root engine base and Parent as messages name them (`Game Instance`, `Door`). */
+  baseName: string;
+  parentName: string;
   /** Whether its root engine base is an Actor, whose Tick settings are Actor Defaults. */
   isActor: boolean;
   /** Code ancestors, nearest first. */
   ancestors: readonly CodeAncestor[];
+  /**
+   * The public methods of its Code ancestors, which `super` may call; from `ancestors`, else their saved headers
+   * (an editor tab compiles its asset alone).
+   */
+  ancestorMethods: readonly string[];
   /** The Document id diagnostics and anchors name (`code:<path>`). */
   graphId: string;
 }
@@ -112,9 +121,9 @@ export function codeMethodReturns(method: Pick<CodeMethod, "returnAnnotation" | 
 }
 
 /** An `async` method that returns a value: graphs start it and go on, so they never read the value. */
-function asyncReturnDiagnostics(analysis: CodeSourceAnalysis): CodeSourceDiagnostic[] {
+function asyncReturnDiagnostics(analysis: CodeSourceAnalysis, members: readonly CodeBaseMember[]): CodeSourceDiagnostic[] {
   return analysis.methods.flatMap((method): CodeSourceDiagnostic[] => {
-    if (!method.isAsync || codeLifecycleMethod(method.name)) return [];
+    if (!method.isAsync || members.some((member) => member.name === method.name)) return [];
     const annotation = method.returnAnnotation.replace(/\s+/g, "");
     const returns = annotation ? !/^(?:void|undefined|never|Promise<(?:void|undefined)>)$/.test(annotation) : method.returnsValue;
     if (!returns) return [];
@@ -128,28 +137,49 @@ function asyncReturnDiagnostics(analysis: CodeSourceAnalysis): CodeSourceDiagnos
   });
 }
 
-function lifecycleDiagnostics(analysis: CodeSourceAnalysis, lifecycle: readonly CodeLifecycleMethod[]): CodeSourceDiagnostic[] {
-  const offered = lifecycle.map((row) => row.method);
-  return analysis.methods.flatMap((method): CodeSourceDiagnostic[] => {
-    const row = codeLifecycleMethod(method.name);
-    if (!row || offered.includes(row.method)) return [];
-    return [{
-      code: "code.lifecycle_parent",
-      message: `${method.name} never runs for this Parent: its lifecycle is ${offered.join(", ") || "none"}.`,
-      line: method.line,
-      column: method.column,
-    }];
-  });
+/** The JavaScript an engine member's parameter reads its value from. */
+function memberArgument(param: CodeBaseMemberParam): string {
+  return param.source.kind === "deltaSeconds" ? "ctx.deltaSeconds" : `ctx.args[${JSON.stringify(param.source.key)}]`;
+}
+
+/** The parameters a Debug Command reads: its run method's own, each a command argument by name. */
+function commandArguments(params: readonly CodeMethodParam[]): string[] {
+  return params.map((param) => `ctx.args[${JSON.stringify(param.name)}]`);
+}
+
+/** The engine's member set for a source: whether it overrides each member, and the method that does. */
+function methodFor(name: string, analysis: CodeSourceAnalysis, ancestors: readonly CodeAncestor[]): CodeMethod | undefined {
+  return analysis.methods.find((method) => method.name === name)
+    ?? ancestors.flatMap((ancestor) => ancestor.analysis.methods).find((method) => method.name === name);
+}
+
+/** The console command a Debug Command class registers: named after its class, with its run method's parameters. */
+export function codeConsoleCommand(classId: string, run: Pick<CodeMethod, "params"> | undefined): ConsoleCommandMetadata {
+  const kind = (annotation: string): ConsoleCommandMetadata["parameters"][number]["type"] => {
+    const type = annotation.replace(/\s+/g, "");
+    return type === "string" ? "string" : type === "boolean" ? "bool" : "float";
+  };
+  return {
+    name: classId.toLowerCase(),
+    description: "",
+    category: "game",
+    parameters: (run?.params ?? []).map((param) => ({ name: param.name, type: kind(param.annotation), ...(param.optional ? { optional: true } : {}) })),
+  };
 }
 
 /**
  * The Code asset's script entry, or null with the diagnostics that stop it. The diagnostics are the
- * source's own plus those that need the Parent: lifecycle methods of another lifecycle.
+ * source's own plus those that need the Parent: engine members its base does not have, `super` calls of members
+ * its parents do not have and overrides that take more parameters than the engine passes (`codeMemberDiagnostics`).
  */
 export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const { analysis } = input;
   const payload = normalizeCodeAsset(input.payload);
-  const diagnostics = [...analysis.diagnostics, ...lifecycleDiagnostics(analysis, input.lifecycle), ...asyncReturnDiagnostics(analysis)];
+  const diagnostics = [
+    ...analysis.diagnostics,
+    ...codeMemberDiagnostics(analysis, input),
+    ...asyncReturnDiagnostics(analysis, input.members),
+  ];
   // Warnings travel with the entry; only an error stops it.
   if (hasCodeSourceErrors(diagnostics)) return { entry: null, diagnostics };
   const lines = analysis.stripped.split("\n");
@@ -160,11 +190,18 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const inherited = new Set(input.ancestors.flatMap((ancestor) => ancestor.analysis.methods.map((method) => method.name)));
   const entryPoints: ScriptBundleEntry["entryPoints"] = [{ name: CODE_DEFINE_EXPORT, isAsync: false }];
   const exportsText: string[] = [];
+  // One frozen call description per entry point, made when the module loads, so a call allocates none.
+  const calls: string[] = [];
+  const callConstant = (result?: CodeBaseMemberResult): string => {
+    const name = `__codeCall${calls.length}`;
+    calls.push(`const ${name} = Object.freeze(${JSON.stringify({ classId: input.classId, ...(result ? { result } : {}) })});`);
+    return name;
+  };
   const asyncMethods = new Set(analysis.methods.filter((method) => method.isAsync).map((method) => method.name));
-  for (const row of CODE_LIFECYCLE_METHODS) {
-    if (!input.lifecycle.includes(row)) continue;
-    const defined = own.has(row.method) || inherited.has(row.method);
-    if (row.method === "tick") {
+  const memberNames = new Set(input.members.map((member) => member.name));
+  for (const member of input.members) {
+    const defined = own.has(member.name) || inherited.has(member.name);
+    if (member.eventType === "flow.event.tick") {
       if (!payload.tickEnabled && !input.isActor) {
         // A Code ancestor that ticks would otherwise run for this class; this class's Tick is off.
         if (inherited.has("tick")) {
@@ -181,15 +218,23 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
       continue;
     }
     if (!defined) continue;
-    exportsText.push(`export function ${row.event}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(row.method)}, null); }`);
-    entryPoints.push({ name: row.event, event: row.event, isAsync: asyncMethods.has(row.method), title: humanizePropertyLabel(row.method) });
+    const args = member.eventType === "flow.event.commandRun"
+      ? commandArguments(methodFor(member.name, analysis, input.ancestors)?.params ?? [])
+      : member.params.map(memberArgument);
+    exportsText.push(`export function ${member.entry}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(member.name)}, [${args.join(", ")}], ${callConstant(member.result)}); }`);
+    entryPoints.push({
+      name: member.entry,
+      ...(member.eventType ? { event: member.entry } : {}),
+      isAsync: asyncMethods.has(member.name),
+      title: member.title,
+    });
   }
   for (const method of analysis.methods) {
-    if (codeLifecycleMethod(method.name)) continue;
+    if (memberNames.has(method.name)) continue;
     const exportName = codeFunctionExportName(method.name);
     const args = method.params.map((param) => `ctx.args[${JSON.stringify(humanizePropertyLabel(param.name))}]`).join(", ");
-    const returnKey = codeMethodReturns(method) ? `, ${JSON.stringify(CODE_RETURN_VALUE)}` : "";
-    exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method.name)}, [${args}]${returnKey}); }`);
+    const call = callConstant(codeMethodReturns(method) ? { kind: "output", output: CODE_RETURN_VALUE } : undefined);
+    exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method.name)}, [${args}], ${call}); }`);
     entryPoints.push({ name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name) });
   }
   const source = [
@@ -197,6 +242,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     ...lines,
     `return ${analysis.className};`,
     "}",
+    ...calls,
     ...exportsText,
     "",
   ].join("\n");
@@ -241,6 +287,8 @@ export type CodeHeaderMeta = ClassHeaderMeta & {
   variableDefaults: Record<string, unknown>;
   /** The engine base at the root of its parents (`Actor`, `ActorComponent`, …). */
   rootClass: string;
+  /** Its public methods that are not engine members, as `super` completion and validation in a child read them. */
+  codeMethods: Array<Pick<CodeMethod, "name" | "params" | "returnAnnotation">>;
 };
 
 /**
@@ -255,6 +303,9 @@ export function codeHeaderMeta(
   rootClass = "Object",
 ): CodeHeaderMeta {
   const defaults = normalizeCodeAsset(payload).defaults;
+  // An engine member is an override (an entry point the engine calls) or, on another base, an error: never a function.
+  const engineMembers = engineMembersByName();
+  const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !method.isGenerator);
   const variableDefaults: Record<string, unknown> = {};
   for (const field of analysis.fields) {
     if (Object.hasOwn(defaults, field.name)) variableDefaults[field.variable] = defaults[field.name];
@@ -269,7 +320,7 @@ export function codeHeaderMeta(
           name: field.variable,
           typeId: codeFieldType(field),
         })),
-        ...analysis.methods.filter((method) => !codeLifecycleMethod(method.name) && !method.isGenerator).map((method) => ({
+        ...methods.map((method) => ({
           id: `code:${method.name}`,
           kind: "function",
           name: humanizePropertyLabel(method.name),
@@ -288,5 +339,6 @@ export function codeHeaderMeta(
     }),
     variableDefaults,
     rootClass,
+    codeMethods: methods.map((method) => ({ name: method.name, params: method.params, returnAnnotation: method.returnAnnotation })),
   };
 }

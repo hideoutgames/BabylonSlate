@@ -8,7 +8,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { AssetPicker, PanelFrame, PropertyGrid, assetRowIdentity, humanizePropertyLabel, prefersReducedMotion, useAssetCreate, useAssetOpen, type PropertyRow } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import {
-  createDefaultWaterDefinition, normalizeWaterBody, normalizeWaterDefinition, type RenderProjectSettings, type WaterDefinition,
+  createDefaultWaterDefinition, normalizeWaterBody, normalizeWaterDefinition, type RenderSettings, type WaterDefinition,
 } from "@haptic/core";
 import {
   attachMaterialPreviewGestures, builtInWaterMaterial,
@@ -35,6 +35,7 @@ import {
 import { materialClosureRevision } from "../lib/material-closure-revision";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { editorQuiet, subscribeEditorQuiet } from "../lib/editor-quiet";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 /** Open tabs whose unsaved content a Custom Material's library load reads. */
 const MATERIAL_CLOSURE_KINDS = ["material", "material-instance", "material-function"] as const;
@@ -149,7 +150,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
 }
 
 /** The preview draws without a post-process chain, so Scene Linear effects must not move display output there. */
-function previewRenderSettings(render: RenderProjectSettings | undefined): RenderShadingSettings {
+function previewRenderSettings(render: RenderSettings | undefined): RenderShadingSettings {
   if (!render) return {};
   const { effects: _effects, ...settings } = render;
   void _effects;
@@ -162,8 +163,8 @@ const PREVIEW_BODY = { width: 24, length: 24, waveScale: 1, depth: 5 };
 /**
  * Live preview of the open Water asset. The scene and mesh are built once per engine, Custom Material and
  * revision of everything that material reaches; other edits, such as each step of a Details scrub, apply to the
- * existing mesh, so the wave clock keeps running. Project render settings (Water quality included) also apply to the
- * existing scene.
+ * existing mesh, so the wave clock keeps running. Project render settings and this device's Scalability (Water
+ * quality included) also apply to the existing scene.
  */
 export function WaterPreviewPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -195,7 +196,7 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
   loadersRef.current = { collectPlayMaterialLibrary, collectPlayTextureBytes };
   const meshRef = useRef<Mesh | null>(null);
   // The preview resolves the project's Water quality (and render mode) like the viewports.
-  const renderSettings = projectDocument?.settings.render;
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const renderSettingsRef = useRef(renderSettings);
   renderSettingsRef.current = renderSettings;
   useEffect(() => {

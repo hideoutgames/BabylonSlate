@@ -22,7 +22,6 @@ import {
 } from "@haptic/editor-kit";
 import { classIdForGraphPath } from "../services/script-compiler";
 import {
-  CODE_ENGINE_BASE_CLASSES,
   ENGINE_BASE_CLASSES,
   classIdFromClassAsset,
   classParentLookup,
@@ -37,7 +36,6 @@ import { shownCompressionState } from "./texture-encode-state";
 // Boot-path consumers import these from `class-asset-lookup` directly; other
 // importers use them through this module.
 export {
-  CODE_ENGINE_BASE_CLASSES,
   classDocumentShowsPrefab,
   classIdFromClassAsset,
   classParentLookup,
@@ -236,11 +234,11 @@ export function buildParentClassTreeRows(
 
 /**
  * The parents New Asset offers a class of `type`: a Class extends an engine base, a Class or a
- * Code asset; a Code asset extends an engine base with a Code lifecycle or another Code asset.
+ * Code asset; a Code asset extends an engine base (every one a Class can) or another Code asset.
  */
 export function parentClassPickerScope(type: string): { projectTypes: readonly string[]; engineBases: readonly string[] } {
   return type === "Code"
-    ? { projectTypes: ["Code"], engineBases: CODE_ENGINE_BASE_CLASSES }
+    ? { projectTypes: ["Code"], engineBases: ENGINE_BASE_CLASSES }
     : { projectTypes: CLASS_ASSET_TYPES, engineBases: ENGINE_BASE_CLASSES };
 }
 
@@ -277,6 +275,7 @@ export const CREATABLE_ASSET_TYPES = [
   "TimelineClip2D",
   "TimelineClip3D",
   "ScriptInterface",
+  "GlobalEvent",
   "AudioMixer",
   "AudioChannel",
   "SoundAttenuation",
@@ -309,7 +308,7 @@ export const CREATABLE_ASSET_TYPE_GROUPS: readonly CreatableAssetTypeGroup[] = [
   {
     id: "scripting",
     label: "Scripting",
-    types: ["Enum", "Structure", "ScriptInterface", "SaveGame"],
+    types: ["Enum", "Structure", "ScriptInterface", "GlobalEvent", "SaveGame"],
   },
   {
     id: "2d",
@@ -349,7 +348,7 @@ const CREATABLE_ASSET_TYPE_DESCRIPTIONS: Record<CreatableAssetType, string> = {
   Scene: "A 3D or 2D world document.",
   SceneLayer: "An unlit 2D overlay that draws on top of world scenes.",
   Class: "A class with a parent and a logic graph.",
-  Code: "A class written in TypeScript, with a parent and lifecycle methods.",
+  Code: "A class written in TypeScript, extending any engine base or another Code asset.",
   Prefab: "Placeable components without logic. Lighter than an Actor class: no graph, events, variables, or tick.",
   Sprite: "A 2D sprite sheet with named frames and pivots.",
   SpriteAnimation: "A pickable 2D clip of Texture frames for Animation Graph.",
@@ -377,6 +376,7 @@ const CREATABLE_ASSET_TYPE_DESCRIPTIONS: Record<CreatableAssetType, string> = {
   TimelineClip2D: "A Timeline Clip in its own file that animates 2D stand-ins, which each instance binds to overlay actors or components.",
   TimelineClip3D: "A Timeline Clip in its own file that animates 3D stand-ins, which each instance binds to actors or components.",
   ScriptInterface: "A contract of methods that classes can implement.",
+  GlobalEvent: "An event with typed fields that any graph can call, and every listening object in the game receives.",
   AudioMixer: "Global and per-channel default volumes for Play.",
   AudioChannel: "A routing bus with an optional parent and reverb send.",
   SoundAttenuation: "Distance falloff that opts Audio into 3D playback.",

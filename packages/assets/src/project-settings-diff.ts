@@ -1,15 +1,11 @@
 import {
   PROJECT_FILE,
-  QUALITY_GROUPS,
   collisionResponseTo,
   defaultExportPreset,
   humanizePropertyLabel,
-  qualityGroupLabel,
-  resolveRenderingQuality,
   type CollisionPreset,
   type ExportPreset,
   type ProjectDocument,
-  type QualityGroup,
   type SceneLayerPostProcessEntry,
 } from "@haptic/core";
 import type { AssetDiff } from "./asset-diff";
@@ -119,10 +115,6 @@ const onOff: Format = (value) => (value ? "On" : "Off");
 const number: Format = (value) => (typeof value === "number" ? formatSettingNumber(value) : formatDiffValue(value));
 const withUnit = (unit: string): Format => (value) => `${number(value, EMPTY_PROJECT_DIFF_LOOKUP)} ${unit}`;
 const choice = (names: Readonly<Record<string, string>>): Format => (value) => names[String(value)] ?? formatDiffValue(value);
-const capitalized: Format = (value) => {
-  const text = String(value);
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
 const text: Format = (value) => formatDiffValue(value);
 
 /** An asset's name by its guid; `none` when unset, and the guid's start when no asset has it. */
@@ -140,40 +132,15 @@ const SOURCE_CONTROL_MODES = { off: "Off", integrated: "Integrated", manual: "Ma
 const LOCK_ON_EDIT = { ask: "Ask", always: "Always", never: "Never" };
 const RENDER_MODES = { pbr: "PBR", cel: "CEL" };
 const UPSCALING = { smooth: "Smooth", pixelated: "Pixelated" };
-const AUTO_MANUAL = { auto: "Auto", manual: "Manual" };
-const LEVELS = { off: "Off", low: "Low", medium: "Medium", high: "High" };
-const SHADOW_FILTERS = { pcf: "PCF", pcss: "Contact Hardening (PCSS)" };
-const FIRST_CASCADE = { 1: "Map Size", 2: "Twice Map Size" };
 const LIGHT_MIXING = { strongest: "Strongest Light", additive: "Additive", blend: "Blend" };
 const COLOR_PIPELINES = { displaySpace: "Display Space", sceneLinear: "Scene Linear" };
 const TONE_MAPPING = { none: "None", standard: "Standard", aces: "ACES", neutral: "Neutral" };
-const ANTI_ALIASING = { msaa4: "MSAA 4x", msaa2: "MSAA 2x", fxaa: "FXAA", off: "Off" };
-const MIRROR_REFLECTIONS = { everything: "Everything", movingActors: "Moving Actors", environment: "Environment" };
-const WATER_REFLECTIONS = { sky: "Sky Only", screenSpace: "Screen Space", planar: "Planar" };
-const QUALITY_GROUP_LABELS: Record<QualityGroup, string> = {
-  shadows: "Shadows",
-  lighting: "Lighting",
-  resolution: "Resolution",
-  textures: "Textures",
-  geometry: "Geometry",
-  water: "Water",
-  postprocessing: "Post Processing",
-};
 
 function value(id: string, category: ProjectDiffCategory, label: string, format?: Format, more: Partial<Pick<ProjectSettingRow, "keys" | "read">> = {}): ProjectSettingRow {
   return { kind: "value", id, category, label, ...(format ? { format } : {}), ...more };
 }
 
 const rendering = (id: string, label: string, format?: Format) => value(`render.${id}`, "rendering", label, format);
-
-/** A Scalability group's preset as the dialog's `<Group> Quality` shows it: matched against the levels, or Custom. */
-function qualityRow(group: QualityGroup): ProjectSettingRow {
-  const owner = group === "shadows" ? "render.shadows" : `render.quality.${group}`;
-  return value(`quality.${group}`, "rendering", `${QUALITY_GROUP_LABELS[group]} Quality`, capitalized, {
-    keys: [`${owner}.preset`, `${owner}.profile`],
-    read: (document) => qualityGroupLabel(resolveRenderingQuality(document.settings.render), group),
-  });
-}
 
 function settingAt(document: ProjectDocument, path: string): unknown {
   let at: unknown = document.settings;
@@ -466,51 +433,6 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   // Pipeline
   rendering("mode", "Render Mode", choice(RENDER_MODES)),
   rendering("largeWorldRendering", "Large World Rendering", onOff),
-  // Scalability
-  ...QUALITY_GROUPS.map(qualityRow),
-  rendering("quality.resolution.scale", "Resolution Scale", number),
-  rendering("quality.textures.lodBias", "Texture LOD Bias", number),
-  rendering("quality.textures.anisotropy", "Texture Anisotropy", number),
-  rendering("quality.textures.byteBudget", "Texture Budget (MiB)", (shown) => formatSettingNumber(Number(shown) / 1024 ** 2)),
-  rendering("quality.geometry.autoLod", "Auto LOD", onOff),
-  rendering("quality.geometry.lodDistanceScale", "LOD Distance Scale", number),
-  rendering("quality.geometry.occlusionCulling", "Occlusion Culling", onOff),
-  rendering("quality.geometry.mirrorReflections", "Mirror Reflections", choice(MIRROR_REFLECTIONS)),
-  rendering("quality.water.shadingDetail", "Water Shading Detail", capitalized),
-  rendering("quality.water.meshDensity", "Water Mesh Density", number),
-  rendering("quality.water.contactResolution", "Contact Resolution", number),
-  rendering("quality.water.refraction", "Water Refraction", onOff),
-  rendering("quality.water.refractionScale", "Refraction Resolution", number),
-  rendering("quality.water.reflections", "Water Reflections", choice(WATER_REFLECTIONS)),
-  rendering("quality.water.reflectionSteps", "Reflection Steps", number),
-  rendering("quality.water.planarScale", "Planar Resolution", number),
-  rendering("quality.water.fftSize", "FFT Size", number),
-  rendering("quality.water.fftCascades", "FFT Cascades", number),
-  rendering("quality.postprocessing.resolutionScale", "Post Processing Resolution Scale", number),
-  rendering("quality.postprocessing.antiAliasing", "Anti-Aliasing", choice(ANTI_ALIASING)),
-  rendering("quality.postprocessing.ambientOcclusion", "Allow Ambient Occlusion", onOff),
-  rendering("quality.postprocessing.reflections", "Allow Reflections", onOff),
-  rendering("quality.postprocessing.volumetricLighting", "Allow Volumetric Lighting", onOff),
-  rendering("quality.lighting.localLightMode", "Local Light Budget Mode", choice(AUTO_MANUAL)),
-  rendering("quality.lighting.maxLocalLights", "Local Light Budget", number),
-  // Shadows
-  rendering("shadows.enabled", "Shadows Enabled", onOff),
-  rendering("shadows.distance", "Shadow Distance", number),
-  rendering("shadows.fadeFraction", "Shadow Distance Fade", number),
-  rendering("shadows.mapSize", "Directional Map Size", number),
-  rendering("shadows.firstCascadeScale", "First Cascade Detail", choice(FIRST_CASCADE)),
-  rendering("shadows.cascades", "Shadow Cascades", number),
-  rendering("shadows.filter", "Shadow Filter", choice(SHADOW_FILTERS)),
-  rendering("shadows.filterQuality", "Shadow Filter Quality", choice(LEVELS)),
-  rendering("shadows.softness", "Contact Hardening Size", number),
-  rendering("shadows.screenShadows", "Screen-Space Shadows", choice(LEVELS)),
-  rendering("shadows.reflections", "Reflection Shadows", onOff),
-  rendering("shadows.depthBias", "Shadow Depth Bias", number),
-  rendering("shadows.autoBias", "Automatic Shadow Bias", onOff),
-  rendering("shadows.normalBias", "Shadow Normal Bias", number),
-  rendering("shadows.localLightMode", "Local Shadow Budget Mode", choice(AUTO_MANUAL)),
-  rendering("shadows.maxLocalLights", "Local Shadow Light Budget", number),
-  rendering("shadows.localMapSize", "Local Shadow Map Size", number),
   // Environment Lighting
   rendering("environmentLighting.enabled", "Image-Based Lighting", onOff),
   rendering("environmentLighting.intensity", "Environment Intensity", number),

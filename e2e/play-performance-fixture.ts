@@ -4,9 +4,12 @@ import {
   createDefaultScene,
   createMeshComponent,
   identitySerializedTransform,
+  normalizeRenderingQuality,
+  normalizeShadowSettings,
   PROJECT_FILE,
   RENDER_QUALITY_PROFILES,
   type QualityLevel,
+  type ScalabilitySettings,
   type SerializedScene,
 } from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -107,23 +110,28 @@ export function playPerformanceRoom(): SerializedScene {
  * Minimal project files at the requested quality level. `HAPTIC_PERF_RENDER_MODE`
  * (`cel`) flips the render mode.
  */
-export async function projectFilesWithQuality(level: QualityLevel) {
+/** The route's project: the minimal project, in CEL when `HAPTIC_PERF_RENDER_MODE=cel`. */
+export async function performanceProjectFiles() {
   const files = new Map(await minimalProjectFiles());
   const projectBytes = files.get(PROJECT_FILE);
   if (!projectBytes) throw new Error(`Minimal project has no ${PROJECT_FILE}`);
   const project = JSON.parse(new TextDecoder().decode(projectBytes)) as {
     settings: Record<string, unknown>;
   };
-  // Quality lives on settings.render; a top-level settings.quality is ignored
-  // by normalization, so the profile must merge into the render block or the
-  // route silently runs the default profile.
   project.settings.render = {
     ...(project.settings.render as Record<string, unknown> | undefined),
-    quality: RENDER_QUALITY_PROFILES[level],
     ...(process.env.HAPTIC_PERF_RENDER_MODE === "cel" ? { mode: "cel" } : {}),
   };
   files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
   return files;
+}
+
+/**
+ * The device Scalability (Engine Settings) a route runs at: `level`'s quality profile with the default Shadows. Quality
+ * belongs to the device, so it is seeded into Engine Settings (`openMinimalTestProject`'s `scalability`), never the project.
+ */
+export function scalabilityAt(level: QualityLevel): ScalabilitySettings {
+  return { quality: normalizeRenderingQuality(RENDER_QUALITY_PROFILES[level]), shadows: normalizeShadowSettings(undefined) };
 }
 
 /** Unmasked adapter strings from a probe canvas on this page. */

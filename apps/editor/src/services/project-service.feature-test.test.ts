@@ -11,6 +11,7 @@ import {
   type SerializedGraph,
   type SerializedScene,
   type SerializedSceneLayer,
+  defaultScalabilitySettings,
 } from "@haptic/core";
 import {
   blendSpaceNodeData,
@@ -619,7 +620,7 @@ describe("FeatureTest starter", () => {
       extensions: { value: Object.create(reopened.extensions, { assertTrustGatedNodesAllowed: { value: () => {} } }) },
     }) as ProjectService;
     const exported = await exportProjectGameArtifact(trusted, document, {
-      platform: "web", previewBuild: true,
+      platform: "web", previewBuild: true, scalability: defaultScalabilitySettings(),
       playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
     });
     if (!exported.ok) throw new Error(exported.error);
@@ -646,6 +647,9 @@ describe("FeatureTest starter", () => {
       "FT_UIRichText heard On Appear Finished (Markup)",
       // Each headless Step is one frame with exactly one physics step, so Event Physics Tick ran once per frame.
       "FT_PhysSpring ran 60 Event Physics Ticks over 60 frames",
+      // A Global Event reaches its caller and the Game Instance, with its fields.
+      "Global Scored 5 from Interface Probe (Interface Probe)",
+      "Global Scored 5 from Interface Probe (Game Instance)",
     ],
     FT_World: ["FT_TimelineListener heard On Door Open (Door Loop)", "FT_SwingDoor heard On Swing Open (FT_DoorSwing)"],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.

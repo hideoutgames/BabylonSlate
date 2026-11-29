@@ -66,6 +66,7 @@ import { textureUploadSignature } from "../lib/texture-upload-signature";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
 import { useNodeSelection } from "../lib/node-selection";
 import { useNodeFocus } from "../lib/use-node-focus";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 const FUNCTION_KINDS = ["material-function"] as const;
 
@@ -167,6 +168,7 @@ export function MaterialEditingProvider({
   const { readAssetChunk } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { projectDocument } = useProjectState();
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const play = usePlay();
   const { register: registerRenderControl } = useMaterialRenderControl();
   const doc = useOpenDocument(documentId);
@@ -210,10 +212,10 @@ export function MaterialEditingProvider({
   useEffect(() => {
     const host = hostRef.current;
     if (host) {
-      setSceneRenderSettings(host.scene, projectDocument?.settings.render ?? {});
+      setSceneRenderSettings(host.scene, renderSettings ?? {});
       if (!frozen) presenterRef.current?.present({ force: true });
     }
-  }, [projectDocument?.settings.render, previewSceneEpoch, frozen]);
+  }, [renderSettings, previewSceneEpoch, frozen]);
 
   const finishManualRender = useCallback(() => {
     if (!manualRenderPendingRef.current) return;

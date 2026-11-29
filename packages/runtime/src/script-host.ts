@@ -5,13 +5,14 @@ import {
   isLockedEngineClassId,
   SUBSYSTEM_CLASS_ID,
   Actor,
+  SceneSubsystem,
   type ActorComponent,
   type EngineObject,
   type LifecycleHooks,
   type TickContext,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
-import { INPUT_EVENT, PHYSICS_TICK_EVENT } from "@haptic/scripting";
+import { globalEventEntryName, INPUT_EVENT, PHYSICS_TICK_EVENT } from "@haptic/scripting";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { CodeClassTable } from "./code-classes";
 import { loadCompiledModule } from "./module-loader";
@@ -33,6 +34,7 @@ import type { ScriptDebugTrace } from "./script-debug";
 import { entryMatchesComponentInvoke, isTextComponent } from "./script-host-helpers";
 import { createHostMembers } from "./script-host-members";
 import { DispatcherBindings } from "./script-dispatchers";
+import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
 import type { ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { ScriptAssetLoads } from "./script-asset-loads";
@@ -154,6 +156,8 @@ export class ScriptHost {
   private readonly assetLoads: ScriptAssetLoads;
   /** Event Dispatcher bindings of this session. */
   private readonly dispatchers = new DispatcherBindings();
+  /** Global Event receivers of this session, in the order their scripts became active. */
+  private readonly globalEvents = new GlobalEventReceivers((receiver, event) => this.handlesGlobalEvent(receiver, event));
   /** What `createScriptContextClass` reads from this host; built once in the constructor. */
   private readonly contextHost: ScriptContextHost;
   /** The class of this host's contexts; built once in the constructor. */
@@ -213,6 +217,7 @@ export class ScriptHost {
       acquireContext: (self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner) =>
         this.acquireContext(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner),
       releaseContext: (ctx) => this.releaseContext(ctx),
+      dispatchGlobalEvent: (guid, args, deltaSeconds, tickIndex) => this.dispatchGlobalEvent(guid, args, deltaSeconds, tickIndex),
     };
     this.Context = createScriptContextClass(this.contextHost);
   }
@@ -351,6 +356,8 @@ export class ScriptHost {
     this.lifecycleScriptsByClassId.clear();
     this.inputScriptsByClassId.clear();
     this.interfaceTargetByClass.clear();
+    // The loaded events changed: each Global Event's receivers are found again, in registration order.
+    this.globalEvents.invalidate();
   }
 
   classIds(): string[] {
@@ -522,8 +529,9 @@ export class ScriptHost {
         if (loaded) this.dispatchFinalEvent(loaded, "onDestroyed", self);
         // After its last event, which still reads its Gates, Do Once and Flip Flop as Play left them.
         this.clearFlowState(self);
-        // After its last event, which may still Call its dispatchers.
+        // After its last event, which may still Call its dispatchers and Global Events.
         this.dispatchers.forget(self);
+        this.globalEvents.forget(self);
       },
     };
     this.hooksByClassId.set(classId, hooks);
@@ -571,6 +579,7 @@ export class ScriptHost {
   releaseObject(self: EngineObject): void {
     this.clearFlowState(self);
     this.dispatchers.forget(self);
+    this.globalEvents.forget(self);
     this.physicsTickOwners.remove(self);
   }
 
@@ -630,6 +639,70 @@ export class ScriptHost {
     } finally {
       this.eventDeltaSeconds = previous;
     }
+  }
+
+  /**
+   * `object`'s script became active (its Begin Play or On Init is about to run, or a checkpoint restored it): from
+   * now until it is released it receives every Global Event its class lineage has an event node for, in the order
+   * objects became active. Registering twice keeps the first registration.
+   */
+  activateGlobalEvents(object: EngineObject): void {
+    this.globalEvents.register({ key: object, classId: object.classId, self: object });
+  }
+
+  /**
+   * A receiver whose class runs as another object (an Animation Graph's Animation Object with its actor, a Behaviour
+   * Tree Task with its AI actor), keyed by the object that holds its state; it ends with `forgetGlobalEventReceiver`,
+   * `releaseObject(key)` or when `alive` turns false.
+   */
+  registerGlobalEventReceiver(spec: GlobalEventReceiverSpec): void {
+    this.globalEvents.register({ ...spec, exact: true });
+  }
+
+  forgetGlobalEventReceiver(key: object): void {
+    this.globalEvents.forget(key);
+  }
+
+  /** The live Global Event registrations, in delivery order. */
+  globalEventReceivers(): readonly GlobalEventReceiverSpec[] {
+    return this.globalEvents.registered();
+  }
+
+  private handlesGlobalEvent(receiver: GlobalEventReceiverSpec, event: string): boolean {
+    if (!receiver.exact) return this.lifecycleScriptsFor(receiver.classId, event) !== undefined;
+    const loaded = this.byClassId.get(receiver.classId);
+    return !!loaded && loaded.some((entry) => this.entryPointsFor(entry, event).length > 0);
+  }
+
+  /**
+   * Call Global <Name>: runs the Global Event `guid` on every receiver, in registration order, inside the caller's
+   * frame (delta and tick index follow it), each with the same `args`. A receiver that may not run now (a paused
+   * Scene Layer, an owner still loading) is skipped for this Call; a destroyed one is dropped. Latent work in a
+   * receiver continues on its own and does not hold the caller.
+   */
+  private dispatchGlobalEvent(guid: unknown, args: Record<string, unknown>, deltaSeconds: number, tickIndex: number): void {
+    if (typeof guid !== "string" || !guid.trim()) return;
+    const event = globalEventEntryName(guid);
+    this.globalEvents.dispatch(
+      event,
+      (receiver) => {
+        const self = receiver.self;
+        if (self && (self.destroyed || self.stateReleased || (self instanceof SceneSubsystem && self.ended))) return false;
+        return receiver.alive?.() !== false;
+      },
+      (receiver) => {
+        const self = receiver.self;
+        if (self && !this.canInvokeOwner(self)) return;
+        const loaded = receiver.exact ? this.byClassId.get(receiver.classId) : this.eventScriptsFor(receiver.classId, event, self);
+        if (!loaded || loaded.length === 0) return;
+        this.dispatchEvent(loaded, event, self, deltaSeconds, tickIndex, args, receiver.extras?.());
+      },
+      () => this.services.log(
+        "error",
+        "Script",
+        `A Global Event was called inside its own receivers more than ${GLOBAL_EVENT_MAX_DEPTH} times; the deeper Calls were skipped.`,
+      ),
+    );
   }
 
   invokeCommand(

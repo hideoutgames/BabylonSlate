@@ -1,3 +1,4 @@
+import type { CodeCall } from "./code-results";
 import type {
   AssetLoadHandleState,
   AssetLoadStateName,
@@ -149,10 +150,10 @@ export interface ScriptContext {
   getVariable(name: string): unknown;
   setVariable(name: string, value: unknown): void;
   /**
-   * A compiled Code asset's entry point: runs `method` of the Code instance of `ctx.self` (`ctx` is the
-   * call's own context) with `args`. With `returnKey`, a graph's Call reads the result under that key.
+   * A compiled Code asset's entry point: runs `method` of the Code instance `call.classId` has for `ctx.self`
+   * (`ctx` is the call's own context) with `args`, and hands its result to the engine as `call.result` says.
    */
-  codeInvoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, returnKey?: string): unknown;
+  codeInvoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, call: CodeCall): unknown;
   /** A compiled Code asset's Event Tick: `tick(deltaSeconds)`, every `interval` seconds when above 0. */
   codeTick(ctx: ScriptContext, interval: number): unknown;
   variableReference(target: EngineObject | null | undefined, name: string, implicitSelf?: boolean): TweenReference | null;
@@ -627,6 +628,12 @@ export interface ScriptContext {
    * hold the caller.
    */
   callDispatcher(owner: unknown, name: string, values: readonly unknown[]): void;
+  /**
+   * Call Global <Name>: runs Global Event `guid` on every object whose script has its event node, in the order
+   * they became active, each with `args` (the event's fields by name), in the caller's frame. No target: the
+   * caller receives it too when it listens. Latent work in a receiver does not hold the caller.
+   */
+  callGlobalEvent(guid: string, args: Record<string, unknown>): void;
   /**
    * Run a compiled entry point on a specific classId (Call Parent Event).
    * Uses `self` as the receiver so parent graphs see the child instance.

@@ -5,6 +5,7 @@ import {
   createDefaultScene,
   createMeshComponent,
   DEFAULT_RENDER_PROJECT_SETTINGS,
+  normalizeRenderSettings,
 } from "@haptic/core";
 import { createDefaultAnimGraph, createStateGraph, parseAnimGraphDocument, singlePlayerOf } from "@haptic/anim-graph";
 import {
@@ -72,7 +73,7 @@ describe("packedContentFromGame", () => {
     ];
     const exported = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [],
+      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [],
       assets: payloads.map(({ guid, type, payload }) => ({ guid, type, sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(payload)) })),
     });
     if (!exported.ok) throw new Error(exported.error);
@@ -99,7 +100,7 @@ describe("packedContentFromGame", () => {
     ], Before: "constant", After: "constant" } };
     const exported = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [],
+      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [],
       assets: [{ guid: "falloff", type: "FloatCurve", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(payload)) }],
     });
     if (!exported.ok) throw new Error(exported.error);
@@ -114,7 +115,7 @@ describe("packedContentFromGame", () => {
 
   it("does not decode binary asset payloads as JSON during hydration", async () => {
     const binaryTypes = ["Texture", "Model", "Font", "Audio", "Navmesh", "AudioReverb"];
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [] });
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [] });
     if (!exported.ok) throw new Error(exported.error);
     const game = await loadGameFromFiles(exported.value.files);
     for (const type of binaryTypes) {
@@ -133,7 +134,7 @@ describe("packedContentFromGame", () => {
   it("hydrates live render target assets without treating them as uploaded images", async () => {
     const packed = await exportGame({
       platform: "web",
-      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [],
+      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [],
       assets: [
         { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
         { guid: "depth", type: "RenderTarget", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify({ mode: "DepthPass", width: 128, height: 64 })) },
@@ -191,7 +192,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       pixelsPerUnit: 50,
       sortingLayers: ["Default", "Props", "Characters"],
       scripts: [],
@@ -336,7 +337,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [{ assetGuid: "rock-class", classId: "Rock", source: "", anchors: [], entryPoints: [], components: rockComponents }],
       assets: [
         { guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: encoder.encode(JSON.stringify(scene)) },
@@ -383,7 +384,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -442,7 +443,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -519,7 +520,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -569,7 +570,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -640,7 +641,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -692,7 +693,7 @@ describe("packedContentFromGame", () => {
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
       audioMixerGuid: "mixer-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -798,7 +799,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -846,7 +847,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -893,7 +894,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -929,7 +930,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         { guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
@@ -954,7 +955,7 @@ describe("packedContentFromGame", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [
         {
           assetGuid: "host",

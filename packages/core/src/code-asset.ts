@@ -70,28 +70,3 @@ export function normalizeCodeAsset(value: unknown): CodeAssetPayload {
 export function codeAssetSourceText(value: unknown): string {
   return isRecord(value) && typeof value.source === "string" ? value.source : "";
 }
-
-/**
- * The lifecycle methods a Code class can define, one per lifecycle event a graph Class of the same
- * parent offers (`flow.event.*`). `event` is the compiled entry point's event; `params` the method's
- * parameters, which the runtime passes in this order.
- */
-export const CODE_LIFECYCLE_METHODS = [
-  { eventType: "flow.event.beginPlay", method: "beginPlay", event: "onBeginPlay", params: [] },
-  { eventType: "flow.event.init", method: "init", event: "onInit", params: [] },
-  { eventType: "flow.event.tick", method: "tick", event: "onTick", params: [{ name: "deltaSeconds", type: "number" }] },
-  { eventType: "flow.event.destroyed", method: "destroyed", event: "onDestroyed", params: [] },
-  { eventType: "flow.event.end", method: "end", event: "onEnd", params: [] },
-] as const satisfies ReadonlyArray<{
-  eventType: string;
-  method: string;
-  event: string;
-  params: ReadonlyArray<{ name: string; type: string }>;
-}>;
-
-export type CodeLifecycleMethod = (typeof CODE_LIFECYCLE_METHODS)[number];
-
-/** The lifecycle row of a method name, or undefined for any other member. */
-export function codeLifecycleMethod(name: string): CodeLifecycleMethod | undefined {
-  return CODE_LIFECYCLE_METHODS.find((row) => row.method === name);
-}

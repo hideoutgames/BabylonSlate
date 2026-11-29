@@ -61,7 +61,7 @@ The Water asset's **Density** (about 1000 kg/m³ for fresh water) sets how much 
 
 ## Water quality
 
-Rendering cost follows the **Water** group in **Project Settings > Rendering > Scalability**. These settings change only how water looks; buoyancy and queries are the same on every level and device.
+Rendering cost follows the **Water** group in **Engine Settings > Scalability**, which belongs to this device. These settings change only how water looks; buoyancy and queries are the same on every level and device.
 
 | Setting | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |

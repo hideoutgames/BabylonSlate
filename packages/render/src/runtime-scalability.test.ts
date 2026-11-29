@@ -3,7 +3,7 @@ import { ScalabilitySession, type ScalabilityAcknowledgement, type ScalabilityTr
 import { RuntimeScalability } from "./runtime-scalability";
 
 function fixture() {
-  const initial = new ScalabilitySession({}, 60).transaction();
+  const initial = new ScalabilitySession(undefined, 60).transaction();
   const applied: ScalabilityTransaction[] = [];
   const acknowledgements: ScalabilityAcknowledgement[] = [];
   const work: { resolve(): void; reject(error: Error): void }[] = [];
@@ -15,7 +15,7 @@ function fixture() {
     read: (transaction) => ({ revision: transaction.revision, status: "applied", message: "Ready", effective: transaction.settings }),
     publish: (ack) => acknowledgements.push(ack), invalidate: vi.fn(), retainResources,
   });
-  const session = new ScalabilitySession({}, 60, {}, (transaction) => controller.enqueue(transaction));
+  const session = new ScalabilitySession(undefined, 60, {}, (transaction) => controller.enqueue(transaction));
   return { controller, session, applied, acknowledgements, work, retainResources, released };
 }
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };

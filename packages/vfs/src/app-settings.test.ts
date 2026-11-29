@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyScalabilityPatch,
+  normalizeScalabilitySettings,
+  QUALITY_GROUPS,
+  qualityGroupLabel,
+  qualityPresetPatch,
+  resolveRenderingQuality,
+} from "@haptic/core";
+import {
   defaultEngineSettings,
   engineSettingsSchema,
 } from "./app-settings";
@@ -299,6 +307,20 @@ describe("app settings", () => {
       ],
     });
     expect(parsed.recents[0]?.createdAt).toBe("2026-03-15T12:00:00.000Z");
+  });
+
+  it("starts this device's Scalability at High in every group and keeps a saved choice through save and load", async () => {
+    const high = normalizeScalabilitySettings(undefined);
+    expect(defaultEngineSettings().scalability).toEqual(high);
+    expect(engineSettingsSchema.parse({ scalability: "broken" }).scalability).toEqual(high);
+    expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(resolveRenderingQuality(high), group)))
+      .toEqual(QUALITY_GROUPS.map(() => "high"));
+    const low = applyScalabilityPatch(high, qualityPresetPatch("low"));
+    const store = new MemoryAppSettingsStore();
+    await store.save(engineSettingsSchema.parse({ ...defaultEngineSettings(), scalability: low }));
+    const loaded = await store.load();
+    expect(loaded.scalability).toEqual(low);
+    expect(engineSettingsSchema.parse(JSON.parse(JSON.stringify(loaded))).scalability).toEqual(low);
   });
 
   it("round-trips through the memory store", async () => {

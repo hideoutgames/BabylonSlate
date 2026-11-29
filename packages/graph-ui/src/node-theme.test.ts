@@ -25,6 +25,13 @@ describe("pinCssVar", () => {
 });
 
 describe("nodeVisualRole", () => {
+  it("heads a Global Event's event node as an event and its call as a function call", () => {
+    expect([
+      nodeVisualRole({ nodeType: "globalEvent.event", title: "Global Score Changed", category: "globalEvents", pure: true }),
+      nodeVisualRole({ nodeType: "globalEvent.call", title: "Call Global Score Changed", category: "globalEvents" }),
+    ]).toEqual(["event", "function"]);
+  });
+
   it("treats flow.event nodes and Event titles as events even when marked pure", () => {
     expect(
       nodeVisualRole({
@@ -164,6 +171,8 @@ describe("nodeKind", () => {
     ["dispatcher bind", { nodeType: "flow.dispatcher.bind", category: "eventDispatchers" }, "dispatcher"],
     ["dispatcher call", { nodeType: "flow.dispatcher.call", category: "eventDispatchers" }, "dispatcher"],
     ["create event", { nodeType: "flow.delegate.create", category: "eventDispatchers", pure: true }, "dispatcher"],
+    ["global event", { nodeType: "globalEvent.event", title: "Global Score Changed", category: "globalEvents", pure: true }, "global-event"],
+    ["call global event", { nodeType: "globalEvent.call", title: "Call Global Score Changed", category: "globalEvents" }, "global-event"],
     ["call custom event", { nodeType: "flow.event.call", title: "Call Jump", category: "flow" }, "call-event"],
     ["call parent", { nodeType: "flow.event.callParent", title: "Call Begin Play Parent", category: "flow" }, "call-parent"],
     ["branch", { nodeType: "flow.branch", category: "flow" }, "flow"],

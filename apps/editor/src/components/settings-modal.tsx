@@ -25,6 +25,7 @@ import {
   MAX_PHYSICS_STEPS_PER_FRAME,
   PHYSICS_RATE_HZ,
   normalizeRenderEffectsSettings,
+  pixelatedUpscaling,
 } from "@haptic/core";
 import {
   Empty,
@@ -416,6 +417,7 @@ export function SettingsModal({
           settings={engineSettings}
           onChange={saveEngine}
           categoryId={activeCategoryId as EngineSettingsCategoryId}
+          projectPixelated={pixelatedUpscaling(liveProjectDocument?.settings.render)}
         />
       ) : null}
 

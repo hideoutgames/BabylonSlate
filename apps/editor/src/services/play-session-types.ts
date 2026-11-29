@@ -1,7 +1,7 @@
 import type {
   AudioProjectSettings,
   createSessionSaveStorage,
-  RenderProjectSettings,
+  RenderSettings,
   SerializedScene,
   SerializedSceneLayer,
 } from "@haptic/core";
@@ -186,8 +186,10 @@ export type PlaySessionOptions = {
   simulationAssetGuids?: readonly string[];
   onRetentionUnavailable?: (reason: string) => void;
   saveGame?: import("@haptic/core").SaveGameConfiguration;
-  renderSettings?: import("@haptic/render").RenderShadingSettings;
-  consoleRenderSettings?: import("@haptic/render").RenderShadingSettings;
+  /** The project's rendering settings with this device's Scalability: the session's starting values. */
+  renderSettings?: import("@haptic/core").RenderSettings;
+  /** `renderSettings` with the editor's Rendering Overrides (Engine Settings), as the session's console reads them back. */
+  consoleRenderSettings?: import("@haptic/core").RenderSettings;
   canvas: HTMLCanvasElement;
   sharedEngine: EngineHandle["engine"];
   injectFixtureThrow?: boolean;
@@ -333,7 +335,7 @@ export type PlaySessionOptions = {
   onStatHighlight?: (name: string, enabled: boolean) => void;
   onFreeCam?: (enabled: boolean) => void;
   onSetRenderResolution?: (width: number, height: number) => void;
-  onRenderOutputChanged?: (settings: RenderProjectSettings) => void;
+  onRenderOutputChanged?: (settings: RenderSettings) => void;
   onBehaviourTreeDebug?: (enabled: boolean) => void;
   onBehaviourTreeSnapshot?: (
     trees: readonly import("@haptic/bridge").DebugBehaviourTree[],

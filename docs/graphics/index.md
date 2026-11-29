@@ -30,7 +30,9 @@ Play keeps the shaders it compiled when you stop it, so the next Play in the sam
 
 ## Scalability
 
-**Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Geometry**, **Water**, **Post Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**. New projects use High.
+**Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Geometry**, **Water**, **Post Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
+
+Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. A device starts at High. The editor, Play and Preview Build use this device's Scalability, and a game you package starts with the Scalability of the device that packaged it. See [Scalability](../editor/settings.md#scalability) in Settings.
 
 | Level | Target device | Resolution Scale | Texture Budget | Local lights | Shadow Distance | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -51,7 +53,7 @@ Targets are guides, not guarantees. Profile on the devices you ship to.
 
 ## Occlusion culling
 
-With **Occlusion Culling** on (the **Geometry** group of Scalability), Play and exported games skip objects that are wholly hidden behind solid shapes. Fewer draws can raise the frame rate in dense scenes, such as streets and rooms. It is on at every level, and new 3D projects use it. New 2D projects start with it off, since sprites rarely hide behind solid shapes. To turn it off completely, clear it in the project's Geometry group, which covers Play and exported games, and in **Engine Settings** > **Viewport**, which covers the editor.
+With **Occlusion Culling** on (the **Geometry** group of Scalability), Play and exported games skip objects that are wholly hidden behind solid shapes. Fewer draws can raise the frame rate in dense scenes, such as streets and rooms. It is on at every level. To turn it off completely, clear it in the Geometry group of **Engine Settings** > **Scalability**, which covers Play, Preview Build and the games you package on this device, and in **Engine Settings** > **Viewport**, which covers the editor's Scene viewports.
 
 - Box, Sphere and Cylinder meshes from a Mesh component hide what is behind them, and Plane meshes do when two-sided.
 - An imported model hides what is behind it when it is closed and solid: on import, Haptic finds a box that fits inside it, and uses that box. Open, flat or animated models do not hide anything, and a model only hides things while you look at it from outside.
@@ -59,7 +61,7 @@ With **Occlusion Culling** on (the **Geometry** group of Scalability), Play and 
 - A shape hides things only while it is opaque, fills enough of the screen, and is not see-through or animated by its material.
 - Objects are only skipped when no part of them could be in view. Shadows, reflections, captures and picking still include them.
 - When a view keeps finding nothing to skip, occlusion culling checks less often, up to once every 33 frames, and draws everything in view in between. It goes back to every frame as soon as it skips something. The picture is the same either way; `stat draws` then shows the occlusion row as **idle**.
-- Scene viewports in the editor always cull, whatever the project setting says. To turn that off, clear **Occlusion Culling** under **Engine Settings** > **Viewport**. The editor setting does not change the project setting.
+- Scene viewports in the editor always cull, whatever Scalability says. To turn that off, clear **Occlusion Culling** under **Engine Settings** > **Viewport**. That setting does not change Scalability's.
 - In Play, `quality geometry occlusion on` or `off` switches it for the session, and `stat draws` shows how many objects it skipped and what that cost. `showocclusion on` shows the solid shapes it uses, and `freezeocclusion on` keeps the current view's result while you move with `freecam`, so you can see what it skipped.
 
 ## Resolution and frame rate
@@ -87,7 +89,7 @@ A cap is paced in whole refreshes of the display, so every frame is the same len
 
 Haptic measures the display while the game runs, so the first frames after Play starts run at the cap itself until the measurement settles. A cap at or above the display's refresh rate runs once per refresh, like Display Refresh Rate. [Set Frame Cap](../scripting/class/set-frame-cap.md) changes the cap for the session.
 
-The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Turn on **Override Project Rendering** there to lower resolution or skip post-processing in editor previews only; exported games are unchanged.
+The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Turn on **Override Scalability** there to lower resolution or skip post-processing in editor previews only; packaged games are unchanged.
 
 ## Viewport Mode
 
@@ -100,7 +102,7 @@ Scripts can change rendering for the current session without editing project set
 - [Set Scalability Preset](../scripting/class/set-scalability-preset.md) applies a level to every group.
 - [Set Render Scale](../scripting/class/set-render-scale.md), [Set Render Resolution](../scripting/class/set-render-resolution.md), [Set Frame Cap](../scripting/class/set-frame-cap.md) and [Set Render Mode](../scripting/class/set-render-mode.md) change one setting.
 - [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reads what the renderer applied, and [Event On Scalability Changed](../scripting/class/event-on-scalability-changed.md) runs when a request is confirmed or rejected.
-- [Reset Scalability To Project Defaults](../scripting/class/reset-scalability-to-project-defaults.md) clears session changes.
+- [Reset Scalability To Defaults](../scripting/class/reset-scalability-to-defaults.md) clears session changes.
 
 Other Scalability nodes cover each group, such as [Set Shadow Quality](../scripting/class/set-shadow-quality.md) and [Set Texture Quality](../scripting/class/set-texture-quality.md). During Play you can also use the `quality` console command; see [Console](../debugging/console.md).
 

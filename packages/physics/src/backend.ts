@@ -93,6 +93,12 @@ export interface PhysicsBackend {
 
   /** Fixed-step simulation. */
   step(dt: number): void;
+  /**
+   * The world holds no body and no body was created or destroyed since the last step that ran, so a `step`
+   * would change nothing and callers skip it. Bodies carry every collider, constraint and character, so none
+   * exist either. Queries and `pollContacts` answer the same whether or not the empty steps ran.
+   */
+  readonly idle: boolean;
 
   /**
    * Contacts detected since the previous poll (software: current overlap

@@ -26,7 +26,7 @@ import { animEventNodeTitle } from "../lib/anim-graph-events";
 import { ANIM_POSE_SAVE_CACHED_TYPE, ANIM_POSE_USE_CACHED_TYPE, cachedPoseNodeTitle } from "@haptic/anim-graph";
 import { engineEventTypeClassIds } from "@haptic/object-model";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
-import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { createDefaultNodeRegistry, isGlobalEventNodeType } from "@haptic/scripting-nodes";
 import { isDataGraphNode } from "../lib/data-graph";
 import { addPinControlFor } from "../lib/graph-pin-lists";
 import {
@@ -36,6 +36,7 @@ import {
 } from "./graph-class-symbols";
 import {
   applyInterfaceCallPins,
+  applyGlobalEventPins,
   applyStructEnumSchema,
   selectorPinProperties,
   castPinProperties,
@@ -293,6 +294,7 @@ export function hydrateSerializedGraphForEditor(
       if (typeId === "interface.call") {
         applyInterfaceCallPins(properties, options);
       }
+      if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
 
       if (typeId === "flow.event.call") {
         const rawName =
@@ -477,6 +479,7 @@ export function materializeLogicGraph(
     if (typeId === "interface.call") {
       applyInterfaceCallPins(properties, options);
     }
+    if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
     if (typeId === "flow.switchInt") {
       properties.cases = normalizeIntSwitchCases(properties.cases).cases;
     }

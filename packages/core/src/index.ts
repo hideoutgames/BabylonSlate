@@ -59,6 +59,7 @@ export * from "./curve-assets";
 export * from "./camera-shake";
 export * from "./code-asset";
 export * from "./global-parameters";
+export * from "./global-event";
 export * from "./tween";
 export * from "./cursor-ray";
 export * from "./format-value";
@@ -96,6 +97,7 @@ export * from "./particle-settings";
 
 export * from "./render-quality";
 export * from "./scalability";
+export * from "./scalability-settings";
 export * from "./environment-lighting";
 export * from "./render-effects";
 

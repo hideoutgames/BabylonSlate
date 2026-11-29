@@ -12,16 +12,17 @@ import {
   TICKABLE_OBJECT_INTERFACE_GUID,
   isCreatableObjectChain,
   SCENE_SUBSYSTEM_CLASS_ID,
+  ACTOR_LIFECYCLE_EVENTS,
+  BT_DECORATOR_EVENTS,
+  BT_SERVICE_EVENTS,
+  BT_TASK_EVENTS,
+  EDITOR_UTILITY_EVENTS,
+  engineClassEvents,
   engineNativeEventsFor,
 } from "@haptic/object-model";
-import { OWNED_ACTOR_GET_NODE_ID, OWNED_COMPONENT_GET_NODE_ID, OWNED_TIMELINE_CLIP_GET_NODE_ID, SUBSYSTEM_GET_NODE_ID, TIMELINE_CREATE_CLIP_NODE_ID, TIMELINE_GET_CLIP_NODE_ID, isTimelineProxyPickerNode, isDispatcherNodeType } from "@haptic/scripting-nodes";
+import { OWNED_ACTOR_GET_NODE_ID, OWNED_COMPONENT_GET_NODE_ID, OWNED_TIMELINE_CLIP_GET_NODE_ID, SUBSYSTEM_GET_NODE_ID, TIMELINE_CREATE_CLIP_NODE_ID, TIMELINE_GET_CLIP_NODE_ID, isTimelineProxyPickerNode, isDispatcherNodeType, isGlobalEventNodeType } from "@haptic/scripting-nodes";
 
-export const NATIVE_CLASS_EVENT_TYPES = [
-  "flow.event.beginPlay",
-  "flow.event.tick",
-  "flow.event.physicsTick",
-  "flow.event.destroyed",
-] as const;
+export const NATIVE_CLASS_EVENT_TYPES: readonly string[] = ACTOR_LIFECYCLE_EVENTS.map((event) => event.eventType);
 
 /**
  * Event Physics Tick: opt-in (never seeded), on Actors, Actor Components and Scene and Scene Layer scripts, the owners
@@ -141,14 +142,9 @@ export const NATIVE_EVENT_TITLES: Record<string, string> = {
   "bt.event.evaluate": "Event On Evaluate",
 };
 
-const EDITOR_UTILITY_EVENT_TYPES = [
-  "flow.event.editorStartup",
-  "flow.event.sceneOpen",
-  "flow.event.sceneSaved",
-  "flow.event.editorShutdown",
-] as const;
-
 const EDITOR_BEGIN_PLAY_EVENT = "flow.event.editorBeginPlay";
+const EDITOR_UTILITY_EVENT_TYPES: readonly string[] = EDITOR_UTILITY_EVENTS.map((event) => event.eventType)
+  .filter((eventType) => eventType !== EDITOR_BEGIN_PLAY_EVENT);
 
 const OVERLAY_MOUSE_EVENT_TYPE_IDS = [
   "flow.event.onMouseEnter",
@@ -181,21 +177,7 @@ const ACTOR_EVENT_TYPE_IDS = [
   ...OVERLAY_MOUSE_EVENT_TYPE_IDS,
 ] as const;
 
-const BT_LEAF_EVENT_TYPE_IDS = [
-  "bt.event.activate",
-  "bt.event.tick",
-  "bt.event.abort",
-  "bt.event.evaluate",
-] as const;
-
-const BT_TASK_EVENT_TYPE_IDS = [
-  "bt.event.activate",
-  "bt.event.tick",
-  "bt.event.abort",
-] as const;
-
-const BT_DECORATOR_EVENT_TYPE_IDS = ["bt.event.evaluate"] as const;
-const BT_SERVICE_EVENT_TYPE_IDS = ["bt.event.tick"] as const;
+const BT_LEAF_EVENT_TYPE_IDS: readonly string[] = [...new Set([...BT_TASK_EVENTS, ...BT_DECORATOR_EVENTS, ...BT_SERVICE_EVENTS].map((event) => event.eventType))];
 
 const BT_TASK_ONLY_NODE_IDS = ["bt.finish"] as const;
 const BT_DECORATOR_ONLY_NODE_IDS = ["bt.returnCondition"] as const;
@@ -327,42 +309,14 @@ export function nativeEventStubs(
   options?: ClassEventOptions,
 ): Array<{ eventType: string; name: string }> {
   const chain = ancestryChain(options);
-  if (chain.includes("EditorUtilityObject")) {
-    return eventStubsForTypes([
-      EDITOR_BEGIN_PLAY_EVENT,
-      ...EDITOR_UTILITY_EVENT_TYPES,
-    ]);
-  }
-  if (chain.includes("BTTask")) return eventStubsForTypes(BT_TASK_EVENT_TYPE_IDS);
-  if (chain.includes("BTDecorator")) {
-    return eventStubsForTypes(BT_DECORATOR_EVENT_TYPE_IDS);
-  }
-  if (chain.includes("BTService")) {
-    return eventStubsForTypes(BT_SERVICE_EVENT_TYPE_IDS);
-  }
-  if (chain.includes("BTComposite")) return [];
-  if (
-    chain.includes("FunctionLibrary") ||
-    chain.includes("EditorFunctionLibrary")
-  ) {
-    return [];
-  }
   // Only a Class asset is an object Create Object makes.
   if (options?.assetType && options.assetType !== "Class" && isCreatableObjectChain(chain)) return [];
-  const types: string[] = [];
-  if (chain.includes("Actor") || chain.includes("ActorComponent")) {
-    types.push(...NATIVE_CLASS_EVENT_TYPES);
-  } else if (isEmbeddedScriptChain(chain)) {
-    types.push("flow.event.beginPlay", "flow.event.tick", PHYSICS_TICK_EVENT_TYPE, "flow.event.destroyed");
-  }
-  // Game Instance, subsystem and Scene Layer lifecycles (On Game Loaded and
-  // Scalability Changed included) come from the engine catalog, whose hosts
-  // the runtime dispatches them to.
-  types.push(...lineageNativeEventTypes(chain));
-  if (implementsTickableObject(options, chain)) types.push("flow.event.tick");
-  if (chain.includes("DebugCommand")) {
-    types.push("flow.event.commandRun");
-  }
+  // The engine's events for the lineage (`engineClassEvents`, which a Code class's members read too), then what a
+  // graph adds: Scene and Scene Layer scripts run like Actors, and Tickable Object gives an Object Event Tick.
+  const engine = engineClassEvents(chain).map((event) => event.eventType);
+  const embedded = isEmbeddedScriptChain(chain) && !chain.includes("Actor") && !chain.includes("ActorComponent");
+  const types = embedded ? [...NATIVE_CLASS_EVENT_TYPES, ...engine.filter((type) => !NATIVE_CLASS_EVENT_TYPES.includes(type))] : [...engine];
+  if (implementsTickableObject(options, chain) && !types.includes("flow.event.tick")) types.push("flow.event.tick");
   const destroyedTitle = chain.includes("ActorComponent") || (!chain.includes("Actor") && isEmbeddedScriptChain(chain));
   return eventStubsForTypes(types).map((stub) => destroyedTitle && stub.eventType === "flow.event.destroyed" ? { ...stub, name: "Event Destroyed" } : stub);
 }
@@ -429,6 +383,10 @@ export function isScriptCatalogNodeAllowed(
     return false;
   }
   if (nodeId === "interface.call") {
+    return false;
+  }
+  // One Call Global <Name> and one Add Global <Name> row per Global Event asset are injected instead.
+  if (isGlobalEventNodeType(nodeId)) {
     return false;
   }
   if (

@@ -46,6 +46,7 @@ import { useModelSlotMaterials } from "../lib/use-model-slot-materials";
 import { scaleGizmoLinked, scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
 import { createPreviewFrameLoop, type PreviewFrameLoop } from "../lib/preview-loop";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 const MODEL_PREVIEW_SHADING: { value: ViewportShadingMode; label: string }[] = [
   { value: "pbr", label: "PBR" },
@@ -90,6 +91,7 @@ export function ModelPreviewCanvas({
     setGizmoTool,
   } = useModelColliderSession();
   const { projectDocument } = useProjectState();
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const linkedScale = useLinkedScale();
   const scaleLinked = scaleGizmoLinked(
     linkedScale,
@@ -128,11 +130,11 @@ export function ModelPreviewCanvas({
   useEffect(() => {
     const host = hostRef.current;
     if (host) {
-      setSceneRenderSettings(host.scene, projectDocument?.settings.render ?? {});
+      setSceneRenderSettings(host.scene, renderSettings ?? {});
       shadingRef.current?.apply();
       presenterRef.current?.present({ force: true });
     }
-  }, [projectDocument?.settings.render, previewGeneration]);
+  }, [renderSettings, previewGeneration]);
   const colliderKey = JSON.stringify(model.simpleColliders);
 
   useEffect(() => {

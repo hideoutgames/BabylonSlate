@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDefaultScene, DEFAULT_RENDER_PROJECT_SETTINGS } from "@haptic/core";
+import { createDefaultScene, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings } from "@haptic/core";
 import { exportGame } from "@haptic/exporter";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import type { AbstractEngine } from "@babylonjs/core";
@@ -12,7 +12,7 @@ vi.mock("@haptic/render", () => ({ createEngineSession: createSession }));
 vi.mock("./boot", () => ({ startPlayer: start }));
 import { startPlayerWithEngine } from "./player-engine";
 
-async function game(renderSettings = DEFAULT_RENDER_PROJECT_SETTINGS) {
+async function game(renderSettings = normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS)) {
   const material = createDefaultMaterialDocument("Packed Surface");
   const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
   const files = await exportGame({
@@ -110,7 +110,7 @@ describe("packed player Engine lifetime", () => {
 
   it("builds the Engine in the exported project's Large World Rendering, off by default", async () => {
     for (const largeWorldRendering of [false, true]) {
-      const handle = await startPlayerWithEngine({ game: await game({ ...DEFAULT_RENDER_PROJECT_SETTINGS, largeWorldRendering }), canvas });
+      const handle = await startPlayerWithEngine({ game: await game(normalizeRenderSettings({ ...DEFAULT_RENDER_PROJECT_SETTINGS, largeWorldRendering })), canvas });
       expect(createSession.mock.calls.at(-1)![0].largeWorldRendering).toBe(largeWorldRendering);
       handle.stop();
     }

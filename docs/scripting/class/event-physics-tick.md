@@ -23,7 +23,7 @@ Runs once before every physics step, giving the length of the step.
 - [**Get Actor Location**](get-actor-location.md) and the other transform nodes return where the last step left the actor, not the blended position the frame shows between two steps.
 - Moving an actor here with **Set Actor Location** or **Teleport** moves its body before the step, and it is shown where you put it, as from any other event.
 - Give Movement input in **Event Tick**: Movement takes one input per frame for all of that frame's steps, so **Add Movement Input** called here steers from the next frame.
-- Available in Actor, component, Scene Script and Scene Layer Script classes. It is not in a new graph; add it from **Events +** or **Add Node**. Classes without it cost nothing per step.
+- Available in Actor, component, Scene Script and Scene Layer Script classes. It is not in a new graph; add it from **Events +** or **Add Node**. A [Code](../code.md) asset whose Parent is an Actor or component writes it as a `physicsTick(deltaSeconds: number)` method. Classes without it cost nothing per step.
 - Runs for an actor only while its **Event Tick** is enabled; components keep running. On each step it runs for actors in the order they spawned, each followed by its components, then for the Scene Script, then for the Scene Layer Scripts, the same way in every run.
 - **Tick Interval** does not apply: the event runs on every step.
 - It does not run while the game is paused by [**Set Game Paused**](set-game-paused.md), even for actors and Scene Layers with **Tick On Pause**, because physics does not step then.

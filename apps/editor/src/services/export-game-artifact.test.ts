@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDefaultScene, createEmptyProject } from "@haptic/core";
+import { applyScalabilityPatch, createDefaultScene, createEmptyProject, defaultScalabilitySettings, qualityPresetPatch } from "@haptic/core";
 import type { IndexedAsset } from "@haptic/assets";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
@@ -116,8 +116,11 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
       readAssetChunk,
     } as unknown as ProjectService;
 
+    // The packaging device's Scalability, which the game starts with.
+    const scalability = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
     const result = await exportProjectGameArtifact(projectService, project, {
       platform: "web",
+      scalability,
       playerFiles: new Map([
         ["index.html", new TextEncoder().encode("<html></html>")],
         ["player.js", new TextEncoder().encode("console.log('ok');")],
@@ -126,6 +129,7 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.error);
+    expect(result.value.manifest.render).toMatchObject({ ...project.settings.render, quality: scalability.quality, shadows: scalability.shadows });
     expect(result.value.manifest.assets.map((entry) => entry.guid).sort()).toEqual([
       "scene-start",
       "tex-used",

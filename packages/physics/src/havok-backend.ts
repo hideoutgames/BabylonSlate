@@ -102,6 +102,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   /** Each actor's live bodies, so `setContactReporting` reaches them without scanning every body. */
   private readonly bodiesByActor = new Map<string, Set<BodyRecord>>();
   private bodySeq = 0;
+  /** A body was created or destroyed since the last step that ran: its trigger bookkeeping ends with a step. */
+  private bodiesChanged = false;
   /** Bodies with a `mutationFailure`, so `assertUsable` scans `bodies` only when one exists. */
   private readonly failedBodies = new Set<BodyRecord>();
   private readonly colliders = new Map<string, ColliderRecord>();
@@ -234,6 +236,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (this.bodies.has(desc.id))
       throw new Error(`Physics body already exists: ${desc.id}`);
     const transform = normalizedPhysicsPose(desc.transform);
+    this.bodiesChanged = true;
     const hpBodyId = checkedValue(this.havok, this.havok.HP_Body_Create(), "body creation");
     let addedToWorld = false;
     try {
@@ -298,6 +301,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   destroyBody(bodyId: string): void {
     const record = this.bodies.get(bodyId);
     if (!record) return;
+    this.bodiesChanged = true;
     for (const [id, constraint] of this.constraints) {
       if (constraint.desc.bodyAId === bodyId || constraint.desc.bodyBId === bodyId) {
         this.destroyConstraint(id);
@@ -832,6 +836,10 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     return this.contacts.poll();
   }
 
+  get idle(): boolean {
+    return this.bodies.size === 0 && !this.bodiesChanged;
+  }
+
   step(dt: number): void {
     this.assertUsable();
     if (dt <= 0) return;
@@ -851,6 +859,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     }
     this.contacts.endUnconfirmedTriggerPairs();
     this.contacts.applyPendingReporting();
+    this.bodiesChanged = false;
   }
 
   lineTrace(start: Vec3, end: Vec3, options?: LineTraceOptions): HitResult {

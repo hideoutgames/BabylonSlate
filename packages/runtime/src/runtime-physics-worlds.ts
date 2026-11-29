@@ -92,8 +92,8 @@ interface LayerPhysicsWorld {
  * The session's physics worlds: the main Scene world (3D or 2D, replaced when
  * the native backend loads or a Scene changes its world kind) and one 2D world
  * per Scene Layer instance that enables physics, with that layer's gravity.
- * A layer world is created on first need, steps natively only while it holds
- * bodies and is disposed with its layer; a layer without Enable Physics has
+ * A layer world is created on first need, steps natively only while it is not
+ * idle (`PhysicsBackend.idle`) and is disposed with its layer; a layer without Enable Physics has
  * none. Owns backend selection and swaps, gravity, the tile/sprite/model/water
  * content the worlds collide with, complex-collision mesh requests, contact
  * dispatch to scripts and the collision debug view. The driver keeps the
@@ -468,10 +468,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   emitWaterTime(seconds: number): void {
     const world = this.host.world();
     const water = this.mainSync.water;
-    if (water.hasBodies || water.hasSurfaces(world)) this.host.emit({ type: "waterTime", seconds, frameId: this.host.frameId() + 1 });
+    if (water.hasSurfaces(world)) this.host.emit({ type: "waterTime", seconds, frameId: this.host.frameId() + 1 });
   }
 
-  /** One fixed step of each Scene Layer world in creation order, at the same water time; a world without bodies skips its native step. */
+  /** One fixed step of each Scene Layer world in creation order, at the same water time; an idle world skips its native step. */
   stepLayers(dt: number, waterTime: number, beforeStep: (sync: PhysicsWorldSync) => unknown): void {
     if (this.layerWorlds.size === 0) return;
     const world = this.host.world();
@@ -673,7 +673,6 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       collisionPresets: this.collisionPresets,
       interpolation: this.interpolation,
       deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
-      skipEmptySteps: true,
     });
     this.bindContent(sync);
     return sync;

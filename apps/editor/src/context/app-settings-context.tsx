@@ -267,6 +267,15 @@ export function useGitBenchmarkRun(): EngineSettings["gitBenchmarkRun"] {
 }
 
 /**
+ * This device's Scalability (Engine Settings); re-renders only when its values change. The open project's resolved
+ * render settings come from `useRenderSettings`, which builds on it.
+ */
+export function useScalabilitySettings(): EngineSettings["scalability"] {
+  const key = useSettingSelector((settings) => JSON.stringify(settings.scalability));
+  return useMemo(() => JSON.parse(key) as EngineSettings["scalability"], [key]);
+}
+
+/**
  * One primitive setting, re-rendering only when it changes. Inside a provider
  * it subscribes to that provider's owner: a child's effects run before the
  * provider's, so the module's active owner is still the fallback when a

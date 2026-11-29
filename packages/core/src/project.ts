@@ -1,10 +1,8 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
-import { applyProjectQualityPatch, normalizeRenderingQuality, qualityPresetPatch, type RenderingQuality } from "./render-quality";
 import { lookAtRotation } from "./euler";
 import { normalizeCelShadingSettings, type CelShadingSettings, type RenderMode } from "./cel-shading";
-import { normalizeShadowSettings, type ShadowSettings } from "./shadows";
 import { normalizeEnvironmentLightingSettings, type EnvironmentLightingSettings } from "./environment-lighting";
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffectsSettings } from "./render-effects";
 import { normalizeWaterProjectSettings, type WaterProjectSettings } from "./water-settings";
@@ -106,9 +104,11 @@ export interface AudioProjectSettings {
   reverbDampingScale: number;
 }
 
+/**
+ * The project's authored rendering settings. Scalability (quality groups and Shadows) is not here: it belongs to the
+ * device (`ScalabilitySettings`), and what renders is the two together (`RenderSettings`).
+ */
 export interface RenderProjectSettings {
-  quality?: RenderingQuality;
-  shadows?: ShadowSettings;
   mode?: RenderMode;
   cel?: CelShadingSettings;
   environmentLighting?: EnvironmentLightingSettings;
@@ -157,8 +157,6 @@ export const DEFAULT_RENDER_HEIGHT = 1080;
 
 /** Missing field on existing projects — keep fill / Follow System. */
 export const DEFAULT_RENDER_PROJECT_SETTINGS: RenderProjectSettings = {
-  quality: normalizeRenderingQuality(undefined),
-  shadows: normalizeShadowSettings(undefined),
   mode: "pbr",
   environmentLighting: normalizeEnvironmentLightingSettings(undefined),
   cel: normalizeCelShadingSettings(undefined),
@@ -172,12 +170,9 @@ export const DEFAULT_RENDER_PROJECT_SETTINGS: RenderProjectSettings = {
   largeWorldRendering: false,
 };
 
-/**
- * New projects start at High in every Scalability group, with 1920×1080
- * custom resolution and Black Bars off (fill).
- */
+/** New projects start with 1920×1080 custom resolution and Black Bars off (fill). */
 const NEW_PROJECT_RENDER_SETTINGS: RenderProjectSettings = {
-  ...applyProjectQualityPatch(DEFAULT_RENDER_PROJECT_SETTINGS, qualityPresetPatch("high")),
+  ...DEFAULT_RENDER_PROJECT_SETTINGS,
   customResolution: true,
 };
 
@@ -819,8 +814,6 @@ export function normalizeRenderProjectSettings(input: unknown): RenderProjectSet
     environmentLighting: normalizeEnvironmentLightingSettings(value?.environmentLighting),
     effects: normalizeRenderEffectsSettings(value?.effects),
     water: normalizeWaterProjectSettings(value?.water),
-    shadows: normalizeShadowSettings(value?.shadows),
-    quality: normalizeRenderingQuality(value?.quality),
     customResolution: value?.customResolution === true,
     width: normalizePositiveInt(value?.width, DEFAULT_RENDER_WIDTH),
     height: normalizePositiveInt(value?.height, DEFAULT_RENDER_HEIGHT),
@@ -1051,17 +1044,11 @@ export const PIXEL_ART_DESIGN_SIZES = [
 
 /**
  * Create Project's Pixel Art Optimized: Pixel-Perfect Mode with Nearest Texture Filtering, Custom Resolution with
- * Upscaling Pixelated (Black Bars as chosen: off extends the view to fill the window), the world at full resolution
- * and no Anti-Aliasing, so edges stay on the pixel grid. All stay ordinary settings.
+ * Upscaling Pixelated (Black Bars as chosen: off extends the view to fill the window), which draws without
+ * Anti-Aliasing whatever the device's Scalability, so edges stay on the pixel grid. All stay ordinary settings.
  */
 export function pixelArtProjectSettings(settings: ProjectSettings): ProjectSettings {
-  const render = applyProjectQualityPatch(
-    { ...settings.render, customResolution: true, upscaling: "pixelated" },
-    {
-      resolution: { scale: 1, preset: "custom" },
-      postprocessing: { antiAliasing: "off", preset: "custom" },
-    },
-  );
+  const render: RenderProjectSettings = { ...settings.render, customResolution: true, upscaling: "pixelated" };
   return { ...settings, render, twoD: { ...settings.twoD, pixelPerfect: true, nearestTextures: true } };
 }
 
@@ -1109,10 +1096,6 @@ export function createEmptyProject(
       customResolution: options?.render?.customResolution ?? true,
     },
   });
-  // A 2D project has few solid shapes to hide sprites behind, so Occlusion Culling would only cost CPU time.
-  const twoDSettings = options?.kind === "2d"
-    ? { ...settings, render: applyProjectQualityPatch(settings.render, { geometry: { occlusionCulling: false, preset: "custom" } }) }
-    : settings;
   return {
     metadata: {
       name,
@@ -1120,7 +1103,7 @@ export function createEmptyProject(
       createdAt: now,
       updatedAt: now,
     },
-    settings: options?.pixelArt ? pixelArtProjectSettings(twoDSettings) : twoDSettings,
+    settings: options?.pixelArt ? pixelArtProjectSettings(settings) : settings,
     scenes: [MAIN_SCENE_FILE],
     graphs: [MAIN_CLASS_FILE],
   };

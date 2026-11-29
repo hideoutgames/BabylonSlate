@@ -191,7 +191,7 @@ export function playLoadControl(options: {
   physicsRate?: number;
   maxPhysicsStepsPerFrame?: number;
   traceByteBudget?: number;
-  renderSettings?: Partial<import("@haptic/core").RenderProjectSettings>;
+  renderSettings?: import("@haptic/core").RenderSettings;
   project?: { name: string; version: string; buildNumber: number };
   /** Where the session runs: the editor's device, inside the editor, a development build. */
   environment?: import("@haptic/core").GameEnvironment;

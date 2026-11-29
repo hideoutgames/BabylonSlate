@@ -1,5 +1,5 @@
 import { isProjectOpenElsewhere, isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
-import { CODE_ASSET_TYPE, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset } from "@haptic/core";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
 import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
@@ -1881,6 +1881,9 @@ export class ProjectService {
       ...baseChunks.filter((chunk) => componentChunkSave.keepStoredChunk(chunk.id)),
       ...componentChunkSave.chunks,
     ];
+    const codeSave = type === CODE_ASSET_TYPE
+      ? await (await import("./code-compiler")).codeHeaderForSave(content, parentClass, this.assetRegistry?.list(), classIdForAssetPath(path))
+      : null;
     const bytes = await encodeAssetDocument(
       {
         type,
@@ -1905,15 +1908,19 @@ export class ProjectService {
           ? payloadToSave
           : undefined,
         // A Code asset's members come from its parsed source, so graph Classes extending it read them from the header.
-        headerMeta: type === CODE_ASSET_TYPE
-          ? { ...await (await import("./code-compiler")).codeHeaderMetaForSave(content, parentClass, this.assetRegistry?.list()) }
+        headerMeta: codeSave
+          ? { ...codeSave.meta }
           : headerMetaForSave(type, content),
-        dependencyMetadata: assetHeaderDependencyMetadata(
-          type,
-          payloadToSave,
-          this.assetRegistry?.list(),
-          parentClass,
-        ),
+        dependencyMetadata: {
+          ...assetHeaderDependencyMetadata(
+            type,
+            payloadToSave,
+            this.assetRegistry?.list(),
+            parentClass,
+          ),
+          // A Code Debug Command registers its console command as a graph one does, from its header.
+          ...(codeSave?.consoleCommand ? { consoleCommand: codeSave.consoleCommand } : {}),
+        },
       },
     );
     await storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks));

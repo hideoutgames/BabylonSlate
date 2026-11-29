@@ -5,10 +5,12 @@ import {
   documentKindForAssetType,
   isErr,
   nearestTextureFiltering,
+  resolveRenderSettings,
   type BuildPlatform,
   type ExtensionGameLibrary,
   type ProjectDocument,
   type Result,
+  type ScalabilitySettings,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
@@ -40,6 +42,11 @@ const exportAssetFormats = createDefaultMigrationRegistry();
 export interface ExportGameArtifactOptions {
   /** The platform the game is packaged for; Preview Build packs the web game. */
   platform: BuildPlatform;
+  /**
+   * The packaging device's Scalability (Engine Settings), baked into the game as its starting values; Preview Build
+   * passes the same device's.
+   */
+  scalability: ScalabilitySettings;
   projectSnapshot?: ProjectDocument;
   previewBuild?: boolean;
   playerFiles?: Map<string, Uint8Array>;
@@ -88,8 +95,10 @@ export async function exportProjectGameArtifact(
     options.startupSceneGuid.trim() !== ""
       ? options.startupSceneGuid.trim()
       : (exportDocument?.settings.startupSceneGuid ?? null);
-  const renderSettings =
-    exportDocument?.settings.render ?? DEFAULT_RENDER_PROJECT_SETTINGS;
+  const renderSettings = resolveRenderSettings(
+    exportDocument?.settings.render ?? DEFAULT_RENDER_PROJECT_SETTINGS,
+    options.scalability,
+  );
   const rootSettings = exportRootSettings({
     saveGameDefinitionGuid: exportDocument?.settings.saveGame.definitionGuid,
     defaultFontGuid: exportDocument?.settings.fonts.defaultFontGuid ?? null,

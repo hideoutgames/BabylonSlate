@@ -1,6 +1,8 @@
 import {
   CODE_ASSET_TYPE,
   documentId,
+  isEditorFunctionLibraryClass,
+  isEditorOnlyAsset,
   isInputAssetType,
   normalizeInputAssetPayload,
   normalizeRenderTargetPayload,
@@ -18,6 +20,7 @@ import {
   isAnimGraphDocumentKind,
   type AnimGraphDocumentKind,
 } from "@haptic/core";
+import { walkAncestry } from "@haptic/editor-kit";
 import {
   mapBounded,
   normalizeModelPayload,
@@ -67,6 +70,7 @@ import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
+import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import {
   collectClassGraphsForPalette,
   collectGraphTypeAssets,
@@ -283,6 +287,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tags,
       collectDataGraphAssets(assets, openDocuments),
       collectGraphTypeSchemas(assets, openDocuments),
+      collectGlobalEventCatalog(assets, openDocuments),
     );
   };
 
@@ -319,10 +324,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const typeSchemas = collectGraphTypeSchemas();
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
+    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
     const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     compileGraphDocuments(graphs, {
       ...EDITOR_PLAY_COMPILE,
       inputAssets,
+      globalEvents,
       dataAssets,
       cache: compileCache,
       enums: typeSchemas.enums,
@@ -331,7 +338,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tagRegistry: tags,
       transformScriptBody,
     });
-    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
+    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, globalEvents, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
     // Open Code assets are read and checked too, so Play reuses their analysis.
     const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
     await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
@@ -343,6 +350,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tags,
       dataAssets,
       typeSchemas,
+      globalEvents,
     );
   };
 
@@ -539,7 +547,22 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     });
     const typeSchemas = collectGraphTypeSchemas();
     const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
-    return compileGraphDocuments(selected, {
+    // Code utilities run in the same host: the registered Code classes, their Code parents and every Code Editor
+    // Function Library (which a utility may call), compiled as Play compiles Code.
+    const codeIds = new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path)));
+    const wanted = new Set<string>();
+    for (const asset of assets) {
+      if (asset.header.type !== CODE_ASSET_TYPE || !isEditorOnlyAsset(asset.header, parentOf)) continue;
+      const classId = classIdForGraphPath(asset.path);
+      if (!classIds.has(classId) && !isEditorFunctionLibraryClass(classId, parentOf)) continue;
+      for (const id of walkAncestry(classId, parentOf)) if (codeIds.has(id)) wanted.add(id);
+    }
+    const codeGuids = new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE && wanted.has(classIdForGraphPath(asset.path)))
+      .map((asset) => asset.header.guid));
+    const code = codeGuids.size > 0
+      ? await compileCodeDocuments(await loadCodeDocuments(codeGuids), codeCompileOptions(parentOf))
+      : { bundles: [] as ScriptBundleEntry[] };
+    return [...compileGraphDocuments(selected, {
       transformScriptBody,
       inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
@@ -548,7 +571,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       structs: typeSchemas.structs,
       dataDefinitions: typeSchemas.dataDefinitions,
       tagRegistry: options.projectDocument()?.settings.tags,
-    });
+    }), ...code.bundles];
   };
 
   const collectPlayPreviewScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{
@@ -583,6 +606,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     ]);
     // Every document validates and compiles against the same catalogs: build each once.
     const inputAssets = inputAssetCatalog(assets, openDocuments);
+    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
     const materialDomains = materialDomainsFromAssets(assets, openDocuments);
     const hierarchy = classHierarchyFromParentOf(parentOf);
@@ -625,6 +649,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       members: memberSymbols,
       knownClassIds: [...knownClassIds].sort(),
       inputAssets,
+      globalEvents,
       dataAssets,
       enums: typeSchemas.enums,
       structs: typeSchemas.structs,
@@ -651,6 +676,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         members: memberSymbols,
         knownClassIds,
         inputAssets,
+        globalEvents,
         dataAssets,
         enums: typeSchemas.enums,
         structs: typeSchemas.structs,
@@ -680,6 +706,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const bundles = [
       ...compileGraphDocuments(documents, {
         inputAssets,
+        globalEvents,
         dataAssets,
         enums: typeSchemas.enums,
         structs: typeSchemas.structs,
@@ -693,6 +720,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         cache: compileCache,
         instrumentExecutionTrace: compileOptions?.traceExecution,
         inputAssets,
+        globalEvents,
         dataAssets,
         ...typeSchemas,
         tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
