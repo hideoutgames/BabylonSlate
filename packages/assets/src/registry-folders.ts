@@ -1,4 +1,4 @@
-import { SourceRevisionChangedError } from "@haptic/core";
+import { SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
 import type { ContentRoot } from "./content-root";
 import type { HassetHeader } from "./hasset";
 import { copyBlobChunks } from "./registry-asset-moves";
@@ -87,8 +87,16 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
     (asset) =>
       asset.rootId === rootId && isWithinFolder(asset.path, fromPath),
   );
-  const folders = await moveStorageTree(storage, fromPath, toPath);
   const relocate = (path: string) => isWithinFolder(path, fromPath) ? `${toPath}${path.slice(fromPath.length)}` : path;
+  const held = await takePendingFiles(storage, host.pendingOf(root), fromPath);
+  let folders: string[];
+  try {
+    folders = await moveStorageTree(storage, fromPath, toPath);
+  } catch (error) {
+    held.restore((path) => path);
+    throw error;
+  }
+  held.restore(relocate);
   for (const asset of assets) {
     const path = relocate(asset.path);
     host.byPath.delete(asset.path);
@@ -146,16 +154,23 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     }
     headers.set(asset.path, header);
   }
+  const relocate = (path: string) => isWithinFolder(path, fromPath) ? `${toPath}${path.slice(fromPath.length)}` : path;
+  // Unsaved assets stay unsaved when the target root holds pending writes; otherwise the copy writes them.
+  const targetPending = host.pendingOf(target);
+  const held = targetPending
+    ? await takePendingFiles(sourceStorage, host.pendingOf(source), fromPath)
+    : { restore: () => {} };
   let folders: string[];
   try {
     folders = await copyStorageTree(sourceStorage, fromPath, toPath, targetStorage);
   } catch (error) {
+    held.restore((path) => path);
     try { await targetStorage.remove(toPath); } catch { /* The source is intact; a leftover copy is only clutter. */ }
     throw error;
   }
   // If removal fails, the complete copy remains for recovery.
   await sourceStorage.remove(fromPath);
-  const relocate = (path: string) => isWithinFolder(path, fromPath) ? `${toPath}${path.slice(fromPath.length)}` : path;
+  held.restore(relocate, targetPending ?? undefined);
   for (const asset of assets) {
     const path = relocate(asset.path);
     host.indexHeader(target.id, path, headers.get(asset.path)!, false, await host.statMtime(targetStorage, path));
@@ -165,4 +180,21 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     if (isWithinFolder(folder, fromPath)) host.removeKnownFolder(folder);
   }
   for (const folder of folders) host.addKnownFolder(folder ? `${toPath}/${folder}` : toPath);
+}
+
+/**
+ * Takes the unsaved files under `folder` out of `pending`, so a tree move or
+ * copy on disk neither writes them nor finds them; `restore` holds them again
+ * at `relocate(path)` (in `into`, else where they were).
+ */
+async function takePendingFiles(storage: ProjectStorage, pending: PendingWrites | null, folder: string): Promise<{ restore: (relocate: (path: string) => string, into?: PendingWrites) => void }> {
+  const paths = pending?.pendingPaths().filter((path) => isWithinFolder(path, folder)) ?? [];
+  if (!pending || paths.length === 0) return { restore: () => {} };
+  const files = await Promise.all(paths.map(async (path) => [path, await storage.readBinary(path)] as const));
+  pending.discard(paths);
+  return {
+    restore: (relocate, into = pending) => {
+      for (const [path, bytes] of files) into.stage(relocate(path), bytes);
+    },
+  };
 }

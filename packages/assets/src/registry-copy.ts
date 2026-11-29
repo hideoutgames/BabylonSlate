@@ -103,7 +103,11 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
       ? candidate.slice(0, candidate.lastIndexOf("/"))
       : "";
     if (dir) await destStorage.mkdir(dir, true);
-    await destStorage.writeBinary(candidate, encoded);
+    // A copy of an unsaved asset is unsaved too, while it stays on the same storage.
+    const sourceRoot = host.roots.get(asset.rootId);
+    const destPending = host.pendingOf(root);
+    if (destPending && sourceRoot && host.pendingOf(sourceRoot)?.isPending(asset.path)) destPending.stage(candidate, encoded);
+    else await destStorage.writeBinary(candidate, encoded);
     return host.indexCreatedHeader(rootId, candidate, readHassetHeader(encoded), await host.statMtime(destStorage, candidate));
   } finally {
     release();

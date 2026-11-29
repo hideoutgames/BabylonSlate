@@ -1,4 +1,4 @@
-import type { ProjectStorage, StorageReadOptions } from "@haptic/core";
+import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
 import { ENGINE_VERSION, SourceRevisionChangedError } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
@@ -129,6 +129,9 @@ export class AssetRegistry {
   /** Cached `list()` results as of `generation`; dropped whenever any index change advances it. */
   private listMemo: { generation: number; all: IndexedAsset[]; filtered: Map<string, IndexedAsset[]> } | null = null;
 
+  /** New assets held in memory until saved (`createAsset`'s `pending`). */
+  private readonly pendingWrites: PendingWrites | null;
+
   constructor(storage: ProjectStorage, options: AssetRegistryOptions = {}) {
     this.storage = storage;
     this.blobs = options.blobs ?? createVfsBlobStore(storage);
@@ -137,6 +140,7 @@ export class AssetRegistry {
     this.alignmentRequeues = options.alignmentRequeues ?? new Set();
     this.clock = options.generationClock ?? new RegistryGenerationClock();
     this.runImport = options.runImport ?? importByExtension;
+    this.pendingWrites = options.pendingWrites ?? null;
     this.host = this.createHost();
   }
 
@@ -187,6 +191,7 @@ export class AssetRegistry {
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
       assertWritable: (root) => this.assertWritable(root),
       storageOf: (root) => this.storageOf(root),
+      pendingOf: (root) => this.pendingOf(root),
       blobsOf: (root) => this.blobsOf(root),
       storageForAsset: (asset) => this.storageForAsset(asset),
       blobsForAsset: (asset) => this.blobsForAsset(asset),
@@ -585,12 +590,23 @@ export class AssetRegistry {
     };
   }
 
+  /**
+   * With `pending`, the new file is held in the storage's pending writes
+   * instead of written: it is indexed, read, moved and deleted like any
+   * other, and reaches disk when those writes are flushed (Save All).
+   */
   async createAsset(
     rootId: string,
     relativePath: string,
     result: ImportResult,
+    options: { pending?: boolean } = {},
   ): Promise<IndexedAsset> {
-    return this.withCreationWrite(() => createAssetUnlocked(this.host, rootId, relativePath, result));
+    return this.withCreationWrite(() => createAssetUnlocked(this.host, rootId, relativePath, result, options));
+  }
+
+  /** True while `path` is a new asset held in memory, never saved (`createAsset`'s `pending`). */
+  isUnsaved(path: string): boolean {
+    return this.pendingWrites?.isPending(path) ?? false;
   }
 
   /** Re-read a .hasset header after an in-place save so catalog fields stay current. */
@@ -889,6 +905,10 @@ export class AssetRegistry {
 
   private storageOf(root: ContentRoot): ProjectStorage {
     return root.storage ?? this.storage;
+  }
+
+  private pendingOf(root: ContentRoot): PendingWrites | null {
+    return this.storageOf(root) === this.storage ? this.pendingWrites : null;
   }
 
   private blobsOf(root: ContentRoot): BlobStore {

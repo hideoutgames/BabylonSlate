@@ -41,3 +41,4 @@ export * from "./save-game-web";
 export * from "./save-game-mobile";
 export * from "./save-game-electron";
 export * from "./save-file";
+export * from "./pending-write-storage";
