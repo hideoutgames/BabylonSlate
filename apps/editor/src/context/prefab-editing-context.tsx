@@ -58,6 +58,11 @@ const CLASS_KINDS = ["graph"] as const;
 
 interface PrefabEditingContextValue {
   components: PrefabComponentView[];
+  /**
+   * Each inherited row as the parents give it, by id: what a Class's override of that row departs from, so the
+   * Inspector's Reset restores it and drops the override. Empty for a Prefab asset.
+   */
+  inheritedComponents: ReadonlyMap<string, SerializedComponent>;
   selectedId: string | null;
   selectedIds: string[];
   setSelectedId: (id: string | null) => void;
@@ -538,9 +543,15 @@ export function PrefabEditingProvider({
     [components, upsertLocalFromViews],
   );
 
+  const inheritedComponents = useMemo(
+    () => new Map(prefab ? [] : mergePrefabComponents(ancestors, []).map((row) => [row.id, row] as const)),
+    [ancestors, prefab],
+  );
+
   const value = useMemo(
     () => ({
       components,
+      inheritedComponents,
       selectedId,
       selectedIds,
       setSelectedId,
@@ -562,6 +573,7 @@ export function PrefabEditingProvider({
       addComponent,
       applyPivotTransform,
       components,
+      inheritedComponents,
       removeSelected,
       reparentComponent,
       selectedId,

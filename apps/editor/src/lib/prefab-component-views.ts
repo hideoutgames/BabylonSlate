@@ -37,6 +37,28 @@ export function authoredPrefabComponentsFromViews(
   });
 }
 
+/**
+ * A Class's stored components after a reparent to `ancestors`: an override of a row the new lineage does not have
+ * becomes the Class's own row (it stores every field, so it keeps what it showed), while rows it only inherited were
+ * never stored and simply leave with the old parent. Returns `components` itself when nothing changes.
+ */
+export function rehomeOrphanedOverrides(
+  components: readonly SerializedComponent[],
+  ancestors: readonly PrefabAncestor[],
+): readonly SerializedComponent[] {
+  if (!components.some((row) => row.overrideKeys !== undefined)) return components;
+  const inherited = new Set(mergePrefabComponents(ancestors, []).map((row) => row.id));
+  let changed = false;
+  const next = components.map((row) => {
+    if (row.overrideKeys === undefined || inherited.has(row.id)) return row;
+    changed = true;
+    const { overrideKeys: _keys, ...own } = row;
+    void _keys;
+    return own;
+  });
+  return changed ? next : components;
+}
+
 /** Every component view as a stored component, whole: owned rows and inherited ones alike. */
 export function stripInheritance(
   components: readonly PrefabComponentView[],

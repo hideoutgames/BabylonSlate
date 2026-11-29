@@ -24,7 +24,7 @@ import {
 } from "./prefab-instance-sync";
 import { EditSession, commandToJournalPayload, diffSceneCommands, replayJournalLines, serializeJournalLine } from "@haptic/edit";
 import { instantiatePrefabComponents, mergePrefabComponents } from "./prefab-preview";
-import { authoredPrefabComponentsFromViews } from "./prefab-component-views";
+import { authoredPrefabComponentsFromViews, rehomeOrphanedOverrides } from "./prefab-component-views";
 import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentProperty } from "./mesh-material-properties";
 import { duplicateSceneActor, spawnPlacedActor } from "./place-actors";
 import { decodeAssetDocument } from "@haptic/assets";
@@ -543,6 +543,21 @@ describe("authoredPrefabComponentsFromViews", () => {
       .toEqual([["body", "sphere", 3], ["hat", "capsule", 1], ["own", "torus", 1]]);
     // A Prefab asset has no ancestors: every row is its own.
     expect(authoredPrefabComponentsFromViews(edited, [])).toHaveLength(3);
+  });
+
+  it("keeps a reparented subclass's overrides of rows the new parent lacks as its own rows; rows it only inherited leave with the old parent", () => {
+    const oldParent = [{ classId: "Old", components: [createMeshComponent("body", "box"), createMeshComponent("hat", "cone")] }];
+    const stored = authoredPrefabComponentsFromViews(
+      mergePrefabComponents(oldParent, [createMeshComponent("own", "torus")]).map((view) =>
+        view.id === "body" ? { ...view, properties: { ...view.properties, meshKind: "sphere" } } : view),
+      oldParent,
+    );
+    const newParent = [{ classId: "New", components: [createMeshComponent("wing", "plane")] }];
+    const rehomed = rehomeOrphanedOverrides(stored, newParent);
+    expect(rehomed.map((row) => [row.id, row.properties.meshKind, row.overrideKeys])).toEqual([["body", "sphere", undefined], ["own", "torus", undefined]]);
+    expect(mergePrefabComponents(newParent, rehomed).map((row) => row.id)).toEqual(["wing", "body", "own"]);
+    // A new parent that has the row keeps it an override.
+    expect(rehomeOrphanedOverrides(stored, oldParent)).toBe(stored);
   });
 });
 
