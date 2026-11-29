@@ -20,6 +20,8 @@ A recording keeps running when you close the window. While it runs, the toolbar 
 
 You can also record by typing `profile start` and `profile stop` in the [console](console.md) window; `capture frame` captures a frame. **Execute Console Command** cannot run these.
 
+A **tick** here is one game frame in the worker: the game logic once (Event Tick, input, timers and the other per-frame work) plus the physics steps that frame ran. Ticks per second follow the frame rate, so at 120 frames a second there are twice as many ticks as at 60, and script time per second grows with them. Physics keeps its **Physics Rate** in steps per second, so a tick's **Physics** time covers none, one or several steps (Event Physics Tick, the solver and contact events) and its average per second does not change with the frame rate.
+
 Choose a view:
 
 | View | Shows |
