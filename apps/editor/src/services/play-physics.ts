@@ -186,7 +186,10 @@ export function playLoadControl(options: {
   frameCap?: number;
   /** What paces a worker session's frames (`load.frameSource`). */
   frameSource?: "host" | "self";
-  garbageCollectionIntervalTicks?: number;
+  garbageCollectionIntervalSeconds?: number;
+  /** Project Physics Rate (Hz) and Max Physics Steps Per Frame (`load.physicsRate`, `load.maxPhysicsStepsPerFrame`). */
+  physicsRate?: number;
+  maxPhysicsStepsPerFrame?: number;
   traceByteBudget?: number;
   renderSettings?: import("@haptic/core").RenderSettings;
   project?: { name: string; version: string; buildNumber: number };
@@ -254,7 +257,9 @@ export function playLoadControl(options: {
     saveGame: options.saveGame,
     frameCap: options.frameCap,
     frameSource: options.frameSource,
-    ...(options.garbageCollectionIntervalTicks !== undefined ? { garbageCollectionIntervalTicks: options.garbageCollectionIntervalTicks } : {}),
+    ...(options.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: options.garbageCollectionIntervalSeconds } : {}),
+    ...(options.physicsRate !== undefined ? { physicsRate: options.physicsRate } : {}),
+    ...(options.maxPhysicsStepsPerFrame !== undefined ? { maxPhysicsStepsPerFrame: options.maxPhysicsStepsPerFrame } : {}),
     traceByteBudget: options.traceByteBudget,
     renderSettings: options.renderSettings,
     ...(options.project ? { project: options.project } : {}),

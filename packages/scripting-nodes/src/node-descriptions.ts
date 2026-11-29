@@ -33,7 +33,7 @@ export const NODE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "variables.getValidated": "Is Valid when the variable holds a live object.",
   // Timers
   "timers.delay": "Continues after Duration seconds of game time.",
-  "timers.delayOneTick": "Continues on the next tick.",
+  "timers.delayOneTick": "Continues on the next frame.",
   "timers.retriggerableDelay": "Delay that starts over each time it is called.",
   // Math
   "math.mul": "A times B, per component for vectors. A number scales a vector.",
@@ -118,8 +118,8 @@ export const NODE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "render-target.capture": "Requests one capture now.",
   // Input
   "input.calibrateTilt": "Makes the device's current pose zero tilt.",
-  "input.findTouch": "This tick's touch with the given Finger.",
-  "input.getTouch": "This tick's touch at Index, lowest Finger first.",
+  "input.findTouch": "This frame's touch with the given Finger.",
+  "input.getTouch": "This frame's touch at Index, lowest Finger first.",
   "input.exportBindings": "The player's binding changes as text to save.",
   "input.importBindings": "Applies binding changes from Export Input Bindings.",
   "input.resetInput": "Restores one input to its authored bindings.",

@@ -534,9 +534,12 @@ export interface ScriptContext {
   getProjectVersion(): string;
   /** Get Build Number: the App Identity Build Number the project (or the package) was built with. */
   getBuildNumber(): number;
-  /** Get Delta Seconds: the current simulation step (fixed step × time dilation); 0 outside a simulation. */
+  /**
+   * Get Delta Seconds: the current frame's real delta × time dilation (in a Tick Interval Event Tick, the game time
+   * since that actor's last one); 0 outside a simulation.
+   */
   getDeltaSeconds(): number;
-  /** Get Current Frame Count: frames finished since Play started; 0 outside a simulation. */
+  /** Get Current Frame Count: logic frames finished since Play started; 0 outside a simulation. */
   getFrameCount(): number;
   /** Get Time Now: the engine Time Structure for the wall clock in UTC. */
   getTimeNow(): TimeOfDay;

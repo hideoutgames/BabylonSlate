@@ -61,6 +61,8 @@ interface RuntimePhysicsWorldsOptions {
   kind: PhysicsWorldKind;
   gravity: Vec3Tuple;
   havokWasmUrl: string | undefined;
+  /** The fixed physics step (1 / Physics Rate) native backends start with. */
+  fixedStepSeconds: number;
   preferSoftware: boolean;
   pixelsPerUnit?: number;
   tilemaps: Map<string, TilemapPayload>;
@@ -111,6 +113,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private generation = 0;
   private currentGravity: Vec3Tuple;
   private readonly havokWasmUrl: string | undefined;
+  private readonly fixedStepSeconds: number;
   private readonly preferSoftwarePhysics: boolean;
   private showCollision = false;
   /** Layer worlds whose last collision-view emission was empty. */
@@ -169,6 +172,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.worldKind = options.kind;
     this.currentGravity = options.gravity;
     this.havokWasmUrl = options.havokWasmUrl;
+    this.fixedStepSeconds = options.fixedStepSeconds;
     this.preferSoftwarePhysics = options.preferSoftware;
     if (options.pixelsPerUnit && options.pixelsPerUnit > 0) this._pixelsPerUnit = options.pixelsPerUnit;
     this.tilemaps = options.tilemaps;
@@ -327,6 +331,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       kind: this.worldKind,
       gravity: vec3(this.currentGravity),
       havokWasmUrl: this.havokWasmUrl,
+      fixedStepSeconds: this.fixedStepSeconds,
     });
     if (!current()) {
       backend.dispose();
@@ -394,7 +399,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
 
   /** Native backend for a Scene's main world; `installScene` adopts it. */
   acquireNative(kind: PhysicsWorldKind, gravity: readonly number[]): Promise<PhysicsBackend> {
-    return createPhysicsBackend({ kind, gravity: vec3(gravity), havokWasmUrl: this.havokWasmUrl });
+    return createPhysicsBackend({ kind, gravity: vec3(gravity), havokWasmUrl: this.havokWasmUrl, fixedStepSeconds: this.fixedStepSeconds });
   }
 
   /**

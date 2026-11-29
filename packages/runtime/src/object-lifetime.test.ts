@@ -43,7 +43,8 @@ async function start() {
     scripts: [keeper],
     actors: [createActor("keeper-1", "Keeper", { classId: "Keeper" }), createActor("keeper-2", "Spare", { classId: "Keeper" })],
     dt: 0.25,
-    runtime: { garbageCollectionIntervalTicks: 1 },
+    // One 0.25 s frame: a pass every frame.
+    runtime: { garbageCollectionIntervalSeconds: 0.25 },
   });
   const lifetime = (scenario.runtime as unknown as { objectLifetime: RuntimeObjectLifetime }).objectLifetime;
   const keeperActor = scenario.runtime.getWorld().findActor("keeper-1")!;
@@ -85,20 +86,24 @@ describe("object lifetime in Play", () => {
 });
 
 describe("object lifetime controls", () => {
-  /** A Keeper session with one registered object nothing references; returns the ticks each pass ran at. */
-  async function passTicks(interval: number, ticks: number): Promise<number[]> {
+  /**
+   * A Keeper session with one registered object nothing references, run for `frames` frames of `deltaSeconds` each
+   * (`frame()`, as Play runs them); returns the tick index each pass ran at.
+   */
+  async function passTicks(intervalSeconds: number, deltaSeconds: number, frames: number): Promise<number[]> {
     const run = await startGraphScenario({
       scripts: [keeper],
       actors: [createActor("keeper-1", "Keeper", { classId: "Keeper" })],
-      runtime: { garbageCollectionIntervalTicks: interval },
+      runtime: { garbageCollectionIntervalSeconds: intervalSeconds },
     });
     try {
       const lifetime = (run.runtime as unknown as { objectLifetime: RuntimeObjectLifetime }).objectLifetime;
       const seen: number[] = [];
-      for (let index = 0; index < ticks; index++) {
-        // A fresh orphan each tick, so every due pass has work.
+      for (let index = 0; index < frames; index++) {
+        // A fresh orphan each frame, so every due pass has work.
         lifetime.collector.register(new EngineObject({ classId: "Object", guid: `orphan-${index}` }));
-        await run.tick();
+        run.runtime.frame(deltaSeconds);
+        await Promise.resolve();
         const tick = lifetime.lastPass?.tickIndex;
         if (tick !== undefined && seen.at(-1) !== tick) seen.push(tick);
       }
@@ -108,18 +113,49 @@ describe("object lifetime controls", () => {
     }
   }
 
-  it("runs a pass every Garbage Collection Interval ticks, on the same ticks in every run", async () => {
-    const first = await passTicks(4, 12);
-    // The Scene's first tick also runs one (a Scene change); then every fourth tick index.
-    expect(first.filter((tick) => tick > 0)).toEqual([4, 8, 12]);
-    expect(await passTicks(4, 12)).toEqual(first);
+  // A pass records the World's tick count after its frame: frame k (from 0) reports k + 1.
+  it.each([
+    // Frames at 144, 60 and 30 Hz over 3.5 s: a pass in the frame that starts at each whole second (frame 0 holds
+    // second 0, which the Scene's first frame also collects for).
+    { hz: 144, frames: 504, expected: [1, 145, 289, 433] },
+    { hz: 60, frames: 210, expected: [1, 61, 121, 181] },
+    { hz: 30, frames: 105, expected: [1, 31, 61, 91] },
+    // 0.06 s frames: 0.96–1.02 s, 1.98–2.04 s and 3.00–3.06 s hold the multiples, frames 16, 33 and 50.
+    { hz: 1 / 0.06, frames: 58, expected: [1, 17, 34, 51] },
+  ])("runs a pass every Garbage Collection Interval of real time at $hz Hz", async ({ hz, frames, expected }) => {
+    const first = await passTicks(1, 1 / hz, frames);
+    expect(first).toEqual(expected);
+    expect(await passTicks(1, 1 / hz, frames)).toEqual(first);
+  });
+
+  it("keeps the interval in real time under time dilation", async () => {
+    const run = await startGraphScenario({
+      scripts: [keeper],
+      actors: [createActor("keeper-1", "Keeper", { classId: "Keeper" })],
+      runtime: { garbageCollectionIntervalSeconds: 0.5 },
+    });
+    try {
+      const lifetime = (run.runtime as unknown as { objectLifetime: RuntimeObjectLifetime }).objectLifetime;
+      run.runtime.setTimeDilation(0.25);
+      const seen: number[] = [];
+      for (let index = 0; index < 60; index++) {
+        lifetime.collector.register(new EngineObject({ classId: "Object", guid: `slow-${index}` }));
+        run.runtime.frame(1 / 60);
+        const tick = lifetime.lastPass?.tickIndex;
+        if (tick !== undefined && seen.at(-1) !== tick) seen.push(tick);
+      }
+      // A pass every 30 frames of 1/60 s (frames 0 and 30): slow motion does not stretch housekeeping.
+      expect(seen).toEqual([1, 31]);
+    } finally {
+      run.stop();
+    }
   });
 
   it("gc requests a pass at the end of the tick and gc stats reports it", async () => {
     const run = await startGraphScenario({
       scripts: [keeper],
       actors: [createActor("keeper-1", "Keeper", { classId: "Keeper" })],
-      runtime: { garbageCollectionIntervalTicks: 10_000, includeDebugCommands: true },
+      runtime: { garbageCollectionIntervalSeconds: 3600, includeDebugCommands: true },
     });
     try {
       await run.tick();
@@ -147,9 +183,9 @@ describe("object lifetime across script hot reload", () => {
     classRegistry.register(holderClass("number"));
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry });
     const holder = world.spawnActorNow(world.createActor({ classId: "Holder" }));
-    const lifetime = new RuntimeObjectLifetime({ world: () => world, roots: () => [holder], intervalTicks: () => 1, now: () => 0 });
+    const lifetime = new RuntimeObjectLifetime({ world: () => world, roots: () => [holder], intervalSeconds: () => 1, now: () => 0 });
     lifetime.request();
-    lifetime.afterTick(0);
+    lifetime.afterTick(0, 1 / 60);
 
     classRegistry.unregister("Holder");
     classRegistry.register(holderClass("object"));
@@ -157,7 +193,7 @@ describe("object lifetime across script hot reload", () => {
     lifetime.collector.register(held);
     holder.setVariable("Slot", held);
     lifetime.request();
-    lifetime.afterTick(1);
+    lifetime.afterTick(1, 1 / 60);
     expect(held.destroyed).toBe(false);
   });
 });
@@ -172,7 +208,7 @@ const COMPONENT_PROPERTIES: Array<[string, Record<string, unknown>]> = [
 const LARGEST_OWNER_WORK = 16;
 
 /** `count` actors with two to four engine components each, listed as Play lists its roots. */
-function largeWorld(count: number, intervalTicks = 60, now: () => number = () => 0) {
+function largeWorld(count: number, intervalSeconds = 1, now: () => number = () => 0) {
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
   for (let index = 0; index < count; index++) {
     const actor = world.spawnActorNow(world.createActor({ classId: "Actor", guid: `actor-${index}`, variables: { Health: 100, Tags: ["enemy"] } }));
@@ -182,16 +218,16 @@ function largeWorld(count: number, intervalTicks = 60, now: () => number = () =>
     }
   }
   const roots = () => world.getActors().flatMap((actor) => [actor, ...actor.components]);
-  const lifetime = new RuntimeObjectLifetime({ world: () => world, roots, intervalTicks: () => intervalTicks, now });
+  const lifetime = new RuntimeObjectLifetime({ world: () => world, roots, intervalSeconds: () => intervalSeconds, now });
   return { world, roots, lifetime };
 }
 
-/** Runs ticks from `first` until the cycle started there has finished; returns each tick's work units. */
+/** Runs 1/60 s frames from `first` until the cycle started there has finished; returns each frame's work units. */
 function runCycle(lifetime: RuntimeObjectLifetime, first: number): number[] {
   const work: number[] = [];
   for (let tick = first; tick === first || lifetime.collector.collecting; tick++) {
     const before = lifetime.collector.workDone;
-    lifetime.afterTick(tick);
+    lifetime.afterTick(tick, 1 / 60);
     work.push(lifetime.collector.workDone - before);
   }
   return work;
@@ -233,7 +269,7 @@ describe("object lifetime collection slices", () => {
   it("collects the same objects on the same ticks in every run, whatever the wall clock says", () => {
     function run(clockStep: number): string[] {
       let clock = 0;
-      const { world, lifetime } = largeWorld(400, 10, () => (clock += clockStep));
+      const { world, lifetime } = largeWorld(400, 10 / 60, () => (clock += clockStep));
       const collected: string[] = [];
       let tick = 0;
       lifetime.collector.onRelease((object) => collected.push(`${tick}:${object.guid}`));
@@ -248,7 +284,7 @@ describe("object lifetime collection slices", () => {
           world.destroyActorInstance(world.findActor(`actor-${100 + tick}`)!);
           world.flushPending();
         }
-        lifetime.afterTick(tick);
+        lifetime.afterTick(tick, 1 / 60);
         longestCycle = Math.max(longestCycle, lifetime.lastPass?.ticks ?? 0);
       }
       expect(longestCycle).toBeGreaterThan(1);

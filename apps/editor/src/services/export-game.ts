@@ -150,7 +150,9 @@ export type CollectExportGameParams = {
   /** Project Global Fallback, written to game.json for the player's font stacks. */
   globalFallback?: string;
   playFrameCap: number;
-  garbageCollectionIntervalTicks?: number;
+  garbageCollectionIntervalSeconds?: number;
+  physicsRate?: number;
+  maxPhysicsStepsPerFrame?: number;
   touchMinTargetPx?: number;
   pixelsPerUnit?: number;
   sortingLayers?: readonly string[];
@@ -731,7 +733,9 @@ export async function collectAndExportGame(
     defaultFontGuid: params.defaultFontGuid,
     globalFallback: params.globalFallback,
     playFrameCap: params.playFrameCap,
-    garbageCollectionIntervalTicks: params.garbageCollectionIntervalTicks,
+    garbageCollectionIntervalSeconds: params.garbageCollectionIntervalSeconds,
+    physicsRate: params.physicsRate,
+    maxPhysicsStepsPerFrame: params.maxPhysicsStepsPerFrame,
     touchMinTargetPx: params.touchMinTargetPx,
     pixelsPerUnit: params.pixelsPerUnit,
     sortingLayers: params.sortingLayers,
