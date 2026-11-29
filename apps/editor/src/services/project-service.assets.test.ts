@@ -1688,7 +1688,7 @@ describe("project documents as .hasset", () => {
         startedWrite();
         await gate;
       }
-      await write(path, bytes);
+      return write(path, bytes);
     });
     const save = service.saveDocument("scene", MAIN_SCENE_FILE, { ...scene, name: "Explicitly saved" });
     await started;

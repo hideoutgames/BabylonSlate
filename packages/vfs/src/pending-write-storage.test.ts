@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
+import { isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
 import { MemoryStorageAdapter } from "./memory-adapter";
 import { PendingWriteStorage } from "./pending-write-storage";
+import { expectConditionalWrites } from "./test-support/conditional-write-contract";
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 
@@ -59,6 +60,20 @@ describe("PendingWriteStorage", () => {
     // Writes to other paths go through.
     await storage.writeText("assets/Other.txt", "on disk");
     expect(await inner.readText("assets/Other.txt")).toBe("on disk");
+  });
+
+  it("compares a conditional write to a pending file with its pending revision, and passes others to the disk", async () => {
+    const { inner, storage } = await setup();
+    storage.stage("assets/New.ts", bytes(1));
+    const staged = (await storage.readBinaryRange("assets/New.ts", 0, 0)).revision;
+    const written = await storage.writeBinary("assets/New.ts", bytes(2), { expectedRevision: staged });
+    expect(written.revision).toBe((await storage.readBinaryRange("assets/New.ts", 0, 0)).revision);
+    await expect(storage.writeBinary("assets/New.ts", bytes(3), { expectedRevision: staged })).rejects.toSatisfy(isStorageWriteConflict);
+    expect(await storage.readBinary("assets/New.ts")).toEqual(bytes(2));
+    expect(await inner.exists("assets/New.ts")).toBe(false);
+
+    await expectConditionalWrites(storage);
+    expect(await inner.readText("assets/Code/Mover.ts")).toBe("three");
   });
 
   it("drops the pending files of a removed folder", async () => {

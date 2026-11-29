@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, readFile, rm, rename, stat, symlink, writeFile } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isStorageNotFound } from "@haptic/core";
+import { isStorageNotFound, isStorageWriteConflict } from "@haptic/core";
 import { NodeStorageAdapter } from "./node-adapter";
+import { expectConditionalWrites } from "./test-support/conditional-write-contract";
 
 // Root ignores permission bits, so permission failures are injected at the fs boundary.
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -91,6 +92,35 @@ describe("node storage adapter", () => {
     await expect(storage.writeText("project.json", "torn")).rejects.toThrow("EIO");
     expect(await storage.readText("project.json")).toBe("saved");
     expect((await storage.readdir(".")).map((entry) => entry.name)).toEqual(["project.json"]);
+  });
+
+  it("returns each write's revision and replaces only the revision a conditional write names", async () => {
+    dir = await mkdtemp(join(tmpdir(), "haptic-node-"));
+    const storage = new NodeStorageAdapter(dir);
+    await storage.openDocumentsProject("Game");
+    await storage.mkdir("assets/Code");
+    await expectConditionalWrites(storage);
+  });
+
+  it("refuses a conditional write over another program's save, in place or by rename, and writes nothing", async () => {
+    dir = await mkdtemp(join(tmpdir(), "haptic-node-"));
+    const storage = new NodeStorageAdapter(dir);
+    await storage.openDocumentsProject("Game");
+    const file = join(dir, "Game", "Mover.ts");
+    const { revision } = await storage.writeText("Mover.ts", "mine");
+    // An editor that writes the file in place: same inode, same size.
+    await writeFile(file, "your");
+    await expect(storage.writeText("Mover.ts", "lost", { expectedRevision: revision })).rejects.toSatisfy(isStorageWriteConflict);
+    expect(await readFile(file, "utf8")).toBe("your");
+
+    const seen = (await storage.readBinaryRange("Mover.ts", 0, 0)).revision;
+    // An editor that saves by renaming a new file over it.
+    await writeFile(join(dir, "Game", "Mover.ts.tmp"), "next");
+    await rename(join(dir, "Game", "Mover.ts.tmp"), file);
+    await expect(storage.writeText("Mover.ts", "lost", { expectedRevision: seen })).rejects.toSatisfy(isStorageWriteConflict);
+    expect(await readFile(file, "utf8")).toBe("next");
+    // No staged file is left behind.
+    expect((await storage.readdir(".")).map((entry) => entry.name)).toEqual(["Mover.ts"]);
   });
 
   it("refuses symbolic links that leave the project and lists links inside it", async () => {

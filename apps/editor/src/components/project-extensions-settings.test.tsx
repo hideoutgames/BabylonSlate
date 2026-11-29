@@ -82,7 +82,7 @@ beforeEach(async () => {
       create: async () => { throw new Error("No test assets"); },
       update: async () => { throw new Error("No test assets"); },
     },
-    code: { read: (path) => storage.readText(path), write: (path, value) => storage.writeText(path, value) },
+    code: { read: (path) => storage.readText(path), write: async (path, value) => { await storage.writeText(path, value); } },
     materials: { convertGlsl: convertGlslToMaterial },
   });
   // This computer trusts the test project.

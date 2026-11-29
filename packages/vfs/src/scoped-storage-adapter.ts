@@ -1,4 +1,4 @@
-import { rethrowNativeStorageRangeError, rethrowStorageReadFailure, StorageReadCounter, utf8ByteLength, validateStorageRange, validateStorageRangeResult } from "./storage-range";
+import { checkThenWrite, rethrowNativeStorageRangeError, rethrowStorageReadFailure, StorageReadCounter, utf8ByteLength, validateStorageRange, validateStorageRangeResult } from "./storage-range";
 import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
@@ -7,6 +7,8 @@ import type {
   ProjectStorage,
   ProjectStorageReader,
   StorageReadOptions,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
 import { nativeBinaryBridge, type NativeBinaryBridge, type NativeBinaryRange, type NativeFileLocation } from "./native-binary-bridge";
 import { Preferences } from "@capacitor/preferences";
@@ -236,17 +238,21 @@ export class ScopedStorageAdapter implements ProjectStorage {
     return data;
   }
 
-  async writeText(path: string, data: string): Promise<void> {
+  /**
+   * Conditional writes are checked before and read after the native write (`checkThenWrite`): neither
+   * security-scoped bookmarks nor SAF offer a compare, and other apps can write a chosen folder.
+   */
+  async writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     path = scopedStoragePath(path, false);
     const folder = this.getFolder();
-    await this.withScope(() =>
+    return checkThenWrite(this, path, options, () => this.withScope(() =>
       this.plugin.writeFile({
         folder: folder.id,
         path,
         data,
         encoding: "utf8",
       }),
-    );
+    ).then(() => undefined));
   }
 
   async readBinary(path: string, options?: StorageReadOptions): Promise<Uint8Array> {
@@ -282,11 +288,12 @@ export class ScopedStorageAdapter implements ProjectStorage {
     } catch (error) { rethrowStorageReadFailure(error, result.actualBytesRead); }
   }
 
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
+  /** As `writeText`: checked before and read after the native write. */
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     path = scopedStoragePath(path, false);
     const folder = this.getFolder();
     const bridge = await this.bridge;
-    await this.withScope(async () => {
+    return checkThenWrite(this, path, options, () => this.withScope(async () => {
       if (bridge && await bridge.write({ folder: folder.id, path }, data)) return;
       await this.plugin.writeFile({
         folder: folder.id,
@@ -294,7 +301,7 @@ export class ScopedStorageAdapter implements ProjectStorage {
         data: encodeBase64(data),
         encoding: "base64",
       });
-    });
+    }));
   }
 
   async exists(path: string): Promise<boolean> {
