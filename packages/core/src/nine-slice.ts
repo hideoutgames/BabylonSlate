@@ -54,6 +54,19 @@ export function overlayPanelDestFromScale(
   };
 }
 
+/**
+ * A 2D Panel's destination: the size its layout says it draws (`layoutDestWidth`/`layoutDestHeight`, set for a
+ * slotted panel, whose local scale cancels its parent's), else its actor's scale.
+ */
+export function overlayPanelDest(
+  properties: Readonly<Record<string, unknown>>,
+  scaleX: number,
+  scaleY: number,
+): { destWidth: number; destHeight: number } {
+  const width = properties.layoutDestWidth, height = properties.layoutDestHeight;
+  return overlayPanelDestFromScale(typeof width === "number" ? width : scaleX, typeof height === "number" ? height : scaleY);
+}
+
 /** 9 cells in row-major order from bottom-left, matching CreatePlane UV space. */
 export function overlayNineSliceCells(
   options: OverlayNineSliceOptions,

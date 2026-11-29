@@ -71,7 +71,8 @@ function rowsFor(
 it("authors a Post Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material"]);
+  // A Post Processing Panel draws a rectangle, so its children get its Padding rows.
+  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding Left", "Padding Right", "Padding Top", "Padding Bottom"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");

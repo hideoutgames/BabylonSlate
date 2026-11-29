@@ -66,7 +66,6 @@ export type PlaceActorKind =
         | "2DVerticalBoxComponent"
         | "2DHorizontalBoxComponent"
         | "2DOverlayBoxComponent"
-        | "2DPaddingComponent"
         | "2DSpacerComponent"
         | "2DJoystickComponent"
         | "2DPainterComponent"

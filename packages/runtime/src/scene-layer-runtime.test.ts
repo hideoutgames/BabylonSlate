@@ -1247,7 +1247,8 @@ describe("SceneLayer runtime compositor", () => {
     const visual = (id: string, parentId: string | null, position: [number, number, number]) => createActor(id, id, {
       classId: "SceneLayerActor", parentId,
       transform: { position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      components: [{ id: `${id}-texture`, classId: "2DTextureComponent", properties: {} }],
+      // Text draws no slot rectangle, so its children keep the free, transformed hierarchy this test is about.
+      components: [{ id: `${id}-text`, classId: "2DTextComponent", properties: {} }],
     });
     const anchor = (id: string, parentId: string, offsetX: number, offsetY: number) => createActor(id, id, {
       classId: "SceneLayerActor", parentId,
@@ -1295,7 +1296,8 @@ describe("SceneLayer runtime compositor", () => {
       classId: "SceneLayerActor",
       transform: { position: [index + 1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [
-        { id: `${id}-texture`, classId: "2DTextureComponent", properties: {} },
+        // Text draws no slot rectangle: a reparented actor stays free and keeps its own position.
+        { id: `${id}-text`, classId: "2DTextComponent", properties: {} },
         { id: `${id}-anchor`, classId: "2DAnchorComponent", properties: { anchor: "center", offsetX: 10 * (index + 1) } },
       ],
     }));

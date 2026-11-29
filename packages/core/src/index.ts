@@ -131,6 +131,7 @@ export * from "./cable-simulation";
 export * from "./spline-component";
 export * from "./render-target";
 export * from "./overlay-layout";
+export * from "./overlay-slot";
 export * from "./dynamic-runtime-mesh";
 export * from "./joystick2d";
 export * from "./ui-controls2d";

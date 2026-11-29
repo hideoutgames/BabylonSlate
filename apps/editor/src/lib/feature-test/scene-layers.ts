@@ -297,6 +297,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-input", name: "Joystick And Painter", parentFolderId: null },
     { id: "ft-ui-folder-multiply", name: "Multiply", parentFolderId: null },
     { id: "ft-ui-folder-ui-materials", name: "User Interface Materials", parentFolderId: null },
+    { id: "ft-ui-folder-slots", name: "Slots", parentFolderId: null },
   ];
   const add = (actor: SerializedActor) => addLayerActor(layer, actor);
   addHeader(refs, add);
@@ -307,6 +308,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   addJoystickAndPainter(add);
   addMultiply(refs, add, "ft-ui-multiply", "Multiply", [-4.9, -2.4], "ft-ui-folder-multiply");
   addUserInterfaceMaterials(refs, add);
+  addSlots(refs, add);
   // The SceneLayerScript of every FT_HUD instance probes its own title.
   const title = layer.actors.find((actor) => actor.id === "ft-ui-title");
   if (!title) throw new Error("FT_HUD has no title for its Scene Layer Script.");
@@ -802,14 +804,13 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
 }
 
 /**
- * Bottom Horizontal Box (Padding helper): Texture, Material, the click
+ * Bottom Horizontal Box (with padding): Texture, Material, the click
  * counter Button, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
  */
 function addWidgetRow(refs: LayerRefs, add: AddActor): void {
   const row = "ft-ui-widget-row";
   add(layerActor(row, "Widget Row", [
-    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, verticalAlignment: "center" }),
-    ui(`${row}-padding`, "2DPaddingComponent", { paddingLeft: 0.18, paddingRight: 0.18 }, undefined, `${row}-box`),
+    ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 13.8, height: 0.6, gap: 0.21, verticalAlignment: "center", paddingLeft: 0.18, paddingRight: 0.18 }),
   ], { position: [0, -3.93], folderId: "ft-ui-folder-widgets" }));
   // A Post Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
   // benchmark, and an enabled panel adds a target and a pass every frame. See the Feature Test reference's Known gaps.
@@ -929,6 +930,32 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
 }
 
 /** Joystick (own bottom-left Anchor) and a persistent Painter (anchored by a child anchor-only helper). */
+/**
+ * Slotted children: a scaled 9-slice panel with Padding places its header Left / Top, a Fill-width caption and a
+ * nested badge panel Right / Bottom with margins, whose label is centred in it. None inherits a parent's scale.
+ */
+function addSlots(refs: LayerRefs, add: AddActor): void {
+  const folderId = "ft-ui-folder-slots";
+  const slot = (horizontalAlignment?: "left" | "center" | "right" | "fill", verticalAlignment?: "top" | "center" | "bottom" | "fill", margin = 0) => ({
+    ...(horizontalAlignment ? { horizontalAlignment } : {}), ...(verticalAlignment ? { verticalAlignment } : {}),
+    marginLeft: margin, marginRight: margin, marginTop: margin, marginBottom: margin,
+  });
+  add({ ...layerActor("ft-ui-slots", "Slot Panel", [texturePanel("ft-ui-slots-panel", refs.panelTexture)],
+    { position: [8.07, -2.16, BACK_Z], scale: [2.82, 1.62], folderId }), layoutPadding: { left: 0.12, right: 0.12, top: 0.12, bottom: 0.12 } });
+  add({ ...layerActor("ft-ui-slots-header", "Slots Header", [
+    ui("ft-ui-slots-header-text", "2DTextComponent", header(refs, "Slots")),
+  ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("left", "top") });
+  add({ ...layerActor("ft-ui-slots-caption", "Fill Caption", [
+    ui("ft-ui-slots-caption-text", "2DTextComponent", text(refs, "Fill wraps, glyphs keep their size", 13.2, [120, 36], { alignment: "center" })),
+  ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("fill", "center") });
+  add({ ...layerActor("ft-ui-slots-badge", "Slot Badge", [ui("ft-ui-slots-badge-panel", "2DPanelComponent", {
+    source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.4, 0.3, 0.8, 0.8],
+  })], { parentId: "ft-ui-slots", position: [0, 0, -0.45], scale: [0.9, 0.3] }), layoutSlot: slot("right", "bottom", 0.03) });
+  add(layerActor("ft-ui-slots-badge-label", "Badge Label", [
+    ui("ft-ui-slots-badge-label-text", "2DTextComponent", text(refs, "Right", 13.2, [72, 18], { alignment: "center" })),
+  ], { parentId: "ft-ui-slots-badge", position: [0, 0, -0.05] }));
+}
+
 function addJoystickAndPainter(add: AddActor): void {
   const folderId = "ft-ui-folder-input";
   add(layerActor("ft-ui-joystick", "Joystick", [

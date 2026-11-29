@@ -25,4 +25,3 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Spa
 - [Scene Layers](../scenes/scene-layers.md)
 - [2D Vertical Box](2d-vertical-box.md)
 - [2D Horizontal Box](2d-horizontal-box.md)
-- [2D Padding](2d-padding.md)
