@@ -85,7 +85,7 @@ Every query has a **Channel** that limits what it can find. Channels are fixed c
 ## Notes
 
 - **Line Trace** draws its ray for one frame while **Draw Debug** is on (the default). Release exports never draw it.
-- A query sees bodies as they were after the last physics step, plus any moves your scripts made since.
+- A query sees bodies as they were after the last physics step, plus any moves your scripts made since. A moving body is drawn, and read by [Get Actor Location](../scripting/class/get-actor-location.md), between its last two steps, so a trace can find it up to one physics step from the location Get Actor Location reports.
 - Scripts in a Scene Layer query that layer's own physics world. In a layer without **Enable Physics**, every query misses.
 
 ## Related

@@ -3,7 +3,7 @@ import {
   type ShadowOverrides,
   resolveCelShadingSettings,
   type CelShadingOverrides,
-  type RenderProjectSettings,
+  type RenderSettings,
   resolveEnvironmentLightingSettings,
   normalizeEnvironmentLightingSettings,
   type EnvironmentLightingOverrides,
@@ -13,15 +13,20 @@ import {
 } from "@haptic/core";
 import { holdEncodeQueuePause } from "../services/encode-queue-pause";
 
-/** Requested path changes enter the same shader/presentation barrier as other structural settings. */
+/**
+ * Requested path changes enter the same shader/presentation barrier as other structural settings. `render` is the
+ * project's rendering settings with this device's Scalability (`useRenderSettings`), so a Scalability change in Engine
+ * Settings changes the key as a Project Settings edit does.
+ */
 export function sceneViewportRenderSettingsKey(
-  project: Partial<RenderProjectSettings> = {},
+  render: RenderSettings | undefined,
   overrides?: CelShadingOverrides,
   shadowOverrides?: ShadowOverrides,
   environmentOverrides?: EnvironmentLightingOverrides,
   environmentSource: string | null = null,
   effectsOverrides?: RenderEffectsOverrides,
 ): string {
+  const project: Partial<RenderSettings> = render ?? {};
   return JSON.stringify({
     ...project,
     mode: project.mode ?? "pbr",
@@ -46,8 +51,8 @@ export function sceneViewportRenderSettingsKey(
 export function sceneViewportRenderSettings(
   key: string,
   environmentLighting?: EnvironmentLightingSettings,
-): Partial<RenderProjectSettings> {
-  const settings = JSON.parse(key) as Partial<RenderProjectSettings> & {
+): RenderSettings {
+  const settings = JSON.parse(key) as RenderSettings & {
     environmentSource?: string | null;
   };
   delete settings.environmentSource;

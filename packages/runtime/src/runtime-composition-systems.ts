@@ -301,6 +301,7 @@ export function createPhysics(
     tilesets,
     waterBlendDistance: options.renderSettings?.water?.blendDistance,
     collisionPresets: options.collisionPresets,
+    interpolation: rt.physicsInterpolation,
   });
 }
 
@@ -369,6 +370,9 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       rt.movement.latchFrameInput();
       const steps = rt.ticks.takePhysicsSteps();
       const stepSeconds = rt.physicsStepSeconds;
+      const interpolation = rt.physicsInterpolation;
+      // The steps, their syncs and their contact scripts see true poses, never the last frame's blend.
+      if (steps > 0) interpolation.beginSteps();
       for (let step = 0; step < steps && !rt.stopped; step++) {
         rt.ragdolls.sync();
         rt.physicsWaterClock.advance(stepSeconds);
@@ -376,9 +380,14 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
         if (rt.admission.canTickScene()) rt.physics.stepMain(stepSeconds, waterTime, movementStep);
         if (rt.admission.hasReadyLayers()) rt.physics.stepLayers(stepSeconds, waterTime, movementStep);
         rt.ragdolls.afterStep();
+        interpolation.afterStep();
         rt.physics.dispatchCollisionEvents();
       }
-      if (rt.stopped || !rt.admission.canTickScene()) return;
+      if (rt.stopped) return;
+      // Every frame, stepped or not: physics bodies show the blend at the accumulator's share of a step. Cables,
+      // spring arms, attached children and the frame's later scripts then follow the displayed pose.
+      interpolation.present(rt.ticks.physicsAlpha);
+      if (!rt.admission.canTickScene()) return;
       rt.cables.step(ctx.dt, rt.physics.gravity, rt.frameId + 1);
       rt.springArmProbes.step(ctx.dt, rt.frameId + 1);
       // Every frame, whether or not it stepped, so Play water keeps moving at any frame rate.
@@ -484,6 +493,7 @@ export function createRagdolls(rt: RuntimeComposition): RagdollWorldSync {
   return new RagdollWorldSync({
     world: rt.world,
     physics: () => rt.physics.main,
+    interpolation: rt.physicsInterpolation,
     slot: (actor) => rt.actorSlot(actor),
     eligible: (actor) => rt.admission.canTickActor(actor),
     deferNative: !rt.physics.preferSoftware,

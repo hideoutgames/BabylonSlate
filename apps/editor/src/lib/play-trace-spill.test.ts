@@ -17,6 +17,7 @@ const payload: TracePayload = {
       tickIndex: 1,
       deltaSeconds: 1 / 60,
       physicsSteps: 1,
+      physicsAlpha: 1,
       timeDilation: 1,
       scriptMs: 1,
       physicsMs: 0.2,

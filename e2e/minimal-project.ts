@@ -1,12 +1,17 @@
+import { normalizeRenderingQuality, normalizeShadowSettings, type ScalabilitySettings } from "../packages/core/src/index";
 import { defaultEngineSettings } from "../packages/vfs/src/app-settings";
 import { expect, type Page } from "@playwright/test";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { clickListedTestProject, waitForEditorInteractive } from "./open-test-project";
 
-/** Fresh per-test OPFS fixture for generic chrome, history, and graph tests. */
+/**
+ * Fresh per-test OPFS fixture for generic chrome, history, and graph tests. `options.scalability` is this device's
+ * Scalability (Engine Settings), which the editor, Play and Preview Build render with.
+ */
 export async function openMinimalTestProject(
   page: Page,
   projectFiles?: ReadonlyMap<string, Uint8Array>,
+  options: { scalability?: ScalabilitySettings } = {},
 ): Promise<void> {
   const files = [...(projectFiles ?? (await minimalProjectFiles()))].map(
     ([path, bytes]) => [path, [...bytes]] as const,
@@ -15,6 +20,12 @@ export async function openMinimalTestProject(
   const response = await page.goto("/__test_identity");
   expect(response?.ok()).toBe(true);
   const settings = defaultEngineSettings();
+  // Tests keep a light render workload instead of the device's High default, at full resolution: the Medium tier's
+  // Resolution Scale would resize every view the tests measure.
+  settings.scalability = options.scalability ?? {
+    quality: normalizeRenderingQuality({ ...normalizeRenderingQuality(undefined), resolution: { scale: 1 } }),
+    shadows: normalizeShadowSettings(undefined),
+  };
   settings.recents = [
     {
       id: "opfs:TestProject",

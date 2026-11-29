@@ -8,18 +8,18 @@ Haptic has two kinds of settings: **Engine Settings** belong to the app on this 
 | --- | --- | --- |
 | Applies to | Every project on this device | This project only, on every device |
 | Saved | Immediately | With the project, when you choose **Save All** or auto-save runs |
-| Examples | Shortcuts, Undo limits, viewport camera speed | Startup scene, rendering, collision layers, export options |
+| Examples | Shortcuts, Undo limits, viewport camera speed, Scalability | Startup scene, Render Mode, post-processing, collision layers, export options |
 
 ## Open settings
 
 - In the editor, choose **Settings > Project Settings** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>) or **Settings > Engine Settings** (<kbd>Mod</kbd>+<kbd>,</kbd>).
 - On the Homepage, open the account menu at the bottom of the sidebar and choose **Engine Settings**.
 
-Use **Search settings** in either window to find a setting by name. Each result shows its page and sub-category, such as **Rendering › Shadows**. Choosing a result opens that page and sub-category at the setting.
+Use **Search settings** in either window to find a setting by name. Each result shows its page and sub-category, such as **Scalability › Shadows**. Choosing a result opens that page and sub-category at the setting.
 
 ## Sub-categories
 
-Every page groups its settings into sub-categories, such as **Shadows** and **Post Processing** on **Rendering**.
+Every page groups its settings into sub-categories, such as **Environment Lighting** and **Post Processing** on **Rendering**.
 
 - Sub-categories start open. Select a sub-category's header to collapse or expand it.
 - Haptic remembers the sub-categories you collapse, separately for each page, on this device.
@@ -30,12 +30,13 @@ Every page groups its settings into sub-categories, such as **Shadows** and **Po
 
 | Group | Pages |
 | --- | --- |
-| Editor | Undo, Debugger, Viewport, Graph, Assets, Thumbnails, Focus, Keybinds, Interface, Accessibility, About |
+| Editor | Undo, Debugger, Viewport, Scalability, Graph, Assets, Thumbnails, Focus, Keybinds, Interface, Accessibility, About |
 | Projects | Templates, Engine Plugins, Engine Extensions, Source Control, Packaging |
 
 - **Undo**: history limits. See [Undo and Saving](undo-and-saving.md).
 - **Debugger**: Play debugging defaults and **Debug Mode**. See [Debugging](../debugging/index.md).
-- **Viewport**: **Viewport Frame Cap (FPS)** (default 60), **Half Rate When Idle** (default on: after a second without input, camera motion, edits or loading, editor viewports draw at half the Viewport Frame Cap, so animated materials, water and particles keep moving while the editor stays responsive; the first click, key, scroll or edit returns them to the full rate at once; Play and Preview Build are unchanged), **Camera Preview Frame Rate (FPS)** for the preview of a selected Camera or Render Target Capture (default 30), **Camera Speed**, **Drop Distance**, **Place On Surfaces** with its **Placement Trace Distance** (new actors land on the surface in front of the camera within that many units, default 25), **Stack New 2D Actors** (**Disabled**, **Scenes Only**, **Scene Layers Only** or **Both**: new actors there go one Z-Order above the highest actor that draws; see [Draw order](../2d/index.md#draw-order)), **Occlusion Culling**, which skips objects hidden behind solid shapes in Scene viewports (default on; Play and exported games follow the project's Scalability setting), and **Override Project Rendering**, which lets the editor preview use its own resolution and post-processing.
+- **Viewport**: **Viewport Frame Cap (FPS)** (default 60), **Half Rate When Idle** (default on: after a second without input, camera motion, edits or loading, editor viewports draw at half the Viewport Frame Cap, so animated materials, water and particles keep moving while the editor stays responsive; the first click, key, scroll or edit returns them to the full rate at once; Play and Preview Build are unchanged), **Camera Preview Frame Rate (FPS)** for the preview of a selected Camera or Render Target Capture (default 30), **Camera Speed**, **Drop Distance**, **Place On Surfaces** with its **Placement Trace Distance** (new actors land on the surface in front of the camera within that many units, default 25), **Stack New 2D Actors** (**Disabled**, **Scenes Only**, **Scene Layers Only** or **Both**: new actors there go one Z-Order above the highest actor that draws; see [Draw order](../2d/index.md#draw-order)), **Occlusion Culling**, which skips objects hidden behind solid shapes in Scene viewports (default on; Play and packaged games follow **Occlusion Culling** in **Scalability**), and **Override Scalability**, which lets the editor preview use its own resolution, texture budget and post-processing instead of Scalability's.
+- **Scalability**: this device's rendering quality. **Quality** holds the presets (**Overall Quality** and one per group: Shadows, Resolution, Textures, Geometry, Water, Post Processing and Lighting) and every group's settings; **Shadows** holds the shadow settings. See [Scalability](#scalability).
 - **Graph**: default zoom, **Read-Only Pin Defaults**, **Cut Links Tool** (whether **Cut Links** stays on or turns off after one cut) and **Add Node History** for node graphs. See [Scripting](../scripting/index.md#add-a-node).
 - **Assets**: model import scale, editor texture quality, and texture and audio memory budgets.
 - **Thumbnails**: turn Content Browser thumbnails on or off.
@@ -115,6 +116,15 @@ Haptic is built with open-source software. To read the licences, open **Manage A
 - Rows marked **In Games** also ship in the games you export. Every exported game includes their notices in `legal/THIRD-PARTY-NOTICES.txt`.
 - **Application** at the top returns to the Application page.
 
+## Scalability
+
+Scalability belongs to the device, not to the project: a fast desktop and a phone can each draw the same project at the level they can afford. Change it in **Engine Settings > Scalability**. Like other Engine Settings, it saves at once, and open viewports and previews redraw with it.
+
+- A device starts at **High** in every group.
+- Editor viewports, asset previews, **Play** and **Preview Build** use this device's Scalability. A Play session that is running keeps the values it started with; the next Play uses your change.
+- When you package a game, it starts with the Scalability of the device that packages it. Players and scripts can still change it while the game runs: see [Change quality from scripts](../graphics/index.md#change-quality-from-scripts).
+- A Scene can override **Shadows** in the Scene Inspector. Its overrides apply on top of this device's values. See [Shadows](../graphics/shadows.md).
+
 ## Project Settings pages
 
 | Group | Page | Covers |
@@ -126,7 +136,7 @@ Haptic is built with open-source software. To read the licences, open **Manage A
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
 | Gameplay | Physics | Collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |
-| Graphics & Audio | Rendering | Render mode, scalability, shadows, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview |
+| Graphics & Audio | Rendering | Render mode, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview. Scalability and shadows are in [Engine Settings](#scalability). |
 | Graphics & Audio | Textures | Retry failed texture compression |
 | Graphics & Audio | Fonts | Default font and fallbacks |
 | Graphics & Audio | Audio | Audio Mixer, occlusion and reverb |

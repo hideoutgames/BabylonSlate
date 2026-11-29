@@ -86,6 +86,11 @@ export type TraceFrame = {
   /** Fixed physics steps the frame ran; replay forces the same count. */
   physicsSteps: number;
   /**
+   * The share of a fixed step, 0 to 1, at which the frame showed physics bodies between their last two step poses
+   * (display interpolation; scripts read that pose). Replay forces the same share.
+   */
+  physicsAlpha: number;
+  /**
    * Time dilation this frame used (Delta Seconds = `deltaSeconds` × dilation; each physics step = the fixed step ×
    * dilation). A change made during a frame appears on the next frame.
    */

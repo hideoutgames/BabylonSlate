@@ -6,6 +6,7 @@ import {
   DEFAULT_RENDER_PROJECT_SETTINGS,
   normalizeScene,
   normalizeSceneLayer,
+  normalizeRenderSettings,
 } from "@haptic/core";
 import { exportGame, packedContentFromGame, GAME_MANIFEST_FILE, AREA_EMISSION_EXPORT_TYPE, areaEmissionExportGuid, FONT_FACETYPE_EXPORT_TYPE, FONT_MSDF_EXPORT_TYPE, FONT_MSDF_ATLAS_EXPORT_TYPE, fontFacetypeExportGuid, fontMsdfExportGuid, fontMsdfAtlasExportGuid } from "@haptic/exporter";
 import { AREA_EMISSION_EDGE, encodeAreaEmission, installedAssetIdentity } from "@haptic/assets";
@@ -34,7 +35,7 @@ const bytesOf = async (source: Blob | undefined) => source ? new Uint8Array(awai
 
 describe("loadGameFromFiles", () => {
   it("uses a valid native fetch receiver for default HTTP source loading", async () => {
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
     ] });
     if (!exported.ok) throw new Error(exported.error);
@@ -54,7 +55,7 @@ describe("loadGameFromFiles", () => {
   });
   it("keeps deferred compiled Class code unread and releases it after its final source owner", async () => {
     const script = { assetGuid: "prefab", classId: "Prefab", source: "export function onBeginPlay() {}", anchors: [], entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }] };
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [script], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [script], assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", dependencies: ["prefab"], requiredDependencies: [], bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
       { guid: "prefab", type: "Class", sceneGuid: "scene", requiredDependencies: [], bytes: encoder.encode("{}") },
     ] });
@@ -83,7 +84,7 @@ describe("loadGameFromFiles", () => {
   });
   it("reads only selected Font representations and resolves a later default-font consumer offline", async () => {
     const scene = { ...createDefaultScene(), actors: [{ classId: "Actor", components: [{ classId: "2DTextComponent", properties: { fontAssetGuid: "font", renderer: "msdf" } }] }] };
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", defaultFontGuid: "font", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", defaultFontGuid: "font", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(scene)) },
       { guid: "font", type: "Font", name: "Body", sceneGuid: "scene", bytes: new Uint8Array([1]) },
       { guid: fontFacetypeExportGuid("font"), type: FONT_FACETYPE_EXPORT_TYPE, sceneGuid: "scene", bytes: encoder.encode("{}") },
@@ -118,7 +119,7 @@ describe("loadGameFromFiles", () => {
       { classId: "Text3DComponent", properties: { fontAssetGuid: "font" } },
       { classId: "2DTextComponent", properties: { fontAssetGuid: "font", renderer: "msdf" } },
     ] }] };
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(scene)) },
       { guid: "font", type: "Font", name: "Body", sceneGuid: "scene", bytes: new Uint8Array([1]) },
     ] });
@@ -133,7 +134,7 @@ describe("loadGameFromFiles", () => {
   });
   it("does not read the default Font's facetype for 3D Text without a Font", async () => {
     const scene = { ...createDefaultScene(), actors: [{ classId: "Actor", components: [{ classId: "Text3DComponent", properties: { text: "Hi" } }] }] };
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", defaultFontGuid: "font", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", defaultFontGuid: "font", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(scene)) },
       { guid: "font", type: "Font", name: "Body", sceneGuid: "scene", bytes: new Uint8Array([1]) },
       { guid: fontFacetypeExportGuid("font"), type: FONT_FACETYPE_EXPORT_TYPE, sceneGuid: "scene", bytes: encoder.encode("{}") },
@@ -147,7 +148,7 @@ describe("loadGameFromFiles", () => {
     game.dispose!();
   });
   it("overlaps asset HTTP requests with a bounded pool", async () => {
-    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [],
+    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [],
       assets: Array.from({ length: 15 }, (_, index) => ({ guid: `texture-${index}`, type: "Texture", startupRequired: true, sceneGuid: "scene", bytes: new Uint8Array([index]) })) });
     if (!result.ok) throw new Error(result.error);
     let active = 0;
@@ -170,7 +171,7 @@ describe("loadGameFromFiles", () => {
     expect(peak).toBeLessThanOrEqual(6);
   });
   it("stops oversized HTTP asset bodies at the catalog boundary and counts received bytes on failure", async () => {
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", requiredDependencies: [], bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
       { guid: "texture", type: "Texture", sceneGuid: "scene", bytes: new Uint8Array([1]) },
     ] });
@@ -194,7 +195,7 @@ describe("loadGameFromFiles", () => {
   });
   it("loads prepared emission independently of visual texture bytes", async () => {
     const emission = await encodeAreaEmission(new Uint8Array(AREA_EMISSION_EDGE ** 2 * 4).fill(200), "a".repeat(64));
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "texture", type: "Texture", bytes: new Uint8Array([1, 2, 3]), startupRequired: true, sceneGuid: "scene" },
       { guid: areaEmissionExportGuid("texture"), type: AREA_EMISSION_EXPORT_TYPE, bytes: emission, startupRequired: true, sceneGuid: "scene" },
     ] });
@@ -207,12 +208,12 @@ describe("loadGameFromFiles", () => {
     expect(game.payloads.get("texture")?.byteLength).toBe(0);
     expect(game.areaEmissions.get("texture")?.rgba.every((value) => value === 200)).toBe(true);
     emission[emission.length - 1] = 0;
-    const corrupted = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [{ guid: areaEmissionExportGuid("texture"), type: AREA_EMISSION_EXPORT_TYPE, bytes: emission, startupRequired: true, sceneGuid: "scene" }] });
+    const corrupted = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [{ guid: areaEmissionExportGuid("texture"), type: AREA_EMISSION_EXPORT_TYPE, bytes: emission, startupRequired: true, sceneGuid: "scene" }] });
     if (!corrupted.ok) throw new Error(corrupted.error);
     await expect(loadGameFromFiles(corrupted.value.files)).rejects.toThrow(/corrupt/i);
   });
   it("loads a Class from its compiled script alone, with no file for the Class itself", async () => {
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [{ assetGuid: "hero", classId: "Hero", source: "return {};", anchors: [], entryPoints: [] }],
       assets: [
         { guid: "scene", type: "Scene", sceneGuid: "scene", requiredDependencies: ["hero"], bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
@@ -242,13 +243,13 @@ describe("loadGameFromFiles", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-guid-1",
-      renderSettings: {
+      renderSettings: normalizeRenderSettings({
         ...DEFAULT_RENDER_PROJECT_SETTINGS,
         customResolution: true,
         width: 640,
         height: 360,
         blackBars: true,
-      },
+      }),
       scripts: [],
       assets: [
         {
@@ -278,7 +279,7 @@ describe("loadGameFromFiles", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -320,7 +321,7 @@ describe("loadGameFromFiles", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -378,7 +379,7 @@ describe("loadGameFromFiles", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -416,7 +417,7 @@ describe("loadGameFromFiles", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -444,7 +445,7 @@ describe("loadGameFromFiles", () => {
       platform: "web",
       bundleDebugger: false,
       startupSceneGuid: "scene-1",
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
       assets: [
         {
@@ -480,7 +481,7 @@ describe("demand-driven exported sources", () => {
   it("brings an Animation loaded on demand in with its root motion track, scaled by its Model's import scale", async () => {
     const { encodePackedModelAsset } = await import("@haptic/assets");
     const rootMotion = { bone: "hips", track: { durationMs: 50, stepMs: 50, x: [0, 0.5], z: [0, -1], yaw: [0, 10] } };
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       // The Scene names the Animation only as a Soft reference (Play Slot Animation's pin): it ships, unloaded.
       { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(createDefaultScene())), dependencies: ["throw"], requiredDependencies: [] },
       { guid: "throw", type: "Animation", sceneGuid: "scene", name: "Throw", requiredDependencies: ["model"],
@@ -502,7 +503,7 @@ describe("demand-driven exported sources", () => {
 
   it("keeps deferred assets unread, shares source reads, and releases the last consumer", async () => {
     const scene = encoder.encode(JSON.stringify(createDefaultScene()));
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, dependencies: ["b"], requiredDependencies: [] },
       { guid: "b", type: "Scene", sceneGuid: "b", bytes: scene, requiredDependencies: ["texture"] },
       { guid: "texture", type: "Texture", sceneGuid: "b", bytes: new Uint8Array([1, 2, 3]), requiredDependencies: [] },
@@ -535,7 +536,7 @@ describe("demand-driven exported sources", () => {
 
   it("does not publish a failed scene dependency and permits a later retry", async () => {
     const scene = encoder.encode(JSON.stringify(createDefaultScene()));
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, requiredDependencies: [] },
       { guid: "b", type: "Scene", sceneGuid: "b", bytes: scene, requiredDependencies: ["texture"] },
       { guid: "texture", type: "Texture", sceneGuid: "b", bytes: new Uint8Array([1]), requiredDependencies: [] },
@@ -564,7 +565,7 @@ describe("demand-driven exported sources", () => {
     // As stored: a plain Actor class and a world-only component, which the player repairs as it reads the layer.
     const hud = { name: "HUD", actors: [{ id: "banner", name: "Banner", classId: "Actor", components: [{ id: "save", classId: "SaveGameComponent", properties: {} }] }] };
     const json = (value: unknown) => encoder.encode(JSON.stringify(value));
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "a", type: "Scene", sceneGuid: "a", bytes: json(createDefaultScene()), requiredDependencies: [] },
       { guid: "b", type: "Scene", sceneGuid: "b", bytes: json(sceneB), requiredDependencies: ["hud", "texture"] },
       { guid: "hud", type: "SceneLayer", sceneGuid: "b", bytes: json(hud), requiredDependencies: [] },
@@ -621,7 +622,7 @@ describe("demand-driven exported sources", () => {
 
 it("cancels a cold offline scene before publication and ignores its late storage completion", async () => {
   const scene = encoder.encode(JSON.stringify(createDefaultScene()));
-  const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+  const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
     { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, requiredDependencies: [] },
     { guid: "b", type: "Scene", sceneGuid: "b", bytes: scene, requiredDependencies: ["texture"] },
     { guid: "texture", type: "Texture", sceneGuid: "b", bytes: new Uint8Array([7]), requiredDependencies: [] },
@@ -659,7 +660,7 @@ it("cancels a cold offline scene before publication and ignores its late storage
 
 it("rejects a corrupt deferred deployed file without reading it during startup and retries after repair", async () => {
   const scene = encoder.encode(JSON.stringify(createDefaultScene()));
-  const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, scripts: [], assets: [
+  const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
     { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, requiredDependencies: [] },
     { guid: "b", type: "Scene", sceneGuid: "b", bytes: scene, requiredDependencies: [] },
   ] });
@@ -688,7 +689,7 @@ it("resolves direct stream URLs for exported streamed Audio under HTTP and loads
     platform: "web",
     bundleDebugger: false,
     startupSceneGuid: "scene",
-    renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
+    renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
     scripts: [],
     assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: scene, dependencies: ["bgm"], requiredDependencies: [] },
