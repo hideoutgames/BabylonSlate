@@ -75,5 +75,6 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
       length: call.name.length,
     });
   }
-  return diagnostics;
+  // In source order, as the problem list shows them.
+  return diagnostics.sort((a, b) => a.line - b.line || a.column - b.column);
 }

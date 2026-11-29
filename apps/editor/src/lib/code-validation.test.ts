@@ -81,8 +81,8 @@ describe("reparenting a Code asset", () => {
     expect(moved).toBe(actorSource.replace("extends Actor {", "extends GameInstance {"));
     expect(await problems(moved, "GameInstance")).toEqual({ compiled: false, diagnostics: [
       ["error", "code.foreign_member", 2, 3, 9, "Line 2: Game Instance has no Begin Play; it will never run."],
-      ["error", "code.foreign_member", 10, 3, 9, "Line 10: Game Instance has no Destroyed; it will never run."],
       ["error", "code.super_member", 3, 11, 9, "Line 3: Game Instance has no Begin Play."],
+      ["error", "code.foreign_member", 10, 3, 9, "Line 10: Game Instance has no Destroyed; it will never run."],
       ["error", "code.super_member", 11, 11, 9, "Line 11: Game Instance has no Destroyed."],
     ] });
     const back = codeSourceForParent(moved, tools.analyze(moved, "GameInstance"), "Actor");
