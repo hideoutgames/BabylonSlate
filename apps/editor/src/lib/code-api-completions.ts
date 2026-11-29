@@ -1,7 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import type { NodeApiFunction } from "@haptic/scripting";
-import { codeNodeApi, codeNodeApiMath, codeNodeApiSignature, JS_MATH_MEMBERS } from "./code-api";
+import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, JS_MATH_MEMBERS } from "./code-api";
 
 const MEMBER = /^[\w$]*$/;
 
@@ -64,19 +64,24 @@ function mathCompletions(): Completion[] {
 
 /**
  * Completions for the node API in a Code tab, or null where the caret is not after `Engine.`,
- * `Engine.<Namespace>.` or `Math.`. The API is built on the first such completion.
+ * `Engine.<Namespace>.` or `Math.`. Before the API's idle build has finished, the list comes a turn later,
+ * from the same build finished then.
  */
-export function codeApiCompletions(context: CompletionContext): CompletionResult | null {
+export function codeApiCompletions(context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> {
   const member = context.matchBefore(/(?<![\w$.])Engine\.([A-Za-z_$][\w$]*)\.[\w$]*$/);
-  if (member) {
-    const namespace = /^Engine\.([\w$]+)\./.exec(member.text)![1]!;
-    const options = namespaceFunctions(namespace);
-    if (options.length === 0) return null;
-    return { from: member.from + `Engine.${namespace}.`.length, options, validFor: MEMBER };
-  }
-  const engine = context.matchBefore(/(?<![\w$.])Engine\.[\w$]*$/);
-  if (engine) return { from: engine.from + "Engine.".length, options: namespaceCompletions(), validFor: MEMBER };
-  const mathMember = context.matchBefore(/(?<![\w$.])Math\.[\w$]*$/);
-  if (mathMember) return { from: mathMember.from + "Math.".length, options: mathCompletions(), validFor: MEMBER };
-  return null;
+  const engine = member ? null : context.matchBefore(/(?<![\w$.])Engine\.[\w$]*$/);
+  const mathMember = member || engine ? null : context.matchBefore(/(?<![\w$.])Math\.[\w$]*$/);
+  if (!member && !engine && !mathMember) return null;
+  const list = (): CompletionResult | null => {
+    if (member) {
+      const namespace = /^Engine\.([\w$]+)\./.exec(member.text)![1]!;
+      const options = namespaceFunctions(namespace);
+      if (options.length === 0) return null;
+      return { from: member.from + `Engine.${namespace}.`.length, options, validFor: MEMBER };
+    }
+    if (engine) return { from: engine.from + "Engine.".length, options: namespaceCompletions(), validFor: MEMBER };
+    return { from: mathMember!.from + "Math.".length, options: mathCompletions(), validFor: MEMBER };
+  };
+  if (codeNodeApiReady()) return list();
+  return Promise.resolve().then(() => (context.aborted ? null : list()));
 }

@@ -10,9 +10,9 @@
  * (`code-api.ts` in the runtime). Lines never move: the helpers go above the module and every
  * anchor moves down with it, so an error still names the line the user wrote.
  */
-import type { TrustGatedNode } from "@haptic/core";
+import type { TagRegistry, TrustGatedNode } from "@haptic/core";
 import { nodeApiModule, type NodeApiFunction } from "@haptic/scripting";
-import { codeNodeApi, codeNodeApiMath, JS_MATH_MEMBERS } from "./code-api";
+import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS } from "./code-api";
 import type { CodeCompileResult } from "./code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
 
@@ -31,8 +31,12 @@ interface CodeApiReferences {
   /** `Namespace.function` per `Engine.Namespace.function`, with where each is and whether its function is async. */
   engine: Array<{ key: string; line: number; column: number; inAsync: boolean }>;
   math: Set<string>;
-  dynamic: Set<ApiName>;
-  awaits: Array<{ start: number; end: number }>;
+  /** Each name used as a value, where it is first. */
+  dynamic: Map<ApiName, { line: number; column: number }>;
+  /** Each `await`, and the expression it waits for. */
+  awaits: Array<{ start: number; end: number; argumentStart: number; argumentEnd: number }>;
+  /** Each `for await`, where it is. */
+  forAwaits: Array<{ line: number; column: number }>;
   declared: Set<ApiName>;
 }
 
@@ -89,15 +93,23 @@ function findReferences(program: AstNode): CodeApiReferences {
   const refs: CodeApiReferences = {
     engine: [],
     math: new Set(),
-    dynamic: new Set(),
+    dynamic: new Map(),
     awaits: [],
+    forAwaits: [],
     declared: new Set(NAMES.filter((name) => declared.has(name))),
   };
   const consumed = new Set<AstNode>();
+  const dynamic = (name: ApiName, at: AstNode) => {
+    if (!refs.dynamic.has(name)) refs.dynamic.set(name, { line: at.loc.start.line, column: at.loc.start.column + 1 });
+  };
   const visit = (node: AstNode, parent: AstNode | null, key: string, inAsync: boolean): void => {
     const isFunction = node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
     const async = isFunction ? node.async === true : inAsync;
-    if (node.type === "AwaitExpression") refs.awaits.push({ start: node.start, end: node.end });
+    if (node.type === "AwaitExpression") {
+      const argument = node.argument as AstNode;
+      refs.awaits.push({ start: node.start, end: node.end, argumentStart: argument.start, argumentEnd: argument.end });
+    }
+    if (node.type === "ForOfStatement" && node.await === true) refs.forAwaits.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
     if (node.type === "MemberExpression" && !consumed.has(node)) {
       const object = identifierName(node.object);
       if (object === "Engine" && !refs.declared.has("Engine")) {
@@ -107,18 +119,18 @@ function findReferences(program: AstNode): CodeApiReferences {
         if (namespace && outer) {
           refs.engine.push({ key: `${namespace}.${outer}`, line: node.loc.start.line, column: node.loc.start.column + 1, inAsync });
         } else {
-          refs.dynamic.add("Engine");
+          dynamic("Engine", node);
         }
       } else if (object === "Math" && !refs.declared.has("Math")) {
         consumed.add(node.object as AstNode);
         const member = node.computed ? null : identifierName(node.property);
         if (member) refs.math.add(member);
-        else refs.dynamic.add("Math");
+        else dynamic("Math", node);
       }
     }
     if (node.type === "Identifier" && !consumed.has(node)) {
       const name = String(node.name);
-      if ((name === "Engine" || name === "Math") && !refs.declared.has(name) && isReference(parent, key)) refs.dynamic.add(name);
+      if ((name === "Engine" || name === "Math") && !refs.declared.has(name) && isReference(parent, key)) dynamic(name, node);
     }
     for (const [childKey, child] of Object.entries(node)) {
       if (childKey === "loc") continue;
@@ -134,18 +146,37 @@ function findReferences(program: AstNode): CodeApiReferences {
 }
 
 /** Inserts `text` at stripped-source offsets, last first, so earlier offsets stay valid. */
-function insertAll(source: string, edits: ReadonlyArray<{ at: number; text: string }>): string {
+function insertAll(source: string, edits: ReadonlyArray<{ at: number; text: string; close?: boolean }>): string {
+  // Edits list outer spans before the spans inside them. At one offset, an outer opener goes left of an inner one
+  // and an inner closer left of an outer one; each insertion lands left of those made before it at that offset.
+  const ordered = edits.map((edit, index) => ({ ...edit, index }))
+    .sort((a, b) => b.at - a.at || (a.close ? a.index - b.index : b.index - a.index));
   let out = source;
-  for (const edit of [...edits].sort((a, b) => b.at - a.at)) out = out.slice(0, edit.at) + edit.text + out.slice(edit.at);
+  for (const edit of ordered) out = out.slice(0, edit.at) + edit.text + out.slice(edit.at);
   return out;
+}
+
+/** How the class compiles, besides its source: as the graphs of the same build compile. */
+export interface CodeApiCompileOptions {
+  /** A release export: Development Only nodes' functions are their stripped form, as in graphs. */
+  stripDevelopmentOnly?: boolean;
+  /** The project's Tag table, which the Tags functions compile in. */
+  tagRegistry?: TagRegistry;
 }
 
 /**
  * `result` with the node API functions its source uses, or with the problems that stop it: an
- * `Engine` name that is no engine function, and a function that waits called outside an `async`
- * function (it would hold a context the call has already given back).
+ * `Engine` name that is no engine function, a function that waits called outside an `async`
+ * function (it would hold a context the call has already given back), and `for await`, whose
+ * iterations resume without the call (its awaits are the loop's own, so they cannot be rewritten
+ * on their lines). Using `Engine` or `Math` as a value is a warning: it carries every function.
  */
-export function applyCodeApi(result: CodeCompileResult, analysis: Pick<CodeSourceAnalysis, "stripped">, parse: CodeApiParse): CodeCompileResult {
+export function applyCodeApi(
+  result: CodeCompileResult,
+  analysis: Pick<CodeSourceAnalysis, "stripped">,
+  parse: CodeApiParse,
+  options: CodeApiCompileOptions = {},
+): CodeCompileResult {
   const entry = result.entry;
   if (!entry || !/\b(?:Engine|Math)\b/.test(analysis.stripped)) return result;
   const refs = findReferences(parse(analysis.stripped) as AstNode);
@@ -165,12 +196,35 @@ export function applyCodeApi(result: CodeCompileResult, analysis: Pick<CodeSourc
       });
     }
   }
-  if (diagnostics.length > 0) return { entry: null, diagnostics: [...result.diagnostics, ...diagnostics] };
   const math = codeNodeApiMath();
-  const module = nodeApiModule(api, {
-    engine: refs.dynamic.has("Engine") ? "all" : new Set(refs.engine.map((ref) => ref.key)),
-    math: refs.dynamic.has("Math") ? "all" : new Set([...refs.math].filter((name) => math.has(name))),
-  }, JS_MATH_MEMBERS);
+  const engineKeys = new Set(refs.engine.map((ref) => ref.key));
+  const used = {
+    engine: refs.dynamic.has("Engine") ? "all" as const : engineKeys,
+    math: refs.dynamic.has("Math") ? "all" as const : new Set([...refs.math].filter((name) => math.has(name))),
+  };
+  const usesApi = used.engine === "all" || used.engine.size > 0 || used.math === "all" || used.math.size > 0;
+  if (usesApi) {
+    for (const at of refs.forAwaits) {
+      diagnostics.push({ code: "code.engine_for_await", message: "for await is not supported in Code that calls engine functions; await each value in a loop instead.", line: at.line, column: at.column });
+    }
+  }
+  if (diagnostics.length > 0) return { entry: null, diagnostics: [...result.diagnostics, ...diagnostics] };
+  const warnings: CodeSourceDiagnostic[] = [...refs.dynamic].map(([name, at]) => ({
+    code: "code.engine_value",
+    severity: "warning",
+    message: name === "Engine"
+      ? "Using Engine as a value includes every engine function in this class's compiled code."
+      : "Using Math as a value includes every engine Math function in this class's compiled code.",
+    line: at.line,
+    column: at.column,
+  }));
+  const tags = api.functions.some((fn) => fn.projectTags && (used.engine === "all" || used.engine.has(`${fn.namespace}.${fn.name}`)))
+    ? codeNodeApiTagSources(options.tagRegistry)
+    : undefined;
+  const module = nodeApiModule(api, used, JS_MATH_MEMBERS, {
+    ...(options.stripDevelopmentOnly ? { stripDevelopmentOnly: true } : {}),
+    ...(tags ? { projectTagSources: tags } : {}),
+  });
   if (!module) return result;
 
   // `__define`'s line declares `Engine` and `Math`; every other line keeps its text, awaits aside.
@@ -180,9 +234,13 @@ export function applyCodeApi(result: CodeCompileResult, analysis: Pick<CodeSourc
   lines[0] = `export function __define(${define[1]}, ${CODE_API_SCOPE}) { ${module.declare(CODE_API_SCOPE)}`;
   // The authored lines follow `__define`'s, one module line per stripped line, columns kept.
   const strippedLines = analysis.stripped.split("\n");
+  // `await x` → `scope.resume(scope.save(), await scope.leave(x))`: the call is saved before `x`, let go just
+  // before the wait, and restored first thing after it.
   const rewritten = insertAll(analysis.stripped, refs.awaits.flatMap((span) => [
     { at: span.start, text: `${CODE_API_SCOPE}.resume(${CODE_API_SCOPE}.save(), ` },
-    { at: span.end, text: ")" },
+    { at: span.argumentStart, text: `${CODE_API_SCOPE}.leave(` },
+    { at: span.argumentEnd, text: ")", close: true },
+    { at: span.end, text: ")", close: true },
   ])).split("\n");
   if (rewritten.length !== strippedLines.length) throw new Error("Rewriting awaits moved a line.");
   for (let index = 0; index < strippedLines.length; index++) {
@@ -196,6 +254,7 @@ export function applyCodeApi(result: CodeCompileResult, analysis: Pick<CodeSourc
   const trustGatedNodes: TrustGatedNode[] = [...(entry.trustGatedNodes ?? []), ...module.trustGatedNodes];
   return {
     ...result,
+    diagnostics: [...result.diagnostics, ...warnings],
     entry: {
       ...entry,
       source: [...prefix, ...lines].join("\n"),

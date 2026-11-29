@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createDefaultScene } from "@haptic/core";
-import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
+import { EngineObject } from "@haptic/object-model";
+import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, ScriptHost, type RuntimeDriver, type ScriptHostServices } from "@haptic/runtime";
 import { compileGraph, NodeRegistry, pinFieldName, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi, codeNodeApiBuildMs } from "./code-api";
 import { loadCodeTools } from "./code-tools";
-import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeConsoleCommand } from "./code-compile";
+import { compileCodeDocumentsWith, type CodeCompileOptions } from "../services/code-compiler";
 import { trustGateFindings } from "../services/trust-gate";
 
 async function compile(name: string, source: string) {
@@ -87,7 +89,10 @@ describe("the node API in a Code class", () => {
     this.log(typeof Engine[ns].lerp, typeof Engine.Actor);
   }
 }`);
-    expect(diagnostics).toEqual([]);
+    // It still compiles, with a warning at the first such use.
+    expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.bodyColumn, entry.message])).toEqual([
+      ["warning", "code.engine_value", 4, 21, "Line 4: Using Engine as a value includes every engine function in this class's compiled code."],
+    ]);
     expect(included(bundles[0]!.source)).toHaveLength(api.functions.length);
     const { runtime, logs } = await session(bundles);
     try {
@@ -185,7 +190,7 @@ describe("Math in Code", () => {
     this.log(Engine.Math.sqrt(-4), Engine.Math.round(-2.5), Object.getPrototypeOf(Math) === globalThis.Math);
   }
 }`);
-    expect(diagnostics).toEqual([]);
+    expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine])).toEqual([["warning", "code.engine_value", 8]]);
     const { runtime, logs } = await session(bundles);
     try {
       runtime.spawnScriptedActor({ classId: "Maths" });
@@ -459,5 +464,151 @@ describe("node functions and graph nodes", () => {
     // Spawn Actor (Blocking) made one Actor, which Destroy Actor removed again.
     expect(fromCode.slice(32, 36)).toEqual(["<Spawnable>", ["<Spawnable>"], undefined, ["<Spawnable>"]]);
     expect(fromCode.at(-1)).toBe(0);
+  });
+});
+
+/** A bare script host, as the engine's systems call classes of the other bases. */
+async function bareHost(bundles: ScriptBundleEntry[]) {
+  const logs: string[] = [];
+  const errors: string[] = [];
+  const services: ScriptHostServices = {
+    log: (severity, category, message) => {
+      if (category === "Code") logs.push(message);
+      else if (severity === "error") errors.push(message);
+    },
+    print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
+    delay: async () => {}, reportError: (error) => { errors.push(String(error)); },
+  };
+  const host = new ScriptHost(services);
+  await host.replaceScripts(bundles);
+  return { host, logs, errors };
+}
+
+async function compileWith(name: string, parent: string, source: string, options: Partial<CodeCompileOptions> = {}) {
+  const tools = await loadCodeTools();
+  return compileCodeDocumentsWith(tools, [{
+    path: `assets/${name}.code.hasset`,
+    parentClassId: parent,
+    content: { source, tickEnabled: true, tickInterval: 0, defaults: {} },
+  }], { parentOf: () => parent, codeClassIds: new Set([name]), ...options });
+}
+
+describe("engine functions in classes of every base", () => {
+  it("run in a Debug Command, which has no object: a Self default is the normal null-target error", async () => {
+    const { bundles, diagnostics } = await compileWith("Cmd", "DebugCommand", `export default class Cmd extends DebugCommand {
+  run() {
+    this.log(Math.lerp(0, 10, 0.5), Engine.String.toUpper("cmd"));
+    const at = Engine.Transform.getActorLocation();
+    this.log("after", at.x, at.y, at.z);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+      consoleCommands: [{ ...codeConsoleCommand("Cmd", { params: [] }), classId: "Cmd", assetGuid: "assets/Cmd.code.hasset" }],
+    });
+    await runtime.loadScripts(bundles);
+    runtime.start();
+    try {
+      expect(runtime.executeConsoleCommand("cmd")).toEqual({ success: true, output: "" });
+      expect(commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : [])).toEqual(["5 CMD", "after 0 0 0"]);
+      expect(commands.flatMap((command) => command.type === "log" && command.severity === "error" ? [command.message] : []))
+        .toEqual(["Engine.Transform.getActorLocation: Get Actor Location (Target) tried to access null."]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("run in a Behaviour Tree task, finishing it and using its blackboard", async () => {
+    const { bundles, diagnostics } = await compileWith("Task", "BTTask", `export default class Task extends BTTask {
+  activate() {
+    Engine.BehaviourTree.setBlackboard("Target", 3);
+    this.log("read", Engine.BehaviourTree.getBlackboard("Target"));
+    Engine.BehaviourTree.finishExecute(true);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { host, logs, errors } = await bareHost(bundles);
+    const board = new Map<string, unknown>();
+    const finished: string[] = [];
+    const extras = {
+      btFinish: (result: string) => { finished.push(result); }, btEvaluate: () => {},
+      getBlackboard: (key: string) => board.get(key), setBlackboard: (key: string, value: unknown) => { board.set(key, value); },
+    };
+    host.invokeBtEvent("Task", "onActivate", new EngineObject({ classId: "Actor", guid: "ai" }) as never, 0, extras as never);
+    expect(errors).toEqual([]);
+    expect(logs).toEqual(["read 3"]);
+    expect(finished).toEqual(["success"]);
+  });
+});
+
+describe("for await in Code", () => {
+  it("is an error where the code calls engine functions, whose iterations would resume without the call", async () => {
+    const source = (body: string) => `export default class Loop extends Actor {
+  async beginPlay() {
+    for await (const value of [1, 2]) this.log(value);
+    ${body}
+  }
+}`;
+    const { bundles, diagnostics } = await compile("Loop", source("Engine.Transform.getActorLocation(this.self);"));
+    expect(bundles).toEqual([]);
+    expect(diagnostics.map((entry) => [entry.code, entry.bodyLine, entry.message])).toEqual([
+      ["code.engine_for_await", 3, "Line 3: for await is not supported in Code that calls engine functions; await each value in a loop instead."],
+    ]);
+    // Without engine functions nothing depends on the call, and the loop compiles.
+    expect((await compile("Loop", source(""))).diagnostics).toEqual([]);
+  });
+});
+
+describe("Development Only engine functions", () => {
+  it("are stripped in a release export as the graph compile strips their nodes, and run otherwise", async () => {
+    const source = `export default class Dev extends Actor {
+  beginPlay() {
+    Engine.Debug.printString("dev only", "dev", 5);
+    this.log("ran");
+  }
+}`;
+    const run = async (options: Partial<CodeCompileOptions>) => {
+      const { bundles, diagnostics } = await compileWith("Dev", "Actor", source, options);
+      expect(diagnostics).toEqual([]);
+      const { runtime, commands, logs } = await session(bundles);
+      try {
+        runtime.spawnScriptedActor({ classId: "Dev" });
+        return { printed: commands.filter((command) => JSON.stringify(command).includes("dev only")).length, logs: logs() };
+      } finally {
+        runtime.stop();
+      }
+    };
+    // The export's options: stripDevelopmentOnly is what a release export without the debugger passes.
+    expect(await run({ stripDevelopmentOnly: true })).toEqual({ printed: 0, logs: ["ran"] });
+    expect(await run({})).toEqual({ printed: 1, logs: ["ran"] });
+  });
+});
+
+describe("Tags functions", () => {
+  const tagRegistry = { tags: [{ id: 1, path: "Enemy", parentId: 0 }, { id: 2, path: "Enemy.Boss", parentId: 1 }], nextId: 3 };
+  const source = `export default class Tagged extends Actor {
+  beginPlay() {
+    this.log(Engine.Tags.matchesTag(2, 1), Engine.Tags.toStringTag(2), Engine.Tags.isValidTag(7),
+      Engine.Tags.hasTag(Engine.Tags.makeTagContainerFromArray([2]), 1));
+  }
+}`;
+
+  it("compile the project's Tag table in, so tags are the values graph pins carry", async () => {
+    const run = async (options: Partial<CodeCompileOptions>) => {
+      const { bundles, diagnostics } = await compileWith("Tagged", "Actor", source, options);
+      expect(diagnostics).toEqual([]);
+      const { runtime, logs } = await session(bundles);
+      try {
+        runtime.spawnScriptedActor({ classId: "Tagged" });
+        return logs();
+      } finally {
+        runtime.stop();
+      }
+    };
+    expect(await run({ tagRegistry })).toEqual(["true Enemy.Boss false true"]);
+    // Another project's table: no such tags.
+    expect(await run({ tagRegistry: { tags: [], nextId: 1 } })).toEqual(["false  false false"]);
   });
 });

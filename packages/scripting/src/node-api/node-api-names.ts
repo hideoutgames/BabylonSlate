@@ -45,11 +45,14 @@ export const NODE_API_NAMESPACES: Readonly<Record<string, string>> = {
   rotator: "Rotator",
   "save-game": "SaveGame",
   scalability: "Scalability",
+  "behaviour-tree": "BehaviourTree",
+  "rich-text": "RichText",
   scene: "Scene",
   "scene-layer": "SceneLayer",
   string: "String",
   subsystem: "Subsystem",
   system: "System",
+  tags: "Tags",
   time: "Time",
   timeline: "Timeline",
   timers: "Timers",
@@ -68,9 +71,6 @@ export const NODE_API_EXCLUDED_CATEGORIES: Readonly<Record<string, string>> = {
   select: "Select: use the conditional operator (a ? b : c).",
   struct: "Make and Break Structure: use object literals and property access.",
   editor: "Editor only: games never run these nodes.",
-  "behaviour-tree": "Behaviour Tree task, decorator and service Classes only, which a Code class cannot be.",
-  "rich-text": "Rich Text custom Appear Mode Classes only, which a Code class cannot be.",
-  tags: "Tags compile the project's Tag table into the script, which the node API is built without.",
 };
 
 /** Words split from a title or pin name: letters and digits, everything else separates them. */

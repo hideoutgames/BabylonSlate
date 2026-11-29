@@ -125,6 +125,15 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setChannelVolume`](class/set-channel-volume.md)`(channel: Asset<AudioChannel>, volume?: Float)` | `void` | Sets the volume of an Audio Channel for the current session. |
 | [`setGlobalVolume`](class/set-global-volume.md)`(volume?: Float)` | `void` | Sets the master volume of the selected Audio Mixer for the current session. |
 
+## BehaviourTree
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| [`finishExecute`](class/finish-execute.md)`(success?: Bool)` | `void` | Ends the running task with success or failure. |
+| [`returnCondition`](class/return-condition.md)`(condition?: Bool)` | `void` | Sets whether the decorator lets its branch run. |
+| [`getBlackboard`](class/get-blackboard.md)`(key: String)` | `any` | Returns the value stored under a key in the tree's Blackboard. |
+| [`setBlackboard`](class/set-blackboard.md)`(key: String, value: any)` | `void` | Stores a value under a key in the tree's Blackboard. |
+
 ## Camera
 
 | Function | Returns | Description |
@@ -236,6 +245,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`print`](class/print.md)`(value?: any, key?: String, duration?: Float, color?: Color)` | `void` | Shows any value on screen during Play. |
 | [`printString`](class/print-string.md)`(inString?: String, key?: String, duration?: Float, color?: Color)` | `void` | Shows a string on screen during Play. |
 | [`executeConsoleCommand`](class/execute-console-command.md)`(command: String)` | `Promise<{ output: String, error: String }>` | Runs a console command and waits for it to finish. Waits: use `await`. |
+| [`reportCommand`](class/report-command.md)`(success: Bool, output: String)` | `void` | Sets the result of the running console command. |
 | [`drawDebugLine`](class/draw-debug-line.md)`(start?: Vector3, end?: Vector3, thickness?: Float, color?: Color, duration?: Float)` | `void` | Draws a line between two world positions. |
 | [`drawDebugPoint`](class/draw-debug-point.md)`(position?: Vector3, size?: Float, color?: Color, duration?: Float)` | `void` | Draws a small three-axis cross at a world position. |
 | [`drawDebugBox`](class/draw-debug-box.md)`(center?: Vector3, extent?: Vector3, rotation?: Rotator, color?: Color, duration?: Float)` | `void` | Draws a wireframe box at a world position. |
@@ -574,6 +584,12 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`getCaptureFarClip`](class/get-capture-far-clip.md)`(capture: RenderTargetCapture)` | `Float` | Returns the far clip distance of a capture actor's camera. |
 | [`setCaptureFarClip`](class/set-capture-far-clip.md)`(capture: RenderTargetCapture, farClip: Float)` | `void` | Sets the far clip distance of a capture actor's camera. |
 
+## RichText
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| [`getTagValue`](class/get-tag-value.md)`(key: String)` | `String` | The value the current tag sets for Key: a keyword Get Keys lists, or in Decorate any keyword of the tag. Empty when it sets none. |
+
 ## Rotator
 
 | Function | Returns | Description |
@@ -697,6 +713,37 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setGamePaused`](class/set-game-paused.md)`(paused?: Bool)` | `void` | Pauses or resumes the game from the next step. While paused, only the Game Instance, actors and Scene Layers with Tick On Pause keep ticking. |
 | [`isGamePaused`](class/is-game-paused.md)`()` | `Bool` | Returns true while the game is paused by Set Game Paused. |
 | [`quitGame`](class/quit-game.md)`()` | `void` | Ends the game after the current step: Play stops in the editor, and an exported game stops. |
+
+## Tags
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| [`getActorTags`](class/get-actor-tags.md)`(target?: Actor)` | `TagContainer` | Returns the actor's Tags: its Class's Tags, the placed actor's own, or what scripts set since. |
+| [`actorHasTag`](class/actor-has-tag.md)`(target?: Actor, tag?: Tag, exactMatch?: Bool)` | `Bool` | True when one of the actor's Tags is Tag or, unless Exact Match is on, a child of it. |
+| [`addActorTag`](class/add-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Gives the actor Tag for the rest of its life, unless removed. |
+| [`removeActorTag`](class/remove-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Takes Tag off the actor; its child Tags stay. |
+| [`getAllActorsWithTag`](class/get-all-actors-with-tag.md)`(tag?: Tag, exactMatch?: Bool)` | `Actor[]` | Returns every actor with Tag or, unless Exact Match is on, a child of it, in spawn order. |
+| [`makeTag`](class/make-tag.md)`(tag?: Tag)` | `Tag` | A Tag selected from the project registry. |
+| [`makeTagContainer`](class/make-tagcontainer.md)`(tags?: TagContainer)` | `TagContainer` | A collection of explicitly selected Tags. |
+| [`makeTagContainerFromArray`](class/make-tagcontainer-from-array.md)`(tags?: Tag[])` | `TagContainer` | Returns a TagContainer built from an array of Tags. |
+| [`getTags`](class/get-tags.md)`(container?: TagContainer)` | `Tag[]` | Returns the Tags held in a TagContainer as an array. |
+| [`equalTag`](class/equal-tag.md)`(a?: Tag, b?: Tag)` | `Bool` | Returns true when two Tags are the same Tag. |
+| [`notEqualTag`](class/not-equal-tag.md)`(a?: Tag, b?: Tag)` | `Bool` | Returns true when two Tags are different Tags. |
+| [`matchesTag`](class/matches-tag.md)`(tag?: Tag, query?: Tag, exactMatch?: Bool)` | `Bool` | A child Tag matches its parent categories unless Exact Match is enabled. |
+| [`isValidTag`](class/is-valid-tag.md)`(tag?: Tag)` | `Bool` | Returns true when a Tag exists in the project's Tags. |
+| [`toStringTag`](class/to-string-tag.md)`(tag?: Tag)` | `String` | Returns the full dotted path of a Tag as text. |
+| [`hasTag`](class/has-tag.md)`(container?: TagContainer, tag?: Tag, exactMatch?: Bool)` | `Bool` | True for the Tag or one of its children. |
+| [`hasAnyTags`](class/has-any-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | True when at least one query Tag matches; empty queries return false. |
+| [`hasAllTags`](class/has-all-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | True when every query Tag matches; empty queries return true. |
+| [`addTag`](class/add-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Adds a unique Tag in a new container. Assign the result to retain the change. |
+| [`removeTag`](class/remove-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Removes an explicit Tag in a new container. Assign the result to retain the change. |
+| [`clearTagContainer`](class/clear-tagcontainer.md)`(container?: TagContainer)` | `TagContainer` | Returns a new, empty TagContainer, whatever the input holds. |
+| [`getTagCount`](class/get-tag-count.md)`(container?: TagContainer)` | `Int` | Returns how many Tags a TagContainer holds. |
+| [`isTagContainerEmpty`](class/is-tagcontainer-empty.md)`(container?: TagContainer)` | `Bool` | Returns true when a TagContainer holds no Tags. |
+| [`equalTagContainer`](class/equal-tagcontainer.md)`(a?: TagContainer, b?: TagContainer)` | `Bool` | Returns true when two TagContainers hold exactly the same Tags. |
+| [`unionTags`](class/union-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Tags in either container. |
+| [`intersectTags`](class/intersect-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Tags in both containers. |
+| [`differenceTags`](class/difference-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Tags of the first that are not in the second. |
 
 ## Time
 

@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { CompletionContext, type Completion } from "@codemirror/autocomplete";
+import { CompletionContext, type Completion, type CompletionResult } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { codeCompletionSource } from "./code-completions";
 
 /** The Code tab's completions at the end of `doc`, through its completion source. */
-function complete(doc: string) {
+async function complete(doc: string): Promise<CompletionResult | null> {
   const state = EditorState.create({ doc });
-  return codeCompletionSource(null)(new CompletionContext(state, state.doc.length, false));
+  return await codeCompletionSource(null)(new CompletionContext(state, state.doc.length, false));
 }
 
-function option(result: ReturnType<typeof complete>, label: string): Completion {
+function option(result: CompletionResult | null, label: string): Completion {
   const found = result?.options.find((entry) => entry.label === label);
   expect(found, label).toBeDefined();
   return found!;
 }
 
 describe("node API completions in a Code tab", () => {
-  it("list the namespaces after Engine.", () => {
-    const result = complete("  beginPlay() {\n    Engine.");
+  it("list the namespaces after Engine.", async () => {
+    const result = await complete("  beginPlay() {\n    Engine.");
     expect(result?.from).toBe(27);
     const labels = result?.options.map((entry) => entry.label) ?? [];
     expect(labels).toEqual(expect.arrayContaining(["Actor", "Transform", "Math", "Physics", "Audio", "Timers"]));
@@ -26,8 +26,8 @@ describe("node API completions in a Code tab", () => {
     expect(option(result, "Timers")).toMatchObject({ type: "namespace", detail: expect.stringMatching(/^\d+ functions$/) });
   });
 
-  it("list a namespace's functions with their signature and description", () => {
-    const result = complete("Engine.Transform.setA");
+  it("list a namespace's functions with their signature and description", async () => {
+    const result = await complete("Engine.Transform.setA");
     expect(result?.from).toBe("Engine.Transform.".length);
     expect(option(result, "setActorLocation")).toMatchObject({
       type: "function",
@@ -35,12 +35,12 @@ describe("node API completions in a Code tab", () => {
     });
     expect(option(result, "getActorLocation").detail).toBe("(target?: Actor) => Vector3");
     expect(String(option(result, "getActorLocation").info)).not.toBe("");
-    expect(option(complete("Engine.Timers."), "delay").detail).toBe("(duration: Float) => Promise<void>");
-    expect(complete("Engine.Nowhere.")).toBeNull();
+    expect(option(await complete("Engine.Timers."), "delay").detail).toBe("(duration: Float) => Promise<void>");
+    expect(await complete("Engine.Nowhere.")).toBeNull();
   });
 
-  it("list JavaScript's Math members and the engine's additions after Math.", () => {
-    const result = complete("const x = Math.");
+  it("list JavaScript's Math members and the engine's additions after Math.", async () => {
+    const result = await complete("const x = Math.");
     const labels = result?.options.map((entry) => entry.label) ?? [];
     expect(labels).toEqual(expect.arrayContaining(["PI", "floor", "max", "lerp", "clamp", "normalizeVector3", "combineRotators"]));
     expect(option(result, "max").detail).toBe("JavaScript");
@@ -49,17 +49,17 @@ describe("node API completions in a Code tab", () => {
     expect(labels.filter((label) => label === "max")).toHaveLength(1);
   });
 
-  it("leave other members to the rest of the source", () => {
-    expect(complete("this.Engine.")?.options.some((entry) => entry.label === "Actor")).toBeFalsy();
-    expect(complete("this.ctx.")?.options.some((entry) => entry.label === "delay")).toBe(true);
+  it("leave other members to the rest of the source", async () => {
+    expect((await complete("this.Engine."))?.options.some((entry) => entry.label === "Actor")).toBeFalsy();
+    expect((await complete("this.ctx."))?.options.some((entry) => entry.label === "delay")).toBe(true);
   });
 
-  it("write a call with the caret between its parentheses", () => {
+  it("write a call with the caret between its parentheses", async () => {
     const specs: unknown[] = [];
     const view = { dispatch: (spec: unknown) => specs.push(spec) } as unknown as EditorView;
-    const lerp = option(complete("Math.le"), "lerp");
+    const lerp = option(await complete("Math.le"), "lerp");
     (lerp.apply as (view: EditorView, completion: Completion, from: number, to: number) => void)(view, lerp, 5, 7);
-    const random = option(complete("Math."), "random");
+    const random = option(await complete("Math."), "random");
     (random.apply as (view: EditorView, completion: Completion, from: number, to: number) => void)(view, random, 5, 5);
     expect(specs).toEqual([
       { changes: { from: 5, to: 7, insert: "lerp()" }, selection: { anchor: 10 }, userEvent: "input.complete" },

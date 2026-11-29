@@ -123,8 +123,11 @@ async beginPlay() {
 - **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
 - **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it; it returns a changed copy, as the node does.
 - **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: `Engine.Math.add({ x: 1, y: 2 }, 3)`.
+- **Tags** functions take and return Tags as graphs hold them, such as a Tag variable's value, and know your project's Tags: `Engine.Tags.matchesTag(this.team, this.enemyTag)`.
+- **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
+- Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
 
-Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. Typing `Engine.` in the **Code** window lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
+Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing `Engine.` in the **Code** window lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
 
 ### Math
 
@@ -137,7 +140,7 @@ Some nodes have no function, because code already has a way to do it or because 
 - Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods.
 - Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
 - Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes, **Math Expression** and the Save Game field nodes, and nodes that write a variable passed by reference, such as the seeded **Random** nodes.
-- **Tags** nodes, Animation Graph, Behaviour Tree and Rich Text nodes, editor-only nodes and nodes that extensions add.
+- Animation Graph nodes, editor-only nodes and nodes that extensions add.
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
 

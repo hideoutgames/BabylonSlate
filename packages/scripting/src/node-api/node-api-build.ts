@@ -9,7 +9,8 @@
  * code hoisted, so each function is a self-contained expression. Nothing but the registry's own
  * code generation reaches the text: no asset data is read.
  */
-import type { TrustGateKind } from "@haptic/core";
+import type { TagRegistry, TrustGateKind } from "@haptic/core";
+import { isDevelopmentOnlyByDefaultTypeId } from "../development-only";
 import { COW_HELPERS, mayBeCowContainer } from "../cow-helpers";
 import { compileGraph } from "../compile";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "../ir";
@@ -53,6 +54,13 @@ export interface NodeApiFunction {
   source: string;
   /** Whether its code reads the script context: pure math does not, so it runs outside a call too. */
   usesContext: boolean;
+  /**
+   * A Development Only node's function as a release export compiles it (`stripDevelopmentOnly`): the node
+   * stripped, its outputs their type defaults. Absent for every other node.
+   */
+  strippedSource?: string;
+  /** Whether its code holds the project's Tag table (a Tags node): each project compiles its own (`NodeApiOptions.tagRegistry`). */
+  projectTags?: true;
 }
 
 /** A registry node that has no function, and why. */
@@ -187,7 +195,6 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
   if (def.id.startsWith("anim.") && !def.id.startsWith("anim.actor.")) {
     return "Animation Graph scripts only (state facts, transition rules, poses), which a Code class is not.";
   }
-  if (def.id === "debug.reportCommand") return "Debug Command Classes only, which a Code class cannot be.";
   if (def.structuredFlow) return "Flow control: use if, switch, loops and await.";
   const execIn = pins.filter((pin) => pin.kind === "exec" && pin.direction === "in");
   const execOut = pins.filter((pin) => pin.kind === "exec" && pin.direction === "out");
@@ -339,7 +346,7 @@ function readsContext(source: string): boolean {
   return /\bctx\b/.test(source.replace(/function \(ctx(?:, __arg_\d+)*\)/g, "").replace(/__form\d+\(ctx,/g, "("));
 }
 
-type Compiled = { source: string; async: boolean; trust?: TrustGateKind };
+type Compiled = { source: string; async: boolean; trust?: TrustGateKind; strippedSource?: string };
 
 function compileNodeFunction(
   registry: NodeRegistry,
@@ -347,24 +354,50 @@ function compileNodeFunction(
   properties: Record<string, unknown>,
   label: string,
   latent: { driver: string },
+  tagRegistry?: TagRegistry,
 ): Compiled {
   const pins = def.pins(properties);
   const graph = functionGraph(def, properties, pins);
-  const result = compileGraph(graph, { assetGuid: "haptic-node-api", registry, className: label, exportName: "run" });
+  const compile = (stripDevelopmentOnly: boolean) =>
+    compileGraph(graph, { assetGuid: "haptic-node-api", registry, className: label, exportName: "run", tagRegistry, stripDevelopmentOnly });
+  const result = compile(false);
   const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in").length;
   const trust = trustGateOf(def, { properties });
+  // A release export strips a Development Only node, as it does in a graph; its function becomes that stripped form.
+  const stripped = isDevelopmentOnlyByDefaultTypeId(def.id) ? functionSource(compile(true).source, inputs, latent) : undefined;
   return {
     source: functionSource(result.source, inputs, latent),
     async: result.isAsync,
     ...(trust ? { trust } : {}),
+    ...(stripped !== undefined ? { strippedSource: stripped } : {}),
   };
+}
+
+/** What a build covers and compiles against. */
+export interface NodeApiOptions {
+  /**
+   * The project's Tag table, which Tags nodes compile into their code. Without it they compile against an empty
+   * table: right for names and signatures, and the session-wide API; a project's Code gets its own (`projectTags`).
+   */
+  tagRegistry?: TagRegistry;
+  /** Only these nodes (by definition); the rest are neither functions nor exclusions. */
+  only?: (def: NodeDefinition) => boolean;
 }
 
 /**
  * Builds the node API from `source` (the default node registry). Deterministic: the same registry
  * gives the same functions, in registry order, and the same exclusions.
  */
-export function buildNodeApi(source: NodeRegistry): NodeApi {
+export function buildNodeApi(source: NodeRegistry, options: NodeApiOptions = {}): NodeApi {
+  const steps = nodeApiBuilder(source, options);
+  for (let step = steps.next(); ; step = steps.next()) if (step.done) return step.value;
+}
+
+/**
+ * `buildNodeApi` one node at a time: each `next()` handles one registry node, so a caller can spread the build
+ * over idle time and finish it at once when it is needed (the same generator, so nothing is built twice).
+ */
+export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = {}): Generator<void, NodeApi, void> {
   const registry = new NodeRegistry();
   registry.registerAll(source.list());
   registry.registerAll(API_NODES);
@@ -373,6 +406,8 @@ export function buildNodeApi(source: NodeRegistry): NodeApi {
   const exclude = (def: NodeDefinition, reason: string) => excluded.push({ id: def.id, title: def.title, reason });
   const latent = { driver: "" };
   for (const def of source.list()) {
+    if (options.only && !options.only(def)) continue;
+    yield;
     const namespace = NODE_API_NAMESPACES[def.category];
     let pins: GraphPin[];
     const pinReads = new Set<string>();
@@ -411,7 +446,7 @@ export function buildNodeApi(source: NodeRegistry): NodeApi {
     }
     let compiled: Compiled;
     try {
-      compiled = compileNodeFunction(registry, def, {}, label, latent);
+      compiled = compileNodeFunction(registry, def, {}, label, latent, options.tagRegistry);
     } catch (error) {
       exclude(def, `Does not compile on its own: ${error instanceof Error ? error.message : String(error)}`);
       continue;
@@ -420,7 +455,7 @@ export function buildNodeApi(source: NodeRegistry): NodeApi {
       exclude(def, "Only builds or reads an object from its inputs: use an object literal or property access.");
       continue;
     }
-    functions.push(describe(def, pins, namespace, name, compiled));
+    functions.push({ ...describe(def, pins, namespace, name, compiled), ...(def.id.startsWith("tags.") ? { projectTags: true as const } : {}) });
   }
   return { functions, excluded, latentDriver: latent.driver };
 }
@@ -452,6 +487,7 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
     ...(compiled.trust ? { trust: compiled.trust } : {}),
     source: compiled.source,
     usesContext: readsContext(compiled.source),
+    ...(compiled.strippedSource !== undefined ? { strippedSource: compiled.strippedSource } : {}),
   };
 }
 

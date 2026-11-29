@@ -204,7 +204,7 @@ describe("Code assets", () => {
       content: { source, tickEnabled: true, tickInterval: data, defaults: { speed: data, [String(data)]: data } },
     }], { parentOf: () => null, codeClassIds: new Set() });
     const hostile = compileAs(`assets/${HOSTILE}.code.hasset`, HOSTILE, HOSTILE);
-    expect(hostile.diagnostics).toEqual([]);
+    expect(hostile.diagnostics.map((entry) => entry.code)).toEqual(["code.engine_value"]);
     const module = hostile.bundles[0]!.source;
     expect(module).toContain("function __hapticCodeApi(scope) {");
     expect(injection(module)).toBeNull();

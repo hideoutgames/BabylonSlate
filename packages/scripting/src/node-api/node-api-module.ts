@@ -45,8 +45,21 @@ export function nodeApiMathFunctions(api: NodeApi, jsMembers: ReadonlySet<string
   return math;
 }
 
+/** How the module's functions are compiled for this build. */
+export interface NodeApiModuleOptions {
+  /** A release export: Development Only nodes' functions take their stripped form, as the graph compile strips them. */
+  stripDevelopmentOnly?: boolean;
+  /** The project's own compile of each function that holds its Tag table (`NodeApiFunction.projectTags`), by node id. */
+  projectTagSources?: ReadonlyMap<string, string>;
+}
+
 /** The functions of `use` (null when it names none), Engine's in API order, then Math's own. */
-export function nodeApiModule(api: NodeApi, use: NodeApiUse, jsMathMembers: ReadonlySet<string>): NodeApiModule | null {
+export function nodeApiModule(
+  api: NodeApi,
+  use: NodeApiUse,
+  jsMathMembers: ReadonlySet<string>,
+  options: NodeApiModuleOptions = {},
+): NodeApiModule | null {
   const math = nodeApiMathFunctions(api, jsMathMembers);
   const engineFns = use.engine === "all"
     ? api.functions
@@ -67,7 +80,10 @@ export function nodeApiModule(api: NodeApi, use: NodeApiUse, jsMathMembers: Read
   const lines: string[] = [];
   if (functions.some((fn) => fn.async)) lines.push(api.latentDriver);
   for (const fn of functions) {
-    lines.push(`/* Engine.${fn.namespace}.${fn.name} */`, `const ${constant.get(fn)} = ${fn.source};`);
+    const source = options.stripDevelopmentOnly && fn.strippedSource !== undefined
+      ? fn.strippedSource
+      : fn.projectTags ? options.projectTagSources?.get(fn.id) ?? fn.source : fn.source;
+    lines.push(`/* Engine.${fn.namespace}.${fn.name} */`, `const ${constant.get(fn)} = ${source};`);
   }
   lines.push("function __hapticCodeApi(scope) {");
   if (wantsEngine) {

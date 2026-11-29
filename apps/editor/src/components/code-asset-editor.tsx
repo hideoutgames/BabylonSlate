@@ -19,6 +19,7 @@ import { asRecord } from "../lib/as-record";
 import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { codeFieldType } from "../lib/code-compile";
+import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
 import { codeEngineMembersFor } from "../lib/code-members";
 import type { CodeAncestorMethod, CodeParentMembers } from "../lib/code-override-completions";
@@ -122,6 +123,8 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   const [jumpLine, setJumpLine] = useState<number | undefined>(undefined);
   const validation = useOptionalValidation();
   const setDiagnostics = validation?.setDiagnostics;
+  // The engine functions Code calls are built in idle time once a Code tab shows, before the first completion.
+  useEffect(() => void scheduleCodeNodeApiBuild(), []);
 
   useEffect(() => {
     if (draft === code.source) return;
