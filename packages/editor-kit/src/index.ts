@@ -225,7 +225,6 @@ export {
 export { RangeField, type RangeFieldProps } from "./range-field";
 export {
   AlignmentControl,
-  alignmentGlyphIcon,
   type AlignmentAxis,
   type AlignmentControlProps,
   type AlignmentGlyph,

@@ -77,7 +77,7 @@ const TEXT_GLYPHS: Record<AlignmentGlyph, LucideIcon> = {
 };
 
 /** The icon an alignment option shows. */
-export function alignmentGlyphIcon(axis: AlignmentAxis, glyph: AlignmentGlyph, variant: "layout" | "text" = "layout"): LucideIcon {
+function alignmentGlyphIcon(axis: AlignmentAxis, glyph: AlignmentGlyph, variant: "layout" | "text" = "layout"): LucideIcon {
   return variant === "text" && axis === "horizontal" ? TEXT_GLYPHS[glyph] : LAYOUT_GLYPHS[axis][glyph];
 }
 
