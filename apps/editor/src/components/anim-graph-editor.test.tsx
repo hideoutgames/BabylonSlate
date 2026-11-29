@@ -395,6 +395,30 @@ describe("AnimGraphEditor", () => {
     ]);
   });
 
+  it("asks before removing a variable a transition rule reads, then removes it", () => {
+    const doc = locoGraph();
+    doc.variables = [{ id: "var-speed", name: "Speed", typeId: "float", defaultValue: 0 }];
+    machineOf(doc).transitions[0]!.ruleGraph.nodes.push({
+      id: "get-speed-rule",
+      type: "variables.get",
+      position: { x: 0, y: 0 },
+      data: { variableId: "var-speed", variableName: "Speed", typeId: "float" },
+    });
+    store.reset(doc as unknown as Record<string, unknown>);
+    store.applyAssetDocumentChange.mockClear();
+    render(
+      <DocumentWorkspaceProvider documentId={DOC_ID}>
+        <AnimGraphEditingProvider><AnimGraphVariablesPanel {...panelProps} /></AnimGraphEditingProvider>
+      </DocumentWorkspaceProvider>,
+    );
+    fireEvent.click(screen.getByTestId("anim-graph-variable-remove-var-speed"));
+    expect(screen.getByRole("heading", { name: "Delete Speed?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Loco (This Asset)1");
+    expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(lastCommit().variables).toEqual([]);
+  });
+
   it("stores TagContainer selection on an Animation Graph variable", () => {
     const doc = createDefaultAnimGraph();
     doc.variables = [{ id: "allowed", name: "Allowed", typeId: "struct", typeClassId: "engine:TagContainer", defaultValue: { Tags: [] } }];

@@ -23,9 +23,11 @@ import { useSceneEditing } from "../context/scene-editing-context";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import {
   PREFAB_ROOT_ID,
+  componentSubtreeIds,
   prefabChildrenByParent,
   type PrefabComponentView,
 } from "../lib/prefab-preview";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { applyPrefabTreeSelect } from "../lib/prefab-tree-select";
 import { IconActionButton } from "../components/icon-action-button";
 import { AddComponentMenu } from "../components/add-component-menu";
@@ -236,11 +238,37 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     addTarget ? prefabComponentLabelParts(addTarget).name : "Prefab Root"
   }`;
 
+  // A Class's graphs reach its components by id; Prefab assets hold no logic.
+  const ownClassId = useMemo(() => {
+    const indexed = listedAssets.find((asset) => asset.path === docPath);
+    return indexed?.header.type === "Class" ? classIdFromClassAsset(indexed) : undefined;
+  }, [docPath, listedAssets]);
+  const deleteCheck = useDeleteWithReferenceCheck();
+  /** Delete the selection, asking first when graphs use one of the components going with it. */
+  const deleteSelected = () => {
+    const doomed = new Set<string>();
+    for (const id of selectedIds) {
+      if (id === PREFAB_ROOT_ID) continue;
+      if (components.find((component) => component.id === id)?.inheritedFrom) continue;
+      for (const doomedId of componentSubtreeIds(components, id)) doomed.add(doomedId);
+    }
+    const single = selectedIds.length === 1 ? components.find((component) => component.id === selectedIds[0]) : undefined;
+    deleteCheck.requestDelete({
+      owner: doc && ownClassId ? { path: doc.ref.path, content: doc.content, selfClassId: ownClassId } : null,
+      targets: ownClassId
+        ? [...doomed].map((componentId) => ({ kind: "component" as const, classId: ownClassId, componentId }))
+        : [],
+      label: single ? prefabComponentLabelParts(single).name : `${doomed.size} Components`,
+      plural: !single,
+      perform: () => latest.current.removeSelected(),
+    });
+  };
+
   // Menus opened on a row act on the selection that opening made, so their
   // items call the latest handlers rather than those of the render that built them.
-  const latest = useRef({ removeSelected });
+  const latest = useRef({ removeSelected, deleteSelected });
   useLayoutEffect(() => {
-    latest.current = { removeSelected };
+    latest.current = { removeSelected, deleteSelected };
   });
 
   /** A row menu acts on the selection, or on the row alone when it is outside it. */
@@ -289,14 +317,14 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         disabled: !removable(targets),
         shortcut: keybinds.get("edit.delete")?.[0],
         testId: "prefab-row-delete",
-        onSelect: () => latest.current.removeSelected(),
+        onSelect: () => latest.current.deleteSelected(),
       },
     ];
   };
 
   const { menu, closeMenu, openMenuAt } = useContextMenu({ items: [] });
 
-  useKeybindCommand("edit.delete", removeSelected, {
+  useKeybindCommand("edit.delete", deleteSelected, {
     enabled: removable(selectedIds),
     focusWithinRef: panelRef,
   });
@@ -391,6 +419,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         </div>
       </div>
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
+      {deleteCheck.dialog}
       <AddComponentMenu
         open={addAnchor !== null}
         onOpenChange={(open) => {

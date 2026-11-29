@@ -6,7 +6,7 @@ A Behaviour Tree decides what an actor does next, and its Blackboard holds the v
 
 1. In the **Content Browser**, choose **New Asset > AI > Blackboard**. Open it, tap **Add Key** for each value the AI needs, and set each key's **Name**, **Type** and default value. Integer, Float and Vector keys can also have a **Unit**, such as **Seconds**, shown after their values.
 2. Choose **New Asset > AI > Behaviour Tree** and open it. A new tree starts with a **Selector** root, one **Sequence** and a **Succeed** task.
-3. In the tree's **Blackboard** window, pick the Blackboard asset. Its keys are listed there for reference; edit them in the Blackboard asset.
+3. In the tree's **Blackboard** window, pick the Blackboard asset. Its keys are listed there for reference; edit them in the Blackboard asset. **Delete Key** on a key that a tree's node, decorator or service names first lists those trees, with how many times; choose **Delete** or **Cancel**.
 
 The tree editor has four windows: **Graph**, **Blackboard**, the **Inspector** for the selected node, and **Compiler Results**.
 
