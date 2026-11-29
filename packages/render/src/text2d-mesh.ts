@@ -36,13 +36,11 @@ import {
   planBitmapGlyphAtlas,
   measurePixelGlyph,
   pixelGlyphKey,
-  pixelScaleOf,
   rasterizeBitmapGlyph,
   rasterizePixelGlyph,
   resolveText2DFont,
   type BitmapAllocationLimits,
   type BitmapCanvasScratch,
-  type BitmapGlyphCell,
 } from "./text2d-bitmap";
 import { VisualBundle } from "./visual-bundle";
 import { materialRestore, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";

@@ -490,7 +490,7 @@ describe("prefabPreviewLoadKey", () => {
 
 describe("Prefab preview of slotted components", () => {
   it("draws a slotted text stand-in where a placed instance draws its text component, at its own size", () => {
-    const slot = { horizontalAlignment: "right", verticalAlignment: "top", marginLeft: 0, marginRight: 0.25, marginTop: 0.1, marginBottom: 0 };
+    const slot = { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 0.25, marginTop: 0.1 };
     const components: SerializedComponent[] = [
       { id: "hit", classId: "2DPanelComponent", parentId: null, properties: {}, transform: identitySerializedTransform() },
       { id: "label", classId: "2DTextComponent", parentId: "hit", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: slot }, transform: identitySerializedTransform() },

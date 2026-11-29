@@ -23,8 +23,10 @@ export class SceneLayerTextLayout implements SceneLayerTextInputs {
   private fonts: Text2DLayoutFonts | undefined;
   private layoutText: OverlayLayoutText = {};
   private fontsRevision = 0;
+  private readonly reveals: () => SceneLayerTextReveals | undefined;
 
-  constructor(fonts: Text2DLayoutFonts | undefined, private readonly reveals: () => SceneLayerTextReveals | undefined) {
+  constructor(fonts: Text2DLayoutFonts | undefined, reveals: () => SceneLayerTextReveals | undefined) {
+    this.reveals = reveals;
     if (fonts) this.add(fonts);
   }
 

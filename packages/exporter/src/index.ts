@@ -83,7 +83,7 @@ export * from "./preview-diagnostics";
 
 export { createPreviewAssetClient, createPreviewAssetServer } from "./preview-assets";
 
-export { packedContentFromGame, packedPlayControls, packedBootControls, packedSourceControls, type PackedAudioLibrary, type PackedGameContent } from "./hydrate";
+export { packedContentFromGame, packedPlayControls, packedBootControls, packedSourceControls, unionText2DLayoutFonts, type PackedAudioLibrary, type PackedGameContent } from "./hydrate";
 export { gameSourceSubset, requiredGameAssets, type GameSourceContent } from "./source-content";
 export { desktopGameNames, packageDesktopGame, type DesktopGameNames, type DesktopGamePackageInput, type DesktopGameTarget } from "./native-desktop";
 export { readZipEntries, writeZip, type ZipCopy, type ZipEntry } from "./zip-merge";
