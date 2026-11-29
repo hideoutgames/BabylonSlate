@@ -83,7 +83,10 @@ test("a Scene Layer tab keeps its framing when Play stops behind it, and a click
   layer.actors = [
     actor("panel", -6, 3, [{ id: "m", classId: "2DMaterialComponent", properties: { materialGuid: redGuid } }], [3, 3, 1]),
     actor("text", 0, 3, [createText2DComponent("t")]),
-    actor("slider", 6, 3, [{ id: "s", classId: "2DSliderComponent", properties: {} }]),
+    // A UI control part, a 2D Panel and the 2D Material above draw a User Interface Material, which the selection
+    // outline cannot follow: it outlines their rectangle instead of failing the frame.
+    actor("slider", 6, 3, [{ id: "s", classId: "2DSliderComponent", properties: { trackMaterialGuid: redGuid } }]),
+    actor("uipanel", -8, 0, [{ id: "p", classId: "2DPanelComponent", properties: { source: "material", materialGuid: redGuid } }], [2, 1, 1]),
     actor("column", 0, 0, [{ id: "v", classId: "2DVerticalBoxComponent", properties: { width: 2, height: 2 } }]),
     // Without Materials its background is faint (alpha 0.35) and its thumb unpickable: the GPU id pass sees nothing.
     actor("stick", -4, -3, [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 1.5 } }]),
@@ -118,10 +121,22 @@ test("a Scene Layer tab keeps its framing when Play stops behind it, and a click
 
   const canvas = (await layerCanvas(page).boundingBox())!;
   const outliner = layerWorkspace(page);
-  for (const id of ["stick", "painter", "faded", "text", "column", "slider", "panel"]) {
+  /** Click the actor and see it selected, and the viewport draw its selection: a dead render loop shows no change. */
+  const select = async (id: string) => {
+    const before = await shot(page, "select-before");
     const at = (await fraction(page, id))!;
     await page.mouse.click(canvas.x + at.x * canvas.width, canvas.y + at.y * canvas.height);
     await expect(outliner.getByTestId(`tree-row-actor:${id}`), `${id} is selected by a click`).toHaveAttribute("aria-selected", "true");
+    await expect.poll(async () => changedShare(page, before, await shot(page, "select-after")), { message: `the viewport draws ${id}'s selection` })
+      .toBeGreaterThan(0.0005);
+  };
+  for (const id of ["stick", "painter", "faded", "text", "column", "slider", "panel", "uipanel"]) {
+    await select(id);
     if (id === "stick") await shot(page, "joystick-selected");
   }
+  // With a User Interface Material visual selected, a tab round trip leaves a viewport that still draws.
+  await selectTab(page, "scene");
+  await selectTab(page, "scene-layer");
+  await select("stick");
+  await select("uipanel");
 });

@@ -1965,6 +1965,63 @@ describe("Play createEngine view", () => {
     expect(bounds()).toEqual(framed);
   });
 
+  it("holds a frame whose draw throws, reports the failure once and keeps the shared Engine's frames going", async () => {
+    const engine = sharedEngine();
+    const { handle } = editorHandle(engine);
+    await handle.prewarmSceneMaterials();
+    let failing = true;
+    let drawn = 0;
+    handle.scene.onBeforeRenderObservable.add(() => { if (failing) throw new Error("outline pass failed"); });
+    handle.scene.onAfterRenderObservable.add(() => { drawn += 1; });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const frame = () => {
+      handle.scheduler.invalidate("manual");
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    // Thrown out of the view's render callback, it would end Babylon's frame before the next one is queued.
+    expect(frame).not.toThrow();
+    expect(frame).not.toThrow();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(handle.renderDiagnostics().presentation!.heldReasons).toMatchObject({ "Frame failed: outline pass failed": 2 });
+    failing = false;
+    frame();
+    expect(drawn).toBe(1);
+  });
+
+  it("refits a 2D view's backbuffer and camera on its first frame after it is shown again, before it draws", async () => {
+    const engine = sharedEngine();
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    const layer = createEngine(canvas, { sharedEngine: engine, editor: true, viewportMode: "2d", overlayTransformBox: true, fullQuality: true });
+    handles.push(layer);
+    await layer.prewarmSceneMaterials();
+    const camera = layer.editor!.camera.camera;
+    const aspect = () => (camera.orthoRight! - camera.orthoLeft!) / (camera.orthoTop! - camera.orthoBottom!);
+    let aspectAtDraw: number | null | undefined;
+    layer.scene.onBeforeRenderObservable.add(() => { aspectAtDraw = aspect(); });
+    const frame = () => {
+      layer.scheduler.invalidate("manual");
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    layer.resize();
+    frame();
+    expect(aspect()).toBeCloseTo(2);
+    Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+    frame();
+    // Whatever reached the camera while hidden, and with no resize observer reporting the canvas shown again.
+    layer.editor!.camera.updateOrthoBounds(1);
+    aspectAtDraw = null;
+    const setSize = vi.spyOn(engine, "setSize");
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 200 });
+    frame();
+    expect(setSize).toHaveBeenCalledWith(400, 200);
+    expect(aspectAtDraw).toBeCloseTo(2);
+  });
+
   // Software GL can take longer than the shader stall budget to produce a heavy scene's first valid frame.
   it.each(["validates", "never validates"] as const)("gives a first frame that %s the first-frame budget", async (outcome) => {
     const engine = sharedEngine();
