@@ -129,13 +129,17 @@ function Probe() {
   );
 }
 
+/** What the open graph's canvas reports: its free spot in view (null while not laid out), or no canvas at all. */
+const view = { registered: true, position: null as { x: number; y: number } | null };
 const canvas = {
   containsClientPoint: (clientX: number) => clientX >= 200,
   clientToFlow: (clientX: number, clientY: number) => ({ x: clientX - 200, y: clientY }),
+  freeViewPosition: () => view.position,
 };
 function Canvas() {
   const { setCanvasDropApi } = useGraphEditing();
   useEffect(() => {
+    if (!view.registered) return;
     setCanvasDropApi(canvas);
     return () => setCanvasDropApi(null);
   }, [setCanvasDropApi]);
@@ -208,6 +212,8 @@ beforeEach(() => {
   harness.graphs = {};
   harness.assets = [];
   harness.others = [];
+  view.registered = true;
+  view.position = null;
   applyGraphChange.mockImplementation(async (id, graph) => {
     harness.graphs[id.replace(/^graph:/, "")] = graph;
     return true;
@@ -434,6 +440,48 @@ describe("Class tree delete reference check", () => {
     fireEvent.click(screen.getByTestId("class-menu-delete"));
     expect(screen.queryByTestId("delete-references-dialog")).toBeNull();
     expect(applyGraphChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Class menu node placement", () => {
+  const withDispatcher = () =>
+    addClassMember(heroGraph(), "dispatcher", "On Died", () => "disp-died", {
+      pins: [{ name: "Killer", typeId: "string", direction: "in" }],
+    });
+  /** The one node the menu item added to the Event Graph: its type and position. */
+  const addedNode = (before: SerializedGraph) => {
+    const known = new Set(before.nodes.map((node) => node.id));
+    return applyGraphChange.mock.calls[0]![1].nodes
+      .filter((node) => !known.has(node.id))
+      .map((node) => [node.type, node.position]);
+  };
+
+  it.each([
+    ["Get", "var-health", "variables.get"],
+    ["Set", "var-health", "variables.set"],
+    ["Call Event", "disp-died", "flow.dispatcher.call"],
+    ["Bind Event", "disp-died", "flow.dispatcher.bind"],
+  ])("puts the %s node at the free spot in the middle of the graph view", (item, row, type) => {
+    view.position = { x: 640, y: 320 };
+    const graph = withDispatcher();
+    renderPanel(graph);
+    openMenu(row);
+    fireEvent.click(menuItem(item));
+    expect(addedNode(graph)).toEqual([[type, { x: 640, y: 320 }]]);
+  });
+
+  it.each([
+    ["no canvas is registered", false],
+    ["the canvas is not laid out", true],
+  ])("keeps the fixed spot below the graph's nodes when %s", (_label, registered) => {
+    view.registered = registered;
+    const graph = withDispatcher();
+    renderPanel(graph);
+    openMenu("disp-died");
+    fireEvent.click(menuItem("Call Event"));
+    // Two nodes are on the Event Graph (Begin Play and On Hit), so the next spot is 80 + 2 * 80 down.
+    expect(graph.nodes).toHaveLength(2);
+    expect(addedNode(graph)).toEqual([["flow.dispatcher.call", { x: 80, y: 240 }]]);
   });
 });
 

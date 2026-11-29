@@ -36,7 +36,7 @@ Drag a dispatcher from the **Class** window onto the graph and choose one of:
 | **Event** | A custom event that takes the dispatcher's inputs, named after it: **Event On Damaged**, or **Event On Damaged_1** when the class already has an event of that name. |
 | **Assign** | A Bind node and such a custom event, already wired together. |
 
-You can also open the dispatcher's menu in the **Class** window: **Call Event** adds the **Call** node and **Bind Event** the **Bind** node, in the graph that is open (the Event Graph, or the function you are editing), as **Get** and **Set** do for a variable. An inherited dispatcher's nodes call the parent class's dispatcher.
+You can also open the dispatcher's menu in the **Class** window: **Call Event** adds the **Call** node and **Bind Event** the **Bind** node, in the graph that is open (the Event Graph, or the function you are editing), in the middle of the graph view at the nearest free spot, as **Get** and **Set** do for a variable. An inherited dispatcher's nodes call the parent class's dispatcher.
 
 **Event** and **Assign** add a custom event, so they are offered only in the Event Graph. **Add Node** lists the same nodes under **Event Dispatchers**, named after the dispatcher, such as **Call On Damaged** and **Assign On Damaged**. To use another object's dispatcher, drag from a pin that holds that object; the nodes get a **Target** pin. For a dispatcher of this class, **Target** shows **Self** while it is unconnected.
 
