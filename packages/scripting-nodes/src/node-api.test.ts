@@ -8,6 +8,7 @@ import {
   nodeApiMathFunctions,
   type NodeApiManifest,
 } from "@haptic/scripting";
+import { codeMemberBasesOf } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "./index";
 
 /**
@@ -28,7 +29,7 @@ describe("the node API", () => {
   const api = buildNodeApi(registry);
 
   it("is the committed manifest", () => {
-    const built = nodeApiManifest(api);
+    const built = nodeApiManifest(api, codeMemberBasesOf);
     if (process.env.HAPTIC_UPDATE_NODE_API_MANIFEST === "1") writeFileSync(MANIFEST, manifestText(built));
     const committed = JSON.parse(readFileSync(MANIFEST, "utf8")) as NodeApiManifest;
     expect(built).toEqual(committed);
@@ -56,6 +57,24 @@ describe("the node API", () => {
     expect(thisOf("object.getDisplayName")).toEqual(["Object"]);
     // A target typed with its class needs no list.
     expect(thisOf("transform.getLocation")).toEqual(["Actor"]);
+  });
+
+  it("lists for each function the bases a Code asset can extend that have it on this, none where no Code class is its target", () => {
+    const memberOf = new Map(nodeApiManifest(api, codeMemberBasesOf).functions.map((fn) => [fn.id, fn.memberOf]));
+    // An Actor's function: Actor and every Code-extendable base deriving from it.
+    expect(memberOf.get("transform.getLocation")).toEqual(["Actor", "RenderTargetCapture", "SceneLayerActor", "SceneLayerActorSwitcher", "SceneStreamingActor"]);
+    expect(memberOf.get("scene-layer.setRenderTransformTranslation")).toEqual(["SceneLayerActor", "SceneLayerActorSwitcher", "ActorComponent"]);
+    // A Light Component's: no Code class is one, so it is a member of none.
+    expect(api.functions.find((fn) => fn.id === "light.setIntensity")?.selfParam?.classIds).toEqual(["LightComponent"]);
+    expect(memberOf.has("light.setIntensity")).toBe(true);
+    expect(memberOf.get("light.setIntensity")).toBeUndefined();
+    expect(memberOf.get("material.getPostProcessEntry")).toBeUndefined();
+  });
+
+  it("puts every function's object first today, which this. completion's caret does not rely on", () => {
+    // Completion and the stubs leave out selfParam.index whatever it is; this pins that none is elsewhere yet,
+    // so a node that changes it is noticed and its member checked.
+    expect(api.functions.filter((fn) => fn.selfParam && fn.selfParam.index !== 0).map((fn) => fn.id)).toEqual([]);
   });
 
   it("names every category: a namespace, or the reason it has none", () => {

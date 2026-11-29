@@ -8,10 +8,9 @@
  * (`nodeApiModule`), never on a Code class, so a name used in any Code class reaches the objects of every class of
  * that base.
  */
-import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, engineClassAncestry, type EngineScriptPin } from "@haptic/object-model";
+import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, engineClassAncestry, type EngineScriptPin } from "@haptic/object-model";
 import { camelCaseName, nodeApiCompiler, type NodeApiCompiledMember, type NodeApiFunction } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 import { codeNodeApi, codeNodeApiSignature } from "./code-api";
 import { CODE_API_MEMBER_COLLISIONS } from "./code-api-member-collisions";
 import { CODE_RESERVED_MEMBERS } from "./code-source";
@@ -21,7 +20,7 @@ export interface CodeApiMember {
   name: string;
   /** The engine classes it acts on (the node function's `selfParam.classIds`, or the catalog's class). */
   ownerClasses: readonly string[];
-  /** The engine bases a Code class can extend whose objects have it (one of `ownerClasses` or a descendant). */
+  /** The engine bases a Code class can extend whose objects have it (`codeMemberBasesOf(ownerClasses)`; the manifest's `memberOf`). */
   bases: readonly string[];
   kind: "method" | "property";
   /** `(location: Vector3) => void` for a method, the type for a property. */
@@ -36,19 +35,12 @@ export interface CodeApiMember {
   call?: NodeApiCompiledMember;
 }
 
-/** Engine bases whose calls have no object, so no member could act on one: they get none. */
-const OBJECTLESS_BASES: ReadonlySet<string> = new Set(["FunctionLibrary", "EditorFunctionLibrary", "DebugCommand"]);
-
 /** The names every Code class's base API already has, which an engine member never replaces. */
 export function codeBaseApiNames(base: string): ReadonlySet<string> {
   return new Set([
     ...CODE_RESERVED_MEMBERS, "tickEnabled", "tickInterval", "constructor",
     ...codeBaseMembersFor(base).members.map((member) => member.name),
   ]);
-}
-
-function basesOf(ownerClasses: readonly string[]): string[] {
-  return ENGINE_BASE_CLASSES.filter((base) => !OBJECTLESS_BASES.has(base) && engineClassAncestry(base).some((id) => ownerClasses.includes(id)));
 }
 
 /** The class of `member.ownerClasses` that base `base` is (or descends from), as messages name the member's owner. */
@@ -96,7 +88,7 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
   for (const fn of codeNodeApi().functions) {
     if (!fn.selfParam) continue;
     add({
-      name: fn.name, ownerClasses: fn.selfParam.classIds, bases: basesOf(fn.selfParam.classIds), kind: "method",
+      name: fn.name, ownerClasses: fn.selfParam.classIds, bases: codeMemberBasesOf(fn.selfParam.classIds), kind: "method",
       detail: codeNodeApiSignature({ ...fn, params: fn.params.filter((_, index) => index !== fn.selfParam!.index) }),
       description: fn.description || fn.title, async: fn.async, fn,
     });
@@ -104,7 +96,7 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
   const compile = nodeApiCompiler(createDefaultNodeRegistry());
   for (const api of ENGINE_CLASS_SCRIPT_APIS) {
     const ownerClasses = [api.classId];
-    const bases = basesOf(ownerClasses);
+    const bases = codeMemberBasesOf(ownerClasses);
     if (bases.length === 0) continue;
     for (const variable of api.variables ?? []) {
       const properties = {

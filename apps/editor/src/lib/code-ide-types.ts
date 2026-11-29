@@ -7,8 +7,8 @@
  */
 import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
-import { codeBaseMembersFor } from "@haptic/object-model";
-import { ENGINE_BASE_CLASSES, classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
+import { ENGINE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
+import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
 
 export const HAPTIC_DTS_FILE = "haptic.d.ts";

@@ -105,7 +105,8 @@ function engineMemberCompletions(base: string): Completion[] {
       detail: member.kind === "method" && member.async ? member.detail.replace(/=> (.*)$/, "=> Promise<$1>") : member.detail,
       info: member.description,
       boost: -1,
-      ...(member.kind === "method" && member.fn ? { apply: applyCall({ name: member.name, params: member.fn.params.slice(1) }) } : {}),
+      // The caret goes inside the parentheses when the member takes arguments: the function's, less the object it binds.
+      ...(member.kind === "method" && member.fn ? { apply: applyCall({ name: member.name, params: member.fn.params.filter((_, index) => index !== member.fn!.selfParam?.index) }) } : {}),
     }));
     memberCompletions.set(base, list);
   }

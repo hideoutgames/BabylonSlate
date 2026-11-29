@@ -8,7 +8,8 @@ import type { ScriptBundleEntry } from "@haptic/bridge";
 import { codeSourceFileName, documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
-import { ENGINE_BASE_CLASSES, classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
 import { codeApiMembersOf } from "../lib/code-api-members";
 import {

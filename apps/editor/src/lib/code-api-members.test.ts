@@ -3,7 +3,7 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
 import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { CODE_API_MEMBER_COLLISIONS } from "./code-api-member-collisions";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { codeApiMembers, codeApiMembersOf, uncommittedMemberCollisions } from "./code-api-members";
 import { codeCompletionSource } from "./code-completions";
 import { loadCodeTools } from "./code-tools";
@@ -388,5 +388,19 @@ describe("this. completion", () => {
     const instance = await codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "GameInstance" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
     expect(instance?.options.some((option) => option.label === "getDisplayName")).toBe(true);
     expect(instance?.options.some((option) => option.label === "setRenderTransformTranslation")).toBe(false);
+  });
+
+  it("puts the caret inside the parentheses only when the member takes arguments besides its object", async () => {
+    const accept = async (label: string) => {
+      let state = EditorState.create({ doc: "this." });
+      const result = await codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "Actor" })(new CompletionContext(state, 5, false));
+      const option = result!.options.find((entry) => entry.label === label)!;
+      const view = { get state() { return state; }, dispatch: (spec: Parameters<typeof state.update>[0]) => { state = state.update(spec).state; } };
+      (option.apply as (view: unknown, completion: unknown, from: number, to: number) => void)(view, option, result!.from, 5);
+      const caret = state.selection.main.head;
+      return `${state.doc.sliceString(0, caret)}|${state.doc.sliceString(caret)}`;
+    };
+    expect(await accept("getActorLocation")).toBe("this.getActorLocation()|");
+    expect(await accept("setActorLocation")).toBe("this.setActorLocation(|)");
   });
 });

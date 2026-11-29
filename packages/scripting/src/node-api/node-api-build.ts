@@ -589,12 +589,18 @@ export interface NodeApiManifestFunction {
   /** Written by hand rather than generated from a node. */
   handWritten?: true;
   /**
-   * The engine classes whose Code classes (and their subclasses') also have it on `this`, the object bound: the
-   * node's `targetClasses` when its target pin is typed broader than the objects it works on, else the pin's class.
-   * `["Object"]` is every class with an object. Absent when no Code class has it.
+   * The engine bases a Code asset can extend whose Code classes also have it on `this`, the object bound: those whose
+   * objects are what it acts on (`selfParam.classIds`, resolved by `NodeApiMemberBases`). Absent when there are none,
+   * as for a function on Light Components, which no Code class is.
    */
-  thisOf?: readonly string[];
+  memberOf?: readonly string[];
 }
+
+/**
+ * The engine bases a Code asset can extend whose objects are one of `classIds` or descend from one (object-model's
+ * `codeMemberBasesOf`, which the editor's member table uses too). Passed in: the class hierarchy is not this package's.
+ */
+export type NodeApiMemberBases = (classIds: readonly string[]) => readonly string[];
 
 /** The node API's names and signatures, and each excluded node's reason: what completions and the reference page show. */
 export interface NodeApiManifest {
@@ -602,19 +608,22 @@ export interface NodeApiManifest {
   excluded: Array<{ id: string; reason: string }>;
 }
 
-export function nodeApiManifest(api: NodeApi): NodeApiManifest {
+export function nodeApiManifest(api: NodeApi, memberBases: NodeApiMemberBases): NodeApiManifest {
   return {
-    functions: api.functions.map((fn) => ({
-      id: fn.id,
-      call: `Engine.${fn.namespace}.${fn.name}`,
-      params: fn.params,
-      returns: fn.returns,
-      async: fn.async,
-      ...(fn.trust ? { trust: fn.trust } : {}),
-      description: fn.description,
-      ...(fn.handWritten ? { handWritten: true as const } : {}),
-      ...(fn.selfParam ? { thisOf: fn.selfParam.classIds } : {}),
-    })),
+    functions: api.functions.map((fn) => {
+      const memberOf = fn.selfParam ? memberBases(fn.selfParam.classIds) : [];
+      return {
+        id: fn.id,
+        call: `Engine.${fn.namespace}.${fn.name}`,
+        params: fn.params,
+        returns: fn.returns,
+        async: fn.async,
+        ...(fn.trust ? { trust: fn.trust } : {}),
+        description: fn.description,
+        ...(fn.handWritten ? { handWritten: true as const } : {}),
+        ...(memberOf.length > 0 ? { memberOf } : {}),
+      };
+    }),
     excluded: api.excluded.map(({ id, reason }) => ({ id, reason })),
   };
 }

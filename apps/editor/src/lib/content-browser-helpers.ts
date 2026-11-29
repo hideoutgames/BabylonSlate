@@ -24,8 +24,8 @@ import {
   type TypeVisual,
 } from "@haptic/editor-kit";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import {
-  ENGINE_BASE_CLASSES,
   classIdFromClassAsset,
   classParentLookup,
   isEngineClassId,

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
-import { EngineObject } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, EngineObject } from "@haptic/object-model";
 import { createInProcessRuntime, ScriptHost, type ScriptHostServices } from "@haptic/runtime";
-import { ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
 import { codeConsoleCommand } from "../lib/code-compile";
 import { codeTemplateMembers, codeTemplateSource } from "../lib/code-template";
 import { loadCodeTools } from "../lib/code-tools";

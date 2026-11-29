@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { codeBaseMembersFor } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
 import { defaultNodeRegistry } from "../services/graph-validation";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 import { nativeEventStubs } from "./class-event-catalog";
 
 /**

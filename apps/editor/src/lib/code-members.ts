@@ -4,9 +4,8 @@
  * New Asset and override completion write for it, and the member names of every other base, which validation
  * reports when a class defines one its own base never calls.
  */
-import { codeBaseMembersFor, type CodeBaseMember } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, codeBaseMembersFor, type CodeBaseMember } from "@haptic/object-model";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 
 type ParentOf = (classId: string) => string | null | undefined;
 

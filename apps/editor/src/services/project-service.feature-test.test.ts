@@ -57,7 +57,8 @@ import {
 } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
-import { classIdFromClassAsset, ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { classIdFromClassAsset } from "../lib/class-asset-lookup";
 import {
   CREATABLE_ASSET_TYPES,
   isMaterialSamplerTextureAsset,

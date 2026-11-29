@@ -944,6 +944,9 @@ importers:
         specifier: workspace:*
         version: link:../scripting
     devDependencies:
+      '@haptic/object-model':
+        specifier: workspace:*
+        version: link:../object-model
       typescript:
         specifier: ~6.0.3
         version: 6.0.3

@@ -7,9 +7,51 @@
 import { ClassRegistry } from "./class-registry";
 import { isCreatableObjectChain } from "./creatable-objects";
 import {
+  CUSTOM_EASING_CURVE_CLASS_ID, GAME_SUBSYSTEM_CLASS_ID, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_DECORATOR_CLASS_ID,
+  RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, SCENE_SUBSYSTEM_CLASS_ID,
+} from "./ids";
+import {
   END_EVENT, INIT_EVENT, TICK_EVENT, engineNativeEventsFor, engineScriptApiFor,
   type EngineOverridableFunction, type EngineScriptEvent, type EngineScriptPin,
 } from "./engine-script-api";
+
+/** Engine base classes a new Class or Code asset can extend (the New Asset parent picker's engine bases). */
+export const ENGINE_BASE_CLASSES = [
+  "Object",
+  "Actor",
+  "RenderTargetCapture",
+  "SceneLayerActor",
+  "SceneLayerActorSwitcher",
+  "SceneStreamingActor",
+  "ActorComponent",
+  "GameInstance",
+  GAME_SUBSYSTEM_CLASS_ID,
+  SCENE_SUBSYSTEM_CLASS_ID,
+  "FunctionLibrary",
+  "DebugCommand",
+  "EditorUtilityObject",
+  "EditorFunctionLibrary",
+  "BTTask",
+  "BTDecorator",
+  "BTService",
+  "BTComposite",
+  RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
+  RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
+  RICH_TEXT_2D_DECORATOR_CLASS_ID,
+  CUSTOM_EASING_CURVE_CLASS_ID,
+] as const;
+
+/** Engine bases whose calls have no object (`this.self` is null), so no engine member could act on one. */
+const OBJECTLESS_BASES: ReadonlySet<string> = new Set(["FunctionLibrary", "EditorFunctionLibrary", "DebugCommand"]);
+
+/**
+ * The engine bases a Code asset can extend whose objects are one of `classIds` (or descend from one): the bases
+ * whose Code classes have a member acting on those classes on `this`. One rule for the editor's member table and the
+ * node API manifest's `memberOf`. Empty for classes no Code class can be, such as a Light Component.
+ */
+export function codeMemberBasesOf(classIds: readonly string[]): string[] {
+  return ENGINE_BASE_CLASSES.filter((base) => !OBJECTLESS_BASES.has(base) && engineClassAncestry(base).some((id) => classIds.includes(id)));
+}
 
 const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };
 
