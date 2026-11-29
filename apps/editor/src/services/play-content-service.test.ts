@@ -6,6 +6,7 @@ import { DocumentService } from "./document-service";
 import { createPlayContentService } from "./play-content-service";
 import { GraphScriptCompileCache } from "./script-compiler";
 import type { ProjectService } from "./project-service";
+import { CURRENT_PAYLOAD, CURRENT_RECEIVER, runStaleGlobalEventScripts, STALE_CALLER, STALE_DELIVERY, STALE_GLOBAL_EVENT_GUID, STALE_RECEIVER } from "../testing/global-event-stale-fixture";
 
 /** A loaded document, as read back from its JSON file. */
 function fromDisk<T>(value: T): T {
@@ -83,6 +84,18 @@ describe("createPlayContentService", () => {
 
     documents.updateAssetDocument(id, { ...score, fields: [{ id: "f-points", name: "Points", typeId: "float" }] });
     expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
+  });
+
+  it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {
+    const { playContent } = createPlayContent([
+      { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: STALE_CALLER },
+      { guid: "fan", type: "Class", name: "Fan", path: "Fan.hasset", content: STALE_RECEIVER },
+      { guid: "bonus", type: "Class", name: "Bonus", path: "Bonus.hasset", content: CURRENT_RECEIVER },
+      { guid: STALE_GLOBAL_EVENT_GUID, type: "GlobalEvent", name: "Ping", path: "Ping.globalevent.hasset", content: CURRENT_PAYLOAD, header: CURRENT_PAYLOAD },
+    ]);
+    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    expect(diagnostics.filter((diagnostic) => diagnostic.severity !== "warning").map((diagnostic) => diagnostic.code)).toEqual([]);
+    expect(await runStaleGlobalEventScripts(bundles)).toEqual(STALE_DELIVERY);
   });
 
   it("leaves a Class edit made while a whole-project compile loads closed Classes uncompiled", async () => {

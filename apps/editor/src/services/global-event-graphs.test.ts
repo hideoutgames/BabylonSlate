@@ -119,6 +119,27 @@ describe("Global Event nodes follow their asset", () => {
     expect(codes(undefined)).toEqual([]);
   });
 
+  it("report a wire a retyped field no longer fits as a type mismatch, and drop a removed field's wire without one", () => {
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "ping", type: "globalEvent.event", position: { x: 0, y: 0 }, data: { globalEventGuid: SCORE.guid, pins: SCORE.fields.map((field) => ({ ...field, direction: "in" })) } },
+        { id: "sum", type: "math.add", position: { x: 300, y: 0 }, data: {} },
+        { id: "who", type: "actor.getName", position: { x: 300, y: 200 }, data: {} },
+      ],
+      edges: [
+        { id: "points", source: "ping", sourceHandle: "f-points", target: "sum", targetHandle: "a" },
+        { id: "who", source: "ping", sourceHandle: "f-who", target: "who", targetHandle: "target" },
+      ],
+    };
+    const codes = (fields: GlobalEventCatalogEntry["fields"]) =>
+      validateSerializedGraph(graph, { assetGuid: "hero", graphId: "g", globalEvents: [{ ...SCORE, fields }] })
+        .filter((diagnostic) => diagnostic.severity !== "warning")
+        .map((diagnostic) => [diagnostic.code, diagnostic.nodeId, diagnostic.pinId]);
+    expect(codes(SCORE.fields)).toEqual([]);
+    expect(codes([{ id: "f-points", name: "Points", typeId: "string" }, SCORE.fields[1]!])).toEqual([["type.mismatch", "sum", "a"]]);
+    expect(codes([SCORE.fields[0]!])).toEqual([]);
+  });
+
   it("read the catalog from an open tab first, else the saved header, sorted by name", () => {
     const assets = [
       { path: "assets/score.globalevent.hasset", header: { guid: "ge-score", type: "GlobalEvent", name: "score", payload: { name: "Score", fields: [] } } },
