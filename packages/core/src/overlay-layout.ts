@@ -10,7 +10,7 @@ import { parsePainter2DProperties } from "./painter2d";
 import { parseText2DProperties } from "./text2d";
 import { layoutText2DComponent, resolveText2DFontFace, text2DRevealedExtent, type Text2DFontCatalog, type Text2DFontSource, type Text2DLayout } from "./text2d-layout";
 import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
-import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
+import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
 
 export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", ...OVERLAY_CONTAINER_CLASSES] as const;
 export function isOverlayLayoutClass(classId: string): boolean { return (OVERLAY_LAYOUT_CLASSES as readonly string[]).includes(classId); }
@@ -54,7 +54,13 @@ export type OverlayLayoutResult = {
 /** How texts measure their glyphs: the fonts' faces and the host's raw glyph measurements. Without a source, glyphs take the bundled face's cells, as a host without a 2D canvas draws them. */
 export type OverlayLayoutText = { fonts?: Text2DFontCatalog; source?: Text2DFontSource | null };
 export type OverlayLayoutOptions = {
-  safeAreaInsets?: Partial<OverlaySafeAreaInsets>; virtualItems?: Readonly<Record<string, VirtualizedItem>>; pixelsPerUnit?: number;
+  safeAreaInsets?: Partial<OverlaySafeAreaInsets>;
+  /**
+   * The virtualized item each generated actor stands for, by actor id (Play's realized items). Without it, the actors'
+   * `itemIndex` and `virtualizedContainerId` properties say it (`serializedVirtualizedItem`: the editor's preview items).
+   */
+  virtualItems?: Readonly<Record<string, VirtualizedItem>>;
+  pixelsPerUnit?: number;
   textureSize?: (guid: string) => { width: number; height: number } | undefined;
   text?: OverlayLayoutText;
   /** Measure authored bounds even without layout components. */
@@ -162,6 +168,15 @@ export function overlayTextSize(properties: Record<string, unknown>, classId: st
  * pose is its cell's position under its parent's rotation, and its world scale is its own size (a scale-sized visual)
  * or 1 (text, controls and boxes are resized instead), so it never inherits its parent's scale and never shears.
  */
+/** The editor's generated items by actor id (`serializedVirtualizedItem`); undefined when no actor is one. */
+function serializedVirtualItems(source: readonly SerializedActor[]): Record<string, VirtualizedItem> | undefined {
+  let items: Record<string, VirtualizedItem> | undefined;
+  for (const actor of source) {
+    const item = actor.properties ? serializedVirtualizedItem(actor.properties) : undefined;
+    if (item) (items ??= {})[actor.id] = item;
+  }
+  return items;
+}
 export function resolveOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): OverlayLayoutResult {
   const ppu = positive(options.pixelsPerUnit, 100) || 100;
   const sourceById = new Map<string, SerializedActor>();
@@ -219,8 +234,9 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
   }
   // Outliner children belong to their parent's root box, just like explicit component children.
+  const virtualItems = options.virtualItems ?? serializedVirtualItems(source);
   for (const node of actorNodes.values()) {
-    const virtual = options.virtualItems?.[node.actor.id];
+    const virtual = virtualItems?.[node.actor.id];
     const virtualParent = virtual && node.parent ? nodes.get(overlayLayoutKey(node.parent.actor.id, virtual.containerId)) : undefined;
     if (virtualParent) node.parent = virtualParent;
     else if (!anchorActors.has(node.actor.id) && node.parent?.proxy) node.parent = node.parent.proxy;
@@ -577,7 +593,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         const gap = Math.min(1_000_000, n.props.gap) * absX;
         const itemW = p.itemWidth * absX, itemH = p.itemHeight * absY, gapY = Math.min(1_000_000, n.props.gap) * absY;
         children.forEach((child, position) => {
-          const index = options.virtualItems?.[child.actor.id]?.index ?? position;
+          const index = virtualItems?.[child.actor.id]?.index ?? position;
           const column = index % virtualWindow.columns, row = Math.floor(index / virtualWindow.columns);
           const x = -innerW / 2 + column * (itemW + gap) + itemW / 2, y = innerH / 2 - row * (itemH + gapY) - itemH / 2;
           const itemRealized = realized && index >= virtualWindow.first && index < virtualWindow.end;
