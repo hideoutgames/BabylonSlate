@@ -192,6 +192,7 @@ export function GraphPanel(
     materialDomains,
     dataAssets,
     timelineAssets,
+    globalEvents,
     sceneLayerNames,
   } = useGraphPanelCatalogs();
   const graphContent = useMemo(
@@ -290,10 +291,12 @@ export function GraphPanel(
     functionGraphs: graphContent?.functionGraphs,
     functionId: activeFunctionId ?? undefined,
     scriptInterfaces,
+    globalEvents,
   }), [
     activeFunctionId,
     classId,
     dataAssets,
+    globalEvents,
     graphContent?.functionGraphs,
     inputAssets,
     otherClassGraphs,
@@ -519,6 +522,7 @@ export function GraphPanel(
           parentOf,
           otherClassGraphs,
           subsystemClasses,
+          globalEvents,
           transformScriptBody,
         }),
         ...(ownedActors
@@ -573,6 +577,7 @@ export function GraphPanel(
     ownedActors,
     ownedTimelineClips,
     timelineAssets,
+    globalEvents,
   ]);
 
   // An Animation Object offers an event node for each Animation Event its graph can fire.
@@ -600,6 +605,7 @@ export function GraphPanel(
     assetType: indexed?.header.type,
     functionLibraries,
     scriptInterfaces,
+    globalEvents,
     structures: typeAssets.structures,
     dataDefinitions: typeAssets.dataDefinitions,
     enums: typeAssets.enums,

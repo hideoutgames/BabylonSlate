@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASSET_TYPES } from "./asset-catalog";
 import { isEditorOnlyAssetType } from "./editor-only";
 import {
+  ASSET_DOCUMENT_KINDS,
   CONTENT_BROWSER_ID,
   assetTypeForDocumentKind,
   extensionAssetType,
@@ -229,6 +230,16 @@ describe("Class and settings documents", () => {
         name: "Hit",
       }).label,
     ).toBe("Hit Script Interface");
+  });
+
+  it("opens a Global Event as its own document kind, named from its .globalevent.hasset file", () => {
+    expect(documentKindForAssetType("GlobalEvent")).toBe("global-event");
+    expect(assetTypeForDocumentKind("global-event")).toBe("GlobalEvent");
+    expect(documentKindLabel("global-event")).toBe("Global Event");
+    // The kind is appended after Code, so the engine Asset Type enum keeps every earlier index.
+    expect(ASSET_DOCUMENT_KINDS.indexOf("global-event")).toBe(ASSET_DOCUMENT_KINDS.length - 1);
+    expect(ASSET_DOCUMENT_KINDS.indexOf("code")).toBe(ASSET_DOCUMENT_KINDS.length - 2);
+    expect(createDocumentRef("global-event", "assets/score_changed.globalevent.hasset").label).toBe("Score Changed Global Event");
   });
 
   it("opens AudioMixer, AudioChannel, and SoundAttenuation as DockView documents", () => {

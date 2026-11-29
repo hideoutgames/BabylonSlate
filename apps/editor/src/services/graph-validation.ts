@@ -44,6 +44,7 @@ import { collectParentEventNames } from "../lib/overridable-functions";
 import {
   CREATE_OBJECT_NODE_ID,
   DATA_DEFINITION_PIN_ID,
+  isGlobalEventNodeType,
   SUBSYSTEM_GET_NODE_ID,
   subsystemGetClassId,
   subsystemGetTitle,
@@ -57,6 +58,7 @@ import {
   nativeEventTitle,
 } from "../lib/class-members";
 import type { SubsystemClassEntry } from "../lib/logic-graph-document";
+import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 import { dataGraphDefinitionGuid, dataGraphMetadata, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
 import { editorLatentFunctions, parentLookup } from "./graph-class-symbols";
 import { defaultNodeRegistry, materializeLogicGraph } from "./graph-hydration";
@@ -127,7 +129,37 @@ export type ValidateSerializedGraphOptions = {
    * checks (no instantiable class, more than one).
    */
   subsystemClasses?: readonly SubsystemClassEntry[];
+  /** The project's Global Events; with it, a node naming one that does not exist is `globalEvent.missing_asset`. */
+  globalEvents?: readonly GlobalEventCatalogEntry[];
 };
+
+/** A Global Event node whose asset is gone (deleted, or never picked): it would call or receive nothing. */
+function globalEventDiagnostics(
+  graphs: readonly LogicGraph[],
+  options: ValidateSerializedGraphOptions,
+): Diagnostic[] {
+  const known = options.globalEvents && new Map(options.globalEvents.map((entry) => [entry.guid, entry]));
+  if (!known) return [];
+  const out: Diagnostic[] = [];
+  for (const graph of graphs) {
+    for (const node of graph.nodes) {
+      if (!isGlobalEventNodeType(node.typeId)) continue;
+      const guid = typeof node.properties.globalEventGuid === "string" ? node.properties.globalEventGuid.trim() : "";
+      if (known.has(guid)) continue;
+      const name = typeof node.properties.globalEventName === "string" && node.properties.globalEventName.trim()
+        ? node.properties.globalEventName.trim()
+        : guid;
+      out.push(diagnostic({
+        code: "globalEvent.missing_asset",
+        message: `The Global Event '${name}' no longer exists. Delete the node or replace it with another Global Event's`,
+        assetGuid: options.assetGuid,
+        graphId: graph.id,
+        nodeId: node.id,
+      }));
+    }
+  }
+  return out;
+}
 
 function joinClassIds(classIds: readonly string[]): string {
   if (classIds.length <= 1) return classIds[0] ?? "";
@@ -402,6 +434,7 @@ export function validateSerializedGraph(
       ...bodyParseDiagnostics(validateGraphs([content], ctx, validateGraphsOptions(options)), options),
       ...hostLineageDiagnostics(collapsed, options),
       ...dataGraphDiagnostics(collapsed, options),
+      ...globalEventDiagnostics(collapsed, options),
       ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
       ...warnReservedConsoleCommandNames(collapsed, { assetGuid: options.assetGuid }),
     ];
@@ -414,6 +447,7 @@ export function validateSerializedGraph(
     dataDefinitions: options.dataDefinitions,
     // A Cast's Result kind follows the project Class hierarchy, as on the canvas.
     parentOf: options.parentOf,
+    globalEvents: options.globalEvents,
   };
   const eventGraph = materializeLogicGraph(
     content,
@@ -438,6 +472,7 @@ export function validateSerializedGraph(
     ...pureLatentDiagnostics(content, options),
     ...hostLineageDiagnostics(collapsed, options),
     ...dataGraphDiagnostics(collapsed, options),
+    ...globalEventDiagnostics(collapsed, options),
     ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
     ...warnReservedConsoleCommandNames(collapsed, { assetGuid: options.assetGuid }),
   ];

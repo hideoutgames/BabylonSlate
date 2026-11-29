@@ -128,6 +128,17 @@ describe("listDockWindows", () => {
     expect(isDockviewDocumentKind("code")).toBe(true);
   });
 
+  it("opens a Global Event on its read-only Graph with the Inspector beside it", () => {
+    const windows = listDockWindows("global-event");
+    expect(windows.map((entry) => [entry.id, entry.component, entry.title])).toEqual([
+      ["global-event-graph", "global-event-graph", "Graph"],
+      ["global-event-details", "global-event-details", "Inspector"],
+    ]);
+    expect(windows[1]).toMatchObject({ defaultPosition: { referencePanelId: "global-event-graph", direction: "right", initialWidth: 320 } });
+    expect(primaryDockPanel("global-event")).toBe("global-event-graph");
+    expect(isDockviewDocumentKind("global-event")).toBe(true);
+  });
+
   it("opens a Blend Space on its Grid, with Animations on the left and Preview above the Inspector on the right", () => {
     const windows = listDockWindows("blend-space");
     expect(windows.map((entry) => [entry.id, entry.title])).toEqual([
@@ -149,7 +160,7 @@ describe("listDockWindows", () => {
   it("lists Locks in no asset document", () => {
     const kinds = [
       "scene", "scene-layer", "graph", "prefab", "enum", "structure", "data-definition", "data-tree", "float-curve",
-      "global-parameter-collection", "timeline", "timeline-clip-2d", "script-interface", "sprite", "sprite-animation",
+      "global-parameter-collection", "timeline", "timeline-clip-2d", "script-interface", "global-event", "sprite", "sprite-animation",
       "tileset", "tilemap", "material", "material-function", "material-instance", "plugin-settings", "anim-graph-3d",
       "anim-graph-2d", "blend-space", "behaviour-tree", "audio", "save-game", "input-action", "audio-mixer",
       "audio-channel", "sound-attenuation", "camera-shake", "code", "particle-emitter", "particle-graph", "particle-system",

@@ -30,6 +30,8 @@ import {
   pinDefaultClassId,
   SELECTOR_TYPED_OUTPUT_NODES,
   isDispatcherNodeType,
+  isGlobalEventNodeType,
+  globalEventNodeTitle,
   callInterfaceTitle,
   isCallInterfaceMethodPin,
   SUBSYSTEM_GET_NODE_ID,
@@ -62,6 +64,7 @@ import {
   type DataGraphAssetEntry,
 } from "../lib/data-graph";
 import { rerouteNodeIdLookup, wiredSource } from "../lib/reroute-wires";
+import { globalEventNodePins, type GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 
 export function catalogTypeId(node: {
   type: string;
@@ -115,6 +118,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
   if (SELF_ACTOR_NODE_IDS.has(typeId)) return true;
   // Signature pins of Event Dispatcher nodes and Create Event follow their `pins` rows.
   if (isDispatcherNodeType(typeId) || typeId === CREATE_EVENT_NODE_TYPE_ID) return true;
+  // A Global Event's nodes take their pins from its fields.
+  if (isGlobalEventNodeType(typeId)) return true;
   // A knot's pins are always the catalog's, `anyKind` included.
   if (typeId === REROUTE_NODE_TYPE) return true;
   return (
@@ -595,12 +600,34 @@ export function applyInterfaceCallPins(
   properties.pins = (live ?? snapshot).filter(isCallInterfaceMethodPin);
 }
 
+/**
+ * A Global Event node follows its asset: its `pins` rows are the event's fields and its title the event's name, as
+ * the catalog has them. A node whose asset is gone keeps its last fields and name (`globalEvent.missing_asset`).
+ */
+export function applyGlobalEventPins(
+  properties: Record<string, unknown>,
+  options?: Pick<HydrateGraphOptions, "globalEvents">,
+): void {
+  const guid = typeof properties.globalEventGuid === "string" ? properties.globalEventGuid.trim() : "";
+  const entry = guid ? options?.globalEvents?.find((candidate) => candidate.guid === guid) : undefined;
+  if (!entry) return;
+  properties.pins = globalEventNodePins(entry.fields);
+  properties.globalEventName = entry.name;
+}
+
+/** A Global Event node's title, from the event name it keeps. */
+export function globalEventTitleOf(typeId: string, properties: Record<string, unknown>): string {
+  const name = typeof properties.globalEventName === "string" ? properties.globalEventName : "";
+  return globalEventNodeTitle(typeId === "globalEvent.call" ? "call" : "event", name);
+}
+
 export function hydratedNodeTitle(
   typeId: string,
   properties: Record<string, unknown>,
   authoredTitle: string | undefined,
   defTitle: string,
 ): string {
+  if (isGlobalEventNodeType(typeId)) return globalEventTitleOf(typeId, properties);
   if (typeId === "interface.call") {
     return callInterfaceTitle(
       typeof properties.method === "string" ? properties.method : "",
@@ -671,6 +698,8 @@ export type HydrateGraphOptions = {
     name: string;
     methods: Array<{ name: string; pins?: GraphClassMemberPin[] }>;
   }>;
+  /** The project's Global Events: their nodes' pins and titles follow these. */
+  globalEvents?: readonly GlobalEventCatalogEntry[];
   /**
    * Refresh Node (`refreshScriptGraphNodes`): these nodes rebuild their pins, title and canvas
    * metadata from their catalog definition even when their type keeps saved pins
