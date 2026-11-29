@@ -630,6 +630,25 @@ describe("GraphEditor proximity dragging onto wired pins", () => {
     expect(graph.getByTestId("graph-notice").textContent).toBe("Replaced the existing wire. Use a Sequence to run several.");
   });
 
+  it("adds a farther wire to an execution input whose wire is in range", () => {
+    const document: GraphDocument = {
+      nodes: [
+        graphNode("source", { x: 300, y: 400 }, [execIn]),
+        // After the move, `a`'s output is 30 from the dragged input and `b`'s 42.
+        graphNode("a", { x: 0, y: 0 }, [execOut]),
+        graphNode("b", { x: 0, y: 30 }, [execOut]),
+      ],
+      edges: [wire("a", "then", "source", "exec")],
+    };
+    const graph = renderDragGraph(document);
+    graph.start();
+    graph.move({ x: 130, y: 0 });
+    expect(graph.previews()).toHaveLength(1);
+    expect(graph.replaced()).toEqual([]);
+    graph.stop({ x: 130, y: 0 });
+    expect(graph.emitted.at(-1)?.edges).toEqual([wire("a", "then", "source", "exec"), wire("b", "then", "source", "exec")]);
+  });
+
   it("leaves a wire in range alone when a farther pin competes for the same output", () => {
     const document: GraphDocument = {
       nodes: [

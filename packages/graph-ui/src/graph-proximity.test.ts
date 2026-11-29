@@ -126,14 +126,53 @@ describe("findProximityConnections", () => {
       ).toEqual(expected);
     });
 
-    it("holds a wired pin in range even where it takes several wires", () => {
-      expect(
-        findSuggestions({
-          ...defaults,
-          pins: [source, target, { ...target, nodeId: "held", x: 40, y: 0 }],
-          edges: [held],
-        }),
-      ).toEqual([]);
+    // Only a replacement is held back by a wire in range: a pin that takes another wire gains one.
+    const at = (nodeId: string, pinId: string, direction: "in" | "out", x: number): ProximityPin => ({ nodeId, pinId, direction, x, y: 0 });
+    const link = (from: string, fromPin: string, to: string, toPin: string) => ({
+      id: `${from}-${to}`,
+      source: from,
+      sourceHandle: fromPin,
+      target: to,
+      targetHandle: toPin,
+    });
+    const aToN = link("A", "then", "N", "execIn");
+    const bToC = link("B", "then", "C", "execIn");
+    const bToM = link("B", "then", "M", "execIn");
+    it.each([
+      {
+        name: "a fan-out output wired to one moving input gains a wire to another",
+        pins: [at("A", "out", "out", 0), at("N", "in1", "in", 10), at("N", "in2", "in", 20)],
+        edges: [link("A", "out", "N", "in1")],
+        moving: ["N"],
+        replacesEnds: exclusiveInput,
+        expected: [{ connection: { source: "A", sourceHandle: "out", target: "N", targetHandle: "in2" }, distance: 20, replaces: [] }],
+      },
+      {
+        name: "a fan-in exec input wired from a nearer output gains a farther one",
+        pins: [at("B", "then", "out", 0), at("A", "then", "out", 10), at("N", "execIn", "in", 40)],
+        edges: [aToN],
+        moving: ["N"],
+        replacesEnds: () => ({ source: false, target: false }),
+        expected: [{ connection: { source: "B", sourceHandle: "then", target: "N", targetHandle: "execIn" }, distance: 40, replaces: [] }],
+      },
+      {
+        name: "a single-wire exec output swaps its wire between stationary nodes",
+        pins: [at("B", "then", "out", 0), at("A", "then", "out", 10), at("N", "execIn", "in", 40), at("C", "execIn", "in", 60)],
+        edges: [aToN, bToC],
+        moving: ["N"],
+        replacesEnds: exclusiveOutput,
+        expected: [{ connection: { source: "B", sourceHandle: "then", target: "N", targetHandle: "execIn" }, distance: 40, replaces: [bToC] }],
+      },
+      {
+        name: "a single-wire exec output keeps a nearer wire to a moving pin in range",
+        pins: [at("B", "then", "out", 0), at("A", "then", "out", 10), at("N", "execIn", "in", 40), at("M", "execIn", "in", 5)],
+        edges: [aToN, bToM],
+        moving: ["N", "M"],
+        replacesEnds: exclusiveOutput,
+        expected: [],
+      },
+    ])("$name", ({ pins, edges, moving, replacesEnds, expected }) => {
+      expect(findSuggestions({ ...defaults, pins, edges, movingNodeIds: new Set(moving), replacesEnds })).toEqual(expected);
     });
 
     it("lets a wire whose other pin is out of range be replaced", () => {
