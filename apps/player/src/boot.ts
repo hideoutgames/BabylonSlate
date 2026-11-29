@@ -450,6 +450,10 @@ function initializePlayer(
       if (worker) worker.postControl({ type: "animVisibility", visible, maxSlotId });
       else runtime?.setAnimVisibility(visible, maxSlotId);
     },
+    onInsideFrustum: (inside, maxWatchId, serial) => {
+      if (worker) worker.postControl({ type: "insideFrustum", inside, maxWatchId, serial });
+      else runtime?.applyInsideFrustum(inside, serial);
+    },
     onSharedSnapshotTick: (tickIndex) => {
       lastWorkerTickIndex = tickIndex;
       ticks = tickIndex;

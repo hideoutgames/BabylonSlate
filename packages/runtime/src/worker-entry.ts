@@ -635,6 +635,9 @@ function handleControl(msg: ControlMessage): void {
     case "animVisibility":
       runtime?.setAnimVisibility(msg.visible, msg.maxSlotId);
       return;
+    case "insideFrustum":
+      runtime?.applyInsideFrustum(msg.inside, msg.serial);
+      return;
   }
 }
 

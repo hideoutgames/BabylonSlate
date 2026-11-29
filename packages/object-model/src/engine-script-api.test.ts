@@ -30,11 +30,13 @@ describe("engine script API catalog", () => {
     expect(Object.keys(COMPONENTS_WITHOUT_SCRIPT_MEMBERS).filter((classId) => listed.has(classId))).toEqual([]);
   });
 
-  it("exposes NavMesh bake settings read-only and Scene Streaming's Target Scene", () => {
+  it("exposes NavMesh bake settings and the Mesh Component's Inside Frustum read-only, and Scene Streaming's Target Scene", () => {
     const names = (classId: string) =>
       engineScriptApiFor(classId)?.variables?.map((variable) => `${variable.name}${variable.getOnly ? " (get)" : ""}`);
     expect(names("NavMeshComponent")).toContain("Walkable Radius (get)");
     expect(names("NavMeshBlockerComponent")).toEqual(["Dynamic (get)", "Kind", "Area", "Cost"]);
+    // Measured by the renderer, so scripts read it and never write it.
+    expect(names("MeshComponent")).toContain("Inside Frustum (get)");
     expect(engineScriptApiFor("SceneStreamingComponent")?.variables).toEqual([
       { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
     ]);

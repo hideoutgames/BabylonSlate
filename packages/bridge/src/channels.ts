@@ -488,7 +488,13 @@ export type ControlMessage =
    * bit `slotId` is 1 when a camera or shadow reach can see that slot, 0 when off-screen.
    * Sent only when any tracked `whenVisible` slot's bit changes.
    */
-  | { type: "animVisibility"; visible: Uint32Array; maxSlotId: number };
+  | { type: "animVisibility"; visible: Uint32Array; maxSlotId: number }
+  /**
+   * Main → worker answer to `watchInsideFrustum`: bit `watchId` is 1 while that watch's visual meets the frustum of the
+   * camera Play draws the world through. `serial` is the newest watch the renderer had taken when it measured, so a
+   * recycled watch id reads nothing until a report covers it. Sent only when a bit or the serial changed.
+   */
+  | { type: "insideFrustum"; inside: Uint32Array; maxWatchId: number; serial: number };
 
 export type DebugColliderPrimitive = {
   id: string;
@@ -709,6 +715,12 @@ export type CommandMessage =
       streamLoadId?: number;
     }
   | { type: "despawn"; slotId: number; actorGuid: string }
+  /**
+   * Inside Frustum: from now on, report (`insideFrustum`) whether this component's visual meets the frustum of the
+   * camera Play draws the world through. Sent on a script's first read only, so nothing is measured for components no
+   * script reads. A watch ends with its slot's despawn; `serial` increases with every watch.
+   */
+  | { type: "watchInsideFrustum"; watchId: number; serial: number; slotId: number; componentId: string }
   | {
       /** Update component poses without recreating their visual resources. */
       type: "setComponentTransforms";

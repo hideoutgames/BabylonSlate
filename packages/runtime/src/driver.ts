@@ -134,6 +134,7 @@ import type { CameraShakes } from "./camera-shakes";
 import { createCameraShakes } from "./runtime-camera-shakes";
 import type { EventDelegate } from "./script-dispatchers";
 import type { RuntimeCamera } from "./runtime-camera";
+import { InsideFrustumWatches } from "./inside-frustum";
 import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import { SimulationBlocks } from "./simulation-blocks";
 import type { SimulationWaits } from "./simulation-waits";
@@ -365,6 +366,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly behaviourTrees: BehaviourTreeRuntime;
   readonly actors: ActorRealization;
   readonly camera: RuntimeCamera;
+  readonly insideFrustum: InsideFrustumWatches;
   readonly waits: SimulationWaits;
   readonly simulation: SimulationSession;
   readonly scriptRuntime: ScriptRuntime;
@@ -458,6 +460,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.actors = createActorRealization(this);
     this.particleEffects = createParticleEffects(this, options);
     this.camera = createCamera(this, options);
+    this.insideFrustum = new InsideFrustumWatches({ slot: (actor) => this.actorSlot(actor), emit: (command) => this.emit(command) });
     this.waits = createWaits(this);
 
     // 2. Session identity, scripts and the inspector.
@@ -1357,6 +1360,11 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   setAnimVisibility(visible: Uint32Array, maxSlotId: number): void {
     this.animGraphs.setVisibility(visible, maxSlotId);
+  }
+
+  /** The renderer's Inside Frustum report (`insideFrustum`); the runtime owns `inside` from now on. */
+  applyInsideFrustum(inside: Uint32Array, serial: number): void {
+    this.insideFrustum.apply(inside, serial);
   }
 
   getWorld(): World {
