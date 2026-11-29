@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EngineObject } from "@haptic/object-model";
-import { copyBlackboard, sameBlackboard } from "./bt-blackboard";
+import { Actor, ActorComponent, ClassRegistry, EngineObject, World } from "@haptic/object-model";
+import { blackboardTargetPosition, copyBlackboard, sameBlackboard } from "./bt-blackboard";
 
 /** A hang cannot be interrupted, but a copy that takes exponentially long fails here on any run that finishes. */
 const QUICK = { timeout: 2_000 };
@@ -69,5 +69,62 @@ describe("Blackboard baseline copy", () => {
     let node: Record<string, unknown> = { leaf: 1 };
     for (let level = 0; level < 40; level++) node = { left: node, right: node };
     expect(unchangedAfterCopy({ node })).toBe(false);
+  });
+});
+
+describe("blackboardTargetPosition", () => {
+  it("resolves unparented and parented component guids via componentByGuid, ignores sourceId, and returns null for destroyed actors", () => {
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+    const parentActor = world.spawnActorNow(new Actor({
+      guid: "parent-actor",
+      classId: "Actor",
+      transform: { position: { x: 10, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
+    }));
+    const childActor = world.spawnActorNow(new Actor({
+      guid: "child-actor",
+      classId: "Actor",
+      variables: { parentId: parentActor.guid },
+      transform: { position: { x: 2, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
+    }));
+    const rootComp = new ActorComponent({
+      guid: "comp-root-guid",
+      sourceId: "prefab-root-source",
+      classId: "MeshComponent",
+      transform: { position: { x: 1, y: 2, z: 3 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 2, y: 1, z: 1 } },
+    });
+    childActor.attachComponent(rootComp);
+    const nestedComp = new ActorComponent({
+      guid: "comp-nested-guid",
+      sourceId: "prefab-nested-source",
+      parentId: rootComp.guid,
+      classId: "MeshComponent",
+      transform: { position: { x: 0.5, y: 0, z: -1 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
+    });
+    childActor.attachComponent(nestedComp);
+
+    // Unparented component resolves identically by live ref and by { guid }.
+    const expectedRoot = { x: 13, y: 3, z: 3 };
+    expect(blackboardTargetPosition(rootComp, world)).toEqual(expectedRoot);
+    expect(blackboardTargetPosition({ guid: rootComp.guid }, world)).toEqual(expectedRoot);
+
+    // Parented component applies parent scale (2 on X) identically by live ref and by { guid }.
+    const expectedNested = { x: 14, y: 3, z: 2 };
+    expect(blackboardTargetPosition(nestedComp, world)).toEqual(expectedNested);
+    expect(blackboardTargetPosition({ guid: nestedComp.guid }, world)).toEqual(expectedNested);
+
+    // Component lookup indexes strictly by component.guid, never prefab sourceId.
+    expect(blackboardTargetPosition({ guid: "prefab-root-source" }, world)).toBeNull();
+    expect(blackboardTargetPosition({ guid: "prefab-nested-source" }, world)).toBeNull();
+
+    // Tuple and plain vector targets work without requiring an actor/component lookup.
+    expect(blackboardTargetPosition([4, 5, 6], world)).toEqual({ x: 4, y: 5, z: 6 });
+    expect(blackboardTargetPosition([4, Number.NaN, 6], world)).toBeNull();
+
+    // Destroying the actor makes both its actor guid and its component guids resolve to null.
+    world.destroyActor(childActor.guid);
+    world.flushPending();
+    expect(blackboardTargetPosition({ guid: childActor.guid }, world)).toBeNull();
+    expect(blackboardTargetPosition({ guid: rootComp.guid }, world)).toBeNull();
+    expect(blackboardTargetPosition({ guid: nestedComp.guid }, world)).toBeNull();
   });
 });

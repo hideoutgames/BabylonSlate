@@ -40,14 +40,28 @@ function blackboardEqual(left: unknown, right: unknown): boolean {
   if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
     return false;
   }
-  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const leftIsArray = Array.isArray(left);
+  if (leftIsArray !== Array.isArray(right)) return false;
+  if (leftIsArray) {
+    const a = left as unknown[];
+    const b = right as unknown[];
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!blackboardEqual(a[i], b[i])) return false;
+    return true;
+  }
   const a = left as Record<string, unknown>;
   const b = right as Record<string, unknown>;
-  const keys = Object.keys(a);
-  return (
-    keys.length === Object.keys(b).length &&
-    keys.every((key) => Object.hasOwn(b, key) && blackboardEqual(a[key], b[key]))
-  );
+  let countA = 0;
+  for (const key in a) {
+    if (!Object.hasOwn(a, key)) continue;
+    countA++;
+    if (!Object.hasOwn(b, key) || !blackboardEqual(a[key], b[key])) return false;
+  }
+  let countB = 0;
+  for (const key in b) {
+    if (Object.hasOwn(b, key)) countB++;
+  }
+  return countA === countB;
 }
 
 function compareBlackboard(
@@ -162,6 +176,58 @@ function tickTask(
   }
 }
 
+function isBuiltinDecoratorClassId(classId: string): boolean {
+  return (
+    classId === "bt.decorator.blackboardIsSet" ||
+    classId === "bt.decorator.compareBlackboardValue" ||
+    classId === "bt.decorator.cooldown" ||
+    classId === "bt.decorator.loop" ||
+    classId === "bt.decorator.timeLimit"
+  );
+}
+
+interface CompiledObserver {
+  node: BtNode;
+  decorator: BtDecorator;
+  isSelf: boolean;
+  isLower: boolean;
+  isBuiltin: boolean;
+  canonicalClassId: string;
+  propKey: string | undefined;
+  obsKey: string;
+  cooldownMemKey: string;
+  selector: BtNode | null;
+  selectorChildIndex: number;
+  under: Map<string, number> | null;
+}
+
+interface CompiledTimeLimit {
+  key: string;
+  limit: number;
+}
+
+interface CompiledLoop {
+  key: string;
+  numLoops: number;
+}
+
+interface CompiledCooldown {
+  key: string;
+  duration: number;
+}
+
+interface CompiledService {
+  service: BtService;
+  key: string;
+  isSetBlackboard: boolean;
+}
+
+interface CompiledLowerObserver {
+  node: BtNode;
+  decorator: BtDecorator;
+  obsKey: string;
+}
+
 interface EvaluationTree {
   nodes: Map<string, BtNode>;
   parents: Map<string, string>;
@@ -176,12 +242,20 @@ interface EvaluationTree {
    * visits only these.
    */
   cooldowns: Array<{ nodeId: string; keys: string[] }>;
+  cooldownsByNode: Map<string, readonly CompiledCooldown[]>;
+  timeLimits: Map<string, readonly CompiledTimeLimit[]>;
+  loopsByNode: Map<string, readonly CompiledLoop[]>;
+  servicesByNode: Map<string, readonly CompiledService[]>;
   /**
-   * The nodes with a decorator whose `abortMode` is not `none`, in tree order,
-   * each with just those decorators in decorator order. The per-tick abort pass
-   * visits only these.
+   * Every decorator whose `abortMode` is not `none`, in tree order then decorator order,
+   * with its nearest selector, child index, and memory keys precomputed.
    */
-  observers: Array<{ node: BtNode; decorators: BtDecorator[] }>;
+  observers: readonly CompiledObserver[];
+  /**
+   * For each `${selectorId}\0${childId}`, the lower-priority observers in that child's subtree
+   * whose nearest selector is `selectorId`, precomputed so arming is O(1).
+   */
+  lowerObserversBySelectorChild: Map<string, readonly CompiledLowerObserver[]>;
 }
 
 /**
@@ -214,8 +288,26 @@ function buildEvaluationTree(tree: BehaviourTreeDocument): EvaluationTree {
   const parents = new Map<string, string>();
   const childIndexUnder = new Map<string, Map<string, number>>();
   const cooldowns: EvaluationTree["cooldowns"] = [];
-  const observers: EvaluationTree["observers"] = [];
-  if (!source.has(tree.rootId)) return { nodes, parents, childIndexUnder, cooldowns, observers };
+  const cooldownsByNode = new Map<string, CompiledCooldown[]>();
+  const timeLimits = new Map<string, CompiledTimeLimit[]>();
+  const loopsByNode = new Map<string, CompiledLoop[]>();
+  const servicesByNode = new Map<string, CompiledService[]>();
+  const observers: CompiledObserver[] = [];
+  const lowerObserversBySelectorChild = new Map<string, CompiledLowerObserver[]>();
+  if (!source.has(tree.rootId)) {
+    return {
+      nodes,
+      parents,
+      childIndexUnder,
+      cooldowns,
+      cooldownsByNode,
+      timeLimits,
+      loopsByNode,
+      servicesByNode,
+      observers,
+      lowerObserversBySelectorChild,
+    };
+  }
   const kept = new Map<string, string[]>();
   const pending: Array<{ id: string; parentId: string | null }> = [
     { id: tree.rootId, parentId: null },
@@ -247,14 +339,105 @@ function buildEvaluationTree(tree: BehaviourTreeDocument): EvaluationTree {
     childIndexUnder.set(node.id, under);
   }
   for (const node of nodes.values()) {
-    const keys = node.decorators
-      .filter((decorator) => builtinClassId(decorator.classId) === "bt.decorator.cooldown")
-      .map((decorator) => cooldownKey(decorator.id));
-    if (keys.length > 0) cooldowns.push({ nodeId: node.id, keys });
-    const observing = node.decorators.filter((decorator) => decorator.abortMode !== "none");
-    if (observing.length > 0) observers.push({ node, decorators: observing });
+    const cdKeys: string[] = [];
+    const cdEntries: CompiledCooldown[] = [];
+    const tlEntries: CompiledTimeLimit[] = [];
+    const loopEntries: CompiledLoop[] = [];
+    let selectorInfo: { selector: BtNode; index: number } | null | undefined;
+    for (const decorator of node.decorators) {
+      const canonical = builtinClassId(decorator.classId);
+      if (canonical === "bt.decorator.cooldown") {
+        const key = cooldownKey(decorator.id);
+        cdKeys.push(key);
+        const duration =
+          typeof decorator.properties.durationMs === "number" &&
+          Number.isFinite(decorator.properties.durationMs)
+            ? decorator.properties.durationMs
+            : 0;
+        cdEntries.push({ key, duration });
+      } else if (canonical === "bt.decorator.timeLimit") {
+        const limit =
+          typeof decorator.properties.durationMs === "number" &&
+          Number.isFinite(decorator.properties.durationMs)
+            ? decorator.properties.durationMs
+            : 0;
+        tlEntries.push({ key: timeLimitKey(decorator.id), limit });
+      } else if (canonical === "bt.decorator.loop") {
+        const numLoops =
+          typeof decorator.properties.numLoops === "number" &&
+          Number.isFinite(decorator.properties.numLoops)
+            ? decorator.properties.numLoops
+            : 0;
+        loopEntries.push({ key: loopKey(decorator.id), numLoops });
+      }
+      if (decorator.abortMode !== "none") {
+        const isSelf = decorator.abortMode === "self" || decorator.abortMode === "both";
+        const isLower = decorator.abortMode === "lowerPriority" || decorator.abortMode === "both";
+        if (isLower && selectorInfo === undefined) {
+          selectorInfo = nearestSelector(nodes, parents, node.id);
+        }
+        const selector = isLower && selectorInfo && selectorInfo.index >= 0 ? selectorInfo.selector : null;
+        const selectorChildIndex = selector ? selectorInfo!.index : -1;
+        const under = selector ? (childIndexUnder.get(selector.id) ?? null) : null;
+        const obsKey = observerKey(decorator.id);
+        const propKey =
+          typeof decorator.properties.key === "string"
+            ? decorator.properties.key
+            : decorator.observedKeys[0];
+        observers.push({
+          node,
+          decorator,
+          isSelf,
+          isLower,
+          isBuiltin: isBuiltinDecoratorClassId(canonical),
+          canonicalClassId: canonical,
+          propKey,
+          obsKey,
+          cooldownMemKey: canonical === "bt.decorator.cooldown" ? cooldownKey(decorator.id) : "",
+          selector,
+          selectorChildIndex,
+          under,
+        });
+        if (selector && selectorChildIndex >= 0) {
+          const childId = selector.children[selectorChildIndex]!;
+          const mapKey = `${selector.id}\0${childId}`;
+          let list = lowerObserversBySelectorChild.get(mapKey);
+          if (!list) lowerObserversBySelectorChild.set(mapKey, (list = []));
+          list.push({ node, decorator, obsKey });
+        }
+      }
+    }
+    if (cdKeys.length > 0) {
+      cooldowns.push({ nodeId: node.id, keys: cdKeys });
+      cooldownsByNode.set(node.id, cdEntries);
+    }
+    if (tlEntries.length > 0) timeLimits.set(node.id, tlEntries);
+    if (loopEntries.length > 0) loopsByNode.set(node.id, loopEntries);
+    if (node.services.length > 0) {
+      servicesByNode.set(
+        node.id,
+        node.services.map((service) => ({
+          service,
+          key: `__svc:${service.id}`,
+          isSetBlackboard:
+            service.classId === "bt.service.setBlackboard" ||
+            builtinClassId(service.classId) === "bt.service.setBlackboard",
+        })),
+      );
+    }
   }
-  return { nodes, parents, childIndexUnder, cooldowns, observers };
+  return {
+    nodes,
+    parents,
+    childIndexUnder,
+    cooldowns,
+    cooldownsByNode,
+    timeLimits,
+    loopsByNode,
+    servicesByNode,
+    observers,
+    lowerObserversBySelectorChild,
+  };
 }
 
 function subtreeIds(nodes: Map<string, BtNode>, rootId: string): Set<string> {
@@ -298,20 +481,38 @@ function notifyTaskAbort(
   host?.abort?.(node, blackboard, nodeMemory[node.id] ?? {});
 }
 
+function setResult(
+  results: Record<string, BtResult>,
+  nodeId: string,
+  value: BtResult,
+  breakpoints?: BtEvalBreakpoints,
+): void {
+  const failed = breakpoints !== undefined && value === "failure" && results[nodeId] !== "failure";
+  results[nodeId] = value;
+  if (failed && breakpoints.has(nodeId)) breakpoints.hit(nodeId, "failed");
+}
+
+function stackContains(stack: readonly BtStackFrame[], nodeId: string): boolean {
+  for (let i = 0; i < stack.length; i++) if (stack[i]!.nodeId === nodeId) return true;
+  return false;
+}
+
 function abortRunningSubtree(
   nodes: Map<string, BtNode>,
+  cooldownsByNode: EvaluationTree["cooldownsByNode"],
   rootId: string,
   lastResults: Record<string, BtResult>,
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
   host?: BtTaskHost,
+  breakpoints?: BtEvalBreakpoints,
 ): void {
   for (const id of subtreeIds(nodes, rootId)) {
     if (id === rootId || lastResults[id] !== "running") continue;
-    lastResults[id] = "failure";
+    setResult(lastResults, id, "failure", breakpoints);
     const child = nodes.get(id);
     notifyTaskAbort(child, blackboard, nodeMemory, host);
-    if (child) startCooldowns(child, nodeMemory);
+    if (child) startCooldowns(child.id, cooldownsByNode, nodeMemory);
   }
 }
 
@@ -320,20 +521,21 @@ function failActiveNode(
   stack: BtStackFrame[],
   lastResults: Record<string, BtResult>,
   nodes: Map<string, BtNode>,
+  cooldownsByNode: EvaluationTree["cooldownsByNode"],
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
   host?: BtTaskHost,
+  breakpoints?: BtEvalBreakpoints,
 ): void {
-  const onStack = stack.some((frame) => frame.nodeId === node.id);
-  if (onStack) {
-    popThrough(stack, lastResults, node.id, nodes, blackboard, nodeMemory, host);
+  if (stackContains(stack, node.id)) {
+    popThrough(stack, lastResults, node.id, nodes, cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
   } else {
-    lastResults[node.id] = "failure";
+    setResult(lastResults, node.id, "failure", breakpoints);
     notifyTaskAbort(node, blackboard, nodeMemory, host);
-    startCooldowns(node, nodeMemory);
-    abortRunningSubtree(nodes, node.id, lastResults, blackboard, nodeMemory, host);
+    startCooldowns(node.id, cooldownsByNode, nodeMemory);
+    abortRunningSubtree(nodes, cooldownsByNode, node.id, lastResults, blackboard, nodeMemory, host, breakpoints);
   }
-  lastResults[node.id] = "failure";
+  setResult(lastResults, node.id, "failure", breakpoints);
 }
 
 function popThrough(
@@ -341,18 +543,20 @@ function popThrough(
   lastResults: Record<string, BtResult>,
   nodeId: string,
   nodes: Map<string, BtNode>,
+  cooldownsByNode: EvaluationTree["cooldownsByNode"],
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
   host?: BtTaskHost,
+  breakpoints?: BtEvalBreakpoints,
 ): void {
   while (stack.length > 0) {
     const frame = stack.pop()!;
-    lastResults[frame.nodeId] = "failure";
+    setResult(lastResults, frame.nodeId, "failure", breakpoints);
     const popped = nodes.get(frame.nodeId);
     notifyTaskAbort(popped, blackboard, nodeMemory, host);
-    if (popped) startCooldowns(popped, nodeMemory);
+    if (popped) startCooldowns(popped.id, cooldownsByNode, nodeMemory);
     if (frame.nodeId === nodeId) {
-      abortRunningSubtree(nodes, nodeId, lastResults, blackboard, nodeMemory, host);
+      abortRunningSubtree(nodes, cooldownsByNode, nodeId, lastResults, blackboard, nodeMemory, host, breakpoints);
       break;
     }
   }
@@ -408,70 +612,68 @@ function tickCooldowns(
 }
 
 function startCooldowns(
-  node: BtNode,
+  nodeId: string,
+  cooldownsByNode: EvaluationTree["cooldownsByNode"],
   nodeMemory: Record<string, Record<string, unknown>>,
 ): void {
-  for (const decorator of node.decorators) {
-    if (builtinClassId(decorator.classId) !== "bt.decorator.cooldown") continue;
-    const duration =
-      typeof decorator.properties.durationMs === "number" &&
-      Number.isFinite(decorator.properties.durationMs)
-        ? decorator.properties.durationMs
-        : 0;
-    const memory = (nodeMemory[node.id] ??= {});
-    memory[cooldownKey(decorator.id)] = duration;
+  const entries = cooldownsByNode.get(nodeId);
+  if (!entries) return;
+  const memory = (nodeMemory[nodeId] ??= {});
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    memory[entry.key] = entry.duration;
   }
 }
 
 function advanceTimeLimits(
-  node: BtNode,
+  nodeId: string,
+  timeLimits: EvaluationTree["timeLimits"],
   nodeMemory: Record<string, Record<string, unknown>>,
   dtSeconds: number,
 ): boolean {
+  const entries = timeLimits.get(nodeId);
+  if (!entries) return false;
   let exceeded = false;
-  for (const decorator of node.decorators) {
-    if (builtinClassId(decorator.classId) !== "bt.decorator.timeLimit") continue;
-    const limit =
-      typeof decorator.properties.durationMs === "number" &&
-      Number.isFinite(decorator.properties.durationMs)
-        ? decorator.properties.durationMs
-        : 0;
-    const memory = (nodeMemory[node.id] ??= {});
-    const key = timeLimitKey(decorator.id);
-    const elapsed = (typeof memory[key] === "number" ? memory[key] : 0) + dtSeconds * 1000;
-    memory[key] = elapsed;
-    if (elapsed >= limit) exceeded = true;
+  const memory = (nodeMemory[nodeId] ??= {});
+  const dtMs = dtSeconds * 1000;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const elapsed = (typeof memory[entry.key] === "number" ? (memory[entry.key] as number) : 0) + dtMs;
+    memory[entry.key] = elapsed;
+    if (elapsed >= entry.limit) exceeded = true;
   }
   return exceeded;
 }
 
 function applyTimeLimits(
-  nodes: Map<string, BtNode>,
+  tree: EvaluationTree,
   stack: BtStackFrame[],
   lastResults: Record<string, BtResult>,
   nodeMemory: Record<string, Record<string, unknown>>,
   dtSeconds: number,
   blackboard: BlackboardValues,
   host?: BtTaskHost,
+  breakpoints?: BtEvalBreakpoints,
 ): void {
+  if (tree.timeLimits.size === 0) return;
   const seen = new Set<string>();
-  const order: string[] = [];
   for (let index = stack.length - 1; index >= 0; index -= 1) {
     const frame = stack[index]!;
     if (!frame.opened || seen.has(frame.nodeId)) continue;
     seen.add(frame.nodeId);
-    order.push(frame.nodeId);
-  }
-  for (const [id, result] of Object.entries(lastResults)) {
-    if (result !== "running" || seen.has(id)) continue;
-    seen.add(id);
-    order.push(id);
-  }
-  for (const id of order) {
-    const node = nodes.get(id);
+    const node = tree.nodes.get(frame.nodeId);
     if (!node) continue;
-    if (!advanceTimeLimits(node, nodeMemory, dtSeconds)) continue;
-    failActiveNode(node, stack, lastResults, nodes, blackboard, nodeMemory, host);
+    if (!advanceTimeLimits(node.id, tree.timeLimits, nodeMemory, dtSeconds)) continue;
+    failActiveNode(node, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
+    return;
+  }
+  for (const id in lastResults) {
+    if (lastResults[id] !== "running" || seen.has(id)) continue;
+    seen.add(id);
+    const node = tree.nodes.get(id);
+    if (!node) continue;
+    if (!advanceTimeLimits(node.id, tree.timeLimits, nodeMemory, dtSeconds)) continue;
+    failActiveNode(node, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
     return;
   }
 }
@@ -482,39 +684,38 @@ function applyTimeLimits(
  * the smallest one; `numLoops` 0 (or missing) is infinite.
  */
 function consumeLoop(
-  node: BtNode,
+  nodeId: string,
+  loopsByNode: EvaluationTree["loopsByNode"],
   nodeMemory: Record<string, Record<string, unknown>>,
 ): "restart" | "infinite" | "done" {
-  let looped = false;
+  const entries = loopsByNode.get(nodeId);
+  if (!entries) return "done";
   let finite = false;
   let done = false;
-  for (const decorator of node.decorators) {
-    if (builtinClassId(decorator.classId) !== "bt.decorator.loop") continue;
-    looped = true;
-    const numLoops =
-      typeof decorator.properties.numLoops === "number" &&
-      Number.isFinite(decorator.properties.numLoops)
-        ? decorator.properties.numLoops
-        : 0;
-    const memory = (nodeMemory[node.id] ??= {});
-    const key = loopKey(decorator.id);
-    const count = (typeof memory[key] === "number" ? memory[key] : 0) + 1;
-    memory[key] = count;
-    if (numLoops <= 0) continue;
+  const memory = (nodeMemory[nodeId] ??= {});
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const count = (typeof memory[entry.key] === "number" ? (memory[entry.key] as number) : 0) + 1;
+    memory[entry.key] = count;
+    if (entry.numLoops <= 0) continue;
     finite = true;
-    if (count >= numLoops) done = true;
+    if (count >= entry.numLoops) done = true;
   }
-  if (!looped || done) return "done";
+  if (done) return "done";
   return finite ? "restart" : "infinite";
 }
 
 function cooldownOnlyMemory(
   memory: Record<string, unknown> | undefined,
-  extraKeep: (key: string) => boolean = () => false,
-): Record<string, unknown> {
-  const keep: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(memory ?? {})) {
-    if (key.startsWith("__cd:") || extraKeep(key)) keep[key] = value;
+  keepLoop = false,
+): Record<string, unknown> | null {
+  if (!memory) return null;
+  let keep: Record<string, unknown> | null = null;
+  for (const key in memory) {
+    if (key.startsWith("__cd:") || (keepLoop && key.startsWith("__loop:"))) {
+      keep ??= {};
+      keep[key] = memory[key];
+    }
   }
   return keep;
 }
@@ -523,15 +724,17 @@ function resetNodeMemory(
   nodeMemory: Record<string, Record<string, unknown>>,
   id: string,
 ): void {
-  const keep = cooldownOnlyMemory(nodeMemory[id]);
-  if (Object.keys(keep).length === 0) delete nodeMemory[id];
+  const memory = nodeMemory[id];
+  if (!memory) return;
+  const keep = cooldownOnlyMemory(memory);
+  if (!keep) delete nodeMemory[id];
   else nodeMemory[id] = keep;
 }
 
 function retainCooldownMemory(
   nodeMemory: Record<string, Record<string, unknown>>,
 ): void {
-  for (const id of Object.keys(nodeMemory)) resetNodeMemory(nodeMemory, id);
+  for (const id in nodeMemory) resetNodeMemory(nodeMemory, id);
 }
 
 /**
@@ -560,18 +763,12 @@ function resetSubtreeForLoop(
       resetNodeMemory(nodeMemory, id);
       continue;
     }
-    nodeMemory[id] = cooldownOnlyMemory(nodeMemory[id], (key) =>
-      key.startsWith("__loop:"),
-    );
+    nodeMemory[id] = cooldownOnlyMemory(nodeMemory[id], true) ?? {};
   }
 }
 
 function observerKey(decoratorId: string): string {
   return `__obs:${decoratorId}`;
-}
-
-function observesLowerPriority(decorator: BtDecorator): boolean {
-  return decorator.abortMode === "lowerPriority" || decorator.abortMode === "both";
 }
 
 /**
@@ -603,142 +800,164 @@ function branchEligible(
  * true when the lower branch starts does not abort it.
  */
 function armLowerPriorityObservers(
-  nodes: Map<string, BtNode>,
-  parents: Map<string, string>,
+  lowerObserversBySelectorChild: EvaluationTree["lowerObserversBySelectorChild"],
   selectorId: string,
   childId: string,
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
   host?: BtDecoratorHost,
 ): void {
-  for (const id of subtreeIds(nodes, childId)) {
-    const node = nodes.get(id);
-    if (!node || !node.decorators.some(observesLowerPriority)) continue;
-    if (nearestSelector(nodes, parents, id)?.selector.id !== selectorId) continue;
-    for (const decorator of node.decorators) {
-      if (!observesLowerPriority(decorator)) continue;
-      (nodeMemory[id] ??= {})[observerKey(decorator.id)] = decoratorCondition(
-        decorator,
-        node,
-        blackboard,
-        nodeMemory,
-        host,
-      );
-    }
+  const entries = lowerObserversBySelectorChild.get(`${selectorId}\0${childId}`);
+  if (!entries) return;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    (nodeMemory[entry.node.id] ??= {})[entry.obsKey] = decoratorCondition(
+      entry.decorator,
+      entry.node,
+      blackboard,
+      nodeMemory,
+      host,
+    );
   }
 }
 
+function evaluateCompiledObserver(
+  obs: CompiledObserver,
+  blackboard: BlackboardValues,
+  nodeMemory: Record<string, Record<string, unknown>>,
+  host?: BtDecoratorHost,
+): boolean {
+  if (obs.canonicalClassId === "bt.decorator.blackboardIsSet") {
+    return obs.propKey ? isSet(blackboard[obs.propKey]) : false;
+  }
+  if (obs.canonicalClassId === "bt.decorator.compareBlackboardValue") {
+    return obs.propKey
+      ? compareBlackboard(blackboard[obs.propKey], obs.decorator.properties.op, obs.decorator.properties.value)
+      : false;
+  }
+  if (obs.canonicalClassId === "bt.decorator.cooldown") {
+    const remaining = nodeMemory[obs.node.id]?.[obs.cooldownMemKey];
+    return !(typeof remaining === "number" && remaining > 0);
+  }
+  if (obs.canonicalClassId === "bt.decorator.loop" || obs.canonicalClassId === "bt.decorator.timeLimit") {
+    return true;
+  }
+  return host?.evaluate(obs.decorator, obs.node, blackboard) ?? true;
+}
+
 function applyAborts(
-  nodes: Map<string, BtNode>,
-  parents: Map<string, string>,
-  childIndexUnder: Map<string, Map<string, number>>,
-  observers: EvaluationTree["observers"],
+  tree: EvaluationTree,
   stack: BtStackFrame[],
   lastResults: Record<string, BtResult>,
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
   decoratorHost?: BtDecoratorHost,
   host?: BtTaskHost,
+  breakpoints?: BtEvalBreakpoints,
 ): void {
+  const observers = tree.observers;
+  if (observers.length === 0) return;
   const active = new Set<string>();
-  for (const frame of stack) {
+  for (let i = 0; i < stack.length; i++) {
+    const frame = stack[i]!;
     if (frame.opened) active.add(frame.nodeId);
   }
-  for (const [id, result] of Object.entries(lastResults)) {
-    if (result === "running") active.add(id);
+  for (const id in lastResults) {
+    if (lastResults[id] === "running") active.add(id);
   }
   if (active.size === 0) return;
 
-  for (const { node, decorators } of observers) {
-    for (const decorator of decorators) {
-      const condition = decoratorCondition(
-        decorator,
-        node,
-        blackboard,
-        nodeMemory,
-        decoratorHost,
-      );
-      const self = decorator.abortMode === "self" || decorator.abortMode === "both";
-      const lower =
-        decorator.abortMode === "lowerPriority" || decorator.abortMode === "both";
-
-      if (self && !condition && active.has(node.id)) {
-        failActiveNode(node, stack, lastResults, nodes, blackboard, nodeMemory, host);
-        return;
+  const { nodes, parents, cooldownsByNode } = tree;
+  for (let i = 0; i < observers.length; i++) {
+    const obs = observers[i]!;
+    const activeSelf = obs.isSelf && active.has(obs.node.id);
+    let runningLower = false;
+    if (obs.isLower && obs.selector && obs.under) {
+      for (const id of active) {
+        if ((obs.under.get(id) ?? -1) > obs.selectorChildIndex) {
+          runningLower = true;
+          break;
+        }
       }
+    }
+    // Pure built-in decorators have no side effects: skip evaluation when neither self nor a lower branch is active.
+    // Custom host decorators (!isBuiltin) still run once per tick in tree order because they may mutate the blackboard.
+    if (obs.isBuiltin && !activeSelf && !runningLower) {
+      if (obs.isLower && nodeMemory[obs.node.id]) delete nodeMemory[obs.node.id]![obs.obsKey];
+      continue;
+    }
+    const condition = evaluateCompiledObserver(obs, blackboard, nodeMemory, decoratorHost);
 
-      if (lower) {
-        const found = nearestSelector(nodes, parents, node.id);
-        if (!found || found.index < 0) continue;
-        const under = childIndexUnder.get(found.selector.id)!;
-        let runningLower = false;
-        for (const id of active) {
-          if ((under.get(id) ?? -1) > found.index) {
-            runningLower = true;
-            break;
-          }
-        }
-        const key = observerKey(decorator.id);
-        if (!runningLower) {
-          if (nodeMemory[node.id]) delete nodeMemory[node.id]![key];
-          continue;
-        }
-        const memory = (nodeMemory[node.id] ??= {});
-        const previous = memory[key];
-        memory[key] = condition;
-        if (previous !== false || !condition) continue;
-        if (
-          !branchEligible(
-            nodes,
-            parents,
-            node,
-            found.selector.id,
-            blackboard,
-            nodeMemory,
-            decoratorHost,
-          )
-        ) {
-          continue;
-        }
-        // A selector that yielded under a Parallel is `running` but off the
-        // stack. Its lower branch is aborted in place and the Parallel resumes
-        // it next pass; popping toward it would unwind the Parallel instead.
-        const selectorOnStack = stack.some((frame) => frame.nodeId === found.selector.id);
-        while (selectorOnStack && stack[stack.length - 1]!.nodeId !== found.selector.id) {
-          const frame = stack.pop()!;
-          lastResults[frame.nodeId] = "failure";
-          const popped = nodes.get(frame.nodeId);
-          notifyTaskAbort(popped, blackboard, nodeMemory, host);
-          if (popped) startCooldowns(popped, nodeMemory);
-        }
-        for (const childId of found.selector.children.slice(found.index + 1)) {
-          abortRunningSubtree(
-            nodes,
-            childId,
-            lastResults,
-            blackboard,
-            nodeMemory,
-            host,
-          );
-          if (lastResults[childId] === "running") {
-            lastResults[childId] = "failure";
-            const child = nodes.get(childId);
-            notifyTaskAbort(child, blackboard, nodeMemory, host);
-            if (child) startCooldowns(child, nodeMemory);
-          }
-        }
-        if (selectorOnStack) {
-          const selectorFrame = stack[stack.length - 1]!;
-          selectorFrame.childIndex = found.index;
-          selectorFrame.opened = true;
-        }
-        for (const childId of found.selector.children.slice(found.index)) {
-          for (const id of subtreeIds(nodes, childId)) {
-            delete lastResults[id];
-          }
-        }
-        return;
+    if (activeSelf && !condition) {
+      failActiveNode(obs.node, stack, lastResults, nodes, cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
+      return;
+    }
+
+    if (obs.isLower) {
+      if (!obs.selector || obs.selectorChildIndex < 0) continue;
+      if (!runningLower) {
+        if (nodeMemory[obs.node.id]) delete nodeMemory[obs.node.id]![obs.obsKey];
+        continue;
       }
+      const memory = (nodeMemory[obs.node.id] ??= {});
+      const previous = memory[obs.obsKey];
+      memory[obs.obsKey] = condition;
+      if (previous !== false || !condition) continue;
+      if (
+        !branchEligible(
+          nodes,
+          parents,
+          obs.node,
+          obs.selector.id,
+          blackboard,
+          nodeMemory,
+          decoratorHost,
+        )
+      ) {
+        continue;
+      }
+      // A selector that yielded under a Parallel is `running` but off the
+      // stack. Its lower branch is aborted in place and the Parallel resumes
+      // it next pass; popping toward it would unwind the Parallel instead.
+      const selectorOnStack = stackContains(stack, obs.selector.id);
+      while (selectorOnStack && stack[stack.length - 1]!.nodeId !== obs.selector.id) {
+        const frame = stack.pop()!;
+        setResult(lastResults, frame.nodeId, "failure", breakpoints);
+        const popped = nodes.get(frame.nodeId);
+        notifyTaskAbort(popped, blackboard, nodeMemory, host);
+        if (popped) startCooldowns(popped.id, cooldownsByNode, nodeMemory);
+      }
+      const selectorChildren = obs.selector.children;
+      for (let c = obs.selectorChildIndex + 1; c < selectorChildren.length; c++) {
+        const childId = selectorChildren[c]!;
+        abortRunningSubtree(
+          nodes,
+          cooldownsByNode,
+          childId,
+          lastResults,
+          blackboard,
+          nodeMemory,
+          host,
+          breakpoints,
+        );
+        if (lastResults[childId] === "running") {
+          setResult(lastResults, childId, "failure", breakpoints);
+          const child = nodes.get(childId);
+          notifyTaskAbort(child, blackboard, nodeMemory, host);
+          if (child) startCooldowns(child.id, cooldownsByNode, nodeMemory);
+        }
+      }
+      if (selectorOnStack) {
+        const selectorFrame = stack[stack.length - 1]!;
+        selectorFrame.childIndex = obs.selectorChildIndex;
+        selectorFrame.opened = true;
+      }
+      for (let c = obs.selectorChildIndex; c < selectorChildren.length; c++) {
+        for (const id of subtreeIds(nodes, selectorChildren[c]!)) {
+          delete lastResults[id];
+        }
+      }
+      return;
     }
   }
 }
@@ -762,44 +981,49 @@ function serviceIntervalMs(service: BtService, seed: number, fireIndex: number):
 }
 
 function fireService(
-  service: BtService,
+  entry: CompiledService,
   node: BtNode,
   blackboard: BlackboardValues,
   dtSeconds: number,
   memory: Record<string, unknown>,
   host?: BtServiceHost,
 ): void {
-  if (service.classId === "bt.service.setBlackboard" || builtinClassId(service.classId) === "bt.service.setBlackboard") {
-    const key = typeof service.properties.key === "string" ? service.properties.key : "";
-    if (key) blackboard[key] = service.properties.value;
+  if (entry.isSetBlackboard) {
+    const key = typeof entry.service.properties.key === "string" ? entry.service.properties.key : "";
+    if (key) blackboard[key] = entry.service.properties.value;
     return;
   }
-  host?.tick(service, node, blackboard, dtSeconds, memory);
+  host?.tick(entry.service, node, blackboard, dtSeconds, memory);
 }
 
 function tickNodeServices(
   node: BtNode,
+  servicesByNode: EvaluationTree["servicesByNode"],
   blackboard: BlackboardValues,
   dtSeconds: number,
   nodeMemory: Record<string, Record<string, unknown>>,
   seed: number,
   host?: BtServiceHost,
 ): void {
-  if (node.services.length === 0) return;
+  const entries = servicesByNode.get(node.id);
+  if (!entries) return;
   const memory = (nodeMemory[node.id] ??= {});
-  for (const service of node.services) {
-    const key = `__svc:${service.id}`;
-    const row = (memory[key] as Record<string, unknown> | undefined) ?? {};
-    let elapsed = typeof row.elapsedMs === "number" ? row.elapsedMs : 0;
-    let fires = typeof row.fires === "number" ? row.fires : 0;
+  const dtMs = dtSeconds * 1000;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const service = entry.service;
+    const key = entry.key;
+    const existing = memory[key] as { elapsedMs?: unknown; nextMs?: unknown; fires?: unknown } | undefined;
+    let elapsed = typeof existing?.elapsedMs === "number" ? existing.elapsedMs : 0;
+    let fires = typeof existing?.fires === "number" ? existing.fires : 0;
     let nextMs =
-      typeof row.nextMs === "number" ? row.nextMs : serviceIntervalMs(service, seed, fires);
-    elapsed += dtSeconds * 1000;
+      typeof existing?.nextMs === "number" ? existing.nextMs : serviceIntervalMs(service, seed, fires);
+    elapsed += dtMs;
     if (elapsed >= nextMs) {
       // At most one fire per tick: a long frame does not replay every missed
       // interval against the same blackboard. A remainder shorter than the next
       // interval carries over so the cadence keeps its average rate.
-      fireService(service, node, blackboard, dtSeconds, memory, host);
+      fireService(entry, node, blackboard, dtSeconds, memory, host);
       elapsed = nextMs > 0 ? elapsed - nextMs : 0;
       fires += 1;
       nextMs = serviceIntervalMs(service, seed, fires);
@@ -811,7 +1035,7 @@ function tickNodeServices(
 
 function tickStackServices(
   stack: BtStackFrame[],
-  nodes: Map<string, BtNode>,
+  tree: EvaluationTree,
   blackboard: BlackboardValues,
   dtSeconds: number,
   nodeMemory: Record<string, Record<string, unknown>>,
@@ -819,18 +1043,20 @@ function tickStackServices(
   lastResults: Record<string, BtResult>,
   host?: BtServiceHost,
 ): void {
+  if (tree.servicesByNode.size === 0) return;
   const ticked = new Set<string>();
-  for (const frame of stack) {
+  for (let i = 0; i < stack.length; i++) {
+    const frame = stack[i]!;
     if (!frame.opened) continue;
-    const node = nodes.get(frame.nodeId);
+    const node = tree.nodes.get(frame.nodeId);
     if (!node) continue;
     ticked.add(node.id);
-    tickNodeServices(node, blackboard, dtSeconds, nodeMemory, seed, host);
+    tickNodeServices(node, tree.servicesByNode, blackboard, dtSeconds, nodeMemory, seed, host);
   }
-  for (const [id, result] of Object.entries(lastResults)) {
-    if (result !== "running" || ticked.has(id)) continue;
-    const node = nodes.get(id);
-    if (node) tickNodeServices(node, blackboard, dtSeconds, nodeMemory, seed, host);
+  for (const id in lastResults) {
+    if (lastResults[id] !== "running" || ticked.has(id)) continue;
+    const node = tree.nodes.get(id);
+    if (node) tickNodeServices(node, tree.servicesByNode, blackboard, dtSeconds, nodeMemory, seed, host);
   }
 }
 
@@ -843,29 +1069,10 @@ function runningLeaf(
     const node = nodes.get(stack[i]!.nodeId);
     if (node?.kind === "task") return node.id;
   }
-  for (const [id, result] of Object.entries(lastResults)) {
-    if (result === "running" && nodes.get(id)?.kind === "task") return id;
+  for (const id in lastResults) {
+    if (lastResults[id] === "running" && nodes.get(id)?.kind === "task") return id;
   }
   return null;
-}
-
-/**
- * `results` reporting each failure of a node with a breakpoint. Every way a node fails, including the
- * abort and Time Limit helpers, writes "failure" to the results, some more than once; a run starts from
- * a cleared result, so a change to "failure" is one failure.
- */
-function reportFailures(
-  results: Record<string, BtResult>,
-  breakpoints: BtEvalBreakpoints,
-): Record<string, BtResult> {
-  return new Proxy(results, {
-    set(target, key, value: BtResult) {
-      const failed = value === "failure" && target[key as string] !== "failure";
-      target[key as string] = value;
-      if (failed && typeof key === "string" && breakpoints.has(key)) breakpoints.hit(key, "failed");
-      return true;
-    },
-  });
 }
 
 /** A state that has not run yet: an empty stack, so the first step starts at the root. */
@@ -907,49 +1114,48 @@ export function stepBehaviourTree(
   dtSeconds: number,
   options?: EvaluateBehaviourTreeOptions,
 ): BtEvalState {
-  const { nodes, parents, childIndexUnder, cooldowns, observers } = evaluationTree(tree);
+  const derived = evaluationTree(tree);
+  const { nodes, cooldowns, cooldownsByNode, timeLimits, loopsByNode, servicesByNode, lowerObserversBySelectorChild } = derived;
   const blackboard = state.blackboard;
-  const results = state.lastResults;
+  const lastResults = state.lastResults;
   const breakpoints = options?.breakpoints;
-  const lastResults = breakpoints ? reportFailures(results, breakpoints) : results;
   const nodeMemory = state.nodeMemory;
   const stack = state.stack;
   const seed = options?.seed ?? 0;
   const trace = options?.trace;
 
   if (stack.length === 0) {
-    for (const key of Object.keys(lastResults)) delete lastResults[key];
+    for (const key in lastResults) delete lastResults[key];
     retainCooldownMemory(nodeMemory);
     stack.push({ nodeId: tree.rootId, childIndex: 0, opened: false });
   }
 
   // Cooldowns count down before anything this tick can start one, so every
   // cooldown (finish, abort or TimeLimit) loses its first dt on the next tick.
-  tickCooldowns(cooldowns, nodeMemory, dtSeconds);
+  if (cooldowns.length > 0) tickCooldowns(cooldowns, nodeMemory, dtSeconds);
   applyAborts(
-    nodes,
-    parents,
-    childIndexUnder,
-    observers,
+    derived,
     stack,
     lastResults,
     blackboard,
     nodeMemory,
     options?.decoratorHost,
     options?.host,
+    breakpoints,
   );
   applyTimeLimits(
-    nodes,
+    derived,
     stack,
     lastResults,
     nodeMemory,
     dtSeconds,
     blackboard,
     options?.host,
+    breakpoints,
   );
   tickStackServices(
     stack,
-    nodes,
+    derived,
     blackboard,
     dtSeconds,
     nodeMemory,
@@ -968,15 +1174,19 @@ export function stepBehaviourTree(
   // any restart, from an unopened frame that re-checks the node's decorators;
   // only under a Parallel, which pops the frame, does the node resume from its
   // `running` result.
-  const restarted = new Set<string>();
+  let restarted: Set<string> | null = null;
   let yielded = false;
-  const stepDt = (): number =>
-    restarted.size > 0 && stack.some((entry) => restarted.has(entry.nodeId))
-      ? 0
-      : dtSeconds;
+  const stepDt = (): number => {
+    if (!restarted || restarted.size === 0) return dtSeconds;
+    for (let i = 0; i < stack.length; i++) {
+      if (restarted.has(stack[i]!.nodeId)) return 0;
+    }
+    return dtSeconds;
+  };
   const loop = (node: BtNode, frame: BtStackFrame): boolean => {
-    const mode = consumeLoop(node, nodeMemory);
+    const mode = consumeLoop(node.id, loopsByNode, nodeMemory);
     if (mode === "done") return false;
+    restarted ??= new Set<string>();
     const again = mode === "infinite" && restarted.has(node.id);
     resetSubtreeForLoop(nodes, lastResults, nodeMemory, node.id);
     restarted.add(node.id);
@@ -1001,7 +1211,7 @@ export function stepBehaviourTree(
     const frame = stack[stack.length - 1]!;
     const node = nodes.get(frame.nodeId);
     if (!node) {
-      lastResults[frame.nodeId] = "failure";
+      setResult(lastResults, frame.nodeId, "failure", breakpoints);
       stack.pop();
       continue;
     }
@@ -1010,20 +1220,21 @@ export function stepBehaviourTree(
     if (node.kind === "task") {
       if (!frame.opened) {
         if (decoratorBlocks(node, blackboard, nodeMemory, options?.decoratorHost)) {
-          lastResults[node.id] = "failure";
+          setResult(lastResults, node.id, "failure", breakpoints);
           stack.pop();
           continue;
         }
         frame.opened = true;
         if (breakpoints?.has(node.id)) breakpoints.hit(node.id, "started");
-        if (advanceTimeLimits(node, nodeMemory, stepDt())) {
-          lastResults[node.id] = "failure";
-          startCooldowns(node, nodeMemory);
+        if (advanceTimeLimits(node.id, timeLimits, nodeMemory, stepDt())) {
+          setResult(lastResults, node.id, "failure", breakpoints);
+          startCooldowns(node.id, cooldownsByNode, nodeMemory);
           stack.pop();
           continue;
         }
         tickNodeServices(
           node,
+          servicesByNode,
           blackboard,
           stepDt(),
           nodeMemory,
@@ -1033,35 +1244,36 @@ export function stepBehaviourTree(
       }
       const memory = (nodeMemory[node.id] ??= {});
       const result = tickTask(node, blackboard, stepDt(), memory, options?.host);
-      lastResults[node.id] = result;
+      setResult(lastResults, node.id, result, breakpoints);
       if (result === "running") {
         if (yieldToParallel(stack, nodes, lastResults)) continue;
         status = "running";
         break;
       }
       if (loop(node, frame)) continue;
-      startCooldowns(node, nodeMemory);
+      startCooldowns(node.id, cooldownsByNode, nodeMemory);
       stack.pop();
       continue;
     }
 
     if (!frame.opened) {
       if (decoratorBlocks(node, blackboard, nodeMemory, options?.decoratorHost)) {
-        lastResults[node.id] = "failure";
+        setResult(lastResults, node.id, "failure", breakpoints);
         stack.pop();
         continue;
       }
       frame.opened = true;
       frame.childIndex = 0;
       if (breakpoints?.has(node.id)) breakpoints.hit(node.id, "started");
-      if (advanceTimeLimits(node, nodeMemory, stepDt())) {
-        lastResults[node.id] = "failure";
-        startCooldowns(node, nodeMemory);
+      if (advanceTimeLimits(node.id, timeLimits, nodeMemory, stepDt())) {
+        setResult(lastResults, node.id, "failure", breakpoints);
+        startCooldowns(node.id, cooldownsByNode, nodeMemory);
         stack.pop();
         continue;
       }
       tickNodeServices(
         node,
+        servicesByNode,
         blackboard,
         stepDt(),
         nodeMemory,
@@ -1073,27 +1285,38 @@ export function stepBehaviourTree(
     if (node.kind === "parallel") {
       const childId = node.children[frame.childIndex];
       if (childId === undefined) {
-        const results = node.children.map((id) => lastResults[id]);
-        if (results.includes("failure")) {
+        let anyFailure = false;
+        let allSuccess = true;
+        for (let c = 0; c < node.children.length; c++) {
+          const childRes = lastResults[node.children[c]!];
+          if (childRes === "failure") {
+            anyFailure = true;
+            break;
+          }
+          if (childRes !== "success") allSuccess = false;
+        }
+        if (anyFailure) {
           abortRunningSubtree(
             nodes,
+            cooldownsByNode,
             node.id,
             lastResults,
             blackboard,
             nodeMemory,
             options?.host,
+            breakpoints,
           );
-          lastResults[node.id] = "failure";
+          setResult(lastResults, node.id, "failure", breakpoints);
           if (loop(node, frame)) continue;
-          startCooldowns(node, nodeMemory);
+          startCooldowns(node.id, cooldownsByNode, nodeMemory);
           stack.pop();
           continue;
         }
         // Like an empty Sequence, a Parallel with no children succeeds.
-        if (results.every((row) => row === "success")) {
-          lastResults[node.id] = "success";
+        if (allSuccess) {
+          setResult(lastResults, node.id, "success", breakpoints);
           if (loop(node, frame)) continue;
-          startCooldowns(node, nodeMemory);
+          startCooldowns(node.id, cooldownsByNode, nodeMemory);
           stack.pop();
           continue;
         }
@@ -1120,16 +1343,15 @@ export function stepBehaviourTree(
 
     const childId = node.children[frame.childIndex];
     if (childId === undefined) {
-      lastResults[node.id] = node.kind === "selector" ? "failure" : "success";
+      setResult(lastResults, node.id, node.kind === "selector" ? "failure" : "success", breakpoints);
       if (loop(node, frame)) continue;
-      startCooldowns(node, nodeMemory);
+      startCooldowns(node.id, cooldownsByNode, nodeMemory);
       stack.pop();
       continue;
     }
 
     const childResult = lastResults[childId];
-    const childOnStack = stack.some((entry) => entry.nodeId === childId);
-    if (childOnStack) {
+    if (stackContains(stack, childId)) {
       if (yieldToParallel(stack, nodes, lastResults)) continue;
       status = "running";
       break;
@@ -1146,9 +1368,9 @@ export function stepBehaviourTree(
     }
     if (node.kind === "sequence") {
       if (childResult === "failure") {
-        lastResults[node.id] = "failure";
+        setResult(lastResults, node.id, "failure", breakpoints);
         if (loop(node, frame)) continue;
-        startCooldowns(node, nodeMemory);
+        startCooldowns(node.id, cooldownsByNode, nodeMemory);
         stack.pop();
         continue;
       }
@@ -1157,15 +1379,14 @@ export function stepBehaviourTree(
     }
     // selector
     if (childResult === "success") {
-      lastResults[node.id] = "success";
+      setResult(lastResults, node.id, "success", breakpoints);
       if (loop(node, frame)) continue;
-      startCooldowns(node, nodeMemory);
+      startCooldowns(node.id, cooldownsByNode, nodeMemory);
       stack.pop();
       continue;
     }
     armLowerPriorityObservers(
-      nodes,
-      parents,
+      lowerObserversBySelectorChild,
       node.id,
       childId,
       blackboard,
@@ -1180,6 +1401,6 @@ export function stepBehaviourTree(
   }
 
   state.status = status;
-  state.btNodeId = status === "running" ? runningLeaf(stack, nodes, results) : null;
+  state.btNodeId = status === "running" ? runningLeaf(stack, nodes, lastResults) : null;
   return state;
 }

@@ -9,6 +9,7 @@ import {
 } from "@haptic/object-model";
 import type { NavPoint } from "@haptic/navigation";
 import { actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
+import { worldComponentIndex } from "./world-component-index";
 
 /** Keep live objects inside the evaluator; only transport/trace copies use references. */
 export function snapshotBlackboard(values: BlackboardValues): BlackboardValues {
@@ -78,12 +79,19 @@ function sameValue(baseline: unknown, live: unknown, depth: number): boolean {
     return true;
   }
   if (Array.isArray(live) || !isPlainObject(live)) return false;
-  const keys = Object.keys(baseline);
-  if (keys.length !== Object.keys(live).length) return false;
-  for (const key of keys) {
-    if (!Object.hasOwn(live, key) || !sameValue((baseline as Record<string, unknown>)[key], (live as Record<string, unknown>)[key], depth + 1)) return false;
+  const a = baseline as Record<string, unknown>;
+  const b = live as Record<string, unknown>;
+  let countA = 0;
+  for (const key in a) {
+    if (!Object.hasOwn(a, key)) continue;
+    countA++;
+    if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key], depth + 1)) return false;
   }
-  return true;
+  let countB = 0;
+  for (const key in b) {
+    if (Object.hasOwn(b, key)) countB++;
+  }
+  return countA === countB;
 }
 
 /**
@@ -115,12 +123,17 @@ export function copyBlackboard(values: BlackboardValues): BlackboardValues {
  */
 export function sameBlackboard(baseline: BlackboardValues, live: BlackboardValues): boolean {
   try {
-    const keys = Object.keys(baseline);
-    if (keys.length !== Object.keys(live).length) return false;
-    for (const key of keys) {
+    let countA = 0;
+    for (const key in baseline) {
+      if (!Object.hasOwn(baseline, key)) continue;
+      countA++;
       if (!Object.hasOwn(live, key) || !sameValue(baseline[key], live[key], 0)) return false;
     }
-    return true;
+    let countB = 0;
+    for (const key in live) {
+      if (Object.hasOwn(live, key)) countB++;
+    }
+    return countA === countB;
   } catch {
     return false;
   }
@@ -154,20 +167,17 @@ export function blackboardTargetPosition(
   value: unknown,
   world: World,
 ): NavPoint | null {
-  const actorsByGuid = world.liveActorsByGuid();
   if (!value || typeof value !== "object") return null;
   if (value instanceof EngineObject && value.destroyed) return null;
   const row = value as { guid?: unknown };
   if (typeof row.guid !== "string") return finitePosition(value);
 
-  let target = value instanceof EngineObject
+  const actorsByGuid = world.liveActorsByGuid();
+  let target: EngineObject | undefined = value instanceof EngineObject
     ? value
     : actorsByGuid.get(row.guid);
   if (!target) {
-    for (const actor of actorsByGuid.values()) {
-      target = actor.components.find((component) => component.guid === row.guid);
-      if (target) break;
-    }
+    target = worldComponentIndex(world).componentByGuid(row.guid);
   }
   if (!target || target.destroyed) return null;
   const owner = target instanceof Actor ? target : target instanceof ActorComponent ? target.owner : null;
@@ -176,14 +186,24 @@ export function blackboardTargetPosition(
   if (!ownerTransform) return null;
   if (target instanceof Actor) return finitePosition(ownerTransform.position);
   if (!(target instanceof ActorComponent) || !owner.components.includes(target)) return null;
+  if (!target.parentId) {
+    return finitePosition(composeParentChildTransform(ownerTransform, target.transform).position);
+  }
 
   const chain: Transform[] = [target.transform];
-  let parentId = target.parentId;
+  let parentId: string | null = target.parentId;
   const visited = new Set([target.guid]);
   while (parentId) {
     if (visited.has(parentId)) return null;
     visited.add(parentId);
-    const parent = owner.components.find((component) => component.guid === parentId);
+    let parent: ActorComponent | undefined;
+    for (let i = 0; i < owner.components.length; i++) {
+      const comp = owner.components[i]!;
+      if (comp.guid === parentId) {
+        parent = comp;
+        break;
+      }
+    }
     if (!parent || parent.destroyed) return null;
     chain.push(parent.transform);
     parentId = parent.parentId;
@@ -197,13 +217,22 @@ export function blackboardTargetPosition(
 
 function finitePosition(value: unknown): NavPoint | null {
   if (!value || typeof value !== "object") return null;
-  const row = Array.isArray(value)
-    ? { x: value[0], y: value[1], z: value[2] }
-    : value as { x?: unknown; y?: unknown; z?: unknown };
-  const { x, y } = row;
-  const z = row.z === undefined ? 0 : row.z;
+  let x: unknown;
+  let y: unknown;
+  let z: unknown;
+  if (Array.isArray(value)) {
+    x = value[0];
+    y = value[1];
+    z = value[2];
+  } else {
+    const row = value as { x?: unknown; y?: unknown; z?: unknown };
+    x = row.x;
+    y = row.y;
+    z = row.z;
+  }
+  const zVal = z === undefined ? 0 : z;
   if (typeof x !== "number" || !Number.isFinite(x)) return null;
   if (typeof y !== "number" || !Number.isFinite(y)) return null;
-  if (typeof z !== "number" || !Number.isFinite(z)) return null;
-  return { x, y, z };
+  if (typeof zVal !== "number" || !Number.isFinite(zVal)) return null;
+  return { x, y, z: zVal };
 }

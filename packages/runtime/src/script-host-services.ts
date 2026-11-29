@@ -81,6 +81,24 @@ export interface SlotClipLoader {
   loadSlotClip(component: ActorComponent, guid: string, play: SlotClipLoad): void;
 }
 
+export type AnimGraphSlotPlayRequest = {
+  animation: string;
+  slot: string;
+  blendInSeconds: number;
+  blendOutSeconds: number;
+  playRate: number;
+  loopCount: number;
+  startSeconds: number;
+};
+
+export type AnimGraphTargetControl = {
+  getCurrentState(target: unknown): { id: string; name: string } | null;
+  jumpToState(target: unknown, state: string): void;
+  playSlotAnimation(target: unknown, request: AnimGraphSlotPlayRequest, clips?: SlotClipLoader): number;
+  stopSlotAnimation(target: unknown, slot: string, blendOutSeconds: number): void;
+  isSlotActive(target: unknown, slot: string): boolean;
+};
+
 export type AnimGraphControl = {
   getVariable(name: string): unknown;
   setVariable(name: string, value: unknown): void;
@@ -90,15 +108,7 @@ export type AnimGraphControl = {
    * Play Slot Animation: queues the play for the next evaluation, or, when `clips` must load its clip first, once it
    * has loaded; its handle, or 0 when it cannot play.
    */
-  playSlotAnimation(request: {
-    animation: string;
-    slot: string;
-    blendInSeconds: number;
-    blendOutSeconds: number;
-    playRate: number;
-    loopCount: number;
-    startSeconds: number;
-  }, clips?: SlotClipLoader): number;
+  playSlotAnimation(request: AnimGraphSlotPlayRequest, clips?: SlotClipLoader): number;
   stopSlotAnimation(slot: string, blendOutSeconds: number): void;
   isSlotActive(slot: string): boolean;
 };
@@ -247,7 +257,7 @@ export interface ScriptHostServices {
     classId: string,
     transform?: unknown,
   ): unknown;
-  animGraphControl?(target: unknown): AnimGraphControl | null;
+  animGraphs?: AnimGraphTargetControl;
   /** Play Slot Animation's waits: true once the play blends out, or for `completed` once it has played through. */
   waitSlotAnimation?(handle: number, phase: "blendOut" | "completed", owner?: EngineObject | null): PromiseLike<boolean> | boolean;
   spawnActor?(classId: string, transform?: unknown, owner?: EngineObject | null): Actor | null;
