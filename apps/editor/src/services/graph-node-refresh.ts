@@ -21,14 +21,14 @@ import {
   retypeMathExpressionInputs,
   MATH_EXPRESSION_NODE_ID,
   REROUTE_NODE_TYPE,
+  pinDefaultPropertyKey,
   type GraphPin,
 } from "@haptic/scripting";
 import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
 import {
-  ASSET_REGISTRY_BY_CLASS_NODE_ID,
   CREATE_EVENT_NODE_TYPE_ID,
-  CREATE_OBJECT_NODE_ID,
-  castDefaultClassId,
+  pinDefaultClassId,
+  SELECTOR_TYPED_OUTPUT_NODES,
   isDispatcherNodeType,
   callInterfaceTitle,
   isCallInterfaceMethodPin,
@@ -130,9 +130,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === "variables.set" ||
     typeId === "variables.getValidated" ||
     typeId === "component.getNamed" ||
-    typeId === "casting.cast" ||
-    typeId === ASSET_REGISTRY_BY_CLASS_NODE_ID ||
-    typeId === CREATE_OBJECT_NODE_ID ||
+    // Cast, Create Object, Spawn Actor and the rest type an output from their selector.
+    SELECTOR_TYPED_OUTPUT_NODES.has(typeId) ||
     typeId === SUBSYSTEM_GET_NODE_ID ||
     typeId === OWNED_ACTOR_GET_NODE_ID ||
     typeId === OWNED_COMPONENT_GET_NODE_ID ||
@@ -236,15 +235,21 @@ function pinClassId(type: unknown): string | undefined {
   return typeof classId === "string" && classId.trim() ? classId.trim() : undefined;
 }
 
-function connectedCastClassId(
+/**
+ * The Class wired into `pinId`: the Class its source pin is typed as, else
+ * `fallbackClassId` (the selector's declared class). Undefined while unwired.
+ */
+function connectedSelectorClassId(
   graph: SerializedGraph,
   nodeId: string,
+  pinId: string,
+  fallbackClassId: string,
   nodeRegistry: NodeRegistry,
 ): string | undefined {
-  const edge = wiredSource(graph, nodeId, "class");
+  const edge = wiredSource(graph, nodeId, pinId);
   if (!edge) return undefined;
   const source = graph.nodes.find((node) => node.id === edge.nodeId);
-  if (!source) return "Object";
+  if (!source) return fallbackClassId;
   const rawData = { ...(source.data as Record<string, unknown>) };
   const typeId = catalogTypeId({ type: source.type, data: rawData });
   const def = nodeRegistry.get(typeId);
@@ -256,7 +261,7 @@ function connectedCastClassId(
   const sourcePin = pins.find(
     (pin) => pin.id === edge.pinId || pin.name === edge.pinId,
   );
-  return pinClassId(sourcePin?.type) ?? "Object";
+  return pinClassId(sourcePin?.type) ?? fallbackClassId;
 }
 
 /**
@@ -274,8 +279,8 @@ export function castPinProperties(
   defaultClassId: string;
   wiredClassId: string | undefined;
 } {
-  const defaultClassId = castDefaultClassId(properties);
-  const wiredClassId = connectedCastClassId(graph, nodeId, nodeRegistry);
+  const defaultClassId = pinDefaultClassId(properties, "class", "Object");
+  const wiredClassId = connectedSelectorClassId(graph, nodeId, "class", "Object", nodeRegistry);
   const resultClassId = wiredClassId ?? defaultClassId;
   return {
     pinProperties: { ...properties, "default:class": resultClassId },
@@ -380,11 +385,15 @@ export function retypeNumericOperatorNodes<N extends RetypeNode>(
 }
 
 /**
- * Get Assets By Class types Classes, and Create Object its Object, the way
- * Cast types its result: from the Class wired into it, else from the Class
- * picked on the node.
+ * The pin inputs of a node whose output follows its selector
+ * (`SELECTOR_TYPED_OUTPUT_NODES`: Create Object, Spawn Actor, Get Component,
+ * Create Scene Layer and the rest), the way Cast types its Result: while the
+ * selector is wired, the wired Class stands in for the picked one. A wired
+ * Scene Layer asset types a plain Scene Layer. Get Timeline Object Reference
+ * From Timeline Asset follows its Timeline Asset input. Every other node's
+ * properties come back unchanged.
  */
-export function assetsByClassPinProperties(
+export function selectorPinProperties(
   typeId: string,
   properties: Record<string, unknown>,
   graph: SerializedGraph,
@@ -392,9 +401,14 @@ export function assetsByClassPinProperties(
   nodeRegistry: NodeRegistry,
 ): Record<string, unknown> {
   if (typeId === TIMELINE_FROM_ASSET_NODE_ID) return timelineFromAssetPinProperties(properties, graph, nodeId);
-  if (typeId !== ASSET_REGISTRY_BY_CLASS_NODE_ID && typeId !== CREATE_OBJECT_NODE_ID) return properties;
-  const wiredClassId = connectedCastClassId(graph, nodeId, nodeRegistry);
-  return wiredClassId ? { ...properties, "default:class": wiredClassId } : properties;
+  const selector = SELECTOR_TYPED_OUTPUT_NODES.get(typeId);
+  if (!selector) return properties;
+  const key = pinDefaultPropertyKey(selector.pinId);
+  if (selector.selector === "sceneLayerAsset") {
+    return wiredSource(graph, nodeId, selector.pinId) ? { ...properties, [key]: "" } : properties;
+  }
+  const wiredClassId = connectedSelectorClassId(graph, nodeId, selector.pinId, selector.baseClassId, nodeRegistry);
+  return wiredClassId ? { ...properties, [key]: wiredClassId } : properties;
 }
 
 const VARIABLE_GET_NODE_IDS = new Set(["variables.get", "variables.getValidated"]);
