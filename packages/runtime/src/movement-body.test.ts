@@ -53,7 +53,10 @@ async function scene(kind: Kind) {
       grounded: () => motor.getVariable("isGrounded") as boolean };
   };
   const tick = (count = 1) => {
-    for (let i = 0; i < count; i++) physics.step(dt, world, 0, 9.81, () => movement.step(dt, physics));
+    for (let i = 0; i < count; i++) {
+      movement.latchFrameInput();
+      physics.step(dt, world, 0, 9.81, () => movement.step(dt, physics));
+    }
   };
   return { world, physics, movement, events, warnings: () => warnings, spawn, solid, hero, tick, is3d, backend: physics.getBackend() };
 }

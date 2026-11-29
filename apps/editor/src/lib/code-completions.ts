@@ -1,6 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
-import { CODE_LIFECYCLE_METHODS } from "@haptic/core";
+import type { CodeBaseMember } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
+import type { CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
 
 /** What every Code class has from its base class (`CodeClassTable`'s root class). */
@@ -12,7 +13,6 @@ export const CODE_BASE_MEMBERS: readonly Completion[] = [
   { label: "log", type: "method", detail: "(...values) to the Output Log" },
   { label: "print", type: "method", detail: "(value, duration?) on screen" },
   { label: "destroy", type: "method", detail: "() the actor" },
-  ...CODE_LIFECYCLE_METHODS.map((row): Completion => ({ label: row.method, type: "method", detail: "lifecycle" })),
 ];
 
 let contextMembers: readonly string[] | null = null;
@@ -40,18 +40,29 @@ export function scriptContextMemberNames(): readonly string[] {
 
 /**
  * A Code tab's completions: after `this.ctx.` the script context's members, after `this.` the base
- * class's API and the class's own fields and methods; null elsewhere, so the editor's default
- * completions (the document's own declarations) apply. Authored code never runs to find them.
+ * class's API and the class's own fields and methods; at member position the parents' members it can
+ * override, and after `super.` the parents' methods (`codeOverrideCompletions`); null elsewhere, so the
+ * editor's default completions (the document's own declarations) apply. Authored code never runs to find them.
  */
-export function codeCompletionSource(analysis: Pick<CodeSourceAnalysis, "fields" | "methods"> | null) {
-  return (context: CompletionContext): CompletionResult | null => {
+export function codeCompletionSource(
+  analysis: Pick<CodeSourceAnalysis, "fields" | "methods"> | null,
+  parents?: CodeParentMembers,
+  describe?: (member: CodeBaseMember) => string | undefined,
+) {
+  const defined = new Set((analysis?.methods ?? []).map((method) => method.name));
+  return (context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
     const ctxMember = context.matchBefore(/this\.ctx\.[\w$]*$/);
     if (ctxMember) {
       const from = ctxMember.from + "this.ctx.".length;
       return { from, options: scriptContextMemberNames().map((label) => ({ label, type: "method" })), validFor: /^[\w$]*$/ };
     }
     const ownMember = context.matchBefore(/this\.[\w$]*$/);
-    if (!ownMember) return null;
+    if (!ownMember) {
+      if (!parents) return null;
+      // Reads the syntax tree, so it loads with the code editor rather than with the Editor route.
+      return import("./code-override-completions").then((module) =>
+        context.aborted ? null : module.codeOverrideCompletions(context, parents, defined, describe));
+    }
     const own: Completion[] = [
       ...(analysis?.fields ?? []).map((field): Completion => ({ label: field.name, type: "property", boost: 10 })),
       ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10 })),

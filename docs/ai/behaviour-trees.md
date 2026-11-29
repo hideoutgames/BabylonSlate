@@ -56,6 +56,8 @@ Create a Class whose parent is **BTTask**, **BTDecorator** or **BTService**. It 
 
 Read and write keys with [Get Blackboard](../scripting/class/get-blackboard.md) and [Set Blackboard](../scripting/class/set-blackboard.md). Double-tap a custom node or row to open its Class.
 
+A task, decorator or service can also be written as a [Code](../scripting/code.md#what-each-parent-gives-you) asset: a task's `activate` and `tick` return `"success"` or `"failure"` to finish it, and a decorator's `evaluate` returns its condition. `this.ctx.getBlackboard(key)` and `this.ctx.setBlackboard(key, value)` read and write keys.
+
 ## Run the tree
 
 1. Select the actor and choose **Add Component > AI > Behaviour Tree**.

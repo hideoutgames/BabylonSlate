@@ -127,10 +127,10 @@ describe("Tween runtime integration", () => {
       await runtime.loadScripts([{ classId: "Chain", assetGuid: "chain", source: compiled.source, anchors: compiled.anchors, entryPoints: compiled.entryPoints }]);
       runtime.start();
       runtime.spawnScriptedActor({ classId: "Chain" });
-      // One frame that owes four ticks: Begin Play in the first, then one step in each of the next three.
-      runtime.advance(4 * dt);
+      // Four frames in one host task: Begin Play in the first, then one step in each of the next three.
+      for (let frame = 0; frame < 4; frame++) runtime.frame(dt);
       // Read before any microtask runs. Waits resumed by promises would all still be pending
-      // here, and the chain would move one step per frame however many ticks the frame ran.
+      // here, and the chain would move one step per host task however many frames it ran.
       expect(commands.flatMap(command => command.type === "log" && command.category === "Script" ? [command.message] : [])).toEqual(steps);
     } finally { runtime.stop(); }
   });

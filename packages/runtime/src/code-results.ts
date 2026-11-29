@@ -1,0 +1,51 @@
+import type { CodeBaseMemberResult } from "@haptic/object-model";
+import type { ScriptContext } from "./script-context-types";
+import { isThenable } from "./tick-wait";
+
+/**
+ * What a compiled Code entry point passes with each call: the Code class whose export runs (the instance is that
+ * class's for `ctx.self`, or a class's own instance when the engine calls it without one of its objects: a Behaviour
+ * Tree node on its actor, a Debug Command, a Function Library, an Editor Utility Object) and what the engine reads
+ * from the method's result.
+ */
+export interface CodeCall {
+  classId: string;
+  result?: CodeBaseMemberResult;
+}
+
+/** Hands one settled result to the engine; returns what the entry point returns. */
+function deliverValue(ctx: ScriptContext, result: CodeBaseMemberResult, value: unknown): unknown {
+  switch (result.kind) {
+    case "output":
+      return { [result.output]: value };
+    case "btStatus":
+      // "running" (or nothing) leaves the task running; a later call, or an async method settling, finishes it.
+      if (value === "success" || value === "failure") ctx.btFinish(value);
+      return value;
+    case "btCondition":
+      if (value !== undefined) ctx.btEvaluate(Boolean(value));
+      return value;
+    case "commandOutput":
+      if (typeof value === "string") ctx.reportCommand(true, value);
+      return value;
+  }
+}
+
+/**
+ * The entry point's return value for a Code method's `value`: unchanged with no result to read, else handed to the
+ * engine (`deliverValue`), after it settles when the method is `async`. An `async` Behaviour Tree task finishes when
+ * its Promise resolves, as a latent graph task's Finish Execute does.
+ */
+export function deliverCodeResult(ctx: ScriptContext, result: CodeBaseMemberResult | undefined, value: unknown): unknown {
+  if (!result) return value;
+  if (!isThenable(value)) return deliverValue(ctx, result, value);
+  return {
+    then: (resolve: (settled: unknown) => unknown, reject?: (error: unknown) => unknown) =>
+      value.then((settled) => resolve(deliverValue(ctx, result, settled)), reject),
+  };
+}
+
+/** What a Code method returns when it misses: the engine's own reading of an absent result. */
+export function missingCodeResult(result: CodeBaseMemberResult | undefined): unknown {
+  return result?.kind === "output" ? {} : undefined;
+}

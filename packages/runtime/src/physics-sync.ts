@@ -1353,7 +1353,8 @@ export class PhysicsWorldSync {
   }
 
   /**
-   * `beforeStep` runs after this tick's composition and before simulation. A
+   * One fixed step. `time` is the water time the step evaluates water and buoyancy at (the runtime's physics water
+   * clock); a world without water ignores it. `beforeStep` runs after this step's composition and before simulation. A
    * hook may run scripts that change poses, parents or physics membership, so
    * readback then recomposes and revalidates the whole world. Only a hook that
    * returns `false` promises it ran no scripts and moved only its own bodies
@@ -1361,7 +1362,7 @@ export class PhysicsWorldSync {
    * ragdoll bones included, and none created or destroyed since its last step) water, the native step and readback
    * are skipped: they would change nothing.
    */
-  step(dt: number, world: World, time = world.clock.tickIndex * dt, gravity = 9.81, beforeStep?: () => unknown): void {
+  step(dt: number, world: World, time = 0, gravity = 9.81, beforeStep?: () => unknown): void {
     this.syncFromWorld(world);
     const recompose = beforeStep !== undefined && beforeStep() !== false;
     if (this.backend.idle) {

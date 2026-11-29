@@ -9,6 +9,7 @@ The everyday Random nodes, such as [Random Float](class/random-float.md), [Rando
 - Each Play session, and each run of an exported game, starts the global seed afresh, so these nodes return different values every time.
 - [Set Global Randomization Seed](class/set-global-randomization-seed.md) makes them repeatable: after it runs, they return the same values for the same **Seed**.
 - [Get Global Randomization Seed](class/get-global-randomization-seed.md) returns the global seed, with how many values have been drawn from it so far as its **Step**.
+- The same seed gives the same sequence, but **Event Tick** runs once per frame, so a node called every tick draws more values per second on a faster display. A game that must repeat exactly draws on events, such as a level start or a button press, rather than every tick.
 
 ## Seeds
 

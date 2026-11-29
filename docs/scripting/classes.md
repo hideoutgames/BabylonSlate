@@ -101,3 +101,5 @@ A **DebugCommand** class adds a command to the Play console.
 3. Finish the logic with [Report Command](class/report-command.md) to send a success flag and a message back to the console.
 
 Your commands are included in every exported game, so [Execute Console Command](class/execute-console-command.md) can run them anywhere. Names used by built-in commands are reserved. See [Console](../debugging/console.md).
+
+A Debug Command can also be written as a [Code](code.md#what-each-parent-gives-you) asset: its `run` method runs the command, with the command's arguments as its parameters.

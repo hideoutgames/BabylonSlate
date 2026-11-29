@@ -109,14 +109,19 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly gamePaused: boolean;
   readonly gamePauseVoices: GamePauseVoices;
   liveVoiceOwners(): Iterable<[voiceId: string, ownerGuid: string | null]>;
-  /** Get Game Time In Seconds: the dilated steps since the session started, advanced by the tick phases. */
+  /** Get Game Time In Seconds: the dilated frame deltas since the session started, advanced by the tick phases. */
   gameTimeSeconds: number;
-  /** Get Real Time In Seconds: the same steps without time dilation. */
+  /** Get Real Time In Seconds: the same frame deltas without time dilation. */
   realTimeSeconds: number;
+  /** The running frame's physics step length: the fixed step × the time dilation the frame captured. */
+  physicsStepSeconds: number;
   /** Reset by the Scene realizer's `startWorld`, advanced by the tick phases; the driver's `registerTileContent` re-sends it. */
   tilemapAnimationTimeMs: number;
   readonly hasAnimatedTiles: boolean;
+  /** Frame water time: advanced by each frame's game delta; script queries and Play water rendering read it. */
   readonly waterClock: WaterClock;
+  /** Physics water time: advanced by each fixed physics step; the steps evaluate water and buoyancy at it. */
+  readonly physicsWaterClock: WaterClock;
   /**
    * Decodes each Landscape and Foliage component's instance data onto the actor once, at realization: the binary HPLD or HPFG chunk of the Scene
    * document it was created from (`sceneGuid`), or inline data copied from a Class. Missing or damaged terrain warns.

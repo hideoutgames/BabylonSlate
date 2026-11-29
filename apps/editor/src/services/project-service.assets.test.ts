@@ -2647,7 +2647,7 @@ describe("project documents as .hasset", () => {
     const path = await writeTraceDocument(derived, guid!, "session-1", {
       name: "session-1",
       guid: "trace-guid",
-      payload: { seed: 8, dt: 1 / 60, frames: [] },
+      payload: { seed: 8, frames: [] },
     });
     const loaded = (await service.loadDocument("trace", path)) as {
       seed: number;

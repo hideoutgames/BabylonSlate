@@ -23,6 +23,11 @@ export interface SnapshotHeader {
   layoutGeneration: number;
   origin?: Vec3;
   originGeneration?: number;
+  /**
+   * When the pose was due on the shared clock, in milliseconds since the Unix epoch (`performance.timeOrigin` plus the
+   * host's frame clock): the time the latest tick's state stands for. 0 when unknown; readers then do not interpolate.
+   */
+  poseTimeMs?: number;
 }
 
 export interface Vec3 {
@@ -42,6 +47,12 @@ export interface Quat {
 export const SNAPSHOT_FLAG_VISIBLE = 1;
 /** Snapshot `flags` bit 1: actor is a SceneLayer HUD overlay (not the world Scene). */
 export const SNAPSHOT_FLAG_OVERLAY = 2;
+/**
+ * Snapshot `flags` bit 2: the pose does not follow on from the slot's previous one (the Teleport node), so a renderer
+ * shows it as it is instead of interpolating from the last. Set for two publishes, the dirty-row window, so a reader
+ * that skipped one still sees it.
+ */
+export const SNAPSHOT_FLAG_POSE_JUMP = 4;
 
 export interface ActorSlot {
   slotId: number;
@@ -74,6 +85,11 @@ export function writeSnapshotHeader(
   buf[9] = origin.x; buf[10] = origin.y; buf[11] = origin.z;
   buf[12] = origin.x - buf[9]!; buf[13] = origin.y - buf[10]!; buf[14] = origin.z - buf[11]!;
   buf[15] = header.originGeneration ?? 0;
+  // Three floats: an epoch time needs about 51 bits, and the first two leave microseconds of error.
+  const poseTime = header.poseTimeMs ?? 0;
+  buf[16] = poseTime;
+  buf[17] = poseTime - buf[16]!;
+  buf[18] = poseTime - buf[16]! - buf[17]!;
 }
 
 export function readSnapshotHeader(buf: Float32Array): SnapshotHeader {
@@ -89,6 +105,7 @@ export function readSnapshotHeader(buf: Float32Array): SnapshotHeader {
     layoutGeneration: buf[8]!,
     origin: { x: buf[9]! + buf[12]!, y: buf[10]! + buf[13]!, z: buf[11]! + buf[14]! },
     originGeneration: buf[15]!,
+    poseTimeMs: readPoseTime(buf),
   };
 }
 
@@ -121,18 +138,18 @@ export function snapshotFrameId(buf: Float32Array): number | null {
   return isPublishedSnapshot(buf) ? floatBitsToU32(buf[2]!) : null;
 }
 
-/** A worker host's input tick after a snapshot: its tickIndex once published, so throttled stats cannot drop sticks. */
-export function applySnapshotTick(previous: number, buf: Float32Array): number {
-  return snapshotTickIndex(buf) ?? previous;
+/** The snapshot's pose time (`SnapshotHeader.poseTimeMs`), or null when unpublished; builds no header. */
+export function snapshotPoseTime(buf: Float32Array): number | null {
+  return isPublishedSnapshot(buf) ? readPoseTime(buf) : null;
 }
 
-/**
- * Tick stamp for Play canvas events. In-process Play uses World.clock; a
- * worker host has no World on the main thread, so it uses the last snapshot
- * `tickIndex` rather than `performance.now() / (1000/60)`.
- */
-export function playInputStampTick(inProcessTickIndex: number | undefined, lastWorkerTickIndex: number): number {
-  return inProcessTickIndex ?? lastWorkerTickIndex;
+function readPoseTime(buf: Float32Array): number {
+  return buf[16]! + buf[17]! + buf[18]!;
+}
+
+/** A host's newest simulation tick after a snapshot: its tickIndex once published, else `previous`. */
+export function applySnapshotTick(previous: number, buf: Float32Array): number {
+  return snapshotTickIndex(buf) ?? previous;
 }
 
 export function writeActorSlot(

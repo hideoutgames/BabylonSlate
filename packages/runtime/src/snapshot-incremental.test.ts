@@ -2,7 +2,9 @@ import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SNAPSHOT_ACTOR_STRIDE,
+  SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_HEADER_FLOATS,
+  readActorSlotInto,
   readSnapshotHeader,
   snapshotFloatCount,
   writeActorSlot,
@@ -403,5 +405,40 @@ describe("snapshot publish verification", () => {
     // The mismatch is deliberate; the suite-wide check must not see it.
     resetSnapshotPublishVerification();
     for (const session of sessions) session.publisher.dispose();
+  });
+});
+
+describe("pose jumps", () => {
+  /** Whether `actor`'s row in the latest frame carries the pose-jump bit. */
+  function jumped(session: Session, actor: Actor): boolean {
+    const buffer = new Float32Array(snapshotFloatCount(session.publisher.capacity));
+    expect(session.publisher.copy(buffer)).toBe(true);
+    const slotId = session.slots.actorSlot(actor);
+    const row = { slotId: 0, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 0 };
+    for (let index = 0; index < readSnapshotHeader(buffer).actorCount; index++) {
+      readActorSlotInto(buffer, index, row);
+      if (row.slotId === slotId) return (row.flags & SNAPSHOT_FLAG_POSE_JUMP) !== 0;
+    }
+    throw new Error(`no row for slot ${slotId}`);
+  }
+
+  it("marks a noted jump for two publishes, then clears the bit from both buffers", () => {
+    const session = new Session(8);
+    const actor = session.create("hero", null, 0);
+    session.slots.allocate(actor);
+    session.world.spawnActorNow(actor);
+    const flagged: boolean[] = [];
+    for (let publish = 0; publish < 7; publish++) {
+      if (publish === 3) {
+        actor.transform.position.x = 40;
+        session.publisher.notePoseJump(actor);
+      }
+      session.publisher.publish();
+      flagged.push(jumped(session, actor));
+    }
+    // The jump's two publishes. The node project checks every write against a whole-World pass and fails a test with a
+    // mismatch, so a bit left in either buffer after them fails it.
+    expect(flagged).toEqual([false, false, false, true, true, false, false]);
+    session.publisher.dispose();
   });
 });

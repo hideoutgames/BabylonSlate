@@ -443,26 +443,29 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     return next;
   }
 
-  /**
-   * Main-Scene step at simulated water time `waterTime` (`WaterClock.stepTime`); movement motors run inside it.
-   * Water bodies then publish that time, paired with the snapshot frame this tick publishes, so Play rendering
-   * interpolates the water between frames exactly as it interpolates their poses. A 2D world's step evaluates no
-   * water, yet Play draws its water at this time too: without it, the water stays at its first frame.
-   */
+  /** One fixed main-Scene step, the water evaluated at physics water time `waterTime`; Movement motors run inside it. */
   stepMain(dt: number, waterTime: number, beforeStep: (sync: PhysicsWorldSync) => unknown): void {
-    const world = this.host.world();
-    this.mainSync.step(dt, world, waterTime, -this.currentGravity[1], () => beforeStep(this.mainSync));
-    const water = this.mainSync.water;
-    if (water.hasSurfaces(world)) this.host.emit({ type: "waterTime", seconds: waterTime, frameId: this.host.frameId() + 1 });
+    this.mainSync.step(dt, this.host.world(), waterTime, -this.currentGravity[1], () => beforeStep(this.mainSync));
   }
 
-  /** Each Scene Layer world in creation order; an idle world skips its native step. */
-  stepLayers(dt: number, beforeStep: (sync: PhysicsWorldSync) => unknown): void {
+  /**
+   * The frame's water time, sent once per frame whether or not it ran a physics step, paired with the snapshot frame
+   * it publishes, so Play rendering moves the water exactly as it moves poses. A 2D world's step evaluates no water,
+   * yet Play draws its water at this time too: without it, the water stays at its first frame.
+   */
+  emitWaterTime(seconds: number): void {
+    const world = this.host.world();
+    const water = this.mainSync.water;
+    if (water.hasSurfaces(world)) this.host.emit({ type: "waterTime", seconds, frameId: this.host.frameId() + 1 });
+  }
+
+  /** One fixed step of each Scene Layer world in creation order, at the same water time; an idle world skips its native step. */
+  stepLayers(dt: number, waterTime: number, beforeStep: (sync: PhysicsWorldSync) => unknown): void {
     if (this.layerWorlds.size === 0) return;
     const world = this.host.world();
     for (const layerGuid of this.layerWorlds.keys()) {
       const sync = this.layer(layerGuid);
-      sync?.step(dt, world, undefined, undefined, () => beforeStep(sync));
+      sync?.step(dt, world, waterTime, undefined, () => beforeStep(sync));
     }
   }
 

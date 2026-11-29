@@ -243,7 +243,8 @@ export function collectFunctionLibraryHeaders(options: {
   const libraries: FunctionLibraryPaletteEntry[] = [];
   const seen = new Set<string>();
   for (const asset of options.assets) {
-    if (asset.header.type !== "Class") continue;
+    // Graph and Code Function Libraries alike: a Code asset's header lists its functions in a Class header's shape.
+    if (!isClassAssetType(asset.header.type)) continue;
     const classId = options.classIdForPath(asset.path);
     if (seen.has(classId) || !isFunctionLibraryEntry(classId, asset.header.parentClass, options.parentOf)) continue;
     seen.add(classId);

@@ -213,9 +213,12 @@ export interface ProjectSettings {
    * actor was destroyed (Play, Preview Build and exported games).
    */
   garbageCollectionIntervalTicks: number;
-  /** Editor only: write dirty documents on their own, `autoSaveIntervalMs` after the first unsaved edit. */
+  /**
+   * Editor only: Save All runs on its own (dirty documents and never-saved new
+   * assets), `autoSaveIntervalMs` after the first unsaved change.
+   */
   autoSave: boolean;
-  /** Idle interval before dirty documents are written while `autoSave` is on. */
+  /** Wait before Auto-Save runs, whole minutes from 1 to 60 (`AUTO_SAVE_INTERVAL_MINUTES`). */
   autoSaveIntervalMs: number;
   /** Play overlay letterbox; used when `render.customResolution` is off. */
   playPreview: PlayPreviewProjectSettings;
@@ -626,7 +629,15 @@ export const DEFAULT_INFINITE_LOOP_DETECTION = true;
 export const DEFAULT_LOOP_COUNT = 1_000_000;
 /** About one second at the default 60 Hz simulation step. */
 export const DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS = 60;
-const DEFAULT_AUTO_SAVE_INTERVAL_MS = 120_000;
+/** Auto-Save Interval bounds and default, in minutes. */
+export const AUTO_SAVE_INTERVAL_MINUTES = { min: 1, max: 60, default: 2 } as const;
+
+/** A stored interval as whole minutes within bounds; anything else is the default. */
+function normalizeAutoSaveIntervalMs(value: unknown): number {
+  const { min, max } = AUTO_SAVE_INTERVAL_MINUTES;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return AUTO_SAVE_INTERVAL_MINUTES.default * 60_000;
+  return Math.min(max, Math.max(min, Math.round(value / 60_000))) * 60_000;
+}
 const DEFAULT_PLAY_PREVIEW_ASPECT_WIDTH = 16;
 const DEFAULT_PLAY_PREVIEW_ASPECT_HEIGHT = 9;
 
@@ -903,11 +914,7 @@ export function normalizeProjectSettings(
         : DEFAULT_LOOP_COUNT,
     garbageCollectionIntervalTicks: normalizeGarbageCollectionIntervalTicks(settings?.garbageCollectionIntervalTicks),
     autoSave: settings?.autoSave !== false,
-    autoSaveIntervalMs:
-      typeof settings?.autoSaveIntervalMs === "number" &&
-      settings.autoSaveIntervalMs > 0
-        ? settings.autoSaveIntervalMs
-        : DEFAULT_AUTO_SAVE_INTERVAL_MS,
+    autoSaveIntervalMs: normalizeAutoSaveIntervalMs(settings?.autoSaveIntervalMs),
     playPreview: normalizePlayPreview(settings?.playPreview),
     twoD: {
       pixelsPerUnit:
