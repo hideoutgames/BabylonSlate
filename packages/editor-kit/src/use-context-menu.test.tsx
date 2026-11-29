@@ -106,6 +106,40 @@ describe("useContextMenu", () => {
     expect(state()).toBe("open");
   });
 
+  it("shows a kept-open checkbox pick at once, in submenus too, when the items are built on open", () => {
+    const watched = new Set<string>();
+    const toggle = (id: string): ContextMenuItem => ({
+      type: "checkbox",
+      id,
+      label: id,
+      checked: watched.has(id),
+      onCheckedChange: (next) => { if (next) watched.add(id); else watched.delete(id); },
+    });
+    function LiveHost() {
+      const { menu, closeMenu, bind } = useContextMenu({
+        items: () => [toggle("top"), { type: "submenu", id: "more", label: "More", items: [toggle("nested")] }],
+      });
+      return (
+        <div data-testid="target" {...bind}>
+          <ContextMenuOverlay menu={menu} onClose={closeMenu} />
+        </div>
+      );
+    }
+    const utils = render(<LiveHost />);
+    fireEvent.contextMenu(utils.getByTestId("target"), { clientX: 10, clientY: 20 });
+    const checked = (id: string) => utils.getByTestId(`context-menu-item-${id}`).getAttribute("aria-checked");
+    fireEvent.click(utils.getByTestId("context-menu-item-top"));
+    expect(checked("top")).toBe("true");
+    // The next click reads the new state, so it turns the pick off again.
+    fireEvent.click(utils.getByTestId("context-menu-item-top"));
+    expect(watched.has("top")).toBe(false);
+    expect(checked("top")).toBe("false");
+    fireEvent.click(utils.getByTestId("context-menu-item-more"));
+    fireEvent.click(utils.getByTestId("context-menu-item-nested"));
+    expect(checked("nested")).toBe("true");
+    expect(utils.getByTestId("context-menu-panel")).toBeTruthy();
+  });
+
   it("dismisses on a fresh outside press without waiting for a synthesized click", () => {
     const { target, state } = renderHost();
     fireEvent.contextMenu(target, { clientX: 10, clientY: 20 });
