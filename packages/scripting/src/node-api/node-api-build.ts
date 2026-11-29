@@ -482,3 +482,35 @@ function variantFunction(
     usesContext: readsContext(source),
   };
 }
+
+/** One function as the committed manifest lists it: what code calls, without the generated text. */
+export interface NodeApiManifestFunction {
+  id: string;
+  call: string;
+  params: NodeApiParam[];
+  returns: string;
+  async: boolean;
+  trust?: TrustGateKind;
+  description: string;
+}
+
+/** The node API's names and signatures, and each excluded node's reason: what completions and the reference page show. */
+export interface NodeApiManifest {
+  functions: NodeApiManifestFunction[];
+  excluded: Array<{ id: string; reason: string }>;
+}
+
+export function nodeApiManifest(api: NodeApi): NodeApiManifest {
+  return {
+    functions: api.functions.map((fn) => ({
+      id: fn.id,
+      call: `Engine.${fn.namespace}.${fn.name}`,
+      params: fn.params,
+      returns: fn.returns,
+      async: fn.async,
+      ...(fn.trust ? { trust: fn.trust } : {}),
+      description: fn.description,
+    })),
+    excluded: api.excluded.map(({ id, reason }) => ({ id, reason })),
+  };
+}
