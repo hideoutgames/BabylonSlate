@@ -931,6 +931,15 @@ describe("componentPropertyRows", () => {
     kind.onChange("sprite");
     expect(box.update).toHaveBeenLastCalledWith("shape", { kind: "sprite" });
 
+    const navigation = box.rows.find((row) => row.id.endsWith("-affectsNavigation"));
+    if (navigation?.kind !== "enum") throw new Error("Missing Affects Navigation row");
+    expect([navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["auto", "Auto", "Always", "Never"]);
+    navigation.onChange("never");
+    expect(box.update).toHaveBeenLastCalledWith("affectsNavigation", "never");
+    // 3D Colliders have neither 2D row.
+    const box3d = rowsFor({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box" } } }, { physicsWorld: "3d" });
+    expect(box3d.rows.some((row) => row.id.endsWith("-affectsNavigation") || row.id.endsWith("-blocks"))).toBe(false);
+
     // Sprite Collision's shapes carry their own Blocks, and it needs a Sprite with an asset.
     const spriteShape = rowsOf({ kind: "sprite" }, [sprite("sprite-1")]);
     expect(spriteShape.rows.some((row) => row.id.endsWith("-blocks"))).toBe(false);

@@ -533,6 +533,23 @@ describe("editor Drop", () => {
     expect(result[0]!.position[1]).toBeCloseTo(3.75);
   });
 
+  it("in 2D stands only on Colliders that affect navigation: not on a moving body unless Always", () => {
+    const support = (motionType: string, affectsNavigation?: string) => createActor("support", "Support", {
+      components: [
+        { id: "body", classId: "RigidBodyComponent", properties: { motionType } },
+        { id: "chain", classId: "ColliderComponent", properties: {
+          shape: { kind: "chain", points: [{ x: -2, y: 1 }, { x: 2, y: 3 }] },
+          ...(affectsNavigation ? { affectsNavigation } : {}),
+        } },
+      ],
+    });
+    const dropOn = (actor: SerializedActor) => setup([box("selected", [0, 10, 0]), actor], undefined, "2d").drop(["selected"]);
+    expect(dropOn(support("static"))[0]?.position).toEqual([0, 2.75, 0]);
+    expect(dropOn(support("dynamic"))).toEqual([]);
+    expect(dropOn(support("dynamic", "always"))[0]?.position).toEqual([0, 2.75, 0]);
+    expect(dropOn(support("static", "never"))).toEqual([]);
+  });
+
   it("does not drop through a filled 2D polygon enclosing the bottom", () => {
     const polygon = createActor("polygon", "Polygon", {
       components: [
@@ -612,6 +629,7 @@ describe("editor Drop", () => {
           classId: "SpriteComponent",
           properties: { assetGuid: "sprite-guid" },
         },
+        { id: "body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
       ],
     });
     const assets = { spritePayloads: new Map([["sprite-guid", sprite]]) };
@@ -630,8 +648,8 @@ describe("editor Drop", () => {
         "selected",
       ]),
     ).toEqual([]);
-    surface.components[1]!.properties.isTrigger = false;
-    surface.components[1]!.transform = {
+    surface.components[2]!.properties.isTrigger = false;
+    surface.components[2]!.transform = {
       ...identitySerializedTransform(),
       position: [0, 2, 0],
     };

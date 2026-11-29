@@ -17,6 +17,7 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 | Radius | Sphere, circle, capsule and cylinder. |
 | Half Height | Capsule. Half the length of the straight section between the rounded ends. |
 | Height | Cylinder. Full height. |
+| Affects Navigation | 2D only. **Auto** (default): the Collider walls the 2D nav bake and takes editor Drop only while it stays in place, so not on a dynamic or kinematic Rigid Body, a Movement actor, or a static actor a moving parent carries. **Always**: whenever it blocks physics. **Never**: not at all. Triggers and Light Only Colliders never do. |
 | Blocks | 2D only, not on Sprite Collision. **Physics And Light** (default), **Physics Only** (casts no 2D light shadow) or **Light Only** (casts 2D light shadows but never collides, and no trace or overlap finds it). |
 | Friction | Grip on contact, 0 to 1. Default 0.5. |
 | Restitution | Bounciness, 0 to 1. Default 0. |

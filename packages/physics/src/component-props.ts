@@ -1,5 +1,6 @@
 import { packCollisionTriangleMesh, parseCollision2DBlocks, type Collision2DBlocks } from "@haptic/core";
 import { validateColliderShape } from "./collider-validation";
+import { parseColliderAffectsNavigation, type ColliderAffectsNavigation } from "./navigation-colliders";
 import type { AuthoredColliderShape, ConstraintDesc, MotionType, Quat, Vec3 } from "./types";
 
 export type ConstraintProperties = {
@@ -79,6 +80,8 @@ export type ColliderProperties = {
    * Only casts no 2D light shadow. A `sprite` shape's own shapes decide instead.
    */
   blocks: Collision2DBlocks;
+  /** 2D only: whether the Collider walls the nav bake and editor Drop (`colliderAffectsNavigation`). */
+  affectsNavigation: ColliderAffectsNavigation;
   friction: number;
   restitution: number;
   isTrigger: boolean;
@@ -123,6 +126,7 @@ export function parseColliderProperties(
   return {
     shape,
     blocks: worldKind === "2d" ? parseCollision2DBlocks(source.blocks) : "physicsAndLight",
+    affectsNavigation: parseColliderAffectsNavigation(source.affectsNavigation),
     friction: numberOr(source.friction, 0.5),
     restitution: numberOr(source.restitution, 0),
     isTrigger: source.isTrigger === true,

@@ -7,9 +7,14 @@ import {
 } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import {
+  COLLIDER_AFFECTS_NAVIGATION,
+  parseColliderAffectsNavigation,
   parseColliderProperties,
   type AuthoredColliderShape,
+  type ColliderAffectsNavigation,
 } from "@haptic/physics";
+
+const AFFECTS_NAVIGATION_LABELS: Readonly<Record<ColliderAffectsNavigation, string>> = { auto: "Auto", always: "Always", never: "Never" };
 import { collisionRows } from "./collision-property-rows";
 import {
   asNumber,
@@ -105,6 +110,18 @@ function colliderShapeRows(
       defaultValue: "physicsAndLight",
       options: COLLISION_2D_BLOCKS.map((value) => ({ value, label: COLLISION_2D_BLOCKS_LABELS[value] })),
       onChange: (next) => update("blocks", parseCollision2DBlocks(next)),
+    });
+  }
+  if (physicsWorld === "2d") {
+    rows.push({
+      kind: "enum",
+      id: rowId(actorId, component.id, "affectsNavigation"),
+      label: "Affects Navigation",
+      description: "Auto: only colliders that stay in place (no dynamic or kinematic body, no Movement) wall the navmesh and take Drop.",
+      value: parsed.affectsNavigation,
+      defaultValue: "auto",
+      options: COLLIDER_AFFECTS_NAVIGATION.map((value) => ({ value, label: AFFECTS_NAVIGATION_LABELS[value] })),
+      onChange: (next) => update("affectsNavigation", parseColliderAffectsNavigation(next)),
     });
   }
 
@@ -373,6 +390,7 @@ export function colliderPropertyRows(
         "isTrigger",
         "renderInGame",
         "blocks",
+        "affectsNavigation",
       ]),
     ),
   ];

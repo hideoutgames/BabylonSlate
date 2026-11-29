@@ -18,6 +18,7 @@ import {
   type SerializedTransform,
 } from "@haptic/core";
 import {
+  colliderAffectsNavigation,
   foldHeightFieldMirror,
   parseColliderProperties,
   placedShape2DCollider,
@@ -142,6 +143,7 @@ export function collisionSurfaces(
       inverse: Matrix.Invert(pose),
     });
   };
+  const actorsById = new Map(sceneData.actors.map((entry) => [entry.id, entry]));
   for (const actor of sceneData.actors) {
     const actorWorld = actorPoseFor(actor.id);
     const spriteComponent = actor.components.find(
@@ -204,8 +206,9 @@ export function collisionSurfaces(
       const properties = component.properties;
       if (component.classId === "ColliderComponent") {
         const collider = parseColliderProperties(properties, worldKind);
-        // Drop stands on what physics blocks: never a trigger or a Light Only Collider.
-        if (collider.isTrigger || collider.blocks === "light") continue;
+        if (collider.isTrigger) continue;
+        // In 2D, Drop stands on what walls the nav bake: Colliders that stay in place (Affects Navigation).
+        if (worldKind === "2d" && !colliderAffectsNavigation(actor, component, actorsById)) continue;
         if (collider.shape.kind === "sprite") for (const geometry of spriteShapes) addPlaced(geometry, world);
         else add(actor.id, collider.shape, world);
       } else if (component.classId === "LandscapeComponent" && worldKind === "3d") {

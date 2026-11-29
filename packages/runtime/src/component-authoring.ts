@@ -195,10 +195,10 @@ export function defaultComponentAuthoringProperties(
     case "RigidBodyComponent":
       return { ...parseRigidBodyProperties({}) };
     case "ColliderComponent": {
-      const { blocks, ...defaults } = parseColliderProperties({}, physicsWorld);
+      const { blocks, affectsNavigation, ...defaults } = parseColliderProperties({}, physicsWorld);
       // New colliders use the project's Default Collision Preset; a missing key (older documents) is Custom.
-      // Blocks is 2D only.
-      return { ...defaults, ...(physicsWorld === "2d" ? { blocks } : {}), collisionPreset: DEFAULT_COLLISION_PRESET_ID };
+      // Blocks and Affects Navigation are 2D only.
+      return { ...defaults, ...(physicsWorld === "2d" ? { blocks, affectsNavigation } : {}), collisionPreset: DEFAULT_COLLISION_PRESET_ID };
     }
     case "PhysicsConstraintComponent":
       return { ...parseConstraintProperties({}, physicsWorld) };

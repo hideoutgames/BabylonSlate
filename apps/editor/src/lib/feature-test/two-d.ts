@@ -1183,7 +1183,8 @@ function buildScene(
         ],
         loop: false,
       },
-      { renderInGame: true },
+      // A floating funnel walls no 2D nav mesh (Affects Navigation Never).
+      { renderInGame: true, affectsNavigation: "never" },
     ),
   ]);
 

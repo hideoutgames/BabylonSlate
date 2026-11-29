@@ -5,6 +5,7 @@ import {
   createDefaultScene,
   createMeshComponent,
   identitySerializedTransform,
+  type SerializedComponent,
   type SerializedScene,
 } from "@haptic/core";
 import { generateNavMesh } from "@haptic/navigation/bake";
@@ -382,7 +383,29 @@ describe("collectNavBakeGeometry", () => {
     ]);
   });
 
-  it("bakes a Sprite Collision Collider's physics shapes, or its whole quad when the Sprite is not loaded", () => {
+  it("walls only Colliders that affect navigation: static ones by default, Always and never Never", () => {
+    const wallCount = (components: SerializedComponent[]) => {
+      const sceneData: SerializedScene = {
+        ...createDefaultScene("2d"),
+        viewportMode: "2d",
+        actors: [createActor("thing", "Thing", { components })],
+      };
+      return collectNavBakeGeometry({ meshForActor: () => null }, sceneData).positions.length - 12;
+    };
+    const shape = (properties: Record<string, unknown> = {}): SerializedComponent =>
+      ({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }, ...properties } });
+    const body = (motionType: string): SerializedComponent => ({ id: "rb", classId: "RigidBodyComponent", properties: { motionType } });
+    expect(wallCount([body("static"), shape()])).toBeGreaterThan(0);
+    // A placed character: a dynamic body, or Movement, carves nothing.
+    expect(wallCount([body("dynamic"), shape()])).toBe(0);
+    expect(wallCount([{ id: "move", classId: "MovementComponent", properties: {} }, shape()])).toBe(0);
+    expect(wallCount([body("static"), shape({ isTrigger: true })])).toBe(0);
+    expect(wallCount([body("static"), shape({ blocks: "light" })])).toBe(0);
+    expect(wallCount([body("static"), shape({ affectsNavigation: "never" })])).toBe(0);
+    expect(wallCount([body("dynamic"), shape({ affectsNavigation: "always" })])).toBeGreaterThan(0);
+  });
+
+  it("bakes a static Sprite Collision Collider's Sprite shapes, and nothing when the Sprite is not loaded", () => {
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),
       viewportMode: "2d",
@@ -392,12 +415,14 @@ describe("collectNavBakeGeometry", () => {
           components: [
             { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "hero" } },
             { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "sprite" } } },
+            { id: "rb", classId: "RigidBodyComponent", properties: { motionType: "static" } },
           ],
         }),
       ],
     };
     const wallXs = (geometry: { positions: number[] }) => {
       const xs = geometry.positions.slice(12).filter((_, index) => index % 3 === 0);
+      if (!xs.length) return [];
       // Polygon walls are thick, so compare where they are centred and how wide they are.
       return [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...xs) - Math.min(...xs)].map((value) => Math.round(value * 1000) / 1000);
     };
@@ -411,8 +436,8 @@ describe("collectNavBakeGeometry", () => {
     }));
     // Only the right half (x 10..11) is a wall; the Light Only left half is not.
     expect(withSprite[0]).toBe(10.5);
-    // Without the Sprite, the default 100 px quad (x 9.5..10.5) stands in, as wide as the half above.
-    expect(wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData))).toEqual([10, withSprite[1]]);
+    // Without the Sprite there are no shapes to bake, and the bake still runs.
+    expect(wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData))).toEqual([]);
   });
 
   it("extends the 2D floor under colliders far from every actor origin", () => {

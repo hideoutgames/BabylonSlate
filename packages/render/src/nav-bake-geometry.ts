@@ -25,6 +25,7 @@ import {
 } from "@haptic/navigation";
 import {
   bakeColliderLocal,
+  colliderAffectsNavigation,
   multiplyQuat,
   parseColliderProperties,
   placedShape2DCollider,
@@ -33,7 +34,6 @@ import {
 import {
   collision2DPhysicsGeometry,
   DEFAULT_SPRITE_PIXEL_SIZE,
-  fullCollision2DBox,
   spriteCollision2DFrame,
   type Collision2DGeometry,
 } from "@haptic/assets";
@@ -70,7 +70,7 @@ export function collectNavBakeGeometry(
       if (!actor.components.some((component) => component.classId === "ColliderComponent")) continue;
       const world = actorWorldPose(actor, actorsById);
       if (!world) continue;
-      for (const part of collider2dParts(actor, world, extras?.spriteAssets)) {
+      for (const part of collider2dParts(actor, world, extras?.spriteAssets, actorsById)) {
         if (bounds && !partIntersectsXyBounds(part, bounds)) continue;
         walls.push(part);
       }
@@ -160,14 +160,17 @@ function actorWorldPose(
 /**
  * An actor's 2D colliders placed as the 2D physics world places them: actor ×
  * component scale baked into the shape, the component offset turned by the
- * actor's planar angle. A collider physics rejects bakes nothing, and neither does
- * a Light Only Collider. A Sprite Collision Collider bakes the physics shapes of
- * its actor's Sprite image, as Play builds them (`spriteColliderShapes`).
+ * actor's planar angle. Only Colliders that affect navigation bake
+ * (`colliderAffectsNavigation`: by default those that stay in place), and one
+ * physics rejects bakes nothing. A Sprite Collision Collider bakes the physics
+ * shapes of its actor's Sprite image (`spriteColliderShapes`), or nothing when
+ * the Sprite is not loaded.
  */
 function collider2dParts(
   actor: SerializedActor,
   world: Transform,
   spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit">,
+  actorsById?: ReadonlyMap<string, SerializedActor>,
 ): NavBakeMeshPart[] {
   const parts: NavBakeMeshPart[] = [];
   const bodyAngle = quatToPlanarAngle(world.rotation);
@@ -175,11 +178,11 @@ function collider2dParts(
   const sin = Math.sin(bodyAngle);
   for (const component of actor.components) {
     if (component.classId !== "ColliderComponent") continue;
+    // Only Colliders that stay in place wall the bake (Affects Navigation).
+    if (!colliderAffectsNavigation(actor, component, actorsById)) continue;
     let baked: Array<ReturnType<typeof bakeColliderLocal>>;
     try {
-      const { shape, blocks } = parseColliderProperties({ shape: component.properties.shape, blocks: component.properties.blocks }, "2d");
-      // Walls are what physics blocks: a Light Only Collider makes none.
-      if (blocks === "light") continue;
+      const { shape } = parseColliderProperties({ shape: component.properties.shape }, "2d");
       const local = runtimeTransform(component.transform ?? identitySerializedTransform());
       baked = shape.kind === "sprite"
         ? spriteColliderShapes(actor, spriteAssets).map((placed) => {
@@ -323,8 +326,8 @@ function reversedTriangles(indices: ArrayLike<number>): number[] {
 
 /**
  * The physics shapes a Sprite Collision Collider takes from its actor's Sprite image, in the Sprite's frame
- * (pivot on the origin): what Play builds for the Sprite with no clip playing. Without the Sprite's payload the
- * whole quad, at the default 100 px, stands in as a conservative obstacle.
+ * (pivot on the origin): what Play builds for the Sprite with no clip playing. Without the Sprite's payload there are no
+ * shapes: an unresolved Sprite walls nothing.
  */
 export function spriteColliderShapes(
   actor: SerializedActor,
@@ -333,12 +336,13 @@ export function spriteColliderShapes(
   const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
   const guid = typeof sprite?.properties.assetGuid === "string" ? sprite.properties.assetGuid : "";
   const payload = guid ? assets?.spritePayloads?.get(guid) : undefined;
-  const ppu = payload && payload.pixelsPerUnit > 0 ? payload.pixelsPerUnit : assets?.pixelsPerUnit || 100;
+  if (!payload) return [];
+  const ppu = payload.pixelsPerUnit > 0 ? payload.pixelsPerUnit : assets?.pixelsPerUnit || 100;
   const frame = spriteCollision2DFrame({
-    pivot: payload?.pivot ?? { x: 0.5, y: 0.5 },
-    pixelWidth: payload?.width ?? DEFAULT_SPRITE_PIXEL_SIZE,
-    pixelHeight: payload?.height ?? DEFAULT_SPRITE_PIXEL_SIZE,
+    pivot: payload.pivot,
+    pixelWidth: payload.width ?? DEFAULT_SPRITE_PIXEL_SIZE,
+    pixelHeight: payload.height ?? DEFAULT_SPRITE_PIXEL_SIZE,
     pixelsPerUnit: ppu,
   });
-  return collision2DPhysicsGeometry(payload ? payload.collision : [fullCollision2DBox("physics")], frame);
+  return collision2DPhysicsGeometry(payload.collision, frame);
 }

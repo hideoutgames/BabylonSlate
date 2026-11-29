@@ -75,6 +75,14 @@ export {
 } from "./pairing";
 
 export { prepareColliderShape } from "./collider-validation";
+export {
+  COLLIDER_AFFECTS_NAVIGATION,
+  colliderAffectsNavigation,
+  navActorStaysPut,
+  navBodyMotion,
+  parseColliderAffectsNavigation,
+  type ColliderAffectsNavigation,
+} from "./navigation-colliders";
 export { RagdollPhysics } from "./ragdoll";
 export {
   colliderShapeOutline2D,

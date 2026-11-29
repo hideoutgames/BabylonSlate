@@ -310,9 +310,10 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
   });
 }
 
-/** A 3D Collider's properties: Blocks is 2D only. */
-function withoutBlocks<T extends { blocks?: unknown }>(properties: T): Omit<T, "blocks"> {
+/** A 3D Collider's properties: Blocks and Affects Navigation are 2D only. */
+function withoutBlocks<T extends { blocks?: unknown; affectsNavigation?: unknown }>(properties: T): Omit<T, "blocks" | "affectsNavigation"> {
   const rest: Partial<T> = { ...properties };
   delete rest.blocks;
-  return rest as Omit<T, "blocks">;
+  delete rest.affectsNavigation;
+  return rest as Omit<T, "blocks" | "affectsNavigation">;
 }
