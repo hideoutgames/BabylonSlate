@@ -89,7 +89,7 @@ export function camelCaseName(text: string): string {
     .join("");
 }
 
-/** Words a parameter cannot be named; such a parameter gets `_` appended. */
+/** Words a parameter cannot be named; such a parameter gets `Value` appended. */
 const RESERVED = new Set([
   "arguments", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete",
   "do", "else", "enum", "eval", "export", "extends", "false", "finally", "for", "function", "if", "implements",
@@ -104,5 +104,6 @@ export function pinFieldName(name: string): string {
   // A node's single unnamed input (`in`) is its value.
   if (camel === "in") return "value";
   const safe = /^[0-9]/.test(camel) ? `_${camel}` : camel;
-  return RESERVED.has(safe) ? `${safe}_` : safe;
+  // A reserved word names the pin's value: `class` → `classValue`.
+  return RESERVED.has(safe) ? `${safe}Value` : safe;
 }

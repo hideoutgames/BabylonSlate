@@ -58,7 +58,7 @@ function mathCompletions(): Completion[] {
       ? { label, type: "function", detail: "JavaScript", apply: applyCall({ name: label, params: value.length > 0 ? [{ name: "x", type: "", optional: false }] : [] }) }
       : { label, type: "constant", detail: "JavaScript" };
   });
-  math = [...own, ...[...codeNodeApiMath().values()].map((fn) => ({ ...functionCompletion(fn), boost: 1 }))];
+  math = [...own, ...[...codeNodeApiMath().values()].map(functionCompletion)];
   return math;
 }
 
