@@ -9,6 +9,7 @@ import {
   RemoveNodeCommand,
   SetGraphMembersCommand,
   SetGraphActorDefaultsCommand,
+  SetGraphGameInstanceDefaultsCommand,
   SetGraphOverlayDesignCommand,
   SetGraphComponentsCommand,
   SetGraphFunctionGraphsCommand,
@@ -92,6 +93,19 @@ describe("diffGraphCommands", () => {
     expect(command).toBeInstanceOf(SetGraphActorDefaultsCommand);
     expect(command.apply(before).actorDefaults).toEqual(after.actorDefaults);
     expect(command.invert().apply(after)).not.toHaveProperty("actorDefaults");
+  });
+
+  it("emits an undoable SetGraphGameInstanceDefaultsCommand when Game Instance Defaults change", () => {
+    const before = oneNodeGraph();
+    const after = { ...before, gameInstanceDefaults: { tickOnPause: true } };
+    const commands = diffGraphCommands(before, after);
+    expect(commands).toHaveLength(1);
+    const command = commands[0] as SetGraphGameInstanceDefaultsCommand;
+    expect(command).toBeInstanceOf(SetGraphGameInstanceDefaultsCommand);
+    expect(command.apply(before).gameInstanceDefaults).toEqual({ tickOnPause: true });
+    expect(command.invert().apply(after)).not.toHaveProperty("gameInstanceDefaults");
+    // Clearing the override back to the inherited value is an edit too.
+    expect(diffGraphCommands(after, { ...after, gameInstanceDefaults: {} })[0]!.apply(after).gameInstanceDefaults).toEqual({});
   });
 
   it("emits an undoable SetGraphOverlayDesignCommand when the SceneLayerActor frame changes", () => {

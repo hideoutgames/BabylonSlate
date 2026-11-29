@@ -8,6 +8,7 @@ import {
   RemoveNodeCommand,
   SetGraphMembersCommand,
   SetGraphActorDefaultsCommand,
+  SetGraphGameInstanceDefaultsCommand,
   SetGraphOverlayDesignCommand,
   SetGraphComponentsCommand,
   SetGraphFunctionGraphsCommand,
@@ -21,6 +22,7 @@ import {
   createSetGraphComponentsCommandFromJson,
   createSetGraphFunctionGraphsCommandFromJson,
   createSetGraphActorDefaultsCommandFromJson,
+  createSetGraphGameInstanceDefaultsCommandFromJson,
   createSetGraphOverlayDesignCommandFromJson,
   createSetNodeDataCommandFromJson,
 } from "./commands/graph";
@@ -267,6 +269,14 @@ export function commandToJournalPayload(
         to: actorDefaults.to,
       };
     }
+    case "graph.setGameInstanceDefaults": {
+      const gameInstanceDefaults = command as SetGraphGameInstanceDefaultsCommand;
+      return {
+        type: gameInstanceDefaults.type,
+        from: gameInstanceDefaults.from,
+        to: gameInstanceDefaults.to,
+      };
+    }
     case "graph.setOverlayDesign": {
       const overlayDesign = command as SetGraphOverlayDesignCommand;
       return {
@@ -444,6 +454,10 @@ function registerGraphCommandRevivers(): void {
   registerCommandReviver(
     "graph.setActorDefaults",
     createSetGraphActorDefaultsCommandFromJson,
+  );
+  registerCommandReviver(
+    "graph.setGameInstanceDefaults",
+    createSetGraphGameInstanceDefaultsCommandFromJson,
   );
   registerCommandReviver(
     "graph.setOverlayDesign",

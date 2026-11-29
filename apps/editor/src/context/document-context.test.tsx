@@ -527,6 +527,24 @@ describe("DocumentProvider actions and route", () => {
     }
   });
 
+  it("applies a Game Instance Defaults edit to a Class as one undoable change", async () => {
+    const actions = await openProject();
+    const classDocId = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const classGraph = () => documents().openDocuments.find((doc) => doc.id === classDocId)!.content as SerializedGraph;
+    let applied = false;
+    await act(async () => {
+      applied = await actions.applyGraphChange(classDocId, { ...classGraph(), gameInstanceDefaults: { tickOnPause: true } });
+    });
+    expect(applied).toBe(true);
+    expect(classGraph().gameInstanceDefaults).toEqual({ tickOnPause: true });
+    expect(documents().dirtyDocuments.some((doc) => doc.id === classDocId)).toBe(true);
+    act(() => actions.undoActiveDocument());
+    expect(classGraph().gameInstanceDefaults).toBeUndefined();
+    act(() => actions.redoActiveDocument());
+    expect(classGraph().gameInstanceDefaults).toEqual({ tickOnPause: true });
+  });
+
   it("stamps Prefab overrides against a Class edited after an earlier Scene edit", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
