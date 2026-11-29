@@ -222,9 +222,9 @@ export function describeRetainedTextures(
   return retained.length > shown.length ? `${shown.join("; ")}; and ${retained.length - shown.length} more` : shown.join("; ");
 }
 
-/** Resolve a Play session cap; omitted or non-positive values follow the display (0). */
+/** Resolve a Play session cap; omitted, non-positive or non-finite values follow the display (0). */
 export function resolvePlayFrameCap(fps?: number): number {
-  return typeof fps === "number" && fps > 0 ? fps : DEFAULT_PLAY_FRAME_CAP;
+  return typeof fps === "number" && Number.isFinite(fps) && fps > 0 ? fps : DEFAULT_PLAY_FRAME_CAP;
 }
 
 /** A worker `print` command as a HUD entry. An empty message is a valid empty line; a non-string is not. */
