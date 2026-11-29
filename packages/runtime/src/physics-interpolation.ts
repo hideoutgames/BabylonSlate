@@ -40,6 +40,7 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   private unsubscribe: (() => void) | null = null;
   private readonly position = { x: 0, y: 0, z: 0 };
   private readonly rotation = { x: 0, y: 0, z: 0, w: 1 };
+  private readonly blend = new Float64Array(CURR);
   private readonly observer: WorldChangeObserver = {
     onActorTransformChanged: (actor, source) => {
       // `"physics"` is readback, a motor, a ragdoll or this store itself; anything else is a script's pose.
@@ -62,9 +63,11 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
 
   /**
    * A physics writer is about to write `actor`'s pose in this step. An actor not yet tracked starts its history at
-   * the pose it holds before the write, so its first step blends from where it was shown.
+   * the pose it holds before the write, so its first step blends from where it was shown. `snap` starts the history
+   * at the written pose instead (both step poses equal it), for a writer whose other shown poses jump with it: a
+   * ragdoll's root snaps with its bones ([`RagdollWorldSync`](./ragdoll-sync.ts)).
    */
-  track(actor: Actor): void {
+  track(actor: Actor, snap = false): void {
     let slot = this.slots.get(actor);
     if (slot === undefined) {
       slot = this.actors.length;
@@ -76,7 +79,9 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
       this.poses.copyWithin(base, base + CURR, base + STRIDE);
       this.stale[slot] = 0;
     }
-    this.touched[slot] = 1;
+    // 2 wins over 1 for the rest of the step.
+    if (snap) this.touched[slot] = 2;
+    else if (this.touched[slot] === 0) this.touched[slot] = 1;
   }
 
   /** Before the frame's first physics step: every tracked actor holds its true pose again. */
@@ -93,11 +98,18 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   afterStep(): void {
     const actors = this.actors;
     for (let slot = actors.length - 1; slot >= 0; slot--) {
-      if (this.touched[slot] === 0) { this.removeSlot(slot); continue; }
+      const touched = this.touched[slot];
+      if (touched === 0) { this.removeSlot(slot); continue; }
       this.touched[slot] = 0;
       const base = slot * STRIDE;
-      this.poses.copyWithin(base, base + CURR, base + STRIDE);
-      this.readPose(actors[slot]!, base + CURR);
+      if (touched === 2) {
+        // Snapped: both step poses are the written one, so nothing blends from before the write.
+        this.readPose(actors[slot]!, base + CURR);
+        this.poses.copyWithin(base, base + CURR, base + STRIDE);
+      } else {
+        this.poses.copyWithin(base, base + CURR, base + STRIDE);
+        this.readPose(actors[slot]!, base + CURR);
+      }
     }
   }
 
@@ -116,19 +128,12 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
       }
       if (t === 1) { this.writeSlot(actors[slot]!, base + CURR); continue; }
       if (t === 0) { this.writeSlot(actors[slot]!, base); continue; }
+      const blend = this.blend;
+      blendPhysicsPose(poses, base, poses, base + CURR, t, blend, 0);
       const p = this.position;
-      p.x = poses[base]! + (poses[base + 7]! - poses[base]!) * t;
-      p.y = poses[base + 1]! + (poses[base + 8]! - poses[base + 1]!) * t;
-      p.z = poses[base + 2]! + (poses[base + 9]! - poses[base + 2]!) * t;
-      const ax = poses[base + 3]!, ay = poses[base + 4]!, az = poses[base + 5]!, aw = poses[base + 6]!;
-      let bx = poses[base + 10]!, by = poses[base + 11]!, bz = poses[base + 12]!, bw = poses[base + 13]!;
-      // The shorter arc: q and -q are the same rotation.
-      if (ax * bx + ay * by + az * bz + aw * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
-      const x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t, w = aw + (bw - aw) * t;
-      const length = Math.hypot(x, y, z, w);
       const r = this.rotation;
-      if (length > 0) { r.x = x / length; r.y = y / length; r.z = z / length; r.w = w / length; }
-      else { r.x = ax; r.y = ay; r.z = az; r.w = aw; }
+      p.x = blend[0]!; p.y = blend[1]!; p.z = blend[2]!;
+      r.x = blend[3]!; r.y = blend[4]!; r.z = blend[5]!; r.w = blend[6]!;
       actors[slot]!.writeTransformPoseFromPhysics(p, r);
     }
   }
@@ -223,6 +228,27 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
     r.x = poses[offset + 3]!; r.y = poses[offset + 4]!; r.z = poses[offset + 5]!; r.w = poses[offset + 6]!;
     actor.writeTransformPoseFromPhysics(p, r);
   }
+}
+
+/**
+ * The display blend of two poses stored as seven doubles (position x, y, z, rotation x, y, z, w) at `fromAt` and
+ * `toAt`: positions lerp, rotations nlerp on the shorter arc, at `t` in (0, 1); written to `out` at `outAt`.
+ * Physics bodies and ragdoll bones share it, so a ragdoll's root and limbs blend alike in a frame.
+ */
+export function blendPhysicsPose(
+  from: Float64Array, fromAt: number, to: Float64Array, toAt: number, t: number, out: Float64Array, outAt: number,
+): void {
+  out[outAt] = from[fromAt]! + (to[toAt]! - from[fromAt]!) * t;
+  out[outAt + 1] = from[fromAt + 1]! + (to[toAt + 1]! - from[fromAt + 1]!) * t;
+  out[outAt + 2] = from[fromAt + 2]! + (to[toAt + 2]! - from[fromAt + 2]!) * t;
+  const ax = from[fromAt + 3]!, ay = from[fromAt + 4]!, az = from[fromAt + 5]!, aw = from[fromAt + 6]!;
+  let bx = to[toAt + 3]!, by = to[toAt + 4]!, bz = to[toAt + 5]!, bw = to[toAt + 6]!;
+  // The shorter arc: q and -q are the same rotation.
+  if (ax * bx + ay * by + az * bz + aw * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
+  const x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t, w = aw + (bw - aw) * t;
+  const length = Math.hypot(x, y, z, w);
+  if (length > 0) { out[outAt + 3] = x / length; out[outAt + 4] = y / length; out[outAt + 5] = z / length; out[outAt + 6] = w / length; }
+  else { out[outAt + 3] = ax; out[outAt + 4] = ay; out[outAt + 5] = az; out[outAt + 6] = aw; }
 }
 
 /** Whether a slot's previous and latest poses are the same, coordinate for coordinate. */

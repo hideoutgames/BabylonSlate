@@ -13,13 +13,12 @@ import { invalidatePoseRig } from "./anim-pose";
 type Capture = Extract<CommandMessage, { type: "captureRagdollPose" }>;
 export type RagdollCaptureResult = Extract<ControlMessage, { type: "ragdollPoseCaptured" }>;
 type Target = { name: string; parentName: string | null; node?: TransformNode; bone?: Bone; mesh?: AbstractMesh };
-type CapturedTarget = Target & { scale: Vector3; original: Matrix; world: Matrix; pose: RagdollBonePose; poseVersion: number };
+type CapturedTarget = Target & { scale: Vector3; original: Matrix; world: Matrix; pose: RagdollBonePose };
 type PoseScratch = { scale: Vector3; rotation: Quaternion; position: Vector3; parent: Matrix; inverse: Matrix; local: Matrix };
 type Session = {
   request: Capture;
   root?: Mesh;
   targets?: CapturedTarget[];
-  byName?: Map<string, CapturedTarget>;
   byBone?: Map<Bone, CapturedTarget>;
   hasUnlinkedBones?: boolean;
   /** Targets whose immediate parent is outside the ragdoll subset, so their parent world matrix can move independently. */
@@ -168,23 +167,24 @@ export class RagdollPoseController {
   setPose(command: Extract<CommandMessage, { type: "setRagdollPose" }>): void {
     const session = this.sessions.get(command.slotId);
     if (session?.request.requestId !== command.requestId || !session.targets || session.failed) return;
-    if (command.bones.length !== session.targets.length) {
+    const poses = command.poses;
+    const targets = session.targets;
+    // Seven numbers per bone in the captured order; the worker reuses the buffer, so it is copied here.
+    let valid = poses.length === targets.length * 7;
+    for (let at = 0; valid && at < poses.length; at += 7) {
+      for (let k = 0; k < 7; k++) if (!Number.isFinite(poses[at + k]!)) valid = false;
+      if (valid && Math.hypot(poses[at + 3]!, poses[at + 4]!, poses[at + 5]!, poses[at + 6]!) < 1e-6) valid = false;
+    }
+    if (!valid) {
       this.fail(session, "Received an invalid ragdoll bone pose.");
       return;
     }
-    const version = ++session.poseVersion;
-    for (const bone of command.bones) {
-      const target = session.byName!.get(bone.name);
-      const { position: p, rotation: r } = bone;
-      if (!target || target.poseVersion === version ||
-        !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) ||
-        !Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.z) || !Number.isFinite(r.w) ||
-        Math.hypot(r.x, r.y, r.z, r.w) < 1e-6) {
-        this.fail(session, "Received an invalid ragdoll bone pose.");
-        return;
-      }
-      target.poseVersion = version;
-      target.pose = bone;
+    session.poseVersion++;
+    for (let index = 0; index < targets.length; index++) {
+      const { position: p, rotation: r } = targets[index]!.pose;
+      const at = index * 7;
+      p.x = poses[at]!; p.y = poses[at + 1]!; p.z = poses[at + 2]!;
+      r.x = poses[at + 3]!; r.y = poses[at + 4]!; r.z = poses[at + 5]!; r.w = poses[at + 6]!;
     }
   }
 
@@ -285,7 +285,9 @@ export class RagdollPoseController {
               position: { x: position.x, y: position.y, z: position.z },
               rotation: { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w } };
             bones.push(pose);
-            return { ...target, scale, original: localMatrix(target), world: Matrix.Identity(), pose, poseVersion: session.poseVersion };
+            // The shown pose is the controller's own, rewritten in place by every `setPose`; the reply keeps its copy.
+            const shown = { name: pose.name, parentName: pose.parentName, position: { ...pose.position }, rotation: { ...pose.rotation } };
+            return { ...target, scale, original: localMatrix(target), world: Matrix.Identity(), pose: shown };
           });
           const byBone = new Map(targets.filter((target) => target.bone).map((target) => [target.bone!, target]));
           const nodeSet = new Set<Node>();
@@ -306,7 +308,6 @@ export class RagdollPoseController {
           }
           session.root = root;
           session.targets = targets;
-          session.byName = new Map(targets.map((target) => [target.name, target]));
           session.byBone = byBone;
           session.hasUnlinkedBones = hasUnlinkedBones;
           session.externalRoots = externalRoots;

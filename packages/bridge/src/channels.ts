@@ -717,7 +717,12 @@ export type CommandMessage =
       transform?: import("@haptic/core").Transform;
     }
   | { type: "captureRagdollPose"; slotId: number; requestId: string; boneNames: string[] }
-  | { type: "setRagdollPose"; slotId: number; requestId: string; bones: import("@haptic/core").RagdollBonePose[] }
+  /**
+   * An active ragdoll's shown bone poses in world space: 7 numbers per bone (position x, y, z, rotation x, y, z, w),
+   * in the order of the bones the `ragdollPoseCaptured` reply listed. Sent at activation, then at most once per frame
+   * while the display blend changes, never while the ragdoll rests. The worker reuses the buffer: copy it on receipt.
+   */
+  | { type: "setRagdollPose"; slotId: number; requestId: string; poses: Float64Array }
   | { type: "clearRagdollPose"; slotId: number; requestId: string }
   /** Simulated water time the main physics step evaluated, for the snapshot frame that step publishes. */
   | { type: "waterTime"; seconds: number; frameId: number }

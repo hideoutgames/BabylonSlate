@@ -70,8 +70,9 @@ describe("skeletal ragdoll runtime lifecycle", () => {
       expect(actor.transform.position.z).toBeGreaterThan(0.9);
       expect(actor.transform.position.y).toBeLessThan(3.5);
       const lastPose = commands.filter((command) => command.type === "setRagdollPose").at(-1)!;
-      const hips = lastPose.bones.find((bone) => bone.name === "hips")!;
-      expect(actor.transform.position.y).toBeCloseTo(hips.position.y - 1, 4);
+      // Seven numbers per bone in the captured order: hips first, its y second.
+      expect(lastPose.poses).toHaveLength(pose.length * 7);
+      expect(actor.transform.position.y).toBeCloseTo(lastPose.poses[1]! - 1, 4);
 
       runtime.invokeScriptEvent("Hero", "Disable", actor);
       expect(backend.getBodyTransform("body:hero")!.position.y).toBeCloseTo(actor.transform.position.y, 4);
