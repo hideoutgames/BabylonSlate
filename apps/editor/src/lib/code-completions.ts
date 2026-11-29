@@ -3,6 +3,7 @@ import type { CodeBaseMember } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import type { CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
+import { codeApiCompletions } from "./code-api-completions";
 
 /** What every Code class has from its base class (`CodeClassTable`'s root class). */
 export const CODE_BASE_MEMBERS: readonly Completion[] = [
@@ -51,6 +52,8 @@ export function codeCompletionSource(
 ) {
   const defined = new Set((analysis?.methods ?? []).map((method) => method.name));
   return (context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
+    const engineApi = codeApiCompletions(context);
+    if (engineApi) return engineApi;
     const ctxMember = context.matchBefore(/this\.ctx\.[\w$]*$/);
     if (ctxMember) {
       const from = ctxMember.from + "this.ctx.".length;
