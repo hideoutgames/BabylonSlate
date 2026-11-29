@@ -86,7 +86,7 @@ describe("a graph's Call of an async Code method", () => {
 
   it("reports a failure once as the method's error and does not run the nodes after the Call", async () => {
     const { host, waits, reported, caller } = await start([loaderScript("Loader", "Actor", ASYNC_LOAD)]);
-    const call = host.createContext(caller, 0, 0).invokeFunction(caller.getVariable("target") as Actor, "Load", { N: -1 });
+    const call = host.createContext(caller, 0, 0).invokeFunction(caller.getVariable("target") as Actor, "Load", { N: -1 }) as PromiseLike<unknown>;
     const after: string[] = [];
     void call.then(() => after.push("continued"), (error: Error) => after.push(error.message));
     waits[0]!.resolve();
