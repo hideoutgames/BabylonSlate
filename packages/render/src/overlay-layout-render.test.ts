@@ -353,6 +353,37 @@ describe("slotted children in the editor viewport", () => {
   });
 });
 
+describe("slotted components in the editor viewport", () => {
+  it.each(["full", "incremental"] as const)("draws a text component inside its actor's scaled button component at its own size during %s apply", (mode) => {
+    const { engine, scene } = createTestEngine();
+    const sync = new EditorSceneSync(scene);
+    cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
+    const document = createDefaultScene("2d");
+    const label = { id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
+      properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.5, marginTop: 0, marginBottom: 0 } } };
+    const button = createActor("button", "Button", { components: [{ id: "hit", classId: "2DPanelComponent", properties: {} }, label] });
+    button.transform.scale = [6, 2, 1];
+    document.actors = [button];
+    const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
+    const world = () => {
+      const mesh = scene.getMeshByName(editorComponentMeshName("button", "label"))!;
+      mesh.computeWorldMatrix(true);
+      const scale = new Vector3(), position = new Vector3();
+      mesh.getWorldMatrix().decompose(scale, undefined, position);
+      return { scale, position };
+    };
+    apply();
+    expect(world().scale.x).toBeCloseTo(1);
+    expect(world().scale.y).toBeCloseTo(1);
+    expect(world().position.x).toBeCloseTo(3 - 0.5 - 0.5);
+    document.actors = [{ ...button, transform: { ...button.transform, scale: [10, 3, 1] } }];
+    apply();
+    expect(world().scale.x).toBeCloseTo(1);
+    expect(world().scale.y).toBeCloseTo(1);
+    expect(world().position.x).toBeCloseTo(5 - 0.5 - 0.5);
+  });
+});
+
 describe("SceneLayer clip draw hooks", () => {
   type Mode = "editor" | "runtime";
   const modes: Mode[] = ["editor", "runtime"];

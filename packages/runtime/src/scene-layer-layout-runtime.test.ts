@@ -174,6 +174,33 @@ describe("SceneLayer layout runtime", () => {
     } finally { runtime.stop(); }
   });
 
+  it("places a text component slotted in its actor's button component at its own size in Play, also after a resize", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("button", "Button", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] },
+      components: [
+        { id: "hit", classId: "2DButtonComponent", properties: {} },
+        { id: "label", classId: "2DTextComponent", parentId: "hit", transform: { position: [3, 3, -0.1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "left", marginLeft: 0.25, marginRight: 0, marginTop: 0, marginBottom: 0 } } },
+      ] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const liveLayer = runtime.createSceneLayer("hud")!;
+      runtime.start(); runtime.tick();
+      const button = runtime.getWorld().findActor(liveLayer.guid + ":button")!;
+      const label = button.components.find(component => component.guid === "label")!;
+      const rect = () => commands.filter((command): command is Extract<CommandMessage, { type: "sceneLayerLayout" }> => command.type === "sceneLayerLayout")
+        .flatMap(command => command.entries).filter(entry => entry.componentId === "label").at(-1)!.rect;
+      expect(rect()).toEqual({ x: -2 + 0.25 + 0.5, y: 0, width: 1, height: 0.5 });
+      expect(label.transform.scale).toMatchObject({ x: 0.25, y: 0.5 });
+      button.transform.scale.x = 8;
+      runtime.tick();
+      expect(rect()).toEqual({ x: -4 + 0.25 + 0.5, y: 0, width: 1, height: 0.5 });
+      expect(label.transform.scale.x).toBeCloseTo(0.125);
+    } finally { runtime.stop(); }
+  });
+
   it("converts browser safe insets using each layer's bounds and reapplies them after resize", () => {
     const layer = (id: string, extent: number) => {
       const document = createDefaultSceneLayer();
