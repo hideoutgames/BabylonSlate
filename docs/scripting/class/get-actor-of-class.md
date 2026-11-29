@@ -14,9 +14,9 @@ Returns one actor of a Class, or an empty reference when none exists.
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | Actor Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Actor Reference | The actor found, typed as the picked Class, or as the Class connected to **Class**. |
 
 ## Notes
 

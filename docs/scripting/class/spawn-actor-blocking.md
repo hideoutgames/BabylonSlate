@@ -16,10 +16,10 @@ Creates a new actor from a Class and returns a reference to it, pausing the game
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | Exec |
-| Out | Actor Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec |  |
+| Out | Actor Reference | The new actor, typed as the picked Class, or as the Class connected to **Class ID**. |
 
 ## Notes
 

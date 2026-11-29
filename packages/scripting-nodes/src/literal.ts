@@ -15,6 +15,7 @@ import {
   classRef,
   type PinType,
 } from "@haptic/scripting";
+import { pinDefaultClassId } from "./selector-typed-output";
 
 function makeLiteral(
   id: string,
@@ -60,7 +61,19 @@ export const literalNodes: NodeDefinition[] = [
   makeLiteral("literal.makeInt", "Make Int", INT),
   makeLiteral("literal.makeFloat", "Make Float", FLOAT),
   makeLiteral("literal.makeString", "Make String", STRING),
-  makeLiteral("literal.makeClass", "Make Class", classRef("Object")),
+  {
+    id: "literal.makeClass",
+    title: "Make Class",
+    category: "literal",
+    pure: true,
+    referentiallyTransparent: true,
+    // Out is typed as the Class picked on In, so it feeds a Class pin that needs it (Spawn Actor's).
+    pins: (properties) => [
+      pin("in", "In", "in", classRef("Object")),
+      pin("out", "Out", "out", classRef(pinDefaultClassId(properties, "in", "Object"))),
+    ],
+    codegen: (ctx) => ({ out: ctx.input("in") }),
+  },
   makeLiteral("literal.makeAsset", "Make Asset", assetRef("")),
   makeLiteral("literal.makeQuat", "Make Quaternion (Literal)", QUAT),
   toStringNode("literal.toStringBool", "To String (Bool)", BOOL),

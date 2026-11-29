@@ -14,9 +14,9 @@ Returns every component of a type across all actors in the game.
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | Array of ActorComponent Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Array of ActorComponent Reference | The components found, typed as the picked Class, or as the Class connected to **Class**. |
 
 ## Notes
 

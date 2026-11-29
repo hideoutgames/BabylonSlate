@@ -94,6 +94,17 @@ describe("casting nodes", () => {
     }
   });
 
+  it("always types Result as the cast Class: a Scene or Timeline asset's class too, and Object with none picked", () => {
+    const def = castingNodes.find((entry) => entry.id === "casting.cast")!;
+    const result = (properties: Record<string, unknown>) =>
+      def.pins(properties).find((pin) => pin.id === "result")?.type;
+    expect(result({ "default:class": "Scene:guid-level" })).toEqual({ kind: "objectRef", classId: "Scene:guid-level" });
+    expect(result({ "default:class": "Timeline:guid-intro" })).toEqual({ kind: "objectRef", classId: "Timeline:guid-intro" });
+    expect(result({ "default:class": " Hero " })).toEqual({ kind: "objectRef", classId: "Hero" });
+    expect(result({})).toEqual({ kind: "objectRef", classId: "Object" });
+    expect(result({ "default:class": "  " })).toEqual({ kind: "objectRef", classId: "Object" });
+  });
+
   it("compiles Cast through ctx.isA, reads Object once, and returns the instance or null", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {

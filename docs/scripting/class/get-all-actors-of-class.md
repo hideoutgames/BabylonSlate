@@ -14,9 +14,9 @@ Returns every actor in the game that is an instance of a Class.
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | Array of Actor Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Array of Actor Reference | The actors found, typed as the picked Class, or as the Class connected to **Class**. |
 
 ## Notes
 

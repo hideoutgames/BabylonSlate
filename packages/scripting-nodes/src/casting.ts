@@ -10,23 +10,18 @@ import {
   type PinType,
   createWildcardNodes,
 } from "@haptic/scripting";
+import { pinDefaultClassId } from "./selector-typed-output";
 
 /**
- * The Class pin's literal default (`default:class`), or Object. Editor
- * hydrate passes a wired Class pin's constraint through the same key when it
- * builds pins, so Result typing and the default class never disagree.
+ * Result is typed as the Class picked on the node (`default:class`), or
+ * Object. Editor hydrate passes a wired Class pin's constraint through the
+ * same key when it builds pins, so Result typing and the default class never
+ * disagree.
  */
-export function castDefaultClassId(
-  properties: Record<string, unknown>,
-): string {
-  const keyed = properties["default:class"];
-  return typeof keyed === "string" && keyed.trim() ? keyed.trim() : "Object";
-}
-
 function castResultPinType(
   properties: Record<string, unknown>,
 ): PinType {
-  return objectRef(castDefaultClassId(properties));
+  return objectRef(pinDefaultClassId(properties, "class", "Object"));
 }
 
 function castPins(properties: Record<string, unknown>) {

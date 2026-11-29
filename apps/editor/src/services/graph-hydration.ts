@@ -37,7 +37,7 @@ import {
 import {
   applyInterfaceCallPins,
   applyStructEnumSchema,
-  assetsByClassPinProperties,
+  selectorPinProperties,
   castPinProperties,
   catalogTypeId,
   hydratedNodeTitle,
@@ -335,7 +335,7 @@ export function hydrateSerializedGraphForEditor(
 
       const def = nodeRegistry.get(typeId);
       const pins: GraphPin[] = def
-        ? def.pins(assetsByClassPinProperties(typeId, properties, graph, node.id, nodeRegistry))
+        ? def.pins(selectorPinProperties(typeId, properties, graph, node.id, nodeRegistry))
         : [];
 
       return {
@@ -482,7 +482,7 @@ export function materializeLogicGraph(
     // Pins follow a wired Class here exactly as they do on the canvas.
     const pinProperties = typeId === "casting.cast"
       ? castPinProperties(properties, content, logic.nodes[i]!.id, registry).pinProperties
-      : assetsByClassPinProperties(typeId, properties, content, logic.nodes[i]!.id, registry);
+      : selectorPinProperties(typeId, properties, content, logic.nodes[i]!.id, registry);
     const regenerate = shouldRegeneratePins(typeId);
     const def = registry.get(typeId);
     if (data?.__pins && !regenerate) {
