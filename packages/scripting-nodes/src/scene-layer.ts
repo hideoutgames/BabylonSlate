@@ -51,8 +51,8 @@ const renderTransformNodes: NodeDefinition[] = [
     },
   },
   ...RENDER_TRANSFORM_VALUES.map((entry): NodeDefinition => ({
-    id: `scene-layer.setRender${entry.id}`,
-    title: `Set Render ${entry.title}`,
+    id: `scene-layer.setRenderTransform${entry.id}`,
+    title: `Set Render Transform ${entry.title}`,
     category: "scene-layer",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
