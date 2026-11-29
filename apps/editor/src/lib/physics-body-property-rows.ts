@@ -1,8 +1,14 @@
-import { parseRagdollProperties, type SerializedComponent } from "@haptic/core";
+import {
+  COLLISION_2D_BLOCKS,
+  COLLISION_2D_BLOCKS_LABELS,
+  parseCollision2DBlocks,
+  parseRagdollProperties,
+  type SerializedComponent,
+} from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import {
   parseColliderProperties,
-  type ColliderShape,
+  type AuthoredColliderShape,
 } from "@haptic/physics";
 import { collisionRows } from "./collision-property-rows";
 import {
@@ -18,7 +24,8 @@ import { fittedColliderShape } from "./fitted-collider";
 
 const MOTION_TYPES = ["static", "kinematic", "dynamic"] as const;
 const SHAPE_KINDS_3D = ["box", "sphere", "capsule", "cylinder"] as const;
-const SHAPE_KINDS_2D = ["box2d", "circle", "capsule2d"] as const;
+const SHAPE_KINDS_2D = ["box2d", "circle", "capsule2d", "sprite"] as const;
+const SHAPE_KIND_LABELS: Readonly<Record<string, string>> = { sprite: "Sprite Collision" };
 const POINT_CLOUD_KINDS = new Set(["convex", "mesh", "polygon", "chain"]);
 const MIN_RIGID_BODY_MASS = 0.001;
 /** Physics rejects zero-sized primitives; sizes are unsigned. */
@@ -28,9 +35,11 @@ const colliderExtent = (value: number) =>
 
 /** Authored rows keep object-per-vertex mesh data; physics packs it when parsing. */
 function defaultShape(kind: string):
-  | Exclude<ColliderShape, { kind: "mesh" }>
+  | Exclude<AuthoredColliderShape, { kind: "mesh" }>
   | { kind: "mesh"; vertices: never[]; indices: never[] } {
   switch (kind) {
+    case "sprite":
+      return { kind: "sprite" };
     case "sphere":
       return { kind: "sphere", radius: 0.5 };
     case "capsule":
@@ -77,11 +86,27 @@ function colliderShapeRows(
       id: rowId(actorId, component.id, "shape-kind"),
       label: "Shape Kind",
       value: shape.kind,
-      options: kinds.map((kind) => ({ value: kind, label: humanizePropertyLabel(kind) })),
+      options: kinds.map((kind) => ({ value: kind, label: SHAPE_KIND_LABELS[kind] ?? humanizePropertyLabel(kind) })),
       onChange: (next) =>
-        update("shape", fittedColliderShape(next, siblings) ?? defaultShape(next)),
+        update("shape", next === "sprite" ? defaultShape(next) : fittedColliderShape(next, siblings) ?? defaultShape(next)),
     },
   ];
+  if (shape.kind === "sprite") {
+    const hasSprite = siblings.some((sibling) => sibling.classId === "SpriteComponent" && guidValue(sibling.properties.assetGuid) !== null);
+    if (!hasSprite) rows[0] = { ...rows[0]!, error: "Needs a Sprite component with a Sprite on this actor." };
+  }
+  // Sprite Collision shapes carry their own Blocks; every other 2D shape takes the Collider's.
+  if (physicsWorld === "2d" && shape.kind !== "sprite") {
+    rows.push({
+      kind: "enum",
+      id: rowId(actorId, component.id, "blocks"),
+      label: "Blocks",
+      value: parsed.blocks,
+      defaultValue: "physicsAndLight",
+      options: COLLISION_2D_BLOCKS.map((value) => ({ value, label: COLLISION_2D_BLOCKS_LABELS[value] })),
+      onChange: (next) => update("blocks", parseCollision2DBlocks(next)),
+    });
+  }
 
   if (shape.kind === "box") {
     rows.push({
@@ -100,20 +125,12 @@ function colliderShapeRows(
         }),
     });
   } else if (shape.kind === "box2d") {
-    // Play sizes a Box 2D from the actor's first Sprite collision box whenever that Sprite has an asset.
-    const spriteSizesBox = guidValue(
-      siblings.find((sibling) => sibling.classId === "SpriteComponent")?.properties.assetGuid,
-    ) !== null;
     rows.push({
       kind: "vector3",
       id: rowId(actorId, component.id, "shape-half-extents"),
       label: "Half Extents",
       value: [shape.halfExtents.x, shape.halfExtents.y, 0],
       axes: ["X", "Y"],
-      disabled: spriteSizesBox,
-      status: spriteSizesBox
-        ? "No effect while the actor's Sprite has an asset: the Sprite's Collision box sets the size."
-        : undefined,
       onChange: (value) =>
         update("shape", {
           kind: "box2d",
@@ -355,6 +372,7 @@ export function colliderPropertyRows(
         "overlapMask",
         "isTrigger",
         "renderInGame",
+        "blocks",
       ]),
     ),
   ];

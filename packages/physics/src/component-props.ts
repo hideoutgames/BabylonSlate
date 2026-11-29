@@ -1,6 +1,6 @@
-import { packCollisionTriangleMesh } from "@haptic/core";
+import { packCollisionTriangleMesh, parseCollision2DBlocks, type Collision2DBlocks } from "@haptic/core";
 import { validateColliderShape } from "./collider-validation";
-import type { ColliderShape, ConstraintDesc, MotionType, Quat, Vec3 } from "./types";
+import type { AuthoredColliderShape, ConstraintDesc, MotionType, Quat, Vec3 } from "./types";
 
 export type ConstraintProperties = {
   kind: ConstraintDesc["kind"];
@@ -73,7 +73,12 @@ export type RigidBodyProperties = {
 };
 
 export type ColliderProperties = {
-  shape: ColliderShape;
+  shape: AuthoredColliderShape;
+  /**
+   * 2D only: what the Collider blocks. Light Only makes no physics collider and is never hit by a query; Physics
+   * Only casts no 2D light shadow. A `sprite` shape's own shapes decide instead.
+   */
+  blocks: Collision2DBlocks;
   friction: number;
   restitution: number;
   isTrigger: boolean;
@@ -114,9 +119,10 @@ export function parseColliderProperties(
   const shape = parseShape(source.shape, worldKind);
   // The inspector must display unfinished point clouds and zero-sized draft
   // primitives. Simulation callers retain strict geometry validation.
-  if (options.validation !== "authoring") validateColliderShape(shape);
+  if (options.validation !== "authoring" && shape.kind !== "sprite") validateColliderShape(shape);
   return {
     shape,
+    blocks: worldKind === "2d" ? parseCollision2DBlocks(source.blocks) : "physicsAndLight",
     friction: numberOr(source.friction, 0.5),
     restitution: numberOr(source.restitution, 0),
     isTrigger: source.isTrigger === true,
@@ -127,17 +133,19 @@ export function parseColliderProperties(
   };
 }
 
-function parseShape(value: unknown, worldKind: "3d" | "2d"): ColliderShape {
+function parseShape(value: unknown, worldKind: "3d" | "2d"): AuthoredColliderShape {
   const source = (value ?? {}) as Record<string, unknown>;
   const kind = typeof source.kind === "string" ? source.kind : null;
   const supported =
     worldKind === "2d"
-      ? ["box", "box2d", "circle", "capsule2d", "polygon", "chain"]
+      ? ["box", "box2d", "circle", "capsule2d", "polygon", "chain", "sprite"]
       : ["box", "sphere", "capsule", "cylinder", "convex", "mesh"];
   if (source.kind != null && !supported.includes(String(source.kind)))
     throw new Error("Unsupported collider shape");
   if (worldKind === "2d") {
     switch (kind) {
+      case "sprite":
+        return { kind: "sprite" };
       case "circle":
         return { kind: "circle", radius: shapeExtent(source.radius, 0.5) };
       case "capsule2d":

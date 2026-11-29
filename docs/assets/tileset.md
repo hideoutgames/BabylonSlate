@@ -14,7 +14,7 @@ Import your tile sheet as a Texture first. See [Importing](../editor/importing.m
 Double-tap a Tileset to open it.
 
 - **Preview**: the tile sheet with its grid. Choose **Move** to pan with one finger, or **Select** to drag a box around several tiles. Pinch or scroll to zoom. If no Texture is set, tap **Pick Texture**.
-- The Preview toolbar also holds **Collision** (**None**, **Full**, **Chain**) for the selected tiles, and **Paint Collision**, which copies the current tile's collision onto each tile you tap or select.
+- The Preview toolbar also holds **Collision** (**None** clears the selected tiles' shapes, **Full** gives them one solid box) and **Paint Collision**, which copies the current tile's shapes onto each tile you tap or select. The sheet draws every tile's shapes in their Blocks colour.
 - **Autotiles**: a tab beside the Preview where you build autotiles. See [Autotiles](#autotiles).
 - **Inspector**: the sheet's settings, how many **Autotiles** it has with **Edit Autotiles**, then the selected tiles. Edits apply to every selected tile.
 
@@ -38,11 +38,11 @@ A Tileset with no Texture still paints and plays: each tile draws as a flat colo
 
 | Setting | Description |
 | --- | --- |
-| Tile Collision | **None**, **Full** (the whole cell is solid) or **Chain** (a solid line through **Chain Points**). |
-| Chain Points | For Chain collision: points written as `x,y x,y …` in tile units, from 0,0 at the tile's bottom-left to 1,1 at its top-right. |
 | Tile Flags | Eight on/off flags stored with the tile. |
 | Animation Frames | Tile numbers to cycle through, separated by commas. Leave empty for a still tile. |
 | Frame Duration | Length of each animation frame. Default 100. |
+
+**Collision**: the selected tile drawn large with its collision shapes, and the list of shapes with **Add Shape**. A box over the whole tile makes it a solid tile, which merges with solid neighbours on a Tilemap. See [Collision shapes](../2d/index.md#collision-shapes).
 
 ## Autotiles
 

@@ -375,7 +375,7 @@ function withoutStamps(map: TilemapPayload): TilemapPayload {
 /** TILESET without its fill tile (7), as it was before the fill was marked. */
 const WITHOUT_FILL: TilesetPayload = {
   ...TILESET,
-  tiles: TILESET.tiles.map((tile) => (tile.id === 7 ? { id: 7, collision: "none" as const, flags: 0, animation: [] } : tile)),
+  tiles: TILESET.tiles.map((tile) => (tile.id === 7 ? { id: 7, collision: [], flags: 0, animation: [] } : tile)),
 };
 
 describe("refreshStaleTilemapTerrains", () => {
@@ -419,7 +419,7 @@ describe("refreshStaleTilemapTerrains", () => {
     // The first Tileset's Grass loses a tile: only that Tileset's cells re-resolve.
     const changed: TilesetPayload = {
       ...TILESET,
-      tiles: TILESET.tiles.map((tile) => (tile.id === 9 ? { id: 9, collision: "none" as const, flags: 0, animation: [] } : tile)),
+      tiles: TILESET.tiles.map((tile) => (tile.id === 9 ? { id: 9, collision: [], flags: 0, animation: [] } : tile)),
     };
     const current = new Map([["ts", changed], ["ts2", TILESET]]);
     const refreshed = refreshStaleTilemapTerrains(map, current);
@@ -431,7 +431,7 @@ describe("refreshStaleTilemapTerrains", () => {
   it("leaves a tile past the atlas alone, with or without the editor's padded payload", () => {
     const pastAtlas: TilesetPayload = {
       ...TILESET,
-      tiles: [...TILESET.tiles, { id: 15, collision: "none", flags: 0, animation: [], terrain: { id: "grass", mask: 0 } }],
+      tiles: [...TILESET.tiles, { id: 15, collision: [], flags: 0, animation: [], terrain: { id: "grass", mask: 0 } }],
     };
     const map = setTile({ ...emptyMap(), tilesets: [{ guid: "ts", firstGid: FIRST_GID, tileCount: 15 }] }, "layer-1", 6, 4, FIRST_GID + 14);
     for (const tileset of [pastAtlas, ensureTilesetTiles(pastAtlas)]) {

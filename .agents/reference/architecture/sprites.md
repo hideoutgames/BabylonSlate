@@ -16,7 +16,8 @@ Sprite and Sprite Animation assets and `SpriteComponent`, rendered as UV-baked q
 
 | Area | Source |
 | --- | --- |
-| Sprite payload (`parseSpritePayload`, `applyTexturePixelSizeToSprite`, `spriteWorldSize`), `spriteCollisionToBox2d` | [`packages/assets/src/sprite-payload.ts`](../../../packages/assets/src/sprite-payload.ts) |
+| Sprite payload (`parseSpritePayload`, `parseSpriteCollision2D`, `applyTexturePixelSizeToSprite`, `spriteWorldSize`) | [`packages/assets/src/sprite-payload.ts`](../../../packages/assets/src/sprite-payload.ts) |
+| Shared 2D collision (`Collision2D`, parse, flip, `spriteCollision2DFrame`, physics geometry, light outlines, edit helpers) | [`packages/assets/src/collision-2d.ts`](../../../packages/assets/src/collision-2d.ts), [physics.md](physics.md#2d-collision-shapes) |
 | Sprite Animation payload, `resolveSpriteAnimation`, `hydrateSpriteAnimations`, sheet grid helpers | [`packages/assets/src/sprite-animation-payload.ts`](../../../packages/assets/src/sprite-animation-payload.ts) |
 | Quad builder (`createSpriteQuad`, `populateSpriteQuadGeometry`, `setSpriteQuadSize`, `setSpriteQuadUvs`) | [`packages/render/src/sprite-quad.ts`](../../../packages/render/src/sprite-quad.ts) |
 | Play world sprite batcher (`WorldSpriteBatcher`, `SpriteBatchVertexBlock`) | [`packages/render/src/world-sprite-batcher.ts`](../../../packages/render/src/world-sprite-batcher.ts), [`packages/render/src/sprite-batch-block.ts`](../../../packages/render/src/sprite-batch-block.ts) |
@@ -24,7 +25,8 @@ Sprite and Sprite Animation assets and `SpriteComponent`, rendered as UV-baked q
 | Editor resolve and preload (`useResolvedSpriteAnimation`, `useTexturePreviews`) | [`sprite-animation-sources.ts`](../../../apps/editor/src/components/sprite-animation-sources.ts), [`texture-preview-status.tsx`](../../../apps/editor/src/components/texture-preview-status.tsx) |
 | Pixel-art sampling wrapper | [`packages/render/src/resource-cache.ts`](../../../packages/render/src/resource-cache.ts) |
 | Albedo binding and alpha mode (`applyAlbedoTexture`) | [`packages/render/src/mesh-assets.ts`](../../../packages/render/src/mesh-assets.ts) |
-| Box2D collider sync (`SpriteTileColliders`) | [`packages/runtime/src/physics-sprite-tile-colliders.ts`](../../../packages/runtime/src/physics-sprite-tile-colliders.ts) |
+| Sprite Collision colliders and 2D light casters (`SpriteTileColliders`) | [`packages/runtime/src/physics-sprite-tile-colliders.ts`](../../../packages/runtime/src/physics-sprite-tile-colliders.ts) |
+| Shape editor (`Collision2DOverlay`, `Collision2DShapeList`) | [`packages/editor-kit/src/collision-2d-editor.tsx`](../../../packages/editor-kit/src/collision-2d-editor.tsx) |
 
 ## Sprite asset
 
@@ -33,10 +35,10 @@ Sprite and Sprite Animation assets and `SpriteComponent`, rendered as UV-baked q
 | `textureGuid` | The Texture, shown whole (full UVs) |
 | `pixelsPerUnit` | Default 100 |
 | `pivot` | Normalized point on the actor origin, v down |
-| `collision` | Normalized AABB, default `{0,0,1,1}` |
+| `collision` | `Collision2D` shape list over the image ([physics.md](physics.md#2d-collision-shapes)); absent parses to one full-image Physics And Light box, `[]` is none |
 | `width` / `height` | Never authored: loaders set them from the Texture's size (`applyTexturePixelSizeToSprite`), so a re-imported Texture resizes the Sprite. Play, the viewports and thumbnails read Texture headers (`playSpritePayloadsFromGuids`); the player reads catalog sizes, then source bytes (`hydrateSpritePixelSizes`). Unknown sizes fall back to 100 px (`DEFAULT_SPRITE_PIXEL_SIZE`) |
 
-The quad is `width` / `height` over `pixelsPerUnit` (`spriteWorldSize`), offset so the pivot sits on the actor origin, which is where `spriteCollisionToBox2d` centers the box collider.
+The quad is `width` / `height` over `pixelsPerUnit` (`spriteWorldSize`), offset so the pivot sits on the actor origin; `spriteCollision2DFrame` places collision shapes on the same rect.
 
 ## Sprite Animation asset
 
@@ -53,12 +55,13 @@ The quad is `width` / `height` over `pixelsPerUnit` (`spriteWorldSize`), offset 
 
 - Play loads sprite payloads from scene `SpriteComponent.assetGuid` (the asset need not be open). Play `assignMesh` with `meshKind: "sprite"` builds the same quad as the editor.
 - For a Sprite Animation clip, `applySpriteAnimationAssetFrame` binds the resolved frame's Texture, sets the quad UVs to the cell's `uv` (or the whole Texture), resizes the quad from pixels / `pixelsPerUnit` and re-offsets the pivot.
-- With a `box2d` `ColliderComponent`, `PhysicsWorldSync` maps the current frame's collision AABB through `spriteCollisionToBox2d` every tick while a Sprite Animation plays. Leaving a sprite clip clears the override. Circle / capsule / polygon colliders stay as authored.
+- A `ColliderComponent` with shape `{ kind: "sprite" }` (Sprite Collision) takes every physics-blocking shape of the current frame (flipped by Flip Frame), one Rapier collider each (`collectSpriteCollider`, ids `mesh-collider:[actor, component, "sprite:<i>"]`), republished when the shown frame object or its flips change (`pushSpriteDescriptor`). Leaving a sprite clip returns to the Sprite's shapes. Other shapes stay as authored; there is no implicit box override.
+- The shown frame's light-blocking shapes cast with no Collider or body (`SpriteTileColliders.lightOutlines`); the driver re-sends the actor's casters when `spriteLightKey` (frame object and flips) changes.
 - Trace frames record each actor's Sprite Animation clip; restore reapplies it (or clears it).
 - 2D projection golden: a sprite at world +X renders right of origin (left-handed, camera at −Z).
 
 ## Editor
 
 - Sprite and Sprite Animation documents are DockView shells (Preview + Inspector), composed from catalog components. The Texture picker shows the asset identity (icon, name, type), never a raw guid.
-- The Sprite Preview shows the whole Texture on a checkerboard with the pivot crosshair and a draggable collision AABB overlay. The Inspector has Texture, Pixels Per Unit, Pivot and Collision.
-- The Sprite Animation Preview loads and decodes every frame Texture once (`useTexturePreviews`) so playback swaps images without a load state, crops sheet cells from the sheet image, and shows a Sprite frame's collision read-only. Its **Sheet** view reuses `AtlasTileGrid` on the sheet grid: a tap sets the selected frame's cell, a drag makes the covered cells the frames. The Inspector shows a Sprite frame's Pivot and Collision disabled, with **Open Sprite**.
+- The Sprite Preview shows the whole Texture on a checkerboard with the pivot crosshair and `Collision2DOverlay`. The Inspector has Texture, Pixels Per Unit, Pivot and a **Collision** `Collision2DShapeList`; both share the selection through `useCollision2DSelection("<doc>:sprite")`. Drags merge as `sprite:collision:shape`, field scrubs as `sprite:collision:<index>:<field>`.
+- The Sprite Animation Preview loads and decodes every frame Texture once (`useTexturePreviews`) so playback swaps images without a load state, crops sheet cells from the sheet image, and shows a Sprite frame's collision read-only (overlay and shape list without `onChange`). Its **Sheet** view reuses `AtlasTileGrid` on the sheet grid: a tap sets the selected frame's cell, a drag makes the covered cells the frames. The Inspector shows a Sprite frame's Pivot disabled and its Collision list read-only, with **Open Sprite**; a frame's selection key is per frame index.

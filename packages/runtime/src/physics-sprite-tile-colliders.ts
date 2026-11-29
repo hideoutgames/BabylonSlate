@@ -1,20 +1,26 @@
 import {
-  decodeTileGid,
-  flipSpriteAnimationFrame,
+  collision2DLightOutlines,
+  collision2DPhysicsGeometry,
+  flipCollision2D,
   spriteAnimationFrameAt,
-  spriteCollisionToBox2d,
-  tilemapLayerChains,
-  tilemapPivot,
+  spriteCollision2DFrame,
+  tilemapLightOutlines,
+  tilemapPhysicsShapes,
   tilemapTilesetGuids,
+  type Collision2D,
   type SpriteAnimationPayload,
   type SpritePayload,
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
-import type { CollisionFilter } from "@haptic/core";
+import { collision2DBlocksLight, type CollisionFilter } from "@haptic/core";
 import {
   bakeColliderLocal,
+  colliderShapeOutline2D,
+  placedShape2DCollider,
+  transformOutlines2D,
   type ColliderDesc,
+  type Occluder2DShape,
   type parseColliderProperties,
   type Vec3,
 } from "@haptic/physics";
@@ -56,7 +62,7 @@ export type SpriteContent = {
   pixelsPerUnit?: number;
 };
 
-/** The sprite clip an actor plays, whose current frame sizes its box colliders. */
+/** The sprite clip an actor plays, whose current frame gives its Sprite Collision shapes. */
 export type SpriteClipPlayback = {
   assetGuid: string;
   clipName: string;
@@ -67,9 +73,10 @@ export type SpriteClipPlayback = {
 };
 
 /**
- * Installed sprites and tilemaps, and the 2D colliders they supply: sprite-frame
- * boxes and tilemap chains. Both scale by the installation's pixels per unit, so
- * a sprite installation that changes it also rebuilds tilemap chains.
+ * Installed sprites and tilemaps, and the 2D collision they supply: Sprite
+ * Collision Colliders' frame shapes, tilemap shapes and every 2D light caster.
+ * Both scale by the installation's pixels per unit, so a sprite installation
+ * that changes it also rebuilds tilemap shapes.
  */
 export class SpriteTileColliders {
   private readonly host: SpriteTileCollidersHost;
@@ -80,6 +87,11 @@ export class SpriteTileColliders {
   private sprites = new Map<string, SpritePayload>();
   private spriteAnimations = new Map<string, SpriteAnimationPayload>();
   private spriteClipByActor = new WeakMap<Actor, SpriteClipPlayback>();
+  /** Tilemap light outlines per component, with Enable Collision on and off; a destroyed component's entry goes with it. */
+  private tilemapLightByComponent = new WeakMap<
+    ActorComponent,
+    { assetGuid: string | null; on: Occluder2DShape[] | null; off: Occluder2DShape[] | null }
+  >();
   /** Tilemap chains per component; a destroyed component's entry goes with it. */
   private tilemapCollidersByComponent = new WeakMap<
     ActorComponent,
@@ -98,6 +110,7 @@ export class SpriteTileColliders {
     this.tilemaps = tilemaps;
     this.tilesets = tilesets;
     this.tilemapCollidersByComponent = new WeakMap();
+    this.tilemapLightByComponent = new WeakMap();
     if (options.pixelsPerUnit && options.pixelsPerUnit > 0) {
       this.pixelsPerUnit = options.pixelsPerUnit;
     }
@@ -113,6 +126,7 @@ export class SpriteTileColliders {
       if (this.pixelsPerUnit !== options.pixelsPerUnit) {
         this.tileInstallation++;
         this.tilemapCollidersByComponent = new WeakMap();
+        this.tilemapLightByComponent = new WeakMap();
       }
       this.pixelsPerUnit = options.pixelsPerUnit;
     }
@@ -137,6 +151,7 @@ export class SpriteTileColliders {
    */
   clear(): void {
     this.tilemapCollidersByComponent = new WeakMap();
+    this.tilemapLightByComponent = new WeakMap();
     this.spriteClipByActor = new WeakMap();
     this.tilemaps.clear();
     this.tilesets.clear();
@@ -149,26 +164,17 @@ export class SpriteTileColliders {
     descriptor.push(this.tileInstallation);
   }
 
-  /** The installation and current frame a SpriteComponent's collision descriptor covers. */
+  /**
+   * The installation and current frame a SpriteComponent's collision descriptor covers: installed payloads never
+   * change, so the shown frame (or Sprite) and its flips name its shapes.
+   */
   pushSpriteDescriptor(descriptor: DescriptorScratch, actor: Actor, component: ActorComponent): void {
-    const playback = this.spritePlayback(actor);
-    const frame = resolveSpriteCollisionFrame({
-      sprite: this.sprites.get(componentAssetGuid(component) ?? ""),
-      animation: playback
-        ? this.spriteAnimations.get(playback.assetGuid)
-        : undefined,
-      playback,
-    });
+    const shown = this.shownSpriteSource(actor, component);
     descriptor.push(this.spriteInstallation);
     descriptor.push(this.pixelsPerUnit);
-    descriptor.push(frame?.collision.x);
-    descriptor.push(frame?.collision.y);
-    descriptor.push(frame?.collision.width);
-    descriptor.push(frame?.collision.height);
-    descriptor.push(frame?.pivot.x);
-    descriptor.push(frame?.pivot.y);
-    descriptor.push(frame?.width);
-    descriptor.push(frame?.height);
+    descriptor.push(shown?.source);
+    descriptor.push(shown?.flipX === true);
+    descriptor.push(shown?.flipY === true);
   }
 
   /** A TilemapComponent's chains, built once per component, tilemap asset and tile installation. */
@@ -196,87 +202,147 @@ export class SpriteTileColliders {
       // Chains follow the component's local transform and the actor's scale,
       // as the tilemap's visual does.
       for (const collider of prepared.colliders) {
-        const baked = this.host.geometry(tilemap, collider.id).prepare(collider.shape, tilemap.transform, scale);
+        // A circle tile shape keeps its map-local centre as its translation until the component transform moves it.
+        const local = collider.shape.kind === "circle" && collider.translation
+          ? placedShape2DCollider({ kind: "circle", center: collider.translation, radius: 0 }, tilemap.transform).local
+          : tilemap.transform;
+        const baked = this.host.geometry(tilemap, collider.id).prepare(collider.shape, local, scale);
         colliders.set(collider.id, { ...collider, bodyId, ...baked });
       }
     }
   }
 
-  collectSpriteColliders(
+  /**
+   * A Sprite Collision Collider's shapes: every physics shape of the actor's current Sprite or Sprite Animation
+   * frame (flipped as Flip Frame shows it), one collider each, all with the Collider's tuning and filter. None
+   * without a SpriteComponent or a resolved Sprite.
+   */
+  collectSpriteCollider(
     actor: Actor,
+    component: ActorComponent,
+    collider: ReturnType<typeof parseColliderProperties>,
     bodyId: string,
     scale: Vec3,
     colliders: Map<string, ColliderDesc>,
   ): void {
-    const sprite = actor.components.find(
-      (component) =>
-        component.classId === "SpriteComponent" &&
-        !component.destroyed &&
-        component.owner === actor,
-    );
-    if (!sprite) return;
-    const spriteGuid =
-      sprite.assetGuid ??
-      (typeof sprite.getVariable("assetGuid") === "string"
-        ? String(sprite.getVariable("assetGuid"))
-        : "");
-    const spritePayload = spriteGuid ? this.sprites.get(spriteGuid) : undefined;
-    const playback = this.spritePlayback(actor);
-    const frame = resolveSpriteCollisionFrame({
-      sprite: spritePayload,
-      animation: playback
-        ? this.spriteAnimations.get(playback.assetGuid)
-        : undefined,
-      playback,
-    });
-    if (!frame) return;
-    const ppu =
-      (spritePayload?.pixelsPerUnit && spritePayload.pixelsPerUnit > 0
-        ? spritePayload.pixelsPerUnit
-        : this.pixelsPerUnit) || 100;
-    const mapped = spriteCollisionToBox2d({
-      collision: frame.collision,
-      pivot: frame.pivot,
-      pixelWidth: frame.width ?? 100,
-      pixelHeight: frame.height ?? 100,
-      pixelsPerUnit: ppu,
-    });
-    for (const component of actor.components) {
-      if (
-        component.classId !== "ColliderComponent" ||
-        component.destroyed ||
-        component.owner !== actor
-      ) {
-        continue;
-      }
-      const collider = this.host.ordinaryCollider(component);
-      if (collider.shape.kind !== "box2d") continue;
-      const colliderId = componentColliderPhysicsId(actor.guid, component.guid);
-      const baked = bakeColliderLocal(
-        { kind: "box2d", halfExtents: mapped.halfExtents },
-        {
-          position: {
-            x: component.transform.position.x + mapped.translation.x,
-            y: component.transform.position.y + mapped.translation.y,
-            z: component.transform.position.z,
-          },
-          rotation: component.transform.rotation,
-          scale: component.transform.scale,
-        },
-        scale,
-      );
-      colliders.set(colliderId, {
-        id: colliderId,
+    const sprite = ownComponent(actor, "SpriteComponent");
+    const shown = sprite ? this.shownSprite(actor, sprite) : null;
+    if (!shown) return;
+    const filter = this.host.collisionFilter(collider, component.getVariable("collisionPreset"));
+    collision2DPhysicsGeometry(shown.collision, shown.frame).forEach((placed, index) => {
+      const { shape, local } = placedShape2DCollider(placed, component.transform);
+      const baked = bakeColliderLocal(shape, local, scale);
+      const id = componentColliderPhysicsId(actor.guid, component.guid, `sprite:${index}`);
+      colliders.set(id, {
+        id,
         bodyId,
         shape: baked.shape,
         friction: collider.friction,
         restitution: collider.restitution,
         isTrigger: collider.isTrigger,
-        ...this.host.collisionFilter(collider, component.getVariable("collisionPreset")),
+        ...filter,
         translation: baked.translation,
         rotation: baked.rotation,
       });
+    });
+  }
+
+  /**
+   * The actor's 2D light shadow casters, in its own frame before its world scale (the renderer applies its world
+   * pose): each solid Collider's outline that blocks light, the light shapes of its Sprite's current frame and of
+   * its Tilemap's Blocks Light layers. None of it needs a body. While `collisionOn` is false (Set Actor Enable
+   * Collision) only Light Only shapes cast. `colliders2D` is false in a 3D world, whose Collider shapes are 3D.
+   */
+  lightOutlines(actor: Actor, collisionOn: boolean, colliders2D: boolean): Occluder2DShape[] {
+    const outlines: Occluder2DShape[] = [];
+    const casts = (blocks: Parameters<typeof collision2DBlocksLight>[0]) =>
+      blocks === "light" || (collisionOn && collision2DBlocksLight(blocks));
+    for (const component of actor.components) {
+      if (component.destroyed || component.owner !== actor) continue;
+      if (component.classId === "ColliderComponent" && colliders2D) {
+        let collider: ReturnType<typeof parseColliderProperties>;
+        try { collider = this.host.ordinaryCollider(component); } catch { continue; }
+        if (collider.isTrigger || collider.shape.kind === "sprite" || !casts(collider.blocks)) continue;
+        const outline = colliderShapeOutline2D(collider.shape);
+        if (outline) outlines.push(...transformOutlines2D([outline], component.transform));
+      }
     }
+    const sprite = ownComponent(actor, "SpriteComponent");
+    const shown = sprite ? this.shownSprite(actor, sprite) : null;
+    if (sprite && shown) {
+      const shapes = shown.collision.filter((shape) => casts(shape.blocks));
+      outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, shown.frame), sprite.transform));
+    }
+    const tilemap = ownComponent(actor, "TilemapComponent");
+    if (tilemap) outlines.push(...transformOutlines2D(this.tilemapLight(tilemap, collisionOn), tilemap.transform));
+    return outlines;
+  }
+
+  /**
+   * A token that changes when `lightOutlines` may: the shown Sprite or frame and its flips. The installed content and
+   * component variables are covered by whoever reinstalls or edits them.
+   */
+  spriteLightKey(actor: Actor): unknown {
+    const sprite = ownComponent(actor, "SpriteComponent");
+    const shown = sprite ? this.shownSpriteSource(actor, sprite) : null;
+    return shown ? `${this.spriteInstallation}:${shown.flipX === true}:${shown.flipY === true}:${this.sourceId(shown.source)}` : null;
+  }
+
+  private readonly sourceIds = new WeakMap<object, number>();
+  private nextSourceId = 1;
+  private sourceId(source: object): number {
+    let id = this.sourceIds.get(source);
+    if (id === undefined) this.sourceIds.set(source, id = this.nextSourceId++);
+    return id;
+  }
+
+  private tilemapLight(component: ActorComponent, collisionOn: boolean): Occluder2DShape[] {
+    const assetGuid = componentAssetGuid(component);
+    let prepared = this.tilemapLightByComponent.get(component);
+    if (prepared?.assetGuid !== assetGuid) {
+      prepared = { assetGuid, on: null, off: null };
+      this.tilemapLightByComponent.set(component, prepared);
+    }
+    const key = collisionOn ? "on" : "off";
+    const cached = prepared[key];
+    if (cached) return cached;
+    const tilemap = assetGuid ? this.tilemaps.get(assetGuid) : undefined;
+    let outlines: Occluder2DShape[] = [];
+    if (tilemap && tilemapTilesetGuids(tilemap).length > 0) {
+      const ppu = this.pixelsPerUnit > 0 ? this.pixelsPerUnit : 100;
+      outlines = tilemapLightOutlines(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, { lightOnly: !collisionOn });
+    }
+    prepared[key] = outlines;
+    return outlines;
+  }
+
+  /** The Sprite or frame object the actor shows (installed, so its identity names its content) and its flips. */
+  private shownSpriteSource(actor: Actor, sprite: ActorComponent): { source: object; flipX?: boolean; flipY?: boolean } | null {
+    const playback = this.spritePlayback(actor);
+    const animation = playback ? this.spriteAnimations.get(playback.assetGuid) : undefined;
+    if (animation && playback) {
+      const frame = spriteAnimationFrameAt(animation, playback.normalisedTime);
+      if (frame) return { source: frame, flipX: playback.flipX, flipY: playback.flipY };
+    }
+    const payload = this.sprites.get(componentAssetGuid(sprite) ?? "");
+    return payload ? { source: payload } : null;
+  }
+
+  /** The shown Sprite or frame's shapes, flipped, and its image rect with its pivot on the sprite's origin. */
+  private shownSprite(actor: Actor, sprite: ActorComponent): { collision: Collision2D; frame: ReturnType<typeof spriteCollision2DFrame> } | null {
+    const shown = this.shownSpriteSource(actor, sprite);
+    if (!shown) return null;
+    const source = shown.source as { collision: Collision2D; pivot: { x: number; y: number }; width?: number; height?: number };
+    const spritePayload = this.sprites.get(componentAssetGuid(sprite) ?? "");
+    const ppu = (spritePayload?.pixelsPerUnit && spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : this.pixelsPerUnit) || 100;
+    const pivot = {
+      x: shown.flipX ? 1 - source.pivot.x : source.pivot.x,
+      y: shown.flipY ? 1 - source.pivot.y : source.pivot.y,
+    };
+    return {
+      collision: flipCollision2D(source.collision, shown.flipX, shown.flipY),
+      frame: spriteCollision2DFrame({ pivot, pixelWidth: source.width ?? 100, pixelHeight: source.height ?? 100, pixelsPerUnit: ppu }),
+    };
   }
 
   private spritePlayback(actor: Actor) {
@@ -289,91 +355,36 @@ export class SpriteTileColliders {
     component: Actor["components"][number],
     colliders: Map<string, ColliderDesc>,
   ): void {
-    const guid =
-      component.assetGuid ??
-      (typeof component.getVariable("assetGuid") === "string"
-        ? String(component.getVariable("assetGuid"))
-        : null);
+    const guid = componentAssetGuid(component);
     if (!guid) return;
     const tilemap = this.tilemaps.get(guid);
     if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return;
     const ppu = this.pixelsPerUnit > 0 ? this.pixelsPerUnit : 100;
-    const worldTileWidth = tilemap.tileWidth / ppu;
-    const worldTileHeight = tilemap.tileHeight / ppu;
-    const resolveGid = (gid: number) => {
-      return decodeTileGid(tilemap, gid, this.tilesets);
-    };
-    const fallback =
-      this.tilesets.get(tilemapTilesetGuids(tilemap)[0] ?? "") ??
-      this.tilesets.values().next().value;
-    if (!fallback) return;
-    let index = 0;
-    for (const layer of tilemap.layers) {
-      if (!layer.collision) continue;
-      // One outline per layer: solid tiles merge across chunk borders, so no
-      // chain edge sits at a border for a body to catch on.
-      // In Tilemap-local space with the map's pivot at the origin, as the chunk meshes draw it.
-      const chains = tilemapLayerChains({
-        chunks: layer.chunks,
-        chunkSize: tilemap.chunkSize,
-        tileset: fallback,
-        worldTileWidth,
-        worldTileHeight,
-        resolveGid,
-        pivot: tilemapPivot(tilemap),
+    // One outline per layer: solid tiles merge across chunk borders, so no
+    // chain edge sits at a border for a body to catch on.
+    // In Tilemap-local space with the map's pivot at the origin, as the chunk meshes draw it.
+    const identity = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+    tilemapPhysicsShapes(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu).forEach(({ layerId, geometry }, index) => {
+      const { shape, local } = placedShape2DCollider(geometry, identity);
+      const id = `tilemap:${actor.guid}:${layerId}:${index}`;
+      colliders.set(id, {
+        id,
+        bodyId,
+        // Tilemap-local; the caller bakes the component transform and scale.
+        shape,
+        friction: 0.5,
+        restitution: 0,
+        isTrigger: false,
+        layer: 1,
+        mask: 0xffffffff,
+        ...(shape.kind === "circle" ? { translation: { ...local.position } } : {}),
       });
-      for (const chain of chains) {
-        if (chain.points.length < 2) continue;
-        const id = `tilemap:${actor.guid}:${layer.id}:${index}`;
-        colliders.set(id, {
-          id,
-          bodyId,
-          // Tilemap-local; the caller bakes the component transform and scale.
-          shape: { kind: "chain", points: chain.points, loop: chain.loop },
-          friction: 0.5,
-          restitution: 0,
-          isTrigger: false,
-          layer: 1,
-          mask: 0xffffffff,
-        });
-        index += 1;
-      }
-    }
+    });
   }
 }
 
-function resolveSpriteCollisionFrame(options: {
-  sprite: SpritePayload | undefined;
-  animation: SpriteAnimationPayload | undefined;
-  playback: SpriteClipPlayback | undefined;
-}): {
-  collision: { x: number; y: number; width: number; height: number };
-  pivot: { x: number; y: number };
-  width?: number;
-  height?: number;
-} | null {
-  if (options.animation && options.playback) {
-    const frame = spriteAnimationFrameAt(
-      options.animation,
-      options.playback.normalisedTime,
-    );
-    if (frame) {
-      const shown = flipSpriteAnimationFrame(frame, options.playback.flipX, options.playback.flipY);
-      return {
-        collision: shown.collision,
-        pivot: shown.pivot,
-        width: frame.width,
-        height: frame.height,
-      };
-    }
-  }
-  if (!options.sprite) return null;
-  return {
-    collision: options.sprite.collision,
-    pivot: options.sprite.pivot,
-    width: options.sprite.width,
-    height: options.sprite.height,
-  };
+function ownComponent(actor: Actor, classId: string): ActorComponent | undefined {
+  return actor.components.find((component) => component.classId === classId && !component.destroyed && component.owner === actor);
 }
 
 /** Installation owns immutable collision content; each call is a new source generation. */

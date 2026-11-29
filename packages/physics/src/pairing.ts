@@ -130,7 +130,9 @@ export function physicsActorDiagnostics(
   );
   const buoyancy = is3d && live.some((component) => component.classId === "WaterBuoyancyComponent");
   const rigidBody = live.find((component) => component.classId === "RigidBodyComponent");
-  const colliders = live.filter((component) => component.classId === "ColliderComponent");
+  // A Light Only Collider (2D) makes no physics collider: it casts 2D light shadows with or without a body.
+  const colliders = live.filter((component) =>
+    component.classId === "ColliderComponent" && (is3d || component.properties?.blocks !== "light"));
 
   if (!rigidBody && !buoyancy && !ownShapes) {
     for (const collider of colliders)

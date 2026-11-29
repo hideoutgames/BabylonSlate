@@ -15,7 +15,7 @@ Import each image as a Texture first. See [Importing](../editor/importing.md).
 Double-tap a Sprite Animation to open it.
 
 - **Preview**: **Play** or **Pause** the clip, turn **Loop** on or off, and drag the scrubber. The current frame and time sit next to the scrubber. A strip of frames sits below; tap a frame to select it. Every frame's image loads once when the animation opens, so playback never waits for an image.
-- On a frame that is not from a Sprite, drag the collision box or its handles to change the frame's **Collision**.
+- On a frame that is not from a Sprite, drag the collision shapes or their handles to change the frame's **Collision**. See [Collision shapes](../2d/index.md#collision-shapes).
 - **Inspector**: an **Animation** section for the whole clip, a **Sheet** section in Sheet mode, and a section for the selected frame, titled **Frame 1**, **Frame 2** and so on. The header shows the frame count and total length.
 - **Add Frame** adds a frame after the others. The remove button deletes the selected one; the last frame cannot be removed.
 
@@ -30,7 +30,7 @@ Double-tap a Sprite Animation to open it.
 
 ### Sprite frames
 
-A frame whose **Image** is a [Sprite](sprite.md) uses that Sprite's Texture, pivot and collision box. Its **Pivot** and **Collision** show the Sprite's values and cannot be changed here; choose **Open Sprite** to edit them in the Sprite. A change to the Sprite shows in every animation that uses it.
+A frame whose **Image** is a [Sprite](sprite.md) uses that Sprite's Texture, pivot and collision shapes. Its **Pivot** and **Collision** show the Sprite's values and cannot be changed here; choose **Open Sprite** to edit them in the Sprite. A change to the Sprite shows in every animation that uses it.
 
 ### Sheet mode
 
@@ -56,7 +56,7 @@ Switching **Source** back to **Frames** keeps each frame's Texture or Sprite, an
 | Cell | Sheet mode: the selected frame's cell. |
 | Frame Duration Override | Turn on to give the selected frame its own **Frame Duration**. |
 | Pivot | The point of the frame that sits at the actor's position, as fractions of the frame. 0.5, 0.5 is the centre. From the Sprite for a Sprite frame. |
-| Collision | The frame's collision box as fractions of the frame: X, Y, W and H. From the Sprite for a Sprite frame. |
+| Collision | The frame's collision shapes, below the frame's rows. From the Sprite for a Sprite frame. |
 
 A frame's size in the scene is its image's size in pixels (the whole Texture, the Sprite's Texture, or one cell) divided by the project's pixels per unit.
 
@@ -70,7 +70,7 @@ Select the frame, then tap **Add Event** under **Events** in the **Inspector**. 
 
 - A Sprite Animation plays only from an [Animation Graph](animation-graph.md). Set a state's **Clip Kind** to **Sprite** and **Clip Asset** to the Sprite Animation.
 - The actor also needs a [Sprite component](../components/sprite.md). It shows the component's Sprite until the graph plays its first frame.
-- While the clip plays, a **Box 2D** [Collider](../components/collider.md) follows each frame's collision box.
+- While the clip plays, a **Sprite Collision** [Collider](../components/collider.md) follows each frame's shapes, and the frame's light-blocking shapes cast its 2D shadows. Flip Frame mirrors them.
 
 ## Related
 

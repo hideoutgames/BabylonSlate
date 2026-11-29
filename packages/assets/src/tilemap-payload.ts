@@ -21,7 +21,10 @@ export interface TilemapLayer {
   id: string;
   name: string;
   visible: boolean;
+  /** The layer's tiles block physics (their shapes that block physics). */
   collision: boolean;
+  /** The layer's tiles cast 2D light shadows (their shapes that block light). */
+  blocksLight: boolean;
   sortingLayer: string;
   orderInLayer: number;
   parallax: { x: number; y: number };
@@ -118,6 +121,7 @@ export function createTilemapLayer(id: string, name: string): TilemapLayer {
     name,
     visible: true,
     collision: true,
+    blocksLight: true,
     sortingLayer: "Default",
     orderInLayer: 0,
     parallax: { x: 1, y: 1 },
@@ -386,7 +390,7 @@ export function normalizeTilemapPayload(value: unknown): TilemapPayload {
 
 const TILEMAP_KEYS = ["tilesets", "tileWidth", "tileHeight", "width", "height", "chunkSize", "layers"] as const;
 const UNBOUNDED_TILEMAP_KEYS = ["tilesets", "tileWidth", "tileHeight", "unbounded", "pivot", "chunkSize", "layers"] as const;
-const LAYER_KEYS = ["id", "name", "visible", "collision", "sortingLayer", "orderInLayer", "parallax", "chunks"] as const;
+const LAYER_KEYS = ["id", "name", "visible", "collision", "blocksLight", "sortingLayer", "orderInLayer", "parallax", "chunks"] as const;
 const CHUNK_KEYS = ["cx", "cy", "tiles"] as const;
 
 /** `value` has exactly these own keys, so keeping it adds and drops nothing. */
@@ -701,6 +705,7 @@ function normalizeLayers(value: unknown, chunkSize: number): TilemapLayer[] {
       name: typeof row.name === "string" && row.name.trim() !== "" ? row.name : id,
       visible: row.visible !== false,
       collision: row.collision !== false,
+      blocksLight: row.blocksLight !== false,
       sortingLayer:
         typeof row.sortingLayer === "string" && row.sortingLayer.trim() !== ""
           ? row.sortingLayer
@@ -720,6 +725,7 @@ function normalizeLayers(value: unknown, chunkSize: number): TilemapLayer[] {
       layer.name === row.name &&
       layer.visible === row.visible &&
       layer.collision === row.collision &&
+      layer.blocksLight === row.blocksLight &&
       layer.sortingLayer === row.sortingLayer &&
       layer.orderInLayer === row.orderInLayer &&
       layer.chunks === row.chunks &&

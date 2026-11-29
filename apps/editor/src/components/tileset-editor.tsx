@@ -5,21 +5,24 @@ import {
   Grid3x3Icon,
   HandIcon,
   MousePointerIcon,
-  SplineIcon,
   SquareDashedIcon,
   SquareIcon,
 } from "lucide-react";
 import {
   AssetPicker,
   AtlasTileGrid,
+  Collision2DOverlay,
+  Collision2DShapeList,
   PanelFrame,
   PropertyGrid,
   PropertySectionTitle,
   ToolbarStrip,
   assetRowIdentity,
+  useCollision2DSelection,
   type AtlasTileGridTool,
   type PropertyRow,
 } from "@haptic/editor-kit";
+import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
 import { Toggle } from "@haptic/ui/components/toggle";
 import { Button } from "@haptic/ui/components/button";
 import { Badge } from "@haptic/ui/components/badge";
@@ -34,7 +37,9 @@ import {
   tilesetTileRect,
   DEFAULT_TILE_ANIMATION_FRAME_DURATION_MS,
   normalizeTilesetPayload,
-  type TilesetCollision,
+  fullCollision2DBlocks,
+  fullCollision2DBox,
+  type Collision2D,
   type TilesetPayload,
   type TilesetTile,
 } from "@haptic/assets";
@@ -81,6 +86,7 @@ export function TilesetDetailsPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="tileset-details-panel">
       <TilesetEditor
         payload={payload}
+        selectionKey={`${documentId}:tileset`}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
@@ -212,11 +218,12 @@ export function TilesetPreview({
           variant="outline"
           size="sm"
           spacing={0}
-          value={[collisionValue]}
+          // A tile with other shapes than these presets presses neither.
+          value={collisionValue ? [collisionValue] : []}
           onValueChange={(value) => {
             const next = value[0];
             if (!next || !selected) return;
-            patchTiles(selectedIds, { collision: collisionFromEnum(next) });
+            patchTiles(selectedIds, { collision: collisionPreset(next) });
           }}
           aria-label="Tile Collision"
           data-testid="tileset-collision-tools"
@@ -228,10 +235,6 @@ export function TilesetPreview({
           <ToggleGroupItem value="full" className={TOOL_ITEM} data-testid="tileset-collision-full">
             <SquareIcon />
             Full
-          </ToggleGroupItem>
-          <ToggleGroupItem value="chain" className={TOOL_ITEM} data-testid="tileset-collision-chain">
-            <SplineIcon />
-            Chain
           </ToggleGroupItem>
         </ToggleGroup>
         <Toggle
@@ -299,10 +302,13 @@ export function TilesetPreview({
 export function TilesetEditor({
   payload,
   onChange,
+  selectionKey = "tileset",
 }: {
   payload: Record<string, unknown>;
   /** `mergeKey` groups one scrub's edits into one undo entry. */
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
+  /** Names the selected collision shape; each tile keeps its own. */
+  selectionKey?: string;
 }) {
   const tileset = useMemo(
     () => ensureTilesetTiles(normalizeTilesetPayload(payload)),
@@ -328,6 +334,7 @@ export function TilesetEditor({
   )?.name;
   const selected =
     tileset.tiles.find((tile) => tile.id === selectedId) ?? tileset.tiles[0];
+  const [selectedShape, selectShape] = useCollision2DSelection(`${selectionKey}:${selected?.id ?? 1}`);
 
   /** `field` marks a continuous edit whose scrub is one undo step. */
   const commit = (next: TilesetPayload, field?: string) => {
@@ -347,6 +354,17 @@ export function TilesetEditor({
     }, field ? `tiles:${selectedIds.join(",")}:${field}` : undefined);
   };
 
+  /** Every selected tile takes the edited shape list; a drag or scrub passes its own merge key. */
+  const patchTileCollision = (collision: Collision2D, mergeKey?: string) => {
+    const ids = new Set(selectedIds);
+    const record = ensureTilesetTiles({
+      ...tileset,
+      tiles: tileset.tiles.map((tile) => (ids.has(tile.id) ? { ...tile, collision } : tile)),
+    }) as unknown as Record<string, unknown>;
+    if (mergeKey) onChange(record, mergeKey);
+    else onChange(record);
+  };
+
   const terrains = tileset.terrains ?? [];
   const { activateDockPanel, isDockWindowOpen, toggleDockWindow } = useDocumentActions();
   /** Open the Autotiles window (it may be closed) and bring it to the front. */
@@ -361,7 +379,7 @@ export function TilesetEditor({
   const tileSizeDirty =
     Math.floor(tileSize.width) !== tileset.tileWidth ||
     Math.floor(tileSize.height) !== tileset.tileHeight;
-  const collisionValue = collisionEnum(selected?.collision);
+  const shapeCount = selected?.collision.length ?? 0;
   const atlasRows: PropertyRow[] = [
     {
       id: "texture",
@@ -428,18 +446,6 @@ export function TilesetEditor({
   ];
   const tileRows: PropertyRow[] = [
     {
-      id: "collision",
-      kind: "enum",
-      label: "Tile Collision",
-      value: collisionValue,
-      options: [
-        { value: "none", label: "None" },
-        { value: "full", label: "Full" },
-        { value: "chain", label: "Chain" },
-      ],
-      onChange: (value) => patchTile({ collision: collisionFromEnum(value) }),
-    },
-    {
       id: "flags",
       kind: "flags",
       label: "Tile Flags",
@@ -474,26 +480,6 @@ export function TilesetEditor({
         ),
     },
   ];
-  if (collisionValue === "chain") {
-    const points =
-      selected?.collision && typeof selected.collision === "object"
-        ? selected.collision.points
-        : [];
-    tileRows.push({
-      id: "chain-points",
-      kind: "text",
-      label: "Chain Points",
-      value: points.map((point) => `${point.x},${point.y}`).join(" "),
-      onChange: (value) =>
-        patchTile({
-          collision: {
-            kind: "chain",
-            points: parseChainPoints(value),
-          },
-        }),
-    });
-  }
-
   return (
     <div data-testid="tileset-editor">
       <PropertyGrid title="Atlas" rows={atlasRows} />
@@ -553,8 +539,8 @@ export function TilesetEditor({
               : tileGridLabel(tileset, selected?.id ?? 1)}
           </span>
         </div>
-        <Badge variant={collisionValue === "none" ? "outline" : "secondary"} className="font-normal">
-          {collisionValue === "full" ? "Full Collision" : collisionValue === "chain" ? "Chain Collision" : "No Collision"}
+        <Badge variant={shapeCount === 0 ? "outline" : "secondary"} className="font-normal" data-testid="tileset-selected-collision">
+          {shapeCount === 0 ? "No Collision" : shapeCount === 1 ? "1 Shape" : `${shapeCount} Shapes`}
         </Badge>
         {tileTerrain ? (
           <Badge variant="secondary" className="font-normal" data-testid="tileset-selected-terrain">
@@ -562,6 +548,35 @@ export function TilesetEditor({
           </Badge>
         ) : null}
       </div>
+      <FieldSet className="gap-1 px-3 py-2" data-testid="tileset-collision-section">
+        <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
+        {/* The tile drawn large with its shapes, edited as the Sprite Preview edits a Sprite's. */}
+        <div
+          className="relative w-full max-w-48 self-start"
+          style={{ aspectRatio: `${tileset.tileWidth} / ${tileset.tileHeight}` }}
+          data-testid="tileset-collision-tile"
+        >
+          <TileSwatch tileset={tileset} tileId={selected?.id ?? 1} imageUrl={preview.url} className="absolute inset-0 size-full rounded-none" testId="tileset-collision-swatch" />
+          <Collision2DOverlay
+            shapes={selected?.collision ?? []}
+            selected={selectedShape}
+            onSelect={selectShape}
+            pixels={{ width: tileset.tileWidth, height: tileset.tileHeight }}
+            mergeKey={`tileset:tiles:${selectedIds.join(",")}:collision`}
+            onChange={(collision, mergeKey) => patchTileCollision(collision, mergeKey)}
+            data-testid="tileset-collision"
+          />
+        </div>
+        <Collision2DShapeList
+          shapes={selected?.collision ?? []}
+          selected={selectedShape}
+          onSelect={selectShape}
+          pixels={{ width: tileset.tileWidth, height: tileset.tileHeight }}
+          mergeKey={`tileset:tiles:${selectedIds.join(",")}:collision`}
+          onChange={(collision, mergeKey) => patchTileCollision(collision, mergeKey)}
+          data-testid="tileset-collision-shapes"
+        />
+      </FieldSet>
       <PropertyGrid rows={tileRows} />
       <AssetPicker
         open={pickerOpen}
@@ -587,55 +602,12 @@ function currentTileSelection(
   return selected.length ? selected : [tileset.tiles[0]?.id ?? 1];
 }
 
-function collisionEnum(value: TilesetCollision | undefined): string {
-  if (value === "full") return "full";
-  if (value && typeof value === "object") return "chain";
-  return "none";
+/** The toolbar preset a tile's shapes match: none, or one full Physics And Light box. */
+function collisionEnum(value: Collision2D | undefined): "none" | "full" | null {
+  if (!value || value.length === 0) return "none";
+  return fullCollision2DBlocks(value) === "physicsAndLight" ? "full" : null;
 }
 
-function collisionFromEnum(value: string): TilesetCollision {
-  if (value === "full") return "full";
-  if (value === "chain") {
-    return {
-      kind: "chain",
-      points: [
-        { x: 0, y: 0 },
-        { x: 1, y: 0 },
-      ],
-    };
-  }
-  return "none";
-}
-
-function parseChainPoints(value: string): Array<{ x: number; y: number }> {
-  return value
-    .trim()
-    .split(/\s+/)
-    .map((pair) => {
-      const [x, y] = pair.split(",");
-      return { x: Number(x) || 0, y: Number(y) || 0 };
-    })
-    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
-}
-
-/** Picker rows for every indexed asset, rebuilt when the registry changes rather than per render. */
-function useAssetOptions() {
-  const { assetRegistry, registryEpoch } = useRegistryState();
-  return useMemo(() => {
-    void registryEpoch;
-    return (assetRegistry?.list() ?? []).map((asset) => ({
-      guid: asset.header.guid,
-      name: asset.header.name,
-      type: asset.header.type,
-      path: asset.path,
-    }));
-  }, [assetRegistry, registryEpoch]);
-}
-
-function tileGridLabel(tileset: TilesetPayload, tileId: number): string {
-  const rect = tilesetTileRect(tileset, tileId);
-  if (!rect) return "Outside the atlas";
-  const column = Math.round((rect.x - tileset.margin) / (tileset.tileWidth + tileset.spacing)) + 1;
-  const row = Math.round((rect.y - tileset.margin) / (tileset.tileHeight + tileset.spacing)) + 1;
-  return `Column ${column}, Row ${row}`;
+function collisionPreset(value: string): Collision2D {
+  return value === "full" ? [fullCollision2DBox()] : [];
 }

@@ -603,7 +603,7 @@ describe("editor Drop", () => {
     ).toEqual([]);
   });
 
-  it("requires a non-trigger box2d collider for Sprite AABB collision", () => {
+  it("stands on a non-trigger Sprite Collision Collider's physics shapes, never on Light Only ones", () => {
     const sprite = createDefaultSpritePayload();
     const surface = createActor("sprite", "Sprite", {
       components: [
@@ -623,7 +623,7 @@ describe("editor Drop", () => {
     surface.components.push({
       id: "shape",
       classId: "ColliderComponent",
-      properties: { isTrigger: true, shape: { kind: "box2d" } },
+      properties: { isTrigger: true, shape: { kind: "sprite" } },
     });
     expect(
       setup([box("selected", [0, 10, 0]), surface], assets, "2d").drop([
@@ -640,6 +640,12 @@ describe("editor Drop", () => {
         "selected",
       ])[0]?.position,
     ).toEqual([0, 3.25, 0]);
+    sprite.collision = [{ ...sprite.collision[0]!, blocks: "light" }];
+    expect(
+      setup([box("selected", [0, 10, 0]), surface], assets, "2d").drop([
+        "selected",
+      ]),
+    ).toEqual([]);
   });
 
   it("drops onto authored tilemap collision chains", () => {
@@ -675,7 +681,7 @@ describe("editor Drop", () => {
         tilesets: new Map([
           [
             "set",
-            normalizeTilesetPayload({ tiles: [{ id: 1, collision: "full" }] }),
+            normalizeTilesetPayload({ tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] }),
           ],
         ]),
       },

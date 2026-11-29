@@ -8,6 +8,7 @@ import {
   emptyChunkTiles,
   encodeTileGid,
   ensureTilesetTiles,
+  fullCollision2DBox,
   localIndex,
   normalizeTilemapPayload,
   normalizeTilesetPayload,
@@ -25,7 +26,7 @@ import {
   tilesetAtlasRows,
   type SpriteAnimationPayload,
   type SpriteBlendSpacePayload,
-  type SpriteCollision,
+  type Collision2D,
   type SpritePayload,
   type TilemapChunk,
   type TilemapPayload,
@@ -51,6 +52,7 @@ import {
   type SerializedComponent,
   type SerializedGraph,
   type SerializedScene,
+  type Collision2DBlocks,
 } from "@haptic/core";
 import { parseColliderProperties, parseConstraintProperties } from "@haptic/physics";
 import { engineScriptApiFor } from "@haptic/object-model";
@@ -175,7 +177,7 @@ const FOLDERS = {
 
 const CENTER_PIVOT = { x: 0.5, y: 0.5 } as const;
 
-type Shape2D = Record<string, unknown> & { kind: "box2d" | "circle" | "capsule2d" | "polygon" | "chain" };
+type Shape2D = Record<string, unknown> & { kind: "box2d" | "circle" | "capsule2d" | "polygon" | "chain" | "sprite" };
 
 /** Robot pose Sprites (one whole frame Texture each). */
 const ROBOT_SPRITES = {
@@ -188,12 +190,14 @@ type RobotSpriteKey = keyof typeof ROBOT_SPRITES;
 
 /**
  * Body kinds cycle through every 2D Collider shape, each sized to its robot
- * pose at scale 1 (the actor scale shrinks both). Box uses the Sprite frame's
- * collision rect at runtime; the other shapes sit on the pose's opaque bounds.
+ * pose at scale 1 (the actor scale shrinks both). Sprite takes the Sprite's
+ * collision shapes (Sprite Collision); the other shapes sit on the pose's
+ * opaque bounds. Circle bodies block Physics Only: their shadow is the Fall
+ * Sprite's Light Only box, which casts without a Collider.
  */
-const BODY_KINDS: ReadonlyArray<{ title: string; sprite: RobotSpriteKey; shape: Shape2D; restitution: number }> = [
-  { title: "Box", sprite: "robotIdle", shape: { kind: "box2d", halfExtents: { x: 0.32, y: 0.45 } }, restitution: 0.1 },
-  { title: "Circle", sprite: "robotFall", shape: { kind: "circle", radius: 0.46 }, restitution: 0.45 },
+const BODY_KINDS: ReadonlyArray<{ title: string; sprite: RobotSpriteKey; shape: Shape2D; restitution: number; blocks?: "physics" }> = [
+  { title: "Sprite", sprite: "robotIdle", shape: { kind: "sprite" }, restitution: 0.1 },
+  { title: "Circle", sprite: "robotFall", shape: { kind: "circle", radius: 0.46 }, restitution: 0.45, blocks: "physics" },
   { title: "Capsule", sprite: "robotJump", shape: { kind: "capsule2d", radius: 0.34, halfHeight: 0.13 }, restitution: 0.2 },
   {
     title: "Hexagon",
@@ -281,13 +285,16 @@ async function buildSprites(ctx: FeatureTestContext): Promise<SpriteGuids> {
   };
 }
 
-/** One robot Texture as a Sprite; the quad is texture px / PPU, collision the opaque bounds. */
+/**
+ * One robot Texture as a Sprite; the quad is texture px / PPU, collision the opaque bounds. The Fall pose's box
+ * blocks Light Only: it shadows 2D lights with no Collider behind it.
+ */
 function robotSprite(ctx: FeatureTestContext, frame: RobotFrame): SpritePayload {
   return {
     textureGuid: robotTexture(ctx, frame),
     pixelsPerUnit: PPU,
     pivot: { ...CENTER_PIVOT },
-    collision: robotCollision(frame),
+    collision: robotCollision(frame, frame === "fall" ? "light" : "physicsAndLight"),
   };
 }
 
@@ -339,7 +346,8 @@ async function buildTorchGraph(ctx: FeatureTestContext): Promise<string> {
     cell,
     durationMs: 160,
     pivot: { ...CENTER_PIVOT },
-    collision: { x: 0, y: 0, width: 1, height: 1 },
+    // Decor: the torch casts no shadow of its own.
+    collision: [],
   });
   const animation: SpriteAnimationPayload = {
     frameDurationMs: 160,
@@ -837,17 +845,18 @@ const LEDGE_TERRAIN: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /**
- * Terrain: full collision for dirt, grass tops, crates and switch blocks;
- * chain diagonals for the grass slopes; top-edge chains for the thin ledge
- * pieces; two lock blocks that swap colors (animated, still solid); and the
- * Grass (8-neighbour blob) and Ledge (4-side) autotile terrains.
+ * Terrain: full-cell boxes for dirt, grass tops, crates and switch blocks
+ * (the slashed crate blocks Physics Only, so it casts no 2D shadow); chain
+ * diagonals for the grass slopes; top-edge chains for the thin ledge pieces;
+ * two lock blocks that swap colors (animated, still solid); and the Grass
+ * (8-neighbour blob) and Ledge (4-side) autotile terrains. Shapes are in tile
+ * units with Y down from the top edge.
  */
 function terrainTileset(ctx: FeatureTestContext): TilesetPayload {
   const data = new Map<number, Partial<TilesetTile>>();
   const solid = [
     CELL.crate,
     CELL.crateCross,
-    CELL.crateSlash,
     CELL.grassBlock,
     CELL.dirt,
     CELL.dirtBlock,
@@ -859,14 +868,16 @@ function terrainTileset(ctx: FeatureTestContext): TilesetPayload {
     CELL.grass,
     CELL.grassRight,
   ];
-  for (const id of solid) data.set(id, { collision: "full", flags: FLAG_SOLID });
-  data.set(CELL.slopeUp, { collision: { kind: "chain", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }, flags: FLAG_RAMP });
-  data.set(CELL.slopeDown, { collision: { kind: "chain", points: [{ x: 0, y: 1 }, { x: 1, y: 0 }] }, flags: FLAG_RAMP });
+  const chain = (points: Array<{ x: number; y: number }>): Collision2D => [{ kind: "chain", points, loop: false, blocks: "physicsAndLight" }];
+  for (const id of solid) data.set(id, { collision: [fullCollision2DBox()], flags: FLAG_SOLID });
+  data.set(CELL.crateSlash, { collision: [fullCollision2DBox("physics")], flags: FLAG_SOLID });
+  data.set(CELL.slopeUp, { collision: chain([{ x: 0, y: 1 }, { x: 1, y: 0 }]), flags: FLAG_RAMP });
+  data.set(CELL.slopeDown, { collision: chain([{ x: 0, y: 0 }, { x: 1, y: 1 }]), flags: FLAG_RAMP });
   for (const id of [CELL.ledge, CELL.ledgeLeft, CELL.ledgeMid, CELL.ledgeRight]) {
-    data.set(id, { collision: { kind: "chain", points: [{ x: 0, y: 1 }, { x: 1, y: 1 }] }, flags: FLAG_PLATFORM });
+    data.set(id, { collision: chain([{ x: 0, y: 0 }, { x: 1, y: 0 }]), flags: FLAG_PLATFORM });
   }
   const lock = (from: number, to: number): Partial<TilesetTile> => ({
-    collision: "full",
+    collision: [fullCollision2DBox()],
     flags: FLAG_SOLID | FLAG_ANIMATED,
     animation: [from, to],
     animationFrameDurationMs: 450,
@@ -882,13 +893,24 @@ function terrainTileset(ctx: FeatureTestContext): TilesetPayload {
 /**
  * Decor (second Tileset on the same sheet, drawn as `:a1` chunk meshes): the
  * water surface bobs between its high and low cells, the torch flickers, and
- * plants, signs and torches carry the decor flag. No collision.
+ * plants, signs and torches carry the decor flag. The bush (a polygon mound)
+ * and the mushroom (a circle cap) block Light Only, so they shadow 2D lights
+ * on the Decor layer, whose Collision is off; nothing else has collision.
  */
 function decorAtlasTileset(ctx: FeatureTestContext): TilesetPayload {
   const data = new Map<number, Partial<TilesetTile>>();
-  for (const id of [DECOR.bush, DECOR.tuft, DECOR.mushroom, DECOR.signExit, DECOR.signLeft, DECOR.signRight, DECOR.torchUnlit]) {
+  for (const id of [DECOR.tuft, DECOR.signExit, DECOR.signLeft, DECOR.signRight, DECOR.torchUnlit]) {
     data.set(id, { flags: FLAG_DECOR });
   }
+  data.set(DECOR.bush, {
+    flags: FLAG_DECOR,
+    collision: [{
+      kind: "polygon",
+      points: [{ x: 0.1, y: 1 }, { x: 0.2, y: 0.55 }, { x: 0.5, y: 0.35 }, { x: 0.8, y: 0.55 }, { x: 0.9, y: 1 }],
+      blocks: "light",
+    }],
+  });
+  data.set(DECOR.mushroom, { flags: FLAG_DECOR, collision: [{ kind: "circle", x: 0.5, y: 0.55, radius: 0.22, blocks: "light" }] });
   data.set(DECOR.torch, {
     flags: FLAG_DECOR | FLAG_ANIMATED,
     animation: [DECOR.torch, DECOR.torchFlicker],
@@ -1177,7 +1199,7 @@ function buildScene(
         [
           sprite(`${id}-sprite`, refs.sprites[kind.sprite], CHARACTERS, index),
           rigidBody(`${id}-body`, "dynamic", { mass: 1 }),
-          collider(`${id}-collider`, kind.shape, { restitution: kind.restitution }, robotBodyOffset(kind)),
+          collider(`${id}-collider`, kind.shape, { restitution: kind.restitution, ...(kind.blocks ? { blocks: kind.blocks } : {}) }, robotBodyOffset(kind)),
         ],
         BODY_SCALE,
       );
@@ -1241,7 +1263,7 @@ function buildScene(
     [
       sprite("ft-2d-pendulum-bob-sprite", refs.sprites[bob.sprite], "Default", 0),
       rigidBody("ft-2d-pendulum-bob-body", "dynamic", { mass: 2 }),
-      collider("ft-2d-pendulum-bob-collider", bob.shape, {}, robotBodyOffset(bob)),
+      collider("ft-2d-pendulum-bob-collider", bob.shape, bob.blocks ? { blocks: bob.blocks } : {}, robotBodyOffset(bob)),
       // Anchors are actor-local and scale with the actor.
       hinge("ft-2d-pendulum-bob-hinge", "ft-2d-pendulum-pivot", { x: length / BOB_SCALE, y: 0, z: 0 }),
     ],
@@ -1331,24 +1353,26 @@ function robotFrameSize(ctx: FeatureTestContext, frame: RobotFrame): { width: nu
   return size;
 }
 
-/** Normalized opaque bounds (y from the top) of a robot frame. */
-function robotCollision(frame: RobotFrame): SpriteCollision {
+/** One box over the normalized opaque bounds (y from the top) of a robot frame. */
+function robotCollision(frame: RobotFrame, blocks: Collision2DBlocks = "physicsAndLight"): Collision2D {
   const [left, top, right, bottom] = ROBOT_BOUNDS[frame];
   const unit = (value: number, size: number) => Math.round((value / size) * 10_000) / 10_000;
-  return {
+  return [{
+    kind: "box",
     x: unit(left, ROBOT_FRAME_PX.width),
     y: unit(top, ROBOT_FRAME_PX.height),
     width: unit(right - left, ROBOT_FRAME_PX.width),
     height: unit(bottom - top, ROBOT_FRAME_PX.height),
-  };
+    blocks,
+  }];
 }
 
 /**
- * Collider offset that centers a non-box shape on its pose's opaque bounds
- * (scale 1, +Y up). Box colliders already follow the frame rect at runtime.
+ * Collider offset that centers a shape on its pose's opaque bounds (scale 1,
+ * +Y up). Sprite Collision already follows the frame's shapes at runtime.
  */
 function robotBodyOffset(kind: (typeof BODY_KINDS)[number]): { x: number; y: number } {
-  if (kind.shape.kind === "box2d") return { x: 0, y: 0 };
+  if (kind.shape.kind === "sprite") return { x: 0, y: 0 };
   const [left, top, right, bottom] = ROBOT_BOUNDS[ROBOT_SPRITES[kind.sprite].frame];
   const round = (value: number) => Math.round(value * 1000) / 1000;
   return {

@@ -149,7 +149,8 @@ function actorWorldPose(
 /**
  * An actor's 2D colliders placed as the 2D physics world places them: actor ×
  * component scale baked into the shape, the component offset turned by the
- * actor's planar angle. A collider physics rejects bakes nothing.
+ * actor's planar angle. A collider physics rejects bakes nothing, and neither does
+ * a Light Only or Sprite Collision Collider.
  */
 function collider2dParts(actor: SerializedActor, world: Transform): NavBakeMeshPart[] {
   const parts: NavBakeMeshPart[] = [];
@@ -160,7 +161,9 @@ function collider2dParts(actor: SerializedActor, world: Transform): NavBakeMeshP
     if (component.classId !== "ColliderComponent") continue;
     let baked: ReturnType<typeof bakeColliderLocal>;
     try {
-      const { shape } = parseColliderProperties({ shape: component.properties.shape }, "2d");
+      const { shape, blocks } = parseColliderProperties({ shape: component.properties.shape, blocks: component.properties.blocks }, "2d");
+      // Walls are what physics blocks: a Light Only Collider makes none, and a Sprite Collision one needs the Sprite.
+      if (blocks === "light" || shape.kind === "sprite") continue;
       const local = runtimeTransform(component.transform ?? identitySerializedTransform());
       baked = bakeColliderLocal(shape, local, world.scale);
     } catch {

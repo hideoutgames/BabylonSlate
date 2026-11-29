@@ -91,28 +91,56 @@ export class Light2DGroup {
 }
 
 /**
- * A 2D body's shadow casters, posed from its root's world: position and rotation about Z, never scale, which its
- * outlines already carry (as its collider shapes do).
+ * An actor's 2D shadow casters, given in its own frame before its world scale and posed from its root's world: the
+ * world's translation and rotation about Z pose the record, and its 2D linear part (scale, mirrors included) is baked
+ * into the outlines whenever it changes.
  */
 export class Occluder2DGroup {
   private readonly record: Occluder2DRecord = { shapes: [], x: 0, y: 0, angle: 0, dirty: true, world: [] };
   private readonly remove: () => void;
   private signature = "";
+  private local: Occluder2DRecord["shapes"] = [];
+  /** The world's 2D linear part the record's outlines were baked with. */
+  private readonly linear = [1, 0, 0, 1];
 
   constructor(scene: Scene) { this.remove = add2DOccluder(scene, this.record); }
 
-  /** Applies the body's outlines; returns whether they changed. */
+  /** Applies the actor's outlines; returns whether they changed. */
   update(shapes: Occluder2DRecord["shapes"]): boolean {
     const signature = JSON.stringify(shapes);
     if (signature === this.signature) return false;
     this.signature = signature;
-    setOccluderShapes(this.record, shapes);
+    this.local = shapes;
+    this.bake();
     return true;
   }
 
   setWorld(world: Matrix): void {
     const m = world.m;
+    const linear = this.linear;
+    if (linear[0] !== m[0] || linear[1] !== m[1] || linear[2] !== m[4] || linear[3] !== m[5]) {
+      linear[0] = m[0]!; linear[1] = m[1]!; linear[2] = m[4]!; linear[3] = m[5]!;
+      this.bake();
+    }
     setOccluderPose(this.record, m[12]!, m[13]!, Math.atan2(m[1]!, m[0]!));
+  }
+
+  /** The local outlines through the world's linear part, turned back by the pose angle the record applies. */
+  private bake(): void {
+    const [a, b, c, d] = this.linear as [number, number, number, number];
+    const angle = Math.atan2(b, a);
+    const cos = Math.cos(-angle), sin = Math.sin(-angle);
+    setOccluderShapes(this.record, this.local.map((shape) => {
+      const points = new Array<number>(shape.points.length);
+      for (let index = 0; index < shape.points.length; index += 2) {
+        const x = shape.points[index]!, y = shape.points[index + 1]!;
+        // Babylon rows: the X axis maps to (a, b), the Y axis to (c, d).
+        const wx = x * a + y * c, wy = x * b + y * d;
+        points[index] = wx * cos - wy * sin;
+        points[index + 1] = wx * sin + wy * cos;
+      }
+      return { closed: shape.closed, points };
+    }));
   }
 
   dispose(): void { this.remove(); }

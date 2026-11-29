@@ -16,7 +16,7 @@ function oneTileMap() {
   });
 }
 
-const TILESETS = new Map([["set", normalizeTilesetPayload({ tiles: [{ id: 1, collision: "full" }] })]]);
+const TILESETS = new Map([["set", normalizeTilesetPayload({ tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] })]]);
 const TILEMAPS = new Map([["map", oneTileMap()]]);
 
 const transform = (position: [number, number, number], rotation: [number, number, number, number] = [0, 0, 0, 1], scale: [number, number, number] = [1, 1, 1]): SerializedTransform =>
@@ -74,5 +74,18 @@ describe("navBakeTilemapChains", () => {
     const scene = { actors: [tilemapActor("island", transform([10, 5, 0]))] };
     // Cell -1..0 × -2..-1 less the pivot, from the actor at 10, 5.
     expect(corners(navBakeTilemapChains(scene, new Map([["map", map]]), TILESETS, 16))).toEqual([[[8.5, 3.5], [8.5, 4.5], [9.5, 3.5], [9.5, 4.5]]]);
+  });
+
+  it("walls only what blocks physics: Light Only tiles stay walkable, Physics Only tiles bake", () => {
+    const tiles = emptyChunkTiles(2);
+    tiles[0] = 1;
+    tiles[1] = 2;
+    const map = normalizeTilemapPayload({ ...oneTileMap(), tilesets: [{ guid: "set", firstGid: 1, tileCount: 2 }], layers: [{ id: "ground", collision: true, chunks: [{ cx: 0, cy: 0, tiles }] }] });
+    const tilesets = new Map([["set", normalizeTilesetPayload({ tiles: [
+      { id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "light" }] },
+      { id: 2, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physics" }] },
+    ] })]]);
+    const scene = { actors: [tilemapActor("mixed", transform([0, 0, 0]))] };
+    expect(corners(navBakeTilemapChains(scene, new Map([["map", map]]), tilesets, 16))).toEqual([[[1, 0], [1, 1], [2, 0], [2, 1]]]);
   });
 });

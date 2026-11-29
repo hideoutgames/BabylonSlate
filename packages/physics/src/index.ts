@@ -15,6 +15,8 @@ export type {
   ColliderShape,
   ColliderShape3D,
   ColliderShape2D,
+  SpriteColliderShape,
+  AuthoredColliderShape,
   HeightFieldColliderShape,
   RigidBodyDesc,
   ColliderDesc,
@@ -74,4 +76,10 @@ export {
 
 export { prepareColliderShape } from "./collider-validation";
 export { RagdollPhysics } from "./ragdoll";
-export { occluder2DShapes, type Occluder2DShape } from "./occluder-2d";
+export {
+  colliderShapeOutline2D,
+  placedShape2DCollider,
+  transformOutlines2D,
+  type Occluder2DShape,
+  type PlacedShape2D,
+} from "./occluder-2d";

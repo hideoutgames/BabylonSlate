@@ -285,7 +285,7 @@ describe("PhysicsWorldSync tilemap colliders", () => {
   const tileset = normalizeTilesetPayload({
     tileWidth: 16,
     tileHeight: 16,
-    tiles: [{ id: 1, collision: "full" }],
+    tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }],
   });
 
   it("skips layers with collision false so decorative tiles do not block", () => {
@@ -490,7 +490,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     { flipX: false, inside: 0.25, outside: -0.4 },
     // Flip Frame mirrors the box across the pivot.
     { flipX: true, inside: -0.25, outside: 0.4 },
-  ])("maps the current Sprite Animation frame AABB onto a box2d collider (flipX $flipX)", ({ flipX, inside, outside }) => {
+  ])("gives a Sprite Collision Collider the current Sprite Animation frame's shapes (flipX $flipX)", ({ flipX, inside, outside }) => {
     const world = createWorld();
     const actor = world.createActor({
       classId: "Actor",
@@ -509,7 +509,7 @@ describe("PhysicsWorldSync sprite collision", () => {
         classId: "ColliderComponent",
         guid: "col",
         variables: {
-          shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+          shape: { kind: "sprite" },
         },
       }),
     );
@@ -532,7 +532,7 @@ describe("PhysicsWorldSync sprite collision", () => {
       textureGuid: "tex-walk",
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0.5, y: 0, width: 0.5, height: 1 },
+      collision: [{ kind: "box", x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" }],
       width: 100,
       height: 100,
     };
@@ -561,7 +561,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     sync.dispose();
   });
 
-  it("does not override a circle collider with the sprite AABB", () => {
+  it("keeps a circle Collider's own shape beside a Sprite", () => {
     const world = createWorld();
     const actor = world.createActor({
       classId: "Actor",
@@ -596,7 +596,7 @@ describe("PhysicsWorldSync sprite collision", () => {
 
     const sprite = createDefaultSpritePayload();
     const animation = createDefaultSpriteAnimationPayload();
-    animation.frames[0]!.collision = { x: 0.5, y: 0, width: 0.5, height: 1 };
+    animation.frames[0]!.collision = [{ kind: "box", x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" }];
     animation.frames[0]!.width = 100;
     animation.frames[0]!.height = 100;
 
@@ -622,7 +622,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     sync.dispose();
   });
 
-  it("maps AABB using texture pixel size when the frame omits width and height", () => {
+  it("sizes Sprite Collision from the texture pixel size when the frame omits width and height", () => {
     const world = createWorld();
     const actor = world.createActor({
       classId: "Actor",
@@ -641,7 +641,7 @@ describe("PhysicsWorldSync sprite collision", () => {
         classId: "ColliderComponent",
         guid: "col",
         variables: {
-          shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+          shape: { kind: "sprite" },
         },
       }),
     );
@@ -662,7 +662,7 @@ describe("PhysicsWorldSync sprite collision", () => {
       textureGuid: "tex-walk",
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0, y: 0, width: 1, height: 1 },
+      collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }],
     };
     const sized = resolveSpriteAnimation(animation, {
       sprite: () => null,
@@ -692,7 +692,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     sync.dispose();
   });
 
-  it("restores the Sprite default AABB after the graph leaves a sprite clip", () => {
+  it("restores the Sprite's shapes after the graph leaves a sprite clip", () => {
     const world = createWorld();
     const actor = world.createActor({
       classId: "Actor",
@@ -711,7 +711,7 @@ describe("PhysicsWorldSync sprite collision", () => {
         classId: "ColliderComponent",
         guid: "col",
         variables: {
-          shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+          shape: { kind: "sprite" },
         },
       }),
     );
@@ -729,13 +729,13 @@ describe("PhysicsWorldSync sprite collision", () => {
     sprite.pixelsPerUnit = 100;
     sprite.width = 100;
     sprite.height = 100;
-    sprite.collision = { x: 0, y: 0, width: 1, height: 1 };
+    sprite.collision = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
     const animation = createDefaultSpriteAnimationPayload();
     animation.frames[0] = {
       textureGuid: "tex-walk",
       durationMs: 100,
       pivot: { x: 0.5, y: 0.5 },
-      collision: { x: 0.5, y: 0, width: 0.5, height: 1 },
+      collision: [{ kind: "box", x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" }],
       width: 100,
       height: 100,
     };
@@ -762,6 +762,129 @@ describe("PhysicsWorldSync sprite collision", () => {
     expect(
       backend.sphereOverlap({ x: -0.4, y: 0, z: 0 }, 0.05).actorIds,
     ).toContain("hero");
+    sync.dispose();
+  });
+
+  it("makes one collider per physics shape and none for a Light Only shape, which queries never hit", () => {
+    const world = createWorld();
+    const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
+    actor.attachComponent(world.createComponent({ classId: "RigidBodyComponent", guid: "rb", variables: { motionType: "static" } }));
+    actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
+    actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
+    world.spawnActorNow(actor);
+    const sprite = createDefaultSpritePayload();
+    sprite.width = 100;
+    sprite.height = 100;
+    // Left and right quarters block physics; the middle half blocks light only. The image spans -0.5..0.5.
+    sprite.collision = [
+      { kind: "box", x: 0, y: 0, width: 0.25, height: 1, blocks: "physics" },
+      { kind: "box", x: 0.75, y: 0, width: 0.25, height: 1, blocks: "physicsAndLight" },
+      { kind: "box", x: 0.25, y: 0, width: 0.5, height: 1, blocks: "light" },
+    ];
+    const backend = createSoftwarePhysicsBackend("2d", { x: 0, y: 0, z: 0 });
+    const sync = new PhysicsWorldSync(backend);
+    sync.setSpriteContent({ sprites: new Map([["hero-sprite", sprite]]), spriteAnimations: new Map(), pixelsPerUnit: 100 });
+    sync.syncFromWorld(world);
+
+    expect([...sync.publishedColliders(world.findActor("hero")!)!.keys()]).toHaveLength(2);
+    expect(backend.sphereOverlap({ x: -0.4, y: 0, z: 0 }, 0.02).actorIds).toContain("hero");
+    expect(backend.sphereOverlap({ x: 0.4, y: 0, z: 0 }, 0.02).actorIds).toContain("hero");
+    expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.02).actorIds).toEqual([]);
+    expect(backend.lineTrace({ x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 }).hit).toBe(false);
+    sync.dispose();
+  });
+});
+
+describe("PhysicsWorldSync 2D light casters", () => {
+  const box = (blocks: "physicsAndLight" | "physics" | "light", x = 0, width = 1) =>
+    ({ kind: "box" as const, x, y: 0, width, height: 1, blocks });
+
+  function setup(spriteCollision: ReturnType<typeof box>[], extra: (world: ReturnType<typeof createWorld>, actor: ReturnType<ReturnType<typeof createWorld>["createActor"]>) => void = () => {}) {
+    const world = createWorld();
+    const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
+    actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
+    extra(world, actor);
+    world.spawnActorNow(actor);
+    const sprite = createDefaultSpritePayload();
+    sprite.width = 200;
+    sprite.height = 100;
+    sprite.collision = spriteCollision;
+    const backend = createSoftwarePhysicsBackend("2d", { x: 0, y: 0, z: 0 });
+    const sync = new PhysicsWorldSync(backend);
+    sync.setSpriteContent({ sprites: new Map([["hero-sprite", sprite]]), spriteAnimations: new Map(), pixelsPerUnit: 100 });
+    sync.syncFromWorld(world);
+    return { world, sync, backend, hero: world.findActor("hero")! };
+  }
+
+  it("casts a Sprite's light shapes with no Collider or body, and never its Physics Only ones", () => {
+    const { sync, hero, backend } = setup([box("light", 0, 0.5), box("physics", 0.5, 0.5)]);
+    // The 2 x 1 image is centred on the origin: its left half is x -1..0, y -0.5..0.5.
+    expect(sync.lightOutlines(hero)).toEqual([{ closed: true, points: [-1, -0.5, 0, -0.5, 0, 0.5, -1, 0.5] }]);
+    expect(sync.publishedColliders(hero)).toBeUndefined();
+    expect(backend.sphereOverlap({ x: -0.5, y: 0, z: 0 }, 0.05).actorIds).toEqual([]);
+    sync.dispose();
+  });
+
+  it("casts a Collider by its Blocks: Physics Only casts nothing, Light Only casts with no physics collider", () => {
+    const { sync, hero, backend } = setup([], (world, actor) => {
+      actor.attachComponent(world.createComponent({ classId: "RigidBodyComponent", guid: "rb", variables: { motionType: "static" } }));
+      actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "solid", variables: { shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }, blocks: "physics" } }));
+      actor.attachComponent(world.createComponent({
+        classId: "ColliderComponent", guid: "shade",
+        variables: { shape: { kind: "box2d", halfExtents: { x: 0.25, y: 0.25 } }, blocks: "light" },
+        transform: { ...identityTransform(), position: { x: 3, y: 0, z: 0 } },
+      }));
+    });
+    expect(sync.lightOutlines(hero)).toEqual([{ closed: true, points: [2.75, -0.25, 3.25, -0.25, 3.25, 0.25, 2.75, 0.25] }]);
+    expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.05).actorIds).toContain("hero");
+    expect(backend.sphereOverlap({ x: 3, y: 0, z: 0 }, 0.05).actorIds).toEqual([]);
+    sync.dispose();
+  });
+
+  it("stops casting Physics And Light shapes while Enable Collision is off, keeping Light Only ones", () => {
+    const published: string[] = [];
+    const world = createWorld();
+    const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
+    actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
+    world.spawnActorNow(actor);
+    const sprite = createDefaultSpritePayload();
+    sprite.width = 200;
+    sprite.height = 100;
+    sprite.collision = [box("physicsAndLight", 0, 0.5), box("light", 0.5, 0.5)];
+    const sync = new PhysicsWorldSync(createSoftwarePhysicsBackend("2d", { x: 0, y: 0, z: 0 }), { onCollidersPublished: (changed) => published.push(changed.guid) });
+    sync.setSpriteContent({ sprites: new Map([["hero-sprite", sprite]]), spriteAnimations: new Map(), pixelsPerUnit: 100 });
+    sync.syncFromWorld(world);
+    const hero = world.findActor("hero")!;
+    expect(sync.lightOutlines(hero)).toHaveLength(2);
+    sync.setActorCollisionEnabled(hero, false);
+    // The renderer hears of it although the actor has no body.
+    expect(published).toContain("hero");
+    expect(sync.lightOutlines(hero)).toEqual([{ closed: true, points: [0, -0.5, 1, -0.5, 1, 0.5, 0, 0.5] }]);
+    sync.setActorCollisionEnabled(hero, true);
+    expect(sync.lightOutlines(hero)).toHaveLength(2);
+    sync.dispose();
+  });
+
+  it("follows the shown frame and its flip, and changes its key only when they change", () => {
+    const { world, sync, hero } = setup([box("light", 0, 0.5)]);
+    const animation = createDefaultSpriteAnimationPayload();
+    animation.frames = [
+      { textureGuid: "a", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [box("light", 0, 0.5)], width: 200, height: 100 },
+      { textureGuid: "b", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [], width: 200, height: 100 },
+    ];
+    sync.setSpriteContent({ sprites: new Map([["hero-sprite", (() => { const s = createDefaultSpritePayload(); s.collision = []; return s; })()]]), spriteAnimations: new Map([["walk", animation]]), pixelsPerUnit: 100 });
+    void world;
+    sync.setActorSpriteClip(hero, { assetGuid: "walk", clipName: "", normalisedTime: 0.1 });
+    const first = sync.spriteLightKey(hero);
+    expect(sync.lightOutlines(hero)[0]!.points.slice(0, 2)).toEqual([-1, -0.5]);
+    sync.setActorSpriteClip(hero, { assetGuid: "walk", clipName: "", normalisedTime: 0.2 });
+    expect(sync.spriteLightKey(hero)).toBe(first);
+    sync.setActorSpriteClip(hero, { assetGuid: "walk", clipName: "", normalisedTime: 0.2, flipX: true });
+    expect(sync.spriteLightKey(hero)).not.toBe(first);
+    // Mirrored: the box is now the image's right half.
+    expect(sync.lightOutlines(hero)[0]!.points.slice(0, 2)).toEqual([0, -0.5]);
+    sync.setActorSpriteClip(hero, { assetGuid: "walk", clipName: "", normalisedTime: 0.7 });
+    expect(sync.lightOutlines(hero)).toEqual([]);
     sync.dispose();
   });
 });

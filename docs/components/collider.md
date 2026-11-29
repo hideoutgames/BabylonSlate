@@ -12,11 +12,12 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 
 | Setting | Description |
 | --- | --- |
-| Shape Kind | 3D: **Box**, **Sphere**, **Capsule** or **Cylinder**. 2D: **Box 2D**, **Circle** or **Capsule 2D**. Changing it refits the shape to the Mesh when there is one. |
-| Half Extents | Box and Box 2D. Half the size along each axis. Default 0.5. A Box 2D on an actor whose [Sprite](../assets/sprite.md) has an asset takes its size and position from the Sprite's collision box instead, so Half Extents is disabled and has no effect. |
+| Shape Kind | 3D: **Box**, **Sphere**, **Capsule** or **Cylinder**. 2D: **Box 2D**, **Circle**, **Capsule 2D** or **Sprite Collision**. Changing it refits the shape to the Mesh when there is one. |
+| Half Extents | Box and Box 2D. Half the size along each axis. Default 0.5. |
 | Radius | Sphere, circle, capsule and cylinder. |
 | Half Height | Capsule. Half the length of the straight section between the rounded ends. |
 | Height | Cylinder. Full height. |
+| Blocks | 2D only, not on Sprite Collision. **Physics And Light** (default), **Physics Only** (casts no 2D light shadow) or **Light Only** (casts 2D light shadows but never collides, and no trace or overlap finds it). |
 | Friction | Grip on contact, 0 to 1. Default 0.5. |
 | Restitution | Bounciness, 0 to 1. Default 0. |
 | Layer | The collision layer the collider is on. |
@@ -34,7 +35,8 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 - A blocking Collider runs [Event On Hit](../scripting/class/event-on-hit.md). A trigger runs [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md) and [Event On End Overlap](../scripting/class/event-on-end-overlap.md).
 - Name layers in **Project Settings > Physics > Collision Layers** and define presets in **Collision Presets**. Layer and Collision Responses are read only unless the Collision Preset is Custom. Two colliders block each other only when both Block the other's Layer; Overlap on either side makes them overlap instead. See [Collision](../physics/collision.md#collision-presets).
 - An actor can have several Colliders.
-- In 2D, only Box 2D follows the Sprite's collision box. Circle and Capsule 2D keep the size you set. See [Sprites](../2d/sprites.md#collision).
+- **Sprite Collision** collides with every shape of the actor's [Sprite](../assets/sprite.md) that blocks physics, one collider per shape with this Collider's settings, and follows each frame of a playing Sprite Animation. Each shape's own **Blocks** applies, and its light-blocking shapes cast shadows from the Sprite itself. The actor needs a Sprite component with a Sprite. See [Sprites](../2d/sprites.md#collision).
+- A Collider's 2D light shadow needs no body: a Light Only Collider casts on any actor. Physics And Light shapes stop casting while [Set Actor Enable Collision](../scripting/class/set-actor-enable-collision.md) has the actor's collision off; Light Only shapes keep casting.
 
 ## Related
 

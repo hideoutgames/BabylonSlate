@@ -350,6 +350,16 @@ export {
   type AtlasTileMark,
 } from "./atlas-tile-grid";
 export {
+  Collision2DOverlay,
+  Collision2DShapeList,
+  collision2DShapeName,
+  useCollision2DSelection,
+  validCollision2DSelection,
+  type Collision2DOverlayProps,
+  type Collision2DPixels,
+  type Collision2DShapeListProps,
+} from "./collision-2d-editor";
+export {
   zoomViewAbout,
   type PanZoomLimits,
   type PanZoomSize,

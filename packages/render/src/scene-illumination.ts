@@ -642,37 +642,34 @@ export function syncAuthoredAreaLightsFromMeshes(scene: Scene, meshForActor: (ac
   }
 }
 
-const occluderScale = new Vector3();
-const occluderRotation = new Quaternion();
-const occluderPosition = new Vector3();
-
 /**
- * Keeps the actor's 2D shadow casters in a 2D physics Scene that is 2D-lit (no other Scene pays for them), rebuilt only
- * when its Collider or Tilemap components, their assets or its world scale change.
+ * Keeps the actor's 2D shadow casters in a 2D-lit Scene (no other Scene pays for them), rebuilt only when its
+ * Collider, Sprite or Tilemap components or their assets change; its world (scale included) poses them. Colliders
+ * cast only in a 2D physics Scene, as Play's 2D world reads them.
  */
 function syncAuthoredOccluders(scene: Scene, state: AuthoredState, sceneData: SerializedScene, actor: SerializedActor, worldOf: () => Matrix,
   assets: MeshAssetContext | undefined, live: Set<string>): void {
-  if (sceneData.settings.physicsWorld !== "2d" || !scene2DLighting(scene)) return;
-  const casters = actor.components.filter((component) => component.classId === "ColliderComponent" || component.classId === "TilemapComponent");
+  if (!scene2DLighting(scene)) return;
+  const colliders2D = sceneData.settings.physicsWorld === "2d";
+  const casters = actor.components.filter((component) =>
+    (colliders2D && component.classId === "ColliderComponent") || component.classId === "SpriteComponent" || component.classId === "TilemapComponent");
   if (!casters.length) return;
   // An actor whose attachment is missing has no world pose; its lights report that, and it casts nothing.
   let world: Matrix;
   try { world = worldOf(); } catch { return; }
   live.add(actor.id);
-  world.decompose(occluderScale, occluderRotation, occluderPosition);
-  const scale = { x: occluderScale.x, y: occluderScale.y, z: occluderScale.z };
-  const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
   const guid = (value: unknown) => typeof value === "string" ? value : "";
   const used = [
-    assets?.spritePayloads?.get(guid(sprite?.properties.assetGuid)),
-    ...casters.map((component) => component.classId === "TilemapComponent" ? assets?.tilemaps?.get(guid(component.properties.assetGuid)) : undefined),
+    ...casters.map((component) => component.classId === "TilemapComponent"
+      ? assets?.tilemaps?.get(guid(component.properties.assetGuid))
+      : component.classId === "SpriteComponent" ? assets?.spritePayloads?.get(guid(component.properties.assetGuid)) : undefined),
     assets?.tilesets, assets?.pixelsPerUnit,
   ];
-  const source = JSON.stringify([casters, sprite?.properties.assetGuid, scale]);
+  const source = JSON.stringify([casters, colliders2D]);
   let entry = state.occluders2D.get(actor.id);
   if (!entry) { entry = { group: new Occluder2DGroup(scene), source: "", assets: [] }; state.occluders2D.set(actor.id, entry); }
   if (entry.source !== source || entry.assets.length !== used.length || entry.assets.some((asset, index) => asset !== used[index])) {
-    entry.group.update(authoredOccluders2D(actor, assets, scale));
+    entry.group.update(authoredOccluders2D(actor, assets, colliders2D));
     entry.source = source;
     entry.assets = used;
   }

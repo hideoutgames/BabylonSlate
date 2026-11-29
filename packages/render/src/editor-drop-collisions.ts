@@ -3,10 +3,12 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   convexHullMesh,
   extractGltfCollisionMesh,
+  collision2DPhysicsGeometry,
   resolveMeshCollisions,
-  spriteCollisionToBox2d,
+  spriteCollision2DFrame,
   DEFAULT_SPRITE_PIXEL_SIZE,
-  tilemapCollisionChains,
+  tilemapPhysicsShapes,
+  type Collision2DGeometry,
 } from "@haptic/assets";
 import {
   identitySerializedTransform,
@@ -18,6 +20,7 @@ import {
 import {
   foldHeightFieldMirror,
   parseColliderProperties,
+  placedShape2DCollider,
   scaleColliderShape,
   type ColliderShape,
   type HeightFieldColliderShape,
@@ -25,6 +28,7 @@ import {
 import type { MeshAssetContext } from "./mesh-assets";
 
 const EPS = 1e-8;
+const IDENTITY_LOCAL = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
 export type DropBounds = { min: Vector3; max: Vector3 };
 type TriangleShape = {
   kind: "mesh";
@@ -148,16 +152,23 @@ export function collisionSurfaces(
       typeof spriteGuid === "string"
         ? assets?.spritePayloads?.get(spriteGuid)
         : undefined;
-    const spriteCollision =
+    // A Sprite Collision Collider stands on the Sprite image's physics shapes, as Play builds them.
+    const spriteShapes =
       worldKind === "2d" && sprite
-        ? spriteCollisionToBox2d({
-            collision: sprite.collision,
+        ? collision2DPhysicsGeometry(sprite.collision, spriteCollision2DFrame({
             pivot: sprite.pivot,
             pixelWidth: sprite.width ?? DEFAULT_SPRITE_PIXEL_SIZE,
             pixelHeight: sprite.height ?? DEFAULT_SPRITE_PIXEL_SIZE,
             pixelsPerUnit: sprite.pixelsPerUnit || assets?.pixelsPerUnit || 100,
-          })
-        : null;
+          }))
+        : [];
+    /** A placed 2D shape on `world`: a circle's centre moves its pose. */
+    const addPlaced = (geometry: Collision2DGeometry, world: ColliderPose) => {
+      const { shape, local } = placedShape2DCollider(geometry, IDENTITY_LOCAL);
+      add(actor.id, shape, shape.kind === "circle"
+        ? composePose({ ...identitySerializedTransform(), position: [local.position.x, local.position.y, 0] }, world)
+        : world);
+    };
     const components = new Map(
       actor.components.map((component) => [component.id, component]),
     );
@@ -193,29 +204,10 @@ export function collisionSurfaces(
       const properties = component.properties;
       if (component.classId === "ColliderComponent") {
         const collider = parseColliderProperties(properties, worldKind);
-        if (collider.isTrigger) continue;
-        if (collider.shape.kind === "box2d" && spriteCollision) {
-          const local = component.transform ?? identitySerializedTransform();
-          const parent = component.parentId
-            ? attachWorldFor(component.parentId)
-            : actorWorld;
-          const shifted = composePose(
-            {
-              ...local,
-              position: [
-                local.position[0] + spriteCollision.translation.x,
-                local.position[1] + spriteCollision.translation.y,
-                local.position[2],
-              ],
-            },
-            parent,
-          );
-          add(
-            actor.id,
-            { kind: "box2d", halfExtents: spriteCollision.halfExtents },
-            shifted,
-          );
-        } else add(actor.id, collider.shape, world);
+        // Drop stands on what physics blocks: never a trigger or a Light Only Collider.
+        if (collider.isTrigger || collider.blocks === "light") continue;
+        if (collider.shape.kind === "sprite") for (const geometry of spriteShapes) addPlaced(geometry, world);
+        else add(actor.id, collider.shape, world);
       } else if (component.classId === "LandscapeComponent" && worldKind === "3d") {
         const shape = landscapeHeightField(properties);
         if (shape) add(actor.id, shape, world);
@@ -294,18 +286,13 @@ export function collisionSurfaces(
         const map = assets?.tilemaps?.get(guid);
         if (map && assets?.tilesets) {
           const ppu = assets.pixelsPerUnit || 100;
-          for (const chain of tilemapCollisionChains(
+          for (const { geometry } of tilemapPhysicsShapes(
             map,
             assets.tilesets,
             map.tileWidth / ppu,
             map.tileHeight / ppu,
-          )) {
-            add(
-              actor.id,
-              { kind: "chain", points: chain.points, loop: chain.loop },
-              world,
-            );
-          }
+          ))
+            addPlaced(geometry, world);
         }
       }
     }

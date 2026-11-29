@@ -112,6 +112,7 @@ export * from "./outline-component";
 export * from "./deformer-component";
 export * from "./ragdoll";
 export * from "./collision-presets";
+export * from "./collision-2d-blocks";
 export * from "./value-units";
 export * from "./movement";
 export * from "./water";

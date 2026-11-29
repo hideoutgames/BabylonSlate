@@ -30,8 +30,8 @@ function twoTileSet() {
       tileWidth: 16,
       tileHeight: 16,
       tiles: [
-        { id: 1, collision: "full" },
-        { id: 2, collision: "none" },
+        { id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] },
+        { id: 2, collision: [] },
       ],
     }),
   );
@@ -68,7 +68,7 @@ function recordCanvas() {
     const calls: Array<{ op: string; args: unknown[]; stroke: unknown; fill: unknown }> = [];
     contexts.set(this, calls);
     const ctx: Record<string, unknown> = { fillStyle: "", strokeStyle: "", lineWidth: 1, globalAlpha: 1 };
-    for (const op of ["setTransform", "clearRect", "fillRect", "strokeRect", "beginPath", "moveTo", "lineTo", "stroke", "arc", "fill", "save", "restore", "rect", "clip", "closePath", "drawImage"]) {
+    for (const op of ["setTransform", "clearRect", "fillRect", "strokeRect", "beginPath", "moveTo", "lineTo", "stroke", "arc", "fill", "save", "restore", "rect", "clip", "closePath", "setLineDash", "drawImage"]) {
       ctx[op] = (...args: unknown[]) => {
         // A draw starts with its transform: keep only the latest one.
         if (op === "setTransform") calls.length = 0;
@@ -207,7 +207,7 @@ describe("AtlasTileGrid", () => {
     expect(rings()).toHaveLength(2);
     expect(screen.getByTestId("atlas-cell-1").getAttribute("aria-pressed")).toBe("true");
 
-    tileset = { ...tileset, tiles: [{ ...tileset.tiles[0]!, collision: { kind: "chain", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] } }, tileset.tiles[1]!] };
+    tileset = { ...tileset, tiles: [{ ...tileset.tiles[0]!, collision: [{ kind: "chain", points: [{ x: 0, y: 1 }, { x: 1, y: 0 }], loop: false, blocks: "physicsAndLight" }] }, tileset.tiles[1]!] };
     rerender(grid());
     const calls = drawn(screen.getByTestId("atlas-canvas"));
     // The Full tint is gone and tile 1 draws its chain instead.
