@@ -796,7 +796,7 @@ describe("collectAndExportGame", () => {
       graphByGuid: (guid) => graphs[guid] ?? null,
       payloadByGuid: (guid) => guid === STALE_GLOBAL_EVENT_GUID ? CURRENT_PAYLOAD : null,
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : graphs[guid] ?? CURRENT_PAYLOAD)),
-      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
     });
     if (!isOk(result)) throw new Error(result.error);
     expect(await runStaleGlobalEventScripts(compiledScripts(result.value))).toEqual(STALE_DELIVERY);
