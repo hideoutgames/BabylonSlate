@@ -6,7 +6,7 @@ A Class defines a kind of object: its parent class, variables, functions, events
 
 1. In the **Content Browser**, choose **New Asset > Class**.
 2. Enter a **Name**.
-3. Pick a **Parent Class**. Engine classes are listed first; your own classes appear under the class they inherit from.
+3. Pick a **Parent Class**. Engine classes are listed first; your own classes appear under the class they inherit from, [Code](../assets/code.md) assets included: a Class that extends a Code asset inherits its functions and variables, and **Call Parent Event** runs its lifecycle methods ([Classes in Code](code.md#extend-it-with-a-graph-class)).
 4. Choose **Create**, then double-tap the new asset to open it.
 
 ## Parent classes

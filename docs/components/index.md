@@ -72,6 +72,12 @@ A component gives an actor one ability: drawing a mesh, simulating a body, casti
 | [NavMesh](nav-mesh.md) | Settings for baking the walkable surface that Nav Agents use. |
 | [NavMesh Blocker](nav-mesh-blocker.md) | A box or cylinder that blocks navigation or makes it more costly. |
 
+## Scripting
+
+| Component | Description |
+| --- | --- |
+| [Code Component](code-component.md) | Runs a Code asset's Actor Component class on an actor. |
+
 ## 2D Overlay
 
 These components work only in Scene Layers.

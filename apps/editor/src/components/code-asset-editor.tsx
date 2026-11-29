@@ -99,6 +99,11 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
     validation?.setDiagnostics(diagnostics);
   }, [diagnostics, validation?.setDiagnostics]);
   const completions = useMemo(() => codeCompletionSource(analysis), [analysis]);
+  // A Session Report or Compiler Results row for this asset opens it at the row's line.
+  const focusLine = validation?.focusDiagnostic?.bodyLine;
+  useEffect(() => {
+    if (focusLine) setJumpLine(focusLine);
+  }, [focusLine]);
 
   return (
     <PanelFrame data-testid="code-source-panel">
