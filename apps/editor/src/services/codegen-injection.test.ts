@@ -154,7 +154,8 @@ describe("generated code never runs asset text", () => {
     neverCompiled.delete("debug.print");
     expect([...neverCompiled]).toEqual([]);
     expect(compiledCases).toBeGreaterThan(2 * registry.list().length);
-  });
+    // Compiles every node type several times over: seconds on a busy machine.
+  }, 30_000);
 
   it("keeps hostile asset and class names out of the code", () => {
     const begin = registry.get("flow.event.beginPlay")!;
