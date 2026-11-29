@@ -194,6 +194,25 @@ describe("Code assets", () => {
     expect(bundles).toHaveLength(1);
     expect(injection(bundles[0]!.source)).toBeNull();
   });
+
+  it("add node API functions made only of the node registry's code generation, whatever the asset's data says", async () => {
+    const tools = await loadCodeTools();
+    // `Engine` used as a value carries every node function, so every one is checked.
+    const source = "export default class Door extends Actor {\n  speed = 1;\n  async beginPlay() {\n    const all = Engine;\n    await all.Timers.delay(Math.lerp(0, 1, 0.5));\n  }\n}\n";
+    const compileAs = (path: string, className: string, data: unknown) => compileCodeDocumentsWith(tools, [{
+      path, className, parentClassId: "Actor",
+      content: { source, tickEnabled: true, tickInterval: data, defaults: { speed: data, [String(data)]: data } },
+    }], { parentOf: () => null, codeClassIds: new Set() });
+    const hostile = compileAs(`assets/${HOSTILE}.code.hasset`, HOSTILE, HOSTILE);
+    expect(hostile.diagnostics).toEqual([]);
+    const module = hostile.bundles[0]!.source;
+    expect(module).toContain("function __hapticCodeApi(scope) {");
+    expect(injection(module)).toBeNull();
+    // The functions' text is the same for any asset: none of its data reaches them.
+    const plain = compileAs("assets/Door.code.hasset", "Door", 0).bundles[0]!.source;
+    const helpers = (text: string) => text.slice(0, text.indexOf("export function __define("));
+    expect(helpers(module)).toBe(helpers(plain));
+  });
 });
 
 describe("asset payloads that ran code without Execute Script", () => {
