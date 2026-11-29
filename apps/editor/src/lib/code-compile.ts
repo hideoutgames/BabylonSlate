@@ -21,7 +21,8 @@ import {
 import type { CodeBaseMember, CodeBaseMemberParam, CodeBaseMemberResult } from "@haptic/object-model";
 import { codeBaseTicks, engineMembersByName } from "./code-members";
 import { jsIdent } from "@haptic/scripting";
-import { hasCodeSourceErrors, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
+import { isReservedConsoleCommandName } from "@haptic/debugger";
+import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 import { codeMemberDiagnostics } from "./code-validation";
 
 /** The export that defines a Code asset's class (`CODE_DEFINE_EXPORT` in the runtime). */
@@ -109,32 +110,14 @@ export function codeFunctionExportName(method: string): string {
 }
 
 /**
- * Whether a method's result is a value a graph reads (a return annotation that is not void, or a
- * `return <value>`). Never for an `async` method: a graph's Call does not wait for it, so its
- * result (a Promise) has no pin.
+ * Whether a method's result is a value a graph reads (a return annotation that is not void, or a `return <value>`).
+ * An `async` method's is the value its Promise settles to (`Promise<number>` reads as a number): a graph's Call waits
+ * for it.
  */
-export function codeMethodReturns(method: Pick<CodeMethod, "returnAnnotation" | "returnsValue" | "isAsync">): boolean {
-  if (method.isAsync) return false;
+export function codeMethodReturns(method: Pick<CodeMethod, "returnAnnotation" | "returnsValue">): boolean {
   const annotation = method.returnAnnotation.replace(/\s+/g, "");
-  if (annotation) return !/^(?:void|undefined|never|Promise<(?:void|undefined)>)$/.test(annotation);
+  if (annotation) return !/^(?:void|undefined|never|Promise<(?:void|undefined|never)>)$/.test(annotation);
   return method.returnsValue;
-}
-
-/** An `async` method that returns a value: graphs start it and go on, so they never read the value. */
-function asyncReturnDiagnostics(analysis: CodeSourceAnalysis, members: readonly CodeBaseMember[]): CodeSourceDiagnostic[] {
-  return analysis.methods.flatMap((method): CodeSourceDiagnostic[] => {
-    if (!method.isAsync || members.some((member) => member.name === method.name)) return [];
-    const annotation = method.returnAnnotation.replace(/\s+/g, "");
-    const returns = annotation ? !/^(?:void|undefined|never|Promise<(?:void|undefined)>)$/.test(annotation) : method.returnsValue;
-    if (!returns) return [];
-    return [{
-      code: "code.async_return",
-      severity: "warning",
-      message: `${method.name} is async, so a graph that calls it does not wait and has no Return Value; its result is only for code.`,
-      line: method.line,
-      column: method.column,
-    }];
-  });
 }
 
 /** `this.tickEnabled` or `this.tickInterval` set in a class whose base never ticks: it does nothing. */
@@ -167,18 +150,92 @@ function methodFor(name: string, analysis: CodeSourceAnalysis, ancestors: readon
     ?? ancestors.flatMap((ancestor) => ancestor.analysis.methods).find((method) => method.name === name);
 }
 
-/** The console command a Debug Command class registers: named after its class, with its run method's parameters. */
-export function codeConsoleCommand(classId: string, run: Pick<CodeMethod, "params"> | undefined): ConsoleCommandMetadata {
-  const kind = (annotation: string): ConsoleCommandMetadata["parameters"][number]["type"] => {
-    const type = annotation.replace(/\s+/g, "");
-    return type === "string" ? "string" : type === "boolean" ? "bool" : "float";
-  };
+/** The console argument type a Debug Command parameter's annotation maps to, with an enum's values; null when none fits. */
+export function codeCommandParamType(annotation: string): Pick<ConsoleCommandMetadata["parameters"][number], "type" | "enumValues"> | null {
+  const type = annotation.replace(/\s+/g, "");
+  if (type === "string") return { type: "string" };
+  if (type === "number") return { type: "float" };
+  if (type === "boolean") return { type: "bool" };
+  // A union of string literals is an enum: the console accepts exactly those words.
+  const values = annotation.split("|").map((part) => /^\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*$/.exec(part)).map((match) => match ? match[1] ?? match[2]! : null);
+  if (values.length > 0 && values.every((value): value is string => value !== null && value !== "")) return { type: "enum", enumValues: values };
+  return null;
+}
+
+/** Whether a base's classes are Debug Commands: the engine runs their `run` as a console command. */
+export function codeBaseRunsCommands(members: readonly Pick<CodeBaseMember, "eventType">[]): boolean {
+  return members.some((member) => member.eventType === "flow.event.commandRun");
+}
+
+/**
+ * The console command a Debug Command class registers, as a graph Class's Event On Command Run does: only a class
+ * that defines `run` itself registers one (a child that inherits its parent's `run` registers none, as a graph child
+ * without its own event). Its name, description and category are its `static debugCommand`'s (an empty name is the
+ * class id lower-cased, an empty category `game`); its arguments are `run`'s parameters, by name (`string`, `number`,
+ * `boolean` or a union of string literals; one with a default or `?` is optional). Undefined for a class without `run`.
+ */
+export function codeConsoleCommand(
+  classId: string,
+  analysis: { methods: ReadonlyArray<Pick<CodeMethod, "name" | "params">>; debugCommand?: CodeDebugCommand | null },
+): ConsoleCommandMetadata | undefined {
+  const run = analysis.methods.find((method) => method.name === CODE_COMMAND_RUN);
+  if (!run) return undefined;
+  const declared = analysis.debugCommand;
   return {
-    name: classId.toLowerCase(),
-    description: "",
-    category: "game",
-    parameters: (run?.params ?? []).map((param) => ({ name: param.name, type: kind(param.annotation), ...(param.optional ? { optional: true } : {}) })),
+    name: declared?.name?.trim() || classId.toLowerCase(),
+    description: declared?.description ?? "",
+    category: declared?.category?.trim() || "game",
+    parameters: run.params.flatMap((param) => {
+      const kind = codeCommandParamType(param.annotation);
+      if (!kind) return [];
+      return [{
+        name: param.name,
+        ...kind,
+        ...(param.optional ? { optional: true } : {}),
+        ...(param.defaultValue !== undefined ? { defaultValue: param.defaultValue } : {}),
+      }];
+    }),
   };
+}
+
+/** The method a Debug Command's console command runs. */
+const CODE_COMMAND_RUN = "run";
+
+/**
+ * A Debug Command's problems: `run` parameters the console cannot pass (`code.debug_command_param`), a command named
+ * like an engine command (`code.debug_command_name`, as the graph's reserved Command Name), and a `debugCommand` that
+ * registers nothing (warnings: on a class that is no Debug Command, or one without its own `run`).
+ */
+function debugCommandDiagnostics(analysis: CodeSourceAnalysis, members: readonly CodeBaseMember[], classId: string): CodeSourceDiagnostic[] {
+  const declared = analysis.debugCommand;
+  const at = declared ? { line: declared.line, column: declared.column, length: CODE_DEBUG_COMMAND_STATIC.length } : null;
+  if (!codeBaseRunsCommands(members)) {
+    return at ? [{ code: "code.debug_command", severity: "warning", message: `${CODE_DEBUG_COMMAND_STATIC} does nothing here: only a Debug Command registers a console command.`, ...at }] : [];
+  }
+  const run = analysis.methods.find((method) => method.name === CODE_COMMAND_RUN);
+  if (!run) {
+    return at ? [{ code: "code.debug_command", severity: "warning", message: `${CODE_DEBUG_COMMAND_STATIC} does nothing here: this class has no run of its own, so it registers no command.`, ...at }] : [];
+  }
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  for (const param of run.params) {
+    if (codeCommandParamType(param.annotation)) continue;
+    diagnostics.push({
+      code: "code.debug_command_param",
+      message: `${param.name} ${param.annotation ? `is ${param.annotation}` : "has no type"}; a command argument is a string, number, boolean or a union of string literals.`,
+      line: run.line,
+      column: run.column,
+      length: run.name.length,
+    });
+  }
+  const name = codeConsoleCommand(classId, analysis)!.name;
+  if (isReservedConsoleCommandName(name)) {
+    diagnostics.push({
+      code: "code.debug_command_name",
+      message: `The command name ${name} is reserved by the engine; give ${CODE_DEBUG_COMMAND_STATIC} another name.`,
+      ...(at ?? { line: run.line, column: run.column, length: run.name.length }),
+    });
+  }
+  return diagnostics;
 }
 
 /**
@@ -192,8 +249,8 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const diagnostics = [
     ...analysis.diagnostics,
     ...codeMemberDiagnostics(analysis, input),
-    ...asyncReturnDiagnostics(analysis, input.members),
     ...tickSettingDiagnostics(analysis, input.members),
+    ...debugCommandDiagnostics(analysis, input.members, input.classId),
   ];
   // Warnings travel with the entry; only an error stops it.
   if (hasCodeSourceErrors(diagnostics)) return { entry: null, diagnostics };
@@ -207,9 +264,9 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const exportsText: string[] = [];
   // One frozen call description per entry point, made when the module loads, so a call allocates none.
   const calls: string[] = [];
-  const callConstant = (result?: CodeBaseMemberResult): string => {
+  const callConstant = (result?: CodeBaseMemberResult, latent = false): string => {
     const name = `__codeCall${calls.length}`;
-    calls.push(`const ${name} = Object.freeze(${JSON.stringify({ classId: input.classId, ...(result ? { result } : {}) })});`);
+    calls.push(`const ${name} = Object.freeze(${JSON.stringify({ classId: input.classId, ...(result ? { result } : {}), ...(latent ? { latent: true } : {}) })});`);
     return name;
   };
   const asyncMethods = new Set(analysis.methods.filter((method) => method.isAsync).map((method) => method.name));
@@ -239,7 +296,8 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     if (memberNames.has(method.name)) continue;
     const exportName = codeFunctionExportName(method.name);
     const args = method.params.map((param) => `ctx.args[${JSON.stringify(humanizePropertyLabel(param.name))}]`).join(", ");
-    const call = callConstant(codeMethodReturns(method) ? { kind: "output", output: CODE_RETURN_VALUE } : undefined);
+    // A graph's Call waits for an `async` method (`CodeCall.latent`): it goes on once the Promise settles.
+    const call = callConstant(codeMethodReturns(method) ? { kind: "output", output: CODE_RETURN_VALUE } : undefined, method.isAsync);
     exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method.name)}, [${args}], ${call}); }`);
     entryPoints.push({ name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name) });
   }
@@ -266,6 +324,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     type: codeFieldType(field),
     ...(!field.computed ? { defaultValue: structuredClone(field.literal) } : {}),
   }));
+  const command = codeBaseRunsCommands(input.members) ? codeConsoleCommand(input.classId, analysis) : undefined;
   const entry: ScriptBundleEntry = {
     assetGuid: input.path,
     classId: input.classId,
@@ -276,6 +335,8 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     parentClassId: input.parentClassId,
     ...(variables.length > 0 ? { variables } : {}),
     code: { fields: analysis.fields.map((field) => ({ field: field.name, variable: field.variable })) },
+    // The console command a graph Debug Command's entry carries (`consoleCommandMetadataFromGraph`), from the same data.
+    ...(command ? { command } : {}),
     ...(payload.source.trim()
       ? { trustGatedNodes: [{ nodeId: CODE_SOURCE_NODE_ID, kind: "code" as const, title: "Code" }] }
       : {}),
@@ -296,7 +357,8 @@ export type CodeHeaderMeta = ClassHeaderMeta & {
 /**
  * The class members a saved Code asset's header lists, in a Class header's shape (`classHeaderMeta`),
  * so a graph Class extending it reads its functions and variables as it reads a closed Class's:
- * one function per public method (inputs per parameter, a Return Value when it returns one) and
+ * one function per public method (inputs per parameter, a Return Value when it returns one, `async` when a Call
+ * waits for it) and
  * one variable per field with an initialiser. A Code Component reads the defaults and root base.
  */
 export function codeHeaderMeta(
@@ -325,6 +387,8 @@ export function codeHeaderMeta(
           id: `code:${method.name}`,
           kind: "function",
           name: humanizePropertyLabel(method.name),
+          // A Call of an `async` method waits for it, as for a latent function.
+          async: method.isAsync,
           pins: [
             ...method.params.map((param) => ({
               name: humanizePropertyLabel(param.name),

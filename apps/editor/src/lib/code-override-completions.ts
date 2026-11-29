@@ -9,7 +9,7 @@ import type { Completion, CompletionContext, CompletionResult } from "@codemirro
 import { ensureSyntaxTree, getIndentUnit, syntaxTree } from "@codemirror/language";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import type { CodeBaseMember } from "@haptic/object-model";
-import type { CodeMethod } from "./code-source";
+import { CODE_DEBUG_COMMAND_STATIC, type CodeMethod } from "./code-source";
 import { codeBaseTicks, codeMemberSignature, codeMemberStub } from "./code-members";
 
 /** A Code ancestor's public method, as its saved header lists it (`CodeHeaderMeta.codeMethods`). */
@@ -59,13 +59,21 @@ function typedOverride(state: EditorState, from: number): boolean {
   return TYPED_OVERRIDE.test(state.doc.sliceString(line.from, from));
 }
 
+/** `static ` (and maybe `override `) already typed before the name: only a static is offered there. */
+const TYPED_STATIC = /^\s*static\s+(override\s+)?$/;
+
+function typedStatic(state: EditorState, from: number): RegExpExecArray | null {
+  const line = state.doc.lineAt(from);
+  return TYPED_STATIC.exec(state.doc.sliceString(line.from, from));
+}
+
 /**
  * Whether `pos` is where a class member starts: directly in a class body, at the start of its line or after an
  * `override` typed there.
  */
 export function isClassMemberPosition(state: EditorState, pos: number, wordFrom = pos): boolean {
   const line = state.doc.lineAt(wordFrom);
-  if (state.doc.sliceString(line.from, wordFrom).trim() !== "" && !typedOverride(state, wordFrom)) return false;
+  if (state.doc.sliceString(line.from, wordFrom).trim() !== "" && !typedOverride(state, wordFrom) && !typedStatic(state, wordFrom)) return false;
   const tree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
   for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (NOT_MEMBER_POSITION.has(node.name)) return false;
@@ -120,6 +128,28 @@ function constructorOption(ticks: boolean): Completion {
 }
 
 /**
+ * A Debug Command's `static override debugCommand = { … }` at member position, writing what is not typed yet of
+ * `static override `, with the caret in the name's quotes.
+ */
+export function codeDebugCommandInsertion(state: EditorState, from: number, to: number): TransactionSpec {
+  const typed = typedStatic(state, from);
+  const prefix = typed ? (typed[1] ? "" : "override ") : "static override ";
+  const text = `${prefix}${CODE_DEBUG_COMMAND_STATIC} = { name: "", description: "", category: "game" };`;
+  return { changes: { from, to, insert: text }, selection: { anchor: from + text.indexOf('""') + 1 } };
+}
+
+function debugCommandOption(): Completion {
+  return {
+    label: CODE_DEBUG_COMMAND_STATIC,
+    type: "property",
+    detail: "{ name, description, category }",
+    info: "The console command this Debug Command registers.",
+    boost: 25,
+    apply: (view, _completion, from, to) => view.dispatch(codeDebugCommandInsertion(view.state, from, to)),
+  };
+}
+
+/**
  * Override and `super.` completions, or null where neither applies (the caller's other completions then run).
  * `defined` are the class's own method names; `describe` gives an event member's description from its node.
  */
@@ -138,10 +168,15 @@ export function codeOverrideCompletions(
   if (!word && !context.explicit) return null;
   const from = word?.from ?? context.pos;
   if (!isClassMemberPosition(context.state, context.pos, from)) return null;
+  // A Debug Command without `debugCommand` is offered it; after `static ` it is the only member offered.
+  const commands = parents.members.some((member) => member.eventType === "flow.event.commandRun") &&
+    !/\bstatic\s+(?:override\s+)?debugCommand\b/.test(context.state.doc.toString());
+  if (typedStatic(context.state, from)) return commands ? { from, options: [debugCommandOption()], validFor: /^[\w$]*$/ } : null;
   const options = parentStubs(parents)
     .filter((member) => !defined.has(member.name))
     .map((member) => overrideOption({ ...member, description: member.description ?? describe?.(member as CodeBaseMember) }));
   // A class with no constructor is offered the one New Asset writes for its base.
   if (!/\bconstructor\s*\(/.test(context.state.doc.toString()) && !typedOverride(context.state, from)) options.unshift(constructorOption(codeBaseTicks(parents.members)));
+  if (commands && !typedOverride(context.state, from)) options.push(debugCommandOption());
   return options.length > 0 ? { from, options, validFor: /^[\w$]*$/ } : null;
 }

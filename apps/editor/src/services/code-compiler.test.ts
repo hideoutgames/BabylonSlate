@@ -6,9 +6,9 @@ import { loadCodeTools } from "../lib/code-tools";
 import { FEATURE_TEST_CODE_SOURCES, featureTestCodeHopTree } from "../lib/feature-test/code";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
-import { codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
-import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "./graph-validation";
-import { classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
+import { codeGraphCompileClasses, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { createDefaultLogicGraphSerialized, defaultNodeRegistry, validateSerializedGraph } from "./graph-validation";
+import { GraphScriptCompileCache, classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
 
 type CodeDoc = { name: string; parent: string; source: string };
 
@@ -635,52 +635,108 @@ describe("the parent is what extends names", () => {
 });
 
 describe("async methods called from graphs", () => {
-  it("have no Return Value, and the calling graph goes on without waiting", async () => {
-    const tools = await loadCodeTools();
-    const source = `export default class Loader extends Actor {
+  const LOADER = `export default class Loader extends Actor {
   async loadLater(seconds: number): Promise<number> {
     await this.ctx.delay(seconds);
     this.log("loaded");
     return 7;
   }
+  plain() {}
 }`;
-    expect(codeHeaderMeta(tools.analyze(source, "Actor")).functions).toEqual([
-      { id: "code:loadLater", name: "Load Later", pins: [{ name: "Seconds", typeId: "float", direction: "in" }] },
-    ]);
-    const code = await compile([{ name: "Loader", parent: "Actor", source }]);
-    expect(code.diagnostics).toEqual([expect.objectContaining({ severity: "warning", code: "code.async_return" })]);
+
+  /** GraphLoader extends Loader: Begin Play Calls Load Later, then sets After to its Return Value. */
+  function graphLoader() {
     const parentOf = (id: string) => (id === "Loader" ? "Actor" : id === "GraphLoader" ? "Loader" : null);
     const seeded = createDefaultLogicGraphSerialized(defaultNodeRegistry(), { parentClass: "Loader", parentOf });
     const callParent = seeded.nodes.find((node) => node.type === "flow.event.callParent" && node.data.eventType === "flow.event.beginPlay")!;
-    const graph = {
+    return {
       ...seeded,
       members: [{ id: "after", kind: "variable" as const, name: "After", typeId: "float", defaultValue: 0 }],
       nodes: [...seeded.nodes,
         { id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { functionName: "Load Later", classId: "Loader", implicitSelf: true,
-          pins: [{ name: "Seconds", typeId: "float", direction: "in" }], "default:Seconds": 0.03 } },
-        { id: "set", type: "variables.set", position: { x: 0, y: 0 }, data: { variableName: "After", typeId: "float", implicitSelf: true, "default:value": 1 } },
+          pins: [{ name: "Seconds", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }], "default:Seconds": 0.03 } },
+        { id: "set", type: "variables.set", position: { x: 0, y: 0 }, data: { variableName: "After", typeId: "float", implicitSelf: true } },
       ],
       edges: [
         ...seeded.edges.filter((edge) => edge.source !== callParent.id),
         { id: "e1", source: callParent.id, sourceHandle: "execOut", target: "call", targetHandle: "execIn" },
         { id: "e2", source: "call", sourceHandle: "execOut", target: "set", targetHandle: "execIn" },
+        { id: "e3", source: "call", sourceHandle: "Return Value", target: "set", targetHandle: "value" },
       ],
     };
-    const graphScripts = compileGraphDocuments([{ path: "assets/GraphLoader.class.hasset", content: graph, parentClassId: "Loader" }]);
-    const { runtime, logs } = await session([...code.bundles, ...graphScripts]);
+  }
+
+  it("list the awaited type as their Return Value and are marked async in the header", async () => {
+    const tools = await loadCodeTools();
+    expect(codeHeaderMeta(tools.analyze(LOADER, "Actor")).functions).toEqual([
+      { id: "code:loadLater", name: "Load Later", async: true, pins: [
+        { name: "Seconds", typeId: "float", direction: "in" },
+        { name: "Return Value", typeId: "float", direction: "out" },
+      ] },
+      { id: "code:plain", name: "Plain", pins: [] },
+    ]);
+    // A graph reads the value, so returning one from an async method is no longer worth a warning.
+    expect((await compile([{ name: "Loader", parent: "Actor", source: LOADER }])).diagnostics).toEqual([]);
+    // Without `async`, a method that returns a Promise is an ordinary one: its Return Value is the Promise's type
+    // unwrapped, but a Call does not wait.
+    const promised = codeHeaderMeta(tools.analyze(`export default class P extends Actor {
+  later(): Promise<number> { return Promise.resolve(1); }
+}`, "Actor")).functions;
+    expect(promised).toEqual([{ id: "code:later", name: "Later", pins: [{ name: "Return Value", typeId: "float", direction: "out" }] }]);
+  });
+
+  it("are waited for by the calling graph, which reads the settled value", async () => {
+    const code = await compile([{ name: "Loader", parent: "Actor", source: LOADER }]);
+    const codeClasses = codeGraphCompileClasses(code.bundles);
+    expect(codeClasses).toEqual([{ classId: "Loader", parentClassId: "Actor", asyncFunctions: ["Load Later"] }]);
+    const [graphScript] = compileGraphDocuments([{ path: "assets/GraphLoader.class.hasset", content: graphLoader(), parentClassId: "Loader" }], { codeClasses });
+    expect(graphScript!.source).toMatch(/\(yield ctx\.invokeFunction\(\w+, "Load_Later"/);
+    const { runtime, logs } = await session([...code.bundles, graphScript!]);
     try {
       const actor = runtime.spawnScriptedActor({ classId: "GraphLoader" })!;
-      // The node after the Call ran at once; the method finishes later on its own.
-      expect(actor.getVariable("After")).toBe(1);
-      expect(logs()).toEqual([]);
+      // The node after the Call waits for the method.
+      expect(actor.getVariable("After")).toBe(0);
       for (let index = 0; index < 4; index++) {
         runtime.tick();
         await settle();
       }
       expect(logs()).toEqual(["loaded"]);
+      expect(actor.getVariable("After")).toBe(7);
     } finally {
       runtime.stop();
     }
+  });
+
+  it("recompile the graphs that call them when a method becomes async, through the same cache", () => {
+    const cache = new GraphScriptCompileCache();
+    const compileWith = (asyncFunctions: string[]) => compileGraphDocuments(
+      [{ path: "assets/GraphLoader.class.hasset", content: graphLoader(), parentClassId: "Loader" }],
+      { cache, codeClasses: [{ classId: "Loader", parentClassId: "Actor", asyncFunctions }] },
+    )[0]!.source;
+    expect(compileWith([])).not.toMatch(/yield ctx\.invokeFunction/);
+    expect(compileWith(["Load Later"])).toMatch(/yield ctx\.invokeFunction/);
+    // The other Code method of the class turning async changes no Call of this graph.
+    expect(compileWith(["Load Later", "Plain"])).toMatch(/yield ctx\.invokeFunction/);
+  });
+
+  it("cannot be called from a Pure function, as no latent node can", async () => {
+    const tools = await loadCodeTools();
+    const header = codeHeaderMeta(tools.analyze(LOADER, "Actor"));
+    const assets = [{ path: "assets/Loader.code.hasset", header: { type: "Code", name: "Loader", parentClass: "Actor", payload: header as unknown as Record<string, unknown> } }] as unknown as Parameters<typeof collectClassGraphsForPalette>[0]["assets"];
+    const otherClassGraphs = collectClassGraphsForPalette({ assets, openDocuments: [], classIdForPath: classIdForGraphPath });
+    const graph = {
+      nodes: [],
+      edges: [],
+      members: [{ id: "fn", kind: "function" as const, name: "Read", pure: true }],
+      functionGraphs: { fn: { nodes: [
+        { id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { functionName: "Load Later", classId: "Loader",
+          pins: [{ name: "Seconds", typeId: "float", direction: "in" }] } },
+      ], edges: [] } },
+    };
+    const parentOf = (id: string) => (id === "Loader" ? "Actor" : id === "Reader" ? "Loader" : null);
+    const diagnostics = validateSerializedGraph(graph, { assetGuid: "assets/Reader.class.hasset", graphId: "event-graph", classId: "Reader", parentOf, otherClassGraphs });
+    expect(diagnostics.filter((entry) => entry.code === "function.pure_latent").map((entry) => [entry.graphId, entry.nodeId, entry.message]))
+      .toEqual([["fn", "call", "Pure function \"Read\" cannot wait. Remove this latent node or turn off Pure."]]);
   });
 });
 

@@ -3,7 +3,8 @@ import { Actor, ActorComponent, codeBaseMembersFor, type EngineObject } from "@h
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
 import { advanceTickInterval, clearTickInterval, tickIntervalPhase, type TickIntervalSchedule } from "./tick-interval";
-import { isThenable } from "./tick-wait";
+import { RuntimeContinuationCancelled } from "./simulation-waits";
+import { isThenable, TickWait } from "./tick-wait";
 import { createCodeApiScope, type CodeApiScope } from "./code-api";
 
 /**
@@ -59,6 +60,8 @@ export interface CodeClassHost {
   ancestry(classId: string): readonly string[];
   /** Registers a Code Global Event binding for `self` (`ScriptHost`); returns its unbind. */
   bindGlobalEvent?(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void;
+  /** Reports a Code method's failure as a script error (its stack names the Code asset and line). */
+  reportError?(error: unknown, owner: EngineObject | null): void;
 }
 
 /** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
@@ -168,8 +171,18 @@ export class CodeClassTable {
     if (!state) return missingCodeResult(call.result);
     const fn = state.instance[method];
     if (typeof fn !== "function") return missingCodeResult(call.result);
+    const self = ctx.self;
     const result = this.run(ctx, state.instance, () => (fn as (...values: unknown[]) => unknown).apply(state.instance, args ? [...args] : []));
-    return deliverCodeResult(ctx, call.result, result);
+    const delivered = deliverCodeResult(ctx, call.result, result);
+    // A sync override of an `async` method is waited for too: a value that is not a thenable continues at once.
+    if (!call.latent || !isThenable(delivered)) return delivered;
+    // Attached now, so a failure is never an unhandled rejection, whoever waits.
+    return TickWait.from(delivered).then(undefined, (error: unknown) => {
+      // A wait that ended quietly (a destroyed owner, a retriggered Delay) ends the caller as it is.
+      if (error instanceof RuntimeContinuationCancelled || (error instanceof Error && error.name === "AbortError")) throw error;
+      this.host.reportError?.(error, self);
+      throw new RuntimeContinuationCancelled("callFailed");
+    });
   }
 
   /**

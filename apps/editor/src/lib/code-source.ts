@@ -39,6 +39,8 @@ export interface CodeMethodParam {
   /** The parameter's annotation as written, or empty. */
   annotation: string;
   optional: boolean;
+  /** The default's value when it is a literal (`count = 3`), which a Debug Command lists as the argument's default. */
+  defaultValue?: unknown;
 }
 
 export interface CodeMethod {
@@ -74,6 +76,25 @@ export interface CodeField {
   line: number;
   column: number;
 }
+
+/**
+ * A Debug Command's console command as its class declares it: `static override debugCommand = { name, description,
+ * category }`, string literals read from the source (never run). Each is optional, as on the Event On Command Run node.
+ */
+export interface CodeDebugCommand {
+  name?: string;
+  description?: string;
+  category?: string;
+  /** Where `debugCommand` is written. */
+  line: number;
+  column: number;
+}
+
+/** The keys `debugCommand` takes. */
+export const CODE_DEBUG_COMMAND_KEYS: readonly string[] = ["name", "description", "category"];
+
+/** The static a Debug Command declares its console command with. */
+export const CODE_DEBUG_COMMAND_STATIC = "debugCommand";
 
 /** A member of the class as written: what kind it is, its modifiers, and where its name is. */
 export interface CodeMember {
@@ -111,6 +132,8 @@ export interface CodeSourceAnalysis {
   superCalls: CodeSuperCall[];
   /** Every member with a written name, constructor and private ones included, in source order. */
   members: CodeMember[];
+  /** The class's `static debugCommand`, when it declares one (whatever its base: the compile checks that). */
+  debugCommand: CodeDebugCommand | null;
   diagnostics: CodeSourceDiagnostic[];
 }
 
@@ -125,7 +148,7 @@ type Node = { type: string; start: number; end: number; loc?: { start: { line: n
 function emptyAnalysis(stripped: string, diagnostics: CodeSourceDiagnostic[]): CodeSourceAnalysis {
   return {
     stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null,
-    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], members: [], diagnostics,
+    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], members: [], debugCommand: null, diagnostics,
   };
 }
 
@@ -417,6 +440,7 @@ export function analyzeCodeSource(
   const members: CodeMember[] = [];
   const memberNames: CodeMemberName[] = [];
   const variables = new Map<string, string>();
+  let debugCommand: CodeDebugCommand | null = null;
   const body = (declaration.body as Node).body as Node[];
   for (const member of body) {
     if (member.type !== "MethodDefinition" && member.type !== "PropertyDefinition") continue;
@@ -455,7 +479,11 @@ export function analyzeCodeSource(
         const target = param.type === "AssignmentPattern" ? param.left as Node : param.type === "RestElement" ? param.argument as Node : param;
         const name = target.type === "Identifier" ? String(target.name) : "value";
         const authored = signature.params.find((entry) => entry.name === name);
-        return { name, annotation: authored?.annotation ?? "", optional: param.type !== "Identifier" || authored?.optional === true };
+        const fallback = param.type === "AssignmentPattern" ? literalValue(param.right as Node) : NOT_LITERAL;
+        return {
+          name, annotation: authored?.annotation ?? "", optional: param.type !== "Identifier" || authored?.optional === true,
+          ...(fallback === NOT_LITERAL ? {} : { defaultValue: fallback }),
+        };
       });
       methods.push({
         name: key.name,
@@ -466,6 +494,10 @@ export function analyzeCodeSource(
         isGenerator: value.generator === true,
         ...position,
       });
+      continue;
+    }
+    if (member.static === true && key.name === CODE_DEBUG_COMMAND_STATIC) {
+      debugCommand = readDebugCommand(member, position, (code, message, node) => report(code, message, node));
       continue;
     }
     // A field: a variable only when it is a public instance field with an initialiser.
@@ -519,8 +551,47 @@ export function analyzeCodeSource(
     fields,
     superCalls,
     members,
+    debugCommand,
     diagnostics,
   };
+}
+
+/**
+ * `static debugCommand = { … }` read as data: an object literal whose keys are `CODE_DEBUG_COMMAND_KEYS`, each a string
+ * literal. Anything else is the error `code.debug_command` at the part that is not, and the command keeps the rest.
+ */
+function readDebugCommand(
+  member: Node,
+  position: { line: number; column: number },
+  report: (code: string, message: string, node: Node) => void,
+): CodeDebugCommand {
+  const command: CodeDebugCommand = { ...position };
+  const value = member.value as Node | null;
+  if (!value || value.type !== "ObjectExpression") {
+    report("code.debug_command", `${CODE_DEBUG_COMMAND_STATIC} must be an object literal: { name: "…", description: "…", category: "…" }.`, value ?? member.key as Node);
+    return command;
+  }
+  for (const property of value.properties as Node[]) {
+    const key = property.key as Node | undefined;
+    const name = property.type === "Property" && !property.computed && key
+      ? key.type === "Identifier" ? String(key.name) : key.type === "Literal" ? String(key.value) : null
+      : null;
+    if (name === null || property.kind !== "init" || property.method) {
+      report("code.debug_command", `${CODE_DEBUG_COMMAND_STATIC} holds only name, description and category, each a string.`, property);
+      continue;
+    }
+    if (!CODE_DEBUG_COMMAND_KEYS.includes(name)) {
+      report("code.debug_command", `${CODE_DEBUG_COMMAND_STATIC} has no ${name}; it takes name, description and category.`, key!);
+      continue;
+    }
+    const text = literalValue(property.value as Node);
+    if (typeof text !== "string") {
+      report("code.debug_command", `${CODE_DEBUG_COMMAND_STATIC}.${name} must be a string literal.`, property.value as Node);
+      continue;
+    }
+    command[name as "name" | "description" | "category"] = text;
+  }
+  return command;
 }
 
 function lineOfOffset(starts: readonly number[], offset: number): number {

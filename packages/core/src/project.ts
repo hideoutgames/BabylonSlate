@@ -439,6 +439,11 @@ export interface GraphClassMember {
   implementsInterface?: GraphClassMemberImplementsInterface;
   /** Function that overrides a parent-class function. */
   overrides?: GraphClassMemberOverrides;
+  /**
+   * A Code class's `async` method: its Calls wait for it, as for a function with a latent node, and its Return Value
+   * is the settled value. Only Code headers set it; a graph function's waiting comes from its own nodes.
+   */
+  async?: true;
   /** Prefab component id when this is a virtual object-ref for that component. */
   componentId?: string;
   /** Runtime variable store key when it differs from the display `name` (engine APIs). */

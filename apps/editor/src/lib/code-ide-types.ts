@@ -153,6 +153,15 @@ const TICK_MEMBERS: readonly string[] = [
   "tickInterval: number;",
 ];
 
+/**
+ * What a Debug Command declares its console command with (`static override debugCommand = { … }`), read from the
+ * source by the compile; every key is optional, as on the Event On Command Run node.
+ */
+const DEBUG_COMMAND_STATIC: readonly string[] = [
+  "/** The console command: its name (default: the class id lower-cased), description and category (default: game). */",
+  "static debugCommand?: { name?: string; description?: string; category?: string };",
+];
+
 /** A base's declaration: the base API on root bases, and the members it adds to its parent's. */
 function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonly string[]>, table: BaseClassMemberTable, bases: readonly CodeIdeBase[]): string[] {
   const inherited = new Set((base.parent ? table[base.parent] ?? [] : []).map((member) => member.name));
@@ -172,6 +181,7 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
   const body = [
     ...(heritage ? [] : ["constructor();", ...COMMON_BASE_MEMBERS]),
     ...(base.ticks && !parentTicks ? TICK_MEMBERS : []),
+    ...(base.id === "DebugCommand" ? DEBUG_COMMAND_STATIC : []),
     ...lines,
   ];
   return body.length === 0 ? [`declare class ${base.id}${heritage} {}`] : [`declare class ${base.id}${heritage} {`, ...indent(body), "}"];

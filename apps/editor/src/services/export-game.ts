@@ -1,3 +1,4 @@
+import type { CodeGraphCompileClass } from "./script-compiler";
 import type { SaveGameConfiguration } from "@haptic/core";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
@@ -636,39 +637,13 @@ export async function collectAndExportGame(
   });
   params.onPhase?.("Compiling");
   const scripts: ScriptBundleEntry[] = [];
-  if (graphDocs.length || animDocs.length || embeddedDocs.length) {
-    const { compileAnimGraphScripts, compileGraphDocuments, classIdForGraphPath, classDisplayNameForGraphPath } = await import("./script-compiler");
-    // Execute Script bodies ship as JavaScript: their types are stripped here, so the player never transpiles.
-    const { typeScriptStripperFor } = await import("../lib/typescript-strip");
-    const transformScriptBody = await typeScriptStripperFor([graphDocs, animDocs, embeddedDocs]);
-    // A script that fails codegen fails the export instead of shipping without it.
-    const compileOptions = {
-      transformScriptBody,
-      stripDevelopmentOnly: !bundleDebugger,
-      inputAssets,
-      globalEvents,
-      dataAssets,
-      ...typeSchemas,
-      tagRegistry: params.tagRegistry,
-      throwOnError: true,
-    };
-    try {
-      scripts.push(
-        ...compileGraphDocuments([
-          ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: classDisplayNameForGraphPath(document.path), path: document.guid })),
-          ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
-        ], compileOptions),
-        // Exported Animation Graph scripts are keyed by guid, as the pack is.
-        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), compileOptions),
-      );
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  }
+  // Code compiles first: graphs read which of its methods are `async`.
+  let codeClasses: CodeGraphCompileClass[] = [];
+  const codeScripts: ScriptBundleEntry[] = [];
   if (codeDocs.length) {
     // Code ships as the JavaScript compiled here: its types are stripped now, so the player never transpiles,
     // and a Code asset whose source has an error fails the export instead of shipping without it.
-    const { compileCodeDocuments } = await import("./code-compiler");
+    const { codeGraphCompileClasses, compileCodeDocuments } = await import("./code-compiler");
     const { classIdForGraphPath } = await import("./script-compiler");
     const code = await compileCodeDocuments(codeDocs, {
       parentOf: params.parentOf,
@@ -689,11 +664,44 @@ export async function collectAndExportGame(
     }
     // Exported scripts are keyed by guid, as the pack is.
     const guidByPath = new Map(codeDocs.map((doc) => [doc.path, doc.guid]));
-    scripts.push(...code.bundles.map((bundle) => {
+    codeClasses = codeGraphCompileClasses(code.bundles);
+    codeScripts.push(...code.bundles.map((bundle) => {
       const guid = guidByPath.get(bundle.assetGuid) ?? bundle.assetGuid;
       return { ...bundle, assetGuid: guid, anchors: bundle.anchors.map((anchor) => ({ ...anchor, assetGuid: guid })) };
     }));
   }
+  if (graphDocs.length || animDocs.length || embeddedDocs.length) {
+    const { compileAnimGraphScripts, compileGraphDocuments, classIdForGraphPath, classDisplayNameForGraphPath } = await import("./script-compiler");
+    // Execute Script bodies ship as JavaScript: their types are stripped here, so the player never transpiles.
+    const { typeScriptStripperFor } = await import("../lib/typescript-strip");
+    const transformScriptBody = await typeScriptStripperFor([graphDocs, animDocs, embeddedDocs]);
+    // A script that fails codegen fails the export instead of shipping without it.
+    const compileOptions = {
+      transformScriptBody,
+      stripDevelopmentOnly: !bundleDebugger,
+      inputAssets,
+      globalEvents,
+      dataAssets,
+      ...typeSchemas,
+      tagRegistry: params.tagRegistry,
+      // A Call of an `async` Code method waits for it.
+      codeClasses,
+      throwOnError: true,
+    };
+    try {
+      scripts.push(
+        ...compileGraphDocuments([
+          ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: classDisplayNameForGraphPath(document.path), path: document.guid })),
+          ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
+        ], compileOptions),
+        // Exported Animation Graph scripts are keyed by guid, as the pack is.
+        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), compileOptions),
+      );
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  scripts.push(...codeScripts);
   // A package (and Preview Build) carries what this check allows; the exported player has no gate of its own.
   const trustGated = trustGateFindings(scripts, (guid) => params.assets.find((asset) => asset.guid === guid)?.name);
   if (trustGated.length > 0) {
