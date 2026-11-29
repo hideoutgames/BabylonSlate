@@ -87,6 +87,9 @@ describe("rasterizeBitmapGlyph", () => {
                 width: width() * scale,
                 actualBoundingBoxAscent: (baselineSensitive && this.textBaseline === "top" ? -4 : 16) * scale,
                 actualBoundingBoxDescent: (baselineSensitive && this.textBaseline === "top" ? 28 : 4) * scale,
+                // The face's line box about the alphabetic baseline, whatever the baseline asked for.
+                fontBoundingBoxAscent: 16 * scale,
+                fontBoundingBoxDescent: 4 * scale,
               };
             },
             clearRect() {},
@@ -124,8 +127,8 @@ describe("rasterizeBitmapGlyph", () => {
     try {
       withMockCanvas((w, h) => {
         const pixels = new Uint8ClampedArray(w * h * 4);
-        // Numeric alpha fixture: visible rows [6, 18), above the 58 px cell center.
-        for (let y = 6; y < 18; y++) {
+        // Numeric alpha fixture: visible rows [2, 8), above the 24 px cell's center (the face's 16 + 4 px line box and padding).
+        for (let y = 2; y < 8; y++) {
           pixels[(y * w + 3) * 4 + 3] = 255;
         }
         return pixels;
@@ -140,9 +143,9 @@ describe("rasterizeBitmapGlyph", () => {
         const images = mesh.getChildMeshes().filter((child) => child.metadata?.text2dSource === "image");
         const letters = text2DMeshLayout(mesh)!.items.filter((item) => item.kind === "glyph");
         expect(images).toHaveLength(2);
-        // Ink center is 12 px from the top, so it sits 17 px above quad center.
-        expect(images[0]?.position.y).toBeCloseTo(0.17);
-        expect(images[1]?.position.y).toBeCloseTo(0.17);
+        // Ink center is 5 px from the top, so it sits 7 px above quad center.
+        expect(images[0]?.position.y).toBeCloseTo(0.07);
+        expect(images[1]?.position.y).toBeCloseTo(0.07);
         expect(letters).toHaveLength(2);
         expect(letters[0]!.y).toBeCloseTo(0);
         expect(letters[1]!.y).toBeCloseTo(0);
@@ -237,7 +240,8 @@ describe("rasterized glyphs kept between builds", () => {
           measureText(this: { font: string }) {
             counts.measured += 1;
             const scale = Number(/([\d.]+)px/.exec(this.font)?.[1] ?? 32) / 32;
-            return { width: metrics.width * scale, actualBoundingBoxAscent: metrics.ascent * scale, actualBoundingBoxDescent: metrics.descent * scale };
+            return { width: metrics.width * scale, actualBoundingBoxAscent: metrics.ascent * scale, actualBoundingBoxDescent: metrics.descent * scale,
+              fontBoundingBoxAscent: metrics.ascent * scale, fontBoundingBoxDescent: metrics.descent * scale };
           },
           clearRect() {},
           fillText() {},

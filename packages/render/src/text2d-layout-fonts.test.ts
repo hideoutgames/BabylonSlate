@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { layoutText2DComponent, text2DTableFontSource } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
-import { canvasText2DFontSource } from "./text2d-bitmap";
+import { canvasText2DFontSource, rasterizeBitmapGlyph } from "./text2d-bitmap";
 import { measureText2DLayoutFonts, text2DFontCatalogOf, type Text2DLayoutFontAssets } from "./text2d-layout-fonts";
 
 /**
@@ -16,16 +16,22 @@ function installCanvas(): void {
       width: 1, height: 1,
       getContext: () => ({
         font: "", textBaseline: "top", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
+        /** Where the last letter was drawn: its capitals' ink, 0.7 em tall, stands on the alphabetic baseline. */
+        ink: [0, 0] as [number, number],
         measureText(this: { font: string }, text: string) {
           const size = px(this.font), bold = this.font.includes(" 700 ") ? 1.1 : 1;
           const width = [...text].reduce((sum, ch) => sum + ((ch.codePointAt(0)! % 7) + 4) / 10 * size * bold, 0);
           return { width, actualBoundingBoxAscent: size * 0.7, actualBoundingBoxDescent: size * 0.2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width,
             fontBoundingBoxAscent: size * 0.8, fontBoundingBoxDescent: size * 0.2 };
         },
-        clearRect() {}, fillText() {}, strokeText() {},
-        getImageData: (_x: number, _y: number, w: number, h: number) => {
+        clearRect() {}, strokeText() {},
+        fillText(this: { font: string; textBaseline: string; ink: [number, number] }, _text: string, _x: number, y: number) {
+          const size = px(this.font), baseline = this.textBaseline === "alphabetic" ? y : y + size * 0.8;
+          this.ink = [Math.round(baseline - size * 0.7), Math.round(baseline)];
+        },
+        getImageData(this: { ink: [number, number] }, _x: number, _y: number, w: number, h: number) {
           const data = new Uint8ClampedArray(w * h * 4);
-          for (let y = 2; y < h - 2; y++) data[(y * w + 2) * 4 + 3] = 255;
+          for (let y = Math.max(0, this.ink[0]); y < Math.min(h, this.ink[1]); y++) data[(y * w + 2) * 4 + 3] = 255;
           return { data };
         },
       }),
@@ -76,6 +82,29 @@ describe("2D Text measured for layout", () => {
       const table = (await measureText2DLayoutFonts(assets, [], [String(properties.text)]))!.table;
       const worker = layoutText2DComponent(properties, { rich, pixelsPerUnit: 100, fonts, source: text2DTableFontSource(table) });
       expect([worker.width, worker.height]).toEqual([drawn.width, drawn.height]);
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
+      else (globalThis as { document: unknown }).document = previous;
+      scene.dispose();
+      engine.dispose();
+    }
+  });
+
+  it("centres a single line's capitals on its box, in the box the layout measures", () => {
+    const { engine, scene } = createTestEngine();
+    installCanvas();
+    try {
+      const properties = { text: "HI", size: 40, wrapWidth: 0, wrapHeight: 0, alignment: "center" };
+      const mesh = createText2DMesh(scene, "label", properties, assets, {});
+      const layout = text2DMeshLayout(mesh)!;
+      const measured = layoutText2DComponent(properties, { rich: false, pixelsPerUnit: 100, fonts: text2DFontCatalogOf(assets), source: canvasText2DFontSource });
+      expect(measured.height).toBe(layout.height);
+      // Where the capitals' ink is: the drawn cell's ink bounds about the glyph's quad, which the layout centres on the box.
+      const item = layout.items.find((entry) => entry.kind === "glyph")!;
+      const cell = rasterizeBitmapGlyph("H", item.style, "\"Body\", sans-serif");
+      const inkCentre = item.y + (cell.inkBounds!.top + cell.inkBounds!.bottom) / 2 / 100;
+      // The box's centre is 0: within a tenth of the letters' size (4 px here) of the capitals' centre.
+      expect(Math.abs(inkCentre)).toBeLessThan(0.04);
     } finally {
       if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
       else (globalThis as { document: unknown }).document = previous;

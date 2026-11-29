@@ -313,10 +313,11 @@ export function measureRawBitmapGlyph(ch: string, bold: boolean, italic: boolean
     const ctx = glyphCanvas(scratch)?.ctx;
     if (!ctx) return null;
     ctx.font = cssFontForText2D({ bold, italic, size: TEXT2D_REFERENCE_SIZE }, stack);
-    ctx.textBaseline = "top";
+    ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
     const measured = ctx.measureText(ch);
-    return { width: measured.width, ascent: measured.actualBoundingBoxAscent, descent: measured.actualBoundingBoxDescent };
+    // The face's line box, not the glyph's ink: every glyph of a face then shares one baseline and one height.
+    return { width: measured.width, ascent: measured.fontBoundingBoxAscent, descent: measured.fontBoundingBoxDescent };
   });
 }
 
@@ -486,7 +487,7 @@ function tryCanvasRasterize(
   if (!target) return null;
   const { canvas, ctx } = target;
   const font = cssFontForText2D(style, stack);
-  const { width, height, pad } = canvasGlyphSize(ch, style, stack, scratch);
+  const { width, height, pad, baseline } = canvasGlyphSize(ch, style, stack, scratch);
   checkedCellBytes(width, height, limits);
   if (width > expected.width || height > expected.height) {
     throw new BitmapAllocationLimitError("font metrics changed after allocation preflight.");
@@ -495,10 +496,10 @@ function tryCanvasRasterize(
   canvas.height = height;
   ctx.clearRect(0, 0, width, height);
   ctx.font = font;
-  ctx.textBaseline = "top";
+  ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   const x = pad;
-  const y = pad;
+  const y = baseline;
   if (style.outline > 0) {
     ctx.lineJoin = "round";
     ctx.miterLimit = 2;

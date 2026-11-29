@@ -408,7 +408,11 @@ export const TEXT2D_REFERENCE_SIZE = 100;
 export const TEXT2D_SOFTWARE_COLUMNS = 5;
 export const TEXT2D_SOFTWARE_ROWS = 7;
 
-/** One glyph of a CSS font stack at `TEXT2D_REFERENCE_SIZE` px: its advance width and its ink above and below the alphabetic top. */
+/**
+ * One glyph of a CSS font stack at `TEXT2D_REFERENCE_SIZE` px: its advance width and its font's ascent and descent about
+ * the alphabetic baseline (the face's line box, the same for every glyph of a face, so glyphs share one baseline and a
+ * line's box is centred on its letters as a text box centres them).
+ */
 export type Text2DRawGlyph = { width: number; ascent: number; descent: number };
 /** One glyph of a pixel font at its native size, in whole pixels: its advance and its ink left of the pen and right of it. */
 export type Text2DRawPixelGlyph = { advance: number; left: number; right: number };
@@ -470,15 +474,18 @@ export function text2DSoftwareGlyphCell(style: Pick<RichTextStyle, "size" | "bol
 /** The padding a bitmap glyph's cell keeps around its ink, in pixels. */
 export const text2DBitmapGlyphPad = (outline: number): number => Math.max(2, Math.ceil(outline) + 1);
 
-/** A bitmap glyph's cell in pixels at `style`'s size, scaled from its raw reference measure. */
-export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number } {
+/** A bitmap glyph's cell in pixels at `style`'s size, scaled from its raw reference measure; `baseline` is its baseline row from the top. */
+export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number; baseline: number } {
   const size = Math.max(1, Math.round(style.size)), scale = size / TEXT2D_REFERENCE_SIZE, pad = text2DBitmapGlyphPad(style.outline);
   const ascent = raw.ascent > 0 ? raw.ascent * scale : style.size * 0.8;
   const descent = raw.descent > 0 ? raw.descent * scale : style.size * 0.25;
+  const height = Math.max(1, Math.ceil(ascent + descent + pad * 2));
   return {
     width: Math.max(1, Math.ceil((raw.width > 0 ? raw.width * scale : style.size * 0.5) + pad * 2)),
-    height: Math.max(1, Math.ceil(ascent + descent + pad * 2)),
+    height,
     pad,
+    // The ink box sits centred in the cell, so the rounding up shares out evenly above and below.
+    baseline: (height - ascent - descent) / 2 + ascent,
   };
 }
 

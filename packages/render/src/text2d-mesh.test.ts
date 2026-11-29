@@ -153,6 +153,8 @@ describe("createText2DMesh", () => {
               width: 40,
               actualBoundingBoxAscent: 32,
               actualBoundingBoxDescent: 8,
+              fontBoundingBoxAscent: 32,
+              fontBoundingBoxDescent: 8,
             }),
             clearRect() {},
             fillText() {},
@@ -618,7 +620,7 @@ describe("text2DRedraw", () => {
         height: 1,
         getContext: () => ({
           font: "", textBaseline: "top", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
-          measureText: () => ({ width: 20, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4 }),
+          measureText: () => ({ width: 20, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4, fontBoundingBoxAscent: 16, fontBoundingBoxDescent: 4 }),
           clearRect() {},
           fillText() {},
           strokeText() {},
@@ -758,7 +760,7 @@ describe("2D Texts in one Scene", () => {
         height: 1,
         getContext: () => ({
           font: "", textBaseline: "top", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
-          measureText: () => ({ width: 16, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4 }),
+          measureText: () => ({ width: 16, actualBoundingBoxAscent: 16, actualBoundingBoxDescent: 4, fontBoundingBoxAscent: 16, fontBoundingBoxDescent: 4 }),
           clearRect() {},
           fillText() {},
           strokeText() {},
