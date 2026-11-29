@@ -211,8 +211,8 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     const plain = await compile([{ name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  beginPlay() { this.log(1); }\n}" }]);
     expect(plain.bundles[0]!.source.split("\n")[0]).toBe("export function __define(Actor) {");
     const { bundles, diagnostics } = await compile([{ name: "Own", parent: "Actor", source: `export default class Own extends Actor {
-  getActorName = "mine";
-  getActorLocation() { return "own"; }
+  override getActorName = "mine";
+  override getActorLocation() { return "own"; }
   override beginPlay() { this.log(this.getActorLocation(), this.getActorName, this.getActorScale().x); }
 }` }]);
     expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.message])).toEqual([
