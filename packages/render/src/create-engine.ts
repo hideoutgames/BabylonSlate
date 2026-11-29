@@ -224,6 +224,7 @@ import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } fr
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClip } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
+import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
 import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
 import { pickAtCanvas } from "./picking";
@@ -1596,6 +1597,13 @@ function initializeEngine(
     if (slotId === null || !camera || camera.name === PLAY_FREE_CAM_NAME) return;
     drawnViews.update(camera, slotId);
   }) : null;
+  // Inside Frustum: after each world render, the watched components against the camera the game draws through (the
+  // game's own while the free camera looks, which takes no game input).
+  const insideFrustum = options.playMode && options.onInsideFrustum ? new InsideFrustumWatches(binding, () => {
+    const camera = scene.frameGraph?.findMainCamera() ?? scene.activeCamera;
+    return camera && camera.name === PLAY_FREE_CAM_NAME ? resolvePlayGameCamera(scene, binding) : camera;
+  }, options.onInsideFrustum) : null;
+  const insideFrustumObserver = insideFrustum ? scene.onAfterRenderObservable.add(() => insideFrustum.flush()) : null;
 
   /** A running Possess Camera With Blend and the time of the last frame it advanced on. */
   let viewBlend: { blend: ViewBlend; lastFrame: number | null } | null = null;
@@ -3084,6 +3092,8 @@ function initializeEngine(
       resetJoysticks();
       worldShake?.dispose();
       scene.onBeforeRenderObservable.remove(drawnViewObserver);
+      scene.onAfterRenderObservable.remove(insideFrustumObserver);
+      insideFrustum?.dispose();
       runtimeTransformTools?.dispose();
       runtimeTransformTools = null;
       disposed = true;
@@ -3437,6 +3447,7 @@ function initializeEngine(
         pendingOverlayAssign.delete(command.slotId);
         worldPlaySlots.delete(command.slotId);
         sceneLayerCompositor?.noteDespawn(command.slotId);
+        insideFrustum?.releaseSlot(command.slotId);
         const previousCamera = scene.activeCamera;
         despawnPlaySlot(binding, command.slotId);
         refreshPlayActiveCamera(scene, binding);
@@ -3774,6 +3785,7 @@ function initializeEngine(
         animVisibility.offer(command);
         scheduler.invalidate("snapshot");
       }
+      if (command.type === "watchInsideFrustum") insideFrustum?.watch(command);
       if (command.type === "animClocks") {
         const data = command.data;
         const pendingMap = binding.pendingAnimState;

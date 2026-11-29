@@ -415,6 +415,43 @@ describe("My Class members", () => {
     expect(collapsed.some((row) => row.id === "var-1" || row.id === "var-3")).toBe(false);
   });
 
+  it("puts Scene Actors after the variables and categories, collapsed until expanded, never in a user category", () => {
+    const members = membersForGraph({
+      nodes: [],
+      edges: [],
+      members: [
+        { id: "var-1", kind: "variable", name: "Health", category: "Scene Actors" },
+        { id: "var-2", kind: "variable", name: "Score" },
+      ],
+    });
+    const sceneActors: MyClassMember[] = [
+      { kind: "variable", name: "Hero", detail: "scene-actor:hero", typeId: "object", typeClassId: "HeroClass",
+        sceneActor: { actorId: "hero", actorName: "Hero", actorClassId: "HeroClass" } },
+    ];
+    const variables = (expanded: Set<string>) => {
+      const rows = blueprintTreeNodes(members, new Set(), { sceneActors, expanded });
+      return rows.slice(
+        rows.findIndex((row) => row.id === "section-variables") + 1,
+        rows.findIndex((row) => row.id === "section-events"),
+      ).map((row) => [row.id, row.label, row.depth, row.expanded, row.draggable]);
+    };
+    expect(variables(new Set())).toEqual([
+      ["section-variables|Scene Actors", "Scene Actors", 1, true, false],
+      ["var-1", "Health", 2, false, true],
+      ["var-2", "Score", 1, false, true],
+      ["section-scene-actors", "Scene Actors", 1, false, false],
+    ]);
+    expect(variables(new Set(["scene-actors"])).slice(-2)).toEqual([
+      ["section-scene-actors", "Scene Actors", 1, true, false],
+      ["scene-actor:hero", "Hero", 2, false, true],
+    ]);
+    // Collapsing the user's own folder of that name leaves Scene Actors alone.
+    const rows = blueprintTreeNodes(members, new Set(["variables|Scene Actors"]), { sceneActors, expanded: new Set(["scene-actors"]) });
+    expect(rows.some((row) => row.id === "var-1")).toBe(false);
+    expect(rows.some((row) => row.id === "scene-actor:hero")).toBe(true);
+    expect(blueprintTreeNodes(members, new Set(), { sceneActors: [] }).some((row) => row.id === "section-scene-actors")).toBe(false);
+  });
+
   it("lists persisted functions, variables, and interfaces from graph members", () => {
     const graph: SerializedGraph = {
       nodes: [],

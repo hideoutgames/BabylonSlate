@@ -10,7 +10,10 @@ import {
   CREATE_EVENT_NODE_TYPE_ID,
   DISPATCHER_NODE_TYPE_IDS,
   OUTPUT_DELEGATE_PIN_ID,
+  OWNED_ACTOR_GET_NODE_ID,
   dispatcherNodeTitle,
+  ownedActorGetTitle,
+  ownedGetNodeProperties,
   type DispatcherNodeAction,
 } from "@haptic/scripting-nodes";
 import { freeCustomEventName, takenCustomEventNames } from "./custom-event-names";
@@ -291,6 +294,28 @@ function appendGraphNode(
     };
   }
   return { ...graph, nodes: [...graph.nodes, node] };
+}
+
+/** An actor a SceneScript's Scene or a SceneLayerScript's layer places, as Get <Actor> names it. */
+export type OwnedActorGetTarget = { actorId: string; actorName: string; actorClassId: string };
+
+/** Spawn the Get <Actor> node of an actor the script's Scene or Scene Layer places, as Add Node's Scene Actors row does. */
+export function addOwnedActorGetNode(
+  graph: SerializedGraph,
+  target: OwnedActorGetTarget,
+  options?: GraphSpawnOptions,
+): SerializedGraph {
+  const properties = ownedGetNodeProperties(target);
+  return appendGraphNode(
+    graph,
+    {
+      id: nextId(options?.idFactory),
+      type: OWNED_ACTOR_GET_NODE_ID,
+      position: spawnPosition(graph, options),
+      data: { ...properties, title: ownedActorGetTitle(properties), __nodeType: OWNED_ACTOR_GET_NODE_ID },
+    },
+    options?.functionId,
+  );
 }
 
 /** Spawn a bound Get/Set/Validated Get node onto the event graph or a function slice. */

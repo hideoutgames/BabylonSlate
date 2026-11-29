@@ -812,6 +812,16 @@ function validateMemberBindings(
             nodeId: node.id,
           }),
         );
+      } else if (node.typeId === "variables.set" && found.getOnly) {
+        out.push(
+          diagnostic({
+            code: "member.read_only_variable",
+            message: `Variable "${found.name}" is read-only; use Get ${found.name}`,
+            assetGuid: ctx.assetGuid,
+            graphId: graph.id,
+            nodeId: node.id,
+          }),
+        );
       }
       continue;
     }
