@@ -12,6 +12,7 @@ import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { GAIN_GUID, PANEL_COMPONENT_ID, PANEL_STEPS_GRAPH } from "./scene-layer-post-process-panel-graph";
+import { placedInstanceRows } from "./class-instance";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -147,7 +148,7 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
     // frame it inherits half the frame's scale; under the panel, which places it as a slot, it has its own size and a
     // Left margin of 5.2, so both layers draw it in the same place.
     createActor("frame", "Frame", { classId: frameClass, transform: placed([-4, 0], [8, 6]),
-      components: frameClass === "main" ? [postProcessingPanel] : [] }),
+      components: frameClass === "main" ? placedInstanceRows([postProcessingPanel]) : [] }),
     createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame",
       transform: frameClass === "main" ? placed([0, 0], [4, 3]) : placed([0.4, 0], [0.5, 0.5]),
       layoutSlot: { horizontalAlignment: "left", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },
