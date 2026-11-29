@@ -4,13 +4,15 @@ import {
   ENGINE_EASING_CURVE_ENUM_ID, ENGINE_TWEEN_SPACE_ENUM_ID,
   type NodeDefinition, type PinType,
 } from "@haptic/scripting";
-import { selfActorPin } from "./self-pin";
+import { selfActorPin, selfPin } from "./self-pin";
 
 const curve = enumRef(ENGINE_EASING_CURVE_ENUM_ID);
 const space = enumRef(ENGINE_TWEEN_SPACE_ENUM_ID);
 const actor = objectRef("Actor");
 const component = objectRef("ActorComponent");
 const layerCamera = objectRef("LayerCamera");
+/** A Scene Layer actor or component (Render Transform tweens); unwired, the object running the graph. */
+const renderTarget = objectRef("Object");
 const identityTransform = {
   position: { x: 0, y: 0, z: 0 },
   rotation: { x: 0, y: 0, z: 0, w: 1 },
@@ -31,6 +33,7 @@ function tweenNode(
       pin("execIn", "Exec", "in", EXEC),
       pin("execOut", "Completed", "out", EXEC),
       target === actor ? selfActorPin("target", "Target")
+        : target === renderTarget ? selfPin("target", "Target", renderTarget)
         : { ...pin("target", "Target", "in", target ?? value), ...(target ? { subject: true } : { reference: "required" as const }) },
       pin("a", "A", "in", value, "data", true, initial),
       pin("b", "B", "in", value, "data", true, initial),
@@ -79,6 +82,10 @@ export const tweenNodes: NodeDefinition[] = [
   tweenNode("textOutline", "Text Outline", FLOAT, component, "text.outline"),
   tweenNode("textOutlineColor", "Text Outline Color", COLOR, component, "text.outlineColor"),
   tweenNode("textWrapSize", "Text Wrap Size", VEC2, component, "text.wrapSize"),
+  tweenNode("renderTranslation", "Render Translation", VEC2, renderTarget, "renderTransform.translation"),
+  tweenNode("renderRotation", "Render Rotation", FLOAT, renderTarget, "renderTransform.rotation"),
+  tweenNode("renderScale", "Render Scale", VEC2, renderTarget, "renderTransform.scale", false, { x: 1, y: 1 }),
+  tweenNode("renderShear", "Render Shear", VEC2, renderTarget, "renderTransform.shear"),
   tweenNode("layerCameraLocation", "Layer Camera Location", VEC2, layerCamera, "layerCamera.location"),
   tweenNode("layerCameraRotation", "Layer Camera Rotation", FLOAT, layerCamera, "layerCamera.rotation"),
   tweenNode("layerCameraZoom", "Layer Camera Zoom", FLOAT, layerCamera, "layerCamera.zoom", false, 1),
