@@ -16,15 +16,15 @@ Creates a new actor from a Class without starting it, so you can set it up befor
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | Exec |
-| Out | Actor Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec |  |
+| Out | Actor Reference | The new actor, typed as the picked Class, or as the Class connected to **Class ID**. |
 
 ## Notes
 
 - The actor is not in the game yet: it is not drawn, does not tick, collide or appear in **Get All Actors Of Class**, and its Class's events and functions do not run.
-- Before it starts, you can set its variables, its location, rotation and scale, and the properties of its components, and add components to it. Use [**Cast To**](cast-to.md) on **Out** to reach the variables of its Class.
+- Before it starts, you can set its variables, its location, rotation and scale, and the properties of its components, and add components to it. **Out** is typed as the picked Class, so you reach the variables of its Class without a [**Cast To**](cast-to.md).
 - Connect **Out** to [**Finish Deferred Spawn Actor**](finish-deferred-spawn-actor.md) to put the actor in the game. Its **Event Begin Play** then sees everything you set.
 - An actor that never finishes stays out of the game. [**Destroy Actor**](destroy-actor.md) on it cancels the spawn.
 - Loads the Class and its resources at High priority and pauses game simulation (ticks, physics, timers and tweens) until the actor can be created, like [**Load Class (Blocking)**](load-class-blocking.md). Loading and rendering preparation continue, so no game time passes before the actor exists.

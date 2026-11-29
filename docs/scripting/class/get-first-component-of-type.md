@@ -14,9 +14,9 @@ Returns the first component of a type found on any actor in the game.
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | ActorComponent Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | ActorComponent Reference | The component found, typed as the picked Class, or as the Class connected to **Class**. |
 
 ## Notes
 
