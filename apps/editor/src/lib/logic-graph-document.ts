@@ -15,6 +15,7 @@ import {
   type SerializedGraph,
   type SerializedScene,
   isAnimGraphDocumentKind,
+  isClassAssetType,
 } from "@haptic/core";
 import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
@@ -302,7 +303,7 @@ export function collectSubsystemClassesForPalette(options: {
     if (base) bases.set(classId, base);
   };
   for (const asset of options.assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     consider(options.classIdForPath(asset.path), asset.header.parentClass);
   }
   for (const doc of options.openDocuments) {
@@ -585,14 +586,17 @@ export function withEngineClassGraphs(
   return { ...graphs, ...ENGINE_CLASS_GRAPHS };
 }
 
-/** Closed Class header graphs keyed by class id; they depend on the registry alone. */
+/**
+ * Closed Class header graphs keyed by class id; they depend on the registry alone. A Code asset's
+ * header lists its methods and fields in the same shape, so a graph Class extending it reads them.
+ */
 export function collectClassHeaderGraphs(options: {
   assets: ReadonlyArray<LibraryAsset>;
   classIdForPath: (path: string) => string;
 }): Record<string, SerializedGraph> {
   const graphs: Record<string, SerializedGraph> = {};
   for (const asset of options.assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     graphs[options.classIdForPath(asset.path)] = classGraphFromHeaderPayload(asset.header.payload);
   }
   return graphs;

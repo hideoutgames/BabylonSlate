@@ -1,4 +1,4 @@
-import { browserDeviceFacts, classIdForAssetPath, createSaveStorageServer, newGuid, newSessionSeed } from "@haptic/core";
+import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
@@ -199,7 +199,7 @@ function initializePlayer(
   const { canvas, game } = options;
   own(() => game.dispose?.());
   const manifest: GameManifest = game.manifest;
-  const classAssetGuids = new Set(manifest.assets.flatMap((entry) => entry.type === "Class" ? [entry.guid] : []));
+  const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));
   /**
    * The light parts a load's Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a
    * Load On Demand one), as editor Play prepares them: `assets` are the load's catalog entries.
@@ -560,7 +560,7 @@ function initializePlayer(
     scenes,
     // Runtime Class lookups use the class id only, as in Editor Play.
     classAssetGuids: Object.fromEntries(manifest.assets.flatMap(entry => {
-      const classId = entry.type === "Class" ? entry.classId ?? (entry.assetPath ? classIdForAssetPath(entry.assetPath) : undefined) : undefined;
+      const classId = isClassAssetType(entry.type) ? entry.classId ?? (entry.assetPath ? classIdForAssetPath(entry.assetPath) : undefined) : undefined;
       return classId ? [[classId, entry.guid]] : [];
     })),
     consoleCommands: manifestConsoleCommands(manifest, game.scripts),

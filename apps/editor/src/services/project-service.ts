@@ -1906,7 +1906,7 @@ export class ProjectService {
           : undefined,
         // A Code asset's members come from its parsed source, so graph Classes extending it read them from the header.
         headerMeta: type === CODE_ASSET_TYPE
-          ? { ...await (await import("./code-compiler")).codeHeaderMetaForSave(content, parentClass) }
+          ? { ...await (await import("./code-compiler")).codeHeaderMetaForSave(content, parentClass, this.assetRegistry?.list()) }
           : headerMetaForSave(type, content),
         dependencyMetadata: assetHeaderDependencyMetadata(
           type,

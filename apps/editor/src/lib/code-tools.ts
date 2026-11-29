@@ -13,16 +13,16 @@ let tools: Promise<CodeTools> | null = null;
  * opened, compiled or validated; the editor route and the player never load them for this.
  */
 export function loadCodeTools(): Promise<CodeTools> {
-  tools ??= Promise.all([loadSucrase(), import("acorn")]).then(([sucrase, acorn]) => {
+  tools ??= Promise.all([loadSucrase(), import("acorn")]).then(([sucrase, acorn]): CodeTools => {
     // Analyses are pure in the source and Parent; an open editor re-reads the same text often.
     const memo = new Map<string, CodeSourceAnalysis>();
     return {
-      analyze(source, expectedParent) {
+      analyze(source: string, expectedParent: string) {
         const key = `${expectedParent}\0${source}`;
         const cached = memo.get(key);
         if (cached) return cached;
         const analysis = analyzeCodeSource(source, {
-          transform: sucrase.transform as Parameters<typeof analyzeCodeSource>[1]["transform"],
+          transform: sucrase.transform as unknown as Parameters<typeof analyzeCodeSource>[1]["transform"],
           parse: acorn.parse as unknown as Parameters<typeof analyzeCodeSource>[1]["parse"],
           expectedParent,
         });

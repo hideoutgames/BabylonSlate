@@ -1,0 +1,62 @@
+import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import { CODE_LIFECYCLE_METHODS } from "@haptic/core";
+import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
+import type { CodeSourceAnalysis } from "./code-source";
+
+/** What every Code class has from its base class (`CodeClassTable`'s root class). */
+export const CODE_BASE_MEMBERS: readonly Completion[] = [
+  { label: "self", type: "property", detail: "the engine object this runs on" },
+  { label: "owner", type: "property", detail: "a component's actor" },
+  { label: "ctx", type: "property", detail: "the script API of this call" },
+  { label: "deltaSeconds", type: "property", detail: "seconds this tick covers" },
+  { label: "log", type: "method", detail: "(...values) to the Output Log" },
+  { label: "print", type: "method", detail: "(value, duration?) on screen" },
+  { label: "destroy", type: "method", detail: "() the actor" },
+  ...CODE_LIFECYCLE_METHODS.map((row): Completion => ({ label: row.method, type: "method", detail: "lifecycle" })),
+];
+
+let contextMembers: readonly string[] | null = null;
+
+/**
+ * The script context's member names, read from a context of a host with no services: every member is
+ * on the context's prototype chain (`createScriptContextClass`), so the list follows the runtime's own.
+ */
+export function scriptContextMemberNames(): readonly string[] {
+  if (contextMembers) return contextMembers;
+  const names = new Set<string>();
+  try {
+    const host = new ScriptHost({ reportError: () => undefined, log: () => undefined } as unknown as ScriptHostServices);
+    for (let proto: object | null = host.createContext(null, 0, 0); proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+      for (const name of Object.getOwnPropertyNames(proto)) {
+        if (name !== "constructor" && /^[A-Za-z][\w$]*$/.test(name)) names.add(name);
+      }
+    }
+  } catch {
+    // An unreadable host leaves the list empty; completion still offers the base members.
+  }
+  contextMembers = [...names].sort();
+  return contextMembers;
+}
+
+/**
+ * A Code tab's completions: after `this.ctx.` the script context's members, after `this.` the base
+ * class's API and the class's own fields and methods; null elsewhere, so the editor's default
+ * completions (the document's own declarations) apply. Authored code never runs to find them.
+ */
+export function codeCompletionSource(analysis: Pick<CodeSourceAnalysis, "fields" | "methods"> | null) {
+  return (context: CompletionContext): CompletionResult | null => {
+    const ctxMember = context.matchBefore(/this\.ctx\.[\w$]*$/);
+    if (ctxMember) {
+      const from = ctxMember.from + "this.ctx.".length;
+      return { from, options: scriptContextMemberNames().map((label) => ({ label, type: "method" })), validFor: /^[\w$]*$/ };
+    }
+    const ownMember = context.matchBefore(/this\.[\w$]*$/);
+    if (!ownMember) return null;
+    const own: Completion[] = [
+      ...(analysis?.fields ?? []).map((field): Completion => ({ label: field.name, type: "property", boost: 10 })),
+      ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10 })),
+    ];
+    const options = [...new Map([...own, ...CODE_BASE_MEMBERS].map((option) => [option.label, option])).values()];
+    return { from: ownMember.from + "this.".length, options, validFor: /^[\w$]*$/ };
+  };
+}

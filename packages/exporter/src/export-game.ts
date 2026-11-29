@@ -1,5 +1,5 @@
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalTicks, normalizePlayFrameCap, normalizeRenderProjectSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalTicks, normalizePlayFrameCap, normalizeRenderProjectSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -301,7 +301,7 @@ function dependencyCatalog(assets: readonly ExportAssetBytes[], parse: ParseDocu
     const value = parse(asset);
     return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
   };
-  const classes: AssetDependencyClass[] = assets.filter(asset => asset.type === "Class").map(asset => {
+  const classes: AssetDependencyClass[] = assets.filter(asset => isClassAssetType(asset.type)).map(asset => {
     const payload = document(asset);
     return { guid: asset.guid, classId: classIdOf(asset) ?? asset.guid, parentClassId: asset.parentClass,
       members: Array.isArray(payload?.members) ? payload.members as AssetDependencyClass["members"] : undefined,
@@ -396,7 +396,7 @@ export async function exportGame(
   const scriptByAsset = new Map(options.scripts.map(script => [script.assetGuid, script]));
   const sourceAssets: ExportAssetBytes[] = options.assets.map(asset => {
     const script = scriptByAsset.get(asset.guid);
-    return script && asset.type === "Class" ? { ...asset, classId: script.classId, parentClass: script.parentClassId ?? asset.parentClass,
+    return script && isClassAssetType(asset.type) ? { ...asset, classId: script.classId, parentClass: script.parentClassId ?? asset.parentClass,
       consoleCommand: script.command ?? asset.consoleCommand } : asset;
   });
   for (const script of options.scripts) {

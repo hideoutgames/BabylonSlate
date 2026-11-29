@@ -1,5 +1,6 @@
 import {
   documentKindForAssetType,
+  isClassAssetType,
   isTimelineClipAssetType,
   normalizeTimelineClipAsset,
   stripTimelineClipAssetEditorData,
@@ -99,7 +100,7 @@ export const EXPORT_DATA_CATALOG_TYPES = new Set<string>([
 
 /** Asset types whose JSON document is loaded directly without heavy binary chunks. */
 export function isLightweightExportJsonType(type: string): boolean {
-  return JSON_TYPES.has(type) || type === "Class";
+  return JSON_TYPES.has(type) || isClassAssetType(type);
 }
 
 /** Runs `work` across `items` with at most `concurrency` promises in flight. */
@@ -423,7 +424,7 @@ export async function loadExportDocuments(
     if (
       kind &&
       (JSON_TYPES.has(asset.header.type) ||
-        asset.header.type === "Class" ||
+        isClassAssetType(asset.header.type) ||
         asset.header.type === "Texture" ||
         selection)
     ) {
