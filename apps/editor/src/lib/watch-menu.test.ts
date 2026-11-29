@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SerializedPin } from "@haptic/graph-ui";
 import { WatchStore, type PinWatch } from "../services/watch-store";
-import { watchablePins, watchPinMenuItems } from "./watch-menu";
+import { watchablePins, watchPinMenuItems, watchPinToggleItem } from "./watch-menu";
 
 const pin = (id: string, direction: "in" | "out", kind = "data"): SerializedPin =>
   ({ id, name: id, kind: kind as SerializedPin["kind"], direction, type: { kind: kind === "exec" ? "exec" : "float" } });
@@ -36,5 +36,37 @@ describe("watchPinMenuItems", () => {
     if (first?.type === "checkbox") first.onCheckedChange(true);
     expect(store.list()).toEqual([watch(offered[0]!)]);
     expect(watchPinMenuItems(store, [], watch)).toEqual([]);
+  });
+});
+
+describe("watchPinToggleItem", () => {
+  const watch = (entry: { id: string; direction: "in" | "out"; name: string }): PinWatch => ({
+    kind: "pin", assetGuid: "Content/Hero.class", graphId: "event-graph", nodeId: "n", pinId: entry.id, direction: entry.direction,
+    label: { className: "Hero", graphName: "Event Graph", nodeTitle: "Set", pinName: entry.name },
+  });
+  const offered = watchablePins({ __pins: pins }, (pinId) => pinId === "newHealth");
+
+  it("is one Watch Pin checkbox that adds and removes the pin's own watch", () => {
+    const store = new WatchStore();
+    const toggle = () => {
+      const [item] = watchPinToggleItem(store, offered, "result", watch);
+      if (item?.type !== "checkbox") throw new Error("Watch Pin is a checkbox");
+      return item;
+    };
+    expect(toggle()).toMatchObject({ label: "Watch Pin", checked: false, testId: "graph-pin-watch" });
+    toggle().onCheckedChange(true);
+    expect(store.list()).toEqual([watch({ id: "result", direction: "out", name: "Result" })]);
+    expect(toggle().checked).toBe(true);
+    // The node menu's submenu reads the same store.
+    const [menu] = watchPinMenuItems(store, offered, watch);
+    const rows = menu?.type === "submenu" ? menu.items : [];
+    expect(rows.map((row) => row.type === "checkbox" && `${row.label}:${row.checked}`)).toContain("Result:true");
+    toggle().onCheckedChange(false);
+    expect(store.list()).toEqual([]);
+  });
+
+  it("offers nothing for a pin that is not watchable", () => {
+    const store = new WatchStore();
+    for (const pinId of ["execIn", "bonus", "missing"]) expect(watchPinToggleItem(store, offered, pinId, watch)).toEqual([]);
   });
 });
