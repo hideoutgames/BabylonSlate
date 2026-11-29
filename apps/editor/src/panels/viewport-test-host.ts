@@ -11,6 +11,7 @@ import {
   selectionGizmoRoots,
   setDirectViewPresentationEnabled,
   setPlanarFootprintCulling,
+  syncSceneRenderTransforms,
   type EngineHandle,
 } from "@haptic/render";
 import { subscribeAppSettings } from "../context/app-settings-context";
@@ -358,11 +359,13 @@ export function installViewportTestHost({
       return [mesh.position.x, mesh.position.y, mesh.position.z];
     },
     // Where the actor's mesh centre falls in the canvas, as 0-1 fractions of its width and height
-    // (top-left origin), for a test to tap it.
+    // (top-left origin), for a test to tap it. Render transforms are synced first, as the next frame does before it
+    // draws: between frames a node's pivot can still be the one made for its previous scale (mid-drag, for example).
     actorCanvasFraction: (actorId) => {
       const mesh = engineRef.current?.editor?.sync.meshForActor(actorId);
       const camera = mesh?.getScene().activeCamera;
       if (!mesh || !camera) return null;
+      syncSceneRenderTransforms(mesh.getScene());
       mesh.computeWorldMatrix(true);
       const ndc = Vector3.TransformCoordinates(
         mesh.getBoundingInfo().boundingBox.centerWorld,

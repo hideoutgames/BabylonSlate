@@ -17,6 +17,7 @@ import {
   EDITOR_CANVAS_COLOR_SCHEME,
   applyViewportJoystickSteer,
   syncEditorPlayState,
+  syncSceneRenderTransforms,
   type EditorCameraBounds2D,
   type EngineHandle,
 } from "@haptic/render";
@@ -691,6 +692,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         const mesh = engineRef.current?.editor?.sync.meshForActor(componentId);
         const camera = mesh?.getScene().activeCamera;
         if (!mesh || !camera) return null;
+        // As the next frame draws it: render transforms are synced before every frame, not on each pose change.
+        syncSceneRenderTransforms(mesh.getScene());
         mesh.computeWorldMatrix(true);
         const ndc = Vector3.TransformCoordinates(
           mesh.getBoundingInfo().boundingBox.centerWorld,

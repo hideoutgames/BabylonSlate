@@ -14,6 +14,7 @@ export { installDirectViewReadSync, setDirectViewPresentationEnabled, syncDirect
 export { applyClipboardWrite, applyOpenUrl } from "./browser-requests";
 export { sceneRenderTargetCaptures, RenderTargetCaptures } from "./render-target-capture";
 export { setSceneRenderSettings } from "./scene-render-mode";
+export { syncSceneRenderTransforms } from "./render-transform";
 export type { RenderShadingSettings } from "./render-settings";
 export { sceneWaterQuality, sceneWaterQualityRevision, sceneWaterQualityDeviceClamp } from "./render-settings";
 export { clampWaterQualityToDevice, type WaterQualityDeviceClamp, type WaterDeviceCapabilities, type WaterDeviceView } from "./water-quality-device";
