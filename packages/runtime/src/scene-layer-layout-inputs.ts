@@ -11,6 +11,12 @@ const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "fil
 const isLayoutValue = (value: unknown): boolean =>
   typeof value === "string" || typeof value === "boolean" || typeof value === "number" && Number.isFinite(value);
 
+/** A component's slot data and padding (`layoutSlot`, `layoutPadding`) as the layout reads them, undefined at defaults. */
+const componentLayoutBlocks = (component: ActorComponent) => ({
+  layoutSlot: normalizeOverlayLayoutSlot(component.getVariable("layoutSlot")),
+  layoutPadding: normalizeOverlayLayoutPadding(component.getVariable("layoutPadding")),
+});
+
 /** The variables of a component that its layout reads, by name. */
 export function layoutProperties(component: ActorComponent): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
@@ -18,6 +24,9 @@ export function layoutProperties(component: ActorComponent): Record<string, unkn
     const value = component.getVariable(key);
     if (isLayoutValue(value)) properties[key] = value;
   }
+  const { layoutSlot, layoutPadding } = componentLayoutBlocks(component);
+  if (layoutSlot) properties.layoutSlot = layoutSlot;
+  if (layoutPadding) properties.layoutPadding = layoutPadding;
   return properties;
 }
 
@@ -28,7 +37,8 @@ export function sameLayoutProperties(component: ActorComponent, recorded: Readon
     // A recorded value is never undefined, so an unset key compares as undefined on both sides.
     if ((isLayoutValue(value) ? value : undefined) !== recorded[key]) return false;
   }
-  return true;
+  const { layoutSlot, layoutPadding } = componentLayoutBlocks(component);
+  return sameLayoutBlock(layoutSlot, recorded.layoutSlot as object | undefined) && sameLayoutBlock(layoutPadding, recorded.layoutPadding as object | undefined);
 }
 
 export const actorLayoutName = (actor: Actor): string => String(actor.getVariable("name") ?? "");

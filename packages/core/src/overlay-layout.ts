@@ -1,4 +1,4 @@
-import { overlayLayoutPaddingOf, overlayLayoutSlotOf, overlaySlotAlignmentFromBox, overlaySlotParent, overlaySlotParentUsesPadding, isOverlayScaleSizedClass, type OverlaySlotHorizontalAlignment, type OverlaySlotVerticalAlignment } from "./overlay-slot";
+import { overlayComponentPaddingOf, overlayComponentSlotOf, overlayLayoutPaddingOf, overlayLayoutSlotOf, overlaySlotAlignmentFromBox, overlaySlotParent, overlaySlotParentComponent, overlaySlotParentUsesPadding, isOverlayScaleSizedClass, type OverlaySlotHorizontalAlignment, type OverlaySlotVerticalAlignment } from "./overlay-slot";
 import { identitySerializedTransform, isSceneLayerAnchorActor, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
 import { parseJoystick2DProperties } from "./joystick2d";
 import { parsePainter2DProperties } from "./painter2d";
@@ -80,7 +80,7 @@ type Node = {
   key: string; actor: SerializedActor; component?: SerializedComponent; classId: string; props: OverlayLayoutProperties;
   local: SerializedTransform; parent: Node | null; actualParent: Node | null; children: Node[]; proxy?: Node;
   native: [number, number]; desired: [number, number]; size: [number, number]; world?: Pose; managed: boolean;
-  /** An actor node placed by its slot parent (`overlaySlotParent`): it never inherits that parent's scale. */
+  /** A node placed by its slot parent (`overlaySlotParent`, `overlaySlotParentComponent`): it never inherits that parent's scale. */
   slotted: boolean;
 };
 function nativeSize(component: SerializedComponent, options: OverlayLayoutOptions): [number, number] {
@@ -128,8 +128,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const ppu = positive(options.pixelsPerUnit, 100) || 100;
   const sourceById = new Map<string, SerializedActor>();
   for (const actor of source) if (!sourceById.has(actor.id)) sourceById.set(actor.id, actor);
+  // Slotted actors by id, slotted components by layout key.
   const slotted = new Set<string>();
-  for (const actor of source) if (overlaySlotParent(actor, id => sourceById.get(id))) slotted.add(actor.id);
+  for (const actor of source) {
+    if (overlaySlotParent(actor, id => sourceById.get(id))) slotted.add(actor.id);
+    const componentById = new Map(actor.components.map(c => [c.id, c]));
+    for (const component of actor.components) if (overlaySlotParentComponent(component, id => componentById.get(id))) slotted.add(overlayLayoutKey(actor.id, component.id));
+  }
   const hasLayout = slotted.size > 0 || source.some(a => a.components.some(c => isOverlayLayoutClass(c.classId)));
   if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map() };
   const anchorActors = new Set(source.filter(isSceneLayerAnchorActor).map(actor => actor.id));
@@ -140,7 +145,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     nodes.set(node.key, node); actorNodes.set(actor.id, node);
     for (const component of actor.components) {
       const key = overlayLayoutKey(actor.id, component.id);
-      nodes.set(key, { key, actor, component, classId: component.classId, props: parseOverlayLayoutProperties(component.properties, component.classId), local: component.transform!, parent: node, actualParent: node, children: [], native: nativeSize(component, options), desired: [1, 1], size: [1, 1], managed: false, slotted: false });
+      nodes.set(key, { key, actor, component, classId: component.classId, props: parseOverlayLayoutProperties(component.properties, component.classId), local: component.transform!, parent: node, actualParent: node, children: [], native: nativeSize(component, options), desired: [1, 1], size: [1, 1], managed: false, slotted: slotted.has(key) });
     }
   }
   // Anchor carriers are Outliner-only. Their descendants use the nearest
@@ -226,12 +231,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const slotDefaults = (box: Node): [OverlaySlotHorizontalAlignment, OverlaySlotVerticalAlignment] =>
     isVirtualizedOverlayClass(box.classId) || !isOverlayLayoutClass(box.classId) ? ["center", "center"]
       : [overlaySlotAlignmentFromBox("horizontal", box.props.horizontalAlignment), overlaySlotAlignmentFromBox("vertical", box.props.verticalAlignment)];
+  const slotOf = (n: Node) => n.component ? overlayComponentSlotOf(n.component) : overlayLayoutSlotOf(n.actor);
   const measured = new Set<string>();
   /** What a child takes in `parent`'s local units: a slotted child's own world size plus margins, unscaled by the parent. */
   function extent(parent: Node, child: Node): [number, number] {
     const size = measure(child);
     if (!child.slotted) return size;
-    const slot = overlayLayoutSlotOf(child.actor), [sx, sy] = worldScale(parent);
+    const slot = slotOf(child), [sx, sy] = worldScale(parent);
     return [(size[0] + slot.marginLeft + slot.marginRight) / (sx || 1), (size[1] + slot.marginTop + slot.marginBottom) / (sy || 1)];
   }
   function measure(n: Node): [number, number] {
@@ -274,12 +280,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     return resized;
   }
-  /** Place a slotted actor inside `cell` (centre and size in `parent`'s local units) by its slot data. */
+  /** Fill one axis of a slotted component by its size (text box, control, Painter); false when it takes none. */
+  function fillComponent(n: Node, axis: 0 | 1, size: number): boolean {
+    if (!n.component || !resizeComponent(n.component, axis, size / (Math.abs(n.local.scale[axis]) || 1), ppu)) return false;
+    n.native = nativeSize(n.component, options);
+    n.size = [n.props.widthMode === "fixed" ? n.props.width : n.native[0], n.props.heightMode === "fixed" ? n.props.height : n.native[1]];
+    n.desired = [n.size[0] * Math.abs(n.local.scale[0]), n.size[1] * Math.abs(n.local.scale[1])];
+    return true;
+  }
+  /** Place a slotted actor or component inside `cell` (centre and size in `parent`'s local units) by its slot data. */
   function arrangeSlotted(n: Node, parent: Node, center: [number, number], cell: [number, number], defaults: [OverlaySlotHorizontalAlignment, OverlaySlotVerticalAlignment],
     clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean) {
     if (arranged.has(n.key)) return;
     const P = parent.world ?? origin, psx = P.sx || 1, psy = P.sy || 1;
-    const slot = overlayLayoutSlotOf(n.actor);
+    const slot = slotOf(n);
     const h = slot.horizontalAlignment ?? defaults[0], v = slot.verticalAlignment ?? defaults[1];
     const availW = Math.max(0, cell[0] * Math.abs(psx) - slot.marginLeft - slot.marginRight);
     const availH = Math.max(0, cell[1] * Math.abs(psy) - slot.marginTop - slot.marginBottom);
@@ -287,25 +301,33 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const fill = [h === "fill" || n.props.widthMode === "fill", v === "fill" || n.props.heightMode === "fill"] as const;
     const target = [fill[0] ? availW : n.desired[0], fill[1] ? availH : n.desired[1]] as const;
     let allocation: [number, number] | undefined;
-    const scaled = n.actor.components.some(c => isOverlayScaleSizedClass(c.classId));
+    const scaled = n.component ? isOverlayScaleSizedClass(n.classId) : n.actor.components.some(c => isOverlayScaleSizedClass(c.classId));
+    const box = !!n.proxy || !!n.component && isOverlayLayoutClass(n.classId);
+    // What a component draws at scale 1 is its native size; an actor's is its own rectangle.
+    const base = () => n.component && !box ? n.native : n.size;
     for (const axis of [0, 1] as const) {
-      if (!fill[axis]) continue;
-      if (n.proxy) { allocation = [target[0], target[1]]; continue; }
-      if (!scaled && fillOwnComponents(n, axis, target[axis])) continue;
-      const size = n.size[axis];
+      if (!fill[axis]) {
+        // A scale-sized component with a Fixed width or height draws at that size.
+        if (n.component && !box && scaled && n.native[axis] > 0 && n.size[axis] !== n.native[axis]) { if (axis) own.sy *= n.size[1] / n.native[1]; else own.sx *= n.size[0] / n.native[0]; }
+        continue;
+      }
+      if (box) { allocation = [target[0], target[1]]; continue; }
+      if (!scaled && (n.component ? fillComponent(n, axis, target[axis]) : fillOwnComponents(n, axis, target[axis]))) continue;
+      const size = base()[axis];
       if (size > 0) { const scale = target[axis] / size * (Math.sign(axis ? own.sy : own.sx) || 1); if (axis) own.sy = scale; else own.sx = scale; }
     }
-    const w = allocation ? allocation[0] : n.size[0] * Math.abs(own.sx), hh = allocation ? allocation[1] : n.size[1] * Math.abs(own.sy);
+    const w = allocation ? allocation[0] : base()[0] * Math.abs(own.sx), hh = allocation ? allocation[1] : base()[1] * Math.abs(own.sy);
     const ox = (slot.marginLeft - slot.marginRight) / 2 + (h === "left" ? (w - availW) / 2 : h === "right" ? (availW - w) / 2 : 0);
     const oy = (slot.marginBottom - slot.marginTop) / 2 + (v === "top" ? (availH - hh) / 2 : v === "bottom" ? (hh - availH) / 2 : 0);
     const at = compose(P, { ...origin, x: center[0] + ox / psx, y: center[1] + oy / psy });
     arrange(n, P, allocation, undefined, clip, scrollAncestors, realized, { x: at.x, y: at.y, angle: P.angle + own.angle, sx: own.sx, sy: own.sy });
   }
-  /** A non-box slot parent's rectangle less its padding, in its local units. */
+  /** A non-box slot parent's (actor or component) rectangle less its padding, in its local units. */
   function paddedOwnCell(n: Node): { center: [number, number]; size: [number, number] } {
-    const pad = overlayLayoutPaddingOf(n.actor), sx = Math.abs(n.world?.sx ?? 1) || 1, sy = Math.abs(n.world?.sy ?? 1) || 1;
+    const pad = n.component ? overlayComponentPaddingOf(n.component) : overlayLayoutPaddingOf(n.actor);
+    const size = n.component ? n.native : n.size, sx = Math.abs(n.world?.sx ?? 1) || 1, sy = Math.abs(n.world?.sy ?? 1) || 1;
     return { center: [(pad.left - pad.right) / 2 / sx, (pad.bottom - pad.top) / 2 / sy],
-      size: [Math.max(0, n.size[0] - (pad.left + pad.right) / sx), Math.max(0, n.size[1] - (pad.top + pad.bottom) / sy)] };
+      size: [Math.max(0, size[0] - (pad.left + pad.right) / sx), Math.max(0, size[1] - (pad.top + pad.bottom) / sy)] };
   }
   function arrange(n: Node, parentPose: Pose, allocation?: [number, number], center?: [number, number], clip: OverlayLayoutRect | null = null, scrollAncestors: string[] = [], realized = true, slotWorld?: Pose) {
     if (arranged.has(n.key)) return;
@@ -356,8 +378,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     const defaults = slotDefaults(n);
     const mainFill = (c: Node) => c.slotted
-      ? (horizontal ? (overlayLayoutSlotOf(c.actor).horizontalAlignment ?? defaults[0]) === "fill" || c.props.widthMode === "fill"
-        : (overlayLayoutSlotOf(c.actor).verticalAlignment ?? defaults[1]) === "fill" || c.props.heightMode === "fill")
+      ? (horizontal ? (slotOf(c).horizontalAlignment ?? defaults[0]) === "fill" || c.props.widthMode === "fill"
+        : (slotOf(c).verticalAlignment ?? defaults[1]) === "fill" || c.props.heightMode === "fill")
       : (horizontal ? c.props.widthMode : c.props.heightMode) === "fill";
     const main = horizontal ? 0 : 1, mainSize = horizontal ? innerW : innerH;
     const fixed = children.reduce((sum, c) => sum + (mainFill(c) ? 0 : extent(n, c)[main]), 0);
@@ -374,7 +396,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const flows = childIndex.has(child);
       if (child.slotted && (!flows || n.classId === "actor" || !container || n.classId === "2DSpacerComponent")) {
         // Outside a box's flow (a plain slot parent, or a child that takes no flow slot): the whole content rectangle.
-        const cell = n.classId === "actor" && !n.proxy ? paddedOwnCell(n) : { center: [innerX - scrollX, innerY + scrollY] as [number, number], size: [innerW, innerH] as [number, number] };
+        const cell = n.classId === "actor" && !n.proxy || n.component && !container ? paddedOwnCell(n) : { center: [innerX - scrollX, innerY + scrollY] as [number, number], size: [innerW, innerH] as [number, number] };
         arrangeSlotted(child, n, cell.center, cell.size, defaults, childClip, ancestors, realized);
         continue;
       }
@@ -443,8 +465,10 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     // Layout preserves authored rotation; the logical parent may be a component proxy.
     if (node.parent !== node.actualParent) node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
-    // A slotted 2D Panel slices for the size it draws, not its local scale, which cancels its parent's.
-    if (node.slotted) for (const component of node.actor.components) {
+    // A slotted 2D Panel slices for the size it draws, not its local scale, which cancels its parent's. Components follow
+    // their actor here, so a slotted panel component, listed after it, takes its own size.
+    if (!node.slotted) continue;
+    for (const component of node.component ? [node.component] : node.actor.components) {
       if (component.classId !== "2DPanelComponent") continue;
       component.properties.layoutDestWidth = Math.abs(node.world.sx);
       component.properties.layoutDestHeight = Math.abs(node.world.sy);

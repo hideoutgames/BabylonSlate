@@ -117,8 +117,12 @@ const PROXY_CLASSES: ReadonlySet<string> = new Set<string>([...OVERLAY_SLOT_BOX_
 
 /** The alignment a slot parent gives children whose own is unset: its root layout box's alignment, else Center. */
 export function overlaySlotDefaultAlignment(parent: { components: readonly SlotComponent[] }): { horizontal: OverlaySlotHorizontalAlignment; vertical: OverlaySlotVerticalAlignment } {
-  const box = parent.components.find((component) => !component.destroyed && !component.parentId && PROXY_CLASSES.has(component.classId));
-  if (!box || box.classId === "2DVirtualizedListComponent" || box.classId === "2DVirtualizedGridComponent") return { horizontal: "center", vertical: "center" };
+  return overlayBoxSlotDefaults(parent.components.find((component) => !component.destroyed && !component.parentId && PROXY_CLASSES.has(component.classId)));
+}
+
+/** The alignment a box component gives the children that follow it; Center for any other parent and virtualized lists. */
+export function overlayBoxSlotDefaults(box: SlotComponent | undefined): { horizontal: OverlaySlotHorizontalAlignment; vertical: OverlaySlotVerticalAlignment } {
+  if (!box || !PROXY_CLASSES.has(box.classId) || box.classId === "2DVirtualizedListComponent" || box.classId === "2DVirtualizedGridComponent") return { horizontal: "center", vertical: "center" };
   return {
     horizontal: overlaySlotAlignmentFromBox("horizontal", boxAlignment(box.properties?.horizontalAlignment)),
     vertical: overlaySlotAlignmentFromBox("vertical", boxAlignment(box.properties?.verticalAlignment)),
@@ -130,13 +134,6 @@ export function resolvedOverlaySlotAlignment(actor: { layoutSlot?: unknown }, pa
   const slot = overlayLayoutSlotOf(actor), defaults = overlaySlotDefaultAlignment(parent);
   return { horizontal: slot.horizontalAlignment ?? defaults.horizontal, vertical: slot.verticalAlignment ?? defaults.vertical };
 }
-
-/**
- * A Prefab preview draws each Class component as an actor of that component's class, parented as the components are.
- * Components of one actor are never slotted, so neither are their stand-ins: the preview matches a placed instance.
- */
-const isComponentStandIn = (actor: SlotActor & { classId?: string }): boolean =>
-  actor.components.length === 1 && actor.components[0]!.classId === actor.classId;
 
 const isAnchorCarrier = (actor: SlotActor): boolean => {
   const components = live(actor);
@@ -159,8 +156,8 @@ function isHelper(actor: SlotActor, parent: SlotActor | undefined): boolean {
  * The slot parent that places `actor`, looking through 2D Anchor carriers as parenting does, or null when the actor is
  * free: its spatial parent draws no rectangle, or it is a helper (an anchor carrier, the interaction-only button).
  */
-export function overlaySlotParent<A extends SlotActor & { classId?: string }>(actor: A, actorById: (id: string) => A | undefined): A | null {
-  if (isAnchorCarrier(actor) || !actor.parentId || isComponentStandIn(actor)) return null;
+export function overlaySlotParent<A extends SlotActor>(actor: A, actorById: (id: string) => A | undefined): A | null {
+  if (isAnchorCarrier(actor) || !actor.parentId) return null;
   const direct = actorById(actor.parentId);
   if (isHelper(actor, direct)) return null;
   const seen = new Set([actor.id]);
@@ -171,3 +168,31 @@ export function overlaySlotParent<A extends SlotActor & { classId?: string }>(ac
   }
   return null;
 }
+
+type ComponentLike = { id: string; classId: string; parentId?: string | null; destroyed?: boolean; properties?: Readonly<Record<string, unknown>> };
+
+/** Whether a component class draws a rectangle that places its child components. */
+export const isOverlaySlotParentClass = (classId: string): boolean => SLOT_PARENT_CLASSES.has(classId);
+
+/** Whether a slot-parent component class places its children with its own Padding rather than a box's settings. */
+export const overlaySlotParentClassUsesPadding = (classId: string): boolean => SLOT_PARENT_CLASSES.has(classId) && !SLOT_BOX_CLASSES.has(classId);
+
+/**
+ * The parent component that places `component` inside one actor, as `overlaySlotParent` does for actors, or null:
+ * a root component, a parent that draws no rectangle, or a helper (Button, Focus Target, Mask, Anchor). Its slot data
+ * and padding are the component properties `layoutSlot` and `layoutPadding`.
+ */
+export function overlaySlotParentComponent<C extends ComponentLike>(component: C, componentById: (id: string) => C | undefined): C | null {
+  if (!component.parentId || HELPER_CLASSES.has(component.classId)) return null;
+  const parent = componentById(component.parentId);
+  return parent && !parent.destroyed && SLOT_PARENT_CLASSES.has(parent.classId) ? parent : null;
+}
+
+/** A component's slot data, with defaults. */
+export const overlayComponentSlotOf = (component: { properties?: Readonly<Record<string, unknown>> }): OverlayLayoutSlot =>
+  overlayLayoutSlotOf({ layoutSlot: component.properties?.layoutSlot });
+
+/** A component's padding for its slotted children, with defaults. */
+export const overlayComponentPaddingOf = (component: { properties?: Readonly<Record<string, unknown>> }): OverlayLayoutPadding =>
+  overlayLayoutPaddingOf({ layoutPadding: component.properties?.layoutPadding });
+

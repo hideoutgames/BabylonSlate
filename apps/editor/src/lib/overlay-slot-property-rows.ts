@@ -1,5 +1,11 @@
 import {
   normalizeOverlayLayoutPadding,
+  overlayBoxSlotDefaults,
+  overlayComponentPaddingOf,
+  overlayComponentSlotOf,
+  overlaySlotParentClassUsesPadding,
+  overlaySlotParentComponent,
+  type SerializedComponent,
   normalizeOverlayLayoutSlot,
   OVERLAY_PADDING_KEYS,
   OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
@@ -125,6 +131,72 @@ export function overlayPaddingPropertyRows(actors: readonly SerializedActor[], u
       });
     },
   }));
+}
+
+/**
+ * `next` with a slotted actor's stored X and Y put back: a transform edit over a selection that mixes free and slotted
+ * actors moves only the free ones (Z-Order, rotation and scale still apply to all).
+ */
+export function keepSlottedPosition(before: SerializedActor, next: SerializedActor, lookup: ActorLookup): SerializedActor {
+  if (!overlaySlotParent(before, lookup)) return next;
+  const [x, y] = before.transform.position, position = next.transform.position;
+  if (position[0] === x && position[1] === y) return next;
+  return { ...next, transform: { ...next.transform, position: [x, y, position[2]] } };
+}
+
+type ComponentUpdate = (property: string, value: unknown) => void;
+
+/**
+ * Slot rows of a component placed by its parent component (`overlaySlotParentComponent`), edited as its `layoutSlot`
+ * property: the same rows as an actor's, resolved the same way.
+ */
+export function componentSlotPropertyRows(actorId: string, component: SerializedComponent, siblings: readonly SerializedComponent[], update: ComponentUpdate): PropertyRow[] {
+  const byId = new Map(siblings.map((entry) => [entry.id, entry]));
+  const parent = overlaySlotParentComponent(component, (id) => byId.get(id));
+  if (!parent) return [];
+  const slot = overlayComponentSlotOf(component), defaults = overlayBoxSlotDefaults(parent);
+  const write = (next: Partial<OverlayLayoutSlot>) => update("layoutSlot", normalizeOverlayLayoutSlot({ ...overlayComponentSlotOf(component), ...next }));
+  const alignment = (axis: "horizontal" | "vertical", options: readonly string[]): PropertyRow => {
+    const key = axis === "horizontal" ? "horizontalAlignment" : "verticalAlignment";
+    return {
+      kind: "enum", id: `${actorId}-${component.id}-slot-${key}`, label: humanizePropertyLabel(key),
+      value: slot[key] ?? defaults[axis], defaultValue: defaults[axis],
+      options: options.map((value) => ({ value, label: humanizePropertyLabel(value) })),
+      onChange: (value) => write({ [key]: value === defaults[axis] ? undefined : value }),
+    };
+  };
+  return [
+    alignment("horizontal", OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS),
+    alignment("vertical", OVERLAY_SLOT_VERTICAL_ALIGNMENTS),
+    ...OVERLAY_SLOT_MARGIN_KEYS.map((key): PropertyRow => ({
+      kind: "number", id: `${actorId}-${component.id}-slot-${key}`, label: MARGIN_LABELS[key], value: slot[key], defaultValue: 0, min: 0,
+      onChange: (value) => write({ [key]: value }),
+    })),
+  ];
+}
+
+/** Padding rows of a slot-parent component without a layout box, edited as its `layoutPadding` property. */
+export function componentPaddingPropertyRows(actorId: string, component: SerializedComponent, update: ComponentUpdate): PropertyRow[] {
+  if (!overlaySlotParentClassUsesPadding(component.classId)) return [];
+  const padding = overlayComponentPaddingOf(component);
+  return OVERLAY_PADDING_KEYS.map((key): PropertyRow => ({
+    kind: "number", id: `${actorId}-${component.id}-padding-${key}`, label: PADDING_LABELS[key], value: padding[key], defaultValue: 0, min: 0,
+    onChange: (value) => update("layoutPadding", normalizeOverlayLayoutPadding({ ...overlayComponentPaddingOf(component), [key]: value })),
+  }));
+}
+
+/** A slotted component's transform rows: no Position, and Scale says what a Fill alignment sets (`slottedTransformRows`). */
+export function slottedComponentTransformRows(rows: readonly PropertyRow[], component: SerializedComponent, siblings: readonly SerializedComponent[]): PropertyRow[] {
+  const byId = new Map(siblings.map((entry) => [entry.id, entry]));
+  const parent = overlaySlotParentComponent(component, (id) => byId.get(id));
+  if (!parent) return [...rows];
+  const slot = overlayComponentSlotOf(component), defaults = overlayBoxSlotDefaults(parent);
+  const width = (slot.horizontalAlignment ?? defaults.horizontal) === "fill", height = (slot.verticalAlignment ?? defaults.vertical) === "fill";
+  return rows.filter((row) => !row.id.endsWith("-position")).map((row) => {
+    if (!row.id.endsWith("-scale") || !width && !height) return row;
+    if (width && height) return { ...row, disabled: true, status: "Fill sets the width and height" };
+    return { ...row, status: width ? "Fill sets the width" : "Fill sets the height" };
+  });
 }
 
 /**

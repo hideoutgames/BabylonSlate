@@ -28,7 +28,8 @@ describe("nested SceneLayer layout", () => {
   it("measures standalone visual bounds on request without arranging or cloning authored transforms", () => {
     const surface = component("surface", "2DTextureComponent", { textureGuid: "icon", paddingLeft: 4 });
     surface.transform!.position = [4, 2, 0];
-    const child = component("child", "2DMaterialComponent", {}, "surface");
+    // A Focus Target is never slotted, so it keeps its authored place under the surface.
+    const child = component("child", "2DFocusTargetComponent", {}, "surface");
     child.transform!.position = [1, 1, 0];
     const source = [actor("standalone", [surface, child])];
     source[0]!.transform.position = [5, 1, 0];
@@ -87,7 +88,9 @@ describe("nested SceneLayer layout", () => {
       component("column", "2DVerticalBoxComponent", { width: 4, height: 10 }, "scroll")]);
     root.transform.scale = [2, 3, 1];
     const scroll = resolveOverlayLayout([root]).entries.get("root/scroll")!.scroll!;
-    expect(scroll).toMatchObject({ viewport: { x: 0, y: -1.5, width: 8, height: 9 }, scaleX: 2, scaleY: 3, maxY: 7 });
+    // The column is slotted: its 4 × 10 is its own, a third of the scroll box's local height over its 3 inner units.
+    expect(scroll).toMatchObject({ viewport: { x: 0, y: -1.5, width: 8, height: 9 }, scaleX: 2, scaleY: 3 });
+    expect(scroll.maxY).toBeCloseTo(10 / 3 - 3);
   });
   it("arranges Outliner children with nested component boxes, weighted spacers and parent padding", () => {
     const source = [
@@ -244,13 +247,42 @@ describe("slotted children", () => {
     expect(result.entries.get("label/text")!.rect).toEqual({ x: 10, y: 0, width: 1, height: 0.5 });
   });
 
-  it("leaves a Prefab preview's component stand-ins where their components are", () => {
-    const standIn = (id: string, classId: string, parentId: string | null) =>
-      createActor(id, id, { classId, parentId, components: [component(id, classId, { wrapWidth: 100, wrapHeight: 50 })] });
-    const label = standIn("label", "2DTextComponent", "panel");
-    label.transform.position = [1, 2, 0];
-    const source = [standIn("panel", "2DPanelComponent", null), label];
-    expect(resolveOverlayLayout(source).actors).toBe(source);
+  it("slots a component under a slot-parent component of the same actor, keeping its own size in a scaled actor", () => {
+    const label = component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", verticalAlignment: "top", ...margins, marginRight: 0.25 } }, "hit");
+    label.transform!.position = [3, 3, -0.1];
+    const button = { ...actor("button", [component("hit", "2DButtonComponent", { layoutPadding: { left: 0, right: 0, top: 0.1, bottom: 0 } }), label]), transform: { position: [10, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] } };
+    const result = resolveOverlayLayout([button], { pixelsPerUnit: 100 });
+    const rect = result.entries.get("button/label")!.rect, laidOut = laid(result, "button").components.find(c => c.id === "label")!.transform!;
+    expect([rect.x, rect.y, rect.width, rect.height].map(value => Number(value.toFixed(6)))).toEqual([11.25, 0.65, 1, 0.5]);
+    expect(laidOut.position.map(value => Number(value.toFixed(6)))).toEqual([0.3125, 0.325, -0.1]);
+    expect(laidOut.scale).toEqual([0.25, 0.5, 1]);
+  });
+
+  it("fills a slotted component by size and slots a box component's children like actors", () => {
+    const fill = { horizontalAlignment: "fill" as const, ...margins, marginLeft: 0.5, marginRight: 0.5 };
+    const panelActor = { ...actor("panel", [
+      component("surface", "2DPanelComponent"),
+      component("caption", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: fill }, "surface"),
+      component("column", "2DVerticalBoxComponent", { width: 2, height: 1, horizontalAlignment: "end", layoutSlot: { verticalAlignment: "bottom", ...margins } }, "surface"),
+      component("row", "2DTextComponent", { wrapWidth: 50, wrapHeight: 20 }, "column"),
+    ]), transform: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] } };
+    const result = resolveOverlayLayout([panelActor], { pixelsPerUnit: 100 });
+    expect(laid(result, "panel").components.find(c => c.id === "caption")!.properties.wrapWidth).toBe(300);
+    expect(result.entries.get("panel/caption")!.rect).toEqual({ x: 0, y: 0, width: 3, height: 0.5 });
+    expect(result.entries.get("panel/column")!.rect).toEqual({ x: 0, y: -0.5, width: 2, height: 1 });
+    // The row follows the column's End alignment at its own 0.5 × 0.2 size.
+    const row = result.entries.get("panel/row")!.rect;
+    expect([row.x, row.y, row.width, row.height].map(value => Number(value.toFixed(6)))).toEqual([0.75, -0.1, 0.5, 0.2]);
+  });
+
+  it("places a Prefab preview's stand-ins as their components are placed in an instance", () => {
+    const slot = { horizontalAlignment: "left" as const, ...margins, marginLeft: 0.2 };
+    const instance = { ...actor("button", [component("hit", "2DPanelComponent"), component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: slot }, "hit")]),
+      transform: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] } };
+    const panelStandIn = createActor("hit", "hit", { classId: "2DPanelComponent", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] }, components: [component("hit", "2DPanelComponent")] });
+    const labelStandIn = createActor("label", "label", { classId: "2DTextComponent", parentId: "hit", layoutSlot: slot, components: [component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: slot })] });
+    expect(resolveOverlayLayout([panelStandIn, labelStandIn]).entries.get("label/label")!.rect)
+      .toEqual(resolveOverlayLayout([instance]).entries.get("button/label")!.rect);
   });
 
   it("keeps the children of actors that draw no rectangle free", () => {

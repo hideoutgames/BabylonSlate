@@ -91,7 +91,7 @@ import {
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
-import { overlayPaddingPropertyRows, overlaySlotPropertyRows, slottedTransformRows } from "../lib/overlay-slot-property-rows";
+import { keepSlottedPosition, overlayPaddingPropertyRows, overlaySlotPropertyRows, slottedTransformRows } from "../lib/overlay-slot-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   fontAssetHasFacetype,
@@ -941,7 +941,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       ? selectionTransformPropertyRows(
           spatialActors,
           transformMode,
-          (update) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : update(entry)),
+          (update) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : keepSlottedPosition(entry, update(entry), sceneActorById)),
           linkedScale,
         )
       : spatialTransformPropertyRows(
