@@ -396,7 +396,7 @@ test("a Mirror shows the sun's shadow on what only it shows with Reflection Shad
     await page.getByTestId("property-actor-position-x").press("Enter");
   };
 
-  // Off (the project's Medium shadows): the reflection draws the sun unshadowed, slab or not.
+  // Off (the seeded device's Medium shadows): the reflection draws the sun unshadowed, slab or not.
   const offWithSlab = await settled();
   expect((await mirrors()).sunShadowViews).toBe(0);
   await reflectionShadows(true);
