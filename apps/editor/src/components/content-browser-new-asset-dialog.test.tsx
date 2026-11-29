@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { ContentBrowserNewAssetDialog, ContentBrowserNewAssetMenu } from "./content-browser-new-asset-dialog";
 import { CONTENT_BROWSER_FOLDER_COLOR } from "./content-browser-folder-tile";
 import type { CreatableAssetType } from "../lib/content-browser-helpers";
+import { ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
 import { createExtensionSettings, normalizeExtensionContributions } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
 
@@ -223,7 +224,7 @@ describe("ContentBrowserNewAssetDialog", () => {
     expect(screen.queryByTestId("tree-row-GameInstance")).toBeNull();
   });
 
-  it("asks a Code asset for a Class Name and lists only Code parents; a Class lists Code assets too", () => {
+  it("asks a Code asset for a Class Name and lists every engine base and Code asset as parents; a Class lists Code assets too", () => {
     const classAssets = [
       { path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", parentClass: "Actor" } },
       { path: "assets/Door.code.hasset", header: { type: "Code", name: "Door", parentClass: "Actor" } },
@@ -232,11 +233,9 @@ describe("ContentBrowserNewAssetDialog", () => {
     expect(screen.getByText("Class Name")).toBeTruthy();
     expect(screen.getByRole("tree", { name: "Parent" })).toBeTruthy();
     expect(screen.getByTestId("tree-row-Door")).toBeTruthy();
-    // Engine bases of another lifecycle, and graph Classes, are no Code parents.
+    // Graph Classes are no Code parents; every engine base a Class can extend is.
     expect(screen.queryByTestId("tree-row-Hero")).toBeNull();
-    expect(screen.queryByTestId("tree-row-FunctionLibrary")).toBeNull();
-    expect(screen.queryByTestId("tree-row-BTTask")).toBeNull();
-    for (const id of ["Object", "Actor", "ActorComponent", "GameInstance"]) expect(screen.getByTestId(`tree-row-${id}`)).toBeTruthy();
+    for (const id of ENGINE_BASE_CLASSES) expect(screen.getByTestId(`tree-row-${id}`)).toBeTruthy();
     tap("Door");
     expect(onParentClassChange).toHaveBeenCalledWith("Door");
     rerender(

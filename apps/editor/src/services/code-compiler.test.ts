@@ -3,7 +3,7 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
-import { FEATURE_TEST_CODE_SOURCES } from "../lib/feature-test/code";
+import { FEATURE_TEST_CODE_SOURCES, featureTestCodeHopTree } from "../lib/feature-test/code";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
 import { compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
@@ -328,6 +328,38 @@ describe("the Feature Test's Code showcase", () => {
       expect(spinner.transform.rotation.y).not.toBe(0);
       const host = runtime.getWorld().getActors().find((entry) => entry.getVariable("name") === "Host")!;
       expect(host.components[0]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+describe("the Feature Test's Code Behaviour Tree task", () => {
+  it("rolls the actor its tree runs on for a second, then lets the tree's Wait run", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "FT_CodeHop", parent: "BTTask", source: FEATURE_TEST_CODE_SOURCES.FT_CodeHop }]);
+    expect(diagnostics).toEqual([]);
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playSceneGuid: "code-scene",
+      playScene: { ...createDefaultScene(), actors: [createActor("hopper", "Hopper", {
+        components: [{ id: "brain", classId: "BehaviourTreeComponent", properties: { treeGuid: "hop-tree" } }],
+      })] },
+      behaviourTrees: { "hop-tree": featureTestCodeHopTree() },
+    });
+    await runtime.loadScripts(bundles);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      const hopper = runtime.getWorld().getActors().find((actor) => actor.guid === "hopper")!;
+      const roll = () => ({ ...hopper.transform.rotation });
+      for (let index = 0; index < 30; index++) runtime.tick();
+      const rolling = roll();
+      expect(rolling).not.toEqual({ x: 0, y: 0, z: 0, w: 1 });
+      // Past the second the task succeeded and the Wait holds the actor still.
+      for (let index = 0; index < 40; index++) runtime.tick();
+      const resting = roll();
+      for (let index = 0; index < 10; index++) runtime.tick();
+      expect(roll()).toEqual(resting);
+      expect(resting).not.toEqual(rolling);
     } finally {
       runtime.stop();
     }
