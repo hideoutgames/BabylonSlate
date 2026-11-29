@@ -470,6 +470,38 @@ describe("DocumentProvider actions and route", () => {
     expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Hero");
   });
 
+  it("drops a deleted parent Class's rows from the open instances of its subclasses", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const gone = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Gone", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const goneRef = { kind: "graph" as const, path: gone.path, label: "Gone" };
+    await act(() => actions.openDocument(goneRef));
+    const goneGraph = actions.getOpenDocuments().find((doc) => doc.id === documentId(goneRef))!.content as SerializedGraph;
+    await act(() => actions.applyGraphChange(documentId(goneRef), { ...goneGraph, components: [createMeshComponent("gone-mesh", "cone")] }));
+    await act(() => actions.saveAll());
+    act(() => actions.closeDocument(documentId(goneRef)));
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    const scene = openScene(MAIN_SCENE_ID);
+    const mainClassId = classIdForGraphPath(MAIN_CLASS_FILE);
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...scene, actors: [...scene.actors, createActor("hero", "Hero", { classId: mainClassId })] }));
+    const mainRef = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    await act(() => actions.openDocument(mainRef));
+    const mainGraph = actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph;
+    await act(() => actions.applyGraphChange(documentId(mainRef), { ...mainGraph, components: [createMeshComponent("main-mesh", "box")] }));
+    expect(await act(() => actions.reparentClassDocument(documentId(mainRef), "Gone"))).toBeNull();
+    const heroSources = () => openScene(MAIN_SCENE_ID).actors.find((actor) => actor.id === "hero")!.components.map((component) => component.sourceId);
+    expect(heroSources()).toEqual(["gone-mesh", "main-mesh"]);
+
+    await act(async () => {
+      await registry.deleteAsset(gone.header.guid);
+      await actions.repairAfterAssetDelete(new Set([gone.header.guid]), new Set(["Gone"]));
+    });
+
+    expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Object");
+    expect(heroSources()).toEqual(["main-mesh"]);
+  });
+
   it("records a SceneLayer switcher entries edit for Undo and crash recovery", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));

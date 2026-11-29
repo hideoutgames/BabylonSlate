@@ -579,6 +579,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     setDocumentOpenError,
     closeDocumentsForPathsRef,
   });
+  const syncAllPrefabInstances = useCallback(() => editing.syncPrefabInstances(), [editing]);
   const { actions: fileOperationActions } = useAssetFileOperations({
     documentService,
     projectService,
@@ -598,6 +599,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     cancelDebouncedSave,
     scheduleDebouncedSave,
     saveProjectNow,
+    syncPrefabInstances: syncAllPrefabInstances,
   });
   // Effects after the deferred auto-save, before the open Texture Usage effect.
   const { actions: lifecycleActions, create: createLifecycle } = useProjectLifecycle({
