@@ -600,6 +600,9 @@ describe("FeatureTest starter", () => {
       "Feature Test scene script heard On Intro Line (Intro) through FT_Timeline", "FT_HUD script plays its own FT_HudPulse",
       // The HUD's rich text reveals on start; its Class hears each letter shown, then the reveal finish.
       "FT_UIRichText heard On Appear Finished (Markup)",
+      // A Global Event reaches its caller and the Game Instance, with its fields.
+      "Global Scored 5 from Interface Probe (Interface Probe)",
+      "Global Scored 5 from Interface Probe (Game Instance)",
     ],
     FT_World: ["FT_TimelineListener heard On Door Open (Door Loop)", "FT_SwingDoor heard On Swing Open (FT_DoorSwing)"],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.

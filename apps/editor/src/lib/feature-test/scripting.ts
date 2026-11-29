@@ -125,6 +125,13 @@ export const FEATURE_TEST_EASING_CURVE_CLASS = "FT_ScriptEaseSquare";
 const STREAMED_ROOM_NAME = "FT_StreamedRoom";
 const ZERO_ROTATOR = { pitch: 0, yaw: 0, roll: 0 };
 
+/** `FT_ScriptScored`, a Global Event: the Interface Probe calls it; the probe and the Game Instance receive it. */
+const SCORED_EVENT = "Scored";
+const SCORED_FIELDS = [
+  { name: "Points", typeId: "int" },
+  { name: "Source", typeId: "string" },
+] as const;
+
 const DESCRIBE_METHOD = "Describe";
 const DESCRIBE_PINS: GraphClassMemberPin[] = [{ name: "Label", typeId: "string", direction: "out" }];
 const WAVE_PINS: GraphClassMemberPin[] = [
@@ -199,6 +206,8 @@ interface ScriptingTypes {
   speedMode: { guid: string; members: Array<{ name: string; value: number }> };
   spinConfig: string;
   describable: string;
+  /** `FT_ScriptScored`, a Global Event (`SCORED_FIELDS`). */
+  scored: string;
   itemStats: string;
   itemsTree: string;
   /** Float, Vector and Color Curve assets; the Data Probe reads the Float one through its Curve Object. */
@@ -263,6 +272,9 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
   });
   const describable = await ctx.createAsset("ScriptInterface", TYPES_FOLDER, "FT_ScriptDescribable", {
     payload: (payload) => ({ ...payload, methods: [{ name: DESCRIBE_METHOD, pins: DESCRIBE_PINS }] }),
+  });
+  const scored = await ctx.createAsset("GlobalEvent", TYPES_FOLDER, "FT_ScriptScored", {
+    payload: (payload) => ({ ...payload, name: SCORED_EVENT, fields: SCORED_FIELDS.map((field) => ({ ...field })) }),
   });
   // The default Save Game takes its fields from this Data Definition and overrides one default.
   const progressFields = await saveDocumentGuid(ctx, "data-definition", DATA_FOLDER, newAssetFileName("DataDefinition", "FT_DataProgressFields"),
@@ -363,6 +375,7 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
     speedMode: { guid: speedMode.guid, members },
     spinConfig: spinConfig.guid,
     describable: describable.guid,
+    scored: scored.guid,
     itemStats,
     itemsTree,
     curves,
@@ -407,7 +420,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
   await saveSpinnerFast(ctx, types);
   await saveSpinnerStepped(ctx);
   await saveSceneWatcher(ctx);
-  await saveGameInstance(ctx);
+  await saveGameInstance(ctx, types);
   const interfaceProbe = await saveInterfaceProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const objectProbe = await saveObjectProbe(ctx, font, materials.surfaceInstance ?? null);
   const cameraShakeProbe = await saveCameraShakeProbe(ctx, await saveCameraShakes(ctx), font, materials.surfaceInstance ?? null);
@@ -678,6 +691,34 @@ function describeMember(id: string, interfaceGuid: string): GraphClassMember {
   return fnMember(id, DESCRIBE_METHOD, DESCRIBE_PINS, {
     implementsInterface: { assetGuid: interfaceGuid, methodName: DESCRIBE_METHOD },
   });
+}
+
+/** Global Scored (`kind` event) or Call Global Scored (`kind` call): its asset, name and fields. */
+function scoredNode(globalEventGuid: string, kind: "event" | "call", defaults: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    title: kind === "call" ? `Call Global ${SCORED_EVENT}` : `Global ${SCORED_EVENT}`,
+    globalEventGuid,
+    globalEventName: SCORED_EVENT,
+    pins: SCORED_FIELDS.map((field) => ({ ...field, direction: "in" })),
+    ...defaults,
+  };
+}
+
+/** Global Scored → `Global Scored <Points> from <Source> (<listener>)`, printed under `key`. */
+function scoredReceiver(globalEventGuid: string, prefix: string, x: number, y: number, key: string, listener: string) {
+  return {
+    nodes: [
+      gNode(`${prefix}-scored`, "globalEvent.event", x, y, scoredNode(globalEventGuid, "event")),
+      format(`${prefix}-scored-text`, x + 240, y + 160, `Global ${SCORED_EVENT} {points} from {source} (${listener})`),
+      printText(`${prefix}-scored-print`, x + 480, y, key, undefined, 8),
+    ],
+    edges: [
+      gExec(`${prefix}-scored`, `${prefix}-scored-print`),
+      gWire(`${prefix}-scored`, "Points", `${prefix}-scored-text`, fmtArg("points")),
+      gWire(`${prefix}-scored`, "Source", `${prefix}-scored-text`, fmtArg("source")),
+      gWire(`${prefix}-scored-text`, "out", `${prefix}-scored-print`, "inString"),
+    ],
+  };
 }
 
 function describeCall(interfaceGuid: string): Record<string, unknown> {
@@ -1172,7 +1213,9 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
  * exists and runs the `ft_stats` console command. On Game Loaded prints once
  * a Load Game, such as the Save Probe's, has restored the saved state.
  */
-async function saveGameInstance(ctx: FeatureTestContext): Promise<void> {
+async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes): Promise<void> {
+  // The Game Instance hears the Interface Probe's Global Scored as every receiver does: no target, no binding.
+  const scored = scoredReceiver(types.scored, "gi", 0, 860, "ft-script-global-game-instance", "Game Instance");
   const graph = classGraph({
     members: [GI_BOOTED, GI_OBJECT_CLASS, GI_OBJECT_TICKS],
     nodes: [
@@ -1201,8 +1244,10 @@ async function saveGameInstance(ctx: FeatureTestContext): Promise<void> {
       printText("stats-print", 3100, 240, "ft-game-stats", undefined, 8),
       gNode("game-loaded", "flow.event.gameLoaded", 0, 640),
       printText("restored-print", 220, 640, "ft-data-save-restored", "Save Game restored the Save Probe"),
+      ...scored.nodes,
     ],
     edges: [
+      ...scored.edges,
       ...gChain("init", "set-booted", "booted-log"),
       gExec("game-loaded", "restored-print"),
       ...gChain("first-scene", "scene-print", "settle", "zone-branch"),
@@ -1228,7 +1273,10 @@ async function saveGameInstance(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, CLASS.gameInstance, "GameInstance", graph);
 }
 
-/** Calls `Describe` on both Spinner Classes and reads Game Instance variables through a Cast. */
+/**
+ * Calls `Describe` on both Spinner Classes and reads Game Instance variables through a Cast, then calls the Global
+ * Event Scored, which it receives too, as does the Game Instance.
+ */
 async function saveInterfaceProbe(
   ctx: FeatureTestContext,
   types: ScriptingTypes,
@@ -1239,6 +1287,7 @@ async function saveInterfaceProbe(
     scaledMesh("prefab-mesh", "sphere", 0.7, materialGuid),
     textLabel("prefab-label", "Interface Probe", font, [0, 1, 0]),
   ];
+  const scored = scoredReceiver(types.scored, "probe", 0, 560, "ft-script-global-probe", "Interface Probe");
   const graph = classGraph({
     components,
     nodes: [
@@ -1256,9 +1305,12 @@ async function saveInterfaceProbe(
       getVarOn("get-object-class", GI_OBJECT_CLASS, CLASS.gameInstance, 1180, 340),
       format("report-text", 1400, 220, "Describe {fast} | {base} - Game Instance booted {booted}, object class {object}"),
       printText("report", 1640, 0, "ft-script-interface", undefined, 8),
+      gNode("call-scored", "globalEvent.call", 1880, 0, scoredNode(types.scored, "call", { "default:Points": 5, "default:Source": "Interface Probe" })),
+      ...scored.nodes,
     ],
     edges: [
-      ...gChain("begin", "settle", "assert-fast", "describe-fast", "describe-base", "as-game-instance", "assert-booted", "report"),
+      ...gChain("begin", "settle", "assert-fast", "describe-fast", "describe-base", "as-game-instance", "assert-booted", "report", "call-scored"),
+      ...scored.edges,
       gWire("get-booted", "value", "assert-booted", "condition"),
       gWire("find-fast", "out", "assert-fast", "object"),
       gWire("find-fast", "out", "describe-fast", "target"),
