@@ -2592,6 +2592,18 @@ describe("DocumentProvider unsaved new assets", () => {
     expect(documents().unsavedAssets).toEqual([]);
   });
 
+  it("reopens a closed unsaved asset behind the active tab from memory, as a Text Editor commit does", async () => {
+    const { actions, stats, statsId, disk } = await withUnsavedDefinition();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "" }, { activate: false }));
+
+    expect(documents().activeDocumentId).toBe(MAIN_SCENE_ID);
+    const reopened = documents().openDocuments.find((doc) => doc.id === statsId);
+    expect(reopened?.content).toMatchObject({ kind: "dataDefinition" });
+    expect(await disk.exists(stats.path)).toBe(false);
+  });
+
   it("writes an unsaved asset's open edits, never its creation content over them", async () => {
     const { actions, stats, statsId, disk } = await withUnsavedDefinition();
     await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
