@@ -92,7 +92,7 @@ async function start() {
   scenario = await startGraphScenario({
     scripts: [counter, idle, maker],
     actors: [createActor("maker-1", "Maker", { classId: "Maker" })],
-    runtime: { garbageCollectionIntervalTicks: 10_000 },
+    runtime: { garbageCollectionIntervalSeconds: 3600 },
   });
   const makerActor = scenario.runtime.getWorld().findActor("maker-1")!;
   const lifetime = (scenario.runtime as unknown as { objectLifetime: RuntimeObjectLifetime }).objectLifetime;

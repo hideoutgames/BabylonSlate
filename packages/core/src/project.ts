@@ -209,10 +209,11 @@ export interface ProjectSettings {
   /** Iterations in one tick that count as infinite when detection is on. */
   loopCount: number;
   /**
-   * Ticks between collection passes while Create Object objects exist or an
-   * actor was destroyed (Play, Preview Build and exported games).
+   * Real seconds between collection passes while Create Object objects exist or an
+   * actor was destroyed (Play, Preview Build and exported games); a pass slices its
+   * marking over frames. Range `GARBAGE_COLLECTION_INTERVAL_SECONDS`.
    */
-  garbageCollectionIntervalTicks: number;
+  garbageCollectionIntervalSeconds: number;
   /**
    * Editor only: Save All runs on its own (dirty documents and never-saved new
    * assets), `autoSaveIntervalMs` after the first unsaved change.
@@ -501,8 +502,8 @@ export type ActorDefaults = {
   generateOverlapEvents?: boolean;
   eventTick?: ActorEventTickMode;
   /**
-   * Tick Interval: seconds between the actor's Event Ticks; 0 runs Event Tick on every simulation
-   * step. Input events ignore it. Read through `normalizeActorTickInterval`.
+   * Tick Interval: seconds of game time between the actor's Event Ticks; 0 runs Event Tick on every
+   * frame. Input events ignore it. Read through `normalizeActorTickInterval`.
    */
   tickInterval?: number;
   /** Keep ticking while a script has paused the game (Set Game Paused). */
@@ -519,16 +520,6 @@ export const MAX_ACTOR_TICK_INTERVAL_SECONDS = 3600;
 export function normalizeActorTickInterval(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   return Math.min(MAX_ACTOR_TICK_INTERVAL_SECONDS, Math.max(0, value));
-}
-
-/**
- * Whole fixed steps between an actor's Event Ticks: the Tick Interval over the undilated fixed step,
- * rounded to the nearest step and never below 1, so an interval shorter than one step ticks every
- * step. The interval counts simulation steps, so time dilation stretches it as it stretches the step.
- */
-export function actorTickStride(tickIntervalSeconds: number, fixedStepSeconds: number): number {
-  if (!(tickIntervalSeconds > 0) || !(fixedStepSeconds > 0)) return 1;
-  return Math.max(1, Math.round(tickIntervalSeconds / fixedStepSeconds));
 }
 
 /**
@@ -577,7 +568,7 @@ export function resolveGameInstanceDefaults(
 /**
  * Resolve Actor Defaults along a Class chain ordered nearest first. The
  * nearest explicit value wins; engine base classes leave every flag enabled
- * except Tick On Pause, which is off, and tick every step (Tick Interval 0).
+ * except Tick On Pause, which is off, and tick every frame (Tick Interval 0).
  */
 export function resolveActorDefaults(
   chain: Iterable<ActorDefaults | undefined>,
@@ -627,8 +618,9 @@ export const DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS: SourceControlProjectSettin
 export const DEFAULT_PLAY_FRAME_CAP = 60;
 export const DEFAULT_INFINITE_LOOP_DETECTION = true;
 export const DEFAULT_LOOP_COUNT = 1_000_000;
-/** About one second at the default 60 Hz simulation step. */
-export const DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS = 60;
+/** Garbage Collection Interval bounds, in real seconds. */
+export const GARBAGE_COLLECTION_INTERVAL_SECONDS = { min: 0.1, max: 60 } as const;
+export const DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS = 1;
 /** Auto-Save Interval bounds and default, in minutes. */
 export const AUTO_SAVE_INTERVAL_MINUTES = { min: 1, max: 60, default: 2 } as const;
 
@@ -760,11 +752,13 @@ function normalizePositiveInt(value: unknown, fallback: number): number {
     : fallback;
 }
 
-/** A whole number of ticks, at least 1; shared by project loading, export and player boot. */
-export function normalizeGarbageCollectionIntervalTicks(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 1
-    ? Math.round(value)
-    : DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS;
+/**
+ * Seconds clamped to `GARBAGE_COLLECTION_INTERVAL_SECONDS`; anything but a positive finite number is the default.
+ * Shared by project loading, export and player boot.
+ */
+export function normalizeGarbageCollectionIntervalSeconds(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS;
+  return Math.min(GARBAGE_COLLECTION_INTERVAL_SECONDS.max, Math.max(GARBAGE_COLLECTION_INTERVAL_SECONDS.min, value));
 }
 
 /** Presentation default shared by project loading, export and player boot. */
@@ -912,7 +906,7 @@ export function normalizeProjectSettings(
       settings.loopCount >= 1
         ? Math.round(settings.loopCount)
         : DEFAULT_LOOP_COUNT,
-    garbageCollectionIntervalTicks: normalizeGarbageCollectionIntervalTicks(settings?.garbageCollectionIntervalTicks),
+    garbageCollectionIntervalSeconds: normalizeGarbageCollectionIntervalSeconds(settings?.garbageCollectionIntervalSeconds),
     autoSave: settings?.autoSave !== false,
     autoSaveIntervalMs: normalizeAutoSaveIntervalMs(settings?.autoSaveIntervalMs),
     playPreview: normalizePlayPreview(settings?.playPreview),

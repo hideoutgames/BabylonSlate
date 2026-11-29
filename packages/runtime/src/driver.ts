@@ -139,7 +139,7 @@ import { InsideFrustumWatches } from "./inside-frustum";
 import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import { SimulationBlocks } from "./simulation-blocks";
 import type { SimulationWaits } from "./simulation-waits";
-import { DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS, RuntimeObjectLifetime } from "./object-lifetime";
+import { DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS, RuntimeObjectLifetime } from "./object-lifetime";
 import { registerRuntimeSubsystems, type RuntimeComposition } from "./runtime-composition";
 import {
   createActorRealization,
@@ -586,7 +586,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.objectLifetime = new RuntimeObjectLifetime({
       world: () => this.world,
       roots: () => this.scriptRuntime.liveObjects(),
-      intervalTicks: () => options.garbageCollectionIntervalTicks ?? DEFAULT_GARBAGE_COLLECTION_INTERVAL_TICKS,
+      intervalSeconds: () => options.garbageCollectionIntervalSeconds ?? DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS,
       now: () => performance.now(),
     });
     this.objectLifetime.collector.addRootSource((visit) => this.scriptHost.latentFrames.forEach(visit));

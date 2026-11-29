@@ -35,7 +35,7 @@ export interface CodeAssetPayload {
   source: string;
   /** Whether the class's `tick` runs. */
   tickEnabled: boolean;
-  /** Seconds between ticks; 0 ticks every simulation step. */
+  /** Seconds of game time between ticks; 0 ticks every frame. */
   tickInterval: number;
   /** Class field values that replace the initialisers in `source`, by field name. */
   defaults: Record<string, unknown>;

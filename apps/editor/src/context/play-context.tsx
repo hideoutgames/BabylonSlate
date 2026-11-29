@@ -1282,7 +1282,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             frameCap={
               projectDocument?.settings.playFrameCap ?? DEFAULT_PLAY_FRAME_CAP
             }
-            garbageCollectionIntervalTicks={projectDocument?.settings.garbageCollectionIntervalTicks}
+            garbageCollectionIntervalSeconds={projectDocument?.settings.garbageCollectionIntervalSeconds}
             infiniteLoopDetection={
               projectDocument?.settings.infiniteLoopDetection ??
               DEFAULT_INFINITE_LOOP_DETECTION

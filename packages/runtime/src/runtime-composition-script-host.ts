@@ -212,7 +212,6 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getProjectVersion: () => projectVersion,
     getBuildNumber: () => buildNumber,
     getDeltaSeconds: () => rt.world.clock.dt,
-    tickIntervalDue: (stride, spawnOrder) => rt.ticks.intervalDue(stride, spawnOrder),
     getFrameCount: frameId,
     getTimeDilation: () => rt.timeDilation,
     setTimeDilation: (rate) => rt.setTimeDilation(rate),

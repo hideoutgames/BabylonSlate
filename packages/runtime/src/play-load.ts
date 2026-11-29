@@ -22,7 +22,7 @@ export function runtimeOptionsFromLoadControl(
   | "sessionGeneration"
   | "sessionMode"
   | "frameCap"
-  | "garbageCollectionIntervalTicks"
+  | "garbageCollectionIntervalSeconds"
   | "traceByteBudget"
   | "renderSettings"
   | "focusNavigation"
@@ -109,7 +109,7 @@ export function runtimeOptionsFromLoadControl(
     deferSceneLoadingPaint: true,
     deferSceneModelsReady: true,
     ...(msg.frameCap !== undefined ? { frameCap: msg.frameCap } : {}),
-    ...(msg.garbageCollectionIntervalTicks !== undefined ? { garbageCollectionIntervalTicks: msg.garbageCollectionIntervalTicks } : {}),
+    ...(msg.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: msg.garbageCollectionIntervalSeconds } : {}),
     ...(msg.traceByteBudget !== undefined ? { traceByteBudget: msg.traceByteBudget } : {}),
     renderSettings: msg.renderSettings,
     dataAssets: msg.dataAssets,

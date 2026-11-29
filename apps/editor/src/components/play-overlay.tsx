@@ -148,7 +148,7 @@ export interface PlayOverlayProps {
   /** Project `playFrameCap` applied once when the session starts. */
   frameCap?: number;
   /** Project Garbage Collection Interval, applied when the session starts. */
-  garbageCollectionIntervalTicks?: number;
+  garbageCollectionIntervalSeconds?: number;
   infiniteLoopDetection?: boolean;
   loopCount?: number;
   inputAssets?: import("@haptic/core").InputAssetDefinition[];
@@ -418,7 +418,7 @@ function PlayOverlayView({
   releaseInitialSources,
   sceneLayers,
   frameCap = DEFAULT_PLAY_FRAME_CAP,
-  garbageCollectionIntervalTicks,
+  garbageCollectionIntervalSeconds,
   infiniteLoopDetection,
   loopCount,
   inputAssets,
@@ -889,7 +889,7 @@ function PlayOverlayView({
     sceneLayers,
   };
   const initialFrameCapRef = useRef(frameCap);
-  const initialGarbageCollectionIntervalRef = useRef(garbageCollectionIntervalTicks);
+  const initialGarbageCollectionIntervalRef = useRef(garbageCollectionIntervalSeconds);
   const initialPauseOnPlayRef = useRef(pauseOnPlay);
   const initialPauseOnErrorsRef = useRef(pauseOnErrors);
   const onPausedAtRef = useRef(onPausedAt);
@@ -1019,7 +1019,7 @@ function PlayOverlayView({
           releaseInitialSources: sceneRef.current.releaseInitialSources,
           sceneLayers: sceneRef.current.sceneLayers,
           frameCap: initialFrameCapRef.current,
-          garbageCollectionIntervalTicks: initialGarbageCollectionIntervalRef.current,
+          garbageCollectionIntervalSeconds: initialGarbageCollectionIntervalRef.current,
           traceByteBudget: initialTraceByteBudgetRef.current,
           infiniteLoopDetection: initialInfiniteLoopDetectionRef.current,
           loopCount: initialLoopCountRef.current,

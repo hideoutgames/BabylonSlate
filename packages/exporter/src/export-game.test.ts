@@ -161,18 +161,20 @@ describe("exportGame", () => {
       expect(parseGameManifest(JSON.stringify(malformed)).playFrameCap).toBe(value === 24 ? 24 : 60);
     }
   });
-  it("writes the Garbage Collection Interval as a whole number of ticks", async () => {
+  it("writes the Garbage Collection Interval in seconds and reads an invalid one as the 1 s default", async () => {
     const result = await exportGame({
       platform: "web",
       bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS,
-      garbageCollectionIntervalTicks: 30, scripts: [], assets: [], playerFiles: stubPlayer(),
+      garbageCollectionIntervalSeconds: 2.5, scripts: [], assets: [], playerFiles: stubPlayer(),
     });
     if (!result.ok) throw new Error(result.error);
     const json = JSON.parse(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE)));
-    expect(json.garbageCollectionIntervalTicks).toBe(30);
-    expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalTicks).toBe(30);
-    json.garbageCollectionIntervalTicks = 0;
-    expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalTicks).toBe(60);
+    expect(json.garbageCollectionIntervalSeconds).toBe(2.5);
+    expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalSeconds).toBe(2.5);
+    json.garbageCollectionIntervalSeconds = 0;
+    expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalSeconds).toBe(1);
+    json.garbageCollectionIntervalSeconds = 600;
+    expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalSeconds).toBe(60);
   });
 
   it("ships gameplay Extension libraries and their assets in game.json for the player to load", async () => {

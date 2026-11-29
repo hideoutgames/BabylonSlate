@@ -40,13 +40,13 @@ These never keep an object alive:
 
 ## Collection
 
-Haptic checks which created objects are still reachable at the end of a tick, when no graph is running:
+Haptic checks which created objects are still reachable at the end of a frame, when no graph is running:
 
-- every **Garbage Collection Interval** ticks while created objects exist or an actor was destroyed (Project Settings > General; the default, 60 ticks, is about once a second),
+- every **Garbage Collection Interval** while created objects exist or an actor was destroyed (Project Settings > General; 0.1 to 60 seconds, default 1). The interval is real time, so it is the same at any frame rate, and time dilation and Set Game Paused do not change it,
 - when the main Scene changes,
-- and at the end of the tick in which [Collect Garbage](class/collect-garbage.md) or the `gc` [console command](../debugging/console.md) runs.
+- and at the end of the frame in which [Collect Garbage](class/collect-garbage.md) or the `gc` [console command](../debugging/console.md) runs.
 
-In a large world, a check started by the interval is spread over several ticks so that no single frame does all the work, and collects at the end of its last tick. A check from a Scene change, Collect Garbage or `gc` always completes in that tick. An object that something still references at the end of a check is never collected, whatever your graphs changed while the check was running.
+In a large world, a check started by the interval is spread over several frames so that no single frame does all the work, and collects at the end of its last frame. A check from a Scene change, Collect Garbage or `gc` always completes in that frame. An object that something still references at the end of a check is never collected, whatever your graphs changed while the check was running.
 
 `gc stats` in the console prints how many created objects are alive and what the last check found. `stat memory` shows the count and the time the last check took, and the [Profiler](../debugging/profiler.md) shows a **Garbage Collection** phase.
 

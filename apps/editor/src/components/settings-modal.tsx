@@ -20,6 +20,7 @@ import {
 } from "@haptic/editor-kit";
 import {
   AUTO_SAVE_INTERVAL_MINUTES,
+  GARBAGE_COLLECTION_INTERVAL_SECONDS,
   MAX_COLLISION_LAYERS,
   normalizeRenderEffectsSettings,
 } from "@haptic/core";
@@ -117,7 +118,7 @@ const PROJECT_ASSET_CREATE_OPTIONS: AssetCreateOptions = { ownerPath: null };
 
 // Label tooltips that also stay their control's screen-reader description.
 const INFINITE_LOOP_HINT = "Stops runaway scripts in Play and Preview. Off in release exports.";
-const GARBAGE_COLLECTION_HINT = "How often unreferenced Create Object objects are collected. 60 ticks is about one second.";
+const GARBAGE_COLLECTION_HINT = "How often unreferenced Create Object objects are collected, in real time at any frame rate.";
 
 const GENERIC_FONT_FALLBACKS = [
   "sans-serif",
@@ -510,18 +511,20 @@ export function SettingsModal({
               <Field className="settings-field">
                 <LabelHint hint={GARBAGE_COLLECTION_HINT}>
                   <FieldLabel htmlFor="settings-garbage-collection-interval">
-                    Garbage Collection Interval (Ticks)
+                    Garbage Collection Interval
                   </FieldLabel>
                 </LabelHint>
               <NumberField
                 id="settings-garbage-collection-interval"
-                min={1}
-                step={1}
+                min={GARBAGE_COLLECTION_INTERVAL_SECONDS.min}
+                max={GARBAGE_COLLECTION_INTERVAL_SECONDS.max}
+                step={0.1}
+                unit="s"
                 rejectOutOfRange
                 aria-describedby="settings-garbage-collection-description"
                 className="min-h-[var(--chrome-row,28px)]"
-                value={projectDocument.settings.garbageCollectionIntervalTicks}
-                onChange={(ticks) => updateProjectSettings({ garbageCollectionIntervalTicks: Math.max(1, Math.round(ticks)) })}
+                value={projectDocument.settings.garbageCollectionIntervalSeconds}
+                onChange={(seconds) => updateProjectSettings({ garbageCollectionIntervalSeconds: seconds })}
                 data-testid="settings-garbage-collection-interval"
               />
               <FieldDescription id="settings-garbage-collection-description" className="sr-only">

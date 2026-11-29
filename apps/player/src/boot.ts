@@ -535,7 +535,7 @@ function initializePlayer(
     frameCap: manifest.playFrameCap,
     // The view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
     frameSource: "host" as const,
-    garbageCollectionIntervalTicks: manifest.garbageCollectionIntervalTicks,
+    garbageCollectionIntervalSeconds: manifest.garbageCollectionIntervalSeconds,
     traceByteBudget: options.traceByteBudget,
     renderSettings: manifest.render,
     project: manifest.project,

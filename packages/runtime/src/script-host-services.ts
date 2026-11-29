@@ -154,16 +154,10 @@ export interface ScriptHostServices {
   getBuildNumber?(): number;
   /** The current frame's Delta Seconds: its real delta × time dilation. Absent outside a simulation. */
   getDeltaSeconds?(): number;
-  /**
-   * Whether an actor's Tick Interval of `stride` fixed steps comes due in the current frame, phased by its
-   * `spawnOrder` (`TickPipeline.intervalDue`). Absent outside a frame-driven simulation: the World tick index counts
-   * the steps instead.
-   */
-  tickIntervalDue?(stride: number, spawnOrder: number): boolean;
-  /** Frames finished since the session started. Absent outside a simulation. */
+  /** Logic frames finished since the session started. Absent outside a simulation. */
   getFrameCount?(): number;
   getTimeDilation?(): number;
-  /** Clamped to 0..8 like `slomo`; applies from the next tick. */
+  /** Clamped to 0..8 like `slomo`; applies from the next frame. */
   setTimeDilation?(rate: number): void;
   getGameTimeSeconds?(): number;
   getRealTimeSeconds?(): number;

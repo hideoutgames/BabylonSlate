@@ -427,7 +427,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
     ...settings,
     gameInstanceClass: CLASS.gameInstance,
     // Twice the default rate, so the Object Probe's created objects see more automatic passes.
-    garbageCollectionIntervalTicks: 30,
+    garbageCollectionIntervalSeconds: 0.5,
     editorUtilityObjects: [...new Set([...settings.editorUtilityObjects, CLASS.editorProbe])],
   }));
   refsByContext.set(ctx, { spinner, interfaceProbe, objectProbe, cameraShakeProbe, touchProbe, dataProbe, saveProbe, streamLoader, marker, roomGuid: room });

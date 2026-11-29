@@ -224,7 +224,7 @@ export type PlaySessionOptions = {
   /** Project `playFrameCap`; omitted or invalid → 60. */
   frameCap?: number;
   /** Project Garbage Collection Interval in ticks; omitted → 60. */
-  garbageCollectionIntervalTicks?: number;
+  garbageCollectionIntervalSeconds?: number;
   /** Engine Settings trace retention budget, captured when Play starts. */
   traceByteBudget?: number;
   onProfile?: (profile: PerformanceProfile) => void;

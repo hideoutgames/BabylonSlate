@@ -186,7 +186,7 @@ export function playLoadControl(options: {
   frameCap?: number;
   /** What paces a worker session's frames (`load.frameSource`). */
   frameSource?: "host" | "self";
-  garbageCollectionIntervalTicks?: number;
+  garbageCollectionIntervalSeconds?: number;
   traceByteBudget?: number;
   renderSettings?: Partial<import("@haptic/core").RenderProjectSettings>;
   project?: { name: string; version: string; buildNumber: number };
@@ -254,7 +254,7 @@ export function playLoadControl(options: {
     saveGame: options.saveGame,
     frameCap: options.frameCap,
     frameSource: options.frameSource,
-    ...(options.garbageCollectionIntervalTicks !== undefined ? { garbageCollectionIntervalTicks: options.garbageCollectionIntervalTicks } : {}),
+    ...(options.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: options.garbageCollectionIntervalSeconds } : {}),
     traceByteBudget: options.traceByteBudget,
     renderSettings: options.renderSettings,
     ...(options.project ? { project: options.project } : {}),

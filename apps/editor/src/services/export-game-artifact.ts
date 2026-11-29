@@ -288,7 +288,7 @@ export async function exportProjectGameArtifact(
     renderSettings,
     playFrameCap:
       exportDocument?.settings.playFrameCap ?? DEFAULT_PLAY_FRAME_CAP,
-    garbageCollectionIntervalTicks: exportDocument?.settings.garbageCollectionIntervalTicks,
+    garbageCollectionIntervalSeconds: exportDocument?.settings.garbageCollectionIntervalSeconds,
     touchMinTargetPx:
       exportDocument?.settings.touchMinTargetPx ?? 44,
     pixelsPerUnit: exportDocument?.settings.twoD.pixelsPerUnit ?? 100,

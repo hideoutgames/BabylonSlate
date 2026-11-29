@@ -1,6 +1,7 @@
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
 import { ActorComponent, type Actor, type EngineObject } from "@haptic/object-model";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
+import { advanceTickInterval, type TickIntervalSchedule } from "./tick-interval";
 import { isThenable } from "./tick-wait";
 
 /**
@@ -29,8 +30,8 @@ export interface CodeClassHost {
   ancestry(classId: string): readonly string[];
 }
 
-/** The per-object state of a Code instance: the instance and its tick interval accumulator. */
-type CodeInstance = { instance: Record<string, unknown>; tickElapsed: number; className: string };
+/** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
+type CodeInstance = TickIntervalSchedule & { instance: Record<string, unknown>; className: string };
 
 /**
  * The Code classes of one `ScriptHost`: each Code asset's `__define` by class id, the classes built
@@ -114,7 +115,8 @@ export class CodeClassTable {
 
   /**
    * Event Tick of a Code instance. `interval` > 0 (Tick Interval on a class that is not an Actor,
-   * whose interval the host already applies) sums the steps and runs `tick` once that much time passed.
+   * whose interval the host already applies) runs `tick` on the first frame at or past each interval
+   * (`advanceTickInterval`) with the game time since the last one.
    */
   tick(ctx: ScriptContext, interval: number): unknown {
     const self = ctx.self;
@@ -123,10 +125,9 @@ export class CodeClassTable {
     if (!state) return undefined;
     let deltaSeconds = ctx.deltaSeconds;
     if (interval > 0) {
-      state.tickElapsed += deltaSeconds;
-      if (state.tickElapsed + 1e-9 < interval) return undefined;
-      deltaSeconds = state.tickElapsed;
-      state.tickElapsed = 0;
+      // Phase 0: the first tick comes once one whole interval has passed.
+      deltaSeconds = advanceTickInterval(state, interval, 0, deltaSeconds);
+      if (deltaSeconds < 0) return undefined;
     }
     const fn = state.instance.tick;
     if (typeof fn !== "function") return undefined;
@@ -194,7 +195,7 @@ export class CodeClassTable {
       this.constructing = previous;
     }
     this.backFields(instance, self, classId);
-    const state: CodeInstance = { instance, tickElapsed: 0, className: this.entries.get(classId)!.className };
+    const state: CodeInstance = { instance, tickIntervalElapsed: 0, tickIntervalRemaining: 0, tickIntervalScheduled: 0, className: this.entries.get(classId)!.className };
     this.instances.set(self, state);
     return state;
   }

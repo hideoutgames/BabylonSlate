@@ -357,7 +357,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   value("compileOnSave", "general", "Compile On Save", onOff),
   value("infiniteLoopDetection", "general", "Infinite Loop Detection", onOff),
   value("loopCount", "general", "Loop Count", number),
-  value("garbageCollectionIntervalTicks", "general", "Garbage Collection Interval (Ticks)", number),
+  value("garbageCollectionIntervalSeconds", "general", "Garbage Collection Interval", withUnit("s")),
   namedList("editorUtilityObjects", "general", "Editor Utility Object", "Editor Utility Object Order", (document) => document.settings.editorUtilityObjects, classRef),
 
   value("sourceControl.mode", "sourceControl", "Mode", choice(SOURCE_CONTROL_MODES)),

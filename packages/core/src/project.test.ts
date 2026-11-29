@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  actorTickStride,
   resolveActorDefaults,
   resolveActorTags,
   resolveGameInstanceDefaults,
@@ -244,17 +243,6 @@ describe("project schema", () => {
     expect(resolveActorDefaults([{ tickInterval: 5000 }]).tickInterval).toBe(3600);
   });
 
-  it("turns a Tick Interval into whole fixed steps, rounding to the nearest and never below one", () => {
-    expect(actorTickStride(0, 0.25)).toBe(1);
-    expect(actorTickStride(0.1, 0.25)).toBe(1);
-    expect(actorTickStride(0.374, 0.25)).toBe(1);
-    expect(actorTickStride(0.375, 0.25)).toBe(2);
-    expect(actorTickStride(1, 0.25)).toBe(4);
-    expect(actorTickStride(0.1, 1 / 60)).toBe(6);
-    expect(actorTickStride(0.25, 1 / 60)).toBe(15);
-    expect(actorTickStride(1, 0)).toBe(1);
-  });
-
   it("gives actors the Tags of the nearest Class that sets them, an empty set being a choice", () => {
     expect(resolveActorTags([])).toEqual({ Tags: [] });
     expect(resolveActorTags([{ tickOnPause: true }, { properties: { actorTags: { Tags: [2, 2, 5] } } }])).toEqual({ Tags: [2, 5] });
@@ -312,10 +300,11 @@ describe("project schema", () => {
     });
   });
 
-  it("defaults the Garbage Collection Interval to 60 ticks and keeps a whole number of at least one", () => {
-    expect(normalizeProjectSettings(undefined).garbageCollectionIntervalTicks).toBe(60);
-    for (const [value, expected] of [[120, 120], [2.6, 3], [1, 1], [0, 60], [-4, 60], ["30", 60], [Number.NaN, 60]] as const) {
-      expect(normalizeProjectSettings({ garbageCollectionIntervalTicks: value as number }).garbageCollectionIntervalTicks).toBe(expected);
+  it("defaults the Garbage Collection Interval to 1 s and clamps a positive value to 0.1–60 s", () => {
+    expect(normalizeProjectSettings(undefined).garbageCollectionIntervalSeconds).toBe(1);
+    for (const [value, expected] of [[2.5, 2.5], [0.25, 0.25], [0.01, 0.1], [600, 60], [0, 1], [-4, 1], ["30", 1], [Number.NaN, 1],
+      [Number.POSITIVE_INFINITY, 1]] as const) {
+      expect(normalizeProjectSettings({ garbageCollectionIntervalSeconds: value as number }).garbageCollectionIntervalSeconds).toBe(expected);
     }
   });
 

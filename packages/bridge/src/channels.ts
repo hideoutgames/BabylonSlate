@@ -265,7 +265,7 @@ export type ControlMessage =
        */
       frameSource?: "host" | "self";
       /** Project Garbage Collection Interval, in ticks. */
-      garbageCollectionIntervalTicks?: number;
+      garbageCollectionIntervalSeconds?: number;
       /** Serialized trace retention budget in bytes for this session. */
       traceByteBudget?: number;
   renderSettings?: Partial<RenderProjectSettings>;

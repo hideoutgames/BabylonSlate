@@ -363,15 +363,20 @@ it.each([true, false])("offers the Auto-Save switch, with its interval usable on
   }
 });
 
-it("finds the Garbage Collection Interval and saves a whole number of ticks", () => {
+it("finds the Garbage Collection Interval and saves seconds within its range", () => {
   render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
   fireEvent.change(screen.getByTestId("settings-modal-search"), { target: { value: "garbage" } });
   fireEvent.click(screen.getByRole("button", { name: /Garbage Collection Interval/ }));
   const field = screen.getByTestId("settings-garbage-collection-interval") as HTMLInputElement;
-  expect(field.value).toBe("60");
-  fireEvent.change(field, { target: { value: "120" } });
+  expect(field.value).toBe("1 s");
+  fireEvent.change(field, { target: { value: "2.5" } });
   fireEvent.blur(field);
-  expect(updateProjectSettings).toHaveBeenLastCalledWith({ garbageCollectionIntervalTicks: 120 });
+  expect(updateProjectSettings).toHaveBeenLastCalledWith({ garbageCollectionIntervalSeconds: 2.5 });
+  updateProjectSettings.mockClear();
+  // Beyond 60 s is refused, not saved.
+  fireEvent.change(field, { target: { value: "90" } });
+  fireEvent.blur(field);
+  expect(updateProjectSettings).not.toHaveBeenCalled();
 });
 
 it("finds the trace budget and persists MiB edits as bytes", async () => {

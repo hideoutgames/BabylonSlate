@@ -229,8 +229,8 @@ describe("runtimeOptionsFromLoadControl", () => {
 
 describe("runtimeOptionsFromLoadControl", () => {
   it("passes the Garbage Collection Interval to the session only when the host sends one", () => {
-    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty", garbageCollectionIntervalTicks: 15 }).garbageCollectionIntervalTicks).toBe(15);
-    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty" })).not.toHaveProperty("garbageCollectionIntervalTicks");
+    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty", garbageCollectionIntervalSeconds: 15 }).garbageCollectionIntervalSeconds).toBe(15);
+    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "empty" })).not.toHaveProperty("garbageCollectionIntervalSeconds");
   });
 });
 
