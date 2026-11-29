@@ -1144,6 +1144,16 @@ export function findSceneShadowController(scene: Scene): SceneShadowController |
   return controllers.get(scene);
 }
 
+/**
+ * The caster walks (`ShadowMapRefresh.syncCasters`) `scene`'s shadow controller has run, and the casters they held,
+ * summed; zero without a controller, and none is made. Test tooling reads it around Engine frames to tell the frame's
+ * own walk from walks outside it.
+ */
+export function shadowCasterWalks(scene: Scene): { walks: number; casters: number } {
+  const journal = controllers.get(scene)?.journalDiagnostics();
+  return { walks: journal?.walks ?? 0, casters: journal?.casters ?? 0 };
+}
+
 /** Per-light rows for a read path; a Scene without an owner lists every light unsupported. */
 export function shadowLightDiagnostics(
   scene: Scene,
