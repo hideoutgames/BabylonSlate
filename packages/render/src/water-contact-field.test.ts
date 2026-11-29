@@ -500,6 +500,45 @@ describe("Water contact field", () => {
       forced.dispose(); field.dispose();
     });
 
+    it.each(["the worker", "the main thread"] as const)("uploads nothing once its windows are in while nothing moves, built at %s, and again for a move", async (where) => {
+      setup();
+      for (const x of [-9, 9]) for (const z of [-9, 9]) MeshBuilder.CreateBox(`post ${x} ${z}`, { width: 1, height: 4, depth: 1 }, scene).position.set(x, 0, z);
+      const float = MeshBuilder.CreateBox("float", { width: 1, height: 1, depth: 1 }, scene);
+      frame();
+      const worker = manualWorker();
+      const field = new WaterContactField(scene, flatSurface(scene, 0.3, () => 0, 1), { raster: where === "the worker" ? worker.client : null });
+      const engine = scene.getEngine();
+      const uploads = [vi.spyOn(engine, "updateRawTexture"), vi.spyOn(engine, "createRawTexture")];
+      const uploaded = () => uploads.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+      let now = 0, answered = 0;
+      /** One frame of a paused session's redraws: no game time, nothing moving, the worker answering in between. */
+      const redraw = async () => {
+        frame(); now += 500;
+        field.update(now);
+        while (worker.jobs.length > 0) { worker.answer(); answered++; }
+        await flush();
+      };
+      // A new body comes in within the frame budget, a window or two per frame.
+      let frames = 0;
+      for (; frames < 60 && (frames === 0 || field.queued > 0); frames++) await redraw();
+      expect(field.queued).toBe(0);
+      expect(frames).toBeLessThan(60);
+      // The worker builds every window when it works; the main thread builds them only without it.
+      expect(answered > 0).toBe(where === "the worker");
+      const settled = uploaded();
+      expect(settled).toBeGreaterThan(0);
+      for (let frame = 0; frame < 10; frame++) await redraw();
+      expect(uploaded()).toBe(settled);
+      // A moved object's neighbourhood comes in again, and then the uploads stop.
+      float.position.x += 0.6;
+      for (frames = 0; frames < 20 && (frames === 0 || field.queued > 0); frames++) await redraw();
+      expect(uploaded()).toBeGreaterThan(settled);
+      const moved = uploaded();
+      for (let frame = 0; frame < 5; frame++) await redraw();
+      expect(uploaded()).toBe(moved);
+      field.dispose();
+    });
+
     it("drops a result sent before a forced rebuild or settle, which builds those cells itself", async () => {
       setup();
       const box = MeshBuilder.CreateBox("float", { width: 1, height: 1, depth: 1 }, scene);
