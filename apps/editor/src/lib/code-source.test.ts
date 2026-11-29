@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileCodeAsset } from "./code-compile";
 import { codeLifecycleFor } from "./code-template";
+import { isCodeClassName, replaceSourceRange } from "./code-source";
 import { loadCodeTools } from "./code-tools";
 
 async function diagnose(source: string, parent = "Actor") {
@@ -77,3 +78,22 @@ export default class Door<T = number> extends Actor implements Options {
       .toEqual([["open", ["by:number:false", "label:string:true"], "Promise<void>", 11]]);
   });
 });
+
+describe("Code source edits from the Inspector", () => {
+  it("renames the class and changes its extends at their written ranges, leaving the rest", async () => {
+    const tools = await loadCodeTools();
+    const source = "// Door\nexport default class Door<T = string> extends Actor { beginPlay() { super.beginPlay(); } }\n";
+    const analysis = tools.analyze(source, "Actor");
+    const renamed = replaceSourceRange(source, analysis.classNameRange!, "Gate");
+    expect(renamed).toBe("// Door\nexport default class Gate<T = string> extends Actor { beginPlay() { super.beginPlay(); } }\n");
+    const reparented = replaceSourceRange(renamed, tools.analyze(renamed, "Actor").extendsRange!, "Lockable");
+    expect(reparented).toBe("// Door\nexport default class Gate<T = string> extends Lockable { beginPlay() { super.beginPlay(); } }\n");
+    expect(tools.analyze(reparented, "Lockable").diagnostics).toEqual([]);
+  });
+
+  it("takes only identifiers as Class Names", () => {
+    expect(["Door", "_door2", "$x"].map(isCodeClassName)).toEqual([true, true, true]);
+    expect(["2Door", "my door", "class", "", "Door-1"].map(isCodeClassName)).toEqual([false, false, false, false, false]);
+  });
+});
+

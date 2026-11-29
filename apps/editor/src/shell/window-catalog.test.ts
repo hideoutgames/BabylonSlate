@@ -117,6 +117,17 @@ describe("listDockWindows", () => {
     expect(primaryDockPanel("camera-shake")).toBe("camera-shake-preview");
   });
 
+  it("opens a Code asset on its Code window with the Inspector beside it", () => {
+    const windows = listDockWindows("code");
+    expect(windows.map((entry) => [entry.id, entry.component, entry.title])).toEqual([
+      ["code-source", "code-source", "Code"],
+      ["code-inspector", "code-inspector", "Inspector"],
+    ]);
+    expect(windows[1]).toMatchObject({ defaultPosition: { referencePanelId: "code-source", direction: "right", initialWidth: 320 } });
+    expect(primaryDockPanel("code")).toBe("code-source");
+    expect(isDockviewDocumentKind("code")).toBe(true);
+  });
+
   it("opens a Blend Space on its Grid, with Animations on the left and Preview above the Inspector on the right", () => {
     const windows = listDockWindows("blend-space");
     expect(windows.map((entry) => [entry.id, entry.title])).toEqual([
@@ -141,7 +152,7 @@ describe("listDockWindows", () => {
       "global-parameter-collection", "timeline", "timeline-clip-2d", "script-interface", "sprite", "sprite-animation",
       "tileset", "tilemap", "material", "material-function", "material-instance", "plugin-settings", "anim-graph-3d",
       "anim-graph-2d", "blend-space", "behaviour-tree", "audio", "save-game", "input-action", "audio-mixer",
-      "audio-channel", "sound-attenuation", "camera-shake", "particle-emitter", "particle-graph", "particle-system",
+      "audio-channel", "sound-attenuation", "camera-shake", "code", "particle-emitter", "particle-graph", "particle-system",
       "water", "render-target", "model", "skeleton", "animation", "skybox-creator", "trace", "texture", "font",
       "blackboard", "extension-asset",
     ] as const;
