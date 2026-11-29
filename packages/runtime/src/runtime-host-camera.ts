@@ -11,6 +11,8 @@ interface CameraHostDeps {
   camera: Pick<RuntimeCamera, "cameraActor" | "cameraComponent">;
   /** The main Scene's Layer Camera Width × Height. */
   sceneCameraBounds(): { width: number; height: number };
+  /** The running tick's pose time (`TickPipeline.tickPoseTimeMs`). */
+  tickPoseTimeMs(): number;
   emit(command: CommandMessage): void;
 }
 
@@ -33,7 +35,7 @@ export function createCameraHostBindings(deps: CameraHostDeps): Pick<ScriptHostS
       const next = updateLayerCameraState(camera.state, changes);
       if (sameLayerCameraState(next, camera.state)) return;
       camera.state = next;
-      deps.emit({ type: "sceneCamera", camera: { ...next }, bounds: { ...deps.sceneCameraBounds() } });
+      deps.emit({ type: "sceneCamera", camera: { ...next }, bounds: { ...deps.sceneCameraBounds() }, poseTimeMs: deps.tickPoseTimeMs() });
     },
     getSceneCameraManager: () => deps.world().sceneCameraManager,
     getMainSceneCamera: () => deps.world().currentScene?.camera ?? null,

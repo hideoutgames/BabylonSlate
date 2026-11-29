@@ -3,6 +3,7 @@ import {
   SNAPSHOT_DIRTY_FLAG_FULL,
   SNAPSHOT_DIRTY_FLAG_TRACKED,
   SNAPSHOT_FLAG_OVERLAY,
+  SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_FLAG_VISIBLE,
   SNAPSHOT_HEADER_FLOATS,
   SeqLockSnapshotPair,
@@ -99,6 +100,11 @@ export class SnapshotPublisher {
   /** Destroyed actors whose guid's pose leaves the composer unless a successor holds the guid. */
   private readonly departedPoses = new Set<Actor>();
   private readonly dirtySlotFrames = new Map<Actor, number>();
+  /**
+   * Actors whose next rows carry `SNAPSHOT_FLAG_POSE_JUMP`, with the publishes left to flag (`notePoseJump`). Their rows
+   * are rewritten in every flagged publish and the two after, so neither buffer keeps the bit.
+   */
+  private readonly poseJumps = new Map<Actor, number>();
   /** Reused by every descendant walk. */
   private readonly walkStack: Actor[] = [];
   /** Reused scratch: dirty actors in World order, removed row indices and inserted actors. */
@@ -244,6 +250,7 @@ export class SnapshotPublisher {
     this.dirtyPoses.clear();
     this.departedPoses.clear();
     this.dirtySlotFrames.clear();
+    this.poseJumps.clear();
     this.rowCandidates.clear();
     this.rowActors.length = 0;
     this.slotChecks.clear();
@@ -318,6 +325,14 @@ export class SnapshotPublisher {
   /** The pose time later writes carry; a write outside `advance()` (a Step, an edit) keeps the last one. */
   setPoseTime(milliseconds: number): void {
     this.poseTimeMs = Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds : 0;
+  }
+
+  /**
+   * The actor's pose does not follow on from its last one (the Teleport node): its rows in the next two publishes carry
+   * `SNAPSHOT_FLAG_POSE_JUMP`, so a renderer shows the pose instead of sweeping to it.
+   */
+  notePoseJump(actor: Actor): void {
+    this.poseJumps.set(actor, 2);
   }
 
   /** A tick's publish point: publish now, or keep its header for the burst's final write. */
@@ -505,6 +520,10 @@ export class SnapshotPublisher {
       this.dirtySlotFrames.clear();
     }
 
+    for (const actor of this.poseJumps.keys()) {
+      if (actor.destroyed) this.poseJumps.delete(actor);
+      else if (!this.dirtySlotFrames.has(actor)) this.dirtySlotFrames.set(actor, 1);
+    }
     const rows = this.rowActors;
     const dirtyView = this.snapshots.writerDirtyView();
     const nextSerial = (this._writes + 1) >>> 0;
@@ -585,6 +604,15 @@ export class SnapshotPublisher {
       poseTimeMs: this.poseTimeMs,
     });
     if (this.verifying) this.verifyFrame(buf, actors);
+    for (const [actor, remaining] of this.poseJumps) {
+      if (remaining > 1) {
+        this.poseJumps.set(actor, remaining - 1);
+        continue;
+      }
+      // The bit is in both buffers: the next two publishes write the row without it.
+      this.poseJumps.delete(actor);
+      if (!actor.destroyed) this.dirtySlotFrames.set(actor, Math.max(this.dirtySlotFrames.get(actor) ?? 0, 2));
+    }
     this.slotsRetired = false;
     this.snapshots.publish();
     this._writes += 1;
@@ -795,7 +823,8 @@ export class SnapshotPublisher {
     slot.scale = pose.scale;
     slot.flags =
       (actor.getVariable("visible") === false ? 0 : SNAPSHOT_FLAG_VISIBLE) |
-      (actor.sceneLayerId ? SNAPSHOT_FLAG_OVERLAY : 0);
+      (actor.sceneLayerId ? SNAPSHOT_FLAG_OVERLAY : 0) |
+      (this.poseJumps.has(actor) ? SNAPSHOT_FLAG_POSE_JUMP : 0);
     writeActorSlot(buf, row, slot, this.origin);
   }
 }

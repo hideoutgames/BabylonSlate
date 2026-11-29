@@ -381,6 +381,8 @@ export interface ScriptHostServices {
   ): void;
   /** Publish an explicit authored transform to its owning physics world. */
   teleportActor?(actor: Actor, options?: TeleportOptions): void;
+  /** The actor's new pose is a jump (the Teleport node): renderers show it at once, never interpolating to it. */
+  notePoseJump?(actor: Actor): void;
   changeScene?(scene: string): void;
   createSceneLayer?(
     assetGuid: string,

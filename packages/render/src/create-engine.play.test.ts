@@ -3029,6 +3029,41 @@ describe("Play createEngine view", () => {
     expect(frame(epoch + 17 * tickMs + 1)).toBeCloseTo(1.7, 6);
   });
 
+  it("moves the main Scene's Layer Camera between its tick poses at the time the frame shows the actors", () => {
+    const engine = sharedEngine();
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const { handle } = playHandle(engine);
+    const renderLoop = runRenderLoop.mock.calls[0]![0]!;
+    const tickMs = 1000 / 60;
+    const epoch = 1_732_000_000_000;
+    let frameMs = epoch;
+    const clock = vi.spyOn(frameClock, "frameEpochMs").mockImplementation(() => frameMs);
+    handles.push({ dispose: () => clock.mockRestore() });
+    const frame = (at: number) => {
+      frameMs = at;
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderLoop();
+      engine.onEndFrameObservable.notifyObservers(engine);
+      return { camera: handle.scene.activeCamera!.position.x, actor: handle.playVisualStates()[0]!.position[0] };
+    };
+    handle.applyCommand({ type: "assignMesh", slotId: 0, meshKind: "box", meshAssetGuid: null });
+    // A 2D follow camera: each tick moves the actor and the camera 0.1 on, both at that tick's pose time.
+    const shown: Array<{ camera: number; actor: number }> = [];
+    for (let tick = 1; tick <= 16; tick++) {
+      const poseTimeMs = epoch + tick * tickMs;
+      const snapshot = actorSnapshot(tick, tick * 0.1);
+      writeSnapshotHeader(snapshot, { frameId: tick, tickIndex: tick, actorCount: 1, scriptMs: 0, physicsMs: 0, poseTimeMs });
+      handle.pushSnapshot(snapshot);
+      handle.applyCommand({ type: "sceneCamera", camera: { x: tick * 0.1, y: 0, rotation: 0, zoom: 1 }, bounds: { width: 16, height: 9 }, poseTimeMs });
+      shown.push(frame(poseTimeMs + 1), frame(poseTimeMs + 1 + tickMs / 2));
+    }
+    expect(handle.scene.activeCamera!.name).toBe("playLayerCamera");
+    // Once the delay settles, the camera stays exactly on the actor it follows, frame after frame, half a tick apart.
+    for (const { camera, actor } of shown.slice(24)) expect(camera).toBeCloseTo(actor, 5);
+    const settled = shown.slice(24).map(({ camera }) => camera);
+    for (let index = 1; index < settled.length; index++) expect(settled[index]! - settled[index - 1]!).toBeCloseTo(0.05, 5);
+  });
+
   it("marks the session trail when its graphics context is lost and restored, and as it is disposed", () => {
     const engine = sharedEngine();
     const { handle } = playHandle(engine);
@@ -3292,7 +3327,7 @@ describe("Play createEngine view", () => {
         renderLoop();
         engine.onEndFrameObservable.notifyObservers(engine);
       };
-      handle.applyCommand({ type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 1 }, bounds: { width: 16, height: 9 } });
+      handle.applyCommand({ type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 1 }, bounds: { width: 16, height: 9 }, poseTimeMs: 0 });
       handle.pushSnapshot(actorSnapshot(1, 0));
       engine.onBeginFrameObservable.notifyObservers(engine);
       await handle.prewarmSceneMaterials();
@@ -4968,10 +5003,10 @@ describe("Play createEngine view", () => {
     handle.setSize(854, 360);
     const layerCamera = handle.scene.getCameraByName("playLayerCamera")!;
     // The default 16 x 9 Layer Camera is nearest three texels per design pixel: 854 x 360 pixels show 25.62 x 10.8 units.
-    handle.applyCommand({ type: "sceneCamera", camera: { x: 0, y: 0, rotation: 0, zoom: 1 }, bounds: { width: 16, height: 9 } });
+    handle.applyCommand({ type: "sceneCamera", camera: { x: 0, y: 0, rotation: 0, zoom: 1 }, bounds: { width: 16, height: 9 }, poseTimeMs: 0 });
     expect([layerCamera.orthoTop, layerCamera.orthoRight]).toEqual([expect.closeTo(5.4, 9), expect.closeTo(12.81, 9)]);
     // Zoom 2.8 on a 6.4 x 3.6 frame rounds to three design pixels per texel.
-    handle.applyCommand({ type: "sceneCamera", camera: { x: 0, y: 0, rotation: 0, zoom: 2.8 }, bounds: { width: 6.4, height: 3.6 } });
+    handle.applyCommand({ type: "sceneCamera", camera: { x: 0, y: 0, rotation: 0, zoom: 2.8 }, bounds: { width: 6.4, height: 3.6 }, poseTimeMs: 0 });
     expect([layerCamera.orthoTop, layerCamera.orthoRight]).toEqual([expect.closeTo(0.6, 9), expect.closeTo(854 / 600, 9)]);
     handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "cam", classId: "Actor" });
     handle.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "camera", meshAssetGuid: null, camera: { projectionMode: "orthographic", orthographicSize: 1 } });
@@ -4988,7 +5023,7 @@ describe("Play createEngine view", () => {
     const { handle } = playHandle(sharedEngine());
     const layerCamera = handle.scene.getCameraByName("playLayerCamera");
     expect(handle.scene.activeCamera).toBe(layerCamera);
-    handle.applyCommand({ type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 } });
+    handle.applyCommand({ type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 }, poseTimeMs: 0 });
     expect(layerCamera?.position.asArray()).toEqual([3, -1, -500]);
     expect(layerCamera?.orthoTop).toBeCloseTo(2.5);
     handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "cam", classId: "Actor" });

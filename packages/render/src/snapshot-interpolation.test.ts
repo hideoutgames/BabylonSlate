@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   SNAPSHOT_DIRTY_FLAG_TRACKED,
+  SNAPSHOT_FLAG_OVERLAY,
+  SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_FLAG_VISIBLE,
   markSnapshotDirtyRow,
   snapshotDirtyView,
@@ -19,10 +21,10 @@ const SPEED = 6;
 const EPOCH = 1_732_000_000_000;
 const CAPACITY = 4;
 
-/** Epoch-millisecond times are doubles good to about 0.25 µs, a few millionths of a 60 Hz tick. */
-const round = (value: number) => Math.round(value * 1e4) / 1e4;
+/** Epoch-millisecond times are doubles good to about 0.25 µs, a few hundred-thousandths of a 60 Hz tick. */
+const round = (value: number) => Math.round(value * 100) / 100;
 
-type Row = { slotId: number; x: number; y?: number; yaw?: number };
+type Row = { slotId: number; x: number; y?: number; yaw?: number; flags?: number };
 
 function snapshot(frameId: number, poseTimeMs: number, rows: readonly Row[], dirty?: { serial: number; rows: readonly number[] }): Float32Array {
   const buffer = new Float32Array(snapshotFloatCount(CAPACITY));
@@ -34,7 +36,7 @@ function snapshot(frameId: number, poseTimeMs: number, rows: readonly Row[], dir
       position: { x: row.x, y: row.y ?? 0, z: 0 },
       rotation: { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) },
       scale: { x: 1, y: 1, z: 1 },
-      flags: SNAPSHOT_FLAG_VISIBLE,
+      flags: SNAPSHOT_FLAG_VISIBLE | (row.flags ?? 0),
     });
   });
   if (dirty) {
@@ -149,104 +151,126 @@ describe("snapshot interpolation", () => {
     }
   });
 
+  /**
+   * Pushes one snapshot per tick from `rows(tick)`; each but the last is drawn by a frame one tick after its pose time,
+   * which sets the delay at one tick. The last waits for `at`, which draws later than every frame before.
+   */
+  function frames(sampler: SnapshotSampler, ticks: number, rows: (tick: number) => Row[], dirty?: (tick: number) => readonly number[]) {
+    for (let tick = 0; tick < ticks; tick++) {
+      const poseTime = EPOCH + tick * TICK_MS;
+      sampler.push(snapshot(tick + 1, poseTime, rows(tick), dirty ? { serial: tick + 1, rows: dirty(tick) } : undefined));
+      sampler.sample();
+      if (tick < ticks - 1) sampler.present(poseTime + TICK_MS);
+    }
+  }
+
+  /** The x of each row a frame shows `fraction` of a tick after the newest pose (the delay being one tick). */
+  function at(sampler: SnapshotSampler, ticks: number, fraction: number): number[] {
+    const sampled = sampler.sample()!;
+    sampler.present(EPOCH + (ticks - 1) * TICK_MS + TICK_MS * fraction);
+    return sampled.actors.slice(0, sampled.actorCount).map((actor) => round(actor.position.x));
+  }
+
   it("interpolates position and rotation between the two poses at the frame's time", () => {
     const sampler = new SnapshotSampler(CAPACITY);
-    sampler.push(snapshot(1, EPOCH, [{ slotId: 2, x: 0, yaw: 0 }]));
-    sampler.sample();
-    sampler.present(EPOCH + TICK_MS);
-    sampler.push(snapshot(2, EPOCH + TICK_MS, [{ slotId: 2, x: 1, yaw: Math.PI / 4 }]));
+    frames(sampler, 3, (tick) => [{ slotId: 2, x: tick, yaw: (tick * Math.PI) / 8 }]);
     const sampled = sampler.sample()!;
-    // The first frame set the delay at one tick, so a frame half a tick later shows the pair's midpoint.
-    const presented = sampler.present(EPOCH + TICK_MS * 1.5);
+    const presented = sampler.present(EPOCH + TICK_MS * 2.5);
     expect(presented).toMatchObject({ full: false, dirtyCount: 1, actorCount: 1 });
     expect(presented!.dirtyRows![0]).toBe(0);
     const actor = sampled.actors[0]!;
-    expect(actor.position.x).toBeCloseTo(0.5, 4);
-    expect(2 * Math.atan2(actor.rotation.y, actor.rotation.w)).toBeCloseTo(Math.PI / 8, 4);
+    expect(actor.position.x).toBeCloseTo(1.5, 4);
+    expect(2 * Math.atan2(actor.rotation.y, actor.rotation.w)).toBeCloseTo((3 * Math.PI) / 16, 4);
     expect(Math.hypot(actor.rotation.x, actor.rotation.y, actor.rotation.z, actor.rotation.w)).toBeCloseTo(1, 12);
   });
 
-  describe("shows a pose as it is, never swept across a gap", () => {
-    function settled(sampler: SnapshotSampler, frameMs: number): number {
-      sampler.sample();
-      sampler.present(frameMs);
-      return sampler.sample()!.actors[0]!.position.x;
-    }
+  it("smooths fast steady motion in any unit: a 2D sprite crossing 300 units a tick", () => {
+    const sampler = new SnapshotSampler(CAPACITY);
+    frames(sampler, 6, (tick) => [{ slotId: 0, x: tick * 300 }]);
+    const sampled = sampler.sample()!;
+    sampler.present(EPOCH + 5 * TICK_MS + TICK_MS * 0.5);
+    expect(sampled.actors[0]!.position.x).toBeCloseTo(1350, 0);
+  });
 
-    it("when the slot jumped far in one tick (a teleport, a respawn)", () => {
+  describe("shows a pose as it is, never swept across a gap", () => {
+    it("when a moving slot jumps far faster than it moved (a script snap or teleport)", () => {
       const sampler = new SnapshotSampler(CAPACITY);
-      sampler.push(snapshot(1, EPOCH, [{ slotId: 0, x: 0 }]));
-      settled(sampler, EPOCH + TICK_MS);
-      sampler.push(snapshot(2, EPOCH + TICK_MS, [{ slotId: 0, x: 100 }]));
-      expect(settled(sampler, EPOCH + TICK_MS * 1.5)).toBe(100);
+      // 0.1 a tick, then a 2-unit snap: far below any fixed distance, but twenty times the slot's speed.
+      frames(sampler, 6, (tick) => [{ slotId: 0, x: tick < 5 ? tick * 0.1 : 2.4 }]);
+      expect(at(sampler, 6, 0.5)).toEqual([2.4]);
+    });
+
+    it("when a slot steps from rest (grid movement)", () => {
+      const sampler = new SnapshotSampler(CAPACITY);
+      frames(sampler, 6, (tick) => [{ slotId: 0, x: tick < 5 ? 0 : 1 }]);
+      expect(at(sampler, 6, 0.5)).toEqual([1]);
+    });
+
+    it("when the worker marks the pose a jump, at the slot's own speed", () => {
+      const sampler = new SnapshotSampler(CAPACITY);
+      frames(sampler, 6, (tick) => [{ slotId: 0, x: tick, flags: tick === 5 ? SNAPSHOT_FLAG_POSE_JUMP : 0 }]);
+      expect(at(sampler, 6, 0.5)).toEqual([5]);
+      // The pose after carries on smoothly.
+      sampler.push(snapshot(7, EPOCH + TICK_MS * 6, [{ slotId: 0, x: 6 }]));
+      expect(at(sampler, 7, 0.5)).toEqual([5.5]);
+    });
+
+    it("for Scene Layer actors, which layout and scripts place in discrete steps", () => {
+      const sampler = new SnapshotSampler(CAPACITY);
+      frames(sampler, 6, (tick) => [{ slotId: 0, x: tick * 10, flags: SNAPSHOT_FLAG_OVERLAY }, { slotId: 1, x: tick * 10 }]);
+      expect(at(sampler, 6, 0.5)).toEqual([50, 45]);
     });
 
     it("when the slot was not in the previous pose, or its actor left it", () => {
       const sampler = new SnapshotSampler(CAPACITY);
-      sampler.push(snapshot(1, EPOCH, [{ slotId: 0, x: 0 }]));
-      settled(sampler, EPOCH + TICK_MS);
-      sampler.push(snapshot(2, EPOCH + TICK_MS, [{ slotId: 0, x: 1 }, { slotId: 1, x: 5 }]));
-      sampler.sample();
-      sampler.present(EPOCH + TICK_MS * 1.5);
-      expect(sampler.sample()!.actors.slice(0, 2).map((actor) => round(actor.position.x))).toEqual([0.5, 5]);
+      frames(sampler, 4, (tick) => (tick < 3 ? [{ slotId: 0, x: tick }] : [{ slotId: 0, x: tick }, { slotId: 1, x: 5 }]));
+      expect(at(sampler, 4, 0.5)).toEqual([2.5, 5]);
       // The despawn of slot 0's actor arrives: its next pose is another actor's, wherever it is.
       sampler.forgetSlot(0);
-      sampler.push(snapshot(3, EPOCH + TICK_MS * 2, [{ slotId: 0, x: 3 }, { slotId: 1, x: 6 }]));
-      sampler.sample();
-      sampler.present(EPOCH + TICK_MS * 2.5);
-      expect(sampler.sample()!.actors.slice(0, 2).map((actor) => round(actor.position.x))).toEqual([3, 5.5]);
+      sampler.push(snapshot(5, EPOCH + TICK_MS * 4, [{ slotId: 0, x: 3.5 }, { slotId: 1, x: 5 }]));
+      expect(at(sampler, 5, 0.5)).toEqual([3.5, 5]);
     });
 
     it("when the poses are on different timelines: far apart in time, a cleared buffer, or no pose time", () => {
       const sampler = new SnapshotSampler(CAPACITY);
-      sampler.push(snapshot(1, EPOCH, [{ slotId: 0, x: 0 }]));
-      settled(sampler, EPOCH + TICK_MS);
+      frames(sampler, 4, (tick) => [{ slotId: 0, x: tick }]);
       // A resume after a pause: the next pose stands for a second later.
-      sampler.push(snapshot(2, EPOCH + 1000, [{ slotId: 0, x: 2 }]));
-      expect(settled(sampler, EPOCH + 1000 + TICK_MS * 0.5)).toBe(2);
+      sampler.push(snapshot(5, EPOCH + 1000, [{ slotId: 0, x: 4 }]));
+      sampler.sample();
+      sampler.present(EPOCH + 1000 + TICK_MS * 0.5);
+      expect(round(sampler.sample()!.actors[0]!.position.x)).toBe(4);
       sampler.clear();
-      sampler.push(snapshot(3, EPOCH + 1000 + TICK_MS, [{ slotId: 0, x: 2.1 }]));
-      expect(settled(sampler, EPOCH + 1000 + TICK_MS * 1.5)).toBeCloseTo(2.1, 6);
+      sampler.push(snapshot(6, EPOCH + 1000 + TICK_MS, [{ slotId: 0, x: 5 }]));
+      sampler.sample();
+      sampler.present(EPOCH + 1000 + TICK_MS * 1.5);
+      expect(round(sampler.sample()!.actors[0]!.position.x)).toBe(5);
       // A host that stamps no pose time (0) is shown as published.
-      sampler.push(snapshot(4, 0, [{ slotId: 0, x: 2.2 }]));
+      sampler.push(snapshot(7, 0, [{ slotId: 0, x: 6 }]));
       sampler.sample();
       expect(sampler.present(EPOCH + 1000 + TICK_MS * 2)).toBeNull();
-      expect(sampler.sample()!.actors[0]!.position.x).toBeCloseTo(2.2, 6);
+      expect(round(sampler.sample()!.actors[0]!.position.x)).toBe(6);
     });
   });
 
   it("keeps moving through a re-posted pose, and moves no slot that holds still", () => {
     const sampler = new SnapshotSampler(CAPACITY);
-    sampler.push(snapshot(1, EPOCH, [{ slotId: 0, x: 0 }, { slotId: 1, x: 7 }]));
-    sampler.sample();
-    sampler.present(EPOCH + TICK_MS);
-    const second = snapshot(2, EPOCH + TICK_MS, [{ slotId: 0, x: 1 }, { slotId: 1, x: 7 }]);
-    sampler.push(second);
-    sampler.sample();
-    expect(sampler.present(EPOCH + TICK_MS * 1.25)?.dirtyCount).toBe(1);
+    frames(sampler, 3, (tick) => [{ slotId: 0, x: tick }, { slotId: 1, x: 7 }]);
+    expect(sampler.present(EPOCH + TICK_MS * 2.25)?.dirtyCount).toBe(1);
     // The host posts the same pose again (a realization marker): the frame after carries on between the same poses.
-    sampler.push(second);
-    const sampled = sampler.sample()!;
-    sampler.present(EPOCH + TICK_MS * 1.75);
-    expect(sampled.actors[0]!.position.x).toBeCloseTo(0.75, 4);
-    expect(sampled.actors[1]!.position.x).toBe(7);
+    sampler.push(snapshot(3, EPOCH + TICK_MS * 2, [{ slotId: 0, x: 2 }, { slotId: 1, x: 7 }]));
+    expect(at(sampler, 3, 0.75)).toEqual([1.75, 7]);
   });
 
   it("settles a slot that was moving when a dirty-row snapshot leaves its row out", () => {
     const sampler = new SnapshotSampler(CAPACITY);
-    sampler.push(snapshot(1, EPOCH, [{ slotId: 0, x: 0 }, { slotId: 1, x: 0 }], { serial: 1, rows: [0, 1] }));
-    sampler.sample();
-    sampler.present(EPOCH + TICK_MS);
-    sampler.push(snapshot(2, EPOCH + TICK_MS, [{ slotId: 0, x: 1 }, { slotId: 1, x: 0 }], { serial: 2, rows: [0] }));
-    sampler.sample();
-    sampler.present(EPOCH + TICK_MS * 1.5);
-    expect(sampler.sample()!.actors[0]!.position.x).toBeCloseTo(0.5, 4);
-    // Only slot 1 moved in the next snapshot; slot 0's row is not in its list and must still reach x = 1.
-    sampler.push(snapshot(3, EPOCH + TICK_MS * 2, [{ slotId: 0, x: 1 }, { slotId: 1, x: 2 }], { serial: 3, rows: [1] }));
+    // Slot 0 moves for three ticks, slot 1 stays; each snapshot lists only the rows that changed.
+    frames(sampler, 3, (tick) => [{ slotId: 0, x: tick }, { slotId: 1, x: 0 }], (tick) => (tick === 0 ? [0, 1] : [0]));
+    expect(at(sampler, 3, 0.5)).toEqual([1.5, 0]);
+    // Only slot 1 moved in the next snapshot; slot 0's row is not in its list and must still reach x = 2.
+    sampler.push(snapshot(4, EPOCH + TICK_MS * 3, [{ slotId: 0, x: 2 }, { slotId: 1, x: 2 }], { serial: 4, rows: [1] }));
     const sampled = sampler.sample()!;
     expect(sampled.full).toBe(false);
     expect([...sampled.dirtyRows!.subarray(0, sampled.dirtyCount)].sort()).toEqual([0, 1]);
-    sampler.present(EPOCH + TICK_MS * 2.5);
-    expect(sampled.actors.slice(0, 2).map((actor) => round(actor.position.x))).toEqual([1, 1]);
+    expect(at(sampler, 4, 0.5)).toEqual([2, 2]);
   });
 });

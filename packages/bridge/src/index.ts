@@ -13,6 +13,7 @@ export {
 } from "./layout";
 export {
   SNAPSHOT_FLAG_OVERLAY,
+  SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_FLAG_VISIBLE,
   applySnapshotTick,
   isPublishedSnapshot,

@@ -27,4 +27,5 @@ Moves and turns the actor at once, without sweeping through what lies between.
 - Leave **Target** unconnected to use the actor running the graph; the pin shows **Self**.
 - Location and rotation are relative to the parent for an attached actor, as [Set Actor Location](set-actor-location.md) is.
 - A physics body keeps its velocity unless **Reset Velocity** is on.
+- Play draws moving actors smoothly between simulation steps. A teleported actor skips that smoothing and is drawn at its destination at once, so use **Teleport** rather than [Set Actor Location](set-actor-location.md) for an instant move such as a respawn.
 - If **Target** is empty when the node runs, nothing happens and an error is logged.

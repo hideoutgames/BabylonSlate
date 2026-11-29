@@ -47,6 +47,12 @@ export interface Quat {
 export const SNAPSHOT_FLAG_VISIBLE = 1;
 /** Snapshot `flags` bit 1: actor is a SceneLayer HUD overlay (not the world Scene). */
 export const SNAPSHOT_FLAG_OVERLAY = 2;
+/**
+ * Snapshot `flags` bit 2: the pose does not follow on from the slot's previous one (the Teleport node), so a renderer
+ * shows it as it is instead of interpolating from the last. Set for two publishes, the dirty-row window, so a reader
+ * that skipped one still sees it.
+ */
+export const SNAPSHOT_FLAG_POSE_JUMP = 4;
 
 export interface ActorSlot {
   slotId: number;

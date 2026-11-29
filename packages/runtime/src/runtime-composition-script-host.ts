@@ -81,6 +81,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     }),
     createObject: (classId) => rt.createScriptedObject(classId),
     collectGarbage: () => rt.objectLifetime.request(),
+    notePoseJump: (actor) => rt.snapshots.notePoseJump(actor),
     ...createActorHostBindings({
       world: () => rt.world,
       stopped: () => rt.stopped,
@@ -247,6 +248,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       layers: rt.layers,
       camera: rt.camera,
       sceneCameraBounds: () => rt.playScene?.settings.cameraBounds2D ?? createDefaultSceneSettings().cameraBounds2D,
+      tickPoseTimeMs: () => rt.ticks.tickPoseTimeMs,
       emit,
     }),
     ...createScenePostProcessHostBindings({ world: () => rt.world, emit, frameId }),

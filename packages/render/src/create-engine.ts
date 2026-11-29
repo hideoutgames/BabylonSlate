@@ -154,6 +154,7 @@ import { setupDefaultViewport } from "./viewport";
 import { createWorldLayerCamera } from "./world-layer-camera";
 import { RenderScheduler } from "./render-scheduler";
 import { frameClockMs, frameEpochMs } from "./frame-clock";
+import type { LayerCameraState } from "@haptic/core";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
 import { CommandSourcePreparation } from "./command-source-preparation";
 import {
@@ -384,6 +385,8 @@ const RENDER_CPU_MEAN_FRAMES = 30;
 const RENDER_RESET_IDLE_MS = 3000;
 /** Snapshot slots before the game runtime installs its layout (`SnapshotSampler.installLayout`). */
 const INITIAL_SNAPSHOT_CAPACITY = 256;
+/** Layer Camera poses further apart in time than this show at once, as snapshot poses do (`snapshot-sync.ts`). */
+const LAYER_CAMERA_MAX_SPAN_MS = 250;
 /** Render-loop passes (about ten seconds at 60 Hz) that frame-phase timing outlives its last `renderDiagnostics()` read. */
 const FRAME_PHASE_LEASE_FRAMES = 600;
 /**
@@ -980,6 +983,41 @@ function initializeEngine(
   // Play looks through the main Scene's Layer Camera until a camera actor is possessed.
   const worldLayerCamera = options.playMode ? createWorldLayerCamera(scene) : null;
   binding.layerCamera = worldLayerCamera?.camera ?? null;
+  /**
+   * The main Scene's Layer Camera between its last two script poses, each at the pose time of the tick that moved it
+   * (`sceneCamera.poseTimeMs`): frames show it at the time they show the actors (`SnapshotSampler.shownPoseTime`), so
+   * the view and what it frames move together. A pose with no time, other bounds, or far from the last shows at once.
+   */
+  const layerCameraFrom: LayerCameraState = { x: 0, y: 0, rotation: 0, zoom: 1 };
+  const layerCameraTo: LayerCameraState = { x: 0, y: 0, rotation: 0, zoom: 1 };
+  const layerCameraShown: LayerCameraState = { x: 0, y: 0, rotation: 0, zoom: 1 };
+  let layerCameraFromTime = 0;
+  let layerCameraToTime = 0;
+  let layerCameraBounds = { width: 0, height: 0 };
+  const setLayerCamera = (camera: LayerCameraState, bounds: { width: number; height: number }, poseTimeMs: number) => {
+    const continuous = poseTimeMs > 0 && layerCameraToTime > 0 && poseTimeMs > layerCameraToTime
+      && poseTimeMs - layerCameraToTime <= LAYER_CAMERA_MAX_SPAN_MS
+      && bounds.width === layerCameraBounds.width && bounds.height === layerCameraBounds.height;
+    Object.assign(layerCameraFrom, continuous ? layerCameraTo : camera);
+    layerCameraFromTime = continuous ? layerCameraToTime : poseTimeMs;
+    Object.assign(layerCameraTo, camera);
+    layerCameraToTime = poseTimeMs;
+    layerCameraBounds = { width: bounds.width, height: bounds.height };
+    worldLayerCamera?.set(camera, bounds);
+  };
+  /** Pose the Layer Camera at the time this frame shows; it holds its set pose when nothing is shown between poses. */
+  const presentLayerCamera = () => {
+    if (!worldLayerCamera || layerCameraFromTime <= 0 || layerCameraFromTime >= layerCameraToTime) return;
+    const shown = snapshots.shownPoseTime;
+    if (shown <= 0) return;
+    const span = layerCameraToTime - layerCameraFromTime;
+    const t = Math.min(1, Math.max(0, (shown - layerCameraFromTime) / span));
+    layerCameraShown.x = layerCameraFrom.x + (layerCameraTo.x - layerCameraFrom.x) * t;
+    layerCameraShown.y = layerCameraFrom.y + (layerCameraTo.y - layerCameraFrom.y) * t;
+    layerCameraShown.rotation = layerCameraFrom.rotation + (layerCameraTo.rotation - layerCameraFrom.rotation) * t;
+    layerCameraShown.zoom = layerCameraFrom.zoom + (layerCameraTo.zoom - layerCameraFrom.zoom) * t;
+    worldLayerCamera.show(layerCameraShown);
+  };
   if (worldLayerCamera) scene.activeCamera = worldLayerCamera.camera;
   const fitWorldLayerCamera = () =>
     worldLayerCamera?.fit(cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()), sceneCameraLensExtent(scene));
@@ -2429,6 +2467,7 @@ function initializeEngine(
     // Actors that moved between the last two poses are posed at the time this frame shows, between them; a paused
     // session's frames show the newest pose.
     const presented = binding.paused ? null : snapshots.present(frameEpochMs());
+    if (!binding.paused) presentLayerCamera();
     if (
       appliedSnapshotIdentity &&
       appliedSnapshotIdentity.frameId === sampled.frameId &&
@@ -3507,7 +3546,7 @@ function initializeEngine(
         scheduler.invalidate("camera");
       }
       if (command.type === "sceneCamera") {
-        worldLayerCamera?.set(command.camera, command.bounds);
+        setLayerCamera(command.camera, command.bounds, command.poseTimeMs);
         scheduler.invalidate("camera");
       }
       audioService?.handleCommand(command);
