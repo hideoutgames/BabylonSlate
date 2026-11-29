@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseText2DAppearProperties, text2DCharacterReveal } from "@haptic/core";
+import { parseText2DAppearProperties, text2DCharacterReveal, text2DRevealTimelineFrom } from "@haptic/core";
 import { mergeEngineTypeSchemas } from "./type-defaults";
 import {
   ENGINE_STRUCTS,
@@ -31,7 +31,7 @@ describe("engine type registry", () => {
       appearInterval: 0, appearDuration: 1,
     });
     expect(properties).toMatchObject({ appearModes: ["fade", "scale"], appearStart: "hidden" });
-    expect(text2DCharacterReveal(0.5, 1, 3, properties)).toBe(0.5);
+    expect(text2DCharacterReveal(0.5, 1, text2DRevealTimelineFrom(3, null, properties), properties.appearTransition)).toBe(0.5);
   });
 });
 

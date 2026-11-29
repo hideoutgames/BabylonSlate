@@ -4,6 +4,7 @@ import { particleParameterArg, particleParameterResult } from "./particle-parame
 import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { splineComponentFunction } from "./spline-script";
+import { isText2DAppearOperation } from "./text2d-appear-runtime";
 
 /** What native component functions read from their `ScriptHost`. */
 export interface ComponentFunctionHost {
@@ -48,8 +49,7 @@ export function callNativeComponentFunction(
     const material = component.getVariable("materialObject");
     return { material: material instanceof MaterialObject ? material : null };
   }
-  if (component.classId === "2DRichTextComponent" &&
-    (name === "triggerAppear" || name === "play" || name === "playReverse")) {
+  if (component.classId === "2DRichTextComponent" && isText2DAppearOperation(name)) {
     if (host.canInvokeOwner(component)) host.services.text2DAppear?.(component, name);
     return {};
   }

@@ -22,6 +22,7 @@ describe("markupAutocompleteAt", () => {
         "tag:outline",
         "tag:outline-color",
         "tag:img",
+        "tag:pause",
         "tag:shake",
         "tag:wave",
         "tag:hover",
@@ -77,14 +78,15 @@ describe("markupAutocompleteAt", () => {
         "tag:outline",
         "tag:outline-color",
         "tag:img",
+        "tag:pause",
         "tag:shake",
         "tag:wave",
         "tag:hover",
         "tag:rotate",
       ]),
     );
-    expect(idsAt("Hello", 5)).toHaveLength(12);
-    expect(idsAt("[b]Hi[/b]", 9)).toHaveLength(12);
+    expect(idsAt("Hello", 5)).toHaveLength(13);
+    expect(idsAt("[b]Hi[/b]", 9)).toHaveLength(13);
   });
 
   it("returns an empty session when the open tag prefix matches nothing", () => {
@@ -120,11 +122,15 @@ describe("applyMarkupSuggestion", () => {
     });
   });
 
-  it("inserts a void img tag without a close tag", () => {
+  it("inserts void img and pause tags without a close tag", () => {
     const session = markupAutocompleteAt("[", 1);
     expect(applyMarkupSuggestion("[", session!, "tag:img")).toEqual({
       value: "[img=]",
       caret: 5,
+    });
+    expect(applyMarkupSuggestion("Wait[pa", markupAutocompleteAt("Wait[pa", 7)!, "tag:pause")).toEqual({
+      value: "Wait[pause=]",
+      caret: 11,
     });
   });
 

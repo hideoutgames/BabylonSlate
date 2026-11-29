@@ -28,12 +28,18 @@ export type RichTextEffects = {
  */
 export type RichTextCustomEffect = { name: string; strength: number; attrs: Readonly<Record<string, string>> };
 
+/**
+ * `pauseBefore`: seconds of `[pause]` the reveal holds before the span's first reveal character (its first character
+ * that is not a line break, or its image). A pause with no reveal character after it ends the spans as an empty text
+ * span. Absent when no pause comes before the span.
+ */
 export type RichTextSpan =
   | {
       kind: "text";
       text: string;
       style: RichTextStyle;
       effects: RichTextEffects;
+      pauseBefore?: number;
     }
   | {
       kind: "image";
@@ -41,7 +47,11 @@ export type RichTextSpan =
       size: number;
       style: RichTextStyle;
       effects: RichTextEffects;
+      pauseBefore?: number;
     };
+
+/** The longest one `[pause]` tag holds the reveal, in seconds. */
+export const RICH_TEXT_MAX_PAUSE_SECONDS = 60;
 
 /** A new 2D Rich Text's text: formatting tags and letter effects, naming no asset (an `[img]` needs a real Texture). */
 export const DEFAULT_RICH_TEXT_EXAMPLE =
@@ -82,7 +92,7 @@ const WRAPPER_TAGS = new Set([
   "rotate",
   "fx",
 ]);
-const VOID_TAGS = new Set(["img"]);
+const VOID_TAGS = new Set(["img", "pause"]);
 
 /** Every tag name the parser draws itself; a Rich Text Decorator can never take one over. */
 export const RICH_TEXT_BUILT_IN_TAGS: ReadonlySet<string> = new Set([...WRAPPER_TAGS, ...VOID_TAGS]);
@@ -342,16 +352,18 @@ function applyTag(frame: Frame, tag: ParsedTag): Frame {
   return next;
 }
 
-function pushText(spans: RichTextSpan[], text: string, frame: Frame): void {
+/** Text after a pause starts a span of its own, so the pause stays before its first character. */
+function pushText(spans: RichTextSpan[], text: string, frame: Frame, pauseBefore: number): void {
   if (!text) return;
   const span: RichTextSpan = {
     kind: "text",
     text,
     style: styleOf(frame),
     effects: effectsOf(frame),
+    ...(pauseBefore > 0 ? { pauseBefore } : {}),
   };
   const last = spans[spans.length - 1];
-  if (last && sameRun(last, span) && last.kind === "text") {
+  if (pauseBefore === 0 && last && sameRun(last, span) && last.kind === "text") {
     last.text += text;
     return;
   }
@@ -366,23 +378,30 @@ export function parseRichText(
   const stack: OpenTag[] = [{ name: "", frame: root }];
   const spans: RichTextSpan[] = [];
   const current = (): Frame => stack[stack.length - 1]!.frame;
+  // Seconds of `[pause]` read since the last span, which the next span carries.
+  let pause = 0;
+  const text = (value: string) => {
+    if (!value) return;
+    pushText(spans, value, current(), pause);
+    pause = 0;
+  };
   let index = 0;
   while (index < source.length) {
     const open = source.indexOf("[", index);
     if (open < 0) {
-      pushText(spans, source.slice(index), current());
+      text(source.slice(index));
       break;
     }
-    if (open > index) pushText(spans, source.slice(index, open), current());
+    if (open > index) text(source.slice(index, open));
     const close = source.indexOf("]", open + 1);
     if (close < 0) {
-      pushText(spans, source.slice(open), current());
+      text(source.slice(open));
       break;
     }
     const inner = source.slice(open + 1, close);
     const tag = parseTagInner(inner);
     if (!tag || !isKnownTag(tag.name)) {
-      pushText(spans, source.slice(open, close + 1), current());
+      text(source.slice(open, close + 1));
       index = close + 1;
       continue;
     }
@@ -398,6 +417,12 @@ export function parseRichText(
       index = close + 1;
       continue;
     }
+    if (tag.name === "pause") {
+      const seconds = Number(tag.primary);
+      if (Number.isFinite(seconds) && seconds > 0) pause += Math.min(seconds, RICH_TEXT_MAX_PAUSE_SECONDS);
+      index = close + 1;
+      continue;
+    }
     if (VOID_TAGS.has(tag.name)) {
       const guid = (tag.primary ?? "").trim();
       if (guid) {
@@ -409,13 +434,18 @@ export function parseRichText(
           size: Number.isFinite(sizeNum) && sizeNum > 0 ? sizeNum : current().size,
           style: styleOf(current()),
           effects: effectsOf(current()),
+          ...(pause > 0 ? { pauseBefore: pause } : {}),
         });
+        pause = 0;
       }
       index = close + 1;
       continue;
     }
     stack.push({ name: tag.name, frame: applyTag(current(), tag) });
     index = close + 1;
+  }
+  if (pause > 0) {
+    spans.push({ kind: "text", text: "", style: styleOf(current()), effects: effectsOf(current()), pauseBefore: pause });
   }
   return spans;
 }

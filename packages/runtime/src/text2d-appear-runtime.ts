@@ -1,6 +1,6 @@
 import {
-  countText2DRevealCharacters, parseText2DProperties, text2DAppearDuration, text2DAppearSoundPlan, text2DLetterStart,
-  text2DShownLetters, type Text2DAppearSoundPlan, type Text2DProperties, type Text2DShownLetter,
+  parseText2DProperties, text2DAppearSoundPlan, text2DRevealTimeline, text2DShownLetters,
+  type Text2DAppearSoundPlan, type Text2DProperties, type Text2DShownLetter,
 } from "@haptic/core";
 import {
   RICH_TEXT_APPEAR_FINISHED_EVENT, RICH_TEXT_DISAPPEAR_FINISHED_EVENT, RICH_TEXT_LETTER_SHOWN_EVENT,
@@ -32,7 +32,10 @@ type AppearState = {
   /** Component events that occurred and run at this component's next reveal step, in order; null until the first. */
   events: QueuedEvent[] | null;
 };
-export type Text2DAppearOperation = "triggerAppear" | "play" | "playReverse";
+export const TEXT2D_APPEAR_OPERATIONS = ["triggerAppear", "play", "playReverse", "setAppearHidden", "setAppearRevealed"] as const;
+export type Text2DAppearOperation = (typeof TEXT2D_APPEAR_OPERATIONS)[number];
+export const isText2DAppearOperation = (name: string): name is Text2DAppearOperation =>
+  (TEXT2D_APPEAR_OPERATIONS as readonly string[]).includes(name);
 export type Text2DAppearSoundEvent =
   | { type: "play"; component: ActorComponent; assetGuid: string; loop: boolean; voiceId?: string }
   | { type: "stop"; voiceId: string };
@@ -116,9 +119,18 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
     if (component.classId !== "2DRichTextComponent" || component.destroyed || !component.owner || component.owner.destroyed) return;
     this.idleComponents.delete(component);
     const state = this.state(component);
+    state.duration = this.duration(component);
+    if (operation === "setAppearHidden" || operation === "setAppearRevealed") {
+      // The text rests at that end as it would start there: nothing plays, sounds or finishes.
+      state.progress = operation === "setAppearHidden" ? 0 : 1;
+      state.direction = 0;
+      this.stopSound(component, state);
+      state.shown = null;
+      this.dirty.add(component);
+      return;
+    }
     if (operation === "triggerAppear") state.progress = 0;
     state.direction = operation === "playReverse" ? -1 : 1;
-    state.duration = this.duration(component);
     if (state.direction === 1) {
       this.startSound(component, state);
       this.startShown(component, state);
@@ -214,7 +226,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
     let state = this.states.get(component);
     if (!state) {
       const properties = this.properties(component);
-      const duration = text2DAppearDuration(countText2DRevealCharacters(properties), properties);
+      const { duration } = text2DRevealTimeline(properties);
       state = { progress: properties.appearStart === "revealed" ? 1 : 0,
         direction: properties.appearStart === "play" ? 1 : 0, duration, sound: null,
         shown: null, events: null };
@@ -230,8 +242,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
   }
 
   private duration(component: ActorComponent): number {
-    const properties = this.properties(component);
-    return text2DAppearDuration(countText2DRevealCharacters(properties), properties);
+    return text2DRevealTimeline(this.properties(component)).duration;
   }
 
   /** A forward play sounds from its current position; earlier cues are not replayed. */
@@ -306,15 +317,15 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
     const clock = state.progress * state.duration;
     let cursor = 0;
     // Letters that started before a resumed reveal's position have been shown.
-    while (cursor < letters.length && text2DLetterStart(letters[cursor]!.index, parsed) < clock) cursor += 1;
-    state.shown = { text: parsed.text, interval: text2DLetterStart(1, parsed), letters, cursor, clock };
+    while (cursor < letters.length && letters[cursor]!.start < clock) cursor += 1;
+    state.shown = { text: parsed.text, interval: parsed.appearInterval, letters, cursor, clock };
   }
 
-  /** An edit during a forward reveal keeps its schedule unless the text or its letter timing changed. */
+  /** An edit during a forward reveal keeps its schedule unless the text (its pauses included) or its letter timing changed. */
   private refreshShown(component: ActorComponent, state: AppearState): void {
     const shown = state.shown!;
     const properties = this.properties(component);
-    if (properties.text === shown.text && text2DLetterStart(1, properties) === shown.interval && properties.appearModes.length > 0) {
+    if (properties.text === shown.text && properties.appearInterval === shown.interval && properties.appearModes.length > 0) {
       shown.clock = state.progress * state.duration;
     } else {
       this.startShown(component, state, properties);
@@ -330,9 +341,9 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
   /** Queues On Letter Shown for each scheduled letter that starts before `clock`, in text order. */
   private showLetters(state: AppearState, clock: number): void {
     const shown = state.shown!;
-    const { letters, interval } = shown;
+    const { letters } = shown;
     let cursor = shown.cursor;
-    while (cursor < letters.length && letters[cursor]!.index * interval < clock) {
+    while (cursor < letters.length && letters[cursor]!.start < clock) {
       const letter = letters[cursor++]!;
       this.queue(state, RICH_TEXT_LETTER_SHOWN_EVENT.exportName, { index: letter.index, character: letter.character });
     }

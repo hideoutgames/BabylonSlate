@@ -815,6 +815,7 @@ export type CommandMessage =
           appearInterval?: number;
           appearDuration?: number;
           appearStart?: import("@haptic/core").Text2DProperties["appearStart"];
+          appearSizeToRevealed?: boolean;
           appearProgress?: number;
           letterPoses?: Float32Array | number[];
           text: string;
@@ -865,6 +866,7 @@ export type CommandMessage =
         appearInterval?: number;
         appearDuration?: number;
         appearStart?: import("@haptic/core").Text2DProperties["appearStart"];
+        appearSizeToRevealed?: boolean;
         appearProgress?: number;
         letterPoses?: Float32Array | number[];
         text: string;
