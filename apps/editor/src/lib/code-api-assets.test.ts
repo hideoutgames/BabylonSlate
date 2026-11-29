@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createDefaultScene, type RuntimeAssetCatalogEntry } from "@haptic/core";
+import { AssetRegistry, encodeAssetDocument, projectContentRoot } from "@haptic/assets";
 import { createInProcessRuntime } from "@haptic/runtime";
+import { MemoryStorageAdapter } from "@haptic/vfs";
 import { compileGraph, NodeRegistry, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { loadCodeTools } from "./code-tools";
@@ -25,11 +27,11 @@ async function compile(source: string, options: Partial<CodeCompileOptions> = {}
   })), { parentOf: () => "Actor", codeClassIds: new Set(docs.map((doc) => doc.name)), assetOf: (guid) => PROJECT.get(guid), ...options });
 }
 
-async function play(scripts: ScriptBundleEntry[], classId: string, ticks = 3) {
+async function play(scripts: ScriptBundleEntry[], classId: string, ticks = 3, assetCatalog: RuntimeAssetCatalogEntry[] = CATALOG) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
     seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
-    playSceneGuid: "scene", playScene: createDefaultScene(), assetCatalog: CATALOG,
+    playSceneGuid: "scene", playScene: createDefaultScene(), assetCatalog,
   });
   // Play keys each script by its asset's guid; its anchors keep the path the editor opens.
   await runtime.loadScripts(scripts.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-") })));
@@ -176,5 +178,39 @@ describe("Engine.Assets.loadAsset", () => {
       ["code.asset_reference", 5],
     ]);
     expect(diagnostics[0]!.message).toMatch(/^Line 3: Picture is not an asset type: loadAsset takes .*\bClass\b.*\bTexture\b/);
+  });
+});
+
+describe("a literal Asset Reference after its asset is renamed and moved", () => {
+  it("still finds the asset by its guid: a dependency, no missing warning, and the same value in Play", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("test.hproject");
+    await storage.writeBinary("assets/Stats.datadefinition.hasset", await encodeAssetDocument({
+      guid: "stats", type: "DataDefinition", name: "Stats", version: 1, payload: { kind: "dataDefinition", fields: [] },
+    }));
+    // The reference as Copy Asset Reference wrote it before the rename and the move.
+    const source = `export default class Loader extends Actor {
+  beginPlay() { this.log(Engine.Assets.loadAsset<DataDefinition>("assets/Stats.datadefinition.hasset#stats")); }
+}`;
+    await storage.writeBinary("assets/Loader.code.hasset", await encodeAssetDocument({
+      guid: "loader", type: "Code", name: "Loader", version: 1, payload: { source, tickEnabled: true, tickInterval: 0, defaults: {} },
+    }, { parentClass: "Actor" }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    await registry.renameAsset("stats", "Weapon Stats");
+    await registry.moveAsset("stats", "project", "Data/Weapon Stats.datadefinition.hasset");
+    expect(registry.getByGuid("stats")?.path).toBe("assets/Data/Weapon Stats.datadefinition.hasset");
+    // The Code asset still depends on it, so Play loads it and the export packs it.
+    expect(registry.showReferences("stats").inbound).toEqual(["loader"]);
+    const { bundles, diagnostics } = await compile(source, {
+      assetOf: (guid) => {
+        const asset = registry.getByGuid(guid);
+        return asset ? { type: asset.header.type } : undefined;
+      },
+    });
+    expect(diagnostics).toEqual([]);
+    const moved = registry.getByGuid("stats")!;
+    const catalog = [...CATALOG, { guid: "stats", name: moved.header.name, type: moved.header.type, path: moved.path, dependencies: [], requiredDependencies: [] }];
+    expect((await play(bundles, "Loader", 1, catalog)).logs).toEqual(["stats"]);
   });
 });
