@@ -123,6 +123,7 @@ import {
   pinsAreCompatible,
   replacesExecOutputWire,
   screenPinsForSafeRefs,
+  type ClassRelationRule,
   type ConnectEndMode,
   type PinCompatibilityRule,
   type OrientedConnection,
@@ -397,6 +398,11 @@ export interface GraphEditorProps {
   onAttachmentDoubleClick?: (nodeId: string, attachmentId: string) => void;
   /** Host connection rule (material numeric conversion). Defaults to exact kinds. */
   pinCompatibility?: PinCompatibilityRule;
+  /**
+   * Host class hierarchy for Add Node (Script graphs): under Context Sensitive a
+   * dragged object or class reference lists Cast To rows of related classes only.
+   */
+  classesRelated?: ClassRelationRule;
   /**
    * A node to insert between a data output and a data input that `pinCompatibility` refuses (Script graphs: an
    * Actor reference into a Vector3 input inserts Get Actor Location). The wire is then accepted, its live end shows
@@ -1102,6 +1108,7 @@ function GraphEditorCanvas({
   contextMenuItemsForAttachment: hostContextMenuItemsForAttachment,
   onAttachmentDoubleClick: hostOnAttachmentDoubleClick,
   pinCompatibility,
+  classesRelated,
   pinConversion,
   addNodeHistoryScope,
   pinTypeNames,
@@ -4505,6 +4512,7 @@ function GraphEditorCanvas({
               : null
           }
           pinCompatibility={pinCompatibility}
+          classesRelated={classesRelated}
           sourcePins={paletteSourcePins}
           rankPinSuggestions={rankPinSuggestions}
           onAddNode={handleAddPaletteNode}

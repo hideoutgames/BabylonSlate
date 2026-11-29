@@ -530,15 +530,68 @@ function draggedReachesTarget(
 }
 
 /**
+ * Host class-hierarchy rule for Add Node, called with the dragged pin's class
+ * first and the Cast To row's class second: true when they are the same class
+ * or one inherits from the other (up or down, never sideways).
+ */
+export type ClassRelationRule = (draggedClass: string, castClass: string) => boolean;
+
+/**
+ * Whether a Cast To row (`default:class`) is listed for a dragged object or
+ * class reference: never Cast To Object (every class already is one), else
+ * when `classesRelated` relates the classes. Without the rule, and for other
+ * rows and pins, everything passes.
+ */
+function castRowRelated(
+  node: PaletteNode,
+  dragged: SerializedPin,
+  classesRelated?: ClassRelationRule,
+): boolean {
+  if (!classesRelated || !isCastCatalog(node)) return true;
+  const kind = dragged.type.kind;
+  if (kind !== "objectRef" && kind !== "classRef") return true;
+  const castClass = stringData(node.defaultData, "default:class") || "Object";
+  if (castClass === "Object") return false;
+  return classesRelated(classIdOf(dragged.type) ?? "Object", castClass);
+}
+
+/** Member categories that read `Class …` for a row of the dragged pin's type. */
+const CLASS_MEMBER_CATEGORIES = new Set(["variables", "functions", "eventDispatchers"]);
+
+/**
+ * The `Class …` category key Add Node shows for a row that belongs to the
+ * dragged pin's type, or undefined. A member row (Variables, Functions, Event
+ * Dispatchers) belongs to it when the dragged output supplies the row's Target,
+ * so its owner is the dragged class or an ancestor; a Structure's Make / Break
+ * rows belong to a dragged pin of that Structure and read `Class Variables`.
+ */
+export function paletteClassMemberCategory(
+  node: PaletteNode,
+  dragged: SerializedPin,
+  rule?: PinCompatibilityRule,
+): string | undefined {
+  const guid = typeof dragged.type.guid === "string" ? dragged.type.guid.trim() : "";
+  if (guid && dragged.type.kind === "structRef" && isPreferredStructNode(node, guid)) {
+    return "Class Variables";
+  }
+  if (!CLASS_MEMBER_CATEGORIES.has(node.category)) return undefined;
+  if (dragged.direction !== "out" || !draggedReachesTarget(node, dragged, rule)) return undefined;
+  return `Class ${humanizePropertyLabel(node.category)}`;
+}
+
+/**
  * Whether a pin-filtered Add Node lists `node` for `dragged`. A row whose
  * Target must be wired (it does not read Self) is listed only when the dragged
- * pin connects to that Target; any other row needs one compatible pin.
+ * pin connects to that Target; any other row needs one compatible pin. A Cast
+ * To row also needs its class related to the dragged pin's (`classesRelated`).
  */
 function paletteRowAcceptsPin(
   node: PaletteNode,
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
+  classesRelated?: ClassRelationRule,
 ): boolean {
+  if (!castRowRelated(node, dragged, classesRelated)) return false;
   const target = paletteTargetPin(node);
   if (target && target.selfWhenUnwired !== true) {
     return draggedReachesTarget(node, dragged, rule) !== undefined;
@@ -560,10 +613,11 @@ export function filterPaletteForPin(
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
   sourcePins?: SerializedPin[],
+  classesRelated?: ClassRelationRule,
 ): PaletteNode[] {
   return nodes
     .map((node, index) => ({ node, index }))
-    .filter(({ node }) => paletteRowAcceptsPin(node, dragged, rule))
+    .filter(({ node }) => paletteRowAcceptsPin(node, dragged, rule, classesRelated))
     .sort((left, right) => {
       const score =
         paletteRelevanceScore(right.node, dragged, rule, sourcePins) -

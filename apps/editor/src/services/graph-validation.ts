@@ -71,6 +71,7 @@ export {
   classMemberSymbolsFromGraphs,
   editorLatentFunctions,
   knownClassIdSet,
+  scriptClassesRelated,
   scriptPinCompatibility,
 } from "./graph-class-symbols";
 export type { HydrateGraphOptions } from "./graph-node-refresh";
