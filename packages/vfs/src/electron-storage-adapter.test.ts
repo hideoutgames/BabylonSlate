@@ -38,7 +38,7 @@ function fakeProjectBridge(): ElectronProjectBridge {
       if (!bytes) throw new Error(`missing ${path}`);
       return { bytes: bytes.slice(offset, offset + length).buffer, totalSize: bytes.length, revision: "1", actualBytesRead: length };
     }),
-    writeBinary: vi.fn(async (path: string, data: ArrayBuffer, _expectedRevision: string | null | undefined) => {
+    writeBinary: vi.fn(async (path: string, data: ArrayBuffer) => {
       files.set(path, new Uint8Array(data));
       return { revision: "written" };
     }),
