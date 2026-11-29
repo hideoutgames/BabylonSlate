@@ -238,6 +238,8 @@ describe("laid-out sizes", () => {
     expect(size(doc, ["one"])[0]).toMatchObject({ value: 1.75 });
     expect(size(doc, ["three"])[0]).toMatchObject({ value: 5.25 });
     expect(size(doc, ["one", "three"])).toMatchObject([{ kind: "number", mixed: true }, { kind: "number", value: 2, mixed: false }]);
+    // With an Auto panel too, layout still sets the width of some: shown, not edited, as the scale would not draw.
+    expect(size(doc, ["auto", "one"])[0]).toMatchObject({ kind: "number", mixed: true, disabled: true, status: "Layout sets the width" });
   });
 
   it("clamp a Fill size by its Min and Max limits", () => {

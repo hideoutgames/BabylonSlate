@@ -303,7 +303,14 @@ export function overlayTransformGroups(rows: readonly PropertyRow[], actors: rea
       const schema = overlaySlotSchema(overlaySlotParent(actor, lookup)!);
       return slotFills(resolveOverlaySlot(actor.layoutSlot, schema), schema);
     });
-    const status = fillStatus(fills.every((fill) => fill.width), fills.every((fill) => fill.height), actors.every(sizesToContent));
+    // An axis layout sets for any selected element is shown, not edited: an edit would write a scale that does not draw.
+    const each = actors.map((actor, index) => fillStatus(fills[index]!.width, fills[index]!.height, sizesToContent(actor)));
+    const axisStatus = (axis: "width" | "height") => {
+      const reasons = each.map((entry) => entry[axis]);
+      if (!reasons.some(Boolean)) return undefined;
+      return reasons.every((reason) => reason === reasons[0]) ? reasons[0] : `Layout sets the ${axis}`;
+    };
+    const status = { width: axisStatus("width"), height: axisStatus("height") };
     // A Texture's own size is its pixels times its scale: it keeps its Scale row, showing the laid-out scale while layout sets both axes.
     const laid = [status.width, status.height].filter(Boolean).join("; ");
     size = !textures ? sizeRowsFrom(scale, "actor", status, actors.map((actor) => laidOut?.size(actor.id)))
