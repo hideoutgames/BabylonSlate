@@ -18,6 +18,7 @@ const COMPONENTS_WITHOUT_SCRIPT_MEMBERS: Readonly<Record<string, string>> = {
   AnimationGraphComponent: "Animation Graph nodes",
   BehaviourTreeComponent: "Behaviour Tree nodes",
   BlockingVolumeComponent: "no settings; its collision is the actor's scale",
+  CodeComponent: "its members are the fields and methods of the Code class it runs",
 };
 
 describe("engine script API catalog", () => {
