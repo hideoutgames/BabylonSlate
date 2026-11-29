@@ -1,4 +1,4 @@
-import { classIdForAssetPath, consoleCommandMetadataFromGraph, fnv1a, type TrustGatedNode } from "@haptic/core";
+import { classIdForAssetPath, consoleCommandMetadataFromGraph, findExecuteScriptNodes, fnv1a, type ScriptBodyTransform, type TrustGatedNode } from "@haptic/core";
 import { stripAssetFileSuffix } from "@haptic/assets";
 import {
   displayNodeTitle,
@@ -145,6 +145,8 @@ export function compileGraphDocument(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
+    /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
+    transformScriptBody?: ScriptBodyTransform;
   },
 ): ScriptBundleEntry | null {
   const graphId = options.graphId ?? "event-graph";
@@ -207,6 +209,7 @@ export function compileGraphDocument(
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
         isLatentFunction,
+        transformScriptBody: options.transformScriptBody,
       }),
     );
   }
@@ -236,6 +239,7 @@ export function compileGraphDocument(
           instrumentExecutionTrace: options.instrumentExecutionTrace,
           localPreamble: localVariablePreamble(locals.map((local) => withVariableEnumDefault(local, options.enums))),
           isLatentFunction,
+          transformScriptBody: options.transformScriptBody,
         }),
       );
     }
@@ -251,6 +255,7 @@ export function compileGraphDocument(
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
         isLatentFunction,
+        transformScriptBody: options.transformScriptBody,
       }),
     );
   }
@@ -551,6 +556,11 @@ export type GraphCompileCacheOptions = {
   structs?: HydrateGraphOptions["structs"];
   dataDefinitions?: HydrateGraphOptions["dataDefinitions"];
   tagRegistry?: TagRegistry;
+  /**
+   * Strips Execute Script bodies' types (`typeScriptStripperFor`). Every editor compile of graphs
+   * holding a body passes it; without it a body compiles as JavaScript. Part of the cache key.
+   */
+  transformScriptBody?: ScriptBodyTransform;
 };
 
 function typeSchemasFingerprint(
@@ -611,6 +621,7 @@ function graphDocumentCompileCacheKey(
     inputAssets: options.inputAssets ?? [],
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
+    stripsTypeScript: options.transformScriptBody !== undefined,
   });
 }
 
@@ -708,6 +719,14 @@ export class GraphScriptCompileCache {
   }
 }
 
+/**
+ * The transform for one document: only one holding Execute Script uses it, so the others keep the
+ * cache entries a compile without it made (Compile on Save, a closure with no TypeScript).
+ */
+function transformFor(document: unknown, transform: ScriptBodyTransform | undefined): ScriptBodyTransform | undefined {
+  return transform && findExecuteScriptNodes(document).length > 0 ? transform : undefined;
+}
+
 function compileGraphDocumentCached(
   doc: {
     path: string;
@@ -726,6 +745,7 @@ function compileGraphDocumentCached(
     throwOnError?: boolean;
   },
 ): ScriptBundleEntry | null {
+  options = { ...options, transformScriptBody: transformFor(doc.content, options.transformScriptBody) };
   const cache = options.cache;
   const key = cache ? graphDocumentCompileCacheKey(doc, options) : null;
   if (cache && key && cache.graphs.has(key)) {
@@ -749,6 +769,7 @@ function compileGraphDocumentCached(
       latentFunctions: options.latentFunctions,
       parentOf: options.parentOf,
       otherClassGraphs: options.otherClassGraphs,
+      transformScriptBody: options.transformScriptBody,
     });
     if (cache && key) cache.retainGraph(key, script);
     return script;
@@ -952,6 +973,7 @@ function animGraphCompileCacheKey(
     types: options.typesFingerprint,
     dataAssets: options.dataFingerprint,
     inputAssets: options.inputAssets,
+    stripsTypeScript: options.transformScriptBody !== undefined,
     document,
   });
 }
@@ -999,6 +1021,7 @@ function compileAnimGraphDocument(
       registry: defaultNodeRegistry(),
       stripDevelopmentOnly: options.stripDevelopmentOnly,
       tagRegistry: options.tagRegistry,
+      transformScriptBody: options.transformScriptBody,
     });
     scripts.push({
       assetGuid: entry.path,
@@ -1026,6 +1049,7 @@ function compileAnimGraphDocument(
       registry: defaultNodeRegistry(),
       stripDevelopmentOnly: options.stripDevelopmentOnly,
       tagRegistry: options.tagRegistry,
+      transformScriptBody: options.transformScriptBody,
     });
     if (!compiled) continue;
     scripts.push({
@@ -1063,15 +1087,16 @@ export function compileAnimGraphScripts(
     dataFingerprint: fnv1a(JSON.stringify(options.dataAssets ?? [])),
   };
   for (const entry of documents) {
+    const transformScriptBody = transformFor(entry.document, options.transformScriptBody);
     const cache = options.cache;
-    const key = cache ? animGraphCompileCacheKey(entry, cacheOptions) : null;
+    const key = cache ? animGraphCompileCacheKey(entry, { ...cacheOptions, transformScriptBody }) : null;
     if (cache && key && cache.animGraphs.has(key)) {
       scripts.push(...(cache.getAnimation(key) ?? []));
       continue;
     }
     try {
       if (cache) cache.compiles += 1;
-      const compiled = compileAnimGraphDocument(entry, options);
+      const compiled = compileAnimGraphDocument(entry, { ...options, transformScriptBody });
       if (cache && key) cache.retainAnimation(key, compiled);
       scripts.push(...compiled);
     } catch (error) {

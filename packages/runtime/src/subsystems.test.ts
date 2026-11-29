@@ -35,7 +35,7 @@ function node(id: string, typeId: string, properties: Record<string, unknown> = 
  */
 type Handler = string | { body: string; gets?: Record<string, string>; gameInstance?: string };
 
-/** Compiles a real Class Graph: each event node drives one Execute JavaScript node. */
+/** Compiles a real Class Graph: each event node drives one Execute Script node. */
 function classScript(
   classId: string,
   parentClassId: string,
@@ -61,7 +61,7 @@ function classScript(
       })),
       ...(gameInstance ? [{ name: gameInstance, get: node(`gi${index}`, "gameInstance.get") }] : []),
     ];
-    const js = node(`js${index}`, "debug.executeJavaScript", {
+    const js = node(`js${index}`, "debug.executeScript", {
       inputs: [
         ...data.map((pin) => ({ name: pin.id, type: pin.type })),
         ...getNodes.map(({ name, get }) => ({ name, type: get.pins[0]!.type })),

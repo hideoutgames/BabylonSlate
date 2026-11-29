@@ -1,4 +1,4 @@
-import { findExecuteJavaScriptNodes, type ExecuteJavaScriptAsset } from "@haptic/core";
+import { findExecuteScriptNodes, type ExecuteScriptAsset } from "@haptic/core";
 import { DOCUMENT_CHUNK_ID } from "./document-chunk";
 import { decodeHassetChunk, readHassetHeader } from "./hasset";
 import { HASSET_MAX_NESTING_DEPTH } from "./import-limits";
@@ -10,12 +10,12 @@ import type { InspectedHplugin } from "./plugin-package";
 
 const textDecoder = new TextDecoder();
 
-/** The asset's Execute JavaScript nodes: its document (the `document` chunk, else the header payload) and header payload. */
+/** The asset's Execute Script nodes: its document (the `document` chunk, else the header payload) and header payload. */
 function assetFinding(
   identity: { guid: string; name: string; type: string; path?: string },
   documents: readonly unknown[],
-): ExecuteJavaScriptAsset | null {
-  const nodes = documents.flatMap((document) => findExecuteJavaScriptNodes(document));
+): ExecuteScriptAsset | null {
+  const nodes = documents.flatMap((document) => findExecuteScriptNodes(document));
   return nodes.length > 0 ? { ...identity, nodes } : null;
 }
 
@@ -29,8 +29,8 @@ function parsedDocumentChunk(data: Uint8Array | null | undefined): unknown {
   }
 }
 
-/** The import results (one per asset, nested ones included) that hold Execute JavaScript with a body. */
-export function executeJavaScriptInImportResults(results: readonly ImportResult[], path?: string): ExecuteJavaScriptAsset[] {
+/** The import results (one per asset, nested ones included) that hold Execute Script with a body. */
+export function executeScriptInImportResults(results: readonly ImportResult[], path?: string): ExecuteScriptAsset[] {
   return results.flatMap((result) => {
     const document = parsedDocumentChunk(result.chunks.find((chunk) => chunk.id === DOCUMENT_CHUNK_ID)?.data);
     const finding = assetFinding({ guid: result.guid, name: result.name, type: result.type, ...(path ? { path } : {}) }, [document, result.payload]);
@@ -39,24 +39,24 @@ export function executeJavaScriptInImportResults(results: readonly ImportResult[
 }
 
 /**
- * What a file would import with Execute JavaScript, before anything is written. Only `.hasset` files
+ * What a file would import with Execute Script, before anything is written. Only `.hasset` files
  * (read by `importHasset`, which keeps whatever asset types they hold) can carry graphs; every other
  * importer makes Textures, Models, Materials, Animations, Skeletons, Audio or Fonts, which hold none.
- * `AssetRegistry.importFile` checks its results again and refuses Execute JavaScript it was not
+ * `AssetRegistry.importFile` checks its results again and refuses Execute Script it was not
  * told was confirmed, so a file this misjudges fails its import instead of slipping through.
  */
-export async function executeJavaScriptInImportFile(fileName: string, bytes: Uint8Array, path = fileName): Promise<ExecuteJavaScriptAsset[]> {
+export async function executeScriptInImportFile(fileName: string, bytes: Uint8Array, path = fileName): Promise<ExecuteScriptAsset[]> {
   if (importerForExtension(extensionOf(fileName)) !== importHasset) return [];
   const results = await importHasset(bytes, { fileName, existingGuids: new Set() });
-  return executeJavaScriptInImportResults(results, path);
+  return executeScriptInImportResults(results, path);
 }
 
-/** Refuses an import that carries Execute JavaScript its caller did not confirm with the user. */
-export class UnconfirmedExecuteJavaScriptError extends Error {
-  readonly assets: ExecuteJavaScriptAsset[];
-  constructor(assets: ExecuteJavaScriptAsset[]) {
-    super(`It contains Execute JavaScript (${assets.map((asset) => asset.name).join(", ")}), which was not confirmed for import.`);
-    this.name = "UnconfirmedExecuteJavaScriptError";
+/** Refuses an import that carries Execute Script its caller did not confirm with the user. */
+export class UnconfirmedExecuteScriptError extends Error {
+  readonly assets: ExecuteScriptAsset[];
+  constructor(assets: ExecuteScriptAsset[]) {
+    super(`It contains Execute Script (${assets.map((asset) => asset.name).join(", ")}), which was not confirmed for import.`);
+    this.name = "UnconfirmedExecuteScriptError";
     this.assets = assets;
   }
 }
@@ -76,7 +76,7 @@ async function pluginAssetFindings(
   path: string,
   readBlob: (sha256: string) => Promise<Uint8Array>,
   depth: number,
-  out: ExecuteJavaScriptAsset[],
+  out: ExecuteScriptAsset[],
 ): Promise<void> {
   const header = readHassetHeader(bytes);
   // Each file reads as the editor would read it: its document chunk, inline or from the plugin's blobs.
@@ -94,16 +94,16 @@ async function pluginAssetFindings(
 }
 
 /**
- * The `.hasset` files of an inspected `.hplugin` that hold Execute JavaScript with a body. A file
+ * The `.hasset` files of an inspected `.hplugin` that hold Execute Script with a body. A file
  * whose document cannot be read (a blob missing from the archive) fails the scan, so a plugin whose
  * code cannot be checked is not installed.
  */
-export async function executeJavaScriptInPlugin(incoming: InspectedHplugin): Promise<ExecuteJavaScriptAsset[]> {
-  return executeJavaScriptInPluginFiles(incoming.files);
+export async function executeScriptInPlugin(incoming: InspectedHplugin): Promise<ExecuteScriptAsset[]> {
+  return executeScriptInPluginFiles(incoming.files);
 }
 
-/** {@link executeJavaScriptInPlugin} over a plugin's files as they are stored (an archive's, or a library generation's). */
-export async function executeJavaScriptInPluginFiles(files: InspectedHplugin["files"]): Promise<ExecuteJavaScriptAsset[]> {
+/** {@link executeScriptInPlugin} over a plugin's files as they are stored (an archive's, or a library generation's). */
+export async function executeScriptInPluginFiles(files: InspectedHplugin["files"]): Promise<ExecuteScriptAsset[]> {
   const incoming = { files };
   const blobs = archiveBlobs(incoming.files);
   const readBlob = async (sha256: string) => {
@@ -111,7 +111,7 @@ export async function executeJavaScriptInPluginFiles(files: InspectedHplugin["fi
     if (!blob) throw new Error(`blob ${sha256} is not in the plugin`);
     return blob;
   };
-  const found: ExecuteJavaScriptAsset[] = [];
+  const found: ExecuteScriptAsset[] = [];
   for (const file of incoming.files) {
     if (!file.path.toLowerCase().endsWith(".hasset")) continue;
     try {

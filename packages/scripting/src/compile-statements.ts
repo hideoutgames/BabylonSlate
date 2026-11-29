@@ -96,7 +96,7 @@ function pooledDefault(s: CodegenState, type: GraphNode["pins"][number]["type"])
     type,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
-    !s.hasExecuteJavaScript,
+    !s.hasExecuteScript,
   );
 }
 

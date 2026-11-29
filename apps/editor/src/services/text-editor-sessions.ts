@@ -9,7 +9,7 @@
  */
 import type { TextBinding } from "./text-editor-bindings";
 
-export type TextEditorMode = "text" | "markup" | "formula" | "javascript" | "glsl";
+export type TextEditorMode = "text" | "markup" | "formula" | "typescript" | "glsl";
 
 export interface TextEditorSession {
   /** Stable: `${sourceDocumentId}#${fieldKey}`. */

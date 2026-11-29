@@ -17,7 +17,7 @@ export function EditorExtensionsRuntime() {
   const { extensionService, projectGuid } = useRegistryState();
   const { ready, trusted, persisted, setTrusted } = useProjectTrust();
   const overrides = JSON.stringify(projectDocument?.settings.extensionOverrides ?? {});
-  // Execute JavaScript's gate reads trust from Engine Settings as they are when it checks.
+  // Execute Script's gate reads trust from Engine Settings as they are when it checks.
   useEffect(() => {
     if (!extensionService || !projectGuid) return;
     extensionService.setTrustSource(() => {

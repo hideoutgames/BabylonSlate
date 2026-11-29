@@ -273,7 +273,7 @@ describe("collectAndExportGame", () => {
 
   // Each kind of trust-gated node, as Hero's Begin Play would call it, with code its compiled module carries.
   describe.each([
-    { kind: "executeJavaScript", title: "Execute JavaScript", named: "Execute JavaScript", node: { id: "gated", type: "debug.executeJavaScript", data: { body: "ctx.log('hi');", inputs: [], outputs: [] } }, code: "ctx.log('hi');" },
+    { kind: "executeScript", title: "Execute Script", named: "Execute Script", node: { id: "gated", type: "debug.executeScript", data: { body: "ctx.log('hi');", inputs: [], outputs: [] } }, code: "ctx.log('hi');" },
     { kind: "openUrl", title: "Open URL", named: "Open URL", node: { id: "gated", type: "system.openUrl", data: { "default:url": "https://example.com/" } }, code: "ctx.openUrl(" },
     { kind: "extension", title: "Ping Server", named: "Extension node Ping Server", node: { id: "gated", type: "extension.net-guid.ping", data: {} }, code: '__extensionCall("net", "ping")' },
   ] as const)("Workspace Trust for $title", ({ kind, title, named, node, code }) => {

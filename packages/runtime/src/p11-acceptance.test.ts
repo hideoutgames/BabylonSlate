@@ -194,7 +194,7 @@ function throwingTaskScript(): CompiledScript {
     kind: "event",
     nodes: [
       node(registry, "tick", "bt.event.tick"),
-      node(registry, "js", "debug.executeJavaScript", {
+      node(registry, "js", "debug.executeScript", {
         body: "throw new Error('BT task boom');",
         inputs: [],
         outputs: [],

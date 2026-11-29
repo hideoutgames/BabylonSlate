@@ -42,7 +42,7 @@ import { classIdForGraphPath } from "./script-compiler";
 
 /** The field a Text Editor tab edits within its document. */
 export type TextField =
-  /** An Execute JavaScript node's Function Body. */
+  /** An Execute Script node's Function Body. */
   | { kind: "graph-node"; property: "body"; location: GraphLocation; functionId: string | null; nodeId: string }
   /**
    * A Math Expression node's Formula. `wiredInputTypes` are the input types the canvas derived
@@ -159,7 +159,7 @@ export function readTextBinding(
       const node = graphNode(field, graphAtLocation(kind, content, field.location));
       if (!node) return undefined;
       if (field.property === "formula") return node.type === MATH_EXPRESSION_NODE_ID ? mathExpressionFormula(node.data) : undefined;
-      return node.type === "debug.executeJavaScript" ? String(node.data.body ?? "") : undefined;
+      return node.type === "debug.executeScript" ? String(node.data.body ?? "") : undefined;
     }
     case "scene-component": {
       const component = sceneActorComponent(content, field);

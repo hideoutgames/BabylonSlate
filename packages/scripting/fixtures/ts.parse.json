@@ -1,5 +1,5 @@
 {
-  "id": "js-parse",
+  "id": "ts-parse",
   "kind": "event",
   "nodes": [
     {
@@ -24,7 +24,7 @@
     },
     {
       "id": "js",
-      "typeId": "debug.executeJavaScript",
+      "typeId": "debug.executeScript",
       "position": {
         "x": 7400,
         "y": 0

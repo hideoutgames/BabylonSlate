@@ -49,7 +49,7 @@ This is the policy Haptic's desktop, Android and iOS games use.
 
 | Directive | Why the game needs it |
 | --- | --- |
-| `script-src 'unsafe-eval'` | Your graphs and **Execute JavaScript** bodies ship as code that the game compiles when it loads. Without it, no script runs. |
+| `script-src 'unsafe-eval'` | Your graphs and **Execute Script** bodies ship as JavaScript that the game compiles when it loads. Without it, no script runs. |
 | `script-src 'wasm-unsafe-eval'` | Physics, navigation and the texture and mesh decoders are WebAssembly. |
 | `worker-src 'self' blob:` | The game runs its scripts and physics on a separate thread. |
 | `style-src 'unsafe-inline'` | The page's styles are inside `index.html`. |

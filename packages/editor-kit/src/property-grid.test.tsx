@@ -487,8 +487,8 @@ describe("PropertyGrid", () => {
     expect(humanizePropertyLabel("2DCameraWidth")).toBe("2D Camera Width");
     expect(humanizePropertyLabel("cameraBounds2D")).toBe("Camera Bounds 2D");
     expect(humanizePropertyLabel("3D (Havok)")).toBe("3D (Havok)");
-    expect(humanizePropertyLabel("Execute JavaScript")).toBe(
-      "Execute JavaScript",
+    expect(humanizePropertyLabel("Execute Script")).toBe(
+      "Execute Script",
     );
   });
 
