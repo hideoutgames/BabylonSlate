@@ -111,20 +111,6 @@ describe("iOS game packages", () => {
   });
 });
 
-describe("iOS game template", () => {
-  // Without the key an iPhone caps the app's display link, which WebKit's high-frame-rate animations run on, at 60 Hz;
-  // generated Info.plist keys cannot carry it, so the template's partial Info.plist does, merged into the generated one.
-  it("lets a ProMotion iPhone run the game's display link above 60 Hz in every configuration", async () => {
-    const root = join(import.meta.dirname, "..", "ios-game");
-    const project = await readFile(join(root, "HapticGame.xcodeproj", "project.pbxproj"), "utf8");
-    const targetConfigurations = project.match(/GENERATE_INFOPLIST_FILE = YES;/g) ?? [];
-    expect(targetConfigurations).toHaveLength(2);
-    expect(project.match(/GENERATE_INFOPLIST_FILE = YES;\n\t+INFOPLIST_FILE = HapticGame\/Info\.plist;/g)).toHaveLength(2);
-    const plist = await readFile(join(root, "HapticGame", "Info.plist"), "utf8");
-    expect(plist).toMatch(/<key>CADisableMinimumFrameDurationOnPhone<\/key>\s*<true\/>/);
-  });
-});
-
 describe("Xcode", () => {
   it("accept Xcode 16 and later with the iOS platform, and say what to install otherwise", async () => {
     expect(await findXcode(xcode().run)).toEqual({ version: "26.6", problems: [] });

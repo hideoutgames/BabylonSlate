@@ -48,7 +48,6 @@ A plain-HTTP LAN origin is not a secure context: service workers and the cross-o
 
 - Every web view frame (`requestAnimationFrame`, so the editor, Play and packaged games) runs at up to 60 fps in the iOS and iPadOS apps, also on 120 Hz ProMotion displays, and at up to 30 in Low Power Mode or under heavy thermal throttling. WebKit's `PreferPageRenderingUpdatesNear60FPSEnabled` preference is on by default outside visionOS (it picks the whole division of the display rate nearest 60), and no public `WKWebView`, `WKPreferences`, `WKWebpagePreferences` or Info.plist setting turns it off. Safari's **Feature Flags** toggle reaches Safari only.
 - Do not add the private `WKPreferences` `_features` / `_setEnabled:forFeature:` SPI, `WKWebView` SPI or user-default overrides that change it: private API risks App Store rejection. Driving the game from a native `CADisplayLink` at 120 Hz would only run logic frames the web view never shows.
-- Both iOS hosts set `CADisableMinimumFrameDurationOnPhone`: the editor's `Info.plist` and the game template's partial `HapticGame/Info.plist` (generated Info.plist keys cannot hold it; `INFOPLIST_FILE` merges it). Without it an iPhone keeps the app's own display links, which WebKit's threaded high-frame-rate CSS animations run on, at 60 Hz; iPad needs no key. It raises no `requestAnimationFrame` rate. `capacitor-ios.test.ts`, `ios-game-package.test.ts` and `smoke-ios-game.mjs` pin it.
 - Engine side, every rate is handled: `FrameDeltaSmoother` keeps a finer measured interval when the display slows to a whole multiple of it (120 to 60, 60 to 30 in Low Power Mode) and measures a faster rate again within about a second (`frame-signal.test.ts`).
 - Electron and Chromium follow the display's refresh rate, including macOS ProMotion; Android's WebView follows the rate Android gives the window, which the shells do not request.
 
@@ -57,7 +56,6 @@ Device check (record the device, OS version and each rate read):
 1. Read the rate with every cap above 120, so a cap cannot hide it. Editor: **Engine Settings > Viewport**: **Viewport Frame Cap (FPS)** 240 and **Half Rate When Idle** off, then the viewport's **Show FPS** while orbiting. Play: the project's **Play Frame Cap** 240 (or `framecap 240`) and the Play toolbar's **Stats**. Packaged game: **Project Settings > Export > Bundle Debugger** on and an Execute Console Command node running `framecap 240` and `showfps` on start. Safari Web Inspector (a Mac's Develop menu) attached to the editor app can also count `requestAnimationFrame` callbacks over a few seconds.
 2. ProMotion iPad Pro and iPhone Pro, Low Power Mode off: expect 60 in the editor viewport, Play and the packaged game; Low Power Mode on: expect 30. Toggle Low Power Mode during Play: the frame rate follows and Delta Seconds stays steady (no jump in movement speed).
 3. 60 Hz iPad: 60, and 30 in Low Power Mode.
-4. On iPhone Pro, a CSS transition in the editor chrome (opening a menu) should look as smooth as native scrolling; record whether it does (the plist key's only expected effect).
 
 ## Native storage checks (device or simulator)
 
