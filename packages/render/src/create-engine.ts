@@ -1804,6 +1804,7 @@ function initializeEngine(
   let batchingEditorApply = false;
   let deferredEditorApply = false;
   let deferredEditorReselect = false;
+  let deferredRenderTargetRefresh = false;
 
   const initialSourceOwner = mergeSceneSourceAssets([{
     assets: captureMeshSourceAssets(binding), materialDocuments: new Map(materialDocuments),
@@ -3941,7 +3942,8 @@ function initializeEngine(
         }) === true;
       if (batchingEditorApply) {
         if (rebuilt) deferredEditorReselect = true;
-        debugOverlay?.refreshRenderTargets();
+        // The rebuild runs at the batch's apply: the batch refreshes the lens after it.
+        deferredRenderTargetRefresh = true;
         return;
       }
       const reselect = selectedActorIds();
@@ -4167,6 +4169,7 @@ function initializeEngine(
       batchingEditorApply = true;
       deferredEditorApply = false;
       deferredEditorReselect = false;
+      deferredRenderTargetRefresh = false;
       try {
         run();
         if (deferredEditorApply && editorSync) {
@@ -4181,10 +4184,13 @@ function initializeEngine(
             scheduler.invalidate("asset");
           }
         }
+        // After any mesh rebuild in the batch, so a resized target re-parents to live meshes.
+        if (deferredRenderTargetRefresh) debugOverlay?.refreshRenderTargets();
       } finally {
         batchingEditorApply = false;
         deferredEditorApply = false;
         deferredEditorReselect = false;
+        deferredRenderTargetRefresh = false;
       }
     },
     setEditingMaterialGuids: (guids) => {
