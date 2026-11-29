@@ -24,7 +24,7 @@ import {
 } from "@haptic/object-model";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
 import { OUTPUT_DELEGATE_PIN_ID } from "@haptic/scripting-nodes";
-import type { PinCompatibilityRule } from "@haptic/graph-ui";
+import type { ClassRelationRule, PinCompatibilityRule } from "@haptic/graph-ui";
 
 export function parentLookup(
   parentOf?: (id: string) => string | null | undefined,
@@ -267,6 +267,19 @@ function acceptedForRetype(
   incoming: { accepts?: ReadonlyArray<{ kind: string }> },
 ): boolean {
   return incoming.accepts?.some((type) => pinTypeEquals(outgoing.type as PinType, type as PinType)) === true;
+}
+
+/**
+ * Add Node's Cast To rule: two classes are related when one is the other or
+ * inherits from it (up or down the hierarchy, never a sibling). `Object` is
+ * every class's root.
+ */
+export function scriptClassesRelated(hierarchy: ClassHierarchy): ClassRelationRule {
+  return (a, b) =>
+    a === "Object" ||
+    b === "Object" ||
+    hierarchy.isSubclassOf(a, b) ||
+    hierarchy.isSubclassOf(b, a);
 }
 
 export function scriptPinCompatibility(

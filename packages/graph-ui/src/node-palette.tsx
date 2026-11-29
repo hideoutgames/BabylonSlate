@@ -8,6 +8,8 @@ import { cn } from "@haptic/ui/lib/utils";
 import type { PaletteNode, SerializedPin } from "./graph-types";
 import {
   filterPaletteForPin,
+  paletteClassMemberCategory,
+  type ClassRelationRule,
   type PinCompatibilityRule,
 } from "./graph-connect";
 import { headerContrastColor, nodeKind, nodeRoleClass, nodeVisualRole, type NodeKindInput } from "./node-theme";
@@ -24,6 +26,11 @@ export interface NodePaletteProps {
   sourcePins?: SerializedPin[];
   /** Host connection rule (material numeric conversion). Defaults to exact kinds. */
   pinCompatibility?: PinCompatibilityRule;
+  /**
+   * Host class hierarchy: with a dragged object or class reference under
+   * Context Sensitive, a Cast To row is listed only for a related class.
+   */
+  classesRelated?: ClassRelationRule;
   /** Reorders the pin-compatible rows (Add Node history); search keeps it within a tier. */
   rankPinSuggestions?: (suggested: PaletteNode[]) => PaletteNode[];
   /**
@@ -141,6 +148,7 @@ function NodeKindChip({ node }: { node: PaletteNode }) {
  * pin the list is pin-compatible rows, and a row whose Target must be wired
  * only when the drag reaches that Target (`targetPinId`); without one it hides
  * `outOfContext` rows (members reached only through a Target on another object).
+ * From a dragged pin, rows of its own type read `Class Variables` / `Class Functions`.
  */
 export function NodePalette({
   open,
@@ -150,6 +158,7 @@ export function NodePalette({
   filterPin = null,
   sourcePins,
   pinCompatibility,
+  classesRelated,
   rankPinSuggestions,
   anchor,
   presentation = "popup",
@@ -160,13 +169,14 @@ export function NodePalette({
   const allNodes = useMemo(() => {
     const nodes = paletteNodes ?? [];
     if (pinFiltered) {
-      const suggested = filterPaletteForPin(nodes, filterPin!, pinCompatibility, sourcePins);
+      const suggested = filterPaletteForPin(nodes, filterPin!, pinCompatibility, sourcePins, classesRelated);
       return rankPinSuggestions ? rankPinSuggestions(suggested) : suggested;
     }
     return contextSensitive
       ? nodes.filter((node) => node.outOfContext !== true)
       : nodes;
   }, [
+    classesRelated,
     contextSensitive,
     filterPin,
     paletteNodes,
@@ -175,6 +185,21 @@ export function NodePalette({
     rankPinSuggestions,
     sourcePins,
   ]);
+
+  // Rows of the dragged pin's own type read `Class Variables` / `Class Functions`
+  // (their own group in the tree); the picked row is still the original node.
+  const { items, originalOf } = useMemo(() => {
+    const originals = new Map<PaletteNode, PaletteNode>();
+    if (!filterPin) return { items: allNodes, originalOf: originals };
+    const shown = allNodes.map((node) => {
+      const category = paletteClassMemberCategory(node, filterPin, pinCompatibility);
+      if (!category) return node;
+      const relabelled = { ...node, category };
+      originals.set(relabelled, node);
+      return relabelled;
+    });
+    return { items: shown, originalOf: originals };
+  }, [allNodes, filterPin, pinCompatibility]);
 
   const filterItems = useCallback(
     (nodes: readonly PaletteNode[], query: string) => filterNodes([...nodes], query),
@@ -188,9 +213,11 @@ export function NodePalette({
       open={open}
       onOpenChange={onOpenChange}
       title="Add Node"
-      items={allNodes}
-      onSelect={onAddNode}
+      items={items}
+      onSelect={(node) => onAddNode(originalOf.get(node) ?? node)}
       anchor={anchor}
+      // A wire from an input pin runs right of the release point, so the menu opens to its left.
+      anchorAlign={filterPin?.direction === "in" ? "end" : "start"}
       presentation={presentation}
       filterItems={filterItems}
       rankedSearch

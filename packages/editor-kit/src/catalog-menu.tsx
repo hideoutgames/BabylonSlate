@@ -41,6 +41,11 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   /** Viewport point the popup opens from. Without one it is centered. */
   anchor?: { x: number; y: number } | null;
   /**
+   * Which popup corner sits on `anchor`: `start` (default) the top-left, `end`
+   * the top-right, so the popup extends left of the point. Ignored by `modal`.
+   */
+  anchorAlign?: "start" | "end";
+  /**
    * `modal` fills the viewport like other large catalogs, ignores `anchor`, and
    * adds a category sidebar (hidden on phones) unless `flat`.
    */
@@ -100,10 +105,14 @@ function cssPixels(name: string): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-/** Viewport-clamped placement for anchored popup menus; centered without an anchor. */
+/**
+ * Viewport-clamped placement for anchored popup menus; centered without an
+ * anchor. `align: "end"` puts the top-right corner (not the top-left) on the anchor.
+ */
 export function popupMenuFrame(
   anchor: { x: number; y: number } | null | undefined,
   size: { width: number; height: number } = { width: POPUP_WIDTH, height: POPUP_HEIGHT },
+  align: "start" | "end" = "start",
 ) {
   const insets = {
     top: cssPixels("--safe-top"),
@@ -115,7 +124,9 @@ export function popupMenuFrame(
   const vh = window.innerHeight;
   const width = Math.min(size.width, vw - insets.left - insets.right - POPUP_MARGIN * 2);
   const height = Math.min(size.height, vh - insets.top - insets.bottom - POPUP_MARGIN * 2);
-  const origin = anchor ?? { x: (vw - width) / 2, y: (vh - height) / 2 };
+  const origin = anchor
+    ? { x: align === "end" ? anchor.x - width : anchor.x, y: anchor.y }
+    : { x: (vw - width) / 2, y: (vh - height) / 2 };
   const { x, y } = clampOverlayMenuPosition({
     ...origin,
     width,
@@ -139,6 +150,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   items,
   onSelect,
   anchor,
+  anchorAlign = "start",
   presentation = "popup",
   filterItems,
   rankedSearch = false,
@@ -329,7 +341,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
     setActiveKey(rows[next]!.key);
   };
 
-  const frame = modal ? null : popupMenuFrame(anchor);
+  const frame = modal ? null : popupMenuFrame(anchor, undefined, anchorAlign);
   usePopupOutsideDismiss(open && !modal, () => onOpenChange(false));
   const activeDescendant = highlightIndex >= 0 ? rowId(listId, rows[highlightIndex]!.key) : undefined;
 

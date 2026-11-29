@@ -375,6 +375,21 @@ describe("NodePalette", () => {
     expect(top + Number.parseFloat(popup().style.height)).toBeLessThanOrEqual(window.innerHeight);
   });
 
+  it("opens left of the anchor when dragged from an input pin, right of it otherwise", () => {
+    const props = { onOpenChange: () => {}, paletteNodes: [log, begin], onAddNode: () => {} };
+    const anchor = { x: 600, y: 120 };
+    const { getByTestId, rerender } = render(<NodePalette open {...props} anchor={anchor} filterPin={execIn} />);
+    const popup = () => getByTestId("node-palette");
+    expect(popup().style.width).toBe("360px");
+    expect(popup().style.left).toBe("240px");
+    expect(popup().style.top).toBe("120px");
+
+    rerender(<NodePalette open {...props} anchor={anchor} filterPin={execOut} />);
+    expect(popup().style.left).toBe("600px");
+    rerender(<NodePalette open {...props} anchor={anchor} />);
+    expect(popup().style.left).toBe("600px");
+  });
+
   it("clears search and category expansion when the palette is opened again", () => {
     const props = { onOpenChange: vi.fn(), paletteNodes: [log, begin], onAddNode: vi.fn() };
     const { getByPlaceholderText, getByTestId, rerender } = render(<NodePalette open {...props} />);

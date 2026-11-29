@@ -103,6 +103,7 @@ import {
   scriptReroutePaletteNode,
   validateSerializedGraph,
   classHierarchyFromParentOf,
+  scriptClassesRelated,
 } from "../services/graph-validation";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
@@ -593,7 +594,8 @@ function useAnimScriptCanvas(doc: AnimGraphDocument) {
     void registryEpoch;
     return classHierarchyFromParentOf(classParentLookup(assetRegistry?.list() ?? []));
   }, [assetRegistry, registryEpoch]);
-  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy };
+  const classesRelated = useMemo(() => scriptClassesRelated(hierarchy), [hierarchy]);
+  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated };
 }
 
 /** The graph's Variables as the validator reads a script's members. */
@@ -647,7 +649,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   } = useAnimGraphEditing();
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
   const ruleSurface = openTransitionId ? `rule:${openTransitionId}` : "machine";
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(
     documentId,
@@ -890,6 +892,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             initialGraph={ruleGraph}
             commitPositionsOnDragEnd
             paletteNodes={rulePalette}
+            classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setRulePaletteOpen}
@@ -999,7 +1002,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const state = machine.states.find((row) => row.id === stateId);
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId, `state:${stateId}`);
   const { setDiagnostics, diagnostics } = useValidation();
   const [shown, setShown] = useState(() => api.isVisible);
@@ -1096,6 +1099,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             initialGraph={poseGraph}
             commitPositionsOnDragEnd
             paletteNodes={posePalette}
+            classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setPosePaletteOpen}

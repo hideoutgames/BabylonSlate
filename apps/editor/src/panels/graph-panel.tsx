@@ -72,6 +72,7 @@ import {
   ScriptPaletteCache,
   scriptPaletteInjectorKey,
   scriptPaletteNodes,
+  scriptClassesRelated,
   scriptPinCompatibility,
   scriptReroutePaletteNode,
   validateSerializedGraph,
@@ -257,6 +258,7 @@ export function GraphPanel(
     () => scriptPinCompatibility(hierarchy),
     [hierarchy],
   );
+  const classesRelated = useMemo(() => scriptClassesRelated(hierarchy), [hierarchy]);
   const pinTypeNames = useMemo(() => {
     const names: Record<string, string> = {};
     for (const [guid, schema] of Object.entries(typeSchemas.structs)) {
@@ -985,6 +987,7 @@ export function GraphPanel(
             paletteNodes={paletteNodes}
             onPaletteOpenChange={setPaletteOpen}
             pinCompatibility={pinCompatibility}
+            classesRelated={classesRelated}
             pinConversion={pinActions.pinConversion}
             pinDrop={pinDrop}
             onAddPin={pinActions.onAddPin}
