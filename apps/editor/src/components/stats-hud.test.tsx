@@ -41,7 +41,8 @@ describe("StatsHud", () => {
       readbackMs: 0.5, autoLod: { meshes: 10, reduced: 3 }, qualityLimits: ["shadows off"],
     };
     const stats = {
-      fps: 60, scriptMs: 5, physicsMs: 4, publishMs: 0.5, phaseMs: [0.5, 0.25, 2, 1, 0, 4, 0.75, 0.5, 0], memoryBytes: 2048, geometryBytes: 600 * 1024 * 1024,
+      fps: 120, scriptMs: 5, physicsMs: 4, frameIntervalMs: 1000 / 120, framesPerSecond: 120, physicsStepsPerSecond: 60, physicsStepMs: 8,
+      publishMs: 0.5, phaseMs: [0.5, 0.25, 2, 1, 0, 4, 0.75, 0.5, 0], memoryBytes: 2048, geometryBytes: 600 * 1024 * 1024,
       draws: 450, meshCount: 12, textureCount: 4, bridgeMessagesPerSec: 42, liveActors: 300, snapshotCapacity: 512, ticks: 1200,
     };
     const hostMemory = { jsHeapBytes: 3 * 1024 * 1024, appAvailableBytes: 900 * 1024 * 1024 };
@@ -67,6 +68,26 @@ describe("StatsHud", () => {
     ]);
     expect(editorRows).toEqual(playerRows);
     expect(editorRows.threads).toEqual(["Threads", "bridge 42/s", "actors 300/512", "ticks 1200"]);
-    expect(editorRows.unit).toContain("actors 2.00 ms");
+    expect(editorRows.unit).toContain("Actors 2.00 ms");
+    // Both judge 9 ms against the 120 Hz frame's 7.33 ms.
+    expect(editorRows.frame).toContain("Over 7.33 ms Budget");
+    expect(editorRows.unit).toEqual(expect.arrayContaining(["Frame 9.00 / 7.33 ms", "Frames 120/s", "Steps 60/s", "Step 8.00 ms"]));
+    expect(editor.getByTestId("stats-hud").dataset.budgetMs).toBe(element.dataset.budgetMs);
+  });
+
+  it("marks Unit graph bars past the budget of the interval the game is paced at", () => {
+    const hud = (frameIntervalMs: number) => (
+      <StatsHud fps={1000 / frameIntervalMs} scriptMs={6} physicsMs={3} frameIntervalMs={frameIntervalMs} groups={["unit"]} />
+    );
+    const over = (container: HTMLElement) => Array.from(container.querySelector('[data-testid="stats-hud-graph"]')!.children,
+      (bar) => bar.classList.contains("bg-destructive"));
+    const view = render(hud(1000 / 60));
+    expect(view.getByTestId("stats-hud").dataset.budgetMs).toBe("15.67");
+    expect(over(view.container)).toEqual([false]);
+    expect(view.queryByTestId("stats-hud-over-budget")).toBeNull();
+    view.rerender(hud(1000 / 144));
+    expect(view.getByTestId("stats-hud").dataset.budgetMs).toBe("5.94");
+    expect(over(view.container)).toEqual([true]);
+    expect(view.getByTestId("stats-hud-over-budget").textContent).toBe("Over 5.94 ms Budget");
   });
 });

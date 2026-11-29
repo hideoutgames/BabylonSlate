@@ -316,6 +316,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     settled: () => {
       this.ticks.resetAccumulator();
       this.physicsInterpolation.settle();
+      this.ragdolls.settle();
       this.admission.flush();
       this.waits.resumeWaiters();
     },
@@ -1306,6 +1307,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     if (this.paused === wasPaused) return;
     this.ticks.resetAccumulator();
     this.physicsInterpolation.settle();
+    this.ragdolls.settle();
     if (this.paused) return;
     this.ticks.discardNextElapsed();
     this.admission.flush();

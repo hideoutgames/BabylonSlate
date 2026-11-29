@@ -717,7 +717,12 @@ export type CommandMessage =
       transform?: import("@haptic/core").Transform;
     }
   | { type: "captureRagdollPose"; slotId: number; requestId: string; boneNames: string[] }
-  | { type: "setRagdollPose"; slotId: number; requestId: string; bones: import("@haptic/core").RagdollBonePose[] }
+  /**
+   * An active ragdoll's shown bone poses in world space: 7 numbers per bone (position x, y, z, rotation x, y, z, w),
+   * in the order of the bones the `ragdollPoseCaptured` reply listed. Sent at activation, then at most once per frame
+   * while the display blend changes, never while the ragdoll rests. The worker reuses the buffer: copy it on receipt.
+   */
+  | { type: "setRagdollPose"; slotId: number; requestId: string; poses: Float64Array }
   | { type: "clearRagdollPose"; slotId: number; requestId: string }
   /** Simulated water time the main physics step evaluated, for the snapshot frame that step publishes. */
   | { type: "waterTime"; seconds: number; frameId: number }
@@ -1073,8 +1078,20 @@ export type CommandMessage =
       type: "stats";
       frameId: number;
       tickIndex: number;
+      /** Mean script milliseconds per game frame since the last command. */
       scriptMs: number;
+      /** Mean physics milliseconds per game frame (all of its steps) since the last command. */
       physicsMs: number;
+      /** Game frames (logic) and physics steps run per second since the last command; absent on the first. */
+      framesPerSecond?: number;
+      physicsStepsPerSecond?: number;
+      /** Mean physics milliseconds per step since the last command; absent when no step ran. */
+      physicsStepMs?: number;
+      /**
+       * The interval a `self`-clocked worker's frames run at (its smoothed refresh interval), set by the worker only
+       * then; a host-paced game's host knows its own and leaves this unset.
+       */
+      frameIntervalMs?: number;
       /** The last tick's milliseconds per timed phase, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
       phaseMs?: number[];
       /** Most recent snapshot publish: overlay layout and removal pass, world composition and buffer write. */

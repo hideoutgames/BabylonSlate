@@ -322,21 +322,26 @@ describe("resolvePlayFrameCap", () => {
 
 describe("Play HUD stats merge", () => {
   it("keeps rendered FPS when worker timing updates arrive afterward", () => {
-    const rendered = applyPlayFpsSample(undefined, 30);
+    const rendered = applyPlayFpsSample(undefined, 30, 1000 / 30);
     const next = applyWorkerPlayStats(rendered, {
       fps: 60,
       scriptMs: 4,
       physicsMs: 2,
+      frameIntervalMs: 1000 / 30,
       frameId: 99,
     });
-    expect(next).toMatchObject({ fps: 30, scriptMs: 4, physicsMs: 2, frameId: 99 });
+    expect(next).toMatchObject({ fps: 30, scriptMs: 4, physicsMs: 2, frameIntervalMs: 1000 / 30, frameId: 99 });
   });
 
-  it("keeps worker script, physics and publish ms when the rAF pump only has fps", () => {
+  it("keeps worker timings and rates when the rAF pump only has fps, which brings the host's frame interval", () => {
     const fromWorker = applyWorkerPlayStats(undefined, {
       fps: 0,
       scriptMs: 4.2,
       physicsMs: 1.8,
+      frameIntervalMs: 0,
+      framesPerSecond: 120,
+      physicsStepsPerSecond: 60,
+      physicsStepMs: 0.9,
       publishMs: 0.6,
       frameId: 12,
       ticks: 40,
@@ -347,21 +352,19 @@ describe("Play HUD stats merge", () => {
       fps: 0,
       scriptMs: 4.2,
       physicsMs: 1.8,
+      frameIntervalMs: 0,
+      framesPerSecond: 120,
+      physicsStepsPerSecond: 60,
+      physicsStepMs: 0.9,
       publishMs: 0.6,
       frameId: 12,
       ticks: 40,
       liveActors: 300,
       snapshotCapacity: 512,
     });
-    const afterFps = applyPlayFpsSample(fromWorker, 60);
-    expect(afterFps.fps).toBe(60);
-    expect(afterFps.scriptMs).toBe(4.2);
-    expect(afterFps.physicsMs).toBe(1.8);
-    expect(afterFps.publishMs).toBe(0.6);
-    expect(afterFps.frameId).toBe(12);
-    expect(afterFps.ticks).toBe(40);
-    expect(afterFps.liveActors).toBe(300);
-    expect(afterFps.snapshotCapacity).toBe(512);
+    // The display is measured by now: the next sample carries its interval.
+    const afterFps = applyPlayFpsSample(fromWorker, 120, 1000 / 120);
+    expect(afterFps).toEqual({ ...fromWorker, fps: 120, frameIntervalMs: 1000 / 120 });
   });
 });
 

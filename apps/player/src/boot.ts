@@ -1094,6 +1094,11 @@ function initializePlayer(
           fps: Number(command.fps ?? 0),
           scriptMs: Number(command.scriptMs ?? 0),
           physicsMs: Number(command.physicsMs ?? 0),
+          // The budget follows the interval the view paces game frames at; a self-clocked worker reports its own.
+          frameIntervalMs: typeof command.frameIntervalMs === "number" ? command.frameIntervalMs : handle.scheduler.gameFrameIntervalMs(),
+          ...(typeof command.framesPerSecond === "number" ? { framesPerSecond: command.framesPerSecond } : {}),
+          ...(typeof command.physicsStepsPerSecond === "number" ? { physicsStepsPerSecond: command.physicsStepsPerSecond } : {}),
+          ...(typeof command.physicsStepMs === "number" ? { physicsStepMs: command.physicsStepMs } : {}),
           publishMs: Number(command.publishMs ?? 0),
           ...(Array.isArray(command.phaseMs) ? { phaseMs: command.phaseMs.map(Number) } : {}),
           liveActors: Number(command.liveActors ?? 0),
@@ -1270,7 +1275,7 @@ function initializePlayer(
   const sampleFrameStats = () => {
     const now = performance.now();
     if (now - fpsWindowStart < 1000) return;
-    emitHudStats(applyPlayerFpsSample(hudStats, handle.scheduler.stats().renderedFps));
+    emitHudStats(applyPlayerFpsSample(hudStats, handle.scheduler.stats().renderedFps, handle.scheduler.gameFrameIntervalMs()));
     fpsWindowStart = now;
   };
   const frameTarget: HostFrameTarget = worker ? {
@@ -1363,6 +1368,7 @@ function initializePlayer(
             sourceSha: null, buildId: null, sceneId: hostSceneGuid ?? startup,
             runtimeHost: worker ? "worker" as const : "in-process" as const,
             quality: JSON.stringify(render), frameCap: Number.isFinite(frameCap) ? frameCap : null,
+            frameIntervalMs: handle.scheduler.gameFrameIntervalMs() || null,
             enabledDiagnostics: ["performance"], gpuTiming: "unavailable" as const };
         },
         observeFrames: (listener) => handle.observePerformance(listener),

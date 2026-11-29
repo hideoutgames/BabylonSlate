@@ -395,7 +395,10 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       if (rt.stopped) return;
       // Every frame, stepped or not: physics bodies show the blend at the accumulator's share of a step. Cables,
       // spring arms, attached children and the frame's later scripts then follow the displayed pose.
-      interpolation.present(rt.ticks.physicsAlpha);
+      const alpha = rt.ticks.physicsAlpha;
+      interpolation.present(alpha);
+      // Ragdoll bones at their root's blend, sent once per frame while it changes.
+      rt.ragdolls.present(alpha);
       if (!rt.admission.canTickScene()) return;
       rt.cables.step(ctx.dt, rt.physics.gravity, rt.frameId + 1);
       rt.springArmProbes.step(ctx.dt, rt.frameId + 1);

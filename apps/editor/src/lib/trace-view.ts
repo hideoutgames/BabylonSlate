@@ -19,6 +19,7 @@ export function asTracePayload(content: unknown): TracePayload | null {
   if (
     !Number.isFinite(record.seed) ||
     !validTraceRetention(record.retention) ||
+    (record.frameIntervalMs !== undefined && !(typeof record.frameIntervalMs === "number" && record.frameIntervalMs > 0 && Number.isFinite(record.frameIntervalMs))) ||
     !Array.isArray(record.frames) ||
     !record.frames.every((frame: unknown) => {
       if (!frame || typeof frame !== "object") return false;

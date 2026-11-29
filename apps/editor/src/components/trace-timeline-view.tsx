@@ -1,6 +1,6 @@
 import { useId, useMemo } from "react";
 import type { TracePayload } from "@haptic/debugger";
-import { TICK_BUDGET_MS } from "@haptic/debugger";
+import { gameFrameBudgetMs } from "@haptic/debugger";
 import { NumberField, SelectableText, TimelineChart, type TimelineMarker, type TimelineTrack } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
@@ -40,7 +40,9 @@ export function TraceTimelineView({
   const max = Math.max(0, length - 1);
   const frame = payload.frames[index];
   const tickMs = frame ? frameTickMs(frame) : 0;
-  const overBudget = tickMs > TICK_BUDGET_MS;
+  // The trace is judged by the frame interval it was recorded at.
+  const budget = gameFrameBudgetMs(payload.frameIntervalMs);
+  const overBudget = tickMs > budget;
   const count = Math.min(length, windowSize ?? length);
   const start = Math.max(
     0,
@@ -56,9 +58,9 @@ export function TraceTimelineView({
   const budgetTicks = useMemo(
     () =>
       payload.frames.flatMap((entry, i) =>
-        frameTickMs(entry) > TICK_BUDGET_MS ? [i] : [],
+        frameTickMs(entry) > budget ? [i] : [],
       ),
-    [payload],
+    [budget, payload],
   );
   const previousSpike = budgetTicks.findLast((i) => i < index);
   const nextSpike = budgetTicks.find((i) => i > index);
@@ -191,7 +193,7 @@ export function TraceTimelineView({
               variant={overBudget ? "destructive" : "outline"}
               className={cn(!overBudget && "text-(--success)")}
             >
-              {overBudget ? "Over Budget" : "Within Budget"} · {TICK_BUDGET_MS} ms
+              {overBudget ? "Over Budget" : "Within Budget"} · {budget.toFixed(2)} ms
             </Badge>
           </>
         ) : (
@@ -229,7 +231,7 @@ export function TraceTimelineView({
         </span>
         <span className="flex items-center gap-1">
           <span className="h-0.5 w-2 bg-destructive" />
-          Over Budget · {TICK_BUDGET_MS} ms
+          Over Budget · {budget.toFixed(2)} ms
         </span>
         <span className="flex items-center gap-1">
           <span className="h-2 w-0.5 bg-foreground" />
@@ -289,7 +291,7 @@ function traceTimeline(payload: TracePayload): { tracks: TimelineTrack[]; marker
     label: "Ticks",
     unit: "ms",
     times,
-    threshold: TICK_BUDGET_MS,
+    threshold: gameFrameBudgetMs(payload.frameIntervalMs),
     segments: [
       { label: "Script", color: "--trace-script", values: frames.map((frame) => Math.max(0, frame.scriptMs)) },
       { label: "Physics", color: "--trace-physics", values: frames.map((frame) => Math.max(0, frame.physicsMs)) },

@@ -26,10 +26,12 @@ Choose a view:
 
 | View | Shows |
 | --- | --- |
-| Summary | **Frame Pacing**: median frame time, FPS and how many frames were slow. **Worker Tick**: median script and physics time, and how many ticks went over 8 ms. The table also lists each phase of the tick: **Game Instance**, **Scene Subsystems**, **Actors**, **Components**, **Objects** (objects with the Tickable Object interface), **Physics**, **Post-Physics**, **Scene Systems** (Delays, Behaviour Trees, Animation Graphs and crowds) and **Garbage Collection** (collecting created objects). |
+| Summary | **Frame Pacing**: median frame time, FPS and how many frames were slow. **Worker Tick**: median script and physics time, and how many ticks went over the frame budget: the time between the game's frames when you recorded, less 1 ms (15.67 ms at 60 frames a second, 7.33 ms at 120). The table also lists each phase of the tick: **Game Instance**, **Scene Subsystems**, **Actors**, **Components**, **Objects** (objects with the Tickable Object interface), **Physics**, **Post-Physics**, **Scene Systems** (Delays, Behaviour Trees, Animation Graphs and crowds) and **Garbage Collection** (collecting created objects). |
 | Timeline | A chart of every frame, tick and GPU query and the game's memory on one time axis, with a **Markers** row for loading screens, scene changes and long tasks, then the samples as a table. |
 | Scripts | Each Class's events and functions, with how often they ran and for how long, slowest first. See [Scripts](#scripts). |
 | Frame Report | The result of **Capture Frame**. |
+
+A recording, an exported one or a trace keeps the frame rate the game ran at, so it is judged by its own budget wherever you open it, even on a display with another refresh rate.
 
 Only one recording or frame capture runs at a time. The window keeps your last five recordings and last five frame captures until you close the editor, so capturing a frame does not replace a recording. Very large recordings are kept fewer at a time. When it holds more than one, a second row picks which **Recording** or **Frame Capture** to show.
 
@@ -37,7 +39,7 @@ To compare two recordings, show the newer one in **Summary** and pick the older 
 
 In **Timeline**:
 
-- The chart has a row for **Frames**, one for **Ticks**, one for **GPU** when GPU timing was on, and one for **Memory**, each with its own scale. **Memory** is the textures and geometry the engine has loaded, in MiB, sampled five times a second. Each tick sits under the frame that showed it. **Ticks** stack each tick's phases. A dashed line marks the budget: one frame at your frame cap, or 8 ms per tick.
+- The chart has a row for **Frames**, one for **Ticks**, one for **GPU** when GPU timing was on, and one for **Memory**, each with its own scale. **Memory** is the textures and geometry the engine has loaded, in MiB, sampled five times a second. Each tick sits under the frame that showed it. **Ticks** stack each tick's phases. A dashed line marks the budget: for **Frames**, the time between the game's frames when you recorded; for **Ticks**, that time less 1 ms.
 - **Markers** shows loading screens, scene changes and **Long Tasks**: stretches of 50 ms or more when the browser's main thread was busy, which can stall input and frames. Safari does not report long tasks.
 - **Metric** picks what **Frames** shows: **Frame Time**, **Preparation**, **Submission** or **Draw Calls**. **Script** or **Physics** shows that part of each tick instead of its phases.
 - Hover a bar to read its sample. Tap or click it to select it: the table switches to its frames or ticks, and the details show the sample with the tick its frame presents, or the first frame that presented the tick. The arrow keys move to the previous or next sample.
@@ -88,7 +90,7 @@ A trace records the whole game state on every tick, with its logs, prints and in
 
 When Play ends, the trace opens as a read-only document with three windows:
 
-- **Timeline** charts script and physics time per tick against the 8 ms tick budget, on the same chart as the Profiler's [Timeline](#record-performance). Each bar is the slowest tick of the frames it covers; hover one to read it, and tap it to select its frame. The **Markers** row shows the frames that recorded logs, prints or input. The selected frame's summary adds its publish time. Scrub or step to any frame, zoom in around it, or jump between ticks that went over budget.
+- **Timeline** charts script and physics time per tick against the frame budget (the time between the game's frames when you recorded, less 1 ms), on the same chart as the Profiler's [Timeline](#record-performance). Each bar is the slowest tick of the frames it covers; hover one to read it, and tap it to select its frame. The **Markers** row shows the frames that recorded logs, prints or input. The selected frame's summary adds its publish time. Scrub or step to any frame, zoom in around it, or jump between ticks that went over budget.
 - **Snapshot** shows the game instance, subsystems, actors, components and their variables at the selected frame, with the Behaviour Trees, the **Audio** voices playing, the **Sprite Clips** actors show and each **Animation Graphs** state. Voices, clips and graphs are named for their actors. **Changes** lists what was added, removed or changed in any of them since the previous frame. Traces recorded before audio, sprite clips and Animation Graphs were kept show none of them.
 - **Log** shows the logs and prints of the selected frame and up to 29 frames before it.
 

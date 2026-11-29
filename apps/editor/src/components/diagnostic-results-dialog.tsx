@@ -4,7 +4,6 @@ import {
   serializePerformanceProfile,
   summarizePerformanceColumn,
   summarizePerformanceColumns,
-  TICK_BUDGET_MS,
   TICK_TIMING_PHASE_LABELS,
   TICK_TIMING_PHASES,
   type PerformanceProfile,
@@ -35,7 +34,7 @@ import { TraceEmptyState } from "./trace-inspection-controls";
 import { Facts } from "./diagnostic-facts";
 import { PerformanceTimeline } from "./performance-timeline";
 import { PerformanceScripts } from "./performance-scripts";
-import { formatRecorded as format, frameBudget } from "../lib/performance-timeline-model";
+import { formatRecorded as format, frameBudget, tickBudget } from "../lib/performance-timeline-model";
 
 const TABLE = "w-full border-collapse text-left text-xs";
 const TH = "sticky top-0 z-10 h-7 border-b bg-panel-header px-2 font-medium whitespace-nowrap text-muted-foreground";
@@ -85,6 +84,7 @@ type SummaryGroup = { title: string; unit: string; rows: SummaryRow[] };
 /** The Summary's rows, grouped by where they were measured. */
 function summaryGroups(profile: PerformanceProfile): SummaryGroup[] {
   const budget = frameBudget(profile);
+  const tickLimit = tickBudget(profile);
   const gpu = profile.identity.gpuTiming === "unpaired";
   return [
     { title: "Main Thread", unit: "per completed frame", rows: [
@@ -94,7 +94,7 @@ function summaryGroups(profile: PerformanceProfile): SummaryGroup[] {
       ["Presentation/Copy Wall Time", summarizePerformanceColumn(profile.frames, "copyMs")],
     ] as SummaryRow[] },
     { title: "Worker", unit: "per runtime tick", rows: [
-      ["Worker Script and Physics", summarizePerformanceColumns(profile.ticks, ["scriptMs", "physicsMs"], TICK_BUDGET_MS), TICK_BUDGET_MS],
+      ["Worker Script and Physics", summarizePerformanceColumns(profile.ticks, ["scriptMs", "physicsMs"], tickLimit), tickLimit],
       ["Worker Script Phase", summarizePerformanceColumn(profile.ticks, "scriptMs")],
       ...TICK_TIMING_PHASES.filter((phase) => phase !== "physics")
         .map((phase): SummaryRow => [`${TICK_TIMING_PHASE_LABELS[phase]} Phase`, summarizePerformanceColumn(profile.ticks, `${phase}Ms`)]),
@@ -130,6 +130,7 @@ export function PerformanceSummary({ profile, baseline }: {
   baseline?: { label: string; profile: PerformanceProfile } | null;
 }) {
   const budget = frameBudget(profile);
+  const tickLimit = tickBudget(profile);
   const gpu = profile.identity.gpuTiming === "unpaired";
   const groups = useMemo(() => summaryGroups(profile), [profile]);
   const before = useMemo(() => {
@@ -156,7 +157,7 @@ export function PerformanceSummary({ profile, baseline }: {
           <span className={cn((worker.overBudgetCount ?? 0) && "text-destructive")}>
             {worker.overBudgetCount ?? 0} of {worker.count} ticks ({percent(worker.overBudgetCount ?? 0, worker.count)})
           </span>{" "}
-          slower than {TICK_BUDGET_MS} ms
+          slower than {tickLimit.toFixed(2)} ms
         </> },
       ].map((row, index) => <div key={row.label} className={cn("flex min-h-7 items-center gap-2 px-2 py-1", index % 2 && "bg-list-stripe")}>
         <span className={cn("size-2 shrink-0 rounded-full", row.over ? "bg-destructive" : "bg-(--success)")} aria-hidden="true" />
@@ -182,7 +183,7 @@ export function PerformanceSummary({ profile, baseline }: {
     </table></div>
     <PropertySectionTitle>Notes</PropertySectionTitle>
     <div className="flex flex-col gap-1 px-2 py-1.5 text-xs text-muted-foreground">
-      <p>Frame threshold {budget.toFixed(2)} ms. Combined Worker script and physics threshold {TICK_BUDGET_MS} ms per tick. Submission includes driver waits; asynchronous copy latency can overlap submission. Concurrent host and Worker durations are not summed.</p>
+      <p>Frame threshold {budget.toFixed(2)} ms. Combined Worker script and physics threshold {tickLimit.toFixed(2)} ms per tick: the recorded frame interval less 1 ms. Submission includes driver waits; asynchronous copy latency can overlap submission. Concurrent host and Worker durations are not summed.</p>
       <p>GPU timing: {gpu ? `${profile.gpu.count} engine-aggregate query results, not aligned to frames` : profile.identity.gpuReason ?? profile.identity.gpuTiming}. Heap and physical VRAM: unavailable. These captures contain timing records and no world snapshots.</p>
       <p>Retained {(profile.retainedBytes / 1048576).toFixed(2)} MiB / {(profile.byteBudget / 1048576).toFixed(0)} MiB budget; {profile.droppedRecords} dropped records. Accounted buffers are not a browser heap limit.</p>
     </div>

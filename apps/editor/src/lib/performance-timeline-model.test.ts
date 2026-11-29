@@ -7,7 +7,7 @@ import {
   type PerformanceProfile,
   type PerformanceStream,
 } from "@haptic/debugger";
-import { accountedMemoryMiB, linkedRow, profileMarkers, streamColumn, summarizeRange, tickTimes } from "./performance-timeline-model";
+import { accountedMemoryMiB, frameBudget, linkedRow, profileMarkers, streamColumn, summarizeRange, tickBudget, tickTimes } from "./performance-timeline-model";
 
 const stream = (columns: readonly string[], rows: Record<string, number>[]): PerformanceStream => ({
   columns,
@@ -86,5 +86,17 @@ describe("performance timeline model", () => {
     expect(summarizeRange(recording.ticks, times, [10, 40], ["scriptMs", "physicsMs"], 8)).toMatchObject({
       count: 2, median: 8, maximum: 11, overBudgetCount: 1,
     });
+  });
+});
+
+describe("recorded budgets", () => {
+  const recordedAt = (frameIntervalMs: number | null, frameCap: number | null) =>
+    ({ identity: { frameIntervalMs, frameCap } }) as unknown as PerformanceProfile;
+  it("uses the recorded frame interval, else the frame cap's, else 60 Hz", () => {
+    expect(frameBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(6.944, 3);
+    expect(tickBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(5.944, 3);
+    expect(frameBudget(recordedAt(null, 30))).toBeCloseTo(33.333, 3);
+    expect(tickBudget(recordedAt(null, 30))).toBeCloseTo(32.333, 3);
+    expect(tickBudget(recordedAt(null, null))).toBeCloseTo(15.667, 3);
   });
 });

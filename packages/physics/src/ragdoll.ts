@@ -41,6 +41,13 @@ function selectBones(input: readonly RagdollBonePose[], names: readonly string[]
   return result;
 }
 
+/** Store `value` at `at`; true when it differs from what was there. */
+function write(out: Float64Array, at: number, value: number): boolean {
+  if (Object.is(out[at], value)) return false;
+  out[at] = value;
+  return true;
+}
+
 /** Rotation from capsule-local Y to the chosen bone direction. */
 function capsuleRotation(offset: Vec3, length: number): Quat {
   const x = offset.x / length;
@@ -57,6 +64,7 @@ export class RagdollPhysics {
   private readonly records: Array<{ bone: RagdollBonePose; bodyId: string }> = [];
   private readonly jointIds: string[] = [];
   private disposed = false;
+  private readonly scratch: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
 
   constructor(
     backend: PhysicsBackend,
@@ -132,6 +140,38 @@ export class RagdollPhysics {
       this.dispose();
       throw error;
     }
+  }
+
+  /** The simulated bones, in the order of the captured pose they were built from (`readPoseInto`'s order). */
+  get boneCount(): number { return this.records.length; }
+
+  /** The root bone's index in `readPoseInto`'s order. */
+  get rootIndex(): number { return this.records.findIndex((record) => record.bone.name === this.rootBoneName); }
+
+  /**
+   * Every bone's world pose into `out`, seven doubles each (position x, y, z, rotation x, y, z, w) in `boneCount`
+   * order, without allocating. Unless `all`, a bone the backend reports unmoved by its last step (`didBodyMoveLastStep`) is
+   * not read. Returns whether any value changed.
+   */
+  readPoseInto(out: Float64Array, all = false): boolean {
+    if (this.disposed) return false;
+    const backend = this.backend;
+    const pose = this.scratch;
+    let changed = false;
+    for (let index = 0; index < this.records.length; index++) {
+      const bodyId = this.records[index]!.bodyId;
+      if (!all && backend.didBodyMoveLastStep?.(bodyId) === false) continue;
+      if (!backend.readBodyTransform(bodyId, pose)) throw new Error(`Ragdoll body was removed: ${bodyId}`);
+      const at = index * 7;
+      changed = write(out, at, pose.position.x) || changed;
+      changed = write(out, at + 1, pose.position.y) || changed;
+      changed = write(out, at + 2, pose.position.z) || changed;
+      changed = write(out, at + 3, pose.rotation.x) || changed;
+      changed = write(out, at + 4, pose.rotation.y) || changed;
+      changed = write(out, at + 5, pose.rotation.z) || changed;
+      changed = write(out, at + 6, pose.rotation.w) || changed;
+    }
+    return changed;
   }
 
   readPose(): RagdollBonePose[] {

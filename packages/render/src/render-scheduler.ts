@@ -251,6 +251,15 @@ export class RenderScheduler {
   }
 
   /**
+   * The interval Play's game frames run at (`shouldRunGameFrame`): the paced cap's (`frameIntervalMs`), else every
+   * refresh; 0 while uncapped and the display is not measured yet. What the frame budget is judged against.
+   */
+  gameFrameIntervalMs(): number {
+    const paced = this.frameIntervalMs();
+    return paced > 0 ? paced : this.display.intervalMs;
+  }
+
+  /**
    * How early a frame may come for its slot. Paced on refresh intervals, half of one: a slot always lands on a vsync,
    * and callbacks jitter by far less. Otherwise 5% of the interval, at most 1 ms, so callbacks jittering around
    * fractional boundaries do not drift.

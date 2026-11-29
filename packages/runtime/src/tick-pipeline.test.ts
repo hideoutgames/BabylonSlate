@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDefaultScene } from "@haptic/core";
-import { readSnapshotHeader, snapshotFloatCount, snapshotPoseTime } from "@haptic/bridge";
+import { readSnapshotHeader, snapshotFloatCount, snapshotPoseTime, type CommandMessage } from "@haptic/bridge";
 import { TICK_TIMING_PHASES } from "@haptic/debugger";
 import { createInProcessRuntime } from "./driver";
 import { TickPipeline } from "./tick-pipeline";
@@ -99,6 +99,38 @@ describe("tick phase timing", () => {
     twentieths += 4000;
     pipeline.finishTick(0, [], 1);
     expect([emitted[2]!.scriptMs, emitted[2]!.physicsMs]).toEqual([pipeline.lastScriptMs, pipeline.lastPhysicsMs]);
+  });
+});
+
+describe("stats rates", () => {
+  it.each([[120, 60], [144, 60], [60, 60], [30, 60]])("reports %i game frames and %i physics steps a second apart", async (hz, rate) => {
+    let clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const stats: Array<Extract<CommandMessage, { type: "stats" }>> = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(),
+      onCommand: (command) => { if (command.type === "stats") stats.push(command); } });
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      for (let frame = 0; frame < hz * 2; frame++) {
+        clock += 1000 / hz;
+        runtime.frame(1 / hz);
+      }
+      // The first command has no window yet; the later ones cover about 200 ms each.
+      expect(stats[0]!.framesPerSecond).toBeUndefined();
+      const later = stats.slice(2);
+      expect(later.length).toBeGreaterThan(4);
+      for (const command of later) {
+        expect(command.framesPerSecond!).toBeGreaterThan(hz * 0.9);
+        expect(command.framesPerSecond!).toBeLessThan(hz * 1.1);
+        expect(command.physicsStepsPerSecond!).toBeGreaterThan(rate * 0.85);
+        expect(command.physicsStepsPerSecond!).toBeLessThan(rate * 1.15);
+        // Per step, the window's physics time over its steps.
+        expect(command.physicsStepMs).toBeGreaterThanOrEqual(0);
+      }
+    } finally {
+      runtime.stop();
+    }
   });
 });
 
