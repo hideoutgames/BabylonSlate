@@ -19,7 +19,7 @@ Creates a Scene Layer from an asset and waits until it is ready.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Layer | SceneLayer Reference | The new Scene Layer, typed as the picked asset's own Scene Layer, which still connects to every Scene Layer input. A connected **Asset** gives a plain Scene Layer. Pass it to [**Remove Scene Layer**](remove-scene-layer.md) or the post-processing nodes. |
+| Layer | SceneLayer Reference | The new Scene Layer, typed as the picked asset's own Scene Layer, which still connects to every Scene Layer input. Drag from it to get, set or call that layer's [Scene Layer Script](../scene-scripts.md#reach-a-scene-layer-script-from-another-graph) variables and functions without a [**Cast To**](cast-to.md). A connected **Asset** gives a plain Scene Layer. Pass it to [**Remove Scene Layer**](remove-scene-layer.md) or the post-processing nodes. |
 
 ## Notes
 

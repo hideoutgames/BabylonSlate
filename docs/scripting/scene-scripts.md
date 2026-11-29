@@ -35,6 +35,15 @@ They always return this copy's own actor, never one with the same name in anothe
 
 Under **Scene Timeline Clips**, [Get Scene Timeline Clip](class/get-scene-timeline-clip.md) returns one of the document's [Timeline Clips](../scenes/timeline.md), titled with its name: **Get Intro Timeline Clip**. Connect it to **Play Timeline Clip**, **Stop Timeline Clip** and the other [Timeline Clip nodes](../scenes/timeline.md#control-a-clip-from-a-script), or bind its [events](../scenes/timeline.md#bind-to-a-clips-events).
 
+## Reach a Scene Layer Script from another graph
+
+Another graph reaches a Scene Layer Script's variables and functions through a reference to that layer:
+
+1. Add [Create Scene Layer](class/create-scene-layer.md) and pick the Scene Layer in **Asset**.
+2. Drag from its **Layer** output. **Add Node** lists the script's variables under **Class Variables** (Get and Set) and its functions under **Class Functions** (Call), with **Layer** connected to their **Target**.
+
+They act on that copy of the layer. The pin menu names the reference after the layer, such as **Object Reference (Hud)**. Unsaved changes to an open layer's script show at once; a closed layer shows the variables and functions it had when it was last saved. A Scene Script cannot be reached this way.
+
 ## Related
 
 - [Scene](../assets/scene.md)
