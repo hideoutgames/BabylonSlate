@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
+import { saveAllIfEnabled } from "./save-all";
 
 const PROJECT_BOOT_TIMEOUT_MS = 30_000;
 
@@ -168,15 +169,25 @@ export async function selectContentBrowserAssetsFolder(
 /**
  * Create an authored asset from the Content Browser New Asset dialog.
  * `parentClass` picks the Class parent (default Object).
+ *
+ * A new asset stays unsaved until Save All. When nothing else was unsaved
+ * before it (Save All disabled), the helper saves it, so specs get a file on
+ * disk as they would from an import; a spec with unsaved edits of its own
+ * keeps them, and the new asset, unsaved. `save: false` always leaves the new
+ * asset unsaved.
  */
 export async function createContentBrowserAsset(
   page: Page,
   type: string,
   name: string,
   parentClass?: string,
+  options: { save?: boolean } = {},
 ): Promise<void> {
   await openContentBrowser(page);
   await selectContentBrowserAssetsFolder(page);
+  const saveAll = page.getByTestId("save-all-project");
+  await expect(saveAll).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  const saveAfter = options.save !== false && await saveAll.isDisabled();
   await page.getByTestId("content-browser-new-asset").click();
   await expect(page.getByTestId("new-asset-type-menu")).toBeVisible();
   await page.getByTestId("new-asset-type-menu-query").fill(type);
@@ -207,6 +218,7 @@ export async function createContentBrowserAsset(
   }).toPass({ timeout: 20_000 });
   await revealAssetTile(page, `[data-asset-path*="${name}."]`, name);
   await page.getByTestId("content-browser-search").fill("");
+  if (saveAfter) await saveAllIfEnabled(page);
 }
 
 /**
