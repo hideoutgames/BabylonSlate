@@ -51,6 +51,7 @@ Unsaved new assets live in a `PendingWriteStorage` ([`pending-write-storage.ts`]
 - **Writes:** `stage(path, bytes)` holds a file; `writeBinary`/`writeText` to a pending path replace its bytes in memory; other writes and every `mkdir` go through. `remove` of a pending file drops it; of a folder removes the disk folder and drops pending files under it. `discard(paths?)` drops (a folder path drops its descendants). Binding or releasing a project folder drops everything.
 - **Flush:** `flush(paths?)` writes each pending file (creating parents) through the guarded inner storage and stops holding it; a failed write stays pending and is returned in `failed`; a file rewritten during its write stays pending with the newer bytes. `subscribe` fires when the pending set changes (not on byte updates).
 - **Workers** never hold project storage: the game worker, decoders, diff and thumbnail work receive bytes the main thread read through the overlay, and the OPFS storage worker sits below it.
+- Every Save All flushes, Auto-Save's included (see [asset-registry](asset-registry.md)), so by default a pending file lives at most one Auto-Save Interval.
 - Crash or reload loses pending files by design (no journal for them).
 
 ## App-owned libraries and derived data

@@ -4,7 +4,7 @@ A class written in TypeScript (or plain JavaScript) instead of a graph. A Code a
 
 ## Create
 
-1. In the **Content Browser**, choose **New Asset > Class > Code**. Like every new asset, it is unsaved until you choose **Save All**.
+1. In the **Content Browser**, choose **New Asset > Class > Code**. Like every new asset, it is unsaved until you choose **Save All** or auto-save runs.
 2. Enter a **Class Name**. It is the asset's name and the class's name in the code, so it must start with a letter or `_` and hold only letters, digits and `_`.
 3. Choose a **Parent**: an Actor, an Actor Component, an Object, the Game Instance, a subsystem, or another Code asset.
 4. Select **Create**. The new asset opens with an empty class whose lifecycle methods call their parent's.

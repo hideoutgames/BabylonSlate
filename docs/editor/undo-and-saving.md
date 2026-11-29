@@ -1,6 +1,6 @@
 # Undo and Saving
 
-Each document keeps its own Undo history. Save All writes every change, new assets included, and auto-save saves your edits for you at a set interval.
+Each document keeps its own Undo history. Save All writes every change, new assets included, and auto-save does the same for you every 2 minutes.
 
 ## Undo and Redo
 
@@ -35,13 +35,13 @@ These actions change files or settings directly and cannot be undone:
 
 Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved.
 
-If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** writes it.
+If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** or auto-save writes it.
 
 The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, **1 Unsaved Asset**, **Unsaved Project Changes**, **Unrecovered Edits**, **Auto-Saving…** or **All Changes Auto-Saved**. A dot in front of it means something is unsaved or unrecovered. An asterisk marks unsaved documents in the **Open Documents** menu.
 
 ## New assets are unsaved until you save
 
-An asset you create in the [Content Browser](content-browser.md) (**New Asset**, a **Create** item in the asset menu) or with **Create New** in an asset picker is not written to the project folder yet. It works everywhere in the editor straight away: open and edit it, pick it in other assets, play with it, rename, move, duplicate or delete it. **Save All** writes it.
+An asset you create in the [Content Browser](content-browser.md) (**New Asset**, a **Create** item in the asset menu) or with **Create New** in an asset picker is not written to the project folder yet. It works everywhere in the editor straight away: open and edit it, pick it in other assets, play with it, rename, move, duplicate or delete it. **Save All** writes it, and so does the next auto-save.
 
 - An asterisk (**\***) after an asset's name in the Content Browser means it is unsaved: a new asset not saved yet, or an asset with unsaved changes in an open tab.
 - Source control and other apps see a new asset only once it is saved.
@@ -50,9 +50,11 @@ An asset you create in the [Content Browser](content-browser.md) (**New Asset**,
 
 ## Auto-save
 
-Haptic saves automatically a set time after you start editing. Auto-save never writes a new asset you have not saved yet, or its edits: only **Save All** does. If an asset that is already saved refers to an unsaved new asset, auto-save still saves that reference; should you leave without saving the new asset, the reference shows as a missing asset. Change the interval with **Project Settings > General > Auto-Save Interval (Seconds)** (default 120, at least 1). To save only when you choose **Save All**, turn off **Auto-Save** in the same section; turning it on again starts a new interval.
+Haptic saves automatically 2 minutes after your first unsaved change, so you lose at most a couple of minutes of work. Auto-save does what **Save All** does: it saves your edits and writes the new assets you have not saved yet, with their latest changes. When it finishes, the asterisks clear and the status bar shows **All Changes Auto-Saved**. Edits you make while it waits don't restart the countdown.
 
-If an auto-save fails or pauses, the status bar shows **Auto-Save Failed — Use Save All**. Choose **Save All** to save your changes yourself. Auto-save skips a file someone else has locked with source control, without asking; **Save All** tells you about it ([Source Control](../projects/source-control.md#working-with-locks)).
+Change the wait with **Project Settings > General > Auto-Save Interval** (1 to 60 minutes, default 2); a new value starts a new countdown. To save only when you choose **Save All**, turn off **Auto-Save** in the same section: nothing is written on its own, new assets included, and the prompts below still list your unsaved work. Turning it on again starts a new countdown.
+
+If an auto-save fails or pauses, the status bar shows **Auto-Save Failed — Use Save All**. Choose **Save All** to save your changes yourself and see what could not be written. A new asset that auto-save could not write stays unsaved, and the next auto-save tries it again. Auto-save skips a file someone else has locked with source control, without asking; **Save All** tells you about it ([Source Control](../projects/source-control.md#working-with-locks)).
 
 **Compile On Save** (on by default, in the same section) compiles your scripts each time you save.
 
