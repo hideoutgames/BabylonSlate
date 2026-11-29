@@ -189,6 +189,13 @@ export type ScriptBundleEntry = {
   gameInstanceDefaults?: GameInstanceDefaults;
   /** Effective prefab component templates for runtime Spawn Actor. */
   components?: SerializedComponent[];
+  /**
+   * Present for a compiled Code asset: its module exports `__define(Parent)`, which returns the class
+   * its source declares, and each declared class field is backed by the object's variable `variable`.
+   */
+  code?: {
+    fields: Array<{ field: string; variable: string }>;
+  };
 };
 
 /** Complete currently owned source metadata; omitted collections become empty. */

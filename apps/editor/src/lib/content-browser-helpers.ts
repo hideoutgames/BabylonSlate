@@ -7,6 +7,8 @@ import {
   renamedAssetPath,
 } from "@haptic/assets";
 import {
+  CLASS_ASSET_TYPES,
+  isClassAssetType,
   isExtensionAssetType,
   isSceneWorkspaceKind,
   type SerializedScene,
@@ -34,6 +36,7 @@ import { shownCompressionState } from "./texture-encode-state";
 // Boot-path consumers import these from `class-asset-lookup` directly; other
 // importers use them through this module.
 export {
+  CODE_ENGINE_BASE_CLASSES,
   classDocumentShowsPrefab,
   classIdFromClassAsset,
   classParentLookup,
@@ -134,21 +137,30 @@ type ParentClassTreeRow = {
 
 /**
  * Flattened inheritance tree for the New Asset Parent Class picker.
- * Engine bases first (forest), then project/plugin Classes nested under their parents.
+ * Engine bases first (forest), then project/plugin classes nested under their parents.
+ * `projectTypes` are the asset types offered as parents (a Class may extend a Class or a Code
+ * asset; a Code asset only another Code asset) and `engineBases` the engine bases offered.
  */
 export function buildParentClassTreeRows(
   assets: ReadonlyArray<{
     path?: string;
     header: { type: string; name: string; parentClass?: string | null };
   }>,
-  options?: { search?: string; maxDepth?: number },
+  options?: {
+    search?: string;
+    maxDepth?: number;
+    projectTypes?: readonly string[];
+    engineBases?: readonly string[];
+  },
 ): ParentClassTreeRow[] {
   const maxDepth = options?.maxDepth ?? 16;
+  const projectTypes = options?.projectTypes ?? CLASS_ASSET_TYPES;
+  const engineBases = options?.engineBases ?? ENGINE_BASE_CLASSES;
   const parentOf = classParentLookup(assets);
   const projectIds: string[] = [];
   const seenProject = new Set<string>();
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!projectTypes.includes(asset.header.type)) continue;
     const id = classIdFromClassAsset(asset);
     if (seenProject.has(id)) continue;
     seenProject.add(id);
@@ -162,14 +174,12 @@ export function buildParentClassTreeRows(
     if (!list.includes(id)) list.push(id);
     children.set(parent, list);
   };
-  for (const id of ENGINE_BASE_CLASSES) {
+  for (const id of engineBases) {
     // Nest engine bases under the nearest engine base the picker lists, so
     // the subsystem bases sit under Object past the hidden Subsystem base.
     const parent =
       walkAncestry(engineParentOf(id), (ancestor) => engineParentOf(ancestor))
-        .find((ancestor) =>
-          (ENGINE_BASE_CLASSES as readonly string[]).includes(ancestor),
-        ) ?? null;
+        .find((ancestor) => engineBases.includes(ancestor)) ?? null;
     addChild(parent, id);
   }
   for (const id of projectIds) {
@@ -187,9 +197,7 @@ export function buildParentClassTreeRows(
     visited.add(id);
     if (walkAncestry(id, parentOf).includes("SceneLayer")) return;
     const ancestryLen = walkAncestry(id, parentOf).length;
-    const group: "Engine" | "Project" = (
-      ENGINE_BASE_CLASSES as readonly string[]
-    ).includes(id)
+    const group: "Engine" | "Project" = engineBases.includes(id)
       ? "Engine"
       : "Project";
     rows.push({
@@ -207,7 +215,7 @@ export function buildParentClassTreeRows(
     walk(root, 0);
   }
   // Orphans (parent not in tree) still appear.
-  for (const id of [...ENGINE_BASE_CLASSES, ...projectIds]) {
+  for (const id of [...engineBases, ...projectIds]) {
     if (!visited.has(id)) walk(id, 0);
   }
 
@@ -230,6 +238,7 @@ export const CREATABLE_ASSET_TYPES = [
   "Scene",
   "SceneLayer",
   "Class",
+  "Code",
   "Prefab",
   "Sprite",
   "SpriteAnimation",
@@ -282,7 +291,7 @@ type CreatableAssetTypeGroup = {
 
 /** Catalog groups for the New Asset type-card grid. */
 export const CREATABLE_ASSET_TYPE_GROUPS: readonly CreatableAssetTypeGroup[] = [
-  { id: "class", label: "Class", types: ["Class"] },
+  { id: "class", label: "Class", types: ["Class", "Code"] },
   { id: "world", label: "World", types: ["Scene", "SceneLayer", "Prefab"] },
   { id: "input", label: "Input", types: ["InputAction", "InputAxis"] },
   { id: "data", label: "Data", types: ["DataDefinition", "DataTree", "FloatCurve", "VectorCurve", "ColorCurve", "GlobalParameterCollection"] },
@@ -329,6 +338,7 @@ const CREATABLE_ASSET_TYPE_DESCRIPTIONS: Record<CreatableAssetType, string> = {
   Scene: "A 3D or 2D world document.",
   SceneLayer: "An unlit 2D overlay that draws on top of world scenes.",
   Class: "A class with a parent and a logic graph.",
+  Code: "A class written in TypeScript, with a parent and lifecycle methods.",
   Prefab: "Placeable components without logic. Lighter than an Actor class: no graph, events, variables, or tick.",
   Sprite: "A 2D sprite sheet with named frames and pivots.",
   SpriteAnimation: "A pickable 2D clip of Texture frames for Animation Graph.",
@@ -567,7 +577,7 @@ export function classIdConflict(
     return `"${classId}" is an engine class name. Choose another Class name.`;
   }
   return assets.some((asset) =>
-    asset.header.type === "Class" &&
+    isClassAssetType(asset.header.type) &&
     asset.path !== exceptPath &&
     classIdForGraphPath(asset.path) === classId)
     ? `Another Class already uses the class id "${classId}".`

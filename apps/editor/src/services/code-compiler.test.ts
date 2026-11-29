@@ -1,0 +1,307 @@
+import { describe, expect, it } from "vitest";
+import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
+import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
+import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
+import { loadCodeTools } from "../lib/code-tools";
+import { compileCodeDocumentsWith, codeHeaderMeta, type CodeCompileDocument } from "./code-compiler";
+
+type CodeDoc = { name: string; parent: string; source: string; tickEnabled?: boolean; tickInterval?: number; defaults?: Record<string, unknown> };
+
+function documents(docs: readonly CodeDoc[]): CodeCompileDocument[] {
+  return docs.map((doc) => ({
+    path: `assets/${doc.name}.code.hasset`,
+    parentClassId: doc.parent,
+    content: { source: doc.source, tickEnabled: doc.tickEnabled ?? true, tickInterval: doc.tickInterval ?? 0, defaults: doc.defaults ?? {} },
+  }));
+}
+
+async function compile(docs: readonly CodeDoc[]) {
+  const tools = await loadCodeTools();
+  const parents = new Map(docs.map((doc) => [doc.name, doc.parent]));
+  return compileCodeDocumentsWith(tools, documents(docs), {
+    parentOf: (id) => parents.get(id) ?? null,
+    codeClassIds: new Set(parents.keys()),
+  });
+}
+
+async function session(scripts: ScriptBundleEntry[], actors: SerializedActor[] = []): Promise<{ runtime: RuntimeDriver; logs: () => string[]; commands: CommandMessage[] }> {
+  const commands: CommandMessage[] = [];
+  const runtime = createInProcessRuntime({
+    seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+    playSceneGuid: "code-scene", playScene: { ...createDefaultScene(), actors },
+  });
+  await runtime.loadScripts(scripts);
+  await runtime.realizePlayWorld();
+  runtime.start();
+  const logs = () => commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []);
+  return { runtime, logs, commands };
+}
+
+const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
+
+describe("Code assets compiled and run", () => {
+  it("runs beginPlay, tick and destroyed once each per object, in order", async () => {
+    const { bundles, diagnostics } = await compile([{
+      name: "Door", parent: "Actor", source: `export default class Door extends Actor {
+  beginPlay(): void {
+    super.beginPlay();
+    this.log("begin", this.self.classId);
+  }
+  tick(deltaSeconds: number) {
+    super.tick(deltaSeconds);
+    this.log("tick", deltaSeconds.toFixed(4));
+  }
+  destroyed() {
+    this.log("destroyed");
+  }
+}
+`,
+    }]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      const door = runtime.spawnScriptedActor({ classId: "Door" })!;
+      runtime.tick();
+      runtime.tick();
+      runtime.getWorld().destroyActor(door.guid);
+      runtime.tick();
+      expect(logs()).toEqual(["begin Door", "tick 0.0167", "tick 0.0167", "destroyed"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("runs a Code parent's method through super exactly once, parent first", async () => {
+    const { bundles, diagnostics } = await compile([
+      { name: "Door", parent: "Actor", source: `export default class Door extends Actor {
+  beginPlay() { this.log("Door.beginPlay"); }
+  open() { return "door"; }
+}` },
+      { name: "SlidingDoor", parent: "Door", source: `export default class SlidingDoor extends Door {
+  beginPlay() {
+    super.beginPlay();
+    this.log("SlidingDoor.beginPlay", this.open());
+  }
+  open() { return "sliding " + super.open(); }
+}` },
+    ]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "SlidingDoor" });
+      runtime.spawnScriptedActor({ classId: "Door" });
+      expect(logs()).toEqual(["Door.beginPlay", "SlidingDoor.beginPlay sliding door", "Door.beginPlay"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("ticks every Tick Interval on a component class, and never with Tick Enabled off", async () => {
+    const source = (name: string) => `export default class ${name} extends ActorComponent {
+  tick(deltaSeconds: number) { this.log("${name}", deltaSeconds.toFixed(3)); }
+}`;
+    const { bundles } = await compile([
+      { name: "Slow", parent: "ActorComponent", source: source("Slow"), tickInterval: 0.05 },
+      { name: "Off", parent: "ActorComponent", source: source("Off"), tickEnabled: false },
+      { name: "OffChild", parent: "Slow", source: `export default class OffChild extends Slow {}`, tickEnabled: false },
+    ]);
+    const { runtime, logs } = await session(bundles, [createActor("holder", "Holder", { components: [
+      { id: "slow", classId: "Slow", properties: {} },
+      { id: "off", classId: "Off", properties: {} },
+      { id: "child", classId: "OffChild", properties: {} },
+    ] })]);
+    try {
+      for (let index = 0; index < 6; index++) runtime.tick();
+      expect(logs()).toEqual(["Slow 0.050", "Slow 0.050"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("honours an Actor's Tick Enabled and Tick Interval through its Actor Defaults", async () => {
+    const source = (name: string) => `export default class ${name} extends Actor {
+  tick(deltaSeconds: number) { this.log("${name}", deltaSeconds.toFixed(3)); }
+}`;
+    const { bundles } = await compile([
+      { name: "Every", parent: "Actor", source: source("Every") },
+      { name: "Never", parent: "Actor", source: source("Never"), tickEnabled: false },
+      { name: "Third", parent: "Actor", source: source("Third"), tickInterval: 0.05 },
+    ]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      for (const classId of ["Every", "Never", "Third"]) runtime.spawnScriptedActor({ classId });
+      for (let index = 0; index < 6; index++) runtime.tick();
+      expect(logs().filter((line) => line.startsWith("Every"))).toHaveLength(6);
+      expect(logs().filter((line) => line.startsWith("Never"))).toEqual([]);
+      // Every third step, as a graph Class's Tick Interval: the first after the actor's phase.
+      expect(logs().filter((line) => line.startsWith("Third"))).toHaveLength(2);
+      expect(logs().filter((line) => line.startsWith("Third")).at(-1)).toBe("Third 0.050");
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("backs fields with the object's variables: initialiser, asset default and instance value", async () => {
+    const { bundles } = await compile([{
+      name: "Lamp", parent: "Actor", defaults: { brightness: 7 },
+      source: `export default class Lamp extends Actor {
+  brightness: number = 2;
+  label = "lamp";
+  items: string[] = this.makeItems();
+  makeItems() { return ["a"]; }
+  beginPlay() {
+    this.log(this.brightness, this.label, this.items.length);
+    this.brightness += 1;
+  }
+}`,
+    }]);
+    expect(bundles[0]!.variables).toEqual([
+      { name: "Brightness", type: "float", defaultValue: 7 },
+      { name: "Label", type: "string", defaultValue: "lamp" },
+      { name: "Items", type: "wildcard" },
+    ]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      const first = runtime.spawnScriptedActor({ classId: "Lamp" })!;
+      const second = runtime.spawnScriptedActor({ classId: "Lamp", variables: { Brightness: 40 } })!;
+      expect(logs()).toEqual(["7 lamp 1", "40 lamp 1"]);
+      expect(first.getVariable("Brightness")).toBe(8);
+      expect(second.getVariable("Brightness")).toBe(41);
+      expect(first.getVariable("Items")).toEqual(["a"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("runs a Game Instance class's init and end", async () => {
+    const { bundles } = await compile([{
+      name: "Match", parent: "GameInstance", source: `export default class Match extends GameInstance {
+  init() { this.log("init"); }
+  end() { this.log("end"); }
+}`,
+    }]);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, gameInstanceClass: "Match", onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts(bundles);
+    runtime.start();
+    runtime.tick();
+    runtime.stop();
+    expect(commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : [])).toEqual(["init", "end"]);
+  });
+
+  it("keeps this.ctx for an async method after it awaits", async () => {
+    const { bundles } = await compile([{
+      name: "Waiter", parent: "Actor", source: `export default class Waiter extends Actor {
+  async beginPlay() {
+    this.log("start");
+    await this.ctx.delay(0.03);
+    this.log("after", this.self.classId);
+  }
+}`,
+    }]);
+    expect(bundles[0]!.entryPoints.find((point) => point.event === "onBeginPlay")?.isAsync).toBe(true);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Waiter" });
+      for (let index = 0; index < 4; index++) {
+        runtime.tick();
+        await settle();
+      }
+      expect(logs()).toEqual(["start", "after Waiter"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("reports a runtime error at the Code asset's source line", async () => {
+    const { bundles } = await compile([{
+      name: "Broken", parent: "Actor", source: `interface Unused { a: number }
+export default class Broken extends Actor {
+  beginPlay(): void {
+    const value: { b?: { c: number } } = {};
+    this.log(value.b!.c);
+  }
+}`,
+    }]);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
+    // Play keys each script by its asset's guid; its anchors keep the path the editor opens.
+    await runtime.loadScripts(bundles.map((bundle) => ({ ...bundle, assetGuid: "broken-guid" })));
+    runtime.start();
+    try {
+      runtime.spawnScriptedActor({ classId: "Broken" });
+      const diagnostic = commands.find((command): command is Extract<CommandMessage, { type: "diagnostic" }> => command.type === "diagnostic");
+      expect(diagnostic).toMatchObject({ assetGuid: "assets/Broken.code.hasset", graphId: "code:assets/Broken.code.hasset", bodyLine: 5 });
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("replaces behaviour of existing instances on reload, keeping their field values", async () => {
+    const version = (word: string) => [{
+      name: "Counter", parent: "Actor", source: `export default class Counter extends Actor {
+  count = 0;
+  tick() { this.count += 1; this.log("${word}", this.count); }
+}`,
+    }];
+    const first = await compile(version("v1"));
+    const { runtime, logs } = await session(first.bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Counter" });
+      runtime.tick();
+      const second = await compile(version("v2"));
+      await runtime.loadScripts(second.bundles);
+      runtime.tick();
+      expect(logs()).toEqual(["v1 1", "v2 2"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("refuses this.ctx outside a call", async () => {
+    const { bundles } = await compile([{
+      name: "Leaky", parent: "Actor", source: `let kept: Leaky | null = null;
+export default class Leaky extends Actor {
+  beginPlay() { kept = this; }
+  tick() { if (kept) { const held = kept; kept = null; Promise.resolve().then(() => { try { held.ctx; } catch (error) { globalThis.__codeError = String(error); } }); } }
+}`,
+    }]);
+    const { runtime } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Leaky" });
+      runtime.tick();
+      await settle();
+      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Leaky: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …).");
+    } finally {
+      runtime.stop();
+      delete (globalThis as { __codeError?: string }).__codeError;
+    }
+  });
+});
+
+describe("codeHeaderMeta", () => {
+  it("lists public methods as functions and initialised fields as variables, typed from annotations", async () => {
+    const tools = await loadCodeTools();
+    const meta = codeHeaderMeta(tools.analyze(`export default class Door extends Actor {
+  speed: number = 3;
+  _hidden = 1;
+  pos = { x: 0, y: 1, z: 2 };
+  beginPlay() {}
+  openBy(amount: number, label?: string): string { return label ?? ""; }
+  shut() {}
+  _private() {}
+}`, "Actor"));
+    expect(meta.variables).toEqual([
+      { id: "code:speed", name: "Speed", typeId: "float" },
+      { id: "code:pos", name: "Pos", typeId: "vec3" },
+    ]);
+    expect(meta.functions).toEqual([
+      { id: "code:openBy", name: "Open By", pins: [
+        { name: "Amount", typeId: "float", direction: "in" },
+        { name: "Label", typeId: "string", direction: "in" },
+        { name: "Return Value", typeId: "string", direction: "out" },
+      ] },
+      { id: "code:shut", name: "Shut", pins: [] },
+    ]);
+  });
+});

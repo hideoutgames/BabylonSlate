@@ -145,6 +145,8 @@ function webAddress(value: unknown): string | null {
   }
 }
 
+import type { CodeClassTable } from "./code-classes";
+
 /** What `createHostMembers` reads from its `ScriptHost`. */
 export interface HostMembersHost extends ComponentFunctionHost {
   /** The global seed: the normal Random nodes draw from it in call order. */
@@ -156,6 +158,8 @@ export interface HostMembersHost extends ComponentFunctionHost {
   readonly assetLoads: ScriptAssetLoads;
   /** Read on each call because `setBreakpoints` replaces them after construction. */
   breakpoints(): ScriptBreakpoints | null;
+  /** The host's Code classes and their instances. */
+  readonly code: Pick<CodeClassTable, "invoke" | "tick">;
   /**
    * The delta of the Event Tick running now for an actor with a Tick Interval, else null. Get Delta
    * Seconds returns it, so it agrees with that Event Tick's Delta Seconds.
@@ -297,6 +301,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     // Read once per run by instrumented scripts; breakpoints change between runs.
     get breakpoints() { return breakpoints(); },
     formatValue: (value) => formatValue(value),
+    codeInvoke: (ctx, method, args, returnKey) => host.code.invoke(ctx, method, args, returnKey),
+    codeTick: (ctx, interval) => host.code.tick(ctx, interval),
     checkInfiniteLoop: (location) => {
       try {
         services.checkInfiniteLoop?.();

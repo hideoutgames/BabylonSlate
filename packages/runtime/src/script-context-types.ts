@@ -148,6 +148,13 @@ export interface ScriptContext {
   drawDebug(payload: Record<string, unknown>): void;
   getVariable(name: string): unknown;
   setVariable(name: string, value: unknown): void;
+  /**
+   * A compiled Code asset's entry point: runs `method` of the Code instance of `ctx.self` (`ctx` is the
+   * call's own context) with `args`. With `returnKey`, a graph's Call reads the result under that key.
+   */
+  codeInvoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, returnKey?: string): unknown;
+  /** A compiled Code asset's Event Tick: `tick(deltaSeconds)`, every `interval` seconds when above 0. */
+  codeTick(ctx: ScriptContext, interval: number): unknown;
   variableReference(target: EngineObject | null | undefined, name: string, implicitSelf?: boolean): TweenReference | null;
   tweenValue(reference: TweenReference | null, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown): PromiseLike<boolean>;
   tweenProperty(target: unknown, property: string, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown, space?: unknown): PromiseLike<boolean>;
@@ -924,5 +931,6 @@ export type HostContextKey =
   | "getRenderTargetTextureTarget" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"
   | "setCameraOrthographicSize" | "setLightEnabled" | "setLightColor" | "setLightIntensity" | "isLightEnabled" | "getLightColor" | "getLightIntensity" | "findPathTo"
-  | "isPathValid" | "getClosestNavigablePoint" | "getRandomPointInRadius" | "addObstacle" | "removeObstacle";
+  | "isPathValid" | "getClosestNavigablePoint" | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
+  | "codeInvoke" | "codeTick";
 export type HostContextMembers = Pick<ScriptContext, HostContextKey>;
