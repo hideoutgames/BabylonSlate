@@ -27,14 +27,25 @@ import {
   bakeColliderLocal,
   multiplyQuat,
   parseColliderProperties,
+  placedShape2DCollider,
   quatToPlanarAngle,
 } from "@haptic/physics";
+import {
+  collision2DPhysicsGeometry,
+  DEFAULT_SPRITE_PIXEL_SIZE,
+  fullCollision2DBox,
+  spriteCollision2DFrame,
+  type Collision2DGeometry,
+} from "@haptic/assets";
+import type { MeshAssetContext } from "./mesh-assets";
 import type { EditorSceneSync } from "./editor-scene-sync";
 import { visualMeshes } from "./visual-meshes";
 import { isEditorCameraModel } from "./editor-camera-model";
 
 export type NavBakeCollectExtras = {
   tilemapChains?: readonly XyChain[];
+  /** Sprite payloads, so a Sprite Collision Collider bakes its Sprite's physics shapes. */
+  spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit">;
   bakeBounds?: NavBakeBounds;
 };
 
@@ -59,7 +70,7 @@ export function collectNavBakeGeometry(
       if (!actor.components.some((component) => component.classId === "ColliderComponent")) continue;
       const world = actorWorldPose(actor, actorsById);
       if (!world) continue;
-      for (const part of collider2dParts(actor, world)) {
+      for (const part of collider2dParts(actor, world, extras?.spriteAssets)) {
         if (bounds && !partIntersectsXyBounds(part, bounds)) continue;
         walls.push(part);
       }
@@ -150,34 +161,46 @@ function actorWorldPose(
  * An actor's 2D colliders placed as the 2D physics world places them: actor ×
  * component scale baked into the shape, the component offset turned by the
  * actor's planar angle. A collider physics rejects bakes nothing, and neither does
- * a Light Only or Sprite Collision Collider.
+ * a Light Only Collider. A Sprite Collision Collider bakes the physics shapes of
+ * its actor's Sprite image, as Play builds them (`spriteColliderShapes`).
  */
-function collider2dParts(actor: SerializedActor, world: Transform): NavBakeMeshPart[] {
+function collider2dParts(
+  actor: SerializedActor,
+  world: Transform,
+  spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit">,
+): NavBakeMeshPart[] {
   const parts: NavBakeMeshPart[] = [];
   const bodyAngle = quatToPlanarAngle(world.rotation);
   const cos = Math.cos(bodyAngle);
   const sin = Math.sin(bodyAngle);
   for (const component of actor.components) {
     if (component.classId !== "ColliderComponent") continue;
-    let baked: ReturnType<typeof bakeColliderLocal>;
+    let baked: Array<ReturnType<typeof bakeColliderLocal>>;
     try {
       const { shape, blocks } = parseColliderProperties({ shape: component.properties.shape, blocks: component.properties.blocks }, "2d");
-      // Walls are what physics blocks: a Light Only Collider makes none, and a Sprite Collision one needs the Sprite.
-      if (blocks === "light" || shape.kind === "sprite") continue;
+      // Walls are what physics blocks: a Light Only Collider makes none.
+      if (blocks === "light") continue;
       const local = runtimeTransform(component.transform ?? identitySerializedTransform());
-      baked = bakeColliderLocal(shape, local, world.scale);
+      baked = shape.kind === "sprite"
+        ? spriteColliderShapes(actor, spriteAssets).map((placed) => {
+          const attached = placedShape2DCollider(placed, local);
+          return bakeColliderLocal(attached.shape, attached.local, world.scale);
+        })
+        : [bakeColliderLocal(shape, local, world.scale)];
     } catch {
       continue;
     }
-    const offset = baked.translation;
-    parts.push(...recastMeshesFromCollider2d(
-      {
-        x: world.position.x + offset.x * cos - offset.y * sin,
-        y: world.position.y + offset.x * sin + offset.y * cos,
-        angle: bodyAngle + quatToPlanarAngle(baked.rotation),
-      },
-      baked.shape as unknown as Record<string, unknown>,
-    ));
+    for (const part of baked) {
+      const offset = part.translation;
+      parts.push(...recastMeshesFromCollider2d(
+        {
+          x: world.position.x + offset.x * cos - offset.y * sin,
+          y: world.position.y + offset.x * sin + offset.y * cos,
+          angle: bodyAngle + quatToPlanarAngle(part.rotation),
+        },
+        part.shape as unknown as Record<string, unknown>,
+      ));
+    }
   }
   return parts;
 }
@@ -296,4 +319,26 @@ function reversedTriangles(indices: ArrayLike<number>): number[] {
     out.push(Number(indices[i]), Number(indices[i + 2]), Number(indices[i + 1]));
   }
   return out;
+}
+
+/**
+ * The physics shapes a Sprite Collision Collider takes from its actor's Sprite image, in the Sprite's frame
+ * (pivot on the origin): what Play builds for the Sprite with no clip playing. Without the Sprite's payload the
+ * whole quad, at the default 100 px, stands in as a conservative obstacle.
+ */
+export function spriteColliderShapes(
+  actor: SerializedActor,
+  assets: Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit"> | undefined,
+): Collision2DGeometry[] {
+  const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
+  const guid = typeof sprite?.properties.assetGuid === "string" ? sprite.properties.assetGuid : "";
+  const payload = guid ? assets?.spritePayloads?.get(guid) : undefined;
+  const ppu = payload && payload.pixelsPerUnit > 0 ? payload.pixelsPerUnit : assets?.pixelsPerUnit || 100;
+  const frame = spriteCollision2DFrame({
+    pivot: payload?.pivot ?? { x: 0.5, y: 0.5 },
+    pixelWidth: payload?.width ?? DEFAULT_SPRITE_PIXEL_SIZE,
+    pixelHeight: payload?.height ?? DEFAULT_SPRITE_PIXEL_SIZE,
+    pixelsPerUnit: ppu,
+  });
+  return collision2DPhysicsGeometry(payload ? payload.collision : [fullCollision2DBox("physics")], frame);
 }

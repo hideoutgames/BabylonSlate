@@ -973,6 +973,11 @@ export class EditorSceneSync {
     return this.lastScene;
   }
 
+  /** The installed Sprite payloads and pixels per unit, for bakes that place Sprite Collision shapes. */
+  spriteCollisionAssets(): Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit"> {
+    return { spritePayloads: this.assets?.spritePayloads, pixelsPerUnit: this.assets?.pixelsPerUnit };
+  }
+
   meshForActor(actorId: string): Mesh | null {
     return this.meshes.get(actorId) ?? null;
   }

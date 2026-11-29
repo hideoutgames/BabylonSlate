@@ -1,3 +1,4 @@
+import { createDefaultSpritePayload } from "@haptic/assets";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createActor,
@@ -379,6 +380,39 @@ describe("collectNavBakeGeometry", () => {
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([
       expect.closeTo(4.5, 5), expect.closeTo(5.5, 5), expect.closeTo(-2, 5), expect.closeTo(2, 5),
     ]);
+  });
+
+  it("bakes a Sprite Collision Collider's physics shapes, or its whole quad when the Sprite is not loaded", () => {
+    const sceneData: SerializedScene = {
+      ...createDefaultScene("2d"),
+      viewportMode: "2d",
+      actors: [
+        createActor("hero", "Hero", {
+          transform: { position: [10, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          components: [
+            { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "hero" } },
+            { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "sprite" } } },
+          ],
+        }),
+      ],
+    };
+    const wallXs = (geometry: { positions: number[] }) => {
+      const xs = geometry.positions.slice(12).filter((_, index) => index % 3 === 0);
+      // Polygon walls are thick, so compare where they are centred and how wide they are.
+      return [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...xs) - Math.min(...xs)].map((value) => Math.round(value * 1000) / 1000);
+    };
+    // A 200 px image at 100 px per unit, centred: its right half blocks physics, its left half light only.
+    const sprite = { ...createDefaultSpritePayload(), width: 200, height: 100, collision: [
+      { kind: "box" as const, x: 0, y: 0, width: 0.5, height: 1, blocks: "light" as const },
+      { kind: "box" as const, x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physics" as const },
+    ] };
+    const withSprite = wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData, {
+      spriteAssets: { spritePayloads: new Map([["hero", sprite]]), pixelsPerUnit: 100 },
+    }));
+    // Only the right half (x 10..11) is a wall; the Light Only left half is not.
+    expect(withSprite[0]).toBe(10.5);
+    // Without the Sprite, the default 100 px quad (x 9.5..10.5) stands in, as wide as the half above.
+    expect(wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData))).toEqual([10, withSprite[1]]);
   });
 
   it("extends the 2D floor under colliders far from every actor origin", () => {
