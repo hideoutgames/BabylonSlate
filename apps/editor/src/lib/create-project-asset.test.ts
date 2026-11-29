@@ -4,6 +4,7 @@ import {
   createExtensionSettings,
   normalizeExtensionContributions,
   projectContentRoot,
+  readCodeAsset,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
@@ -282,10 +283,12 @@ describe("createProjectAsset for Code", () => {
     const registry = await registryWith([]);
     const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
     expect(registry.isUnsaved(created.path)).toBe(true);
-    const document = await registry.readAssetDocument(created.header.guid);
+    // The settings from the unsaved `.code.hasset`, the source from its unsaved `.ts`.
+    const read = await readCodeAsset(registry.storageFor("project"), created.path);
+    expect(read.source).toContain("export default class Door extends Actor");
     const { compileCodeDocuments } = await import("../services/code-compiler");
     const { bundles, diagnostics } = await compileCodeDocuments(
-      [{ path: created.path, content: document.payload, parentClassId: "Actor" }],
+      [{ path: created.path, content: { ...read.settings, source: read.source }, parentClassId: "Actor" }],
       { parentOf: () => null, codeClassIds: new Set(["Door"]) },
     );
     expect(diagnostics).toEqual([]);

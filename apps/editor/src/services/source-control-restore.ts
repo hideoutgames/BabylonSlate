@@ -1,5 +1,5 @@
 import { readHassetHeader } from "@haptic/assets/hasset";
-import type { ProjectStorage } from "@haptic/core";
+import { codeSourcePathFor, isCodeAssetPath, type ProjectStorage } from "@haptic/core";
 import type { LfsFile, SyncPort } from "@haptic/source-control";
 import { assetBlobFolder } from "../lib/source-control-changes";
 
@@ -26,10 +26,14 @@ export async function restoreVersion({ port, storage, path, commit, signal }: {
   commit: string | null;
   signal?: AbortSignal;
 }): Promise<string[]> {
+  // A Code asset's `.ts` source is part of the asset: it takes the same version, written first.
+  const source = isCodeAssetPath(path) ? codeSourcePathFor(path) : null;
+  const sourceBytes = source && commit ? await port.readFile(source, commit) : null;
   const bytes = commit ? await port.readFile(path, commit) : null;
   if (!bytes) {
     if (await storage.exists(path)) await storage.remove(path);
-    return [path];
+    if (source && await storage.exists(source)) await storage.remove(source);
+    return source ? [path, source] : [path];
   }
   const blobs = new Map<string, LfsFile>();
   const folder = path.endsWith(".hasset") ? assetBlobFolder(path) : null;
@@ -47,6 +51,10 @@ export async function restoreVersion({ port, storage, path, commit, signal }: {
   signal?.throwIfAborted();
   const parent = parentOf(path);
   if (parent !== "") await storage.mkdir(parent, true);
+  if (source) {
+    if (sourceBytes) await storage.writeBinary(source, sourceBytes);
+    else if (await storage.exists(source)) await storage.remove(source);
+  }
   await storage.writeBinary(path, bytes);
-  return [path];
+  return source ? [path, source] : [path];
 }

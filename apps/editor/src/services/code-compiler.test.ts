@@ -540,3 +540,18 @@ describe("an open Code tab's members", () => {
     expect(members(open("export default class Door extends Actor {"))).toEqual([]);
   });
 });
+
+describe("a Code asset whose .ts file is missing", () => {
+  it("compiles to nothing and names the missing file, while the others compile", async () => {
+    const tools = await loadCodeTools();
+    const result = compileCodeDocumentsWith(tools, [
+      { path: "assets/Doors/Door.code.hasset", parentClassId: "Actor", content: { source: "", sourceMissing: true, tickEnabled: true, tickInterval: 0, defaults: {} } },
+      ...documents([{ name: "Lamp", parent: "Actor", source: "export default class Lamp extends Actor {}\n" }]),
+    ], { parentOf: () => null, codeClassIds: new Set(["Door", "Lamp"]) });
+    expect(result.bundles.map((bundle) => bundle.classId)).toEqual(["Lamp"]);
+    expect(result.diagnostics).toEqual([{
+      severity: "error", code: "code.source_missing", message: "The source file Door.ts is missing.",
+      assetGuid: "assets/Doors/Door.code.hasset", graphId: "code:assets/Doors/Door.code.hasset", nodeId: "source",
+    }]);
+  });
+});

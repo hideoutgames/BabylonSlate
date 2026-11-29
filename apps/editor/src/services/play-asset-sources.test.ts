@@ -1627,3 +1627,53 @@ describe.each(TRUST_GATED_NODES)("Workspace Trust for $title", (gated) => {
     loading.dispose();
   });
 });
+
+describe("a Code asset no tab has open", () => {
+  /** A Scene requiring a Code asset made as New Asset makes it: `Door.code.hasset` and `Door.ts`. */
+  async function codeFixture() {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    await storage.writeBinary("assets/scene.hasset", await encodeHasset({ header: {
+      guid: "scene", name: "scene", type: "Scene", version: SCENE_SCHEMA_VERSION, engineVersion: "0.0.0", mode: "thin",
+      dependencies: ["door"], requiredDependencies: ["door"], dependencyMetadataVersion: 1, requiredVariableNames: [], payload: { actors: [] },
+    }, chunks: [] }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const document = { source: "export default class Door extends Actor {}\n", tickEnabled: true, tickInterval: 0, defaults: {} };
+    await registry.createAsset("project", "Door.code.hasset", {
+      guid: "door", type: "Code", name: "Door", version: currentFormat("Code"), dependencies: [], parentClass: "Actor", payload: {},
+      chunks: [{ id: "document", kind: "document", mime: "application/json", data: new TextEncoder().encode(JSON.stringify(document)) }],
+    });
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "code" });
+    const compile = vi.fn(async () => ({ bundles: [], diagnostics: [] }));
+    const host: PlayAssetSourceHost = { registry, project: createEmptyProject("Code"), createScope: (owner: string) => loading.createScope(owner), compile };
+    const acquire = async () => {
+      const prepared = await acquirePlayAssetSources(host, ["scene"], { consumer: "scene", signal: new AbortController().signal });
+      prepared.release();
+    };
+    const storedDoor = (call: number) => (compile.mock.calls[call] as unknown as [ReadonlySet<string>, ReadonlyMap<string, { payload: Record<string, unknown> }>])[1].get("door")!.payload;
+    return { storage, compile, acquire, storedDoor, loading };
+  }
+
+  it("compiles from its .ts file, and again when only the .ts changed on disk", async () => {
+    const { storage, compile, acquire, storedDoor, loading } = await codeFixture();
+    await acquire();
+    expect(storedDoor(0)).toEqual({ source: "export default class Door extends Actor {}\n", tickEnabled: true, tickInterval: 0, defaults: {} });
+
+    // An external editor's save: the `.code.hasset` and its revision are unchanged.
+    await storage.writeText("assets/Door.ts", "export default class Door extends Actor {\n  beginPlay() {}\n}\n");
+    await acquire();
+    expect(compile).toHaveBeenCalledTimes(2);
+    expect(storedDoor(1).source).toBe("export default class Door extends Actor {\n  beginPlay() {}\n}\n");
+    loading.dispose();
+  });
+
+  it("hands the compile a missing source as such, which the Code compiler reports", async () => {
+    const { storage, acquire, storedDoor, loading } = await codeFixture();
+    await storage.remove("assets/Door.ts");
+    await acquire();
+    expect(storedDoor(0)).toMatchObject({ source: "", sourceMissing: true });
+    loading.dispose();
+  });
+});
