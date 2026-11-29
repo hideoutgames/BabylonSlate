@@ -1,4 +1,4 @@
-import { loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
 import {
   interfaceHandlerKey,
   isCreatableObjectChain,
@@ -12,10 +12,12 @@ import {
   type TickContext,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
-import { globalEventEntryName, INPUT_EVENT } from "@haptic/scripting";
+import { globalEventEntryName, INPUT_EVENT, PHYSICS_TICK_EVENT } from "@haptic/scripting";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { CodeClassTable } from "./code-classes";
 import { loadCompiledModule } from "./module-loader";
+import { canOwnPhysicsTick, PhysicsTickOwners } from "./physics-tick-owners";
+import { advanceTickInterval, clearTickInterval, tickIntervalPhase } from "./tick-interval";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import { createScriptContextClass, type PooledScriptContext, type ScriptContextConstructor, type ScriptContextHost } from "./script-context-factory";
 import type {
@@ -81,6 +83,13 @@ type IndexedEntryPoint = {
 
 const NO_ENTRY_POINTS: readonly IndexedEntryPoint[] = [];
 
+/** The class whose Event Physics Tick runs for `owner`: a Code Component's bound Code class (as its other hooks), else its own. */
+function physicsTickClassId(owner: EngineObject): string {
+  if (owner.classId !== CODE_COMPONENT_CLASS_ID) return owner.classId;
+  const bound = owner.getVariable(CODE_COMPONENT_CLASS_PROPERTY);
+  return typeof bound === "string" && bound ? bound : owner.classId;
+}
+
 /**
  * Loads compiled graph modules and binds their entry points to actor
  * lifecycle hooks. One host per runtime session.
@@ -139,8 +148,11 @@ export class ScriptHost {
   private finalizingOwner: EngineObject | null = null;
   /** The `ctx.callInterface` caller whose frame its interface handler runs in. */
   private interfaceCaller: CallerFrame | null = null;
-  /** The delta of the Tick Interval Event Tick running now, which Get Delta Seconds reads; null outside one. */
-  private intervalTickDeltaSeconds: number | null = null;
+  /**
+   * The Delta Seconds of the Tick Interval Event Tick or the Event Physics Tick running now, which Get Delta Seconds
+   * reads; null outside one, where it reads the frame's.
+   */
+  private eventDeltaSeconds: number | null = null;
   /** The global seed: Set Global Randomization Seed moves it; traces replay it from the session seed. */
   private readonly rng: RandomStream;
   /** Host-lifetime members every context inherits; built once in the constructor. */
@@ -163,6 +175,13 @@ export class ScriptHost {
   readonly latentFrames = new LatentFrameRoots();
   /** The loaded Code assets' classes and their instances. */
   private readonly code: CodeClassTable;
+  /** Created objects whose Class implements Event Physics Tick: the only ones a physics step visits. */
+  private readonly physicsTickOwners = new PhysicsTickOwners();
+  /** `dispatchPhysicsTicks`'s step and gate, read by its prebuilt visitor so a step allocates nothing. */
+  private physicsTickStepSeconds = 0;
+  private physicsTickIndex = 0;
+  private physicsTickAdmit: ((owner: EngineObject) => boolean) | null = null;
+  private readonly physicsTickVisitor = (owner: EngineObject): void => this.dispatchPhysicsTick(owner);
 
   constructor(services: ScriptHostServices) {
     this.services = services;
@@ -187,7 +206,7 @@ export class ScriptHost {
     this.code = new CodeClassTable({ ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId] });
     this.hostMembers = createHostMembers({
       ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
-      intervalTickDeltaSeconds: () => this.intervalTickDeltaSeconds,
+      eventDeltaSeconds: () => this.eventDeltaSeconds,
     });
     this.contextHost = {
       ...shared,
@@ -328,6 +347,7 @@ export class ScriptHost {
     this.finalizingOwner = null;
     this.interfaceCaller = null;
     this.contextPool.length = 0;
+    this.physicsTickOwners.clear();
   }
 
   /** Releases the preloads of post-process Material Objects whose pass is gone (`ScriptMaterialOwnership`). */
@@ -493,7 +513,7 @@ export class ScriptHost {
         if (loaded) this.dispatchEvent(loaded, creationEvent, self, 0, 0);
       },
       onTick: (self, ctx: TickContext) => {
-        // Input first, as the tick's Event Tick may act on it. Input runs every step, whatever the Tick Interval.
+        // Input first, as the frame's Event Tick may act on it. Input runs every frame, whatever the Tick Interval.
         for (const loaded of this.inputScriptsFor(classId)) {
           // No arguments: the context reads the shared frozen empty record.
           this.dispatchEvent(loaded, INPUT_EVENT, self, ctx.dt, ctx.tickIndex);
@@ -501,9 +521,13 @@ export class ScriptHost {
         }
         const loaded = this.lifecycleScriptsFor(classId, "onTick");
         if (!loaded) return;
-        if (self instanceof Actor && self.tickStride > 1) {
-          this.dispatchIntervalTick(loaded, self, ctx);
-          return;
+        if (self instanceof Actor) {
+          if (self.tickInterval > 0) {
+            this.dispatchIntervalTick(loaded, self, ctx);
+            return;
+          }
+          // Back to every frame: a later interval starts afresh from the actor's phase.
+          if (self.tickIntervalScheduled !== 0) clearTickInterval(self);
         }
         this.dispatchEvent(loaded, "onTick", self, ctx.dt, ctx.tickIndex);
       },
@@ -522,27 +546,21 @@ export class ScriptHost {
   }
 
   /**
-   * Event Tick for an actor with a Tick Interval (`tickStride` > 1). Every frame the hook runs adds that
-   * frame's delta; Event Tick runs on the frames where the session's real time, counted in fixed steps and
-   * offset by `spawnOrder`, passes a multiple of `tickStride` (`tickIntervalDue`; without it, the steps where
-   * `(tickIndex + spawnOrder) % tickStride === 0`), so actors of one Class spread over time and keep their
-   * phase when others are destroyed, and it receives the summed delta. Get Delta Seconds reads the same delta
-   * while the event runs.
+   * Event Tick for an actor with a Tick Interval (seconds of game time). Every frame the hook runs adds that
+   * frame's delta to the actor's schedule; Event Tick runs on the first frame at or past each due time, whose
+   * phase comes from `spawnOrder` (`tickIntervalPhase`), so actors of one Class spread over the interval and keep
+   * their phase when others are destroyed, and it receives the game time since the actor's last Event Tick. Get
+   * Delta Seconds reads the same delta while the event runs.
    */
   private dispatchIntervalTick(loaded: LoadedScript[], self: Actor, ctx: TickContext): void {
-    self.eventTickElapsed += ctx.dt;
-    const due = this.services.tickIntervalDue
-      ? this.services.tickIntervalDue(self.tickStride, self.spawnOrder)
-      : (ctx.tickIndex + self.spawnOrder) % self.tickStride === 0;
-    if (!due) return;
-    const deltaSeconds = self.eventTickElapsed;
-    self.eventTickElapsed = 0;
-    const previous = this.intervalTickDeltaSeconds;
-    this.intervalTickDeltaSeconds = deltaSeconds;
+    const deltaSeconds = advanceTickInterval(self, self.tickInterval, tickIntervalPhase(self.spawnOrder), ctx.dt);
+    if (deltaSeconds < 0) return;
+    const previous = this.eventDeltaSeconds;
+    this.eventDeltaSeconds = deltaSeconds;
     try {
       this.dispatchEvent(loaded, "onTick", self, deltaSeconds, ctx.tickIndex);
     } finally {
-      this.intervalTickDeltaSeconds = previous;
+      this.eventDeltaSeconds = previous;
     }
   }
 
@@ -569,6 +587,65 @@ export class ScriptHost {
     this.clearFlowState(self);
     this.dispatchers.forget(self);
     this.globalEvents.forget(self);
+    this.physicsTickOwners.remove(self);
+  }
+
+  /**
+   * Whether `classId`'s lineage implements Event Physics Tick (the nearest implementation runs, as for Event Tick).
+   * Cached with the lineage.
+   */
+  handlesPhysicsTick(classId: string): boolean {
+    return this.lifecycleScriptsFor(classId, PHYSICS_TICK_EVENT) !== undefined;
+  }
+
+  /**
+   * An owner whose creation event (Begin Play, or a checkpoint restore) has run: registered for Event Physics Tick
+   * when it is an Actor, an Actor Component or a Scene or Scene Layer script whose Class implements the event.
+   */
+  notePhysicsTickOwner(owner: EngineObject): void {
+    if (!owner.destroyed && canOwnPhysicsTick(owner) && this.handlesPhysicsTick(physicsTickClassId(owner))) this.physicsTickOwners.add(owner);
+  }
+
+  /** After a script load or replacement: registers again, from the created live owners, those whose Class now implements the event. */
+  refreshPhysicsTickOwners(owners: readonly EngineObject[]): void {
+    this.physicsTickOwners.clear();
+    for (const owner of owners) this.notePhysicsTickOwner(owner);
+  }
+
+  /** Objects registered for Event Physics Tick. */
+  get physicsTickOwnerCount(): number {
+    return this.physicsTickOwners.size;
+  }
+
+  /**
+   * Event Physics Tick, once per fixed physics step, before the step: every registered owner that `admit` lets run,
+   * in `PhysicsTickOwners` order, with Delta Seconds (and Get Delta Seconds) equal to `stepSeconds`, the step length
+   * the step simulates. An error is reported and the other owners still run; an infinite loop ends the frame's
+   * physics phase as it ends Event Tick's.
+   */
+  dispatchPhysicsTicks(stepSeconds: number, tickIndex: number, admit: (owner: EngineObject) => boolean): void {
+    if (this.physicsTickOwners.size === 0) return;
+    this.physicsTickStepSeconds = stepSeconds;
+    this.physicsTickIndex = tickIndex;
+    this.physicsTickAdmit = admit;
+    try {
+      this.physicsTickOwners.forEach(this.physicsTickVisitor);
+    } finally {
+      this.physicsTickAdmit = null;
+    }
+  }
+
+  private dispatchPhysicsTick(owner: EngineObject): void {
+    if (this.physicsTickAdmit?.(owner) !== true) return;
+    const loaded = this.lifecycleScriptsFor(physicsTickClassId(owner), PHYSICS_TICK_EVENT);
+    if (!loaded) return;
+    const previous = this.eventDeltaSeconds;
+    this.eventDeltaSeconds = this.physicsTickStepSeconds;
+    try {
+      this.dispatchEvent(loaded, PHYSICS_TICK_EVENT, owner, this.physicsTickStepSeconds, this.physicsTickIndex);
+    } finally {
+      this.eventDeltaSeconds = previous;
+    }
   }
 
   /**

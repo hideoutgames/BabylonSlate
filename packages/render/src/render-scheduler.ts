@@ -1,3 +1,5 @@
+import { FrameDeltaSmoother } from "@haptic/bridge";
+
 export type InvalidationReason =
   | "snapshot"
   | "camera"
@@ -20,6 +22,21 @@ function nowMs(): number {
 const HELD_THREAD_MS = 500;
 /** The most a held frame leaves the main thread free for, so a suspension read as a held frame costs one short pause. */
 const HELD_THREAD_YIELD_MAX_MS = 1000;
+
+/**
+ * The frame interval a cap of `capFps` paces at on a display measured at `refreshIntervalMs`: the shortest whole
+ * number of refresh intervals at or above the cap's own interval, so frames are evenly spaced and every frame's Delta
+ * Seconds is the same (a cap of 60 runs at 48 on a 144 Hz display and 60 on a 120 Hz one). A display rate the cap
+ * does not exceed runs every refresh. Without a measurement (0) or a cap (not finite), the cap's own interval: 0 for
+ * no cap.
+ */
+export function pacedFrameIntervalMs(capFps: number, refreshIntervalMs: number): number {
+  if (!(capFps > 0) || !Number.isFinite(capFps)) return 0;
+  const capMs = 1000 / capFps;
+  if (!(refreshIntervalMs > 0)) return capMs;
+  // A refresh rate within 0.1% of a whole multiple of the cap (59.94 Hz for 60) counts as that multiple.
+  return Math.max(1, Math.ceil(capMs / refreshIntervalMs - 1e-3)) * refreshIntervalMs;
+}
 
 /**
  * With Half Rate When Idle on (`setIdleHalfRate`), a view draws at half its frame cap once this long has passed
@@ -52,6 +69,13 @@ export class RenderScheduler {
   private obstructionLeases = 0;
   private resizing = false;
   private frameCap = Number.POSITIVE_INFINITY;
+  /**
+   * The display's refresh interval, measured from every animation frame a Play view sees (`noteDisplayFrame`) with
+   * the same smoother that gives the game its Delta Seconds. Views that never note frames (editor viewports) pace at
+   * the cap's own interval.
+   */
+  private readonly display = new FrameDeltaSmoother();
+  private lastDisplayFrameAt: number | null = null;
   private lastRenderAt: number | null = null;
   private nextRenderAt: number | null = null;
   /** The game-frame cadence (`shouldRunGameFrame`): its last tick and when the next is due. */
@@ -145,6 +169,9 @@ export class RenderScheduler {
       this.forgetHeldThread();
       this.activityPending = true;
       this.lastGameFrameAt = this.nextGameFrameAt = null;
+      // A hidden page gets no animation frames: the gap is no refresh interval.
+      this.lastDisplayFrameAt = null;
+      this.display.reset();
     }
     this.documentVisible = value;
   }
@@ -187,15 +214,51 @@ export class RenderScheduler {
     this.resizing = value;
   }
 
+  /**
+   * Frames per second at most; 0 (or anything not positive) is no cap: Play's Display Refresh Rate, a frame on every
+   * animation frame. A Play view that notes its animation frames paces a cap at an even division of the display
+   * (`pacedFrameIntervalMs`).
+   */
   setFrameCap(fps: number): void {
-    const cap = fps > 0 ? fps : 60;
+    const cap = fps > 0 ? fps : Number.POSITIVE_INFINITY;
     if (cap !== this.frameCap) {
+      this.frameCap = cap;
+      const interval = this.frameIntervalMs();
       this.nextRenderAt =
-        this.lastRenderAt === null ? null : this.lastRenderAt + 1000 / cap;
+        this.lastRenderAt === null ? null : this.lastRenderAt + interval;
       this.nextGameFrameAt =
-        this.lastGameFrameAt === null ? null : this.lastGameFrameAt + 1000 / cap;
+        this.lastGameFrameAt === null ? null : this.lastGameFrameAt + interval;
     }
-    this.frameCap = cap;
+  }
+
+  /**
+   * An animation frame began at `now` (Play views, every one, before admission): measures the display's refresh
+   * interval, which paces a frame cap at an even division of it. Allocates nothing.
+   */
+  noteDisplayFrame(now: number): void {
+    if (this.lastDisplayFrameAt !== null && now > this.lastDisplayFrameAt) this.display.next(now - this.lastDisplayFrameAt);
+    this.lastDisplayFrameAt = now;
+  }
+
+  /** The measured display refresh interval in milliseconds; 0 until measured, and for views that note no frames. */
+  get displayRefreshIntervalMs(): number {
+    return this.display.intervalMs;
+  }
+
+  /** The interval frames are paced at: the cap's, on whole refresh intervals once the display is measured; 0 uncapped. */
+  frameIntervalMs(): number {
+    return pacedFrameIntervalMs(this.frameCap, this.display.intervalMs);
+  }
+
+  /**
+   * How early a frame may come for its slot. Paced on refresh intervals, half of one: a slot always lands on a vsync,
+   * and callbacks jitter by far less. Otherwise 5% of the interval, at most 1 ms, so callbacks jittering around
+   * fractional boundaries do not drift.
+   */
+  private slotTolerance(interval: number): number {
+    const refresh = this.display.intervalMs;
+    if (refresh > 0 && Number.isFinite(this.frameCap)) return refresh / 2;
+    return Math.min(1, interval * 0.05);
   }
 
   /**
@@ -223,44 +286,54 @@ export class RenderScheduler {
       this.alwaysRender || this.continuous > 0 || this.dirty;
     if (!wants) return false;
     if (this.nextRenderAt !== null) {
-      const minDelta = 1000 / this.frameCap;
-      // Browser callbacks jitter around fractional refresh boundaries. Permit
-      // at most 1 ms early without letting that tolerance accumulate as drift.
-      const tolerance = Math.min(1, minDelta * 0.05);
-      if (now + tolerance < this.nextRenderAt) return false;
+      // Browser callbacks jitter around refresh boundaries: permit a little early (`slotTolerance`) without letting
+      // that tolerance accumulate as drift.
+      if (now + this.slotTolerance(this.frameIntervalMs()) < this.nextRenderAt) return false;
     }
     // Half rate keeps the full-rate cadence (`nextRenderAt`) and skips the slot after each frame, so the first activity
     // draws at the next full-rate slot instead of waiting for a half-rate one. A quarter-slot tolerance absorbs callback
     // jitter and a frame that began after its admission check, while still skipping the in-between callback of a
     // display faster than the cap.
     if (this.lastRenderAt !== null && this.isHalfRate(now)) {
-      const minDelta = 1000 / this.frameCap;
+      const minDelta = this.frameIntervalMs();
       if (now + minDelta / 4 < this.lastRenderAt + 2 * minDelta) return false;
     }
     return true;
   }
 
   /**
-   * Whether Play's game frame is due at `now` (the frame clock): the game-frame cadence runs at the frame cap while the
-   * page is visible, apart from draw admission, so a Play view that is paused, obstructed, held or not shown keeps its
-   * game running at the cap. A hidden page runs none; its first tick after showing again rebases the cadence.
+   * Whether Play's game frame is due at `now` (the frame clock): the game-frame cadence runs at the frame cap (paced
+   * on whole refresh intervals, `frameIntervalMs`), or on every animation frame without one, while the page is
+   * visible, apart from draw admission, so a Play view that is paused, obstructed, held or not shown keeps its game
+   * running. A hidden page runs none; its first tick after showing again rebases the cadence.
    */
   shouldRunGameFrame(now: number = nowMs()): boolean {
     if (!this.documentVisible) return false;
     if (this.nextGameFrameAt === null) return true;
-    const tolerance = Math.min(1, (1000 / this.frameCap) * 0.05);
-    return now + tolerance >= this.nextGameFrameAt;
+    return now + this.slotTolerance(this.frameIntervalMs()) >= this.nextGameFrameAt;
   }
 
-  /** A game frame ran at `now`: the next is due one cap interval on, rebased after a long gap as draws are. */
+  /** A game frame ran at `now`: the next is due one paced interval on, rebased after a long gap as draws are. */
   noteGameFrame(now: number = nowMs()): void {
-    const minDelta = 1000 / this.frameCap;
-    const tolerance = Math.min(1, minDelta * 0.05);
-    this.nextGameFrameAt =
-      this.nextGameFrameAt !== null && now - this.nextGameFrameAt < minDelta - tolerance
-        ? this.nextGameFrameAt + minDelta
-        : now + minDelta;
+    this.nextGameFrameAt = this.nextSlot(this.nextGameFrameAt, now);
     this.lastGameFrameAt = now;
+  }
+
+  /**
+   * The slot after a frame that ran at `now` for slot `next`. Paced on refresh intervals, one paced interval after the
+   * vsync it ran on: a slot then always sits on a vsync, half a refresh from the callbacks around it, so timestamp
+   * jitter (whole-millisecond timers) cannot tip a frame onto a neighbouring vsync; a cap at or above the display rate
+   * (one refresh per frame) leaves the next animation frame due whenever it comes. Otherwise the slot keeps its
+   * cadence when a callback is slightly late, and rebases after a long suspension instead of catching up.
+   */
+  private nextSlot(next: number | null, now: number): number {
+    const minDelta = this.frameIntervalMs();
+    const refresh = this.display.intervalMs;
+    // A cap at or above the display rate runs once per refresh, like no cap: every animation frame is due, so a
+    // callback that comes early after a late one (a long frame) is not held to a refresh after it.
+    if (refresh > 0 && Number.isFinite(this.frameCap)) return minDelta <= refresh ? now : now + minDelta;
+    const tolerance = this.slotTolerance(minDelta);
+    return next !== null && now - next < minDelta - tolerance ? next + minDelta : now + minDelta;
   }
 
   /** Whether the view is drawing at half its frame cap: Half Rate When Idle is on and it has been idle long enough. */
@@ -299,14 +372,7 @@ export class RenderScheduler {
     // Raised by this frame's own drawing, not by the user (see the class comment).
     this.activityPending = false;
     if (this.continuous > 0 || this.lastActivityAt === null) this.lastActivityAt = now;
-    const minDelta = 1000 / this.frameCap;
-    const tolerance = Math.min(1, minDelta * 0.05);
-    // Preserve the cadence when a callback is slightly late. After a long
-    // suspension, rebase instead of accumulating catch-up frames.
-    this.nextRenderAt =
-      this.nextRenderAt !== null && now - this.nextRenderAt < minDelta - tolerance
-        ? this.nextRenderAt + minDelta
-        : now + minDelta;
+    this.nextRenderAt = this.nextSlot(this.nextRenderAt, now);
     this.lastRenderAt = now;
     this.renderedFrames += 1;
     this.renderedThisSecond += 1;

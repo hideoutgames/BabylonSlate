@@ -214,4 +214,9 @@ export type PhysicsBackendOptions = {
   gravity: Vec3;
   /** Absolute or worker-resolvable URL for Havok wasm (3d only). */
   havokWasmUrl?: string;
+  /**
+   * The project's fixed physics step (1 / Physics Rate), default 1/60: Havok's ideal step time until a step of
+   * another length (time dilation) announces its own, and the step a discrete character move (dt 0) pushes bodies as.
+   */
+  fixedStepSeconds?: number;
 };

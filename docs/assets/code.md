@@ -25,7 +25,7 @@ Double-tap the asset to open it.
 | Class Name | The default class's name in the source. Changing it renames the class in the code; the asset keeps its own name. |
 | Parent | What the class extends. Changing it also changes the `extends` in the code and nothing else: methods stay as they are, and ones the new Parent never calls show as problems ([after changing the Parent](../scripting/code.md#after-changing-the-parent)). |
 | Tick Enabled | Whether `tick` runs. Default on. |
-| Tick Interval | Seconds between ticks. 0 ticks every step. |
+| Tick Interval | Seconds of game time between ticks; 0 ticks every frame. Each tick runs on the first frame at or past its interval, with `deltaSeconds` the time since the last one. |
 | Defaults | One row per class field with a starting value. A value set here replaces the one in the code; **Reset** returns to the code's value. |
 
 ## Notes

@@ -398,15 +398,17 @@ export class Actor extends EngineObject {
   tickEnabled = true;
   /** Keeps the actor and its components ticking while the game is paused (`World.gamePaused`). */
   tickOnPause = false;
-  /** The resolved Actor Defaults Tick Interval in seconds; `tickStride` is what the tick hook reads. */
-  tickInterval = 0;
   /**
-   * Fixed steps between Event Ticks, from `tickInterval`: above 1, the tick hook runs Event Tick only on
-   * steps where `(tickIndex + spawnOrder) % tickStride === 0`. Input events and components ignore it.
+   * Seconds of game time between Event Ticks, from Actor Defaults at spawn (the Simulation Inspector may change it
+   * live); 0 runs Event Tick every frame. Input events and components ignore it.
    */
-  tickStride = 1;
-  /** Simulation seconds the tick hook covered since the last Event Tick; used only while `tickStride` > 1. */
-  eventTickElapsed = 0;
+  tickInterval = 0;
+  /** The running Tick Interval schedule (the runtime's `advanceTickInterval`): game seconds since the last Event Tick. */
+  tickIntervalElapsed = 0;
+  /** Game seconds until the next Event Tick of the running schedule. */
+  tickIntervalRemaining = 0;
+  /** The interval the running schedule was started for; 0 while none runs. */
+  tickIntervalScheduled = 0;
   private _sceneLayerId: Guid | null = null;
   readonly suppressedComponentSourceIds: readonly string[];
 

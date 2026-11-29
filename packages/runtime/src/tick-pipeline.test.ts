@@ -31,7 +31,7 @@ describe("tick phase timing", () => {
       objectLifetime: () => ({ collectable: 0, lastPassMs: null }),
     };
     const pipeline = new TickPipeline({ clock: { tickIndex: 0 } } as never, { takeMeanPublishMs: () => 0, capacity: 0 } as never, {} as never, host as never,
-      { dt: 1 / 60, seed: 1, generation: 1, mode: "play", diagnosticsEnabled: false }, () => now);
+      { dt: 1 / 60, maxPhysicsStepsPerFrame: 4, seed: 1, generation: 1, mode: "play", diagnosticsEnabled: false }, () => now);
     pipeline.beginPhaseTiming();
     const spend = (phase: (typeof TICK_TIMING_PHASES)[number], ms: number) => { pipeline.markPhase(phase); now += ms; };
     spend("gameInstance", 0.5);
@@ -67,7 +67,7 @@ describe("tick phase timing", () => {
     };
     const pipeline = new TickPipeline({ clock: { tickIndex: 0 } } as never,
       { takeMeanPublishMs: () => publishes.shift() ?? 0, capacity: 0 } as never, {} as never, host as never,
-      { dt: 1 / 60, seed: 1, generation: 1, mode: "play", diagnosticsEnabled: false }, () => Math.floor(twentieths / 20));
+      { dt: 1 / 60, maxPhysicsStepsPerFrame: 4, seed: 1, generation: 1, mode: "play", diagnosticsEnabled: false }, () => Math.floor(twentieths / 20));
     /** A tick: a quarter millisecond of Actor ticks, then half a millisecond of physics. */
     const tick = () => {
       pipeline.beginPhaseTiming();

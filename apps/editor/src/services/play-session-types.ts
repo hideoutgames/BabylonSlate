@@ -223,10 +223,14 @@ export type PlaySessionOptions = {
   /** Each log the runtime raises (Log nodes included), with its category; the host's Output Log feed. */
   onRuntimeLog?: (entry: { category: string; severity: string; message: string }) => void;
   onPrint?: (entry: PlayPrintEntry) => void;
-  /** Project `playFrameCap`; omitted or invalid → 60. */
+  /** Project `playFrameCap`; 0 (the default) follows the display's refresh rate. */
   frameCap?: number;
-  /** Project Garbage Collection Interval in ticks; omitted → 60. */
-  garbageCollectionIntervalTicks?: number;
+  /** Project Garbage Collection Interval in real seconds; omitted → 1. */
+  garbageCollectionIntervalSeconds?: number;
+  /** Project Physics Rate in Hz; omitted → 60. */
+  physicsRate?: number;
+  /** Project Max Physics Steps Per Frame; omitted → 4. */
+  maxPhysicsStepsPerFrame?: number;
   /** Engine Settings trace retention budget, captured when Play starts. */
   traceByteBudget?: number;
   onProfile?: (profile: PerformanceProfile) => void;

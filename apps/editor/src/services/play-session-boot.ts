@@ -181,7 +181,9 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     frameCap: resolvePlayFrameCap(options.frameCap),
     // The Play view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
     frameSource: "host",
-    ...(options.garbageCollectionIntervalTicks !== undefined ? { garbageCollectionIntervalTicks: options.garbageCollectionIntervalTicks } : {}),
+    ...(options.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: options.garbageCollectionIntervalSeconds } : {}),
+    physicsRate: options.physicsRate,
+    maxPhysicsStepsPerFrame: options.maxPhysicsStepsPerFrame,
     traceByteBudget: options.traceByteBudget,
     renderSettings: options.consoleRenderSettings ?? options.renderSettings,
     sceneAssetGuid: options.sceneAssetGuid ?? "play-scene",

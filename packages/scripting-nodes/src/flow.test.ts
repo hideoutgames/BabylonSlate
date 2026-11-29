@@ -76,6 +76,35 @@ describe("flow nodes", () => {
     expect(logs).toEqual(["go", "now"]);
   });
 
+  it("compiles Event Physics Tick and Event Tick into separate entry points, each reading its own Delta Seconds", () => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "physics", "flow.event.physicsTick"), node(registry, "tick", "flow.event.tick"),
+        node(registry, "logPhysics", "debug.print"), node(registry, "logTick", "debug.print"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "physics", sourcePinId: "execOut", targetNodeId: "logPhysics", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "physics", sourcePinId: "deltaSeconds", targetNodeId: "logPhysics", targetPinId: "value" },
+        { id: "e3", sourceNodeId: "tick", sourcePinId: "execOut", targetNodeId: "logTick", targetPinId: "execIn" },
+        { id: "e4", sourceNodeId: "tick", sourcePinId: "deltaSeconds", targetNodeId: "logTick", targetPinId: "value" },
+      ],
+    };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((d) => d.severity === "error")).toEqual([]);
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    expect(compiled.entryPoints.map((point) => point.event).sort()).toEqual(["onPhysicsTick", "onTick"]);
+    const physicsEntry = compiled.entryPoints.find((point) => point.event === "onPhysicsTick")!.name;
+    const logs: unknown[] = [];
+    (loadModule(compiled.source, physicsEntry)[physicsEntry] as (ctx: unknown) => void)({
+      deltaSeconds: 1 / 120,
+      formatValue: (value: unknown) => value,
+      print: (value: unknown) => logs.push(value),
+    });
+    expect(logs).toEqual([1 / 120]);
+  });
+
   it("registers editor utility lifecycle events", () => {
     const ids = flowNodes.map((node) => node.id);
     expect(ids).toEqual(

@@ -1,5 +1,5 @@
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
-import { normalizeGameEnvironment, type SerializedScene, type SerializedSceneLayer } from "@haptic/core";
+import { normalizeGameEnvironment, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, type SerializedScene, type SerializedSceneLayer } from "@haptic/core";
 import { isSceneAssetClassId, isSceneLayerAssetClassId } from "@haptic/object-model";
 import {
   createInProcessRuntime,
@@ -22,7 +22,9 @@ export function runtimeOptionsFromLoadControl(
   | "sessionGeneration"
   | "sessionMode"
   | "frameCap"
-  | "garbageCollectionIntervalTicks"
+  | "garbageCollectionIntervalSeconds"
+  | "dt"
+  | "maxPhysicsStepsPerFrame"
   | "traceByteBudget"
   | "renderSettings"
   | "focusNavigation"
@@ -111,7 +113,10 @@ export function runtimeOptionsFromLoadControl(
     deferSceneLoadingPaint: true,
     deferSceneModelsReady: true,
     ...(msg.frameCap !== undefined ? { frameCap: msg.frameCap } : {}),
-    ...(msg.garbageCollectionIntervalTicks !== undefined ? { garbageCollectionIntervalTicks: msg.garbageCollectionIntervalTicks } : {}),
+    ...(msg.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: msg.garbageCollectionIntervalSeconds } : {}),
+    // The fixed physics step is the Physics Rate's reciprocal; the step budget clamps each frame's delta.
+    dt: 1 / normalizePhysicsRate(msg.physicsRate),
+    maxPhysicsStepsPerFrame: normalizeMaxPhysicsStepsPerFrame(msg.maxPhysicsStepsPerFrame),
     ...(msg.traceByteBudget !== undefined ? { traceByteBudget: msg.traceByteBudget } : {}),
     renderSettings: msg.renderSettings,
     dataAssets: msg.dataAssets,

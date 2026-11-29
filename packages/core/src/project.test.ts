@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  actorTickStride,
+  maxFrameDeltaSeconds,
   resolveActorDefaults,
   resolveActorTags,
   resolveGameInstanceDefaults,
@@ -70,7 +70,9 @@ describe("project schema", () => {
     });
     expect(project.settings.startupSceneGuid).toBeNull();
     expect(project.settings.gameInstanceClass).toBeNull();
-    expect(project.settings.playFrameCap).toBe(60);
+    // Display Refresh Rate.
+    expect(project.settings.playFrameCap).toBe(0);
+    expect(project.settings.physics).toMatchObject({ physicsRate: 60, maxPhysicsStepsPerFrame: 4 });
     expect(project.settings.playPreview).toEqual({
       followSystem: true,
       aspectWidth: 16,
@@ -244,29 +246,32 @@ describe("project schema", () => {
     expect(resolveActorDefaults([{ tickInterval: 5000 }]).tickInterval).toBe(3600);
   });
 
-  it("turns a Tick Interval into whole fixed steps, rounding to the nearest and never below one", () => {
-    expect(actorTickStride(0, 0.25)).toBe(1);
-    expect(actorTickStride(0.1, 0.25)).toBe(1);
-    expect(actorTickStride(0.374, 0.25)).toBe(1);
-    expect(actorTickStride(0.375, 0.25)).toBe(2);
-    expect(actorTickStride(1, 0.25)).toBe(4);
-    expect(actorTickStride(0.1, 1 / 60)).toBe(6);
-    expect(actorTickStride(0.25, 1 / 60)).toBe(15);
-    expect(actorTickStride(1, 0)).toBe(1);
-  });
-
   it("gives actors the Tags of the nearest Class that sets them, an empty set being a choice", () => {
     expect(resolveActorTags([])).toEqual({ Tags: [] });
     expect(resolveActorTags([{ tickOnPause: true }, { properties: { actorTags: { Tags: [2, 2, 5] } } }])).toEqual({ Tags: [2, 5] });
     expect(resolveActorTags([{ properties: { actorTags: { Tags: [] } } }, { properties: { actorTags: { Tags: [5] } } }])).toEqual({ Tags: [] });
   });
 
-  it("defaults playFrameCap to 60 and keeps a positive override", () => {
-    expect(normalizeProjectSettings(undefined).playFrameCap).toBe(60);
-    expect(normalizeProjectSettings({}).playFrameCap).toBe(60);
+  it("defaults playFrameCap to the display's refresh rate (0) and keeps a positive cap", () => {
+    expect(normalizeProjectSettings(undefined).playFrameCap).toBe(0);
+    expect(normalizeProjectSettings({}).playFrameCap).toBe(0);
     for (const playFrameCap of [0, -1, NaN, Infinity, -Infinity])
-      expect(normalizeProjectSettings({ playFrameCap }).playFrameCap).toBe(60);
+      expect(normalizeProjectSettings({ playFrameCap }).playFrameCap).toBe(0);
     expect(normalizeProjectSettings({ playFrameCap: 30 }).playFrameCap).toBe(30);
+  });
+
+  it("defaults Physics Rate to 60 Hz and Max Physics Steps Per Frame to 4, keeping whole values in range", () => {
+    const physics = (value: Record<string, unknown>) =>
+      normalizeProjectSettings({ physics: value as never }).physics;
+    expect(physics({})).toMatchObject({ physicsRate: 60, maxPhysicsStepsPerFrame: 4 });
+    expect(physics({ physicsRate: 120, maxPhysicsStepsPerFrame: 2 })).toMatchObject({ physicsRate: 120, maxPhysicsStepsPerFrame: 2 });
+    expect(physics({ physicsRate: 89.6, maxPhysicsStepsPerFrame: 2.4 })).toMatchObject({ physicsRate: 90, maxPhysicsStepsPerFrame: 2 });
+    expect(physics({ physicsRate: 10, maxPhysicsStepsPerFrame: 0 })).toMatchObject({ physicsRate: 30, maxPhysicsStepsPerFrame: 1 });
+    expect(physics({ physicsRate: 1000, maxPhysicsStepsPerFrame: 20 })).toMatchObject({ physicsRate: 240, maxPhysicsStepsPerFrame: 8 });
+    expect(physics({ physicsRate: "120", maxPhysicsStepsPerFrame: NaN })).toMatchObject({ physicsRate: 60, maxPhysicsStepsPerFrame: 4 });
+    // The longest Delta Seconds follows from both.
+    expect(maxFrameDeltaSeconds(60, 4)).toBeCloseTo(4 / 60, 15);
+    expect(maxFrameDeltaSeconds(120, 2)).toBeCloseTo(2 / 120, 15);
   });
 
   it("defaults playPreview to follow-system 16:9 and keeps a positive override", () => {
@@ -312,10 +317,11 @@ describe("project schema", () => {
     });
   });
 
-  it("defaults the Garbage Collection Interval to 60 ticks and keeps a whole number of at least one", () => {
-    expect(normalizeProjectSettings(undefined).garbageCollectionIntervalTicks).toBe(60);
-    for (const [value, expected] of [[120, 120], [2.6, 3], [1, 1], [0, 60], [-4, 60], ["30", 60], [Number.NaN, 60]] as const) {
-      expect(normalizeProjectSettings({ garbageCollectionIntervalTicks: value as number }).garbageCollectionIntervalTicks).toBe(expected);
+  it("defaults the Garbage Collection Interval to 1 s and clamps a positive value to 0.1–60 s", () => {
+    expect(normalizeProjectSettings(undefined).garbageCollectionIntervalSeconds).toBe(1);
+    for (const [value, expected] of [[2.5, 2.5], [0.25, 0.25], [0.01, 0.1], [600, 60], [0, 1], [-4, 1], ["30", 1], [Number.NaN, 1],
+      [Number.POSITIVE_INFINITY, 1]] as const) {
+      expect(normalizeProjectSettings({ garbageCollectionIntervalSeconds: value as number }).garbageCollectionIntervalSeconds).toBe(expected);
     }
   });
 

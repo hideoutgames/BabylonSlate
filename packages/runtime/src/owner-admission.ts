@@ -38,6 +38,8 @@ interface OwnerAdmissionHost {
    * now on (`ScriptHost.activateGlobalEvents`), also before its own Begin Play or On Init has run.
    */
   activateScriptState(owner: EngineObject): void;
+  /** The owner's creation has run (or a checkpoint restored it): it may now join per-step script work (Event Physics Tick). */
+  ownerCreated?(owner: EngineObject): void;
   reportError(error: unknown): void;
 }
 
@@ -155,12 +157,18 @@ export class OwnerAdmission {
     // Restored actors already contain checkpoint values. Begin Play must not
     // overwrite them; the Game Instance's and GameSubsystems' On Game Loaded
     // runs after restoration.
-    if (this.host.saveBoundaryActive()) { this.created.add(owner); return; }
+    if (this.host.saveBoundaryActive()) {
+      this.created.add(owner);
+      this.host.ownerCreated?.(owner);
+      return;
+    }
     this.run(owner, () => {
       // Spawned before a SceneSubsystem existed: it hears about it now.
       if (owner instanceof Actor) this.host.world().notifyActorEnteringPlay(owner);
       this.created.add(owner);
       this.guard(create);
+      // After Begin Play: the first Event Physics Tick never runs ahead of it.
+      this.host.ownerCreated?.(owner);
     });
   }
 
