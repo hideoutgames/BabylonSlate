@@ -157,10 +157,22 @@ function indexAssets(assets: readonly ExportIndexedAsset[]): ClosureIndex {
   return { sortedAssets, byGuid, byClassId };
 }
 
+/**
+ * Bases whose Classes are named only by a string the dependency scan cannot follow: a tag a Decorator returns, an
+ * `[fx=ClassName]` tag typed into text, or a `class:<ClassId>` entry for an Appear Mode or a custom easing curve.
+ * Every Class deriving from one ships and loads when the game starts, as Editor Play loads it with every Scene.
+ */
+export const NAMED_BY_STRING_CLASS_BASES: readonly string[] = [
+  RICH_TEXT_2D_DECORATOR_CLASS_ID, RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
+  CUSTOM_EASING_CURVE_CLASS_ID,
+];
+
 /** What a game ships without any Scene referencing it. */
 type ExportRoots = {
   /** Guids or class ids that ship with the startup Scene. */
   startupRefs: string[];
+  /** The guids among the roots that load when the game starts, whichever Scene it is in (`startupGuids`). */
+  startupGuids: string[];
   /** Assets under an Always Package Folder, each shipping on its own. */
   alwaysPackageGuids: string[];
 };
@@ -171,25 +183,38 @@ type ExportRoots = {
  * everything in an Always Package Folder. The traversal still drops
  * editor-only assets and disabled plugin content.
  */
-function rootsFromIndex(input: ExportRootInput, { sortedAssets }: ClosureIndex): ExportRoots {
+function rootsFromIndex(input: ExportRootInput, { sortedAssets, byGuid, byClassId }: ClosureIndex): ExportRoots {
   const hierarchy = classHierarchy(input.parentOf);
   const startupRefs: string[] = [];
-  for (const asset of sortedAssets) if (asset.type === "InputAction" || asset.type === "InputAxis") startupRefs.push(asset.guid);
-  for (const asset of sortedAssets) if (isSubsystemClassAsset(asset, hierarchy)) startupRefs.push(asset.guid);
+  const startupGuids: string[] = [];
+  const startup = (guid: string) => { startupRefs.push(guid); startupGuids.push(guid); };
+  for (const asset of sortedAssets) if (asset.type === "InputAction" || asset.type === "InputAxis") startup(asset.guid);
+  for (const asset of sortedAssets) if (isSubsystemClassAsset(asset, hierarchy)) startup(asset.guid);
   // Commands are discoverable from catalog metadata, but their resources
   // remain deferred until the command runs.
   for (const asset of sortedAssets) if (asset.consoleCommand || (asset.type === "Class" && asset.parentClass && hierarchy.ancestry(asset.parentClass).includes("DebugCommand"))) startupRefs.push(asset.guid);
   // Rich Text names its custom Appear Modes and Letter Effects by Class id, in a list entry or a text tag, and its
   // Decorators by the tag their Get Tag returns when scripts load; a custom easing curve is named by Class id
-  // (`class:<ClassId>`) wherever a curve is stored, and is baked when scripts load.
+  // (`class:<ClassId>`) wherever a curve is stored, and is baked when scripts load. So they load at startup.
   for (const asset of sortedAssets) {
     if (asset.type !== "Class" || !asset.parentClass) continue;
     const ancestry = hierarchy.ancestry(asset.parentClass);
-    if (ancestry.includes(RICH_TEXT_2D_APPEAR_MODE_CLASS_ID) || ancestry.includes(RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID) ||
-      ancestry.includes(RICH_TEXT_2D_DECORATOR_CLASS_ID) || ancestry.includes(CUSTOM_EASING_CURVE_CLASS_ID)) startupRefs.push(asset.guid);
+    if (NAMED_BY_STRING_CLASS_BASES.some((base) => ancestry.includes(base))) startup(asset.guid);
   }
-  for (const ref of [input.gameInstanceClass, input.audioMixerGuid, input.saveGameDefinitionGuid, ...(input.renderAssetGuids ?? [])]) {
-    if (ref?.trim()) startupRefs.push(ref.trim());
+  // The Game Instance Class is named by its class id; the systems the settings name, by guid.
+  const gameInstanceClass = input.gameInstanceClass?.trim();
+  if (gameInstanceClass) {
+    startupRefs.push(gameInstanceClass);
+    const asset = byClassId.get(gameInstanceClass)?.find((candidate) => isIncluded(candidate, input));
+    if (asset) startupGuids.push(asset.guid);
+  }
+  // The Save Game definition ships with the startup Scene; `game.json` carries the save schema itself.
+  const loaded = [input.audioMixerGuid, ...(input.renderAssetGuids ?? [])];
+  for (const ref of [input.audioMixerGuid, input.saveGameDefinitionGuid, ...(input.renderAssetGuids ?? [])]) {
+    const guid = ref?.trim();
+    if (!guid) continue;
+    startupRefs.push(guid);
+    if (loaded.includes(ref) && byGuid.has(guid)) startupGuids.push(guid);
   }
   const folders = normalizeAlwaysPackageFolders(input.alwaysPackageFolders);
   const alwaysPackageGuids = folders.length === 0 ? [] : sortedAssets
@@ -199,7 +224,7 @@ function rootsFromIndex(input: ExportRootInput, { sortedAssets }: ClosureIndex):
       return folders.some((root) => isFolderWithin(folder, root));
     })
     .map((asset) => asset.guid);
-  return { startupRefs, alwaysPackageGuids };
+  return { startupRefs, startupGuids, alwaysPackageGuids };
 }
 
 /**
@@ -278,7 +303,9 @@ function walkClosure(
   const guids = [
     ...new Set([...bySceneGuid.values()].flatMap((set) => [...set])),
   ].sort();
-  return ok({ guids, bySceneGuid });
+  const reached = new Set(guids);
+  const startupGuids = new Set(roots.startupGuids.filter((guid) => reached.has(guid)));
+  return ok({ guids, bySceneGuid, startupGuids });
 }
 
 export function collectExportReachability(
