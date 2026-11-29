@@ -78,6 +78,7 @@ import {
 } from "../lib/play-content";
 import { fontMsdfMapsFromPairs } from "../lib/play-fonts";
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
+import { sceneViewportRootGuids, VIEWPORT_WORKING_DOCUMENT_KINDS, viewportWorkingDocumentKey } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
 import { prepareReferencedAreaEmissions } from "../lib/area-emission-preparation";
 import { sceneStreamingEditorComponents } from "../lib/scene-streaming-editor-labels";
@@ -400,8 +401,17 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     if (assetRegistry) prepareReferencedAreaEmissions(areaTextureGuids, (guid) => assetRegistry.getByGuid(guid), (guid) => prepareAreaEmission(guid));
   }, [areaTextureGuids, areaEmissionKey, assetRegistry, prepareAreaEmission]);
   const textureLodKey = `${editorTextureLodEnabled}:${editorTextureLodQuality}`;
+  // Unsaved edits of the assets the components read, at any depth (a Material Instance's parent Material), reach the
+  // preview as they are made: the collectors read open tabs over saved files.
+  const workingDocuments = useOpenDocumentsOfKinds(VIEWPORT_WORKING_DOCUMENT_KINDS);
+  const workingDocumentKey = useMemo(() => {
+    void registryEpoch;
+    return viewportWorkingDocumentKey(
+      sceneViewportRootGuids(previewSceneFor(previewComponents, prefabPhysicsWorld)), assetRegistry?.list() ?? [], workingDocuments);
+  }, [assetRegistry, prefabPhysicsWorld, previewComponents, registryEpoch, workingDocuments]);
   const dropLoadKey = JSON.stringify([
     previewLoadKey,
+    workingDocumentKey,
     prefabPhysicsWorld,
     materialLibraryKey,
     areaEmissionKey,
@@ -529,6 +539,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     // authored payload unchanged, which would cancel in-flight material binds.
   }, [
     previewLoadKey,
+    workingDocumentKey,
     materialLibraryKey,
     areaEmissionKey,
     textureLodKey,

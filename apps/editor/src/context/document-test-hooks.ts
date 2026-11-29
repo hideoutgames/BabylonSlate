@@ -33,6 +33,7 @@ export interface EditorTestHookDeps {
   runForegroundRescan: () => Promise<void>;
   applyGraphChange: DocumentContextValue["applyGraphChange"];
   applySceneChange: DocumentContextValue["applySceneChange"];
+  applyAssetDocumentChange: DocumentContextValue["applyAssetDocumentChange"];
   sourceControlSync: SourceControlSyncService;
 }
 
@@ -67,6 +68,7 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
     runForegroundRescan,
     applyGraphChange,
     applySceneChange,
+    applyAssetDocumentChange,
     sourceControlSync,
   } = deps;
   const host = globalThis as {
@@ -94,6 +96,8 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       ) => Promise<boolean>;
       setActiveSceneContent: (scene: SerializedScene) => Promise<boolean>;
       activeSceneContent: () => SerializedScene | null;
+      /** Edits the open asset document of `path` (a Material, a Tileset) as its editor would: unsaved, one Undo step. */
+      setOpenAssetDocument: (path: string, content: Record<string, unknown>) => Promise<boolean>;
       /** A copy of the open document of `path` (a Scene Layer tab holds its editor scene), or null when it is not open. */
       openDocumentContent: (path: string) => unknown;
       guidForPath: (path: string) => string | null;
@@ -312,6 +316,12 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       const graph = structuredClone(openGraph.content as SerializedGraph);
       graph.components = structuredClone(components);
       return applyGraphChange(openGraph.id, graph);
+    },
+    setOpenAssetDocument: async (path, content) => {
+      const open = [...documentService.getState().openDocuments.values()].find((entry) => entry.ref.path === path && entry.content);
+      if (!open) return false;
+      await applyAssetDocumentChange(open.id, structuredClone(content));
+      return true;
     },
     openDocumentContent: (path) => {
       const content = [...documentService.getState().openDocuments.values()].find((entry) => entry.ref.path === path)?.content;

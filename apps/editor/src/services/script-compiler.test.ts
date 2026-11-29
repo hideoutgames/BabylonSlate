@@ -299,6 +299,25 @@ describe("script compiler service", () => {
     ).toEqual(["Base", "Leaf"]);
   });
 
+  it("compiles a Switcher Class with no graph or components, so Play registers it with its own entries", async () => {
+    const entries = [{ classId: "Card", defaults: {} }];
+    const scripts = compileGraphDocuments([{
+      path: "assets/Card Switcher.class.hasset", parentClassId: "SceneLayerActorSwitcher",
+      content: { nodes: [], edges: [], actorDefaults: { properties: { sceneLayerActors: entries } } },
+    }]);
+    expect(scripts.map((script) => script.classId)).toEqual(["Card_Switcher"]);
+    const { createInProcessRuntime } = await import("@haptic/runtime");
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
+    try {
+      await runtime.loadScripts(scripts);
+      const registry = runtime.getWorld().classRegistry;
+      expect(registry.isA("Card_Switcher", "SceneLayerActorSwitcher")).toBe(true);
+      expect(registry.inheritedVariables("Card_Switcher").find((variable) => variable.name === "sceneLayerActors")?.defaultValue).toEqual(entries);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("ships authored prefab components with the compiled class", () => {
     const components = [
       { id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" } },

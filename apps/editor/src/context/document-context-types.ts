@@ -375,6 +375,8 @@ export interface DocumentContextValue {
     onProgress?: (currentName: string) => Promise<void>,
     /** Storage folders the operation deleted. */
     deletedFolders?: readonly string[],
+    /** Deleted Classes whose lineage authored Prefab components (`classLineageAuthoredComponents`), read before the delete. */
+    authoredParents?: ReadonlySet<string>,
   ) => Promise<void>;
   setActiveDocument: (id: string) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;

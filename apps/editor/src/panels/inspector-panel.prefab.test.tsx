@@ -65,6 +65,14 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       dirty: false,
     },
     {
+      // A parent whose prefab-mesh is a cone; Hero's own box stands over it when Hero extends Base.
+      id: "graph:assets/Base.class.hasset",
+      ref: { kind: "graph", path: "assets/Base.class.hasset", label: "Base Class" },
+      content: { nodes: [], edges: [], components: [createMeshComponent("prefab-mesh", "cone")] },
+      layout: null,
+      dirty: false,
+    },
+    {
       id: "graph:assets/Quiet.class.hasset",
       ref: { kind: "graph", path: "assets/Quiet.class.hasset", label: "Quiet Class" },
       content: { nodes: [], edges: [], actorDefaults: { generateHitEvents: false, eventTick: "disabled", tickInterval: 0.5 } },
@@ -88,6 +96,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
         path: "assets/Quiet.class.hasset",
         header: { type: "Class", name: "Quiet", parentClass: "Actor", guid: "quiet-1" },
       },
+      { path: "assets/Base.class.hasset", header: { type: "Class", name: "Base", parentClass: "Actor", guid: "base-1" } },
       { path: "assets/Badge.material.hasset", header: { type: "Material", name: "Badge", parentClass: null, guid: "ui-badge", payload: { domain: "ui" } } },
       { path: "assets/Rock.material.hasset", header: { type: "Material", name: "Rock", parentClass: null, guid: "mat-rock", payload: { domain: "surface" } } },
     ];
@@ -167,6 +176,18 @@ describe("Inspector prefab component details", () => {
     expect(screen.queryByTestId("search-item-__create__MaterialInstance")).toBeNull();
     fireEvent.click(screen.getByTestId("search-item-__create__Material"));
     await waitFor(() => expect(createAsset).toHaveBeenCalledWith({ type: "Material", materialDomain: "ui" }));
+  });
+
+  it("offers Reset on a field the Class overrides on an inherited component, and Reset stores the parent's value as no override", () => {
+    classState.parentClass = "Base";
+    renderInspector({ selectedComponentId: "prefab-mesh" });
+    // Hero's box differs from Base's cone: the field shows as changed, with Reset to the parent's value.
+    fireEvent.click(screen.getByTestId("property-prefab-root-prefab-mesh-meshKind-reset"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const stored = applyGraphChange.mock.calls[0]![1].components ?? [];
+    // Back at the parent's value, the inherited mesh is no longer stored: Base's later edits reach it again.
+    expect(stored.map((row) => row.id)).not.toContain("prefab-mesh");
+    expect(stored.map((row) => row.id)).toContain("prefab-sphere");
   });
 
   it("shows Position Rotation and Scale for the selected prefab component", () => {
