@@ -35,7 +35,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 | Container | **Single**, **Array** or **Map**. |
 | Key Type | For a **Map**, the type of its keys: **Integer**, **Float**, **String**, **Tag**, **Enum**, **Class Reference** or **Asset Reference**. Each key appears once. |
 | Default Value | The value for new games, and when an existing save lacks the field. For an Array, **Add Item** adds items; for a Map, **Add Entry** adds a key and its value. |
-| Remove Field | Deletes the selected field. |
+| Remove Field | Deletes the selected field. If a Get or Set Save Field node uses it, you are asked to confirm first, with the assets that use it. |
 
 **Save Setup**
 

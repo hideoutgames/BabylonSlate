@@ -20,7 +20,7 @@ Choose **Enum** as a variable or pin type, then pick the Enum under **Enum Type*
 | **Switch on** *Name* | Runs one execution output per member, plus **Default**. See [Switch On Enum](class/switch-on-enum.md). |
 | **Select** *Name* | Returns the value wired to the matching member. See [Select](class/select.md). |
 
-Drag from an Enum pin to see these nodes first. When you remove a member, Switch and Select nodes lose that member's pin and its wires.
+Drag from an Enum pin to see these nodes first. When you remove a member, Switch and Select nodes lose that member's pin and its wires. A member is in use when a Make node, a wired Switch or Select pin, a pin default or a variable default holds it. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.
 
 An Enum value is always one of its members, never empty. An Enum input on a node, an Enum input of a function and an Enum variable start as the Enum's first member until you choose another, and they run with that member.
 
@@ -37,7 +37,7 @@ Choose **Structure / Data Definition** as a variable or pin type, then pick the 
 - **Make** *Name*, with one input per field. See [Make Structure](class/make-structure.md).
 - **Break** *Name*, with one output per field.
 
-A Structure variable's default is edited field by field in the **Inspector**. Renaming or removing a field removes the wires to that field's pin on Make and Break nodes.
+A Structure variable's default is edited field by field in the **Inspector**. Renaming or removing a field removes the wires to that field's pin on Make and Break nodes. A field is in use when a Make or Break node wires it, or a Make node sets its value. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.
 
 ## Built-in types
 

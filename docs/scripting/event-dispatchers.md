@@ -17,7 +17,7 @@ For example, an **Enemy** class declares **On Damaged** with a **Damage** input.
 | Copy Signature From | Copies the inputs of a function, a custom event or another Event Dispatcher. The copy is made once; later changes to the source do not follow. |
 | Inputs | The values each Call passes. Integer, Float and Vector inputs can have a **Unit**. |
 
-Changing the inputs updates every Call, Bind and Unbind node for the dispatcher in this class, and the custom events bound to them. Deleting the dispatcher removes those nodes.
+Changing the inputs updates every Call, Bind and Unbind node for the dispatcher in this class, and the custom events bound to them. Deleting the dispatcher removes those nodes; if any of its nodes exist, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 
 Child classes inherit their parents' dispatchers. A child cannot declare a dispatcher with a name its parents already use. Function Libraries have no Event Dispatchers, and [Scene scripts](scene-scripts.md) can bind to other objects' dispatchers but not declare their own.
 
@@ -35,6 +35,8 @@ Drag a dispatcher from the **Class** window onto the graph and choose one of:
 | **Unbind All** | [Unbind All Events From Event Dispatcher](class/unbind-all-events-from-event-dispatcher.md), which removes every event. |
 | **Event** | A custom event that takes the dispatcher's inputs, named after it: **Event On Damaged**, or **Event On Damaged_1** when the class already has an event of that name. |
 | **Assign** | A Bind node and such a custom event, already wired together. |
+
+You can also open the dispatcher's menu in the **Class** window: **Call Event** adds the **Call** node and **Bind Event** the **Bind** node, in the graph that is open (the Event Graph, or the function you are editing), as **Get** and **Set** do for a variable. An inherited dispatcher's nodes call the parent class's dispatcher.
 
 **Event** and **Assign** add a custom event, so they are offered only in the Event Graph. **Add Node** lists the same nodes under **Event Dispatchers**, named after the dispatcher, such as **Call On Damaged** and **Assign On Damaged**. To use another object's dispatcher, drag from a pin that holds that object; the nodes get a **Target** pin. For a dispatcher of this class, **Target** shows **Self** while it is unconnected.
 
