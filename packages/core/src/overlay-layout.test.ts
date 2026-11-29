@@ -285,6 +285,21 @@ describe("slotted children", () => {
       .toEqual(resolveOverlayLayout([instance]).entries.get("button/label")!.rect);
   });
 
+  it("places children in an interaction-only button's rectangle, as a stand-in and as a component", () => {
+    const corner = { horizontalAlignment: "right" as const, verticalAlignment: "top" as const, ...margins };
+    const scaled = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] };
+    const instance = { ...actor("button", [component("panel", "2DPanelComponent"), component("hit", "2DButtonComponent", {}, "panel"),
+      component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: corner }, "hit")]), transform: scaled };
+    const standIns = [
+      createActor("panel", "panel", { classId: "2DPanelComponent", transform: scaled, components: [component("panel", "2DPanelComponent")] }),
+      createActor("hit", "hit", { classId: "2DButtonComponent", parentId: "panel", components: [component("hit", "2DButtonComponent")] }),
+      createActor("label", "label", { classId: "2DTextComponent", parentId: "hit", layoutSlot: corner, components: [component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50 })] }),
+    ];
+    const expected = { x: 1.5, y: 0.75, width: 1, height: 0.5 };
+    expect(resolveOverlayLayout([instance]).entries.get("button/label")!.rect).toEqual(expected);
+    expect(resolveOverlayLayout(standIns).entries.get("label/label")!.rect).toEqual(expected);
+  });
+
   it("keeps the children of actors that draw no rectangle free", () => {
     const caption = text("caption", "none");
     caption.parentId = null;

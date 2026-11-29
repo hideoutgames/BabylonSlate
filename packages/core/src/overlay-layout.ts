@@ -1,4 +1,4 @@
-import { overlayComponentPaddingOf, overlayComponentSlotOf, overlayLayoutPaddingOf, overlayLayoutSlotOf, overlaySlotAlignmentFromBox, overlaySlotParent, overlaySlotParentComponent, overlaySlotParentUsesPadding, isOverlayScaleSizedClass, type OverlaySlotHorizontalAlignment, type OverlaySlotVerticalAlignment } from "./overlay-slot";
+import { overlayComponentPaddingOf, overlayComponentSlotOf, overlayLayoutPaddingOf, overlayLayoutSlotOf, overlaySlotAlignmentFromBox, overlaySlotParent, overlaySlotParentComponent, overlaySlotParentUsesPadding, isOverlaySlotParentClass, isOverlayScaleSizedClass, type OverlaySlotHorizontalAlignment, type OverlaySlotVerticalAlignment } from "./overlay-slot";
 import { identitySerializedTransform, isSceneLayerAnchorActor, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
 import { parseJoystick2DProperties } from "./joystick2d";
 import { parsePainter2DProperties } from "./painter2d";
@@ -211,6 +211,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   };
   // A non-box slot parent's rectangle is what its own components draw; its child actors never size it.
   const ownRectActor = (n: Node) => n.classId === "actor" && !n.proxy && overlaySlotParentUsesPadding(n.actor);
+  // An interaction-only 2D Button draws nothing but still has its rectangle to place children in.
+  const ownRectParts = (n: Node) => n.children.filter(c => c.component && (participates(c) || visible(c) && isOverlaySlotParentClass(c.classId)));
   const inset = (n: Node) => {
     // A root component box lends its dimensions to its actor, but owns padding once.
     if (n.proxy) return { left: 0, right: 0, top: 0, bottom: 0 };
@@ -243,7 +245,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   function measure(n: Node): [number, number] {
     if (measured.has(n.key)) return n.desired;
     measured.add(n.key);
-    const children = ownRectActor(n) ? items(n).filter(c => c.component) : items(n), sizes = children.map(c => extent(n, c)), padding = inset(n);
+    const children = ownRectActor(n) ? ownRectParts(n) : items(n), sizes = children.map(c => extent(n, c)), padding = inset(n);
     let content: [number, number] = n.component ? n.native : [0, 0];
     if (isOverlayLayoutClass(n.classId) || n.classId === "actor") {
       const vertical = n.classId === "2DVerticalBoxComponent", horizontal = n.classId === "2DHorizontalBoxComponent";
@@ -274,7 +276,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       resized = true;
     }
     if (resized) {
-      const parts = items(n).filter(c => c.component);
+      const parts = ownRectParts(n);
       n.size = [Math.max(0, ...parts.map(c => c.desired[0])), Math.max(0, ...parts.map(c => c.desired[1]))];
       n.desired = [n.size[0] * Math.abs(n.local.scale[0]), n.size[1] * Math.abs(n.local.scale[1])];
     }
