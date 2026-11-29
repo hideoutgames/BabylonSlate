@@ -334,6 +334,65 @@ describe("collectAndExportGame", () => {
     });
   });
 
+  describe("a Code asset", () => {
+    const doorPayload = {
+      source: "export default class Door extends Actor {\n  opened = false;\n  beginPlay() {\n    this.opened = true;\n    this.log(\"door open\");\n  }\n}\n",
+      tickEnabled: true, tickInterval: 0, defaults: {},
+    };
+    const scene = { ...createDefaultScene(), actors: [createActor("door", "Door", { classId: "Door" })] };
+    const exportDoor = (assertTrustGatedNodesAllowed?: (findings: readonly TrustGateFinding[]) => void, payload: unknown = doorPayload) => collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-main",
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main" }),
+        { ...asset({ guid: "code-door", type: "Code", name: "Door", parentClass: "Actor" }), path: "assets/Door.code.hasset" },
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: (id) => id === "Door" ? "Actor" : null,
+      sceneByGuid: (guid) => guid === "scene-main" ? scene : null,
+      graphByGuid: () => null,
+      payloadByGuid: (guid) => guid === "code-door" ? payload : null,
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : payload)),
+      renderSettings: DEFAULT_RENDER_PROJECT_SETTINGS, playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      previewBuild: false,
+      ...(assertTrustGatedNodesAllowed ? { assertTrustGatedNodesAllowed } : {}),
+    });
+
+    it("is refused for an untrusted project", async () => {
+      const asked: TrustGateFinding[][] = [];
+      expect(await exportDoor((findings) => { asked.push([...findings]); throw new Error("not trusted"); })).toEqual({ ok: false, error: "not trusted" });
+      expect(asked).toEqual([[{ kind: "code", title: "Code", assets: ["Door"] }]]);
+    });
+
+    it("ships as a compiled script sidecar that runs in the exported player's script host", async () => {
+      const result = await exportDoor(() => {});
+      if (!isOk(result)) throw new Error(result.error);
+      const door = compiledScripts(result.value).find((script) => script.classId === "Door")!;
+      expect(door).toMatchObject({ assetGuid: "code-door", parentClassId: "Actor", code: { fields: [{ field: "opened", variable: "Opened" }] } });
+      expect(door).not.toHaveProperty("trustGatedNodes");
+      // Only JavaScript ships: the player never transpiles.
+      expect(door.source).not.toContain(": number");
+      const sidecar = result.value.manifest.assets.find((entry) => entry.type === "CompiledScript" && entry.ownerGuid === "code-door");
+      expect(result.value.manifest.assets.find((entry) => entry.guid === "code-door")?.requiredDependencies).toContain(sidecar?.guid);
+      const { createInProcessRuntime } = await import("@haptic/runtime");
+      const commands: Array<{ type: string; message?: string }> = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command as never) });
+      try {
+        await runtime.loadScripts([door]);
+        runtime.start();
+        const actor = runtime.spawnScriptedActor({ classId: "Door" })!;
+        expect(actor.getVariable("Opened")).toBe(true);
+        expect(commands.filter((command) => command.type === "log").map((command) => command.message)).toContain("door open");
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("fails the export on a source error, naming the asset and line", async () => {
+      const result = await exportDoor(() => {}, { ...doorPayload, source: "export default class Door extends Pawn {}\n" });
+      expect(result).toEqual({ ok: false, error: "Door: Line 1: The class extends Pawn, but its Parent is Actor. Change the Parent or write extends Actor." });
+    });
+  });
+
   it("never packs a project file as compiled code: only this editor's compile produces scripts", async () => {
     // A crafted asset whose header claims the player's compiled-script type, listed as a Scene dependency.
     const crafted = { assetGuid: "scene-main", classId: "Evil", source: "export function onBeginPlay(ctx) { globalThis.__pwned = true; }\n",

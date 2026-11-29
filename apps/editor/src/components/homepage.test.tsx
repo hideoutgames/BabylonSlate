@@ -389,7 +389,7 @@ describe("Haptic project browser", () => {
     fireEvent.change(screen.getByTestId("create-project-name"), { target: { value: "Orbit" } });
     fireEvent.click(screen.getByTestId("create-project-submit"));
     const dialog = await screen.findByTestId("execute-script-import-dialog");
-    expect(dialog.textContent).toContain("Include Execute Script?");
+    expect(dialog.textContent).toContain("Include Scripts?");
     // A starter is created from scratch, so it starts trusted and Include makes this code playable at once.
     expect(dialog.textContent).toContain("The new project is trusted on this computer, so this code runs when you press Play.");
     expect([...screen.getByTestId("execute-script-import-list").querySelectorAll("li")].map((row) => row.textContent))

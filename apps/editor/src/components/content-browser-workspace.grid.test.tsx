@@ -1166,7 +1166,7 @@ describe("ContentBrowserWorkspace grid window", () => {
         target: { files: [hero.file, png(), zipFile("Pack.zip", { "Enemies/Boss.hasset": boss.bytes })] },
       });
       const dialog = await screen.findByTestId("execute-script-import-dialog");
-      expect(within(dialog).getByText("Import Execute Script?")).toBeTruthy();
+      expect(within(dialog).getByText("Import Scripts?")).toBeTruthy();
       expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
         "Hero (Class)1 node",
         "Boss (Class)1 node",
