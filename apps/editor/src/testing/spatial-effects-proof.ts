@@ -483,8 +483,11 @@ export async function runSpatialEffectsProof(
           mode: render.mode,
           cel: normalizeCelShadingSettings({}),
           effects,
-          // Medium, the default tier, skips reflections and scene-wide volumetrics.
-          quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
+          // Medium, the default tier, skips reflections and scene-wide volumetrics; each effect runs its full work, as the
+          // project authors it, so the checks measure the effects' own invariants.
+          quality: normalizeRenderingQuality({
+            postprocessing: { profile: "high", preset: "high", ambientOcclusionDetail: "full", volumetricDetail: "full" },
+          }),
           shadows: normalizeShadowSettings({
             mapSize: 256,
             localMapSize: 256,
@@ -493,7 +496,7 @@ export async function runSpatialEffectsProof(
             distance: 20,
           }),
         });
-      // Only a world view's Scene follows the tier's anti-aliasing (four samples at High).
+      // Only a world view's Scene follows the tier's anti-aliasing (two samples at High).
       if (options.multisampled) allowSceneScreenShadows(scene, () => false);
       settings();
       const graph = new ForwardSceneFrameGraph(scene, { seedsFromSceneDepth: options.seedsFromSceneDepth === true });
