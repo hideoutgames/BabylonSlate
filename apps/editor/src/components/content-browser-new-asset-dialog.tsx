@@ -8,8 +8,6 @@ import {
   AssetPicker,
   AssetPickerControl,
   LabelHint,
-  TOUCH_ROW_HEIGHT,
-  TREE_ROW_HEIGHT,
   TreeView,
   TypeVisualIcon,
   resolveTypeVisual,
@@ -319,7 +317,6 @@ export function ContentBrowserNewAssetDialog({
   const typeDescription = extensionType
     ? extensionType.description ?? `Added by ${extensionType.extensionName}.`
     : creatableAssetTypeDescription(builtInType);
-  const parentRowHeight = touchSizing ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT;
 
   useEffect(() => {
     if (open) setParentSearch("");
@@ -510,10 +507,9 @@ export function ContentBrowserNewAssetDialog({
               </div>
               {/* The tree sits out of flow so its rows never stretch the
                   details: the box keeps at least five rows' height. */}
-              <div className={cn("relative min-h-40 flex-1", touchSizing && "min-h-57")}>
+              <div className="relative min-h-40 flex-1">
                 <div className="absolute inset-0">
                 <TreeView
-                  rowHeight={parentRowHeight}
                   data-testid="new-asset-parent"
                   aria-label="Parent Class"
                   selectedId={parentClass}

@@ -139,8 +139,6 @@ describe("ContentBrowserNewAssetDialog", () => {
     expect(screen.queryByRole("radiogroup", { name: "Asset Type" })).toBeNull();
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Hero");
     expect(screen.getByRole("tree", { name: "Parent Class" })).toBeTruthy();
-    // Touch rows are tall enough to tap.
-    expect(screen.getByTestId("tree-row-Object").style.height).toBe("44px");
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(onCreate).toHaveBeenCalledOnce();
   });
