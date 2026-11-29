@@ -4211,6 +4211,23 @@ function GraphEditorCanvas({
     () => dimReplacedEdges(styleFlowEdges(edges, pinNodes, pinDisplayTypes), proximityReplaced),
     [edges, pinNodes, pinDisplayTypes, proximityReplaced],
   );
+  // A preview wire is as thick as the wire it would become (exec or data width).
+  const proximityPreviews = useMemo(
+    () =>
+      styleFlowEdges(
+        proximityPaths.map(({ connection }) => ({
+          ...connection,
+          id: createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle),
+        })),
+        pinNodes,
+        pinDisplayTypes,
+      ).map((edge, index) => ({
+        id: edge.id,
+        path: proximityPaths[index]!.path,
+        strokeWidth: edge.style?.strokeWidth,
+      })),
+    [proximityPaths, pinNodes, pinDisplayTypes],
+  );
   const [hostSize, setHostSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const element = wrapperRef.current;
@@ -4619,13 +4636,13 @@ function GraphEditorCanvas({
         >
           <ViewportPortal>
             <svg aria-hidden="true" width="1" height="1" style={{ position: "absolute", overflow: "visible", pointerEvents: "none" }}>
-              {proximityPaths.map(({ connection, path }) => (
+              {proximityPreviews.map(({ id, path, strokeWidth }) => (
                 <path
-                  key={createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle)}
+                  key={id}
                   className="graph-proximity-preview"
                   d={path}
                   fill="none"
-                  style={{ stroke: "var(--muted-foreground)", strokeWidth: 2, opacity: 0.5, pointerEvents: "none" }}
+                  style={{ stroke: "var(--muted-foreground)", strokeWidth, opacity: 0.5, pointerEvents: "none" }}
                 />
               ))}
             </svg>

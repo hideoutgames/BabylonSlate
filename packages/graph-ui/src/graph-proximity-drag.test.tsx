@@ -353,6 +353,8 @@ describe("GraphEditor proximity dragging", () => {
     graph.move();
     expect(graph.previews()).toHaveLength(1);
     expect(graph.previews()[0]?.style.opacity).toBe("0.5");
+    // As thick as the data wire it becomes.
+    expect(graph.previews()[0]?.style.strokeWidth).toBe("var(--graph-wire-data, 4px)");
     expect(graph.previews()[0]?.style.pointerEvents).toBe("none");
     expect(graph.emitted).toEqual([]);
 
@@ -689,6 +691,11 @@ describe("GraphEditor dropping a node onto an execution wire", () => {
     graph.move({ x: 300, y: 10 });
     expect(graph.previews()).toHaveLength(2);
     expect(graph.replaced()).toEqual(["e:a:then:b:exec"]);
+    // Both halves are as thick as the execution wire they replace.
+    expect(Array.from(graph.previews(), (path) => path.style.strokeWidth)).toEqual([
+      "var(--graph-wire-exec, 5px)",
+      "var(--graph-wire-exec, 5px)",
+    ]);
     expect(graph.emitted).toEqual([]);
 
     graph.move({ x: 300, y: 200 });
