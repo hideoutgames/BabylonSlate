@@ -150,8 +150,8 @@ describe("History window", () => {
 
   it("follows Project Settings in This Asset, with Compare and Revert, and keeps folder markers out", async () => {
     const { service, storage } = await history();
-    await storage.writeText(PROJECT_FILE, integratedProjectJson({ autoSave: false }));
-    await service.commit({ rowIds: new Set([PROJECT_FILE]), message: "Turn Auto-Save off", push: false });
+    await storage.writeText(PROJECT_FILE, integratedProjectJson({ compileOnSave: false }));
+    await service.commit({ rowIds: new Set([PROJECT_FILE]), message: "Turn Compile On Save off", push: false });
     const settings = (await service.history({ limit: 1, path: PROJECT_FILE })).commits[0]!;
     // The Changes window's Project Settings row opens its diff, and History follows project.json.
     act(() => seen.actions!.openDiff({ path: PROJECT_FILE, name: "Project Settings", type: "Project" }));

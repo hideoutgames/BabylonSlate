@@ -319,8 +319,6 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
     { read: (document) => document.metadata.appearance?.coverFile ?? null }),
   value("metadata.appearance.cover", "project", "Use Picture", onOff, { read: (document) => document.metadata.appearance?.cover !== "icon" }),
 
-  value("autoSave", "general", "Auto-Save", onOff),
-  value("autoSaveIntervalMs", "general", "Auto-Save Interval (Minutes)", (shown) => formatSettingNumber(Math.round(Number(shown) / 60_000))),
   value("compileOnSave", "general", "Compile On Save", onOff),
   value("infiniteLoopDetection", "general", "Infinite Loop Detection", onOff),
   value("loopCount", "general", "Loop Count", number),

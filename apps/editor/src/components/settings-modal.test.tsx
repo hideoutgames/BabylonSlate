@@ -321,46 +321,83 @@ it("hides unrelated settings when search has no matching section", () => {
   expect(screen.queryByTestId("settings-compile-on-save")).toBeNull();
   expect(screen.getByText("No Matching Settings")).toBeTruthy();
   fireEvent.change(screen.getByTestId("settings-modal-search"), {
-    target: { value: "autosave" },
+    target: { value: "compile" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Auto-Save Interval/ }));
-  expect(screen.getByTestId("settings-autosave-interval")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Compile On Save/ }));
+  expect(screen.getByTestId("settings-compile-on-save")).toBeTruthy();
 });
 
-it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows by %s", (query) => {
-  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
-  fireEvent.change(screen.getByTestId("settings-modal-search"), { target: { value: query } });
-  expect(screen.getByRole("button", { name: /^Auto-Save\b(?! Interval)/ })).toBeTruthy();
-  expect(screen.getByRole("button", { name: /Auto-Save Interval/ })).toBeTruthy();
-});
-
-it("shows the Auto-Save Interval in whole minutes, from 1 to 60, and saves it in milliseconds", () => {
-  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
-  const field = screen.getByRole("textbox", { name: "Auto-Save Interval" }) as HTMLInputElement;
-  expect(field.value).toBe("2 min");
-  fireEvent.change(field, { target: { value: "5" } });
-  fireEvent.blur(field);
-  expect(updateProjectSettings).toHaveBeenLastCalledWith({ autoSaveIntervalMs: 300_000 });
-  updateProjectSettings.mockClear();
-  for (const outOfRange of ["0", "61"]) {
-    fireEvent.change(field, { target: { value: outOfRange } });
-    fireEvent.blur(field);
+describe("Auto-Save in Engine Settings", () => {
+  /** Runs `body` against this device's settings with Auto-Save at `autoSave`, restoring them afterwards. */
+  async function withAutoSave(autoSave: { autoSave: boolean; autoSaveIntervalMinutes: number }, body: (store: ReturnType<typeof createAppSettingsStore>) => Promise<void>) {
+    const store = createAppSettingsStore();
+    const previous = await store.load();
+    await store.update((settings) => Object.assign(settings, autoSave));
+    try {
+      await body(store);
+    } finally {
+      cleanup();
+      await store.save(previous);
+    }
   }
-  expect(updateProjectSettings).not.toHaveBeenCalled();
-});
 
-it.each([true, false])("offers the Auto-Save switch, with its interval usable only while it is on (on: %s)", (autoSave) => {
-  projectGeneral.current = { autoSave };
-  try {
+  it("is no Project Setting: Project Settings has no Auto-Save row and search finds none", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
-    const toggle = screen.getByRole("switch", { name: "Auto-Save" });
-    expect(toggle.getAttribute("aria-checked")).toBe(String(autoSave));
-    expect((screen.getByTestId("settings-autosave-interval") as HTMLInputElement).disabled).toBe(!autoSave);
-    fireEvent.click(toggle);
-    expect(updateProjectSettings).toHaveBeenLastCalledWith({ autoSave: !autoSave });
-  } finally {
-    projectGeneral.current = null;
-  }
+    expect(screen.queryByRole("switch", { name: "Auto-Save" })).toBeNull();
+    fireEvent.change(screen.getByTestId("settings-modal-search"), { target: { value: "autosave" } });
+    expect(screen.queryByRole("button", { name: /Auto-Save/ })).toBeNull();
+    expect(screen.getByText("No Matching Settings")).toBeTruthy();
+  });
+
+  it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows under Undo › Saving by %s", (query) => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value: query } });
+    const toggle = screen.getByRole("button", { name: /^Auto-Save\b(?! Interval)/ });
+    expect(toggle.textContent).toContain("Undo › Saving");
+    expect(screen.getByRole("button", { name: /Auto-Save Interval/ })).toBeTruthy();
+  });
+
+  it("opens Engine Settings on the Undo page with both rows under Saving, explained only in their labels' tooltips", async () => {
+    await withAutoSave({ autoSave: true, autoSaveIntervalMinutes: 2 }, async () => {
+      render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+      const saving = screen.getByTestId("settings-section-saving");
+      expect(within(saving).getByRole("switch", { name: "Auto-Save" })).toBeTruthy();
+      expect(within(saving).getByRole("textbox", { name: "Auto-Save Interval" })).toBeTruthy();
+      expect(within(saving).getByText("Auto-Save").closest("[data-label-hint]")).toBeTruthy();
+      expect(within(saving).getByText("Auto-Save Interval").closest("[data-label-hint]")).toBeTruthy();
+      expect(saving.textContent).not.toContain("every project");
+    });
+  });
+
+  it("shows the interval in whole minutes from 1 to 60 and saves edits to this device's settings", async () => {
+    await withAutoSave({ autoSave: true, autoSaveIntervalMinutes: 2 }, async (store) => {
+      render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+      const field = screen.getByRole("textbox", { name: "Auto-Save Interval" }) as HTMLInputElement;
+      await waitFor(() => expect(field.value).toBe("2 min"));
+      fireEvent.change(field, { target: { value: "5" } });
+      fireEvent.blur(field);
+      await waitFor(async () => expect((await store.load()).autoSaveIntervalMinutes).toBe(5));
+      for (const outOfRange of ["0", "61"]) {
+        fireEvent.change(field, { target: { value: outOfRange } });
+        fireEvent.blur(field);
+      }
+      await waitFor(() => expect(field.value).toBe("5 min"));
+      expect((await store.load()).autoSaveIntervalMinutes).toBe(5);
+    });
+  });
+
+  it.each([true, false])("offers the Auto-Save switch, with its interval usable only while it is on (on: %s)", async (autoSave) => {
+    await withAutoSave({ autoSave, autoSaveIntervalMinutes: 2 }, async (store) => {
+      render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+      const toggle = screen.getByRole("switch", { name: "Auto-Save" });
+      await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe(String(autoSave)));
+      expect((screen.getByTestId("setting-autosave-interval") as HTMLInputElement).disabled).toBe(!autoSave);
+      fireEvent.click(toggle);
+      await waitFor(async () => expect((await store.load()).autoSave).toBe(!autoSave));
+      await waitFor(() => expect((screen.getByTestId("setting-autosave-interval") as HTMLInputElement).disabled).toBe(autoSave));
+      expect(updateProjectSettings).not.toHaveBeenCalled();
+    });
+  });
 });
 
 it("finds the Garbage Collection Interval and saves seconds within its range", () => {
