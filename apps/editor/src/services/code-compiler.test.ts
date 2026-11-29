@@ -3,6 +3,7 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
+import { FEATURE_TEST_CODE_SOURCES } from "../lib/feature-test/code";
 import { compileCodeDocumentsWith, codeHeaderMeta, type CodeCompileDocument } from "./code-compiler";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "./graph-validation";
 import { compileGraphDocuments } from "./script-compiler";
@@ -303,6 +304,30 @@ export default class Leaky extends Actor {
     } finally {
       runtime.stop();
       delete (globalThis as { __codeError?: string }).__codeError;
+    }
+  });
+});
+
+describe("the Feature Test's Code showcase", () => {
+  it("logs, turns its actor and runs its component with the Code Component's Speed", async () => {
+    const { bundles, diagnostics } = await compile([
+      { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
+      { name: "FT_CodeSpin", parent: "ActorComponent", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpin },
+    ]);
+    expect(diagnostics).toEqual([]);
+    const scripts = bundles.map((bundle) => bundle.classId === "FT_CodeSpin" ? { ...bundle, assetGuid: "spin-guid" } : bundle);
+    const { runtime, logs } = await session(scripts, [
+      createActor("host", "Host", { components: [{ id: "spin", classId: "CodeComponent", properties: { codeGuid: "spin-guid", Speed: 120 } }] }),
+    ]);
+    try {
+      const spinner = runtime.spawnScriptedActor({ classId: "FT_CodeSpinner" })!;
+      for (let index = 0; index < 60; index++) runtime.tick();
+      expect(logs()).toEqual(["FT_CodeSpin turns Host at 120", "FT_CodeSpinner began at 90 degrees per second"]);
+      expect(spinner.transform.rotation.y).not.toBe(0);
+      const host = runtime.getWorld().getActors().find((entry) => entry.getVariable("name") === "Host")!;
+      expect(host.components[0]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
+    } finally {
+      runtime.stop();
     }
   });
 });
