@@ -22,7 +22,7 @@ import { codeFieldType } from "../lib/code-compile";
 import { codeCompletionSource } from "../lib/code-completions";
 import { codeEngineMembersFor } from "../lib/code-members";
 import type { CodeAncestorMethod, CodeParentMembers } from "../lib/code-override-completions";
-import { CODE_EXTENDS_PARENT, replaceSourceRange, type CodeSourceAnalysis } from "../lib/code-source";
+import { CODE_EXTENDS_PARENT, codeSourceForParent, replaceSourceRange, type CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
@@ -291,7 +291,7 @@ export function CodeInspectorPanel(_props: IDockviewPanelProps) {
     // The source's `extends` follows the Parent and nothing else changes: methods the new Parent never
     // calls, and `super` calls it cannot answer, are reported in the Code window.
     if (!error && analysis?.extendsRange) {
-      commit({ ...code, source: replaceSourceRange(code.source, analysis.extendsRange, next) }, "parent");
+      commit({ ...code, source: codeSourceForParent(code.source, analysis, next) }, "parent");
     }
   };
 

@@ -520,6 +520,15 @@ export function renameCodeExtends(source: string, from: string, to: string): str
   return source.replace(pattern, (_match, head: string) => `${head}${to}`);
 }
 
+/**
+ * The source after its Parent changes to `parent`: the `extends` name rewritten and nothing else, so methods stay as
+ * written (the template is only ever written at creation) and validation reports any the new Parent never calls.
+ * Unchanged when the class has no `extends` name to rewrite.
+ */
+export function codeSourceForParent(source: string, analysis: Pick<CodeSourceAnalysis, "extendsRange">, parent: string): string {
+  return analysis.extendsRange ? replaceSourceRange(source, analysis.extendsRange, parent) : source;
+}
+
 /** `source` with the text in `range` replaced. */
 export function replaceSourceRange(source: string, range: CodeSourceRange, text: string): string {
   return `${source.slice(0, range.start)}${text}${source.slice(range.end)}`;
