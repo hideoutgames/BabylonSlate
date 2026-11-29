@@ -8,10 +8,10 @@ import { loadCodeTools } from "./code-tools";
 import { compileCodeDocumentsWith, type CodeCompileOptions } from "../services/code-compiler";
 
 const CATALOG: RuntimeAssetCatalogEntry[] = [
-  { guid: "rock", name: "Rock", type: "Texture", path: "assets/Textures/Rock.texture.hasset" },
-  { guid: "click", name: "Click", type: "Audio", path: "assets/Click.audio.hasset" },
-  { guid: "hero-guid", name: "Hero", type: "Class", path: "assets/Hero.class.hasset", classId: "Hero", parentClass: "Actor" },
-  { guid: "crate-guid", name: "Crate", type: "Code", path: "assets/Crate.code.hasset", classId: "Crate", parentClass: "Actor" },
+  { guid: "rock", name: "Rock", type: "Texture", path: "assets/Textures/Rock.texture.hasset", dependencies: [], requiredDependencies: [] },
+  { guid: "click", name: "Click", type: "Audio", path: "assets/Click.audio.hasset", dependencies: [], requiredDependencies: [] },
+  { guid: "hero-guid", name: "Hero", type: "Class", path: "assets/Hero.class.hasset", dependencies: [], requiredDependencies: [], classId: "Hero", parentClass: "Actor" },
+  { guid: "crate-guid", name: "Crate", type: "Code", path: "assets/Crate.code.hasset", dependencies: [], requiredDependencies: [], classId: "Crate", parentClass: "Actor" },
 ];
 
 const PROJECT = new Map(CATALOG.map((entry) => [entry.guid, { type: entry.type }]));
