@@ -393,9 +393,9 @@ describe("collectAndExportGame", () => {
       expect(result).toEqual({ ok: false, error: "Door: Line 3: ctx is part of every Code class (this.ctx); give this member another name." });
     });
 
-    it("exports past a warning: extends naming an old name of the Parent", async () => {
+    it("fails on extends naming no class: the code names the parent", async () => {
       const result = await exportDoor(() => {}, { ...doorPayload, source: "export default class Door extends OldActorName {}\n" });
-      expect(result.ok).toBe(true);
+      expect(result).toEqual({ ok: false, error: "Door: Line 1: Unknown parent OldActorName." });
     });
   });
 

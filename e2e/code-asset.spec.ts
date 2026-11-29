@@ -12,7 +12,7 @@ function codeSource(page: Page) {
 }
 
 test.describe("Code assets", () => {
-  test("a new Code class prints in Play, calls an engine function, and its Inspector's Class Name renames it in the source", async ({ page }) => {
+  test("a new Code class prints in Play, calls an engine function, and its parent is what its code's extends names", async ({ page }) => {
     test.setTimeout(240_000);
     await openTestProject(page);
 
@@ -22,8 +22,8 @@ test.describe("Code assets", () => {
     await page.locator('[data-testid="document-tab"][data-document-kind="code"]').getByTestId("document-tab-select").click();
     await expect(codeSource(page)).toContainText("export default class Greeter extends Actor {");
 
-    // Type a print into beginPlay, under its super call (line 3 of the template).
-    await codeSource(page).locator(".cm-line").nth(2).click();
+    // Type a print into beginPlay, under its super call (line 8 of the template, after the constructor).
+    await codeSource(page).locator(".cm-line").nth(7).click();
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
     await page.keyboard.insertText('this.print("Hello from Code", 30);');
@@ -47,13 +47,21 @@ test.describe("Code assets", () => {
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("play-overlay")).toHaveCount(0);
 
-    // The Inspector's Class Name writes the new name into the source.
+    // Everything about the class is in its code: one Code window, with no Inspector.
     await page.locator('[data-testid="document-tab"][data-document-kind="code"]').getByTestId("document-tab-select").click();
-    const className = page.getByTestId("code-inspector-panel").getByTestId("property-code-class-name");
-    await expect(className).toHaveValue("Greeter");
-    await className.fill("Welcomer");
-    await className.press("Enter");
-    await expect(codeSource(page)).toContainText("export default class Welcomer extends Actor {");
+    await expect(page.getByTestId("code-inspector-panel")).toHaveCount(0);
+    await expect(codeSource(page)).toContainText("this.tickEnabled = true;");
+    // Its parent is what extends names: an unknown name is a problem, a known one clears it.
+    const extendsLine = codeSource(page).locator(".cm-line").first();
+    await extendsLine.click();
+    await page.keyboard.press("End");
+    for (let index = 0; index < " Actor {".length; index++) await page.keyboard.press("Backspace");
+    await page.keyboard.insertText(" Nowhere {");
+    await expect(page.getByTestId("code-problems")).toContainText("Unknown parent Nowhere.");
+    for (let index = 0; index < " Nowhere {".length; index++) await page.keyboard.press("Backspace");
+    await page.keyboard.insertText(" Actor {");
+    await expect(page.getByTestId("code-problems")).toHaveCount(0);
+    await expect(codeSource(page)).toContainText("export default class Greeter extends Actor {");
     await expect(codeSource(page)).toContainText('this.print("Hello from Code", 30);');
   });
 });

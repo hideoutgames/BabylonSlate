@@ -4,11 +4,16 @@ A [Code](../assets/code.md) asset is a class you write in TypeScript or plain Ja
 
 ## Write a class
 
-The source exports one class as its default export, extending its **Parent**:
+The source exports one class as its default export. Everything about the class is written there: its name, its parent, its starting values and its Tick settings.
 
 ```ts
 export default class Door extends Actor {
   openSpeed: number = 90;
+
+  constructor() {
+    super();
+    this.tickEnabled = true;
+  }
 
   beginPlay() {
     super.beginPlay();
@@ -26,14 +31,28 @@ export default class Door extends Actor {
 }
 ```
 
-- `extends` names the Parent you chose: an engine base such as `Actor`, or another Code asset's class name. The class extends its **Parent** whatever the name says: a different name is a warning, and **Update** in the problem list writes the Parent's current name. Renaming a Parent in the **Content Browser** updates the `extends` of the Code assets that extend it. A Parent that was deleted is an error until you choose another.
+- `extends` is the class's parent: an engine base such as `Actor`, or another Code class by the name after its `class` keyword. Change it to reparent the class; Haptic records the new parent when you save. A name that is no class is the error **Unknown parent Name.**, as is a parent that was deleted. A Code class cannot extend a graph Class, and two Code classes with the same name cannot be used as a parent.
+- The class's name is the name after `class`. Renaming the asset in the **Content Browser** leaves it, and the code of classes that extend it, unchanged. A class cannot be named like an engine class.
 - Functions and constants declared before or after the class are yours to use in it.
 - The code cannot `import` modules and exports only the class. Other `.ts` files in the project (helper modules) are not loaded by Haptic; put shared code in a Code asset your class extends.
-- Haptic creates the class's objects, so a constructor must not take required parameters. Set things up in `beginPlay` or `init` instead.
+- Haptic creates the class's objects, so a constructor must not take required parameters, and must call `super()` first. The constructor runs once when the object's instance is made, before `beginPlay` or `init`. No call is in progress yet, so `this.ctx`, `this.log` and the rest of the script API are not available there: set fields and Tick settings, and do the rest in `beginPlay` or `init`.
+
+## Tick
+
+A class whose parent ticks (an Actor, an Actor Component, the Game Instance, a subsystem) has two properties:
+
+| Property | What it does |
+| --- | --- |
+| `this.tickEnabled` | Whether `tick` runs. On unless you turn it off. |
+| `this.tickInterval` | Seconds between ticks; 0 (the default) ticks every step. With an interval, `deltaSeconds` is the time since the last tick. |
+
+New assets set `this.tickEnabled = true;` in their constructor. Set either property in the constructor or in any method at run time; a change takes effect from the next step. Behaviour Tree ticks follow the tree, and setting these properties in a class whose parent does not tick is a warning, since they do nothing there.
 
 ## What each parent gives you
 
 The methods Haptic calls depend on the Parent, as the events and overridable functions of a graph Class do. When you create a Code asset, it starts with the methods in the **New asset** column, each calling its parent's; the others are there for you to add (see [Override with auto-complete](#override-with-auto-complete)).
+
+Every new asset starts with a constructor (see [Tick](#tick)).
 
 | Parent | New asset | Also available |
 | --- | --- | --- |
@@ -60,13 +79,13 @@ The methods Haptic calls depend on the Parent, as the events and overridable fun
 - `super.<method>(…)` runs the parent class's version, which is how a Code asset that extends another builds on it. For an engine Parent it does what the engine does when a Class does not override the method: nothing for events, `true` for a decorator, `"running"` for a task, Linear for a curve, an empty tag or no markup for a decorator.
 - A Debug Command is named after its class in lower case (`Heal` is `heal`), and `run`'s parameters are its arguments: `run(amount: number, target?: string)` takes a number and an optional text. `this.ctx.reportCommand(success, output)` reports a failure.
 - A Function Library's methods are functions every graph can call, and its fields are shared by every call. An Editor Function Library and an Editor Utility Object run in the editor only, in a trusted project, as their graph versions do.
-- `tick` follows **Tick Enabled** and **Tick Interval** in the asset's **Inspector**; with an interval, `deltaSeconds` is the time since the last tick. Behaviour Tree ticks follow the tree.
+- `tick` follows `this.tickEnabled` and `this.tickInterval` ([Tick](#tick)).
 
-The methods are written only when the asset is created. Changing its **Parent** later rewrites the `extends` name and nothing else.
+The constructor and methods are written only when the asset is created. Changing `extends` later changes nothing else.
 
 ## After changing the Parent
 
-Haptic checks the class against its Parent every time it compiles, so problems appear in the list under the code (and as underlines in it) as soon as the Parent changes, and go away when you fix them or change it back:
+Haptic checks the class against the parent its `extends` names every time it compiles, so problems appear in the list under the code (and as underlines in it) as soon as you change it, and go away when you fix them or change it back:
 
 - A method named after an event or function of another engine base, which this Parent never calls, is an error, such as **Game Instance has no Begin Play; it will never run.** Rename it, or delete it.
 - `super.<method>()` where no parent has that method is an error at the call, such as **Game Instance has no Begin Play.**
@@ -95,11 +114,11 @@ async beginPlay() {
 }
 ```
 
-In the **Code** window, typing `this.` suggests these members and the class's own; `this.ctx.` suggests the script API.
+In the **Code** window, typing `this.` suggests these members (and `tickEnabled` and `tickInterval` where the parent ticks) and the class's own; `this.ctx.` suggests the script API.
 
 ## Override with auto-complete
 
-On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. Choosing one writes the whole method, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body.
+On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. Choosing one writes the whole method, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body.
 
 Inside a method, typing `super.` lists the parents' methods.
 
@@ -206,7 +225,7 @@ Some nodes have no function, because code already has a way to do it or because 
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
 
-## Variables and defaults
+## Variables and starting values
 
 A field with a starting value is a variable of the class:
 
@@ -217,7 +236,8 @@ spawnPoint = { x: 0, y: 1, z: 0 };
 ```
 
 - Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**). Its type comes from the annotation or the value: `number` is Float, `string` String, `boolean` Bool, and `{ x, y, z }` a Vector3. Anything else is a Wildcard.
-- The asset's **Defaults** in the **Inspector** replace the starting value for every object of the class. A [Code Component](../components/code-component.md)'s own value replaces it for that component, and a graph's **Set** changes it for one object.
+- The starting value in the code is the default for every object of the class. A placed actor's or a [Code Component](../components/code-component.md)'s own value in the scene's **Inspector** replaces it for that one (**Reset** returns to the code's value), and a graph's **Set** changes it for one object.
+- Only field declarations are variables. Values you assign to `this.something` in the constructor or a method are the object's own state, not variables graphs or the **Inspector** see.
 - Fields whose name starts with `_` or `#`, and fields without a starting value, are private to the code.
 
 ## Call it from graphs
@@ -247,11 +267,12 @@ Haptic removes the TypeScript types when it compiles the code and does not check
 
 ## Edit in an external editor
 
-The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the project folder, so any code editor can open it. In the desktop app, **Open in External Editor** (in the Code asset's **Inspector**, or its context menu in the **Content Browser**) opens it in your computer's default app for `.ts` files.
+The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the project folder, so any code editor can open it. In the desktop app, **Open in External Editor** (at the top right of the **Code** window, or in the asset's context menu in the **Content Browser**) opens it in your computer's default app for `.ts` files.
 
 - Saving the file in your editor updates Haptic: the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open **Code** window without unsaved edits shows the new text, and the next **Play** uses it.
+- If the `.ts` file is gone, the **Code** window says so and **Create From Template** writes a new one at once.
 - If the **Code** window has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of the engine bases, `this.ctx` and your project's Code classes, and `tsconfig.json`, only when the project has none (yours is never changed). Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks), `this.ctx`, and the Code classes of your project and its enabled plugins, and `tsconfig.json`, only when the project has none (yours is never changed). Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects

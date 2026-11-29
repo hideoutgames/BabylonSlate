@@ -154,7 +154,8 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   if (code.sourceMissing) return <CodeSourceMissing documentId={documentId} path={path} parentClass={parentClass} assets={assets} />;
 
   return (
-    <PanelFrame data-testid="code-source-panel" toolbar={<CodeOpenExternally path={path} />}>
+    // Desktop only: elsewhere the window has no header row at all.
+    <PanelFrame data-testid="code-source-panel" toolbar={codeExternalEditorHost() && path ? <CodeOpenExternally path={path} /> : undefined}>
       <KeyboardAwareEditorArea className="h-full bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
         <LazyCodeBodyEditor
           language="typescript"
