@@ -108,11 +108,12 @@ describe("override completion", () => {
     ti|
   }
 }`, ACTOR);
-    expect(inBody.result).toBeNull();
+    // Only the names an expression reads there (Engine, Math), never the parents' members.
+    expect(inBody.result?.options.map((option) => option.label)).toEqual(["Engine", "Math"]);
     const outside = await complete(`ti|
 export default class Made extends Actor {
 }`, ACTOR);
-    expect(outside.result).toBeNull();
+    expect(outside.result?.options.map((option) => option.label)).toEqual(["Engine", "Math"]);
   });
 
   it("keeps this. and this.ctx. completions", async () => {

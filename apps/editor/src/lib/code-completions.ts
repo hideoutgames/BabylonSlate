@@ -4,7 +4,7 @@ import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { codeBaseTicks } from "./code-members";
 import type { CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
-import { codeApiCompletions, withEngineMembers } from "./code-api-completions";
+import { codeApiCompletions, codeGlobalCompletions, withEngineMembers } from "./code-api-completions";
 
 /** What every Code class has from its base class (`CodeClassTable`'s root class). */
 export const CODE_BASE_MEMBERS: readonly Completion[] = [
@@ -49,7 +49,8 @@ export function scriptContextMemberNames(): readonly string[] {
 /**
  * A Code tab's completions: after `this.ctx.` the script context's members, after `this.` the base
  * class's API and the class's own fields and methods; at member position the parents' members it can
- * override, and after `super.` the parents' methods (`codeOverrideCompletions`); null elsewhere, so the
+ * override, and after `super.` the parents' methods (`codeOverrideCompletions`); `Engine` and `Math` where a name is
+ * typed in an expression (`codeGlobalCompletions`); null elsewhere, so the
  * editor's default completions (the document's own declarations) apply. Authored code never runs to find them.
  */
 export function codeCompletionSource(
@@ -72,7 +73,9 @@ export function codeCompletionSource(
     }
     const ownMember = context.matchBefore(/this\.[\w$]*$/);
     if (!ownMember) {
-      if (!parents) return null;
+      // `Engine` and `Math` where an expression goes; elsewhere (member position) the parents' members.
+      const globals = codeGlobalCompletions(context);
+      if (globals || !parents) return globals;
       // Reads the syntax tree, so it loads with the code editor rather than with the Editor route.
       return import("./code-override-completions").then((module) =>
         context.aborted ? null : module.codeOverrideCompletions(context, parents, defined, describe));

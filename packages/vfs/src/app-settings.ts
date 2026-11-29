@@ -119,7 +119,6 @@ const DEFAULT_FOCUS_KEEP_PANELS = {
   "audio-channel": ["audio-channel-details"],
   "sound-attenuation": ["sound-attenuation-details"],
   "camera-shake": ["camera-shake-details"],
-  code: ["code-source"],
   "particle-emitter": ["particle-emitter-preview"],
   "particle-graph": ["particle-graph-canvas"],
   "particle-system": ["particle-system-preview"],

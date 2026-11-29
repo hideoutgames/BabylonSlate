@@ -152,7 +152,7 @@ override async beginPlay() {
 }
 ```
 
-In the **Code** window, typing `this.` suggests these members (and `tickEnabled` and `tickInterval` where the parent ticks) and the class's own; `this.ctx.` suggests the script API.
+In a Code tab, typing `this.` suggests these members (and `tickEnabled` and `tickInterval` where the parent ticks) and the class's own; `this.ctx.` suggests the script API.
 
 ## Override with auto-complete
 
@@ -215,7 +215,7 @@ override async beginPlay() {
 - **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
 - Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
 
-Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing `Engine.` in the **Code** window lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
+Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing a name in a Code tab suggests `Engine`, and typing `Engine.` lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
 
 ### Using assets in code
 
@@ -232,7 +232,7 @@ override async beginPlay() {
 ```
 
 - `loadAsset` gives what an asset or class pin holds in a graph, so its result works wherever an engine function takes that asset. For a Class or Code asset it is the class, ready for spawning and creating objects.
-- The type in `<…>` is the asset type the code expects, such as `Texture`, `Audio`, `Material` or `Class` (for Class and Code assets). Haptic checks it when the code runs: an asset of another type stops the method with an error naming the class, the line, the type expected and the type found. A name that is no asset type is a problem in the **Code** window. In plain JavaScript, pass the type as text: `loadAsset(reference, "Texture")`. Without a type nothing is checked.
+- The type in `<…>` is the asset type the code expects, such as `Texture`, `Audio`, `Material` or `Class` (for Class and Code assets). Haptic checks it when the code runs: an asset of another type stops the method with an error naming the class, the line, the type expected and the type found. A name that is no asset type is a problem in the Code tab. In plain JavaScript, pass the type as text: `loadAsset(reference, "Texture")`. Without a type nothing is checked.
 - A reference written as text in the call is part of the class: the asset is loaded with it in Play and packed into exported games, it shows in **Show References**, and it keeps working after you rename or move the asset (the reference's ID finds it; the path in it is only a hint). A reference that does not exist is a warning.
 - A reference the code builds while it runs, such as from a field or by joining text, works in the editor when the asset is loaded, but Haptic cannot know it in advance, so the asset may be missing from an exported game: such a call is a warning.
 - `loadAsset` does not wait: it finds an asset that is already loaded. To load an asset later, as a graph does with **Load Asset (Async)**, use `await Engine.Assets.loadAssetAsync(asset)`.
@@ -256,7 +256,7 @@ addPoints(points: number) {
 - `call` runs the event as **Call Global** does: every receiver, graph or code, in the order they started listening, before the call returns.
 - `bind` makes the object whose method is running receive the event: the handler runs as a call on that object, so `this.ctx` and the engine functions work in it, also after an `await`. It returns a function that stops it. Binding the same handler again does nothing, and the binding ends when the object is destroyed or the code is reloaded. A class with no object, such as a Debug Command, cannot bind.
 - Graphs listen from the moment their object loads; code listens from when it binds, usually in `beginPlay` or `init`. Binding in a constructor is not possible: there is no call in progress yet.
-- The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the **Code** window already. A handler's own parameter types cannot be checked.
+- The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the Code tab already. A handler's own parameter types cannot be checked.
 - A reference written in the call is part of the class, as for `loadAsset`; one built while the code runs is a warning.
 
 ### Math
@@ -334,11 +334,11 @@ Haptic removes the TypeScript types when it compiles the code and does not check
 
 ## Edit in an external editor
 
-The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the project folder, so any code editor can open it. In the desktop app, **Open in External Editor** (at the top right of the **Code** window, or in the asset's context menu in the **Content Browser**) opens it in your computer's default app for `.ts` files.
+The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the project folder, so any code editor can open it. In the desktop app, **Open in External Editor** (at the top right of the Code tab, or in the asset's context menu in the **Content Browser**) opens it in your computer's default app for `.ts` files.
 
-- Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open **Code** window without unsaved edits shows the new text, and the next **Play** uses it.
-- If the `.ts` file is gone, the **Code** window says so and **Create From Template** writes a new one at once.
-- If the **Code** window has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it.
+- Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
+- If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
+- If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it.
 - Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function, `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), and the Code classes of your project and its enabled plugins, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 

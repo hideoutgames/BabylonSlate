@@ -170,11 +170,6 @@ const FOCUS_KEEP_SETTING_ROWS: Array<{
     label: "Camera Shake",
   },
   {
-    kind: "code",
-    keepKey: "code",
-    label: "Code",
-  },
-  {
     kind: "particle-emitter",
     keepKey: "particle-emitter",
     label: "Particle Emitter",
@@ -212,7 +207,7 @@ const FOCUS_KEEP_SETTING_ROWS: Array<{
 /** Engine Settings → Focus sub-categories, by the Focus rows they hold. */
 const FOCUS_KEEP_SECTIONS: Array<{ id: string; title: string; keys: FocusKeepSettingKey[] }> = [
   { id: "scenes", title: "Scenes", keys: ["scene", "sceneLandscape", "sceneFoliage", "sceneScript", "sceneTimeline", "scene-layer", "sceneLayerScript", "sceneLayerTimeline"] },
-  { id: "scriptingData", title: "Scripting And Data", keys: ["graph", "code", "prefab", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "plugin-settings", "global-parameter-collection", "extension-asset"] },
+  { id: "scriptingData", title: "Scripting And Data", keys: ["graph", "prefab", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "plugin-settings", "global-parameter-collection", "extension-asset"] },
   { id: "curvesTimelines", title: "Curves And Timelines", keys: ["float-curve", "vector-curve", "color-curve", "timeline", "timeline-clip-2d", "timeline-clip-3d"] },
   { id: "twoD", title: "2D", keys: ["sprite", "sprite-animation", "tileset", "tilemap"] },
   { id: "materialsRendering", title: "Materials And Rendering", keys: ["material", "material-function", "material-instance", "water", "render-target", "render-target-texture", "skybox-creator", "texture"] },

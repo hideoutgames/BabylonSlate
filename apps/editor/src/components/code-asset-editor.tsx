@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleXIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
-import type { IDockviewPanelProps } from "dockview-react";
 import {
   CODE_ASSET_TYPE,
   codeSourceFileName,
   normalizeCodeAsset,
   type CodeAssetPayload,
 } from "@haptic/core";
-import { PanelFrame, commitOnFocusLeave, useTextDraft } from "@haptic/editor-kit";
+import { commitOnFocusLeave, useTextDraft } from "@haptic/editor-kit";
 import { IconActionButton } from "./icon-action-button";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
@@ -111,13 +110,13 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
 }
 
 /**
- * The Code window: the class's TypeScript in the code editor (with the touch key bar), kept above
- * the on-screen keyboard. Typing commits after a pause, when focus leaves the editor and on Save;
- * each commit is one Undo step. Problems in the source show in a strip under the editor, and a
- * tap on one moves the caret to its line.
+ * A Code tab's whole content: the class's TypeScript in the code editor (with the touch key bar), kept above
+ * the on-screen keyboard. There are no windows: the editor fills the tab. Typing commits after a pause, when
+ * focus leaves the editor, when the tab stops being active and on Save; each commit is one Undo step. Problems
+ * in the source show in a strip under the editor, and a tap on one moves the caret to its line. The tab
+ * becoming active again puts the keyboard back in the editor, caret where it was.
  */
-export function CodeSourcePanel(_props: IDockviewPanelProps) {
-  void _props;
+export function CodeAssetEditor({ active }: { active: boolean }) {
   const { documentId, code, path, parentClass, assets, commit } = useCodeDocument();
   const latest = useRef(code);
   latest.current = code;
@@ -150,13 +149,28 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     if (focusLine) setJumpLine(focusLine);
   }, [focusLine]);
+  // A hidden tab may not fire blur, so leaving the tab commits; coming back focuses the editor.
+  const areaRef = useRef<HTMLDivElement>(null);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current && !active) flush();
+    wasActive.current = active;
+    if (!active) return;
+    const frame = requestAnimationFrame(() => areaRef.current?.querySelector<HTMLElement>(".cm-content")?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [active, flush]);
 
   if (code.sourceMissing) return <CodeSourceMissing documentId={documentId} path={path} parentClass={parentClass} assets={assets} />;
 
   return (
-    // Desktop only: elsewhere the window has no header row at all.
-    <PanelFrame data-testid="code-source-panel" toolbar={codeExternalEditorHost() && path ? <CodeOpenExternally path={path} /> : undefined}>
-      <KeyboardAwareEditorArea className="h-full bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
+    <div className="flex min-h-0 flex-1 flex-col bg-background" data-testid="code-asset-editor">
+      {/* Desktop only: elsewhere the tab has no toolbar row at all. */}
+      {codeExternalEditorHost() && path ? (
+        <div className="flex min-h-[var(--chrome-row,28px)] shrink-0 items-center justify-end gap-1 border-b bg-panel-header px-2" data-testid="code-toolbar">
+          <CodeOpenExternally path={path} />
+        </div>
+      ) : null}
+      <KeyboardAwareEditorArea ref={areaRef} className="min-h-0 flex-1 bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
         <LazyCodeBodyEditor
           language="typescript"
           ariaLabel="Code"
@@ -165,6 +179,8 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
           bodyLine={jumpLine}
           completionSource={completions}
           marks={marks}
+          engineApi
+          autoFocus={active}
         />
         {diagnostics.length > 0 ? (
           <div role="status" className="flex max-h-24 shrink-0 flex-col overflow-y-auto border-t bg-muted/40 py-0.5" data-testid="code-problems">
@@ -187,7 +203,7 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
           </div>
         ) : null}
       </KeyboardAwareEditorArea>
-    </PanelFrame>
+    </div>
   );
 }
 
@@ -211,14 +227,14 @@ function CodeSourceMissing({ documentId, path, parentClass, assets }: {
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
   };
   return (
-    <PanelFrame data-testid="code-source-panel">
+    <div className="flex min-h-0 flex-1 flex-col bg-background" data-testid="code-asset-editor">
       <div role="status" className="flex flex-wrap items-center gap-2 p-2 text-xs" data-testid="code-source-missing">
         <CircleXIcon className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <span className="min-w-0">The source file {codeSourceFileName(path)} is missing.</span>
         <Button size="xs" variant="outline" onClick={create} data-testid="code-source-create">Create From Template</Button>
         {error ? <span role="alert" className="text-destructive">{error}</span> : null}
       </div>
-    </PanelFrame>
+    </div>
   );
 }
 

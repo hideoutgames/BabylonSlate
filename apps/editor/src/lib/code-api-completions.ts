@@ -122,3 +122,34 @@ export function withEngineMembers(result: CompletionResult, base: string | undef
   };
   return codeNodeApiReady() ? add() : Promise.resolve().then(add);
 }
+
+/** Nodes inside which a name is not an expression: text, a type, an import, or what a declaration names. */
+const NOT_EXPRESSION = ["String", "TemplateString", "LineComment", "BlockComment", "TypeAnnotation", "TypeArgList",
+  "TypeParamList", "TypeAliasDeclaration", "InterfaceDeclaration", "ImportDeclaration", "ExportDeclaration", "ClassBody", "Block"];
+
+/** `Engine` and `Math` where a value is read. Offered at once: they are just names, the API behind them builds later. */
+const GLOBALS: readonly Completion[] = [
+  { label: "Engine", type: "namespace", detail: "Engine functions" },
+  { label: "Math", type: "namespace", detail: "Math functions" },
+];
+
+/**
+ * `Engine` and `Math` while a name is typed where an expression goes in a Code tab; null after a `.`, in a string,
+ * comment, type or import, and at member position in a class body, where override completion offers the parents' members.
+ */
+export function codeGlobalCompletions(context: CompletionContext): CompletionResult | null {
+  const word = context.matchBefore(/[\w$]+$/);
+  if (!word && !context.explicit) return null;
+  const from = word?.from ?? context.pos;
+  // A member (`x.Eng`, `x?.Eng`), never a global.
+  if (/\.\s*$/.test(context.state.sliceDoc(Math.max(0, from - 64), from))) return null;
+  // The closest node that decides; inside a method's or a function's body (`Block`) every name is an expression.
+  const owner = context.tokenBefore(NOT_EXPRESSION);
+  if (owner && owner.type.name !== "Block") {
+    if (owner.type.name !== "ClassBody") return null;
+    // In a class body only a field's starting value is an expression (`speed = Eng`), never the member's own name.
+    const line = context.state.doc.lineAt(from);
+    if (!/=\s*$/.test(context.state.sliceDoc(line.from, from))) return null;
+  }
+  return { from, options: GLOBALS, validFor: MEMBER };
+}
