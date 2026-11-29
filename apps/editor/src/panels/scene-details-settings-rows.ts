@@ -67,6 +67,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "asset",
       id: "scene-game-instance-class",
       label: "Game Instance",
+      description: "Set in Project Settings > Game.",
       value: projectDocument?.settings.gameInstanceClass ?? null,
       placeholder: "None",
       disabled: true,
@@ -83,6 +84,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "enum",
       id: "scene-viewport-mode",
       label: "Viewport",
+      description: "How the editor shows this Scene. Changing it does not change Physics World.",
       value: scene.viewportMode,
       options: [
         { value: "3d", label: "3D" },
@@ -95,6 +97,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "enum",
       id: "scene-physics-world",
       label: "Physics World",
+      description: "The physics engine Play simulates this Scene with. Changing it does not change Viewport.",
       value: scene.settings.physicsWorld,
       options: [
         { value: "3d", label: "3D (Havok)" },
@@ -113,6 +116,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "color",
       id: "scene-environment-color",
       label: "Environment",
+      description: "Background color shown wherever nothing is drawn, such as behind a Scene without a Skybox.",
       value: scene.settings.environmentColor,
       defaultValue: defaults.environmentColor,
       onChange: (environmentColor) =>
@@ -279,6 +283,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "boolean",
       id: "scene-editor-joystick",
       label: "Joystick",
+      description: "Shows an on-screen joystick for moving the editor camera. The viewport toolbar has the same switch.",
       value: scene.settings.editorJoystickEnabled,
       defaultValue: defaults.editorJoystickEnabled,
       onChange: (editorJoystickEnabled) =>
@@ -305,7 +310,8 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
     {
       kind: "number",
       id: "scene-snap-translate",
-      label: "Snap Step",
+      label: "Grid Snap",
+      description: "Distance moved actors snap to while snapping is on.",
       value: scene.settings.grid.snapTranslate,
       defaultValue: defaults.grid.snapTranslate,
       onChange: (snapTranslate) =>
@@ -320,7 +326,8 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
     {
       kind: "number",
       id: "scene-tile-size",
-      label: "Tile Size",
+      label: "Grid Size",
+      description: "Distance between the major lines of the viewport grid.",
       value: scene.settings.grid.tileSize,
       defaultValue: defaults.grid.tileSize,
       onChange: (tileSize) =>
@@ -335,7 +342,8 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
     {
       kind: "number",
       id: "scene-tile-subdivisions",
-      label: "Tile Subdivisions",
+      label: "Grid Subdivisions",
+      description: "Minor cells each grid cell is split into. 1 hides the minor lines.",
       value: scene.settings.grid.tileSubdivisions,
       defaultValue: defaults.grid.tileSubdivisions,
       onChange: (tileSubdivisions) =>
@@ -387,7 +395,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
     layerTickOnPauseRow,
     row("scene-gravity"),
     ...layerCanvasRows(scene, changeScene),
-    { ...layerLocation!, label: "Camera Location" },
+    { ...layerLocation!, label: "Camera Location", description: "Where this layer's camera starts. The orange outline is centred here." },
   ];
 
   return { settingsRows, overlaySettingsRows };
@@ -516,6 +524,7 @@ function layerCameraRows(
       kind: "vector3",
       id: "scene-camera-location",
       label: "Layer Camera Location",
+      description: "Where Play's camera starts when the Scene has no Default Camera. The orange outline in 2D is centred here.",
       value: [scene.settings.cameraLocation2D[0], scene.settings.cameraLocation2D[1], 0],
       defaultValue: [defaults.cameraLocation2D[0], defaults.cameraLocation2D[1], 0],
       axes: ["X", "Y"],
@@ -529,6 +538,7 @@ function layerCameraRows(
       kind: "number",
       id: "scene-camera-bounds-width",
       label: "Layer Camera Width",
+      description: "Width of the area the Layer Camera frames, shown by the orange outline in 2D.",
       value: bounds.width,
       defaultValue: defaults.cameraBounds2D.width,
       onChange: (width) =>
@@ -541,6 +551,7 @@ function layerCameraRows(
       kind: "number",
       id: "scene-camera-bounds-height",
       label: "Layer Camera Height",
+      description: "Height of the area the Layer Camera frames, shown by the orange outline in 2D.",
       value: bounds.height,
       defaultValue: defaults.cameraBounds2D.height,
       ...pixelStatus,
