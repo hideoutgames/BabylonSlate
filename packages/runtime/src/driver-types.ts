@@ -50,6 +50,7 @@ import type { RegisteredPostProcess } from "./scene-post-process";
 import type { PhysicsWorldKind } from "@haptic/physics";
 import type { RuntimeDiagnostic, SessionDiagnosticAggregator } from "./diagnostics";
 import type { LogSeverity } from "./log-ring";
+import type { FrameOptions } from "./tick-pipeline";
 import type { PhysicsWorldSync } from "./physics-sync";
 import type { CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { AcquireRuntimeScene } from "./scene-source";
@@ -222,10 +223,12 @@ export interface RuntimeDriver {
   applyRuntimeMaterialEditResult(message: Extract<ControlMessage, { type: "runtimeMaterialEditPrepared" | "runtimeMaterialEditApplied" }>): void;
   tick(): void;
   /**
-   * Fixed-step catch-up from wall/accumulated time; capped. `clockMs` is the host clock that elapsed time ends at, in
-   * epoch milliseconds (`performance.timeOrigin` plus the frame clock); poses then carry `SnapshotHeader.poseTimeMs`.
+   * One frame of game logic for `realDeltaSeconds` of host time (clamped to four fixed steps), running the fixed
+   * physics steps the accumulated real time owes. `frameTimeMs` is the host clock the frame stands for, in epoch
+   * milliseconds (`performance.timeOrigin` plus the frame clock), carried as `SnapshotHeader.poseTimeMs`;
+   * `physicsSteps` forces the step count (trace replay). `tick()` is one fixed-step frame with one physics step.
    */
-  advance(elapsedSeconds: number, clockMs?: number): void;
+  frame(realDeltaSeconds: number, options?: FrameOptions): void;
   pushInput(events: readonly RawInputEvent[]): void;
   pushInputBuffer(buffer: ArrayBuffer): void;
   /** Most recent resolved input tick (empty before the first tick). */

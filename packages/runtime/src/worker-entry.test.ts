@@ -316,14 +316,14 @@ describe("worker entry snapshot transport", () => {
       { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop", "Prop")] } });
     runFrames(8);
     for (const pose of snapshots()) deliver({ channel: "recycleSnapshot", payload: pose.buffer });
-    const advance = runtime.advance.bind(runtime);
-    vi.spyOn(runtime, "advance").mockImplementation((elapsed) => {
-      advance(elapsed);
+    const runFrame = runtime.frame.bind(runtime);
+    vi.spyOn(runtime, "frame").mockImplementation((elapsed, options) => {
+      runFrame(elapsed, options);
       runtime.reportLog("first");
       runtime.reportLog("second");
     });
 
-    // A frame whose pump ran no tick (its elapsed time short of a step) writes no pose and posts none: take the next one that ticks.
+    // Take the first pump that posts a pose: every pump runs one game frame, which writes one.
     let frame: Post[] = [];
     for (let i = 0; i < 4 && !frame.some((post) => post.kind === "snapshot"); i++) {
       const before = posts.length;
@@ -345,10 +345,10 @@ describe("worker entry snapshot transport", () => {
       { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop", "Prop")] } });
     runFrames(8);
     for (const pose of snapshots()) deliver({ channel: "recycleSnapshot", payload: pose.buffer });
-    const advance = runtime.advance.bind(runtime);
+    const runFrame = runtime.frame.bind(runtime);
     let tick = 0;
-    vi.spyOn(runtime, "advance").mockImplementation((elapsed) => {
-      advance(elapsed);
+    vi.spyOn(runtime, "frame").mockImplementation((elapsed, options) => {
+      runFrame(elapsed, options);
       runtime.reportLog(`tick ${++tick}`);
       // A longer batch on some ticks: a later, shorter one carries none of its commands.
       if (tick % 2) runtime.reportLog(`extra ${tick}`);

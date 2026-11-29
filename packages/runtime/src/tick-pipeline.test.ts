@@ -118,39 +118,36 @@ describe("pose time", () => {
     return { runtime, read };
   }
 
-  it("stamps each pose a whole number of steps from the first, however unevenly the host's callbacks come", () => {
+  it("runs one frame per host callback, however uneven, and stamps its pose with the time the host gave it", () => {
     const { runtime, read } = session();
     try {
       let clock = EPOCH;
-      runtime.advance(0, clock);
-      // Callbacks around a 60 Hz beat, early and late, some owing no tick and some two.
-      const first = (() => { clock += TICK_MS + 0.2; runtime.advance((TICK_MS + 0.2) / 1000, clock); return read(); })();
-      for (const elapsed of [15.1, 18.3, 16.0, 33.9, 2.1, 17.4, 16.6, 31.0, 0.4, 16.7]) {
+      const before = (() => { runtime.frame(0, { frameTimeMs: clock }); return read(); })();
+      const elapsedMs = [15.1, 18.3, 16.0, 33.9, 2.1, 17.4, 16.6, 31.0, 0.4, 16.7];
+      for (const [index, elapsed] of elapsedMs.entries()) {
         clock += elapsed;
-        runtime.advance(elapsed / 1000, clock);
+        runtime.frame(elapsed / 1000, { frameTimeMs: clock });
         const { tick, poseTime } = read();
+        expect(tick - before.tick).toBe(index + 1);
         // Within the header's float precision (about 8 µs at epoch times).
-        expect(Math.abs(poseTime - (first.poseTime + (tick - first.tick) * TICK_MS))).toBeLessThan(0.02);
-        // The pose stands for a time no later than the clock and less than a step before it.
-        expect(poseTime).toBeLessThanOrEqual(clock + 0.02);
-        expect(poseTime).toBeGreaterThan(clock - TICK_MS - 0.02);
+        expect(Math.abs(poseTime - clock)).toBeLessThan(0.02);
+        expect(runtime.getWorld().clock.dt).toBeCloseTo(elapsed / 1000, 12);
       }
     } finally {
       runtime.stop();
     }
   });
 
-  it("moves the pose time on by the time the catch-up cap drops", () => {
+  it("moves the pose time on by the host clock when a frame passes none, and keeps it across a Step", () => {
     const { runtime, read } = session();
     try {
-      runtime.advance(0, EPOCH);
-      runtime.advance(TICK_MS / 1000, EPOCH + TICK_MS);
-      const before = read();
-      // A half-second stall: four steps run and the rest of the time is dropped, so the pose stands for the clock.
-      runtime.advance(0.5, EPOCH + TICK_MS + 500);
-      const after = read();
-      expect(after.tick - before.tick).toBe(4);
-      expect(Math.abs(after.poseTime - (EPOCH + TICK_MS + 500))).toBeLessThan(0.02);
+      runtime.frame(TICK_MS / 1000, { frameTimeMs: EPOCH });
+      runtime.frame(0.5);
+      // The clamp shortens the frame's game time, not the time its pose stands for.
+      expect(Math.abs(read().poseTime - (EPOCH + 500))).toBeLessThan(0.02);
+      expect(runtime.getWorld().clock.dt).toBeCloseTo(4 / 60, 12);
+      runtime.tick();
+      expect(Math.abs(read().poseTime - (EPOCH + 500))).toBeLessThan(0.02);
     } finally {
       runtime.stop();
     }

@@ -48,6 +48,7 @@ export function TraceTimelineView({
   );
   const end = start + count - 1;
   const { tracks, markers } = useMemo(() => traceTimeline(payload), [payload]);
+  const recordedSeconds = useMemo(() => payload.frames.reduce((sum, frame) => sum + frame.deltaSeconds, 0), [payload]);
   const frameLabel = (position: number) => {
     const at = Math.min(end, Math.max(start, Math.round(position)));
     return `Frame ${at} · Tick ${payload.frames[at]?.tickIndex ?? "?"}`;
@@ -150,7 +151,7 @@ export function TraceTimelineView({
           </span>
           <span data-testid="trace-playback-frames">
             <SelectableText>
-              {length} Frames · Fixed Delta {payload.dt.toFixed(4)} s
+              {length} Frames · {recordedSeconds.toFixed(2)} s
             </SelectableText>
           </span>
           <span data-testid="trace-retention-summary">

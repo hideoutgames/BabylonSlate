@@ -51,8 +51,6 @@ interface SimulationSessionHost {
   resetInputState(): void;
   /** Answer queued Inspector requests, when any are queued. */
   flushInspectorRequests(): void;
-  /** Write the snapshot an `advance()` catch-up burst deferred, if any. */
-  flushDeferredSnapshot(): void;
   emit(command: CommandMessage): void;
 }
 
@@ -142,7 +140,6 @@ export class SimulationSession {
         this._quiescent = true;
         this.host.resetInputState();
         this.host.flushInspectorRequests();
-        this.host.flushDeferredSnapshot();
         resolve(this.host.boundaries().result(boundaryRequest));
       } catch (error) {
         // Answer now; a later request ID can retry the boundary.

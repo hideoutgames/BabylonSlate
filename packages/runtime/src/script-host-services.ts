@@ -152,8 +152,14 @@ export interface ScriptHostServices {
   getProjectVersion?(): string;
   /** Project Settings > Export > App Identity > Build Number of the running project or package. */
   getBuildNumber?(): number;
-  /** The simulation step the current tick captured (fixed step × time dilation). Absent outside a simulation. */
+  /** The current frame's Delta Seconds: its real delta × time dilation. Absent outside a simulation. */
   getDeltaSeconds?(): number;
+  /**
+   * Whether an actor's Tick Interval of `stride` fixed steps comes due in the current frame, phased by its
+   * `spawnOrder` (`TickPipeline.intervalDue`). Absent outside a frame-driven simulation: the World tick index counts
+   * the steps instead.
+   */
+  tickIntervalDue?(stride: number, spawnOrder: number): boolean;
   /** Frames finished since the session started. Absent outside a simulation. */
   getFrameCount?(): number;
   getTimeDilation?(): number;

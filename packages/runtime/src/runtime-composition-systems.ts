@@ -13,6 +13,7 @@ import { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import { MovementWorldSync } from "./movement";
 import { createParticleParameterBindings, particleComponentSystemGuid } from "./particle-parameter-bindings";
 import { RagdollWorldSync } from "./ragdoll-sync";
+import type { PhysicsWorldSync } from "./physics-sync";
 import { RenderCommandEmitter } from "./render-command-emitter";
 import { RenderSlots } from "./render-slots";
 import { RuntimeCamera } from "./runtime-camera";
@@ -340,9 +341,15 @@ export function createConsole(rt: RuntimeComposition, options: RuntimeDriverOpti
   });
 }
 
-/** World physics phase order: dynamic meshes, ragdolls, main and Scene Layer steps, cables, spring arm probes, contacts. */
+/**
+ * World physics phase, once per frame: dynamic mesh updates and the Movement input latch, then the frame's fixed
+ * physics steps (`TickPipeline.takePhysicsSteps`), each running ragdolls, the main and Scene Layer steps with
+ * Movement before the solver, and Hit / Overlap events; then cables, spring arm probes and the frame's water time.
+ */
 export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOptions, registry: ClassRegistry): World {
   let guidSeq = 0;
+  // Built once: the physics phase runs every frame and must not allocate.
+  const movementStep = (sync: PhysicsWorldSync) => rt.movement.step(rt.physicsStepSeconds, sync);
   return new World({
     seed: options.seed,
     dt: rt.dt,
@@ -358,13 +365,24 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       rt.admission.isCreated(subsystem) && rt.admission.canRunSceneSubsystem(subsystem),
     onPhysics: (ctx) => {
       rt.dynamicMeshes.flush();
-      rt.ragdolls.sync();
-      if (rt.admission.canTickScene()) rt.physics.stepMain(ctx.dt, rt.waterClock.stepTime, (sync) => rt.movement.step(ctx.dt, sync));
-      if (rt.admission.hasReadyLayers()) rt.physics.stepLayers(ctx.dt, (sync) => rt.movement.step(ctx.dt, sync));
-      rt.ragdolls.afterStep();
-      if (rt.admission.canTickScene()) rt.cables.step(ctx.dt, rt.physics.gravity, rt.frameId + 1);
-      if (rt.admission.canTickScene()) rt.springArmProbes.step(ctx.dt, rt.frameId + 1);
-      rt.physics.dispatchCollisionEvents();
+      // This frame's Movement input steers every step it runs.
+      rt.movement.latchFrameInput();
+      const steps = rt.ticks.takePhysicsSteps();
+      const stepSeconds = rt.physicsStepSeconds;
+      for (let step = 0; step < steps && !rt.stopped; step++) {
+        rt.ragdolls.sync();
+        rt.physicsWaterClock.advance(stepSeconds);
+        const waterTime = rt.physicsWaterClock.stepTime;
+        if (rt.admission.canTickScene()) rt.physics.stepMain(stepSeconds, waterTime, movementStep);
+        if (rt.admission.hasReadyLayers()) rt.physics.stepLayers(stepSeconds, waterTime, movementStep);
+        rt.ragdolls.afterStep();
+        rt.physics.dispatchCollisionEvents();
+      }
+      if (rt.stopped || !rt.admission.canTickScene()) return;
+      rt.cables.step(ctx.dt, rt.physics.gravity, rt.frameId + 1);
+      rt.springArmProbes.step(ctx.dt, rt.frameId + 1);
+      // Every frame, whether or not it stepped, so Play water keeps moving at any frame rate.
+      rt.physics.emitWaterTime(rt.waterClock.stepTime);
     },
   });
 }

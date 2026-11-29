@@ -16,8 +16,10 @@ import { RuntimeDiagnosticRecorder } from "./runtime-diagnostic-recorder";
 import type { ScriptCostMeter } from "./script-cost-meter";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 
-/** Catch-up cap for one `advance()`: more ticks than this drop the rest of the elapsed time. */
-const MAX_CATCH_UP_TICKS = 4;
+/** Physics steps one frame may run; a frame's real time past this many fixed steps is dropped (the frame clamp). */
+export const MAX_PHYSICS_STEPS_PER_FRAME = 4;
+/** Accumulator slack: a frame that owes a whole step to within rounding runs it, so equal real time runs equal steps. */
+const PHYSICS_STEP_EPSILON_SECONDS = 1e-9;
 const PHYSICS_PHASE = TICK_TIMING_PHASES.indexOf("physics");
 
 interface TickPipelineHost {
@@ -53,18 +55,44 @@ interface TickPipelineOptions {
   traceByteBudget?: number;
 }
 
+/** What a host passes with one frame (`TickPipeline.frame`). */
+export interface FrameOptions {
+  /**
+   * The epoch milliseconds this frame stands for (`performance.timeOrigin` plus the host's frame clock): its pose
+   * carries it as `SnapshotHeader.poseTimeMs`. Absent, the last frame's time plus this frame's delta.
+   */
+  frameTimeMs?: number;
+  /**
+   * Run exactly this many physics steps, bypassing the physics accumulator (trace replay). Absent, the accumulator
+   * decides from the frame's real delta.
+   */
+  physicsSteps?: number;
+}
+
 /**
- * The fixed-step tick's bookkeeping around the driver's phase list: the tick
- * gate and reentrancy flag, `advance()` accumulator and catch-up cap, script
- * and physics phase timing, per-tick profile samples, the throttled `stats`
- * command, trace frames and the diagnostic recorder. The driver keeps the
- * phase order inside `runTick` and calls back at its fixed points.
+ * The frame's bookkeeping around the driver's phase list: the frame gate and reentrancy flag, the frame clamp, the
+ * physics accumulator that sets each frame's fixed physics steps, script and physics phase timing, per-frame profile
+ * samples, the throttled `stats` command, trace frames and the diagnostic recorder. The driver keeps the phase order
+ * inside `runTick` and calls back at its fixed points.
+ *
+ * Game logic runs once per frame with that frame's delta; physics runs `takePhysicsSteps()` fixed steps inside it.
+ * `tick()` (Step, tests) is one frame of exactly the fixed step with exactly one physics step.
  */
 export class TickPipeline {
-  private accumulator = 0;
-  /** The host clock at the end of the last `advance()`, in milliseconds; advanced by elapsed time when a host passes none. */
+  /** Real seconds owed to physics: fed by each frame's clamped delta, drained a fixed step per physics step. */
+  private physicsAccumulator = 0;
+  /** The host clock of the last frame, in epoch milliseconds; advanced by the delta when a host passes none. */
   private clockMs = 0;
-  private _tickPoseTimeMs = 0;
+  private _framePoseTimeMs = 0;
+  /** The running (or last) frame's clamped real delta, undilated. */
+  private _frameDeltaSeconds = 0;
+  /** The running frame's forced physics step count, or -1 when the accumulator decides. */
+  private forcedPhysicsSteps = -1;
+  /** Physics steps the running frame took; -1 until its physics phase asks. */
+  private framePhysicsSteps = -1;
+  /** Real time in fixed steps at the start of the running frame (Tick Interval): `tick()` frames add exactly 1. */
+  private stepClock = 0;
+  private stepClockEnd = 0;
   private elapsedReset = false;
   private _processing = false;
   private phaseMark = 0;
@@ -112,7 +140,7 @@ export class TickPipeline {
     this.trace = new TraceRecorder({ byteBudget: options.traceByteBudget });
   }
 
-  /** A tick is running; pause changes and some component writes wait for its end. */
+  /** A frame is running; pause changes and some component writes wait for its end. */
   get processing(): boolean { return this._processing; }
   /** Every timed phase but physics. */
   get lastScriptMs(): number { return this._lastScriptMs; }
@@ -120,14 +148,92 @@ export class TickPipeline {
   get recorder(): RuntimeDiagnosticRecorder | null { return this.diagnosticRecorder; }
   get lastTrace(): TracePayload | null { return this._lastTrace; }
   /**
-   * The pose time the running tick's state will stand for (`SnapshotHeader.poseTimeMs`), for what a tick sends beside
-   * its pose; 0 outside `advance()` (a Step, a load), whose writes show at once.
+   * The pose time the running frame's state will stand for (`SnapshotHeader.poseTimeMs`), for what a frame sends
+   * beside its pose; 0 outside `frame()` (a Step, a load), whose writes show at once.
    */
-  get tickPoseTimeMs(): number { return this._tickPoseTimeMs; }
+  get framePoseTimeMs(): number { return this._framePoseTimeMs; }
+  /** The running (or last) frame's real delta after the clamp, before time dilation. */
+  get frameDeltaSeconds(): number { return this._frameDeltaSeconds; }
+  /** The longest frame delta: `MAX_PHYSICS_STEPS_PER_FRAME` fixed steps. */
+  get maxFrameDeltaSeconds(): number { return MAX_PHYSICS_STEPS_PER_FRAME * this.options.dt; }
 
+  /** One frame of exactly the fixed step with exactly one physics step: Step, the console and deterministic tests. */
   tick(): void {
+    this.runFrame(this.options.dt, 1);
+  }
+
+  /**
+   * One frame of game logic for `realDeltaSeconds` of host time: the delta is clamped to `maxFrameDeltaSeconds`
+   * (the rest is dropped, as physics drops it), scripts see it times the time dilation, and the physics phase runs
+   * the fixed steps the accumulated real time owes. A frame whose delta is owed nothing runs no physics step. The
+   * frame's snapshot carries `options.frameTimeMs` as its pose time.
+   */
+  frame(realDeltaSeconds: number, options: FrameOptions = {}): void {
+    if (!this.host.canAdvance()) return;
+    let delta = Number.isFinite(realDeltaSeconds) ? Math.max(0, realDeltaSeconds) : 0;
+    const frameTimeMs = options.frameTimeMs;
+    this.clockMs = frameTimeMs !== undefined && Number.isFinite(frameTimeMs) ? frameTimeMs : this.clockMs + delta * 1000;
+    if (this.elapsedReset) { this.elapsedReset = false; delta = 0; }
+    delta = Math.min(delta, this.maxFrameDeltaSeconds);
+    this.snapshots.setPoseTime(this.clockMs);
+    if (this.host.stopped()) return;
+    const steps = options.physicsSteps;
+    this._framePoseTimeMs = this.clockMs;
+    try {
+      this.runFrame(delta, steps !== undefined && Number.isInteger(steps) && steps >= 0 ? steps : -1);
+    } finally {
+      this._framePoseTimeMs = 0;
+    }
+  }
+
+  /**
+   * The physics phase's fixed step count for the running frame, asked once per frame by the physics phase (only
+   * frames whose physics may run feed the accumulator: not game-paused, the Scene ticking). A forced count bypasses
+   * the accumulator; otherwise the frame's delta joins it and every whole fixed step it holds runs, at most
+   * `MAX_PHYSICS_STEPS_PER_FRAME`, the excess over that cap dropped.
+   */
+  takePhysicsSteps(): number {
+    if (this.framePhysicsSteps >= 0) return 0;
+    if (this.forcedPhysicsSteps >= 0) {
+      this.framePhysicsSteps = this.forcedPhysicsSteps;
+      return this.framePhysicsSteps;
+    }
+    const step = this.options.dt;
+    this.physicsAccumulator += this._frameDeltaSeconds;
+    const owed = Math.floor((this.physicsAccumulator + PHYSICS_STEP_EPSILON_SECONDS) / step);
+    const steps = Math.min(owed, MAX_PHYSICS_STEPS_PER_FRAME);
+    this.physicsAccumulator = Math.max(0, this.physicsAccumulator - steps * step);
+    if (owed > steps) this.physicsAccumulator = 0;
+    this.framePhysicsSteps = steps;
+    return steps;
+  }
+
+  /**
+   * Whether an actor's Tick Interval of `stride` fixed steps comes due in the running frame: the frame's span of
+   * real time, in fixed steps offset by the actor's `spawnOrder`, crosses a multiple of `stride`. A `tick()` frame
+   * spans exactly one step starting at the World tick index, so stepping keeps the `(tickIndex + spawnOrder) %
+   * stride === 0` rule; a short frame can be due on none and a long one is due once.
+   */
+  intervalDue(stride: number, spawnOrder: number): boolean {
+    const epsilon = 1e-9;
+    const from = Math.ceil((this.stepClock + spawnOrder) / stride - epsilon);
+    const to = Math.ceil((this.stepClockEnd + spawnOrder) / stride - epsilon);
+    return to > from;
+  }
+
+  /** Drop accumulated physics time (pause changes, a settled blocking stream load). */
+  resetAccumulator(): void { this.physicsAccumulator = 0; }
+
+  /** The next `frame()` ignores its delta (time spent paused). */
+  discardNextElapsed(): void { this.elapsedReset = true; }
+
+  private runFrame(deltaSeconds: number, forcedPhysicsSteps: number): void {
     if (!this.host.canTick() || this._processing) return;
     this._processing = true;
+    this._frameDeltaSeconds = deltaSeconds;
+    this.forcedPhysicsSteps = forcedPhysicsSteps;
+    this.framePhysicsSteps = -1;
+    this.stepClockEnd = this.stepClock + deltaSeconds / this.options.dt;
     const profiling = this.diagnosticRecorder?.recording === true;
     const profileStarted = profiling ? this.now() : 0;
     const previousTick = profiling ? this.world.clock.tickIndex : 0;
@@ -140,49 +246,12 @@ export class TickPipeline {
       if (!isInfiniteLoopError(error)) throw error;
     } finally {
       this._processing = false;
+      this.stepClock = this.stepClockEnd;
       if (profiling && this.world.clock.tickIndex > previousTick) this.diagnosticRecorder?.record(this.world.clock.tickIndex,
         this.now() - profileStarted, this._lastPhaseMs, this.profilePublishMs);
       this.host.settlePauseChanges();
     }
   }
-
-  /**
-   * Run the fixed steps the accumulated host time owes, at most `MAX_CATCH_UP_TICKS`. The burst's snapshot carries
-   * the pose time its state stands for: the host clock less the time still accumulated (`clockMs` minus the
-   * remainder), so poses are a whole number of steps apart however unevenly the host's callbacks arrive, and a pose
-   * after dropped time (paused, discarded, over the catch-up cap) moves its time on by that much.
-   */
-  advance(elapsedSeconds: number, clockMs?: number): void {
-    if (!this.host.canAdvance()) return;
-    const finite = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0;
-    this.clockMs = clockMs !== undefined && Number.isFinite(clockMs) ? clockMs : this.clockMs + finite * 1000;
-    if (this.elapsedReset) { this.elapsedReset = false; elapsedSeconds = 0; }
-    this.accumulator += Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0;
-    let steps = 0;
-    // Hosts copy the snapshot once after advance(), so catch-up ticks keep their
-    // overlay layout and removal pass but compose and write only the burst's
-    // final frame. Any tick may pause or block the session; the flush still runs.
-    this.snapshots.deferWrites(() => {
-      while (!this.host.paused() && !this.host.stopped() && this.accumulator >= this.options.dt && steps < MAX_CATCH_UP_TICKS) {
-        this._tickPoseTimeMs = this.clockMs - (this.accumulator - this.options.dt) * 1000;
-        try {
-          this.tick();
-        } finally {
-          this._tickPoseTimeMs = 0;
-        }
-        this.accumulator = Math.max(0, this.accumulator - this.options.dt);
-        steps += 1;
-      }
-      if (steps === MAX_CATCH_UP_TICKS) this.accumulator = 0;
-      this.snapshots.setPoseTime(this.clockMs - this.accumulator * 1000);
-    });
-  }
-
-  /** Drop accumulated time (pause changes, a settled blocking stream load). */
-  resetAccumulator(): void { this.accumulator = 0; }
-
-  /** The next `advance()` ignores its elapsed time (time spent paused). */
-  discardNextElapsed(): void { this.elapsedReset = true; }
 
   /** Start of the tick's timed phases. */
   beginPhaseTiming(): void {
@@ -246,6 +315,8 @@ export class TickPipeline {
       const recordedTick = this.world.clock.tickIndex;
       this.trace.recordFrame({
         tickIndex: recordedTick,
+        deltaSeconds: this._frameDeltaSeconds,
+        physicsSteps: Math.max(0, this.framePhysicsSteps),
         timeDilation,
         scriptMs: this._lastScriptMs,
         physicsMs: this._lastPhysicsMs,
@@ -261,7 +332,7 @@ export class TickPipeline {
         prints: [...this.prints],
         snapshotText: stringifyWorldSnapshot({
           ...createWorldSnapshot(this.world),
-          dt: this.options.dt,
+          dt: this._frameDeltaSeconds,
         }),
         inputEvents: pending.map((event) => {
           if (event.kind === "key") {
@@ -284,7 +355,7 @@ export class TickPipeline {
   startTrace(): CommandResult | undefined {
     if (this.diagnosticRecorder?.busy) return { success: false, output: "Stop the current profile or frame capture first." };
     // A second start keeps the running recording and the last finished trace.
-    if (!this.trace.start({ seed: this.options.seed, dt: this.options.dt })) {
+    if (!this.trace.start({ seed: this.options.seed })) {
       return { success: false, output: "snapshot already recording" };
     }
     this._lastTrace = null;

@@ -64,11 +64,12 @@ const actor = (guid: string, health: number) => ({
 });
 const payload: TracePayload = {
   seed: 7,
-  dt: 1 / 60,
   retention: { byteBudget: 64 * 1024, droppedFrames: 0, complete: true, stopReason: "requested" },
   frames: [
     {
       tickIndex: 501,
+      deltaSeconds: 1 / 60,
+      physicsSteps: 1,
       timeDilation: 1,
       scriptMs: 1,
       physicsMs: 0.5,
@@ -85,6 +86,8 @@ const payload: TracePayload = {
     },
     {
       tickIndex: 502,
+      deltaSeconds: 1 / 60,
+      physicsSteps: 1,
       timeDilation: 1,
       scriptMs: 12,
       physicsMs: 2,

@@ -107,7 +107,7 @@ import { refreshStaleTilemaps, type ModelPayload, type SpriteAnimationPayload, t
 import { initNavigation, type NavObstacleKind, type NavPoint } from "@haptic/navigation";
 import { RuntimeSubsystems } from "./runtime-subsystems";
 import type { RenderSlots } from "./render-slots";
-import type { TickPipeline } from "./tick-pipeline";
+import type { FrameOptions, TickPipeline } from "./tick-pipeline";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
@@ -239,10 +239,13 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly gamePauseVoices = new GamePauseVoices();
   gameTimeSeconds = 0;
   realTimeSeconds = 0;
+  physicsStepSeconds = 0;
   tilemapAnimationTimeMs = 0;
   hasAnimatedTiles = false;
-  /** Simulated water time: physics, buoyancy, script queries and Play water rendering share it. */
+  /** Frame water time: script queries and Play water rendering read it. */
   readonly waterClock = new WaterClock();
+  /** Physics water time: the fixed steps evaluate water and buoyancy at it. */
+  readonly physicsWaterClock = new WaterClock();
 
   // Scene documents and render target sources.
   playScene: SerializedScene | undefined;
@@ -1354,12 +1357,12 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   /**
-   * Run the fixed steps `elapsedSeconds` of host time owes. `clockMs`, when given, is the host clock reading that
-   * elapsed time ends at, in epoch milliseconds (`performance.timeOrigin` plus the frame clock): published poses then
-   * carry the time they stand for (`SnapshotHeader.poseTimeMs`), which the renderer interpolates by.
+   * One frame of game logic for `realDeltaSeconds` of host time, with the physics steps it owes
+   * (`TickPipeline.frame`). `options.frameTimeMs`, the host clock this frame stands for in epoch milliseconds
+   * (`performance.timeOrigin` plus the frame clock), is the pose time its snapshot carries (`SnapshotHeader.poseTimeMs`).
    */
-  advance(elapsedSeconds: number, clockMs?: number): void {
-    this.ticks.advance(elapsedSeconds, clockMs);
+  frame(realDeltaSeconds: number, options?: FrameOptions): void {
+    this.ticks.frame(realDeltaSeconds, options);
   }
 
   copySnapshot(out: Float32Array): boolean {

@@ -100,7 +100,7 @@ describe("Scene Camera Manager", () => {
     } finally { runtime.stop(); }
   });
 
-  it("stamps a tick's Layer Camera move with that tick's pose time, and marks a Teleport's pose a jump", async () => {
+  it("stamps a frame's Layer Camera move with that frame's pose time, and marks a Teleport's pose a jump", async () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
       seed: 1, maxActors: 8, preferSoftwarePhysics: true, playScene: cameraScene(null),
@@ -123,13 +123,12 @@ describe("Scene Camera Manager", () => {
     try {
       const epoch = 1_732_000_000_000;
       const tickMs = 1000 / 60;
-      runtime.advance(0, epoch);
       commands.length = 0;
-      runtime.advance((tickMs + 2) / 1000, epoch + tickMs + 2);
+      // The first frame runs the move; its state stands for the host clock the frame was given.
+      runtime.frame((tickMs + 2) / 1000, { frameTimeMs: epoch + tickMs + 2 });
       const moved = commands.flatMap((command) => command.type === "sceneCamera" ? [command] : []);
       expect(moved).toHaveLength(1);
-      // The tick's state stands for the clock less the 2 ms still accumulated.
-      expect(Math.abs(moved[0]!.poseTimeMs - (epoch + tickMs))).toBeLessThan(0.001);
+      expect(moved[0]!.poseTimeMs).toBe(epoch + tickMs + 2);
       const buffer = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
       expect(runtime.copySnapshot(buffer)).toBe(true);
       const row = { slotId: 0, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 0 };
@@ -138,8 +137,8 @@ describe("Scene Camera Manager", () => {
         return { x: row.position.x, jump: (row.flags & SNAPSHOT_FLAG_POSE_JUMP) !== 0 };
       });
       expect(rows).toContainEqual({ x: 9, jump: true });
-      // Later ticks carry the prop on without the mark; only the Teleport's two publishes have it.
-      for (let tick = 2; tick <= 4; tick++) runtime.advance(tickMs / 1000, epoch + tick * tickMs + 2);
+      // Later frames carry the prop on without the mark; only the Teleport's two publishes have it.
+      for (let frame = 2; frame <= 4; frame++) runtime.frame(tickMs / 1000, { frameTimeMs: epoch + frame * tickMs + 2 });
       expect(runtime.copySnapshot(buffer)).toBe(true);
       const after = Array.from({ length: readSnapshotHeader(buffer).actorCount }, (_, index) =>
         (readActorSlotInto(buffer, index, row).flags & SNAPSHOT_FLAG_POSE_JUMP) !== 0);

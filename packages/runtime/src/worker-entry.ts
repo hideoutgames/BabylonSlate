@@ -691,8 +691,9 @@ function pump(elapsed: number, nowMs: number): void {
   const rt = runtime;
   if (!rt) return;
   try {
-    // Pose times are on the shared epoch clock, which the page's renderer reads too (`SnapshotHeader.poseTimeMs`).
-    rt.advance(elapsed, performance.timeOrigin + nowMs);
+    // One game frame per scheduler callback, with the measured delta. Pose times are on the shared epoch clock, which
+    // the page's renderer reads too (`SnapshotHeader.poseTimeMs`).
+    rt.frame(elapsed, { frameTimeMs: performance.timeOrigin + nowMs });
     if (!sceneSnapshots.flush()) publishNewSnapshot();
   } finally {
     flushCommands();

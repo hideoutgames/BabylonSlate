@@ -210,7 +210,6 @@ export function createSimulation(rt: RuntimeComposition, options: RuntimeDriverO
     setPauseReason: (reason, paused) => rt.setPauseReason(reason, paused),
     resetInputState: () => rt.resetInputState(),
     flushInspectorRequests: () => rt.inspector.flushQueued(),
-    flushDeferredSnapshot: () => rt.snapshots.flushDeferred(),
     emit: (command) => rt.emit(command),
   });
 }

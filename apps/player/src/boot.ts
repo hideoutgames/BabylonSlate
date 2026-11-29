@@ -1231,8 +1231,9 @@ function initializePlayer(
     if (runtime) {
       // Like the worker loop, a throwing tick is reported and the next frame
       // still runs. A tick can also halt the player, which disposes the view.
-      // Pose times are on the epoch clock the renderer interpolates by (`SnapshotHeader.poseTimeMs`).
-      try { runtime.advance(elapsed, performance.timeOrigin + now); }
+      // One game frame per display frame. Pose times are on the epoch clock the renderer interpolates by
+      // (`SnapshotHeader.poseTimeMs`).
+      try { runtime.frame(elapsed, { frameTimeMs: performance.timeOrigin + now }); }
       catch (error) { if (!halted) runtime?.reportError(error); }
       if (halted || !runtime) return;
       if (runtime.copySnapshot(snapBuf)) {

@@ -5,14 +5,15 @@ import { ticksWhilePaused } from "./runtime-game-pause";
 import type { RuntimeComposition } from "./runtime-composition";
 
 /**
- * One fixed step; `TickPipeline` owns the gate, timing, stats and trace
- * around it. The step (fixed step × time dilation) is captured once here and
- * passed to every phase (and advances the water clock with the World clock),
- * so a dilation change made during the tick applies from the next tick.
- * Phases, in order:
+ * One frame; `TickPipeline` owns the gate, the frame clamp, timing, stats and
+ * trace around it. The frame's game delta (its clamped real delta × time
+ * dilation) and the physics step length (fixed step × dilation) are captured
+ * once here and passed to every phase (the delta also advances the frame water
+ * clock with the World clock), so a dilation change made during the frame
+ * applies from the next frame. Phases, in order:
  * 1. Input: drain and resolve queued input, reset prints, log gamepad changes.
  * 2. World (timed): tweens, text reveal, painters, 2D Joystick vectors, Scene Layer focus, the
- *    World tick (actors, then physics through `onPhysics`), deferred owner
+ *    World tick (actors, then the frame's fixed physics steps through `onPhysics`), deferred owner
  *    work and streamed Scenes. The tick ends here when it stopped the session.
  * 3. Scene systems (timed): tween cleanup, Delays, animation graphs, tile
  *    animation time, behaviour trees and the crowd. The tick also ends here
@@ -28,16 +29,18 @@ export function runTick(rt: RuntimeComposition): void {
   rt.gamePauseVoices.sync(rt);
   const gamePaused = rt.world.gamePaused;
   const timeDilation = rt.timeDilation;
-  const simDt = simulationDt(rt);
+  const realDt = rt.ticks.frameDeltaSeconds;
+  const simDt = realDt * timeDilation;
   rt.world.clock.dt = simDt;
-  // Game and real time include the step that is starting, so the first tick reads one step.
-  // Game time and the water clock hold while the game is paused; real time does not.
+  rt.physicsStepSeconds = rt.dt * timeDilation;
+  // Game and real time include the frame that is starting, so the first frame reads its own delta.
+  // Game time and the frame water clock hold while the game is paused; real time does not.
   if (!gamePaused) rt.gameTimeSeconds += simDt;
-  rt.realTimeSeconds += rt.dt;
+  rt.realTimeSeconds += realDt;
   if (!gamePaused) rt.waterClock.advance(simDt);
-  // Voices play in real time, so their age follows the undilated step.
-  for (const command of rt.voices.advance(rt.dt)) rt.emit(command);
-  const pending = resolveTickInput(rt, simDt);
+  // Voices play in real time, so their age follows the undilated frame delta.
+  for (const command of rt.voices.advance(realDt)) rt.emit(command);
+  const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
   tickWorld(rt, pending, simDt);
   if (rt.stopped) return;
@@ -56,7 +59,7 @@ export function runTick(rt: RuntimeComposition): void {
 }
 
 /** Tick phase 1: returns the raw events this tick consumed. */
-function resolveTickInput(rt: RuntimeComposition, simDt: number): RawInputEvent[] {
+function resolveTickInput(rt: RuntimeComposition, simDt: number, realDt: number): RawInputEvent[] {
   // Consume every event queued since the last tick. Gating on event.tick
   // dropped Play worker input: the host stamped with a wall-clock index
   // (performance.now()/16.67) while World.clock.tickIndex stayed small,
@@ -64,8 +67,8 @@ function resolveTickInput(rt: RuntimeComposition, simDt: number): RawInputEvent[
   // Replay still works because it feeds one tick of events at a time.
   if (rt.bindingsUseDeviceMotion) requestDeviceMotion(rt);
   const pending = rt.input.drain();
-  // Gestures and touch velocity follow real time: the undilated step.
-  rt.resolvedInput = rt.resolver.resolve(pending, simDt, rt.dt);
+  // Gestures and touch velocity follow real time: the undilated frame delta.
+  rt.resolvedInput = rt.resolver.resolve(pending, simDt, realDt);
   rt.connectionBox.current = rt.resolvedInput.gamepadConnections;
   rt.ticks.clearPrints();
   for (const connection of rt.resolvedInput.gamepadConnections) {
@@ -155,15 +158,11 @@ function flushComponentCommands(rt: RuntimeComposition): void {
 /** Tick phase 5, after the frame id advanced. */
 function publishTick(rt: RuntimeComposition): void {
   if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) {
-    rt.snapshots.publishTick();
+    rt.snapshots.publish();
     rt.physics.emitDebugColliders();
     rt.navigation.emitDebug();
     rt.behaviourTrees.emitSnapshot();
   }
-}
-
-function simulationDt(rt: RuntimeComposition): number {
-  return rt.dt * rt.timeDilation;
 }
 
 export function flushPainters(rt: RuntimeComposition): void {

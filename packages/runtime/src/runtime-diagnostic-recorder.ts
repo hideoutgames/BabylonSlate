@@ -122,12 +122,6 @@ export class RuntimeDiagnosticRecorder {
       scripts[at] = tickId; scripts[at + 1] = entry; scripts[at + 2] = calls; scripts[at + 3] = ms;
     });
   }
-  addPublishCost(tickId: number, milliseconds: number): void {
-    const active = this.active;
-    if (!active?.buffer || active.count === 0) return;
-    const offset = (active.count - 1) * WIDTH;
-    if (active.buffer[offset] === tickId) active.buffer[offset + PUBLISH] = (active.buffer[offset + PUBLISH] ?? 0) + milliseconds;
-  }
   private flush(): void {
     const active = this.active;
     if (!active?.buffer || (!active.count && !active.dropped)) return;

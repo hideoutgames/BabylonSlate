@@ -805,8 +805,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       else if (runtime) runtime.pushInputBuffer(encodeInputEvents(drained));
     }
     if (runtime) {
-      // Pose times are on the epoch clock the renderer interpolates by (`SnapshotHeader.poseTimeMs`).
-      runtime.advance(elapsed, performance.timeOrigin + now);
+      // One game frame per display frame. Pose times are on the epoch clock the renderer interpolates by
+      // (`SnapshotHeader.poseTimeMs`).
+      runtime.frame(elapsed, { frameTimeMs: performance.timeOrigin + now });
       if (runtime.copySnapshot(snapBuf)) {
         lastWorkerTickIndex = applySnapshotTick(
           lastWorkerTickIndex,
