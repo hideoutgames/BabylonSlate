@@ -70,6 +70,8 @@ Three roles, joined by two protocols.
   - Limits are set per call (command count, output size, run time), and each call starts with fresh shell state.
   - It is an interpreter, not an isolation boundary; the scope and the permission prompts are the boundary.
   - just-bash is beta software under Apache-2.0. Pin it, vendor it behind a `ShellPort`, and keep the agent usable without it.
+- Haptic Agent uses no MCP wire protocol: it calls the tool server directly in process and passes the same tool contract to the model as function-calling definitions, under the same permissions. A full agent that happens to use a local model is a local agent and gets the tools through MCP like any other.
+- A model endpoint must support tool calling; the connection test checks it and says so. For models with little context, Haptic Agent starts with a core tool set (read, search, the reference lookups) and loads further tool groups when the model asks for them.
 - Small on-device models (Apple's on-device model, WebGPU models) have too little context for an editing loop and are not a target.
 
 ### Sessions across devices
@@ -123,12 +125,22 @@ The iOS and iPadOS apps carry the constraints; the desktop and Android builds fo
 | Run | Compile, Play a scene for a bounded time, stop, run a console command |
 | Files | Read and write text files in the project folder, for content with no editor operation |
 | Context | The current selection, the open documents, the active Scene |
+| Knowledge | Search and read the bundled docs; list and describe node types, components, asset types and settings |
 
 - Every edit goes through `DocumentEditingService` (`applySceneChange`, `applyGraphChange`, `applyAssetDocumentChange`) or the asset registry, exactly as the user's edits do. Agent edits are therefore validated, undoable where the user's are, visible live in open editors, saved by Save All, and shown by Source Control. An agent never writes `.hasset` bytes directly.
 - An agent's edits in one session form one undo group per approved tool call, and **Undo Session Edits** steps back through them.
 - The user stays in control of the result. Agent edits appear live in the open Scene, graph and asset editors; each one is listed in **Changes** and opens its asset at the changed Actor, node or field; the user can select, move, rewire, edit, undo or delete what the agent made at any time, the same as their own work, including while the agent is still running.
 - The agent and the user share one project state. Before each tool call the agent's view of an asset is checked against the editor's; if the user changed it meanwhile, the tool reports the current state instead of overwriting it, and the agent continues from there.
 - The tool contract is versioned with the engine and generated from the same descriptors as the editor (engine components, node catalog), so a new component or node is available to agents without separate work.
+
+## Engine knowledge
+
+Every agent learns Haptic from the same three sources, all served by the tool server, so none depends on what a model was trained on.
+
+- **Primer:** a short text on how a Haptic project works (assets, Scenes, Classes, graphs), the rule that edits go through tools, and how to look things up. Provider agents receive it as the MCP server's instructions and as an instructions file written into their scratch working folder; Haptic Agent receives it as its system prompt. The project's shared instructions file is appended to it.
+- **Docs:** the user docs in `docs/` are packed into the editor build and reached through **Search Docs** and **Read Doc** tools. They match the engine version and work offline and on every host. Docs are searched on demand, never loaded whole.
+- **Reference:** lookup tools generated from the editor's descriptors list and describe node types, components, asset types and settings with their pins, properties and defaults. They read what the editor uses, so they cannot go stale.
+- The primer and docs are data shipped with the build. Nothing is fetched from the docs site at run time.
 
 ## Permissions
 
@@ -177,6 +189,7 @@ What exists today and what each part must change. No agent, RPC or MCP code exis
 - **Files:** `ProjectStorage` (`packages/core/src/storage-port.ts`) and `ProjectService.withExclusiveWrites` (`apps/editor/src/services/project-service.ts`). The shell's filesystem adapter and the Files tools sit on the pending-write overlay.
 - **Workers:** Haptic Agent and the shell run in a module worker like the import and diff workers; the tool server stays on the page, where the editing services live.
 - **Packages:** a new `@haptic/agents` and the editor feature folder ([Module](#module)), with the bridge as its own small app. Chrome documents, window lists, settings categories and account sections are closed unions and literal lists today; the module needs them to accept registered entries.
+- **Bundled docs:** the docs site (`apps/docs`) is a separate app and the editor carries no docs today; a build step packs `docs/` into a lazily loaded editor asset with a search index.
 - **Docs:** `docs/editor/agents.md` and `docs/editor/settings.md` change with each step; `architecture/agents.md` holds the built design.
 
 ## Protocols
@@ -190,7 +203,7 @@ What exists today and what each part must change. No agent, RPC or MCP code exis
 
 1. Design and tool contract: `architecture/agents.md`.
 2. The module seam: registered chrome documents, windows, settings and account sections, the build flag, the lint boundary. Then `@haptic/agents`: ACP client, the in-process transport and a scripted fake agent.
-3. Tool server: Read and Context tools, then Edit tools through the editing services, with permissions.
+3. Tool server: Read, Context and Knowledge tools with the primer and bundled docs, then Edit tools through the editing services, with permissions.
 4. The Agents tab on desktop in expanded mode: Sessions, Conversation, Changes, the composer and pickers, against the fake agent. Then minimised mode and the remembered switch.
 5. Local agents on desktop: stdio transport, loopback MCP, the registry list, the agent's own sign-in.
 6. Gate: on desktop, a local agent adds a variable and graph nodes to a class, the user undoes them, and Source Control shows the saved change.
