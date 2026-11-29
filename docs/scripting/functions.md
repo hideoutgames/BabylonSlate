@@ -10,7 +10,7 @@ A function is a named graph with inputs and outputs that you can call from event
 
 A function runs from its **Input** node, so it holds no events: **Add Node** offers no events in a function graph, custom ones included, and pasting events into one leaves them out. Events belong in the **Event Graph**; a function can still run a custom event with [Call Custom Event](class/call-custom-event.md). An event left in a function graph is reported in **Compiler Results**.
 
-Select a function in the **Class** window to reopen its tab. Renaming a function updates its tab and this class's Call nodes; deleting it closes the tab and removes them.
+Select a function in the **Class** window to reopen its tab. Renaming a function updates its tab and this class's Call nodes; deleting it closes the tab and removes them. If a Call node uses the function, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 
 ## Settings
 

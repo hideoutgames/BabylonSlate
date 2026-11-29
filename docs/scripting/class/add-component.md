@@ -17,10 +17,10 @@ Adds a new component of a chosen type to an actor and returns it.
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | Exec |
-| Out | ActorComponent Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec |  |
+| Out | ActorComponent Reference | The new component, typed as the picked Class, or as the Class connected to **Class ID**. |
 
 ## Notes
 

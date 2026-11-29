@@ -31,6 +31,7 @@ import {
   oppositeSideHandleId,
   orientConnectionByPins,
   finalizeOrientedConnection,
+  paletteClassMemberCategory,
   paletteConnectPin,
   pinWithDisplayType,
   type PinCompatibilityRule,
@@ -992,6 +993,152 @@ describe("filterPaletteForPin", () => {
       expect(paletteConnectPin(attach, cableOut, assignable)?.id).toBe("target");
       expect(paletteConnectPin(attach, execOut, assignable)?.id).toBe("execIn");
       expect(paletteConnectPin({ ...attach, targetPinId: undefined }, cableOut, assignable)?.id).toBe("other");
+    });
+  });
+
+  describe("rows naming the pins a drag connects to", () => {
+    const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
+      ({ id, name: id, kind: "data", direction, type });
+    const delegate = { kind: "delegate", inputs: [{ kind: "float" }], outputs: [] };
+    // Create Event for a dispatcher: an Object input that takes any object, and its Event output.
+    const createFor: PaletteNode = {
+      id: "flow.delegate.create:for:Hero:On Hit",
+      title: "Create Event for On Hit",
+      category: "eventDispatchers",
+      pins: [dataPin("object", "in", { kind: "objectRef", classId: "Object" }), dataPin("event", "out", delegate)],
+      dragConnectPinIds: ["event"],
+    };
+    const assignable: PinCompatibilityRule = (outgoing, incoming) =>
+      isAssignable(outgoing.type as PinType, incoming.type as PinType);
+    const heroOut = dataPin("out", "out", { kind: "objectRef", classId: "Hero" });
+    const bindEvent = dataPin("event", "in", delegate);
+
+    it("lists the row only for a drag that connects to one of those pins, and wires it there", () => {
+      expect(filterPaletteForPin([createFor], heroOut, assignable)).toEqual([]);
+      expect(filterPaletteForPin([createFor], bindEvent, assignable).map((node) => node.id)).toEqual([createFor.id]);
+      expect(paletteConnectPin(createFor, bindEvent, assignable)?.id).toBe("event");
+      expect(paletteConnectPin(createFor, heroOut, assignable)).toBeUndefined();
+    });
+
+    it("lets any compatible pin count without them", () => {
+      const generic = { ...createFor, dragConnectPinIds: undefined };
+      expect(filterPaletteForPin([generic], heroOut, assignable).map((node) => node.id)).toEqual([createFor.id]);
+      expect(paletteConnectPin(generic, heroOut, assignable)?.id).toBe("object");
+    });
+  });
+
+  describe("paletteClassMemberCategory", () => {
+    // Hero inherits Actor.
+    const hierarchy = {
+      isSubclassOf: (child: string, parent: string) =>
+        child === parent || parent === "Object" || (child === "Hero" && parent === "Actor"),
+    };
+    const assignable: PinCompatibilityRule = (outgoing, incoming) =>
+      isAssignable(outgoing.type as PinType, incoming.type as PinType, { hierarchy });
+    const objectPin = (direction: "in" | "out", classId: string): SerializedPin =>
+      ({ id: "target", name: "Target", kind: "data", direction, type: { kind: "objectRef", classId } });
+    const row = (category: string, targetClass: string, memberOfClassId?: string): PaletteNode => ({
+      id: `${category}:${targetClass}:${memberOfClassId ?? "none"}`,
+      title: "Row",
+      category,
+      pins: [objectPin("in", targetClass)],
+      targetPinId: "target",
+      ...(memberOfClassId ? { memberOfClassId } : {}),
+    });
+    const heroOut = objectPin("out", "Hero");
+
+    it.each([
+      ["a member of the dragged class", row("eventDispatchers", "Hero", "Hero"), "Class Event Dispatchers"],
+      ["an inherited engine member", row("functions", "Actor", "Actor"), "Class Functions"],
+      ["a row taking any object (Create Event)", row("eventDispatchers", "Object"), undefined],
+      ["a member whose Target is typed broader than its owner", row("functions", "Object", "Lamp"), undefined],
+      ["an unrelated class's member", row("variables", "Lamp", "Lamp"), undefined],
+      ["a non-member category", row("transform", "Actor", "Actor"), undefined],
+    ])("labels %s", (_, node, expected) => {
+      expect(paletteClassMemberCategory(node, heroOut, assignable)).toBe(expected);
+    });
+
+    it("never labels a member for an input-side drag", () => {
+      expect(paletteClassMemberCategory(row("variables", "Hero", "Hero"), objectPin("in", "Hero"), assignable)).toBeUndefined();
+    });
+  });
+
+  describe("Cast To rows with a class relation", () => {
+    // Object > ActorComponent > Joystick > TwinJoystick; ActorComponent > Anchor (a sibling of Joystick).
+    const parents: Record<string, string> = {
+      ActorComponent: "Object",
+      Joystick: "ActorComponent",
+      TwinJoystick: "Joystick",
+      Anchor: "ActorComponent",
+    };
+    const hierarchy = {
+      isSubclassOf(child: string, parent: string) {
+        for (let id: string | undefined = child; id; id = parents[id]) if (id === parent) return true;
+        return false;
+      },
+    };
+    const assignable: PinCompatibilityRule = (outgoing, incoming) =>
+      isAssignable(outgoing.type as PinType, incoming.type as PinType, { hierarchy });
+    const related = (a: string, b: string) => hierarchy.isSubclassOf(a, b) || hierarchy.isSubclassOf(b, a);
+    const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
+      ({ id, name: id, kind: "data", direction, type });
+    const cast = (classId: string): PaletteNode => ({
+      id: `casting.cast:${classId}`,
+      nodeType: "casting.cast",
+      title: `Cast To ${classId}`,
+      category: "casting",
+      pins: [
+        execIn,
+        execOut,
+        dataPin("object", "in", { kind: "objectRef", classId: "Object" }),
+        dataPin("class", "in", { kind: "classRef", classId: "Object" }),
+        dataPin("result", "out", { kind: "objectRef", classId }),
+      ],
+      defaultData: { "default:class": classId },
+    });
+    const casts = ["Object", "ActorComponent", "Joystick", "TwinJoystick", "Anchor"].map(cast);
+    const ids = (dragged: SerializedPin, classesRelated?: (a: string, b: string) => boolean) =>
+      filterPaletteForPin(casts, dragged, assignable, undefined, classesRelated)
+        .map((node) => node.id)
+        .sort();
+
+    it("lists the dragged object's own class, its ancestors and descendants, never a sibling or Object", () => {
+      expect(ids(dataPin("out", "out", { kind: "objectRef", classId: "Joystick" }), related)).toEqual([
+        "casting.cast:ActorComponent",
+        "casting.cast:Joystick",
+        "casting.cast:TwinJoystick",
+      ]);
+    });
+
+    it("relates a dragged class reference the same way", () => {
+      expect(ids(dataPin("out", "out", { kind: "classRef", classId: "Anchor" }), related)).toEqual([
+        "casting.cast:ActorComponent",
+        "casting.cast:Anchor",
+      ]);
+    });
+
+    it("lists every cast but Cast To Object from a plain Object, including a cast row with no class", () => {
+      const unset: PaletteNode = { ...cast("Object"), id: "casting.cast", defaultData: {} };
+      const fromObject = filterPaletteForPin([...casts, unset], dataPin("out", "out", { kind: "objectRef", classId: "Object" }), assignable, undefined, related)
+        .map((node) => node.id)
+        .sort();
+      expect(fromObject).toEqual([
+        "casting.cast:ActorComponent",
+        "casting.cast:Anchor",
+        "casting.cast:Joystick",
+        "casting.cast:TwinJoystick",
+      ]);
+    });
+
+    it("keeps an input-side drag to casts whose Result fits the input", () => {
+      expect(ids(dataPin("in", "in", { kind: "objectRef", classId: "Joystick" }), related)).toEqual([
+        "casting.cast:Joystick",
+        "casting.cast:TwinJoystick",
+      ]);
+    });
+
+    it("lists every cast without a host class relation", () => {
+      expect(ids(dataPin("out", "out", { kind: "objectRef", classId: "Joystick" }))).toHaveLength(5);
     });
   });
 });

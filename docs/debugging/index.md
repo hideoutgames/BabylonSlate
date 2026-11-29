@@ -149,7 +149,7 @@ The State Machine's canvas lights each state it plays in a tick: the active stat
 
 The **Watches** window, opened from a Class's **Windows** menu, keeps chosen values of the object you picked in view:
 
-- To watch a pin, choose **Watch Pin** in a Class graph node's menu, then the pin. It lists the node's outputs and the inputs that have a wire. Choose the pin again to stop watching it.
+- To watch a pin, choose **Watch Pin** in a Class graph node's menu, then the pin. It lists the node's outputs and the inputs that have a wire. Choose the pin again to stop watching it. You can also right-click the pin itself (hold it on touch) and check **Watch Pin** in its menu; both menus show the same watches.
 - To watch a variable, choose **Add Watch** in the variable's menu in the **Class** panel. Inherited variables work too. A function's local variables and a component's variables can't be watched.
 
 Each row shows the latest value, as text with the same limits as a pin's tip. A variable updates whenever it changes, even when another object's script changes it. While the Simulation is paused, values hold, and **Next Frame** updates them. While you [step through a run](#step-through-a-run), pin watches show the value at that step; variables keep their latest value. Instead of a value, a row shows:

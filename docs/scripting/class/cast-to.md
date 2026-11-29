@@ -27,4 +27,6 @@ Tests whether an object belongs to a class and returns it as that class if so.
 - Execution always continues through the single output, so check **Success** with a [**Branch**](branch.md).
 - Objects of a derived class pass the test, and **Result** is empty when the cast fails.
 - A destroyed object fails every cast.
-- **Add Node** lists a Cast To row for each class, with **Class** already filled in.
+- **Add Node** lists a Cast To row for each class, with **Class** already filled in. With **Context Sensitive** on, dragging from an object or a class lists only the casts to its own class, the classes it inherits from and the classes that inherit from it, and never **Cast To Object**; turn Context Sensitive off to see every class.
+- **Result** is always typed as the Class you cast to, or as the Class connected to **Class**.
+- Nodes that pick a Class or asset on the node already return that type, so they need no Cast To: [**Create Object**](create-object.md), the Spawn Actor nodes, [**Get Actor Of Class**](get-actor-of-class.md), [**Get All Actors Of Class**](get-all-actors-of-class.md), [**Get Component**](get-component.md), [**Add Component**](add-component.md), the component-of-type nodes and [**Create Scene Layer**](create-scene-layer.md). Cast when the object comes from somewhere typed more broadly.

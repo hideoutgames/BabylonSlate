@@ -30,6 +30,8 @@ const harness = vi.hoisted(() => ({
   selectedId: "prefab-root" as string | null,
   selectedIds: ["prefab-root"] as string[],
   assets: [] as ProjectAddComponentAsset[],
+  /** The open Class graph, when a test needs its nodes. */
+  graph: null as Record<string, unknown> | null,
 }));
 
 vi.mock("../context/prefab-editing-context", () => ({
@@ -54,7 +56,13 @@ vi.mock("../context/graph-editing-context", () => ({
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   assetRegistry: { list: () => harness.assets },
-  openDocuments: [],
+  openDocuments: harness.graph ? [{
+    id: "graph:assets/Hero.class.hasset",
+    ref: { kind: "graph" as const, path: "assets/Hero.class.hasset", label: "Hero" },
+    content: harness.graph,
+    layout: null,
+    dirty: false,
+  }] : [],
 })));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -99,6 +107,7 @@ afterEach(() => {
   setSelectedMemberId.mockClear();
   setSelectedNodeIds.mockClear();
   harness.assets = [];
+  harness.graph = null;
 });
 
 describe("flattenPrefabComponents", () => {
@@ -226,6 +235,39 @@ describe("ActorPrefabPanel", () => {
     tree.focus();
     fireEvent.keyDown(tree, { key: "Delete", code: "Delete" });
     await waitFor(() => expect(removeSelected).toHaveBeenCalledOnce());
+  });
+
+  describe("with graphs that use the component", () => {
+    const useMesh = () => {
+      harness.assets = [{ path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", guid: "hero" } }] as unknown as ProjectAddComponentAsset[];
+      harness.graph = {
+        nodes: [{ id: "get-mesh", type: "variables.get", position: { x: 0, y: 0 }, data: { componentId: "mesh-1", classId: "Hero" } }],
+        edges: [],
+      };
+      harness.components = [createMeshComponent("mesh-1", "box")];
+      harness.selectedId = "mesh-1";
+      harness.selectedIds = ["mesh-1"];
+    };
+
+    it("asks before deleting from the row menu, and Cancel keeps the component", async () => {
+      useMesh();
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      fireEvent.click(screen.getByTestId("prefab-row-menu-mesh-1"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+      expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero (This Asset)1");
+      fireEvent.click(screen.getByTestId("delete-references-cancel"));
+      expect(removeSelected).not.toHaveBeenCalled();
+    });
+
+    it("deletes with the Delete key once the warning is confirmed", async () => {
+      useMesh();
+      render(<KeybindProvider><ActorPrefabPanel {...({} as IDockviewPanelProps)} /></KeybindProvider>);
+      const tree = screen.getByRole("tree");
+      tree.focus();
+      fireEvent.keyDown(tree, { key: "Delete", code: "Delete" });
+      fireEvent.click(await screen.findByTestId("delete-references-confirm"));
+      expect(removeSelected).toHaveBeenCalledOnce();
+    });
   });
 
   it("names the selected component as the Add Component target", () => {

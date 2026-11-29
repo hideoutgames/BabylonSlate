@@ -15,9 +15,9 @@ Returns the component of a given type on one actor.
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | ActorComponent Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | ActorComponent Reference | The component found, typed as the picked Class, or as the Class connected to **Class ID**. |
 
 ## Notes
 

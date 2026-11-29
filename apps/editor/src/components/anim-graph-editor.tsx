@@ -97,9 +97,11 @@ import {
   scriptReroutePaletteNode,
   validateSerializedGraph,
   classHierarchyFromParentOf,
+  scriptClassesRelated,
 } from "../services/graph-validation";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
+import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { useBreakpointStore } from "../context/breakpoints-context";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
 import { stateMachineBreakpointView } from "../lib/state-machine-breakpoints";
@@ -108,6 +110,7 @@ import { IconActionButton } from "./icon-action-button";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
 import { applyDataGraphAssetPicks, collectDataGraphAssets } from "../lib/data-graph";
 import { documentBatch } from "../lib/document-batch";
 
@@ -292,8 +295,9 @@ function TransitionBreakpointButton({
 }
 
 function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanelProps["containerApi"] | undefined }) {
-  const { doc, commit, machine, dimension } = useAnimGraphDocument();
+  const { doc, latestDoc, commit, machine, dimension, documentId, assetName } = useAnimGraphDocument();
   const { selectedIds, setSelectedId, setCanvas } = useAnimGraphEditing();
+  const deleteCheck = useDeleteWithReferenceCheck();
   return (
     <PanelFrame>
       <div className="flex flex-col gap-3 p-2">
@@ -377,12 +381,21 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
                   variant="ghost"
                   data-testid={`anim-graph-variable-remove-${variable.id}`}
                   onClick={() =>
-                    commit(
-                      commitAnimGraphVariables(
-                        doc,
-                        doc.variables.filter((row) => row.id !== variable.id),
-                      ),
-                    )
+                    // Its Get and Set nodes in the graph's own state, rule and Animation Object graphs.
+                    deleteCheck.requestDelete({
+                      owner: { path: documentId, name: assetName, content: doc },
+                      targets: [{ kind: "animVariable", variableId: variable.id }],
+                      label: variable.name,
+                      perform: () => {
+                        const current = latestDoc();
+                        commit(
+                          commitAnimGraphVariables(
+                            current,
+                            current.variables.filter((row) => row.id !== variable.id),
+                          ),
+                        );
+                      },
+                    })
                   }
                 >
                   <Trash2Icon />
@@ -440,6 +453,7 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
             ))}
         </div>
       </div>
+      {deleteCheck.dialog}
     </PanelFrame>
   );
 }
@@ -523,7 +537,8 @@ function useAnimScriptCanvas(doc: AnimGraphDocument) {
     void registryEpoch;
     return classHierarchyFromParentOf(classParentLookup(assetRegistry?.list() ?? []));
   }, [assetRegistry, registryEpoch]);
-  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy };
+  const classesRelated = useMemo(() => scriptClassesRelated(hierarchy), [hierarchy]);
+  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated };
 }
 
 /** The graph's Variables as the validator reads a script's members. */
@@ -577,7 +592,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   } = useAnimGraphEditing();
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
   const ruleSurface = openTransitionId ? `rule:${openTransitionId}` : "machine";
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(
     documentId,
@@ -788,7 +803,13 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       );
     });
   }, [commit, dataAssets, latestDoc, openTransition, ruleGraph]);
-  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy });
+  // Refresh Node rebuilds the rule's nodes as the hydration above builds them.
+  const refreshRuleNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
+    [dataAssets, typeCatalog.schemas],
+  );
+  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes });
 
   if (openTransition && ruleGraph) {
     return (
@@ -820,6 +841,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             initialGraph={ruleGraph}
             commitPositionsOnDragEnd
             paletteNodes={rulePalette}
+            classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setRulePaletteOpen}
@@ -831,6 +853,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             onAddPin={rulePinActions.onAddPin}
             pinConversion={rulePinActions.pinConversion}
             contextMenuItemsForPin={rulePinActions.contextMenuItemsForPin}
+            onRefreshNodes={rulePinActions.onRefreshNodes}
             onChange={commitRuleGraph}
           />
         </div>
@@ -929,7 +952,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const state = machine.states.find((row) => row.id === stateId);
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId, `state:${stateId}`);
   const { setDiagnostics, diagnostics } = useValidation();
   const [shown, setShown] = useState(() => api.isVisible);
@@ -1016,7 +1039,13 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
       commit(patchStateGraph(latestDoc(), stateId, persistPoseGraph(graph)));
     });
   }, [commit, dataAssets, latestDoc, poseGraph, stateId]);
-  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy });
+  // Refresh Node rebuilds the state graph's nodes as the hydration above builds them.
+  const refreshPoseNodes = useCallback(
+    (current: SerializedGraph, nodeIds: readonly string[]) =>
+      refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
+    [dataAssets, typeCatalog.schemas],
+  );
+  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes });
   return (
     <PanelFrame className="flex-1">
       <div className="flex h-full min-h-0 flex-col" data-testid="anim-pose-graph" data-state-id={stateId} onPointerDownCapture={claimCanvas}>
@@ -1026,6 +1055,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             initialGraph={poseGraph}
             commitPositionsOnDragEnd
             paletteNodes={posePalette}
+            classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setPosePaletteOpen}
@@ -1037,6 +1067,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             onAddPin={posePinActions.onAddPin}
             pinConversion={posePinActions.pinConversion}
             contextMenuItemsForPin={posePinActions.contextMenuItemsForPin}
+            onRefreshNodes={posePinActions.onRefreshNodes}
             onChange={commitPoseGraph}
           />
         ) : null}
