@@ -1,0 +1,484 @@
+/**
+ * The node API: every node a Code class can call as a function (`Engine.<Namespace>.<function>`),
+ * built from the node registry with the graph compiler itself, so a function does exactly what its
+ * node does in a graph.
+ *
+ * For each node, a tiny function graph is compiled: an entry, one argument node per data input (in
+ * pin order), the node, and a return node on each exec output (a pure node returns from the entry).
+ * The compiled entry becomes `function (ctx, __arg_0, …)`, wrapped with the module-scope helpers its
+ * code hoisted, so each function is a self-contained expression. Nothing but the registry's own
+ * code generation reaches the text: no asset data is read.
+ */
+import type { TrustGateKind } from "@haptic/core";
+import { COW_HELPERS, mayBeCowContainer } from "../cow-helpers";
+import { compileGraph } from "../compile";
+import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "../ir";
+import { isPureNode, NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } from "../node-registry";
+import type { PinType } from "../types";
+import { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";
+import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./node-api-variants";
+
+/** A parameter of a node function: a data input of its node, in pin order. */
+export interface NodeApiParam {
+  name: string;
+  /** Whether a call may leave it out: it then has the value the pin has unwired (its default, or Self). */
+  optional: boolean;
+  /** The pin's type as code reads it: `Float`, `Vector3`, `Actor`, `String[]`, `any`. */
+  type: string;
+}
+
+/** One function of the node API, and the metadata completions and the reference page read. */
+export interface NodeApiFunction {
+  /** The node's catalog id. */
+  id: string;
+  /** The node's title, as Add Node shows it. */
+  title: string;
+  namespace: string;
+  name: string;
+  params: NodeApiParam[];
+  /**
+   * What it returns: `void` with no data outputs, the output's type with one, else an object type
+   * keyed by the outputs' camelCase names (`fields`).
+   */
+  returns: string;
+  /** The result object's keys when it has several outputs; empty otherwise. */
+  fields: string[];
+  description: string;
+  /** Whether it waits (a latent node): it returns a Promise to `await`. */
+  async: boolean;
+  /** The Workspace Trust kind a Code asset calling it needs besides `code`, if the node is trust-gated. */
+  trust?: TrustGateKind;
+  /** The function as a self-contained JavaScript expression: `(ctx, arg0, …) => result`. */
+  source: string;
+  /** Whether its code reads the script context: pure math does not, so it runs outside a call too. */
+  usesContext: boolean;
+}
+
+/** A registry node that has no function, and why. */
+export interface NodeApiExclusion {
+  id: string;
+  title: string;
+  reason: string;
+}
+
+export interface NodeApi {
+  functions: NodeApiFunction[];
+  excluded: NodeApiExclusion[];
+  /** The `__latent` driver line the async functions read, declared once in a module that holds any. */
+  latentDriver: string;
+}
+
+const ENTRY_TYPE = "nodeApi.entry";
+const ARGUMENT_TYPE = "nodeApi.argument";
+const RETURN_TYPE = "nodeApi.return";
+const NODE_ID = "node";
+
+/** The parameter a function's `index`th argument arrives in; `__arg_` keeps pure helpers inside the function. */
+function argumentName(index: number): string {
+  return `__arg_${index}`;
+}
+
+/** The three compile roots a node function's graph is built from; registered only for this compile. */
+const API_NODES: readonly NodeDefinition[] = [
+  {
+    id: ENTRY_TYPE,
+    title: "Node Function",
+    category: "nodeApi",
+    internal: true,
+    pins: () => [{ id: "then", name: "then", kind: "exec", direction: "out", type: { kind: "exec" } }],
+    codegen: () => undefined,
+  },
+  {
+    id: ARGUMENT_TYPE,
+    title: "Argument",
+    category: "nodeApi",
+    internal: true,
+    pure: true,
+    pins: () => [],
+    // An argument left out (`undefined`) is what the pin is unwired: its default, or Self.
+    codegen: (ctx) => {
+      const argument = argumentName(Number(ctx.node.properties.index));
+      return { value: `(${argument} === undefined ? ${ctx.input("fallback")} : ${argument})` };
+    },
+  },
+  {
+    id: RETURN_TYPE,
+    title: "Return",
+    category: "nodeApi",
+    internal: true,
+    pins: () => [],
+    codegen: (ctx) => {
+      const fields = ctx.node.pins.filter((pin) => pin.direction === "in" && pin.kind === "data");
+      // A container leaves the engine shared: code may keep it, so no later graph write mutates it in place.
+      const value = (pin: GraphPin) => {
+        const expression = ctx.input(pin.id);
+        if (!mayBeCowContainer(pin.type)) return expression;
+        ctx.hoist(COW_HELPERS);
+        return `__cowShare(${expression})`;
+      };
+      if (fields.length === 0) ctx.emit("return;");
+      else if (fields.length === 1) ctx.emit(`return ${value(fields[0]!)};`);
+      else ctx.emit(`return { ${fields.map((pin) => `${pin.name}: ${value(pin)}`).join(", ")} };`);
+    },
+  },
+];
+
+/** A pin type as code reads it, for signatures. */
+export function nodeApiTypeName(type: PinType): string {
+  switch (type.kind) {
+    case "bool": return "Bool";
+    case "int": return "Int";
+    case "float": return "Float";
+    case "string": return "String";
+    case "tag": return "Tag";
+    case "vec2": return "Vector2";
+    case "vec3": return "Vector3";
+    case "vec4": return "Vector4";
+    case "rotator": return "Rotator";
+    case "quat": return "Quaternion";
+    case "transform": return "Transform";
+    case "color": return "Color";
+    case "objectRef": return type.classId.replace(/^engine:/, "") || "Object";
+    case "classRef": return `Class<${type.classId.replace(/^engine:/, "") || "Object"}>`;
+    case "assetRef": return `Asset<${type.assetType.replace(/^engine:/, "") || "Asset"}>`;
+    case "structRef": return type.guid.replace(/^engine:/, "") || "Structure";
+    case "enumRef": return type.guid.replace(/^engine:/, "") || "Enum";
+    case "array": return `${nodeApiTypeName(type.element)}[]`;
+    case "map": return `Map<${nodeApiTypeName(type.key)}, ${nodeApiTypeName(type.value)}>`;
+    case "delegate": return "Event";
+    default: return "any";
+  }
+}
+
+/** A copy of `properties` that records the keys code generation reads. */
+function recordingProperties(properties: Record<string, unknown>, reads: Set<string>): Record<string, unknown> {
+  return new Proxy(properties, {
+    get(target, key, receiver) {
+      if (typeof key === "string") reads.add(key);
+      return Reflect.get(target, key, receiver) as unknown;
+    },
+    has(target, key) {
+      if (typeof key === "string") reads.add(key);
+      return Reflect.has(target, key);
+    },
+  });
+}
+
+/**
+ * Property reads that do not change what a node function does: a literal default (every input
+ * arrives as an argument) and the node's authored title (null-access messages).
+ */
+function isNeutralProperty(key: string): boolean {
+  return key.startsWith("default:") || key === "title" || key === "developmentOnly";
+}
+
+/**
+ * Why a node has no function, decided before compiling it, or null. Each rule names what code
+ * writes instead.
+ */
+function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string | null {
+  if (def.internal) return "A compile root for tools, offered nowhere.";
+  if (def.editorOnly) return "Editor only: games never run this node.";
+  const categoryReason = NODE_API_EXCLUDED_CATEGORIES[def.category];
+  if (categoryReason) return categoryReason;
+  if (def.trustGate === "executeScript") return "Execute Script: write the code itself.";
+  // Animation Graph nodes run in the graph's own scripts; an Actor reaches its Animation Graph component's.
+  if (def.id.startsWith("anim.") && !def.id.startsWith("anim.actor.")) {
+    return "Animation Graph scripts only (state facts, transition rules, poses), which a Code class is not.";
+  }
+  if (def.id === "debug.reportCommand") return "Debug Command Classes only, which a Code class cannot be.";
+  if (def.structuredFlow) return "Flow control: use if, switch, loops and await.";
+  const execIn = pins.filter((pin) => pin.kind === "exec" && pin.direction === "in");
+  const execOut = pins.filter((pin) => pin.kind === "exec" && pin.direction === "out");
+  if (execIn.length === 0 && execOut.length > 0) return "An event: a Code class reacts to it with a method.";
+  if (execIn.length > 1) return "Several exec inputs: each starts something different.";
+  const outs = execOut.map((pin) => pin.id).sort().join(",");
+  if (execOut.length > 1 && outs !== "completed,failed") {
+    return "Several exec outputs that are not Completed and Failed: one return value cannot say which ran.";
+  }
+  const data = pins.filter((pin) => pin.kind === "data");
+  if (data.some((pin) => pin.direction === "in" && pin.reference === "required")) {
+    return "Writes a variable passed by reference.";
+  }
+  if (data.some((pin) => pin.direction === "in" && pin.type.kind === "delegate")) {
+    return "Takes an Event (a graph delegate), which code cannot pass.";
+  }
+  if (data.some((pin) => pin.type.kind === "pose" || pin.type.kind === "frame")) {
+    return "An Animation Graph pose node: poses are not values.";
+  }
+  return null;
+}
+
+/** What a node's code generation does besides emitting code: read properties, run outputs separately. */
+function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string>; runsOutputs: boolean } {
+  const reads = new Set<string>();
+  let runsOutputs = false;
+  const probe: CodegenContext = {
+    graph: { id: "probe", kind: "function", nodes: [], edges: [] },
+    node: { ...node, properties: recordingProperties(node.properties, reads) },
+    indent: "  ",
+    input: () => "undefined",
+    reference: () => "undefined",
+    continueIf: () => undefined,
+    branch: () => undefined,
+    runOutputIf: () => { runsOutputs = true; },
+    isWired: () => true,
+    isOutputWired: () => true,
+    hasOutputConsumer: () => true,
+    output: (name) => `_probe_${name}`,
+    emit: () => undefined,
+    hoist: () => undefined,
+    requestAsync: () => undefined,
+  };
+  try {
+    def.codegen(probe);
+    def.codegenUnboxed?.(probe);
+  } catch {
+    // A node that cannot generate code for a probe still compiles below, or is excluded there.
+  }
+  return { reads, runsOutputs };
+}
+
+/** The graph of one node function: entry → node → a return on each exec output. */
+function functionGraph(def: NodeDefinition, properties: Record<string, unknown>, pins: GraphPin[]): LogicGraph {
+  const node: GraphNode = { id: NODE_ID, typeId: def.id, position: { x: 0, y: 0 }, pins, properties };
+  const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
+  const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
+  const nodes: GraphNode[] = [
+    { id: "entry", typeId: ENTRY_TYPE, position: { x: 0, y: 0 }, pins: API_NODES[0]!.pins({}), properties: {} },
+    node,
+  ];
+  const edges: GraphEdge[] = [];
+  const edge = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
+    edges.push({ id: `${sourceNodeId}.${sourcePinId}>${targetNodeId}.${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+  inputs.forEach((pin, index) => {
+    nodes.push({
+      id: `arg${index}`,
+      typeId: ARGUMENT_TYPE,
+      position: { x: 0, y: 0 },
+      pins: [
+        // Never wired: the compiler gives it the node pin's unwired value (catalog default, type default or Self).
+        { ...pin, id: "fallback", name: "fallback", direction: "in", subject: false },
+        { id: "value", name: "value", kind: "data", direction: "out", type: pin.type },
+      ],
+      properties: { index },
+    });
+    edge(`arg${index}`, "value", NODE_ID, pin.id);
+  });
+  const returnNode = (id: string): GraphNode => ({
+    id,
+    typeId: RETURN_TYPE,
+    position: { x: 0, y: 0 },
+    pins: [
+      { id: "execIn", name: "execIn", kind: "exec", direction: "in", type: { kind: "exec" } },
+      ...outputs.map((pin, index): GraphPin => ({
+        id: `out${index}`, name: pinFieldName(pin.name), kind: "data", direction: "in", type: pin.type,
+      })),
+    ],
+    properties: {},
+  });
+  const execIn = pins.find((pin) => pin.kind === "exec" && pin.direction === "in");
+  const execOuts = pins.filter((pin) => pin.kind === "exec" && pin.direction === "out");
+  // A pure node returns from the entry; a node that runs returns from each exec output (none: it returns nothing).
+  const returns: Array<{ pin: GraphPin | null; node: GraphNode }> = execIn && execOuts.length > 0
+    ? execOuts.map((pin) => ({ pin, node: returnNode(`return_${pin.id}`) }))
+    : execIn ? [] : [{ pin: null, node: returnNode("return") }];
+  for (const { pin, node: ret } of returns) {
+    nodes.push(ret);
+    edge(pin ? NODE_ID : "entry", pin ? pin.id : "then", ret.id, "execIn");
+    outputs.forEach((output, index) => edge(NODE_ID, output.id, ret.id, `out${index}`));
+  }
+  if (execIn) edge("entry", "then", NODE_ID, execIn.id);
+  return { id: "nodeApi", kind: "function", nodes, edges };
+}
+
+/** The latent driver line every waiting entry's module declares; the node API declares it once. */
+const LATENT_DRIVER_PREFIX = "var __latent = ";
+
+/**
+ * The compiled entry as an expression: its hoisted helpers, then the function. A latent function
+ * reads the module's one `__latent` driver (`NodeApi.latentDriver`) instead of declaring its own.
+ */
+function functionSource(source: string, parameterCount: number, latent: { driver: string }): string {
+  const lines = source.split("\n").filter((line) => line !== "");
+  // The compiler's first line is the module's `//# sourceURL`; the Code module has its own.
+  if (lines[0]?.startsWith("//# sourceURL=")) lines.shift();
+  const driver = lines.findIndex((line) => line.startsWith(LATENT_DRIVER_PREFIX));
+  if (driver >= 0) latent.driver = lines.splice(driver, 1)[0]!;
+  const header = lines.findIndex((line) => line.startsWith("export function "));
+  if (header < 0) throw new Error("The node function compiled without an entry.");
+  const parameters = ["ctx", ...Array.from({ length: parameterCount }, (_, index) => argumentName(index))].join(", ");
+  lines[header] = `return function (${parameters}) {`;
+  return ["(() => {", ...lines.map((line) => `  ${line}`), "})()"].join("\n");
+}
+
+/** Whether a compiled function only rebuilds or reads back its arguments: a plain Make, Break or pass-through. */
+function isPlainRecord(source: string): boolean {
+  // Pooled constants are the defaults of arguments left out; anything else hoisted is work.
+  const code = source.replace(/return function \(ctx[^)]*\)/, "").replace(/^ *var __c_\w+ = Object\.freeze\(.*\);$/gm, "");
+  if (/\bctx\b|\bvar /.test(code)) return false;
+  const returned = /\n\s*return (.*);\n\s*\}\n\}\)\(\)$/.exec(source)?.[1];
+  if (!returned) return false;
+  // A value several outputs read is memoized per statement; unwrap the memos and redundant parentheses.
+  let text = returned;
+  for (let previous = ""; previous !== text;) {
+    previous = text;
+    text = text
+      .replace(/\(__memo_(\d+)_at === __stmt \? __memo_\1_v : \(__memo_\1_v = ([^,]*), __memo_\1_at = __stmt, __memo_\1_v\)\)/g, "$2")
+      .replace(/\(__arg_(\d+) === undefined \? [^:?]+ : __arg_\1\)/g, "__arg_$1")
+      .replace(/\((\(*__arg_\d+(?:\.\w+)?\)*)\)/g, "$1")
+      .replace(/^\((.*)\)$/, "$1");
+  }
+  const value = String.raw`\(*__arg_\d+\)*(?:\.\w+)?\)*`;
+  return new RegExp(String.raw`^(?:${value}|\{ (?:\w+: ${value}(?:, )?)+ \})$`).test(text);
+}
+
+/** Whether a function's code reads `ctx` anywhere but its own parameter lists. */
+function readsContext(source: string): boolean {
+  return /\bctx\b/.test(source.replace(/function \(ctx(?:, __arg_\d+)*\)/g, "").replace(/__form\d+\(ctx,/g, "("));
+}
+
+type Compiled = { source: string; async: boolean; trust?: TrustGateKind };
+
+function compileNodeFunction(
+  registry: NodeRegistry,
+  def: NodeDefinition,
+  properties: Record<string, unknown>,
+  label: string,
+  latent: { driver: string },
+): Compiled {
+  const pins = def.pins(properties);
+  const graph = functionGraph(def, properties, pins);
+  const result = compileGraph(graph, { assetGuid: "haptic-node-api", registry, className: label, exportName: "run" });
+  const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in").length;
+  const trust = trustGateOf(def, { properties });
+  return {
+    source: functionSource(result.source, inputs, latent),
+    async: result.isAsync,
+    ...(trust ? { trust } : {}),
+  };
+}
+
+/**
+ * Builds the node API from `source` (the default node registry). Deterministic: the same registry
+ * gives the same functions, in registry order, and the same exclusions.
+ */
+export function buildNodeApi(source: NodeRegistry): NodeApi {
+  const registry = new NodeRegistry();
+  registry.registerAll(source.list());
+  registry.registerAll(API_NODES);
+  const functions: NodeApiFunction[] = [];
+  const excluded: NodeApiExclusion[] = [];
+  const exclude = (def: NodeDefinition, reason: string) => excluded.push({ id: def.id, title: def.title, reason });
+  const latent = { driver: "" };
+  for (const def of source.list()) {
+    const namespace = NODE_API_NAMESPACES[def.category];
+    let pins: GraphPin[];
+    const pinReads = new Set<string>();
+    try {
+      pins = def.pins(recordingProperties({}, pinReads));
+    } catch {
+      exclude(def, "Its pins come from node properties.");
+      continue;
+    }
+    const rule = ruleExclusion(def, pins);
+    if (rule) {
+      exclude(def, rule);
+      continue;
+    }
+    if (!namespace) {
+      exclude(def, `Category ${def.category} has no namespace.`);
+      continue;
+    }
+    const name = camelCaseName(def.title);
+    const label = `Engine.${namespace}.${name}`;
+    const variant = NODE_API_VARIANTS[def.id];
+    if (variant) {
+      functions.push(variantFunction(registry, def, variant, namespace, name, label, latent));
+      continue;
+    }
+    const node: GraphNode = { id: NODE_ID, typeId: def.id, position: { x: 0, y: 0 }, pins, properties: {} };
+    const probe = probeCodegen(def, node);
+    if (probe.runsOutputs) {
+      exclude(def, "Runs its outputs at different times, which one return value cannot express.");
+      continue;
+    }
+    const configuredBy = [...new Set([...pinReads, ...probe.reads])].filter((key) => !isNeutralProperty(key)).sort();
+    if (configuredBy.length > 0) {
+      exclude(def, `Configured by node properties (${configuredBy.join(", ")}), which a call cannot set.`);
+      continue;
+    }
+    let compiled: Compiled;
+    try {
+      compiled = compileNodeFunction(registry, def, {}, label, latent);
+    } catch (error) {
+      exclude(def, `Does not compile on its own: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    if (isPlainRecord(compiled.source)) {
+      exclude(def, "Only builds or reads an object from its inputs: use an object literal or property access.");
+      continue;
+    }
+    functions.push(describe(def, pins, namespace, name, compiled));
+  }
+  return { functions, excluded, latentDriver: latent.driver };
+}
+
+function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: string, name: string, compiled: Compiled): NodeApiFunction {
+  const params = pins.filter((pin) => pin.kind === "data" && pin.direction === "in")
+    .map((pin) => ({
+      name: pinFieldName(pin.name),
+      type: nodeApiTypeName(pin.type),
+      optional: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
+    }));
+  const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
+  const fields = outputs.length > 1 ? outputs.map((pin) => pinFieldName(pin.name)) : [];
+  const returns = outputs.length === 0
+    ? "void"
+    : outputs.length === 1
+      ? nodeApiTypeName(outputs[0]!.type)
+      : `{ ${outputs.map((pin) => `${pinFieldName(pin.name)}: ${nodeApiTypeName(pin.type)}`).join(", ")} }`;
+  return {
+    id: def.id,
+    title: def.title,
+    namespace,
+    name,
+    params,
+    returns,
+    fields,
+    description: def.description?.trim() || def.title,
+    async: compiled.async,
+    ...(compiled.trust ? { trust: compiled.trust } : {}),
+    source: compiled.source,
+    usesContext: readsContext(compiled.source),
+  };
+}
+
+/** A node whose operand types are node properties: one compile per variant, chosen by the arguments. */
+function variantFunction(
+  registry: NodeRegistry,
+  def: NodeDefinition,
+  variant: NodeApiVariant,
+  namespace: string,
+  name: string,
+  label: string,
+  latent: { driver: string },
+): NodeApiFunction {
+  const compiled = variant.properties.map((properties) => {
+    const pins = def.pins(properties);
+    return { pins, compiled: compileNodeFunction(registry, def, properties, label, latent) };
+  });
+  const first = compiled[0]!;
+  const described = describe(def, first.pins, namespace, name, first.compiled);
+  const source = variantDispatcher(compiled.map(({ pins, compiled: entry }) => ({
+    kinds: pins.filter((pin) => pin.kind === "data" && pin.direction === "in").map((pin) => pin.type.kind),
+    source: entry.source,
+  })));
+  return {
+    ...described,
+    params: described.params.map((param) => ({ ...param, type: variant.paramType })),
+    returns: variant.returnType,
+    source,
+    usesContext: readsContext(source),
+  };
+}
