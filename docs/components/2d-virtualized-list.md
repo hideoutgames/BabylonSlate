@@ -17,7 +17,7 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 | Fill Weight | Weight for sharing the leftover space with other Fill siblings. Default 1. |
 | Gap | Space between items, in layer units. |
 | Horizontal Alignment, Vertical Alignment | No effect. Items sit on the item grid. |
-| Padding Left, Padding Right, Padding Top, Padding Bottom | Space between the window edge and the items, in layer units. |
+| Padding | Space between the window edge and the items, in layer units. |
 | Scroll Axis | Vertical or Horizontal. Default Vertical. |
 | Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
 | Item Class | The **SceneLayerActor** Class to create for each item. None by default. |
