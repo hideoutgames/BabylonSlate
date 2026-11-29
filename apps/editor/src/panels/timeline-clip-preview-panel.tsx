@@ -22,6 +22,7 @@ import { editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } 
 import { createCanvasResizeGuard } from "../lib/canvas-resize-guard";
 import { modelSlotMaterialGuidsFromPayloads, overlayTextureGuidsFromScene } from "../lib/play-content";
 import { composeTimelineProxyPreview, timelineProxyGizmoEdit, timelineProxyPreviewScene } from "../lib/timeline-proxy-scene";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 /**
  * Viewport window of a 2D or 3D Timeline Clip asset: an editor-only preview
@@ -198,9 +199,10 @@ function ClipPreview(_props: IDockviewPanelProps) {
     if (engineRef.current) syncEditorPlayState(engineRef.current, editorViewportPausedForSession({ playing, preparing }));
   }, [playing, preparing, engineEpoch]);
 
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   useEffect(() => {
-    engineRef.current?.setRenderSettings(projectDocument?.settings.render ?? {});
-  }, [projectDocument?.settings.render, engineEpoch]);
+    if (renderSettings) engineRef.current?.setRenderSettings(renderSettings);
+  }, [renderSettings, engineEpoch]);
 
   // The document or an unkeyed change: the proxies at the playhead.
   useEffect(() => {

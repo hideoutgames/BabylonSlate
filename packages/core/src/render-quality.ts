@@ -62,7 +62,7 @@ function parseMirrorReflections(value: string | undefined): MirrorReflects | und
 }
 export const LOD_DISTANCE_SCALE_MIN = 0.25;
 export const LOD_DISTANCE_SCALE_MAX = 4;
-/** How many of the water nodes' costly per-pixel terms any Material with water nodes compiles; one level per project tier. */
+/** How many of the water nodes' costly per-pixel terms any Material with water nodes compiles; one level per quality tier. */
 export type WaterShadingDetail = "low" | "medium" | "high" | "ultra";
 export const WATER_SHADING_DETAILS: readonly WaterShadingDetail[] = ["low", "medium", "high", "ultra"];
 /** sky = environment only; screenSpace marches the scene copy; planar mirrors flat bodies. */
@@ -448,12 +448,13 @@ export function mergeRenderingQualityOverrides(
     }
   return result;
 }
+/** `start` is the Scalability a session starts from (this device's, or a packaged game's), then Scene and session layers. */
 export function resolveRenderingQuality(
-  project: { quality?: RenderingQuality; shadows?: ShadowOverrides } = {},
+  start: { quality?: RenderingQuality; shadows?: ShadowOverrides } = {},
   scene: ShadowOverrides = {},
   session: QualityOverrides = {},
 ): EffectiveRenderingQuality {
-  const base = normalizeRenderingQuality(project.quality);
+  const base = normalizeRenderingQuality(start.quality);
   return {
     ...normalizeRenderingQuality({
       resolution: mergeQualityValues(base.resolution, session.resolution),
@@ -469,7 +470,7 @@ export function resolveRenderingQuality(
     shadows: normalizeShadowSettings(
       mergeQualityValues(
         mergeQualityValues(
-          normalizeShadowSettings(project.shadows),
+          normalizeShadowSettings(start.shadows),
           normalizeShadowOverrides(scene),
         ),
         normalizeShadowOverrides(session.shadows),
@@ -548,17 +549,18 @@ export function qualitySettingPatch<G extends QualityGroup>(
 /** Session overrides survive scene changes; creating a new Play session resets them. */
 export class RenderingQualitySession {
   overrides: QualityOverrides = {};
-  project: { quality?: RenderingQuality; shadows?: ShadowOverrides };
+  /** The Scalability the session started with; `quality reset` returns to it. */
+  start: { quality?: RenderingQuality; shadows?: ShadowOverrides };
   scene: ShadowOverrides;
   constructor(
-    project: { quality?: RenderingQuality; shadows?: ShadowOverrides } = {},
+    start: { quality?: RenderingQuality; shadows?: ShadowOverrides } = {},
     scene: ShadowOverrides = {},
   ) {
-    this.project = project;
+    this.start = start;
     this.scene = scene;
   }
   effective(): EffectiveRenderingQuality {
-    return resolveRenderingQuality(this.project, this.scene, this.overrides);
+    return resolveRenderingQuality(this.start, this.scene, this.overrides);
   }
   execute(
     group?: QualityGroup,

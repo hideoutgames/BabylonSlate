@@ -84,6 +84,7 @@ import {
   useOpenDocumentsOfKinds,
 } from "../lib/use-open-documents-of-kinds";
 import { physicsWorldFromOpenDocuments } from "./add-component-catalog";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 /**
  * Full-size Prefab viewport for class documents. Sibling of Graph in the
@@ -235,9 +236,10 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   } = usePlay();
   const [sharedEngine, setSharedEngine] = useState<AbstractEngine | null>(null);
   const [engineEpoch, setEngineEpoch] = useState(0);
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   useEffect(() => {
-    engineRef.current?.setRenderSettings(projectDocument?.settings.render ?? {});
-  }, [projectDocument?.settings.render, engineEpoch]);
+    if (renderSettings) engineRef.current?.setRenderSettings(renderSettings);
+  }, [renderSettings, engineEpoch]);
   const { setSelectedMemberId, setSelectedNodeIds } = useGraphEditing();
   // A picked component or Prefab Root takes the Inspector, so it also leaves
   // the canvas and Class member selection, as a pick in the Components tree does.

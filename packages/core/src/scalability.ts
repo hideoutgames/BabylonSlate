@@ -120,7 +120,7 @@ function selectedFields(patch: Record<string, unknown>, normalized: Record<strin
 
 /** One session owner for graphs, game settings UI and console commands. No engine objects. */
 export class ScalabilitySession {
-  private readonly project: RuntimeRenderingSettings;
+  private readonly start: RuntimeRenderingSettings;
   private readonly submit: (transaction: ScalabilityTransaction) => void;
   private readonly quality: RenderingQualitySession;
   private visualOverrides: RenderSettingsPatch = {};
@@ -139,9 +139,9 @@ export class ScalabilitySession {
     submit: (transaction: ScalabilityTransaction) => void = () => {},
   ) {
     this.submit = submit;
-    this.project = { render: normalizeRenderSettings(render), frameCap: normalizePlayFrameCap(frameCap) };
+    this.start = { render: normalizeRenderSettings(render), frameCap: normalizePlayFrameCap(frameCap) };
     this.scene = structuredClone(scene);
-    this.quality = new RenderingQualitySession(this.project.render, scene.shadowOverrides);
+    this.quality = new RenderingQualitySession(this.start.render, scene.shadowOverrides);
   }
   get overrides(): RenderSettingsPatch {
     const { shadows, ...quality } = this.quality.overrides;
@@ -150,14 +150,14 @@ export class ScalabilitySession {
   }
   get requested(): RuntimeRenderingSettings {
     const { shadows, ...quality } = this.quality.effective();
-    const inherited = mergeRenderSettings(this.project.render, {
+    const inherited = mergeRenderSettings(this.start.render, {
       cel: normalizeCelShadingOverrides(this.scene.celShading),
       environmentLighting: normalizeEnvironmentLightingOverrides(this.scene.environmentLighting),
       effects: normalizeRenderEffectsOverrides(this.scene.effectsOverrides),
     });
     const render = mergeRenderSettings(inherited, this.visualOverrides);
     return { render: { ...render, cel: normalizeCelShadingSettings(render.cel), shadows, quality },
-      frameCap: this.frameCapOverride ?? this.project.frameCap };
+      frameCap: this.frameCapOverride ?? this.start.frameCap };
   }
   snapshot(): ScalabilitySnapshot {
     return structuredClone({ requested: this.requested, effective: this.effective,

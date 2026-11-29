@@ -11,6 +11,7 @@ import { SettingsSection } from "./settings-section";
 import { MacSigningSettings } from "./mac-signing-settings";
 import { AndroidPackagingSettings } from "./android-packaging-settings";
 import { IosSigningSettings } from "./ios-signing-settings";
+import { EngineScalabilitySettings } from "./engine-scalability-settings";
 import { LabelHint, NumberField, SelectableText } from "@haptic/editor-kit";
 import { getBuildIdentity } from "../lib/build-identity";
 import {
@@ -238,6 +239,7 @@ export type EngineSettingsCategoryId =
   | "undo"
   | "debugger"
   | "viewport"
+  | "scalability"
   | "assets"
   | "thumbnails"
   | "templates"
@@ -256,10 +258,13 @@ export function EngineSettingsForm({
   settings,
   onChange,
   categoryId,
+  projectPixelated = false,
 }: {
   settings: EngineSettings;
   onChange: (patch: Partial<EngineSettings>) => void | Promise<void>;
   categoryId: EngineSettingsCategoryId;
+  /** The open project's Upscaling is Pixelated, which the Scalability page notes. */
+  projectPixelated?: boolean;
 }) {
   const identity = getBuildIdentity();
   return (
@@ -376,12 +381,17 @@ export function EngineSettingsForm({
         <DebuggerSettingsFields settings={settings} onChange={onChange} />
       ) : null}
 
+      {categoryId === "scalability" ? (
+        <EngineScalabilitySettings scalability={settings.scalability} pixelated={projectPixelated}
+          onChange={(scalability) => void onChange({ scalability })} />
+      ) : null}
+
       {categoryId === "viewport" ? (
         <>
         <SettingsSection id="renderingOverrides" title="Rendering Overrides">
           <Field orientation="horizontal" className="settings-field">
-            <LabelHint hint="Uses local resolution, texture budget and post-processing in editor previews.">
-              <FieldLabel htmlFor="setting-rendering-overrides">Override Project Rendering</FieldLabel>
+            <LabelHint hint="Editor previews use these resolution, texture budget and post-processing values instead of Scalability's.">
+              <FieldLabel htmlFor="setting-rendering-overrides">Override Scalability</FieldLabel>
             </LabelHint>
             <Switch id="setting-rendering-overrides" checked={settings.renderingOverridesEnabled}
               onCheckedChange={(renderingOverridesEnabled) => void onChange({ renderingOverridesEnabled })} />
@@ -425,7 +435,7 @@ export function EngineSettingsForm({
         </SettingsSection>
         <SettingsSection id="culling" title="Culling">
           <Field orientation="horizontal" className="settings-field">
-            <LabelHint hint="Skips objects hidden behind solid shapes in Scene viewports; Play and exported games follow the project setting.">
+            <LabelHint hint="Skips objects hidden behind solid shapes in Scene viewports; Play and packaged games follow Scalability's Occlusion Culling.">
               <FieldLabel htmlFor="setting-viewport-occlusion-culling">
                 Occlusion Culling
               </FieldLabel>

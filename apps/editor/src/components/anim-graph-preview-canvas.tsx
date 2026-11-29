@@ -31,6 +31,7 @@ import { useProjectState } from "../context/document-context";
 import { useModelSlotMaterials } from "../lib/use-model-slot-materials";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
 import { createPreviewFrameLoop, type PreviewFrameLoop } from "../lib/preview-loop";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 /**
  * Where an Animation the graph plays comes from on the preview Model: one of its own clips, a clip of another Model
@@ -110,6 +111,7 @@ export function AnimGraphPreviewCanvas({
   const zoomDrive = useCallback(() => gesturesRef.current?.zoomDrive, []);
   const play = useOptionalPlay();
   const { projectDocument } = useProjectState();
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const [engine, setEngine] = useState<AbstractEngine | null>(null);
   const [generation, setGeneration] = useState(0);
   const [bonesAttached, setBonesAttached] = useState(false);
@@ -146,9 +148,9 @@ export function AnimGraphPreviewCanvas({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    setSceneRenderSettings(host.scene, projectDocument?.settings.render ?? {});
+    setSceneRenderSettings(host.scene, renderSettings ?? {});
     presenterRef.current?.present({ force: true });
-  }, [projectDocument?.settings.render, generation]);
+  }, [renderSettings, generation]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

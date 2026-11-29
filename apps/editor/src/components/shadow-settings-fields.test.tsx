@@ -18,7 +18,7 @@ function SceneFields({ distance = 200 }: { distance?: number }) {
   const [overrides, setOverrides] = useState<ShadowOverrides>({});
   return (
     <ShadowSettingsFields
-      project={normalizeShadowSettings({ distance })}
+      device={normalizeShadowSettings({ distance })}
       overrides={overrides}
       onChange={setOverrides}
     />
@@ -27,7 +27,7 @@ function SceneFields({ distance = 200 }: { distance?: number }) {
 
 function BudgetFields() {
   const [overrides, setOverrides] = useState<ShadowOverrides>({ maxLocalLights: 16, localLightMode: "manual" });
-  return <ShadowSettingsFields project={normalizeShadowSettings({ localLightMode: "auto" })} overrides={overrides} onChange={setOverrides} />;
+  return <ShadowSettingsFields device={normalizeShadowSettings({ localLightMode: "auto" })} overrides={overrides} onChange={setOverrides} />;
 }
 
 it("preserves the manual count across Auto, reset and shadow disablement", async () => {
@@ -80,7 +80,7 @@ it("offers an 8192 Directional Map Size only, which makes the project's level Cu
   const written: ShadowOverrides[] = [];
   function Fields() {
     const [project, setProject] = useState(() => normalizeShadowSettings({ profile: "ultra" }));
-    return <ShadowSettingsFields project={project}
+    return <ShadowSettingsFields device={project}
       onChange={(next) => { written.push(next); setProject(normalizeShadowSettings(next)); }} />;
   }
   render(<Fields />);
@@ -101,7 +101,7 @@ it("writes a numeric First Cascade Detail of twice the map size, which makes Hig
   const written: ShadowOverrides[] = [];
   function Fields() {
     const [project, setProject] = useState(() => normalizeShadowSettings({ profile: "high" }));
-    return <ShadowSettingsFields project={project}
+    return <ShadowSettingsFields device={project}
       onChange={(next) => { written.push(next); setProject(normalizeShadowSettings(next)); }} />;
   }
   render(<Fields />);
@@ -120,7 +120,7 @@ it("overrides Screen-Space Shadows for a scene and shows the project level", asy
   const written: ShadowOverrides[] = [];
   function Fields() {
     const [overrides, setOverrides] = useState<ShadowOverrides>({});
-    return <ShadowSettingsFields project={normalizeShadowSettings({ profile: "high" })} overrides={overrides}
+    return <ShadowSettingsFields device={normalizeShadowSettings({ profile: "high" })} overrides={overrides}
       onChange={(next) => { written.push(next); setOverrides(next); }} />;
   }
   render(<Fields />);
@@ -139,7 +139,7 @@ it("switches Reflection Shadows for the project, which leaves its level Custom, 
   const written: ShadowOverrides[] = [];
   function ProjectFields() {
     const [project, setProject] = useState(() => normalizeShadowSettings({ profile: "high" }));
-    return <ShadowSettingsFields project={project}
+    return <ShadowSettingsFields device={project}
       onChange={(next) => { written.push(next); setProject(normalizeShadowSettings(next)); }} />;
   }
   const view = render(<ProjectFields />);
@@ -154,7 +154,7 @@ it("switches Reflection Shadows for the project, which leaves its level Custom, 
   // A scene shows Ultra's (on) until it overrides it.
   function SceneFields() {
     const [overrides, setOverrides] = useState<ShadowOverrides>({});
-    return <ShadowSettingsFields project={normalizeShadowSettings({ profile: "ultra" })} overrides={overrides}
+    return <ShadowSettingsFields device={normalizeShadowSettings({ profile: "ultra" })} overrides={overrides}
       onChange={(next) => { written.push(next); setOverrides(next); }} />;
   }
   render(<SceneFields />);

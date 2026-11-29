@@ -62,6 +62,7 @@ import {
 } from "../lib/scene-viewport-load";
 import { viewportProbes } from "../services/runtime-probes";
 import { clipText } from "../lib/diagnostic-info";
+import { useRenderSettings } from "../lib/device-render-settings";
 import { formatSceneLoadReport } from "../lib/scene-load-report";
 import { useViewportNavmesh } from "./use-viewport-navmesh";
 import { useViewportEngine } from "./use-viewport-engine";
@@ -285,8 +286,9 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     selectedActorIdSet.has(actor.id) &&
     actor.components.some((component) => component.classId === "AudioComponent"),
   )));
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const requestedRenderSettingsKey = sceneViewportRenderSettingsKey(
-    projectDocument?.settings.render,
+    renderSettings,
     scene?.settings.celShading,
     scene?.settings.shadowOverrides,
     scene?.settings.environmentLighting,
@@ -597,7 +599,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     try { return engine ? engineAdapterInfo(engine) : null; } catch { return null; }
   };
   const copyLoadDetails = () => {
-    const render = projectDocument?.settings.render;
+    const render = renderSettings;
     const appSettings = getAppSettingsSnapshot().settings;
     return formatSceneLoadReport({
       surface: "Scene Viewport",
@@ -610,7 +612,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       error: sceneLoad.error,
       gpu: sceneLoad.gpu ?? viewportAdapter(),
       details: [
-        `Project rendering: quality ${clipText(JSON.stringify(render?.quality ?? "default"), 160)} · mode ${render?.mode ?? "default"}`,
+        `Rendering: Scalability ${clipText(JSON.stringify(render?.quality ?? "default"), 160)} · mode ${render?.mode ?? "default"}`,
         `Engine Settings: overrides ${appSettings.renderingOverridesEnabled ? "on" : "off"} · hardware scaling ${appSettings.hardwareScalingLevel} · viewport cap ${appSettings.viewportFrameCap} fps · half rate when idle ${appSettings.viewportIdleHalfRate ? "on" : "off"}`,
         `Scene: ${scene?.actors.length ?? 0} actors`,
       ],

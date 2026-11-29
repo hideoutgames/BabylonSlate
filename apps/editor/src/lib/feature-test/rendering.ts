@@ -8,7 +8,6 @@ import {
   lookAtRotation,
   normalizeCelShadingSettings,
   normalizeRenderEffectsSettings,
-  normalizeShadowSettings,
   parseAreaRectLightProperties,
   parseDecalProperties,
   parseDeformerProperties,
@@ -1193,14 +1192,12 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
 function applyRenderSettings(settings: ProjectSettings, lut: string | null): ProjectSettings {
   const render = settings.render;
   const effects = normalizeRenderEffectsSettings(render.effects);
-  const shadows = normalizeShadowSettings(render.shadows);
   return {
     ...settings,
     render: {
       ...render,
       mode: "pbr",
       cel: normalizeCelShadingSettings(render.cel),
-      shadows: { ...shadows, enabled: true },
       effects: {
         ...effects,
         colorPipeline: { mode: "sceneLinear" },

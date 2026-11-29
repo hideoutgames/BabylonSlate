@@ -23,6 +23,7 @@ import {
 import { useOptionalPlay } from "../context/play-context";
 import { useProjectState } from "../context/document-context";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
+import { useRenderSettings } from "../lib/device-render-settings";
 
 /**
  * The Skeleton's rig at rest, with its sockets as markers on their bones. Tap a marker to select its socket; the
@@ -54,6 +55,7 @@ export function SkeletonPreviewCanvas({
   const zoomDrive = useCallback(() => gesturesRef.current?.zoomDrive, []);
   const play = useOptionalPlay();
   const { projectDocument } = useProjectState();
+  const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const [engine, setEngine] = useState<AbstractEngine | null>(null);
   const [previewGeneration, setPreviewGeneration] = useState(0);
   const [bonesAttached, setBonesAttached] = useState(false);
@@ -71,10 +73,10 @@ export function SkeletonPreviewCanvas({
   useEffect(() => {
     const host = hostRef.current;
     if (host) {
-      setSceneRenderSettings(host.scene, projectDocument?.settings.render ?? {});
+      setSceneRenderSettings(host.scene, renderSettings ?? {});
       presenterRef.current?.present({ force: true });
     }
-  }, [projectDocument?.settings.render, previewGeneration]);
+  }, [renderSettings, previewGeneration]);
 
   useEffect(() => {
     setEngine(play?.ensureSharedEngine() ?? null);
