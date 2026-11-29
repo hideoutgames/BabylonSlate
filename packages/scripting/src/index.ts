@@ -6,6 +6,7 @@ export * from "./type-context";
 export * from "./validate";
 export * from "./compiled-nodes";
 export * from "./node-registry";
+export { COW_HELPERS } from "./cow-helpers";
 export * from "./compile";
 export { ANIM_NOTIFY_EVENT, ANIM_NOTIFY_EVENT_TYPE, jsIdent } from "./compile-events";
 export * from "./latent-functions";

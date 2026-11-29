@@ -7,6 +7,7 @@ import { createPureExpressions } from "./pure-expressions";
 import { subjectAccessOf } from "./compile-pin-values";
 import type { CompileAnchor, CompileOptions } from "./compile-types";
 import { collapseReroutes } from "./reroute";
+import { COW_HELPERS } from "./cow-helpers";
 import {
   execSuccessorEdges,
   indexGraph,
@@ -66,6 +67,11 @@ export type CodegenState = {
   readonly linearSelfUpdates: ReadonlySet<string>;
   /** `variables.get` node ids reading an array/map whose value escapes and must be marked shared. */
   readonly sharedContainerReads: ReadonlySet<string>;
+  /**
+   * Array/map data outputs (`<node id>:<pin id>`, Get Variable excluded) that more than one wire
+   * reads: their value is marked shared where it is materialised, so no consumer mutates it in place.
+   */
+  readonly fannedOutContainers: ReadonlySet<string>;
   readonly body: BodyLine[];
   readonly loopStack: LoopFrame[];
   nextLabel: number;
@@ -143,7 +149,7 @@ export function createCodegenState(
   graph = withResolvedPinTypes(collapseReroutes(graph));
   const index = indexGraph(graph);
   const hasExecuteJavaScript = graph.nodes.some((node) => node.typeId === "debug.executeJavaScript");
-  const { linearSelfUpdates, sharedContainerReads } = analyzeContainerOwnership(graph, index);
+  const { linearSelfUpdates, sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(graph, index);
   const hoisted: HoistChunk[] = [];
   const hoistedPureHelpers = new Map<string, string>();
   const hoistPureHelper = (namePrefix: string, source: string): string => {
@@ -166,6 +172,7 @@ export function createCodegenState(
     hasExecuteJavaScript,
     linearSelfUpdates,
     sharedContainerReads,
+    fannedOutContainers,
     body: [],
     loopStack: [],
     nextLabel: 0,
@@ -424,13 +431,14 @@ function sideInputsReadVariable(
 }
 
 /**
- * Identifies linear container self-updates (`SetVar(v, Mutate...(GetVar(v)))`)
- * and `variables.get` reads of containers whose references escape to non-observer nodes.
+ * Identifies linear container self-updates (`SetVar(v, Mutate...(GetVar(v)))`),
+ * `variables.get` reads of containers whose references escape to non-observer nodes,
+ * and other container outputs that several wires read.
  */
 function analyzeContainerOwnership(
   graph: LogicGraph,
   index: GraphIndex,
-): { linearSelfUpdates: Set<string>; sharedContainerReads: Set<string> } {
+): { linearSelfUpdates: Set<string>; sharedContainerReads: Set<string>; fannedOutContainers: Set<string> } {
   const linearSelfUpdates = new Set<string>();
   const linearReadNodes = new Set<string>();
 
@@ -517,7 +525,7 @@ function analyzeContainerOwnership(
     if (node.typeId !== "variables.get") continue;
     if (linearReadNodes.has(node.id)) continue;
     const outPin = findPin(node, "value");
-    if (!outPin || (outPin.type.kind !== "array" && outPin.type.kind !== "map")) continue;
+    if (!outPin || !isContainerType(outPin.type)) continue;
     const outs = index.outgoing(node.id).filter((edge) => edge.sourcePinId === "value");
     const escapes = outs.some((edge) => {
       const target = index.node(edge.targetNodeId);
@@ -528,7 +536,32 @@ function analyzeContainerOwnership(
     if (escapes) sharedContainerReads.add(node.id);
   }
 
-  return { linearSelfUpdates, sharedContainerReads };
+  // One container value read by several consumers has several owners. A linear chain step has
+  // one consumer, so this never touches it; Get Variable reads are handled above.
+  const fannedOutContainers = new Set<string>();
+  for (const node of graph.nodes) {
+    if (node.typeId === "variables.get") continue;
+    for (const pin of node.pins) {
+      if (pin.direction !== "out" || pin.kind !== "data" || !isContainerType(pin.type)) continue;
+      const readers = index.outgoing(node.id).filter((edge) => edge.sourcePinId === pin.id).length;
+      if (readers > 1) fannedOutContainers.add(`${node.id}:${pin.id}`);
+    }
+  }
+
+  return { linearSelfUpdates, sharedContainerReads, fannedOutContainers };
+}
+
+function isContainerType(type: GraphNode["pins"][number]["type"]): boolean {
+  return type.kind === "array" || type.kind === "map";
+}
+
+/**
+ * `expression` marked shared for copy-on-write mutators (`__cowShare`), hoisting the COW helpers:
+ * the value reaches more than one owner, so none may mutate it in place.
+ */
+export function cowShared(s: CodegenState, expression: string): string {
+  if (!s.hoisted.some((chunk) => chunk.source === COW_HELPERS)) s.hoisted.push({ nodeId: "", source: COW_HELPERS });
+  return `__cowShare(${expression})`;
 }
 
 function sharedPureOutputs(graph: LogicGraph, index: GraphIndex, options: CompileOptions): Set<string> {

@@ -188,6 +188,156 @@ describe("COW containers and O(1) value-keyed Map", () => {
     expect(a[9_999]).toBe(10_000);
   });
 
+  function runBeginPlay(source: string): { vars: Map<string, unknown>; stored: Array<[string, unknown]> } {
+    const vars = new Map<string, unknown>();
+    const stored: Array<[string, unknown]> = [];
+    loadEntry(source, "onBeginPlay")({
+      getVariable: (k: string) => vars.get(k),
+      setVariable: (k: string, v: unknown) => { vars.set(k, v); stored.push([k, v]); },
+    });
+    return { vars, stored };
+  }
+
+  it("keeps a Set Variable's Out isolated from a later in-place self-update, and updates in place when Out is unwired", () => {
+    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+    const graph = (outWired: boolean): LogicGraph => ({
+      id: "setOutChain",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "make", "array.make", { count: 1, "default:item0": 1 }),
+        node(registry, "setItems0", "variables.set", arrProp("Items")),
+        node(registry, "setBackup", "variables.set", arrProp("Backup")),
+        node(registry, "getItems", "variables.get", arrProp("Items")),
+        node(registry, "append", "array.append", { "default:item": 2 }),
+        node(registry, "setItems1", "variables.set", arrProp("Items")),
+      ],
+      edges: [
+        edge("x1", "begin", "execOut", "setItems0", "execIn"),
+        edge("d1", "make", "out", "setItems0", "value"),
+        ...(outWired
+          ? [edge("x2", "setItems0", "execOut", "setBackup", "execIn"), edge("d2", "setItems0", "out", "setBackup", "value"),
+            edge("x3", "setBackup", "execOut", "setItems1", "execIn")]
+          : [edge("x2", "setItems0", "execOut", "setItems1", "execIn")]),
+        edge("d3", "getItems", "value", "append", "array"),
+        edge("d4", "append", "out", "setItems1", "value"),
+      ],
+    });
+
+    const wired = compileGraph(graph(true), { assetGuid: "a", registry });
+    expect(wired.source).toContain("__arr_append_cow");
+    const { vars } = runBeginPlay(wired.source);
+    expect(vars.get("Backup")).toEqual([1]);
+    expect(vars.get("Items")).toEqual([1, 2]);
+
+    // Unwired Out: the self-update appends to the array the first Set stored.
+    const unwired = compileGraph(graph(false), { assetGuid: "a", registry });
+    const { vars: plainVars, stored } = runBeginPlay(unwired.source);
+    expect(plainVars.get("Items")).toEqual([1, 2]);
+    expect(stored.map(([k]) => k)).toEqual(["Items", "Items"]);
+    expect(stored[1]![1]).toBe(stored[0]![1]);
+  });
+
+  it("isolates two variables set from one container output when one is later updated in place", () => {
+    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+    const store = node(registry, "store", "functions.call", {
+      classId: "Actor", functionName: "Store", implicitSelf: true,
+      pins: [
+        { name: "P", typeId: "int", container: "array", direction: "in" },
+        { name: "Q", typeId: "int", container: "array", direction: "in" },
+      ],
+    });
+    // "exec": Remove Array Item At's Out feeds Set A and Set B. "call": one Make Array feeds both
+    // arguments of a Call that stores them in A and B. Then A = Append(A, 9).
+    const graph = (source: "exec" | "call"): LogicGraph => ({
+      id: `fanOut_${source}`,
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "make", "array.make", { count: 3, "default:item0": 1, "default:item1": 2, "default:item2": 3 }),
+        node(registry, "getA", "variables.get", arrProp("A")),
+        node(registry, "append", "array.append", { "default:item": 9 }),
+        node(registry, "setA1", "variables.set", arrProp("A")),
+        ...(source === "exec"
+          ? [
+            node(registry, "remove", "array.removeIndex", { "default:index": 0 }),
+            node(registry, "setA0", "variables.set", arrProp("A")),
+            node(registry, "setB", "variables.set", arrProp("B")),
+          ]
+          : [store]),
+      ],
+      edges: [
+        ...(source === "exec"
+          ? [edge("x0", "begin", "execOut", "remove", "execIn"), edge("x1", "remove", "execOut", "setA0", "execIn"),
+            edge("x2", "setA0", "execOut", "setB", "execIn"), edge("x3", "setB", "execOut", "setA1", "execIn"),
+            edge("d0", "make", "out", "remove", "array"), edge("d1", "remove", "out", "setA0", "value"),
+            edge("d2", "remove", "out", "setB", "value")]
+          : [edge("x0", "begin", "execOut", "store", "execIn"), edge("x1", "store", "execOut", "setA1", "execIn"),
+            edge("d1", "make", "out", "store", "P"), edge("d2", "make", "out", "store", "Q")]),
+        edge("d3", "getA", "value", "append", "array"),
+        edge("d4", "append", "out", "setA1", "value"),
+      ],
+    });
+
+    const exec = compileGraph(graph("exec"), { assetGuid: "a", registry });
+    expect(exec.source).toContain("__arr_append_cow");
+    const { vars: execVars } = runBeginPlay(exec.source);
+    expect(execVars.get("B")).toEqual([2, 3]);
+    expect(execVars.get("A")).toEqual([2, 3, 9]);
+
+    const call = compileGraph(graph("call"), { assetGuid: "a", registry });
+    expect(call.source).toContain("__arr_append_cow");
+    const vars = new Map<string, unknown>();
+    loadEntry(call.source, "onBeginPlay")({
+      getVariable: (k: string) => vars.get(k),
+      setVariable: (k: string, v: unknown) => vars.set(k, v),
+      // Stands in for a Function whose graph sets A to P and B to Q.
+      invokeFunction: (_target: unknown, _name: string, args: { P: unknown; Q: unknown }) => {
+        vars.set("A", args.P);
+        vars.set("B", args.Q);
+      },
+    });
+    expect(vars.get("B")).toEqual([1, 2, 3]);
+    expect(vars.get("A")).toEqual([1, 2, 3, 9]);
+  });
+
+  it("isolates Maps shared through a Set Variable's Out or one Map Set output from a later in-place Map Remove", () => {
+    const mapProp = (name: string) => ({ variableName: name, typeId: "int", container: "map", keyTypeId: "string", implicitSelf: true });
+    const graph = (shape: "setOut" | "fanOut"): LogicGraph => ({
+      id: `cowMap_${shape}`,
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "makeMap", "map.make", { count: 0 }),
+        node(registry, "fill", "map.set", { "default:key": "k", "default:value": 1 }),
+        node(registry, "setM0", "variables.set", mapProp("M")),
+        node(registry, "setSnap", "variables.set", mapProp("Snap")),
+        node(registry, "getM", "variables.get", mapProp("M")),
+        node(registry, "remove", "map.remove", { "default:key": "k" }),
+        node(registry, "setM1", "variables.set", mapProp("M")),
+      ],
+      edges: [
+        edge("x0", "begin", "execOut", "fill", "execIn"),
+        edge("d0", "makeMap", "out", "fill", "map"),
+        edge("x1", "fill", "execOut", "setM0", "execIn"),
+        edge("d1", "fill", "out", "setM0", "value"),
+        edge("x2", "setM0", "execOut", "setSnap", "execIn"),
+        shape === "setOut" ? edge("d2", "setM0", "out", "setSnap", "value") : edge("d2", "fill", "out", "setSnap", "value"),
+        edge("x3", "setSnap", "execOut", "remove", "execIn"),
+        edge("x4", "remove", "execOut", "setM1", "execIn"),
+        edge("d3", "getM", "value", "remove", "map"),
+        edge("d4", "remove", "out", "setM1", "value"),
+      ],
+    });
+    for (const shape of ["setOut", "fanOut"] as const) {
+      const compiled = compileGraph(graph(shape), { assetGuid: "a", registry });
+      expect(compiled.source).toContain("__map_cow");
+      const { vars } = runBeginPlay(compiled.source);
+      expect([shape, [...(vars.get("Snap") as Map<string, number>)]]).toEqual([shape, [["k", 1]]]);
+      expect([shape, [...(vars.get("M") as Map<string, number>)]]).toEqual([shape, []]);
+    }
+  });
+
   it("handles self-appendArray(a, a) without infinite looping", () => {
     const arrProp = { variableName: "A", typeId: "int", container: "array", implicitSelf: true };
     const graph: LogicGraph = {
