@@ -46,7 +46,7 @@ A plain-HTTP LAN origin is not a secure context: service workers and the cross-o
 
 ## Device checks for the frame model
 
-CI runs fixed `tick()` frames on software GL and has no 60 or 120 Hz display, so none of the per-frame logic, frame signal or physics interpolation behaviour ([bridge](architecture/bridge.md#frame-signals), [physics](architecture/physics.md#tick-and-sync)) is measured there. After changing it, play the Feature Test starter's main scene on real hardware (Safari Web Inspector attached for the console and timelines) and check each row on each device: the baseline 60 Hz A16 iPad, a 120 Hz ProMotion iPad, and each again in Low Power Mode, where WebKit may throttle animation frames (often to 30 Hz).
+CI runs fixed `tick()` frames on software GL and has no 60 or 120 Hz display, so none of the per-frame logic, frame signal or physics interpolation behaviour ([bridge](architecture/bridge.md#frame-signals), [physics](architecture/physics.md#tick-and-sync)) is measured there. After changing it, play the Feature Test starter's main scene on real hardware (Safari Web Inspector attached for the console and timelines; `possess "Tick Showcase Camera"` in the console frames the Physics zone's tick showcase, with `FT_HUD`'s frame meter over it) and check each row on each device: the baseline 60 Hz A16 iPad, a 120 Hz ProMotion iPad, and each again in Low Power Mode, where WebKit may throttle animation frames (often to 30 Hz).
 
 | Check | Pass |
 | --- | --- |

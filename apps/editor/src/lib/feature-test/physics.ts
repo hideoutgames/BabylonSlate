@@ -2,6 +2,7 @@ import {
   CUSTOM_COLLISION_PRESET,
   DEFAULT_COLLISION_PRESET_ID,
   DEFAULT_COLLISION_PRESETS,
+  lookAtRotation,
   parseRagdollProperties,
   type SerializedActor,
   type SerializedComponent,
@@ -889,6 +890,11 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
       body(`${id}-body`, "dynamic"),
     ]));
   }
+  // `possess "Tick Showcase Camera"` frames the three from the front, to judge them on a device.
+  const tickView = at(-3, 2.6, 3);
+  add(actor("ft-phys-tick-camera", "Tick Showcase Camera", tf(tickView, { rotation: lookAtRotation(tickView, at(-3, 1.4, 7.5)) }), [
+    comp("ft-phys-tick-camera-cam", "CameraComponent", { fieldOfView: 60, farClip: 60 }),
+  ]));
 
   // Kinematic: a scripted sweeper stirs balls inside a static triangle-mesh ring.
   // Captioned 0.5 m further forward so the text clears the ring wall.
