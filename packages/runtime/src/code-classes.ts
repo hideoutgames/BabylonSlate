@@ -32,6 +32,8 @@ type CodeEntry = {
 export interface CodeClassHost {
   /** `classId` and its ancestors, nearest first. */
   ancestry(classId: string): readonly string[];
+  /** Registers a Code Global Event binding for `self` (`ScriptHost`); returns its unbind. */
+  bindGlobalEvent?(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void;
 }
 
 /** The per-object state of a Code instance: the instance and its tick interval accumulator. */
@@ -70,7 +72,16 @@ export class CodeClassTable {
   private constructing: Constructing | null = null;
   private readonly host: CodeClassHost;
   /** The node API's view of the calls in progress (`code-api.ts`), passed to every `__define`. */
-  private readonly api = createCodeApiScope({ stack: this.stack, running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true });
+  private readonly api = createCodeApiScope({
+    stack: this.stack,
+    running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
+    // A handler bound by a call runs on that call's instance, as a call of its own.
+    bindGlobalEvent: (call, guid, handler) => {
+      const self = call.ctx.self;
+      if (!self || !this.host.bindGlobalEvent) return null;
+      return this.host.bindGlobalEvent(self, guid, (args, ctx) => this.run(ctx, call.instance, () => handler(args)));
+    },
+  });
 
   constructor(host: CodeClassHost) {
     this.host = host;

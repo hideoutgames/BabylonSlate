@@ -64,6 +64,10 @@ export interface NodeApiFunction {
   handWritten?: true;
   /** Arguments the compiler passes after the listed parameters (where the call is), never written by code. */
   hiddenParams?: number;
+  /** Takes the runtime's `CodeApiScope` as its last argument (a binding needs the call in progress, not just its context). */
+  passesScope?: true;
+  /** Its TypeScript declaration as written, for a hand-written generic the signature types cannot say. */
+  declaration?: string;
   /** Whether its code holds the project's Tag table (a Tags node): each project compiles its own (`NodeApiOptions.tagRegistry`). */
   projectTags?: true;
 }

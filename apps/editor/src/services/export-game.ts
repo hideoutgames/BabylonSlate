@@ -673,6 +673,7 @@ export async function collectAndExportGame(
       // Engine functions compile as the graphs of this build do: Development Only stripped, the project's Tags.
       stripDevelopmentOnly: !bundleDebugger,
       tagRegistry: params.tagRegistry,
+      globalEvents,
       assetOf: (guid) => {
         const asset = params.assets.find((entry) => entry.guid === guid);
         return asset ? { type: asset.type } : undefined;

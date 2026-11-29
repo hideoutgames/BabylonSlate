@@ -268,6 +268,13 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`getSceneLoadingProgress`](class/get-scene-loading-progress.md)`()` | `Float` | How far the main Scene has loaded, from 0 to 1. |
 | [`getSceneReference`](class/get-scene-reference.md)`()` | `Scene` | Returns the main Scene, or null while no Scene is loaded. |
 
+## GlobalEvents
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| `call(reference: String, fields?: any)` | `void` | Calls a Global Event, as Call Global does, with its fields keyed by name. Code only: no node. |
+| `bind(reference: String, handler: any)` | `() => void` | Receives a Global Event on this object, its fields keyed by name; returns the function that unbinds it. Code only: no node. |
+
 ## GlobalParameters
 
 | Function | Returns | Description |

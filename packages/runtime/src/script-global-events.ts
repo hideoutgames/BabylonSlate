@@ -28,6 +28,11 @@ export interface GlobalEventReceiverSpec {
   readonly extras?: () => ScriptExtras | undefined;
   /** False once the registration has ended without its key being released (a Task finished, a graph replaced). */
   readonly alive?: () => boolean;
+  /**
+   * A Code binding (`Engine.GlobalEvents.bind`): it handles exactly `event`, and runs `run` with the Call's arguments
+   * and a context for `self`, instead of a compiled event entry.
+   */
+  readonly handler?: { readonly event: string; run(args: Record<string, unknown>, ctx: unknown): unknown };
 }
 
 type Receiver = GlobalEventReceiverSpec & {

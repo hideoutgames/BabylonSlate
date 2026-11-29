@@ -485,6 +485,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       const asset = projectService.registry?.getByGuid(guid);
       return asset ? { type: asset.header.type } : undefined;
     },
+    globalEvents: collectGlobalEventCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
     codeClassIds: new Set((projectService.registry?.list() ?? [])
       .filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
   });

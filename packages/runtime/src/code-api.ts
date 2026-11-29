@@ -16,6 +16,11 @@ export interface CodeApiScope {
   resume<T>(saved: CodeApiCall | null, value: T): T;
   /** A latent node function's wait as a Promise, so code can `await` it or chain on it. */
   wait(thenable: PromiseLike<unknown>): Promise<unknown>;
+  /**
+   * `Engine.GlobalEvents.bind`: `handler` receives Global Event `guid` (its arguments keyed by field id) as a call on
+   * the object of the call in progress. Returns the unbind, or null when that call has no object.
+   */
+  bindGlobalEvent(guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
 }
 
 /** A Code call: its context and the instance it runs on. */
@@ -30,6 +35,8 @@ export interface CodeApiCalls {
   readonly stack: readonly CodeApiCall[];
   /** Whether `call` is an `async` Code call that has not finished (the host keeps its context). */
   running(call: CodeApiCall): boolean;
+  /** Binds `handler` for `call`'s object; null when it has none. */
+  bindGlobalEvent?(call: CodeApiCall, guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
 }
 
 export const CODE_API_OUTSIDE_CALL =
@@ -76,6 +83,11 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
         queueMicrotask(clear);
       }
       return value;
+    },
+    bindGlobalEvent(guid, handler) {
+      const call = current();
+      if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
+      return calls.bindGlobalEvent?.(call, guid, handler) ?? null;
     },
     wait(thenable) {
       return new Promise((resolve, reject) => {

@@ -149,6 +149,28 @@ async beginPlay() {
 - A reference the code builds while it runs, such as from a field or by joining text, works in the editor when the asset is loaded, but Haptic cannot know it in advance, so the asset may be missing from an exported game: such a call is a warning.
 - `loadAsset` does not wait: it finds an asset that is already loaded. To load an asset later, as a graph does with **Load Asset (Async)**, use `await Engine.Assets.loadAssetAsync(asset)`.
 
+### Global Events in code
+
+Code calls and receives [Global Events](../assets/global-event.md) by their reference (**Copy Asset Reference** on the Global Event in the **Content Browser**), with the fields as an object keyed by the field names:
+
+```ts
+beginPlay() {
+  Engine.GlobalEvents.bind<{ Points: number }>("assets/Scored.globalevent.hasset#4b1e…", (fields) => {
+    this.score += fields.Points;
+  });
+}
+
+addPoints(points: number) {
+  Engine.GlobalEvents.call("assets/Scored.globalevent.hasset#4b1e…", { Points: points });
+}
+```
+
+- `call` runs the event as **Call Global** does: every receiver, graph or code, in the order they started listening, before the call returns.
+- `bind` makes the object whose method is running receive the event: the handler runs as a call on that object, so `this.ctx` and the engine functions work in it, also after an `await`. It returns a function that stops it. Binding the same handler again does nothing, and the binding ends when the object is destroyed or the code is reloaded. A class with no object, such as a Debug Command, cannot bind.
+- Graphs listen from the moment their object loads; code listens from when it binds, usually in `beginPlay` or `init`. Binding in a constructor is not possible: there is no call in progress yet.
+- The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the **Code** window already. A handler's own parameter types cannot be checked.
+- A reference written in the call is part of the class, as for `loadAsset`; one built while the code runs is a warning.
+
 ### Math
 
 In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.
@@ -160,7 +182,7 @@ Some nodes have no function, because code already has a way to do it or because 
 - Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods.
 - Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
 - Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes, **Math Expression** and the Save Game field nodes, and nodes that write a variable passed by reference, such as the seeded **Random** nodes.
-- Global Event nodes, Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Global Event nodes (use `Engine.GlobalEvents`, above), Animation Graph nodes, editor-only nodes and nodes that extensions add.
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
 

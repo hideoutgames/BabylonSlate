@@ -6,6 +6,21 @@ import type { NodeApiFunction } from "./node-api-build";
 
 /** The callee of `loadAsset`, as code writes it. */
 export const LOAD_ASSET_CALL = "Engine.Assets.loadAsset";
+/** The callees of the Global Event functions, as code writes them. */
+export const GLOBAL_EVENT_CALL = "Engine.GlobalEvents.call";
+export const GLOBAL_EVENT_BIND = "Engine.GlobalEvents.bind";
+
+/**
+ * What a Global Event function knows of the events it may name, written by the compiler as its hidden argument (a
+ * JSON literal): one event, for a literal reference, or every event of the project, for a reference built at runtime.
+ * `kind` is what a value must be (`number`, `string`, `boolean`, `vector`, `object`, `reference`, `array`, `map`,
+ * `any`); `type` names it in messages.
+ */
+export interface GlobalEventTable {
+  guid: string;
+  name: string;
+  fields: Array<{ id: string; name: string; kind: string; type: string }>;
+}
 
 /**
  * `Engine.Assets.loadAsset(reference, type?)`: the value an asset or class pin holds for the asset an Asset
@@ -30,6 +45,90 @@ const LOAD_ASSET_SOURCE = `(() => {
   };
 })()`;
 
+/**
+ * The shared part of the Global Event functions: the event a reference names in the compiler's table (one event, or a
+ * list), the kind of a value, and the error each problem throws (with where the call is).
+ */
+const GLOBAL_EVENT_PRELUDE = `
+  const fail = (fn, message, where) => { throw new Error("Engine.GlobalEvents." + fn + ": " + message + (where ? " (" + where + ")" : "") + "."); };
+  const eventOf = (fn, reference, table, where) => {
+    const text = typeof reference === "string" ? reference.trim() : "";
+    const hash = text.lastIndexOf("#");
+    const guid = (hash >= 0 ? text.slice(hash + 1) : text).trim();
+    const label = (hash >= 0 ? text.slice(0, hash).trim() : "") || guid || JSON.stringify(String(reference));
+    const events = Array.isArray(table) ? table : table ? [table] : [];
+    const event = guid ? events.find((entry) => entry.guid === guid) : undefined;
+    if (!event) fail(fn, label + " is not a Global Event", where);
+    return event;
+  };
+  const kindOf = (value) => {
+    if (value === null || value === undefined) return "null";
+    if (Array.isArray(value)) return "array";
+    if (value instanceof Map) return "map";
+    if (typeof value !== "object") return typeof value;
+    if (typeof value.classId === "string" && value.variables instanceof Map) return "reference";
+    return typeof value.x === "number" || typeof value.pitch === "number" ? "vector" : "object";
+  };
+  const fits = (kind, value) => {
+    const actual = kindOf(value);
+    if (kind === "any") return true;
+    if (kind === "reference") return actual === "reference" || actual === "null";
+    if (kind === "object") return actual === "object" || actual === "vector";
+    return actual === kind;
+  };
+  const cowUnique = (globalThis[Symbol.for("haptic.cow.unique")] ??= new WeakSet());
+  const share = (value) => { if (value !== null && typeof value === "object") cowUnique.delete(value); return value; };`;
+
+/**
+ * `Engine.GlobalEvents.call(reference, fields?, table, where)`: Call Global <Name> from code. `fields` is keyed by
+ * field name; every field of the event's current fields must be there with a value of its kind, and no other key, or
+ * the call throws and nothing is delivered. The arguments then go by field id, containers shared, as the Call node's.
+ */
+const GLOBAL_EVENT_CALL_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
+  return function (ctx, reference, fields, table, where) {
+    const event = eventOf("call", reference, table, where);
+    const given = fields === undefined || fields === null ? {} : fields;
+    if (typeof given !== "object" || Array.isArray(given)) fail("call", "Global " + event.name + " takes its fields as an object keyed by field name", where);
+    const names = new Set(event.fields.map((field) => field.name));
+    for (const key of Object.keys(given)) if (!names.has(key)) fail("call", "Global " + event.name + " has no field " + key, where);
+    const args = {};
+    for (const field of event.fields) {
+      if (!Object.prototype.hasOwnProperty.call(given, field.name)) fail("call", "Global " + event.name + " expects " + field.name + " (" + field.type + ")", where);
+      const value = given[field.name];
+      if (!fits(field.kind, value)) fail("call", "Global " + event.name + " expects " + field.name + " (" + field.type + "), not " + kindOf(value), where);
+      args[field.id] = share(value);
+    }
+    ctx.callGlobalEvent(event.guid, args);
+  };
+})()`;
+
+/**
+ * `Engine.GlobalEvents.bind(reference, handler, table, where, scope)`: `handler` receives Global Event calls as a call
+ * on the object running the code, with the fields keyed by name; returns the function that unbinds it. Binding one
+ * handler twice for one event and object binds it once.
+ */
+const GLOBAL_EVENT_BIND_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
+  const bound = new WeakMap();
+  return function (ctx, reference, handler, table, where, scope) {
+    const event = eventOf("bind", reference, table, where);
+    if (typeof handler !== "function") fail("bind", "the handler of Global " + event.name + " is not a function", where);
+    const self = ctx.self;
+    let entries = bound.get(handler);
+    if (!entries) bound.set(handler, entries = []);
+    const existing = entries.find((entry) => entry.guid === event.guid && entry.self === self && entry.live);
+    if (existing) return existing.unbind;
+    const unbind = scope.bindGlobalEvent(event.guid, (args) => {
+      const named = {};
+      for (const field of event.fields) named[field.name] = args[field.id];
+      return handler(named);
+    });
+    if (!unbind) fail("bind", "only a class with an object can receive Global " + event.name, where);
+    const entry = { guid: event.guid, self, live: true, unbind: () => { entry.live = false; unbind(); } };
+    entries.push(entry);
+    return entry.unbind;
+  };
+})()`;
+
 export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
   {
     id: "handwritten:Engine.Assets.loadAsset",
@@ -48,5 +147,45 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     usesContext: true,
     handWritten: true,
     hiddenParams: 1,
+    declaration: "loadAsset<T = unknown>(reference: string, type?: string): T;",
+  },
+  {
+    id: "handwritten:Engine.GlobalEvents.call",
+    title: "Call Global Event",
+    namespace: "GlobalEvents",
+    name: "call",
+    params: [
+      { name: "reference", type: "String", optional: false },
+      { name: "fields", type: "any", optional: true },
+    ],
+    returns: "void",
+    fields: [],
+    description: "Calls a Global Event, as Call Global does, with its fields keyed by name.",
+    async: false,
+    source: GLOBAL_EVENT_CALL_SOURCE,
+    usesContext: true,
+    handWritten: true,
+    hiddenParams: 2,
+    declaration: "call<TFields = Record<string, unknown>>(reference: string, fields?: TFields): void;",
+  },
+  {
+    id: "handwritten:Engine.GlobalEvents.bind",
+    title: "Bind Global Event",
+    namespace: "GlobalEvents",
+    name: "bind",
+    params: [
+      { name: "reference", type: "String", optional: false },
+      { name: "handler", type: "any", optional: false },
+    ],
+    returns: "() => void",
+    fields: [],
+    description: "Receives a Global Event on this object, its fields keyed by name; returns the function that unbinds it.",
+    async: false,
+    source: GLOBAL_EVENT_BIND_SOURCE,
+    usesContext: true,
+    handWritten: true,
+    hiddenParams: 2,
+    passesScope: true,
+    declaration: "bind<TFields = Record<string, unknown>>(reference: string, handler: (fields: TFields) => void): () => void;",
   },
 ];

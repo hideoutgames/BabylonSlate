@@ -27,8 +27,16 @@ const hero = Engine.Assets.loadAsset<Class>("assets/Hero.class.hasset#hero");
 async function spawn() { const actor = await Engine.Actor.spawnActorBlocking(hero); return actor; }
 const at: { x: number; y: number; z: number } = Engine.Transform.getActorLocation();
 const half: number = Math.lerp(0, 10, 0.5) + Math.floor(2.5);
-void spawn; void at; void half;
+Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#scored", { Points: 3 });
+const unbind: () => void = Engine.GlobalEvents.bind<{ Points: number }>("assets/Scored.globalevent.hasset#scored", (fields) => { const points: number = fields.Points; void points; });
+void spawn; void at; void half; void unbind;
 `)).toEqual([]);
+  });
+
+  it("type a Global Event's fields as the code declares them", () => {
+    expect(check(`
+Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#scored", { Points: "three" });
+`)).toEqual([expect.stringMatching(/Type 'string' is not assignable to type 'number'/)]);
   });
 
   it("refuse an asset of another type where a node function takes a Texture", () => {

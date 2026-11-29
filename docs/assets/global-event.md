@@ -37,6 +37,10 @@ When you change the fields or the name, open graphs update their nodes, and Play
 
 A node whose Global Event was deleted keeps its pins and reports an error in **Compiler Results** until you delete or replace it.
 
+## Use it in code
+
+A [Code](../scripting/code.md#global-events-in-code) class calls and receives a Global Event with `Engine.GlobalEvents.call` and `Engine.GlobalEvents.bind`, using the reference **Copy Asset Reference** gives. Code and graphs share one list of receivers.
+
 ## How a call runs
 
 **A receiver can run before its own Begin Play.** An object listens from the moment it loads, so it can receive a Global Event before its own **Begin Play** has run; its Begin Play still runs once, afterwards. If the event depends on setup the object does in Begin Play, do that setup in the receiving graph too, or check a variable that Begin Play sets.
@@ -50,6 +54,7 @@ A node whose Global Event was deleted keeps its pins and reports an error in **C
 
 ## Related
 
+- [Global Events in code](../scripting/code.md#global-events-in-code)
 - [Global Events, Event Dispatchers and Script Interfaces](../scripting/event-dispatchers.md#global-events-event-dispatchers-and-script-interfaces): which one to use.
 - [Call Global Event](../scripting/class/call-global-event.md)
 - [Global Event](../scripting/class/global-event.md)

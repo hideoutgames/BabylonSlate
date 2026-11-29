@@ -103,6 +103,7 @@ function translate(type: string, assetTypes: ReadonlySet<string>): string {
 }
 
 function signature(fn: NodeApiFunction, assetTypes: ReadonlySet<string>): string {
+  if (fn.declaration) return fn.declaration;
   // An optional parameter before a required one (Self Target, then the value) takes `undefined` instead.
   const params = fn.params.map((param, index) => {
     const type = translate(param.type, assetTypes);

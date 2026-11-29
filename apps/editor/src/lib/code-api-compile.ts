@@ -11,7 +11,8 @@
  * anchor moves down with it, so an error still names the line the user wrote.
  */
 import { findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
-import { LOAD_ASSET_CALL, nodeApiModule, type NodeApiFunction } from "@haptic/scripting";
+import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
+import type { GlobalEventField } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 import type { CodeCompileResult } from "./code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
@@ -164,6 +165,112 @@ export interface CodeApiCompileOptions {
   tagRegistry?: TagRegistry;
   /** The project's asset by guid, so a literal Asset Reference to no asset, or to one of another type, is reported. */
   assetOf?: (guid: string) => { type: string } | undefined;
+  /** The project's Global Events with their current fields (the catalog graphs compile against). */
+  globalEvents?: ReadonlyArray<{ guid: string; name: string; fields: readonly GlobalEventField[] }>;
+}
+
+const FIELD_TYPE_NAMES: Readonly<Record<string, string>> = {
+  float: "Float", int: "Int", bool: "Bool", string: "String", name: "Name", text: "Text", tag: "Tag",
+  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color",
+  transform: "Transform", object: "Object Reference", class: "Class", asset: "Asset", struct: "Structure", enum: "Enum",
+};
+
+/** What a field's value must be at runtime (checked shallowly), and its type in words. */
+function fieldKind(field: GlobalEventField): { kind: string; type: string } {
+  const single = FIELD_TYPE_NAMES[field.typeId] ?? field.typeId.charAt(0).toUpperCase() + field.typeId.slice(1);
+  if (field.container === "array") return { kind: "array", type: `${single} Array` };
+  if (field.container === "map") return { kind: "map", type: `${single} Map` };
+  const kinds: Record<string, string> = {
+    float: "number", int: "number", tag: "number", bool: "boolean",
+    string: "string", name: "string", text: "string", class: "string", asset: "string", enum: "string",
+    vec2: "vector", vec3: "vector", vec4: "vector", rotator: "vector", quat: "vector", color: "vector",
+    transform: "object", struct: "object", object: "reference",
+  };
+  return { kind: kinds[field.typeId] ?? "any", type: single };
+}
+
+/** A Global Event as its functions check calls against it. */
+function globalEventTable(event: { guid: string; name: string; fields: readonly GlobalEventField[] }): GlobalEventTable {
+  return { guid: event.guid, name: event.name, fields: event.fields.map((field) => ({ id: field.id, name: field.name, ...fieldKind(field) })) };
+}
+
+/**
+ * The `Engine.GlobalEvents.call` and `bind` calls of a source: their problems, and their hidden arguments in the
+ * stripped code: the event's table (its fields' ids, names and kinds) for a literal reference, every event's for one
+ * built at runtime, and where the call is. With a literal reference and a literal object of fields, a missing or
+ * unknown field name is an error here, before Play; field values' types are checked only when the call runs.
+ */
+function globalEventCalls(
+  stripped: string,
+  parse: CodeApiParse,
+  where: (line: number) => string,
+  catalog: CodeApiCompileOptions["globalEvents"],
+): { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } {
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  const edits: LoadAssetEdit[] = [];
+  const events = catalog ?? [];
+  for (const callee of [GLOBAL_EVENT_CALL, GLOBAL_EVENT_BIND]) {
+    for (const call of findCodeCalls(stripped, callee)) {
+      const problem = (code: string, message: string, severity?: "warning") =>
+        diagnostics.push({ code, message, line: call.line, column: call.column, ...(severity ? { severity } : {}) });
+      const first = call.arguments[0];
+      let table: string;
+      if (first?.literal !== undefined) {
+        const reference = parseAssetReference(first.literal);
+        const event = reference ? events.find((entry) => entry.guid === reference.guid) : undefined;
+        if (!event) {
+          if (catalog) problem("code.global_event_missing", `${first.literal} is not a Global Event of this project.`);
+          table = "null";
+        } else {
+          table = JSON.stringify(globalEventTable(event));
+          const fields = callee === GLOBAL_EVENT_CALL ? call.arguments[1] : undefined;
+          const keys = fields ? objectLiteralKeys(stripped.slice(fields.start, fields.end), parse) : null;
+          if (keys) {
+            const names = new Set(event.fields.map((field) => field.name));
+            for (const key of keys) if (!names.has(key)) problem("code.global_event_fields", `Global ${event.name} has no field ${key}.`);
+            for (const field of event.fields) {
+              if (!keys.includes(field.name)) problem("code.global_event_fields", `Global ${event.name} expects ${field.name} (${fieldKind(field).type}).`);
+            }
+          } else if (callee === GLOBAL_EVENT_CALL && !fields && event.fields.length > 0) {
+            problem("code.global_event_fields", `Global ${event.name} expects ${event.fields.map((field) => `${field.name} (${fieldKind(field).type})`).join(", ")}.`);
+          }
+        }
+      } else {
+        if (first) problem("code.global_event_dynamic", "This Global Event reference is not a literal, so the event may be missing from an exported game.", "warning");
+        table = JSON.stringify(events.map(globalEventTable));
+      }
+      const location = JSON.stringify(where(call.line));
+      // Both take two written arguments (a call's fields may be left out); the table and the location follow.
+      const written = 2;
+      const missing = Math.max(0, written - call.arguments.length);
+      if (call.arguments.length <= written && call.arguments.length > 0) {
+        edits.push({ at: call.close, text: `${", undefined".repeat(missing)}, ${table}, ${location}` });
+      }
+    }
+  }
+  return { diagnostics, edits };
+}
+
+/** The keys of an object literal (`{ a: 1, "b": 2 }`), or null when it is not one or has spread or computed keys. */
+function objectLiteralKeys(text: string, parse: CodeApiParse): string[] | null {
+  let program: AstNode;
+  try {
+    program = parse(`(${text})`) as AstNode;
+  } catch {
+    return null;
+  }
+  const statement = (program.body as AstNode[])[0];
+  const expression = statement?.type === "ExpressionStatement" ? statement.expression as AstNode : undefined;
+  if (expression?.type !== "ObjectExpression") return null;
+  const keys: string[] = [];
+  for (const property of expression.properties as AstNode[]) {
+    if (property.type !== "Property" || property.computed) return null;
+    const key = property.key as AstNode;
+    if (key.type === "Identifier") keys.push(String(key.name));
+    else if (key.type === "Literal") keys.push(String(key.value));
+    else return null;
+  }
+  return keys;
 }
 
 
@@ -256,9 +363,14 @@ export function applyCodeApi(
     }
   }
   const className = entry.className?.trim() || entry.classId;
-  const loads = refs.engine.some((ref) => `Engine.${ref.key}` === LOAD_ASSET_CALL)
+  const loads: { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } = refs.engine.some((ref) => `Engine.${ref.key}` === LOAD_ASSET_CALL)
     ? loadAssetCalls(options.source ?? analysis.stripped, analysis.stripped, (line) => `${className} line ${line}`, options.assetOf)
     : { diagnostics: [], edits: [] };
+  const globals = refs.engine.some((ref) => `Engine.${ref.key}` === GLOBAL_EVENT_CALL || `Engine.${ref.key}` === GLOBAL_EVENT_BIND)
+    ? globalEventCalls(analysis.stripped, parse, (line) => `${className} line ${line}`, options.globalEvents)
+    : { diagnostics: [], edits: [] };
+  loads.diagnostics.push(...globals.diagnostics);
+  loads.edits.push(...globals.edits);
   diagnostics.push(...loads.diagnostics.filter((entry) => entry.severity !== "warning"));
   const math = codeNodeApiMath();
   const engineKeys = new Set(refs.engine.map((ref) => ref.key));

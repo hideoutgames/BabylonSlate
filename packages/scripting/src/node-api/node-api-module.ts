@@ -74,7 +74,7 @@ export function nodeApiModule(
     const names = Array.from({ length: fn.params.length + (fn.hiddenParams ?? 0) }, (_, index) => `a${index}`);
     const params = names.join(", ");
     // A function that never reads the context (pure math) works outside a call too.
-    const args = [fn.usesContext ? "scope.ctx()" : "null", ...names].join(", ");
+    const args = [fn.usesContext ? "scope.ctx()" : "null", ...names, ...(fn.passesScope ? ["scope"] : [])].join(", ");
     const body = `${constant.get(fn)}(${args})`;
     return `(${params}) => ${fn.async ? `scope.wait(${body})` : body}`;
   };
