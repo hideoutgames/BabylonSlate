@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { IndexedAsset } from "@haptic/assets";
+import { MemoryStorageAdapter } from "@haptic/vfs";
+import { classParentLookup } from "../lib/class-asset-lookup";
+import type { MemberReferenceTarget } from "../lib/member-references";
 import { scanMemberReferences, type MemberReferenceRegistry } from "./member-reference-scan";
+import { ProjectService } from "./project-service";
 
 const getHealth = (id: string, classId?: string) => ({
   id,
@@ -85,5 +89,89 @@ describe("scanMemberReferences", () => {
     });
     expect(result).toEqual({ total: 0, byAsset: [], unchecked: 0 });
     expect(readAssetDocument).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A project saved through the real save path, then opened again: the registry
+ * holds only stored headers, and the Class that uses the types was never opened
+ * in this session (at most a restored tab, which is metadata only until shown).
+ */
+describe("scanMemberReferences after the project is reopened", () => {
+  const storage = new MemoryStorageAdapter("documents");
+  let created: ProjectService;
+  let reopened: ProjectService;
+  const paths = {
+    speed: "assets/Types/Speed.enum.hasset",
+    config: "assets/Types/Config.structure.hasset",
+    spinner: "assets/Spinner.class.hasset",
+    probe: "assets/Probe.class.hasset",
+    level: "assets/Level.scene.hasset",
+  };
+  let guids: Record<"speed" | "config", string>;
+
+  beforeAll(async () => {
+    created = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
+    await created.createEmptyProject("Reopen", { kind: "2d" });
+    await created.saveDocument("enum", paths.speed, { kind: "enum", members: [{ name: "Slow", value: 0 }, { name: "Fast", value: 1 }] });
+    await created.saveDocument("structure", paths.config, { kind: "structure", fields: [{ id: "rate", name: "Rate", typeId: "float" }] });
+    const registry = created.registry!;
+    guids = { speed: registry.getByPath(paths.speed)!.header.guid, config: registry.getByPath(paths.config)!.header.guid };
+    const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data: { ...data, __nodeType: type } });
+    await created.saveDocument("graph", paths.spinner, {
+      members: [
+        { id: "mode", kind: "variable", name: "Mode", typeId: "enum", typeClassId: guids.speed, defaultValue: "Slow" },
+        { id: "config", kind: "variable", name: "Config", typeId: "struct", typeClassId: guids.config, defaultValue: { Rate: 2 } },
+      ],
+      nodes: [
+        node("switch", "enum.switch", { enumGuid: guids.speed, members: [{ name: "Slow", value: 0 }, { name: "Fast", value: 1 }] }),
+        node("print", "debug.print", {}),
+      ],
+      edges: [{ id: "e", source: "switch", target: "print", sourceHandle: "case:Fast", targetHandle: "execIn" }],
+    }, { parentClass: "Actor" });
+    // A Save Field node typed by its field, saved without a pin list.
+    await created.saveDocument("graph", paths.probe, {
+      members: [],
+      nodes: [node("set", "saveGame.setField", { fieldId: "saved", fieldName: "Saved", typeId: "enum", typeClassId: guids.speed, "default:value": "Fast" })],
+      edges: [],
+    }, { parentClass: "Actor" });
+    await created.saveDocument("scene", paths.level, {
+      actors: [{ id: "a", name: "Spinner", classId: "Spinner", parentId: null, components: [],
+        properties: { Mode: "Fast", Config: { Rate: 4 } }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
+      settings: {},
+    });
+    reopened = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
+    await reopened.loadCurrentProject();
+  }, 120_000);
+
+  afterAll(() => {
+    created?.dispose();
+    reopened?.dispose();
+  });
+
+  const scan = async (owner: string, target: MemberReferenceTarget) => {
+    const registry = reopened.registry!;
+    const stored = await registry.readAssetDocument(registry.getByPath(owner)!.header.guid);
+    const result = await scanMemberReferences({
+      owner: { path: owner, name: "Owner", content: stored.payload },
+      targets: [target],
+      registry,
+      // The Spinner tab was restored with the project and has not been shown.
+      openDocuments: [{ ref: { path: paths.spinner, label: "Spinner" }, content: null }],
+      parentOf: classParentLookup(registry.list()),
+    });
+    return { byAsset: result.byAsset.map((entry) => [entry.assetName, entry.count]), unchecked: result.unchecked };
+  };
+
+  it("finds an Enum member in a closed Class, a Save Field default and a placed actor's value", async () => {
+    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Fast" }))
+      .toEqual({ byAsset: [["Level", 1], ["Probe", 1], ["Spinner", 1]], unchecked: 0 });
+    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Slow" }))
+      .toEqual({ byAsset: [["Spinner", 1]], unchecked: 0 });
+  });
+
+  it("finds a Structure field in a closed Class's default and a placed actor's value", async () => {
+    expect(await scan(paths.config, { kind: "structField", structGuid: guids.config, fieldName: "Rate" }))
+      .toEqual({ byAsset: [["Level", 1], ["Spinner", 1]], unchecked: 0 });
   });
 });

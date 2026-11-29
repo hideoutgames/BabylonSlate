@@ -1,20 +1,27 @@
 /**
  * Finds the assets that may reference a member and counts the references in
  * them (`member-references.ts`). Candidates are the asset itself, every open
- * document (in its unsaved state), the assets the registry lists as
- * referencing it, and, for a Class, its subclasses and the assets that
- * reference those. Closed candidates are read from storage; one that cannot
- * be read is counted as unchecked instead of failing the delete.
+ * document whose content is loaded (in its unsaved state), the assets whose
+ * stored header dependencies name it (`AssetRegistry.showReferences`), and,
+ * for a Class, its subclasses and the assets that reference those. Targets
+ * that saved dependencies cannot attribute (Save Game fields, Script Interface
+ * methods, Timeline Custom Event Tracks) also read every asset that holds
+ * scripts. Closed candidates, and open tabs not loaded yet (restored tabs are
+ * metadata only until shown), are read from storage; one that cannot be read
+ * is counted as unchecked instead of failing the delete.
  */
 import type { AssetRegistry, IndexedAsset } from "@haptic/assets";
 import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset } from "../lib/class-asset-lookup";
+import { defaultNodeRegistry } from "./graph-hydration";
 import {
   countMemberReferences,
   isDocumentLocalTarget,
   referenceTargetClassId,
   type MemberReferenceDocument,
+  type MemberReferenceOptions,
   type MemberReferenceResult,
+  type MemberReferenceSlot,
   type MemberReferenceTarget,
 } from "../lib/member-references";
 
@@ -43,7 +50,31 @@ export type MemberReferenceScanInput = {
   signal?: AbortSignal;
 };
 
-const SCRIPT_ASSET_TYPES = new Set(["Class", "Scene", "SceneLayer"]);
+const SCRIPT_ASSET_TYPES = new Set(["Class", "Scene", "SceneLayer", "AnimationGraph2D", "AnimationGraph3D"]);
+
+/**
+ * Targets whose users record no dependency on the owning asset: Save Game
+ * field nodes bind to the project default by field id, Call Interface nodes
+ * name the interface only in node data, and Timeline clip dispatcher nodes
+ * name the clip by class id. Their candidates are every asset holding scripts.
+ */
+const UNINDEXED_TARGET_KINDS = new Set<MemberReferenceTarget["kind"]>(["saveField", "interfaceMethod", "timelineTrack"]);
+
+/** Pins from the node catalog, as hydration builds them, for nodes saved without `__pins`. */
+function catalogPins(nodeType: string, data: Record<string, unknown>) {
+  return defaultNodeRegistry().get(nodeType)?.pins(data).map((pin) => ({ id: pin.id, direction: pin.direction, type: pin.type }));
+}
+
+/** Class variables from stored Class headers, for actors whose Class is not among the scanned documents. */
+function headerClassVariables(assets: readonly IndexedAsset[]): (classId: string) => MemberReferenceSlot[] | undefined {
+  const byClass = new Map<string, MemberReferenceSlot[]>();
+  for (const asset of assets) {
+    if (asset.header.type !== "Class") continue;
+    const variables = (asset.header.payload as { variables?: unknown } | undefined)?.variables;
+    if (Array.isArray(variables)) byClass.set(classIdFromClassAsset(asset), variables as MemberReferenceSlot[]);
+  }
+  return (classId) => byClass.get(classId);
+}
 
 function selfClassIdOf(asset: IndexedAsset | undefined): string | undefined {
   return asset?.header.type === "Class" ? classIdFromClassAsset(asset) : undefined;
@@ -60,7 +91,13 @@ export function scanMemberReferences(
   const { owner, targets, registry, signal } = input;
   const ownerAsset = registry?.getByPath?.(owner.path);
   const ownerGuid = ownerAsset?.header.guid ?? owner.path;
-  const options = { parentOf: input.parentOf, deletedFunctionIds: input.deletedFunctionIds };
+  const listed = registry?.list?.() ?? [];
+  const options: MemberReferenceOptions = {
+    parentOf: input.parentOf,
+    deletedFunctionIds: input.deletedFunctionIds,
+    graphPins: catalogPins,
+    classVariables: headerClassVariables(listed),
+  };
   const documents: MemberReferenceDocument[] = [{
     assetGuid: ownerGuid,
     assetName: owner.name,
@@ -70,11 +107,13 @@ export function scanMemberReferences(
   }];
   if (targets.every(isDocumentLocalTarget)) return countMemberReferences(targets, documents, options);
 
-  // Open documents are scanned as they are now, saved or not.
-  const openByPath = new Map(input.openDocuments.map((doc) => [doc.ref.path, doc]));
+  // Open documents are scanned as they are now, saved or not. A restored tab
+  // holds no content until it is shown, so it is read from storage like a closed asset.
+  const loaded = input.openDocuments.filter((doc) => doc.content !== null && doc.content !== undefined);
+  const openByPath = new Map(loaded.map((doc) => [doc.ref.path, doc]));
   const seen = new Set<string>([owner.path]);
-  for (const doc of input.openDocuments) {
-    if (seen.has(doc.ref.path) || doc.content === null || doc.content === undefined) continue;
+  for (const doc of loaded) {
+    if (seen.has(doc.ref.path)) continue;
     seen.add(doc.ref.path);
     const asset = registry?.getByPath?.(doc.ref.path);
     documents.push({
@@ -94,7 +133,7 @@ export function scanMemberReferences(
       for (const inbound of showReferences.call(registry, guid).inbound) candidates.add(inbound);
     };
     referencing(ownerGuid);
-    const assets = registry.list?.() ?? [];
+    const assets = listed;
     // Subclasses inherit the member, so they and the assets that reference them can use it too.
     const classIds = new Set(targets.flatMap((target) => referenceTargetClassId(target) ?? []));
     if (classIds.size > 0 && input.parentOf) {
@@ -106,7 +145,7 @@ export function scanMemberReferences(
         referencing(asset.header.guid);
       }
     }
-    if (input.includeAllScripts) {
+    if (input.includeAllScripts || targets.some((target) => UNINDEXED_TARGET_KINDS.has(target.kind))) {
       for (const asset of assets) if (SCRIPT_ASSET_TYPES.has(asset.header.type)) candidates.add(asset.header.guid);
     }
     for (const guid of [...candidates].sort()) {

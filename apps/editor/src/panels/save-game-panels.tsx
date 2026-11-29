@@ -455,11 +455,10 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
           onCreateKey={(entries) => nextMapKey(selectedField, entries, catalog.schemas, catalog.enumMembers)} />
         {linked ? overridden ? <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" onClick={resetDefault} data-testid="save-game-reset-default">Use Data Definition Default</Button></div> : null
           : <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" aria-label={`Remove ${selectedField.name}`} onClick={() => {
-            // Get and Set Save Field nodes name the field by id; the project default's reach every script.
+            // Get and Set Save Field nodes name the field by id, so every script is checked.
             deleteCheck.requestDelete({
               owner: path ? { path, content: stored } : null,
               targets: [{ kind: "saveField", fieldId: selectedField.id }],
-              includeAllScripts: isDefault,
               label: selectedField.name,
               perform: () => {
                 const fields = stored.fields.filter((field) => field.id !== selectedField.id);
