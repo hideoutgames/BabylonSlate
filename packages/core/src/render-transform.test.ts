@@ -7,8 +7,9 @@ import {
   normalizeRenderTransform,
   renderTransformOf,
   withRenderTransformValues,
+  type RenderTransform2D,
 } from "./render-transform";
-import { normalizeActor } from "./scene";
+import { createActor } from "./scene";
 
 const centred = { minX: -1, maxX: 1, minY: -1, maxY: 1 };
 const close = (actual: readonly number[], expected: readonly number[]) =>
@@ -30,7 +31,7 @@ describe("render transform data", () => {
   });
 
   it("is carried by actor normalization and dropped at defaults", () => {
-    const actor = (renderTransform: unknown) => normalizeActor({ id: "a", classId: "SceneLayerActor", name: "A", parentId: null, components: [], folderId: null, renderTransform });
+    const actor = (renderTransform: unknown) => createActor("a", "A", { renderTransform: renderTransform as RenderTransform2D });
     expect(actor({ rotation: 15 }).renderTransform).toEqual({ translation: [0, 0], rotation: 15, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] });
     expect("renderTransform" in actor({ rotation: 0 })).toBe(false);
   });

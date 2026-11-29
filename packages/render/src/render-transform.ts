@@ -256,8 +256,8 @@ function unitPivotToRef(transform: RenderTransform2D, frameWorld: Matrix, unitRe
   if (!(sx > 1e-12) || !(sy > 1e-12)) return out.copyFrom(Matrix.IdentityReadOnly);
   const scaled: RenderTransformRect = { minX: unitRect.minX * sx, maxX: unitRect.maxX * sx, minY: unitRect.minY * sy, maxY: unitRect.maxY * sy };
   const a: Affine2D = composeRenderTransform(transform, scaled);
-  // Column form S⁻¹ A S: linear [a b; c d] conjugated by diag(sx, sy), translation divided by the scale.
-  return writeAffine(out, a[0], a[1] * sy / sx, a[2] * sx / sy, a[3], a[4] / sx, a[5] / sy);
+  // Column form S⁻¹ A S with A's linear part [[a, c], [b, d]]: b scales by sx / sy, c by sy / sx, translation by 1 / S.
+  return writeAffine(out, a[0], a[1] * sx / sy, a[2] * sy / sx, a[3], a[4] / sx, a[5] / sy);
 }
 
 function writeAffine(out: Matrix, a: number, b: number, c: number, d: number, tx: number, ty: number): Matrix {
