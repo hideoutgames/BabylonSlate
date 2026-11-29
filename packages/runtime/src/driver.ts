@@ -1069,7 +1069,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       tilesets,
     );
     this.hasAnimatedTiles = hasAnimatedTiles(tilemaps, tilesets);
-    if (this.hasAnimatedTiles) this.emit({ type: "tilemapAnimationTime", elapsedMs: this.tilemapAnimationTimeMs });
+    if (this.hasAnimatedTiles) this.emit({ type: "tilemapAnimationTime", elapsedMs: this.tilemapAnimationTimeMs, frameId: 0 });
     this.physics.registerTileContent(tilemaps, tilesets, options.pixelsPerUnit);
   }
 

@@ -1101,6 +1101,8 @@ export type CommandMessage =
   | {
       type: "tilemapAnimationTime";
       elapsedMs: number;
+      /** The snapshot frame the time belongs to, so the renderer shows it with that frame's poses; 0 at a load. */
+      frameId: number;
     }
   | {
       type: "animState";

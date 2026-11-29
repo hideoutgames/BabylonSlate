@@ -54,6 +54,8 @@ const MAX_SPEED_CHANGE_SQUARED = 16;
 const MIN_JUMP_TURN = 1.5e-5;
 /** Rows a renderer never interpolates: Scene Layer actors, placed by layout and scripts in discrete steps, and jumps. */
 const SHOWN_AS_PUBLISHED = SNAPSHOT_FLAG_OVERLAY | SNAPSHOT_FLAG_POSE_JUMP;
+/** Pose fields lerped as they are (position xyz, scale xyz); rotation (3 to 6) takes the shorter-arc nlerp. */
+const POSITION_SCALE_FLOATS = [0, 1, 2, 7, 8, 9] as const;
 /** How far past the newest pose, in pose intervals, a frame may carry its motion while a pose is late; beyond it, motion holds. */
 const MAX_EXTRAPOLATION = 0.5;
 
@@ -104,6 +106,8 @@ export class SnapshotSampler {
   private slotChanged: Uint32Array;
   private slotSpeed: Float64Array;
   private slotTurn: Float64Array;
+  /** Per slot: the decode in which it last moved (interpolated rather than shown as published). */
+  private slotMoved: Uint32Array;
   private decodes = 0;
   /** The time between the decoded pose and the one before, when they are on one timeline; else 0. */
   private span = 0;
@@ -114,6 +118,20 @@ export class SnapshotSampler {
   private poseTickIndex = -1;
   private readonly clock = new SnapshotPresentationClock();
   private shown = 0;
+  /** The frame ids of the last two decoded poses, and where between them the last `present` showed (0 to 1.5). */
+  private previousPoseFrameId = -1;
+  private shownFraction = 1;
+  /**
+   * Where each moving slot's pair starts (`slotFromTime`): the time the last frame drew it at, when a frame drew it
+   * moving since the previous decode, whose drawn pose starts the pair; else its previous pose's time. Pose intervals
+   * need not be even or whole steps: a pair starts where the slot was last drawn, so a frame never needs an older pose.
+   * `slotShownT` is how far along its pair the last `present` drew it.
+   */
+  private slotFromTime: Float64Array;
+  private slotShownT: Float64Array;
+  /** The time the last `present` showed, when one ran since the last decode and before the decoded pose; else 0. */
+  private pairShownTime = 0;
+  private presentedSinceDecode = false;
   private readonly presented: SampledSnapshot;
 
   constructor(maxActors: number) {
@@ -129,6 +147,9 @@ export class SnapshotSampler {
     this.slotChanged = new Uint32Array(Math.max(1, maxActors));
     this.slotSpeed = new Float64Array(Math.max(1, maxActors));
     this.slotTurn = new Float64Array(Math.max(1, maxActors));
+    this.slotMoved = new Uint32Array(Math.max(1, maxActors));
+    this.slotFromTime = new Float64Array(Math.max(1, maxActors));
+    this.slotShownT = new Float64Array(Math.max(1, maxActors));
     this.sampled = {
       frameId: 0,
       tickIndex: 0,
@@ -189,6 +210,9 @@ export class SnapshotSampler {
     this.slotChanged = new Uint32Array(capacity);
     this.slotSpeed = new Float64Array(capacity);
     this.slotTurn = new Float64Array(capacity);
+    this.slotMoved = new Uint32Array(capacity);
+    this.slotFromTime = new Float64Array(capacity);
+    this.slotShownT = new Float64Array(capacity);
     this.presented.actors = this.scratch;
     this.presented.dirtyRows = this.moving;
     this.sharedPair = shared
@@ -309,8 +333,10 @@ export class SnapshotSampler {
     this.epoch = (this.epoch + 1) >>> 0 || 1;
     this.movingCount = 0;
     this.poseTime = this.previousPoseTime = 0;
-    this.poseFrameId = this.poseTickIndex = -1;
+    this.poseFrameId = this.poseTickIndex = this.previousPoseFrameId = -1;
     this.shown = 0;
+    this.shownFraction = 1;
+    this.presentedSinceDecode = false;
     this.clock.reset();
   }
 
@@ -322,6 +348,7 @@ export class SnapshotSampler {
     if (slotId < 0 || slotId >= this.slotEpoch.length) return;
     this.slotEpoch[slotId] = 0;
     this.slotChanged[slotId] = 0;
+    this.slotMoved[slotId] = 0;
     const o = slotId * POSE_FLOATS;
     for (let i = 0; i < POSE_FLOATS; i++) this.poseFrom[o + i] = this.poseTo[o + i]!;
   }
@@ -416,19 +443,27 @@ export class SnapshotSampler {
     const sampled = this.sampledResult;
     if (!sampled || this.sampledAt !== this.buffered || this.poseTime <= 0) {
       this.shown = 0;
+      this.shownFraction = 1;
       return null;
     }
     const shown = this.clock.displayTime(frameMs, this.poseTime);
     this.shown = shown;
+    // Frame-paired clocks (water, tile animation) are linear in pose time: shown by the pose pair, before it too.
+    const span = this.span;
+    const fraction = span > 0 ? (shown - this.previousPoseTime) / span : 1;
+    this.shownFraction = fraction < -1 ? -1 : fraction > 1 + MAX_EXTRAPOLATION ? 1 + MAX_EXTRAPOLATION : fraction;
+    this.presentedSinceDecode = true;
     if (this.movingCount === 0) return null;
-    const span = this.poseTime - this.previousPoseTime;
-    let t = span > 0 ? (shown - this.previousPoseTime) / span : 1;
-    t = t < 0 ? 0 : t > 1 + MAX_EXTRAPOLATION ? 1 + MAX_EXTRAPOLATION : t;
     const from = this.poseFrom;
     const to = this.poseTo;
     for (let m = 0; m < this.movingCount; m++) {
       const actor = this.scratch[this.moving[m]!]!;
-      const o = actor.slotId * POSE_FLOATS;
+      const slot = actor.slotId;
+      const o = slot * POSE_FLOATS;
+      const fromTime = this.slotFromTime[slot]!;
+      let t = this.poseTime > fromTime ? (shown - fromTime) / (this.poseTime - fromTime) : 1;
+      t = t < 0 ? 0 : t > 1 + MAX_EXTRAPOLATION ? 1 + MAX_EXTRAPOLATION : t;
+      this.slotShownT[slot] = t;
       actor.position.x = from[o]! + (to[o]! - from[o]!) * t;
       actor.position.y = from[o + 1]! + (to[o + 1]! - from[o + 1]!) * t;
       actor.position.z = from[o + 2]! + (to[o + 2]! - from[o + 2]!) * t;
@@ -465,6 +500,21 @@ export class SnapshotSampler {
   }
 
   /**
+   * Where the last {@link present} showed the simulation, as frame ids: between the previously decoded snapshot's
+   * frame (`from`) and the decoded one's (`to`), `fraction` of the way by pose time (below 0 when it shows a time
+   * before the previous pose, past 1 while a pose is late). Per-frame values
+   * the worker sends tagged with a snapshot frame id (the water clock, tile animation time) are shown there, at the
+   * time the poses are. `from` equals `to` and `fraction` is 1 when the two are not on one timeline.
+   */
+  shownFrames(out: { from: number; to: number; fraction: number }): { from: number; to: number; fraction: number } {
+    const continuous = this.span > 0 && this.shown > 0;
+    out.to = this.poseFrameId;
+    out.from = continuous ? this.previousPoseFrameId : this.poseFrameId;
+    out.fraction = continuous ? this.shownFraction : 1;
+    return out;
+  }
+
+  /**
    * Start a decode's pose bookkeeping: null when the snapshot is the one already decoded (a re-posted pose), which
    * keeps the moving slots as they are; else whether its slots may move from their previous poses (both poses on one
    * timeline, close in time).
@@ -473,8 +523,12 @@ export class SnapshotSampler {
     if (frameId === this.poseFrameId && tickIndex === this.poseTickIndex && poseTime === this.poseTime) return null;
     const span = poseTime - this.poseTime;
     const continuous = this.poseTime > 0 && poseTime > 0 && span > 0 && span <= MAX_INTERPOLATED_SPAN_MS;
+    // Moving slots start from where the last frame drew them, when one drew since the last decode and before this pose.
+    this.pairShownTime = continuous && this.presentedSinceDecode && this.shown > 0 && this.shown < poseTime ? this.shown : 0;
+    this.presentedSinceDecode = false;
     this.previousPoseTime = this.poseTime;
     this.poseTime = poseTime;
+    this.previousPoseFrameId = this.poseFrameId;
     this.poseFrameId = frameId;
     this.poseTickIndex = tickIndex;
     this.span = continuous ? span : 0;
@@ -491,7 +545,6 @@ export class SnapshotSampler {
     const slot = actor.slotId;
     if (slot < 0 || slot >= this.slotEpoch.length) return;
     const o = slot * POSE_FLOATS;
-    const from = this.poseFrom;
     const to = this.poseTo;
     const p = actor.position, q = actor.rotation, k = actor.scale;
     const dx = p.x - to[o]!, dy = p.y - to[o + 1]!, dz = p.z - to[o + 2]!;
@@ -510,7 +563,7 @@ export class SnapshotSampler {
         const jumped = speed > MAX_SPEED_CHANGE_SQUARED * this.slotSpeed[slot]!
           || (turn > MIN_JUMP_TURN && turnRate > MAX_SPEED_CHANGE_SQUARED * this.slotTurn[slot]!);
         if (!jumped) {
-          for (let i = 0; i < POSE_FLOATS; i++) from[o + i] = to[o + i]!;
+          this.startPair(slot, o);
           moved = true;
         }
       }
@@ -522,7 +575,41 @@ export class SnapshotSampler {
     to[o] = p.x; to[o + 1] = p.y; to[o + 2] = p.z;
     to[o + 3] = q.x; to[o + 4] = q.y; to[o + 5] = q.z; to[o + 6] = q.w;
     to[o + 7] = k.x; to[o + 8] = k.y; to[o + 9] = k.z;
-    if (moved) this.moving[this.movingCount++] = row;
+    if (moved) {
+      this.moving[this.movingCount++] = row;
+      this.slotMoved[slot] = this.decodes;
+    }
+  }
+
+  /**
+   * Set the slot's pair start before its new target is written: where the last frame drew it, when the pair starts at
+   * a shown time and the slot was moving in the previous pair; else its previous pose.
+   */
+  private startPair(slot: number, o: number): void {
+    const from = this.poseFrom;
+    const to = this.poseTo;
+    const previous = (this.decodes - 1) >>> 0 || 0xffffffff;
+    if (this.pairShownTime <= 0 || this.slotMoved[slot] !== previous) {
+      for (let i = 0; i < POSE_FLOATS; i++) from[o + i] = to[o + i]!;
+      this.slotFromTime[slot] = this.previousPoseTime;
+      return;
+    }
+    this.slotFromTime[slot] = this.pairShownTime;
+    const t = this.slotShownT[slot]!;
+    for (let k = 0; k < POSITION_SCALE_FLOATS.length; k++) {
+      const i = o + POSITION_SCALE_FLOATS[k]!;
+      from[i] = from[i]! + (to[i]! - from[i]!) * t;
+    }
+    const ax = from[o + 3]!, ay = from[o + 4]!, az = from[o + 5]!, aw = from[o + 6]!;
+    let bx = to[o + 3]!, by = to[o + 4]!, bz = to[o + 5]!, bw = to[o + 6]!;
+    if (ax * bx + ay * by + az * bz + aw * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
+    const qx = ax + (bx - ax) * t, qy = ay + (by - ay) * t, qz = az + (bz - az) * t, qw = aw + (bw - aw) * t;
+    const length = Math.hypot(qx, qy, qz, qw);
+    if (length > 0) {
+      from[o + 3] = qx / length; from[o + 4] = qy / length; from[o + 5] = qz / length; from[o + 6] = qw / length;
+    } else {
+      from[o + 3] = to[o + 3]!; from[o + 4] = to[o + 4]!; from[o + 5] = to[o + 5]!; from[o + 6] = to[o + 6]!;
+    }
   }
 }
 

@@ -139,6 +139,62 @@ describe("snapshot interpolation", () => {
     expect(max).toBeLessThan(1.03);
   });
 
+  it("interpolates strictly by pose time: poses 16.7, 8.3, 25 and 11 ms apart present evenly at 60 Hz", () => {
+    const sampler = new SnapshotSampler(CAPACITY);
+    const gaps = [16.7, 8.3, 25, 11];
+    const poseTimes: number[] = [];
+    for (let time = 0, index = 0; time < 5000; time += gaps[index++ % gaps.length]!) poseTimes.push(time);
+    const frameMs = 1000 / 60;
+    const ideal = (SPEED * frameMs) / 1000;
+    let pushed = -1;
+    let previous: number | null = null;
+    const steps: number[] = [];
+    for (let frame = 0; frame < 240; frame++) {
+      const now = frame * frameMs;
+      let newest = pushed;
+      // Each pose is readable 1 ms after the time it stands for.
+      while (newest + 1 < poseTimes.length && poseTimes[newest + 1]! + 1 <= now) newest++;
+      if (newest > pushed) {
+        pushed = newest;
+        const time = poseTimes[newest]!;
+        sampler.push(snapshot(newest + 1, EPOCH + time, [{ slotId: 0, x: (SPEED * time) / 1000 }]));
+      }
+      const sampled = sampler.sample();
+      if (!sampled) continue;
+      sampler.present(EPOCH + now);
+      const x = sampled.actors[0]!.position.x;
+      if (previous !== null && frame >= 90) steps.push((x - previous) / ideal);
+      previous = x;
+    }
+    const { min, max } = spread(steps);
+    expect(min).toBeGreaterThan(0.97);
+    expect(max).toBeLessThan(1.03);
+  });
+
+  it("keeps motion even at frames seconds apart, as a stalled or software-rendered view draws", () => {
+    // Each frame reads three snapshots as the worker publishes them during the frame (admission, a notify, the render
+    // loop): the newest two ticks before, then the newest. Frames come 1.6 to 2.4 s apart.
+    const sampler = new SnapshotSampler(CAPACITY);
+    let frame = 0;
+    let previous: { at: number; x: number } | null = null;
+    const speeds: number[] = [];
+    for (let index = 0; index < 30; index++) {
+      frame += 1600 + 800 * noise(index);
+      const newest = Math.floor((frame - 1) / TICK_MS);
+      for (const tick of [newest - 2, newest - 1, newest]) {
+        sampler.push(snapshot(tick + 1, EPOCH + tick * TICK_MS, [{ slotId: 0, x: (SPEED * tick * TICK_MS) / 1000 }]));
+        sampler.sample();
+        sampler.present(EPOCH + frame);
+      }
+      const x = sampler.sample()!.actors[0]!.position.x;
+      if (previous && index > 3) speeds.push((x - previous.x) / ((frame - previous.at) / 1000));
+      previous = { at: frame, x };
+    }
+    const { min, max } = spread(speeds);
+    expect(min).toBeGreaterThan(SPEED * 0.99);
+    expect(max).toBeLessThan(SPEED * 1.01);
+  });
+
   it("shows each frame its newest pose when ticks and frames keep one phase, so it adds no delay", () => {
     const sampler = new SnapshotSampler(CAPACITY);
     for (let tick = 0; tick < 120; tick++) {

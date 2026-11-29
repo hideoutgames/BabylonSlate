@@ -4,6 +4,7 @@ import {
   NodeMaterialBlockConnectionPointTypes,
 } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import type { Scene } from "@babylonjs/core/scene";
+import { frameClockMs } from "./frame-clock";
 import { isSceneGameTimePaused, sceneGameTimeNow } from "./scene-game-time";
 
 /**
@@ -20,6 +21,6 @@ export class GameTimeInputBlock extends InputBlock {
 
   override animate(scene: Scene): void {
     if (isSceneGameTimePaused(scene)) return;
-    this.value = (sceneGameTimeNow(scene) - scene.getEngine().startTime) / 1000;
+    this.value = (sceneGameTimeNow(scene, frameClockMs()) - scene.getEngine().startTime) / 1000;
   }
 }

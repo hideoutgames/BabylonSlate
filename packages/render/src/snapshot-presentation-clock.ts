@@ -9,7 +9,15 @@ const PEAK_RENEW_MS = 0.25;
 const DELAY_FALL_RATE = 0.02;
 /** Fraction of elapsed frame time the delay may grow by: the shown time runs at most this much slow while it does. */
 const DELAY_RISE_RATE = 0.1;
-/** An age this far from the delay is a new timeline (a resume, a load, a stalled host): the delay starts over at it. */
+/**
+ * The most the delay changes in one frame, whatever the frame's length: at the rates above a 60 Hz frame moves it at
+ * most 1.7 ms, and a frame seconds long (a stalled or software-rendered view) must not move it by a tenth of that.
+ */
+const DELAY_MAX_STEP_MS = 2;
+/**
+ * An age this far from the delay, or a frame this long after the last, is a new timeline (a resume, a load, a stalled
+ * host or view): the delay starts over at it.
+ */
 const DELAY_RESET_MS = 250;
 
 /**
@@ -38,7 +46,10 @@ export class SnapshotPresentationClock {
   /** The time a frame drawn at `frameMs` shows, given the newest pose it has stands for `poseMs`. Allocates nothing. */
   displayTime(frameMs: number, poseMs: number): number {
     const age = frameMs - poseMs;
-    if (!this.started || frameMs < this.lastFrameMs || Math.abs(age - this.delay) > DELAY_RESET_MS) {
+    // Frames this far apart (a stalled or software-rendered view) gain nothing from a sub-tick delay: they show the
+    // newest pose, as a new timeline does.
+    if (!this.started || frameMs < this.lastFrameMs || frameMs - this.lastFrameMs > DELAY_RESET_MS
+      || Math.abs(age - this.delay) > DELAY_RESET_MS) {
       this.started = true;
       this.delay = this.peak = age;
       this.peakAt = this.lastFrameMs = frameMs;
@@ -52,8 +63,8 @@ export class SnapshotPresentationClock {
     } else if (frameMs - this.peakAt > PEAK_HOLD_MS) {
       this.peak = Math.max(age, this.peak - DELAY_FALL_RATE * elapsed);
     }
-    if (this.peak > this.delay) this.delay = Math.min(this.peak, this.delay + DELAY_RISE_RATE * elapsed);
-    else this.delay = Math.max(this.peak, this.delay - DELAY_FALL_RATE * elapsed);
+    if (this.peak > this.delay) this.delay = Math.min(this.peak, this.delay + Math.min(DELAY_MAX_STEP_MS, DELAY_RISE_RATE * elapsed));
+    else this.delay = Math.max(this.peak, this.delay - Math.min(DELAY_MAX_STEP_MS, DELAY_FALL_RATE * elapsed));
     return frameMs - this.delay;
   }
 }

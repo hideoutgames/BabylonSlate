@@ -19,6 +19,9 @@ type SceneWaterClock = {
   times: number[];
   /** The applied snapshot frame (`sampleSceneWaterFrame`). */
   frameId: number;
+  /** The frame the drawn time comes from and how far toward `frameId` it is (`presentSceneWaterFrames`). */
+  shownFrom: number;
+  shownFraction: number;
 };
 /** Runtime water times retained per scene; a render delayed by more frames draws the oldest retained time. */
 const WATER_FRAME_HISTORY = 8;
@@ -27,7 +30,7 @@ const clocks = new WeakMap<Scene, SceneWaterClock>();
 function sceneClock(scene: Scene): SceneWaterClock {
   let clock = clocks.get(scene);
   if (!clock) {
-    clock = { time: 0, runtime: false, frames: [], times: [], frameId: NaN };
+    clock = { time: 0, runtime: false, frames: [], times: [], frameId: NaN, shownFrom: NaN, shownFraction: 1 };
     clocks.set(scene, clock);
   }
   return clock;
@@ -51,9 +54,23 @@ export function setSceneWaterTime(scene: Scene, seconds: number, frameId?: numbe
   if (frames.length > WATER_FRAME_HISTORY) { frames.shift(); times.shift(); }
 }
 
-/** Pairs the water with the applied actor snapshot frame. */
+/** Pairs the water with the applied actor snapshot frame; until `presentSceneWaterFrames`, it draws that frame's time. */
 export function sampleSceneWaterFrame(scene: Scene, frameId: number): void {
-  sceneClock(scene).frameId = frameId;
+  const clock = sceneClock(scene);
+  clock.frameId = clock.shownFrom = frameId;
+  clock.shownFraction = 1;
+}
+
+/**
+ * Draws the water at the time the frame shows the actors (`SnapshotSampler.shownFrames`): `fraction` of the way from
+ * frame `from`'s water time to frame `to`'s, so floating bodies and the waves under them move together between ticks.
+ */
+export function presentSceneWaterFrames(scene: Scene, from: number, to: number, fraction: number): void {
+  const clock = clocks.get(scene);
+  if (!clock) return;
+  clock.frameId = to;
+  clock.shownFrom = from;
+  clock.shownFraction = fraction;
 }
 
 /** The newest runtime time sent for `frameId` or an earlier frame; the oldest retained one for an older frame. */
@@ -67,7 +84,10 @@ export function sceneWaterTime(scene: Scene): number {
   const clock = clocks.get(scene);
   if (!clock) return 0;
   if (!clock.runtime || !clock.frames.length || !Number.isFinite(clock.frameId)) return clock.time;
-  return frameWaterTime(clock, clock.frameId);
+  const time = frameWaterTime(clock, clock.frameId);
+  if (clock.shownFraction === 1 || !Number.isFinite(clock.shownFrom) || clock.shownFrom === clock.frameId) return time;
+  const from = frameWaterTime(clock, clock.shownFrom);
+  return from + (time - from) * clock.shownFraction;
 }
 
 /**

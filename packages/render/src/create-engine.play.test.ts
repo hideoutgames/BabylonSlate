@@ -92,6 +92,7 @@ import * as gpuBusyProbe from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import * as snapshotApply from "./snapshot-apply";
 import * as frameClock from "./frame-clock";
+import { sceneWaterTime } from "./water-scene-clock";
 import * as presentation from "./presented-frame";
 import { hasFogVolumes, selectFogVolumes } from "./fog-volumes";
 import { DEFAULT_CAMERA_PREVIEW_FRAME_RATE } from "./editor-debug-overlay";
@@ -3062,6 +3063,45 @@ describe("Play createEngine view", () => {
     for (const { camera, actor } of shown.slice(24)) expect(camera).toBeCloseTo(actor, 5);
     const settled = shown.slice(24).map(({ camera }) => camera);
     for (let index = 1; index < settled.length; index++) expect(settled[index]! - settled[index - 1]!).toBeCloseTo(0.05, 5);
+  });
+
+  it.each([59.94, 90, 120, 144])("advances the water clock evenly at %s Hz from 60 Hz ticks, and holds it while paused", (displayHz) => {
+    const engine = sharedEngine();
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const { handle } = playHandle(engine);
+    const renderLoop = runRenderLoop.mock.calls[0]![0]!;
+    const tickMs = 1000 / 60;
+    const frameMs = 1000 / displayHz;
+    const epoch = 1_732_000_000_000;
+    let now = epoch;
+    const clock = vi.spyOn(frameClock, "frameEpochMs").mockImplementation(() => now);
+    handles.push({ dispose: () => clock.mockRestore() });
+    handle.applyCommand({ type: "assignMesh", slotId: 0, meshKind: "box", meshAssetGuid: null });
+    let pushed = 0;
+    const times: number[] = [];
+    const draw = (frame: number, ticking = true) => {
+      now = epoch + frame * frameMs;
+      // Each tick's pose and water time are readable 1 ms after the time the tick stands for.
+      while (ticking && epoch + (pushed + 1) * tickMs + 1 <= now) {
+        pushed++;
+        const snapshot = actorSnapshot(pushed, pushed * 0.1);
+        writeSnapshotHeader(snapshot, { frameId: pushed, tickIndex: pushed, actorCount: 1, scriptMs: 0, physicsMs: 0, poseTimeMs: epoch + pushed * tickMs });
+        handle.pushSnapshot(snapshot);
+        handle.applyCommand({ type: "waterTime", seconds: (pushed * tickMs) / 1000, frameId: pushed });
+      }
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderLoop();
+      engine.onEndFrameObservable.notifyObservers(engine);
+      return sceneWaterTime(handle.scene);
+    };
+    for (let frame = 1; frame <= displayHz * 2; frame++) times.push(draw(frame));
+    // Water time is simulated time: once the delay settles, each frame advances it by the frame's own interval.
+    const steps = times.slice(Math.round(displayHz)).map((time, index, all) => index === 0 ? null : (time - all[index - 1]!) / (frameMs / 1000)).slice(1);
+    for (const step of steps) expect(step!).toBeGreaterThan(0.97);
+    for (const step of steps) expect(step!).toBeLessThan(1.03);
+    handle.setPaused(true);
+    const held = [draw(displayHz * 2 + 1, false), draw(displayHz * 2 + 2, false), draw(displayHz * 2 + 3, false)];
+    expect(new Set(held).size).toBe(1);
   });
 
   it("marks the session trail when its graphics context is lost and restored, and as it is disposed", () => {
