@@ -115,6 +115,7 @@ import { IconActionButton } from "./icon-action-button";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
 import { applyDataGraphAssetPicks, collectDataGraphAssets } from "../lib/data-graph";
 import { documentBatch } from "../lib/document-batch";
 
@@ -362,8 +363,9 @@ function TransitionBreakpointButton({
 }
 
 function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanelProps["containerApi"] | undefined }) {
-  const { doc, commit, machine, dimension } = useAnimGraphDocument();
+  const { doc, latestDoc, commit, machine, dimension, documentId, assetName } = useAnimGraphDocument();
   const { selectedIds, setSelectedId, setCanvas } = useAnimGraphEditing();
+  const deleteCheck = useDeleteWithReferenceCheck();
   return (
     <PanelFrame>
       <div className="flex flex-col gap-3 p-2">
@@ -447,12 +449,21 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
                   variant="ghost"
                   data-testid={`anim-graph-variable-remove-${variable.id}`}
                   onClick={() =>
-                    commit(
-                      commitAnimGraphVariables(
-                        doc,
-                        doc.variables.filter((row) => row.id !== variable.id),
-                      ),
-                    )
+                    // Its Get and Set nodes in the graph's own state, rule and Animation Object graphs.
+                    deleteCheck.requestDelete({
+                      owner: { path: documentId, name: assetName, content: doc },
+                      targets: [{ kind: "animVariable", variableId: variable.id }],
+                      label: variable.name,
+                      perform: () => {
+                        const current = latestDoc();
+                        commit(
+                          commitAnimGraphVariables(
+                            current,
+                            current.variables.filter((row) => row.id !== variable.id),
+                          ),
+                        );
+                      },
+                    })
                   }
                 >
                   <Trash2Icon />
@@ -510,6 +521,7 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
             ))}
         </div>
       </div>
+      {deleteCheck.dialog}
     </PanelFrame>
   );
 }

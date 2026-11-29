@@ -35,6 +35,7 @@ import {
   useOpenDocument,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { useSaveGameEditing } from "../context/save-game-editing-context";
 import { ENGINE_TAG_CONTAINER_STRUCT_ID, type TypeSchemas } from "@haptic/scripting";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
@@ -371,6 +372,7 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
   const guid = path ? assetRegistry?.getByPath(path)?.header.guid : undefined;
   const settings = projectDocument?.settings.saveGame;
   const isDefault = !!guid && settings?.definitionGuid === guid;
+  const deleteCheck = useDeleteWithReferenceCheck();
   const patch = (changes: Partial<SaveGameField>) => {
     if (stored && selectedField) void commit({ ...stored, fields: stored.fields.map((field) => field.id === selectedField.id ? { ...field, ...changes } : field) });
   };
@@ -453,8 +455,17 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
           onCreateKey={(entries) => nextMapKey(selectedField, entries, catalog.schemas, catalog.enumMembers)} />
         {linked ? overridden ? <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" onClick={resetDefault} data-testid="save-game-reset-default">Use Data Definition Default</Button></div> : null
           : <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" aria-label={`Remove ${selectedField.name}`} onClick={() => {
-            const fields = stored.fields.filter((field) => field.id !== selectedField.id);
-            void commit({ ...stored, fields }).then((applied) => { if (applied) select(fields[0]?.id ?? null); });
+            // Get and Set Save Field nodes name the field by id; the project default's reach every script.
+            deleteCheck.requestDelete({
+              owner: path ? { path, content: stored } : null,
+              targets: [{ kind: "saveField", fieldId: selectedField.id }],
+              includeAllScripts: isDefault,
+              label: selectedField.name,
+              perform: () => {
+                const fields = stored.fields.filter((field) => field.id !== selectedField.id);
+                void commit({ ...stored, fields }).then((applied) => { if (applied) select(fields[0]?.id ?? null); });
+              },
+            });
           }}>Remove Field</Button></div>}
       </FieldSet> : <Empty><EmptyHeader><EmptyTitle>No Field Selected</EmptyTitle></EmptyHeader></Empty>}
       <FieldSet className="gap-2">
@@ -496,5 +507,6 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
         </AlertDialogContent>
       </AlertDialog>
     </> : null}
+    {deleteCheck.dialog}
   </FieldGroup></PanelFrame>;
 }

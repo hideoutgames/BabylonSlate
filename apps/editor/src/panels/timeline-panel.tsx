@@ -77,7 +77,9 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
-import { useRegistryState } from "../context/document-context";
+import { useOpenDocument, useRegistryState } from "../context/document-context";
+import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
@@ -191,6 +193,9 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
   const sceneEditing = useOptionalSceneEditing();
   const selectedActorIds = sceneEditing?.selectedActorIds ?? [];
   const { assetRegistry } = useRegistryState();
+  const { documentId } = useDocumentWorkspace();
+  const ownerDocument = useOpenDocument(documentId);
+  const deleteCheck = useDeleteWithReferenceCheck();
   const customCurves = useProjectCustomEasingCurves();
   const property = useTimelinePropertyContext();
   const playhead = tools.timelinePlayhead;
@@ -509,7 +514,13 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
         onSelect: () => commitClip(moveTimelineEventTrack(clip, row.id, 1)) },
       { type: "separator", id: "delete-separator" },
       { id: "delete-track", label: "Delete Track", icon: <Trash2Icon />, variant: "destructive", testId: "timeline-row-menu-delete",
-        onSelect: () => commitClip(removeTimelineEventTrack(clip, row.id)) },
+        // The track declares a dispatcher on the clip's class, so its Call, Bind and Unbind nodes break.
+        onSelect: () => deleteCheck.requestDelete({
+          owner: ownerDocument ? { path: ownerDocument.ref.path, content: ownerDocument.content } : null,
+          targets: row.eventTrack ? [{ kind: "timelineTrack", clipId: clip.id, name: row.eventTrack.name }] : [],
+          label: row.eventTrack?.name ?? "Track",
+          perform: () => commitRef.current(removeTimelineEventTrack(clipRef.current, row.id)),
+        }) },
     ];
   };
   const rowMenuItems = (row: TimelineRowModel): ContextMenuItem[] => {
@@ -854,6 +865,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
         />
       )}
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
+      {deleteCheck.dialog}
       <ChecklistDialog
         open={Boolean(addTrackActor)}
         onOpenChange={(open) => { if (!open) setAddTrackActorId(null); }}

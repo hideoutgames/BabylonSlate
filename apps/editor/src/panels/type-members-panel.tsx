@@ -16,10 +16,11 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { ENUM_VALUE_MAX } from "@haptic/scripting";
-import { useDocumentActions, useOpenDocument } from "../context/document-context";
+import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import {
   addEnumMember,
   addStructureField,
@@ -52,6 +53,12 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
   const commit = (next: Record<string, unknown>) => {
     void applyAssetDocumentChange(documentId, next);
   };
+  const { assetRegistry } = useRegistryState();
+  const deleteCheck = useDeleteWithReferenceCheck();
+  const owner = doc ? { path: doc.ref.path, content: doc.content } : null;
+  /** The asset's guid as graphs name it: the indexed one, else the payload's. */
+  const typeGuid = (fallback: string) =>
+    (doc ? assetRegistry?.getByPath?.(doc.ref.path)?.header.guid : undefined) ?? fallback;
   // Rows are selected by index, so a moved row takes the selection to its new
   // slot. The click must not reach the row, which would select the old slot.
   const moveRow = (
@@ -86,9 +93,17 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
               label="Remove member"
               disabled={selectedIndex === null}
               onClick={() => {
-                if (selectedIndex === null) return;
-                commit(removeEnumMember(asset, selectedIndex));
-                setSelectedMemberId(null);
+                const member = selectedIndex === null ? undefined : asset.members[selectedIndex];
+                if (selectedIndex === null || !member) return;
+                deleteCheck.requestDelete({
+                  owner,
+                  targets: [{ kind: "enumMember", enumGuid: typeGuid(asset.guid), memberName: member.name }],
+                  label: member.name,
+                  perform: () => {
+                    commit(removeEnumMember(asset, selectedIndex));
+                    setSelectedMemberId(null);
+                  },
+                });
               }}
               data-testid="enum-remove-member"
             >
@@ -140,6 +155,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
           aria-label="Enum Members"
           data-testid="enum-members-tree"
         />
+        {deleteCheck.dialog}
       </PanelFrame>
     );
   }
@@ -166,9 +182,17 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
               label="Remove field"
               disabled={selectedIndex === null}
               onClick={() => {
-                if (selectedIndex === null) return;
-                commit(removeStructureField(asset, selectedIndex));
-                setSelectedMemberId(null);
+                const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
+                if (selectedIndex === null || !field) return;
+                deleteCheck.requestDelete({
+                  owner,
+                  targets: [{ kind: "structField", structGuid: typeGuid(asset.guid), fieldName: field.name }],
+                  label: field.name,
+                  perform: () => {
+                    commit(removeStructureField(asset, selectedIndex));
+                    setSelectedMemberId(null);
+                  },
+                });
               }}
               data-testid="structure-remove-field"
             >
@@ -213,6 +237,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
           aria-label="Structure Fields"
           data-testid="structure-fields-tree"
         />
+        {deleteCheck.dialog}
       </PanelFrame>
     );
   }
