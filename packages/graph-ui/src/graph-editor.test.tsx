@@ -4876,7 +4876,7 @@ describe("GraphEditor", () => {
       expect(onSelectionChange).toHaveBeenCalledWith(["log-a"]);
     });
 
-    it("pans a held drag in Pan instead of drawing the selection box, unless Cut Links is on", () => {
+    it("pans a held drag on empty canvas in Pan instead of drawing the selection box", () => {
       const { container, getByTestId, queryByTestId } = render(<GraphEditor initialGraph={graphWithPins()} />);
       fireEvent.click(getByTestId("graph-tool-pan"));
       const pane = container.querySelector(".react-flow__pane")!;
@@ -4894,17 +4894,90 @@ describe("GraphEditor", () => {
       });
       expect(queryByTestId("graph-marquee")).toBeNull();
       expect(paneMoves).toHaveBeenCalled();
-      // Cut Links stays its own toggle: its held-drag blade works in Pan too.
+    });
+
+    it("never shows Cut Links beside Pan: Pan turns it off, and turning it on goes back to Pointer", () => {
+      const { getByTestId } = render(<GraphEditor initialGraph={graphWithPins()} />);
+      const pressed = (id: string) => getByTestId(id).getAttribute("aria-pressed");
       fireEvent.click(getByTestId("graph-cut-links"));
+      expect(pressed("graph-cut-links")).toBe("true");
+      fireEvent.click(getByTestId("graph-tool-pan"));
+      expect([pressed("graph-tool-pan"), pressed("graph-cut-links")]).toEqual(["true", "false"]);
+      expect(getByTestId("graph-editor").hasAttribute("data-graph-tool")).toBe(false);
+      fireEvent.click(getByTestId("graph-cut-links"));
+      expect([pressed("graph-tool-pointer"), pressed("graph-tool-pan"), pressed("graph-cut-links")]).toEqual(["true", "false", "true"]);
+      // Drag Select keeps Cut Links on, as before.
+      fireEvent.click(getByTestId("graph-tool-drag-select"));
+      expect(pressed("graph-cut-links")).toBe("true");
+    });
+
+    it("pans from a drag on a node in Pan without moving or selecting it, and a click still selects it", async () => {
+      const onSelectionChange = vi.fn();
+      const { container, getByTestId } = render(
+        <GraphEditor initialGraph={graphWithPins()} onSelectionChange={onSelectionChange} />,
+      );
+      fireEvent.click(getByTestId("graph-tool-pan"));
+      const node = container.querySelector('.react-flow__node[data-id="log-a"]') as HTMLElement;
+      const viewport = container.querySelector(".react-flow__viewport") as HTMLElement;
+      // React Flow cannot drag a node in Pan.
+      expect(node.classList.contains("draggable")).toBe(false);
+      const nodeTransform = node.style.transform;
+      const viewportTransform = viewport.style.transform;
       act(() => {
-        dispatchPointerEvent(pane, "pointerdown", { clientX: 20, clientY: 20 });
-        vi.advanceTimersByTime(DRAG_ARM_MS);
+        dispatchPointerEvent(node, "pointerdown", { clientX: 40, clientY: 40 });
+        dispatchPointerEvent(node, "pointermove", { clientX: 100, clientY: 70 });
+        dispatchPointerEvent(node, "pointerup", { clientX: 100, clientY: 70 });
+        fireEvent.click(node, { clientX: 100, clientY: 70 });
       });
+      await waitFor(() => expect(viewport.style.transform).not.toBe(viewportTransform));
+      expect(viewport.style.transform).toMatch(/translate\(60px, ?30px\)/);
+      expect(node.style.transform).toBe(nodeTransform);
+      expect(node.classList.contains("selected")).toBe(false);
+      expect(onSelectionChange).not.toHaveBeenCalledWith(["log-a"]);
       act(() => {
-        dispatchPointerEvent(pane, "pointermove", { clientX: 140, clientY: 110 });
+        dispatchPointerEvent(node, "pointerdown", { clientX: 40, clientY: 40 });
+        dispatchPointerEvent(node, "pointerup", { clientX: 40, clientY: 40 });
+        fireEvent.click(node, { clientX: 40, clientY: 40 });
       });
-      expect(getByTestId("graph-cut-trail").hidden).toBe(false);
-      expect(getByTestId("graph-tool-pan").getAttribute("aria-pressed")).toBe("true");
+      expect(onSelectionChange).toHaveBeenCalledWith(["log-a"]);
+    });
+
+    it("starts no wire from a drag on a pin in Pan", () => {
+      const restoreLayout = stubMeasuredGraphLayout();
+      try {
+        const onChange = vi.fn();
+        const stringOut = [{ id: "value", name: "value", kind: "data" as const, direction: "out" as const, type: { kind: "string" } }];
+        // The same press and drag wires Get A to Log B in Pointer ("stores an input-first pin drag as output-to-input").
+        const { container, getByTestId } = render(
+          <GraphEditor
+            initialGraph={{
+              nodes: [
+                { id: "get-a", type: "variables.get", position: { x: 0, y: 0 }, data: { __pins: stringOut } },
+                { id: "log-b", type: "debug.log", position: { x: 280, y: 0 }, data: { message: "B", __pins: debugLogPins } },
+              ],
+              edges: [],
+            }}
+            connectEndMode="zone-add-node"
+            onChange={onChange}
+          />,
+        );
+        fireEvent.click(getByTestId("graph-tool-pan"));
+        const flow = container.querySelector(".react-flow")!;
+        mockHandleRect(flow, { left: 0, top: 0, width: 800, height: 600 });
+        const input = container.querySelector('[data-id="log-b"] [data-handleid="message"][data-handlepos="left"]')!;
+        const output = container.querySelector('[data-id="get-a"] [data-handleid="value"][data-handlepos="right"]')!;
+        mockHandleRect(input, { left: 280, top: 40, width: 44, height: 44 });
+        mockHandleRect(output, { left: 0, top: 0, width: 44, height: 44 });
+        act(() => {
+          dispatchPointerEvent(input, "pointerdown", { clientX: 302, clientY: 62 });
+          dragHandle(input, { x: 302, y: 62 }, { x: 22, y: 22 });
+          dispatchPointerEvent(input, "pointerup", { clientX: 22, clientY: 22 });
+        });
+        expect(container.querySelector(".react-flow__connectionline")).toBeNull();
+        expect(onChange.mock.calls.some(([graph]) => (graph as GraphDocument).edges.length > 0)).toBe(false);
+      } finally {
+        restoreLayout();
+      }
     });
   });
 

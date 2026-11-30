@@ -27,11 +27,11 @@ The toolbar is three groups that keep their place in every viewport: the tools d
 
 | Control | What it does |
 | --- | --- |
-| **Select** | Selects with a tap or click and shows no gizmo, so a drag never moves the selection by accident. It has no shortcut; assign one in [Keyboard Shortcuts](../start/shortcuts.md). |
+| **Select** | Selects with a tap or click and shows no gizmo, so a drag never moves the selection by accident (<kbd>Q</kbd>). |
 | **Move**, **Rotate**, **Scale** | Gizmo for the selection. Keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>. In 2D the gizmo moves on X and Y, rotates around Z and scales X and Y. While the selection's **Scale** is linked in the **Inspector**, each Scale handle keeps its proportions. |
 | **World** / **Local** | Aligns the gizmo with the world axes or the actor's own axes. |
 | **Snap Grid** | Snaps gizmo moves to the increment shown on the button (<kbd>G</kbd>). The arrow beside it, or a hold or right-click on it, opens **Grid Settings**. |
-| **Drag Select** | The next drag draws a selection box (<kbd>Q</kbd>). |
+| **Drag Select** | The next drag draws a selection box (<kbd>B</kbd>). |
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
 | **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
 | **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Navmesh**, **Show Collisions** and **Show FPS**. |

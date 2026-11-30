@@ -48,7 +48,7 @@ import { ClipboardPasteIcon, CopyIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } f
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { GRAPH_ISLAND_INSET, GRAPH_TOOL_COLUMN_EDGE, GraphActionsIsland, GraphToolColumn, type GraphToolbarActionButton } from "./graph-toolbar";
 import { graphToolbarOverflow } from "./graph-toolbar-layout";
-import { setGraphToolMode, useGraphToolMode } from "./graph-tool-mode";
+import { graphToolMode, setGraphToolMode, useGraphToolMode } from "./graph-tool-mode";
 import {
   AssetOpenProvider,
   doubleTapWindowMs,
@@ -167,6 +167,7 @@ import {
   flowRectFromPoints,
   nodesIntersectingMarquee,
 } from "./graph-marquee";
+import { attachGraphPanDrag } from "./graph-pan-drag";
 import {
   createGraphCanvasDropApi,
   freeCanvasViewPosition,
@@ -1522,10 +1523,16 @@ function GraphEditorCanvas({
     [hiddenToolbarActions],
   );
 
-  // Cut Links: while on, a click on a wire, a pin or a Reroute knot removes it (`cutTargetOf`).
-  // Locking the canvas or hiding the button turns it off.
+  // Pointer, Drag Select or Pan: one choice for the whole editor session (`graph-tool-mode.ts`), read at
+  // each press. A read-only canvas shows no tool rail, so it keeps the Pointer gestures.
+  const sessionToolMode = useGraphToolMode();
+  const toolMode = readOnly ? "pointer" : sessionToolMode;
+
+  // Cut Links: while on, a click on a wire, a pin or a Reroute knot removes it (`cutTargetOf`), and a
+  // held drag is its blade. Locking the canvas or hiding the button turns it off, and so does Pan,
+  // whose every drag pans; turning it on in Pan goes back to Pointer.
   const [cutToolOn, setCutToolOn] = useState(false);
-  const cutTool = cutToolOn && !readOnly && !hiddenToolbar.has("cutLinks");
+  const cutTool = cutToolOn && !readOnly && !hiddenToolbar.has("cutLinks") && toolMode !== "pan";
   if (cutToolOn && !cutTool) setCutToolOn(false);
   const cutToolRef = useRef(cutTool);
   const cutTrailRef = useRef<SVGPolylineElement | null>(null);
@@ -1540,18 +1547,18 @@ function GraphEditorCanvas({
     rerouteRef.current = reroute;
     onEdgeDoubleClickRef.current = onEdgeDoubleClick;
   });
-  const toggleCutTool = useCallback(() => setCutToolOn((on) => !on), []);
+  const toggleCutTool = useCallback(() => {
+    if (!cutToolRef.current && graphToolMode() === "pan") setGraphToolMode("pointer");
+    setCutToolOn(!cutToolRef.current);
+  }, []);
 
-  // Pointer, Drag Select or Pan: one choice for the whole editor session (`graph-tool-mode.ts`), read at
-  // each press on empty canvas. A read-only canvas shows no tool rail, so it keeps the Pointer gestures.
-  // Pan leaves the held drag to Cut Links' blade while that is on.
-  const sessionToolMode = useGraphToolMode();
-  const toolMode = readOnly ? "pointer" : sessionToolMode;
   const marqueeArming: PaneMarqueeArming =
-    toolMode === "dragSelect" ? "immediate" : toolMode === "pan" && !cutTool ? "off" : "hold";
+    toolMode === "dragSelect" ? "immediate" : toolMode === "pan" ? "off" : "hold";
   const marqueeArmingRef = useRef(marqueeArming);
+  const panDragActiveRef = useRef(toolMode === "pan");
   useLayoutEffect(() => {
     marqueeArmingRef.current = marqueeArming;
+    panDragActiveRef.current = toolMode === "pan";
   });
 
   // The canvas width and the host's toolbar extras, so a narrow graph moves actions into More.
@@ -4123,6 +4130,17 @@ function GraphEditorCanvas({
     return () => handle.dispose();
   }, []);
 
+  // Pan: a drag that starts on a node, a pin, a wire or a knot pans too (empty pane pans in every mode).
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+    const handle = attachGraphPanDrag(wrapper, {
+      active: () => panDragActiveRef.current,
+      panBy: (delta) => void storeApi.getState().panBy(delta),
+    });
+    return () => handle.dispose();
+  }, [storeApi]);
+
   useEffect(() => {
     const onMove = (event: Event) => {
       const session = connectDragRef.current;
@@ -4616,7 +4634,8 @@ function GraphEditorCanvas({
           edges={virtualize ? visibleGraph.edges : styledEdges}
           nodeTypes={knownTypes}
           edgeTypes={edgeTypes}
-          nodesDraggable={nodesDraggable}
+          // Pan never moves a node: `attachGraphPanDrag` pans from it instead.
+          nodesDraggable={nodesDraggable && toolMode !== "pan"}
           nodesConnectable={!readOnly}
           // Pin handles route taps through onPinTap; this covers handles
           // without one (Animation Graph state sides).

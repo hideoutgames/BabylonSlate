@@ -34,7 +34,7 @@ Placing several entries is one step to undo, and the new actors become the selec
 ## Select actors
 
 - Tap an actor in the viewport or the **Outliner**. Hold <kbd>Mod</kbd> or <kbd>Shift</kbd> while tapping to add to the selection.
-- Turn on **Drag Select** (<kbd>Q</kbd>) and drag a box. In 2D you can also hold, then drag.
+- Turn on **Drag Select** (<kbd>B</kbd>) and drag a box. In 2D you can also hold, then drag.
 - Locked actors cannot be picked in the viewport. Select them in the **Outliner**. Locking an actor removes it from the selection.
 
 ## Move, rotate and scale
