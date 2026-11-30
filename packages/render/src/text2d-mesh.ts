@@ -310,8 +310,11 @@ function typedLines(layout: Text2DLayout, pixelsPerUnit: number) {
         revealed[line] = index === lastVisible[line] ? layout.lines[line]!.width : unitEnd[index]!;
         present = line + 1;
       }
+      // An unwrapped text's lines align in the revealed block, the box layout sizes from them (`text2DRevealedExtent`).
+      let block = 0;
+      for (let line = 0; line < layout.lines.length; line++) block = Math.max(block, revealed[line]!);
       for (let line = 0; line < layout.lines.length; line++) {
-        typed.shiftX[line] = snap(text2DRevealedLineShift(layout, line, revealed[line]!));
+        typed.shiftX[line] = snap(text2DRevealedLineShift(layout, line, revealed[line]!, block));
       }
       typed.shiftY = snap(text2DRevealedBlockShift(layout, present));
     },

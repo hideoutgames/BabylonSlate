@@ -55,6 +55,8 @@ export type Text2DLayout = {
   verticalAlignment: Text2DVerticalAlignment;
   /** Wrap width in world units; 0 when the text does not wrap. */
   wrapWidth: number;
+  /** Wrap height in world units; 0 when the block's frame is its own lines' height. */
+  wrapHeight: number;
   /** Reveal characters and the seconds of `[pause]` around them, as `text2DFormattedText` gives them. */
   revealCount: number;
   pauses: Float64Array | null;
@@ -129,21 +131,20 @@ function formattedFrom(input: LayoutText2DInput) {
   return text2DFormattedText(input.text, defaults, { rich: input.rich });
 }
 
+/**
+ * Where a line starts, from the text's origin: lines align inside a box centred on the origin, the wrap width or,
+ * unwrapped, the widest line (`blockWidth`), so the glyph block always fills the rectangle layout gives the text.
+ */
 function lineShiftX(
   alignment: Text2DAlignment,
   lineWidth: number,
   wrapWorld: number,
+  blockWidth: number,
 ): number {
-  if (wrapWorld > 0) {
-    if (alignment === "left") return -wrapWorld / 2;
-    if (alignment === "right") return wrapWorld / 2 - lineWidth;
-    return -lineWidth / 2;
-  }
-  return alignment === "center"
-    ? -lineWidth / 2
-    : alignment === "right"
-      ? -lineWidth
-      : 0;
+  const box = wrapWorld > 0 ? wrapWorld : blockWidth;
+  if (alignment === "left") return -box / 2;
+  if (alignment === "right") return box / 2 - lineWidth;
+  return -lineWidth / 2;
 }
 
 function flushLine(
@@ -151,6 +152,7 @@ function flushLine(
   cursorY: number,
   alignment: Text2DAlignment,
   wrapWorld: number,
+  blockWidth: number,
   items: Text2DLayoutItem[],
   separateUnderlines = false,
   lineIndex = 0,
@@ -168,7 +170,7 @@ function flushLine(
     inkBottom = Math.min(inkBottom, entry.bearingY + (entry.inkBounds?.bottom ?? -entry.height / 2));
   }
   const imageCenterY = Number.isFinite(inkTop) ? (inkTop + inkBottom) / 2 : 0;
-  const shift = lineShiftX(alignment, lineWidth, wrapWorld);
+  const shift = lineShiftX(alignment, lineWidth, wrapWorld, blockWidth);
   let cursorX = shift;
   let pen = 0;
   for (const entry of line) {
@@ -261,7 +263,7 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   const defaultLineHeight = input.size / ppu;
 
   const breakLine = () => {
-    const flushed = flushLine(line, 0, input.alignment, wrapWorld, []);
+    const flushed = flushLine(line, 0, input.alignment, wrapWorld, 0, []);
     lines.push({ pending: line, width: flushed.width, height: flushed.height || defaultLineHeight });
     line = [];
     lineAdvance = 0;
@@ -329,13 +331,13 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
         : totalHeight / 2;
   lines.forEach((row, lineIndex) => {
     cursorY -= row.height / 2;
-    flushLine(row.pending, cursorY, input.alignment, wrapWorld, items, input.separateUnderlines, lineIndex);
+    flushLine(row.pending, cursorY, input.alignment, wrapWorld, totalWidth, items, input.separateUnderlines, lineIndex);
     cursorY -= row.height / 2;
   });
   return {
     items, width: totalWidth, height: totalHeight,
     lines: lines.map(({ width, height }) => ({ width, height })),
-    alignment: input.alignment, verticalAlignment: vertical, wrapWidth: wrapWorld,
+    alignment: input.alignment, verticalAlignment: vertical, wrapWidth: wrapWorld, wrapHeight: wrapHeightWorld,
     revealCount: formatted.count, pauses: formatted.pauses,
   };
 }
@@ -343,24 +345,29 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
 /**
  * How far line `line` moves sideways when it is laid out from its first `revealedWidth` of advance instead of its
  * whole width, as `layoutText2D` aligns lines; 0 at its whole width. Wrapping breaks before a glyph that would pass
- * the wrap width, so every prefix of the text breaks into the same lines and only their alignment moves.
+ * the wrap width, so every prefix of the text breaks into the same lines and only their alignment moves. An unwrapped
+ * text aligns its lines in its revealed block (`revealedBlockWidth`, the widest revealed line: the width layout gives
+ * it, `text2DRevealedExtent`), so the revealed glyphs fill the box layout sizes from them.
  */
-export function text2DRevealedLineShift(layout: Text2DLayout, line: number, revealedWidth: number): number {
+export function text2DRevealedLineShift(layout: Text2DLayout, line: number, revealedWidth: number, revealedBlockWidth = layout.width): number {
   const entry = layout.lines[line];
   if (!entry) return 0;
-  return lineShiftX(layout.alignment, revealedWidth, layout.wrapWidth) - lineShiftX(layout.alignment, entry.width, layout.wrapWidth);
+  return lineShiftX(layout.alignment, revealedWidth, layout.wrapWidth, revealedBlockWidth) - lineShiftX(layout.alignment, entry.width, layout.wrapWidth, layout.width);
 }
 
 /**
  * How far every line moves up or down when only the first `presentLines` lines are laid out, as `layoutText2D`
- * places the block in its frame: top-aligned text stays, centred text grows from the middle and bottom-aligned text
- * from the bottom; 0 with every line present.
+ * places the block in its frame: with a Wrap Height, top-aligned text stays, centred text grows from the middle and
+ * bottom-aligned text from the bottom; without one the frame is the present lines' height (the height layout gives
+ * the text), centred on the origin whatever the alignment. 0 with every line present.
  */
 export function text2DRevealedBlockShift(layout: Text2DLayout, presentLines: number): number {
   let present = 0;
   for (let line = 0; line < Math.min(presentLines, layout.lines.length); line++) present += layout.lines[line]!.height;
   const missing = present - layout.height;
-  if (layout.verticalAlignment === "top" || missing === 0) return 0;
+  if (missing === 0) return 0;
+  if (!(layout.wrapHeight > 0)) return missing / 2;
+  if (layout.verticalAlignment === "top") return 0;
   return layout.verticalAlignment === "bottom" ? missing : missing / 2;
 }
 

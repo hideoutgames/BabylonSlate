@@ -38,6 +38,46 @@ function glyphs(items: Text2DLayoutItem[]) {
   return items.filter((item) => item.kind === "glyph");
 }
 
+describe("the glyph block and the text's rectangle", () => {
+  const base = {
+    rich: false, size: 32, color: [1, 1, 1] as [number, number, number], bold: false, italic: false, underline: false,
+    outline: 0, outlineColor: [0, 0, 0] as [number, number, number], pixelsPerUnit: 100, metrics: provider(),
+  };
+  /** Each line's left and right glyph edges (every glyph is as wide as its advance here). */
+  const lineEdges = (layout: ReturnType<typeof layoutText2D>) => layout.lines.map((_, line) => {
+    const row = glyphs(layout.items).filter((item) => item.line === line);
+    return [Number(Math.min(...row.map((item) => item.x - item.width / 2)).toFixed(6)), Number(Math.max(...row.map((item) => item.x + item.width / 2)).toFixed(6))];
+  });
+
+  it("fills the rectangle layout gives an unwrapped text, its lines aligned inside it, for every alignment", () => {
+    // "Hi" is 0.32 wide, "Hello" 0.8: the block is 0.8 wide, centred on the origin, as layout sizes and places it.
+    for (const [alignment, edges] of [
+      ["left", [[-0.4, -0.08], [-0.4, 0.4]]],
+      ["center", [[-0.16, 0.16], [-0.4, 0.4]]],
+      ["right", [[0.08, 0.4], [-0.4, 0.4]]],
+    ] as const) {
+      for (const verticalAlignment of ["top", "center", "bottom"] as const) {
+        const layout = layoutText2D({ ...base, text: "Hi\nHello", alignment, verticalAlignment, wrapWidth: 0 });
+        expect(lineEdges(layout)).toEqual(edges);
+        expect(layout.width).toBeCloseTo(0.8);
+        // Two 0.32-high lines, centred: the block is -0.32..0.32 whatever the vertical alignment.
+        expect(glyphs(layout.items).map((item) => Number(item.y.toFixed(6)))).toEqual([0.16, 0.16, -0.16, -0.16, -0.16, -0.16, -0.16]);
+      }
+    }
+  });
+
+  it("places a wrapped text exactly as before: in its wrap box by both alignments", () => {
+    // Pinned values from before unwrapped blocks were centred: a 2 × 1.6 wrap box.
+    const at = (alignment: "left" | "center" | "right", verticalAlignment: "top" | "center" | "bottom") =>
+      layoutText2D({ ...base, text: "Hi\nHello", alignment, verticalAlignment, wrapWidth: 200, wrapHeight: 160 });
+    expect(lineEdges(at("left", "top"))).toEqual([[-1, -0.68], [-1, -0.2]]);
+    expect(lineEdges(at("center", "center"))).toEqual([[-0.16, 0.16], [-0.4, 0.4]]);
+    expect(lineEdges(at("right", "bottom"))).toEqual([[0.68, 1], [0.2, 1]]);
+    expect(glyphs(at("left", "top").items).map((item) => Number(item.y.toFixed(6)))).toEqual([0.64, 0.64, 0.32, 0.32, 0.32, 0.32, 0.32]);
+    expect(glyphs(at("left", "bottom").items).map((item) => Number(item.y.toFixed(6)))).toEqual([-0.32, -0.32, -0.64, -0.64, -0.64, -0.64, -0.64]);
+  });
+});
+
 describe("layoutText2D", () => {
   it("places glyphs on a line and centers the AABB on the actor origin", () => {
     const layout = layoutText2D({
@@ -58,8 +98,9 @@ describe("layoutText2D", () => {
     expect(glyphs(layout.items)).toHaveLength(2);
     expect(layout.width).toBeCloseTo(0.32);
     expect(layout.height).toBeCloseTo(0.32);
-    expect(layout.items[0]?.x).toBeCloseTo(0.08);
-    expect(layout.items[1]?.x).toBeCloseTo(0.24);
+    // Unwrapped, the line is its own block: it spans the text's rectangle, -0.16 to 0.16, whatever the alignment.
+    expect(layout.items[0]?.x).toBeCloseTo(-0.08);
+    expect(layout.items[1]?.x).toBeCloseTo(0.08);
     expect(layout.items[0]?.y).toBeCloseTo(0);
   });
 
@@ -76,15 +117,22 @@ describe("layoutText2D", () => {
     expect(layout.lines.map((line) => [Number(line.width.toFixed(6)), Number(line.height.toFixed(6))])).toEqual([[0.32, 0.32], [0.48, 0.32]]);
     expect(layout.revealCount).toBe(5);
     expect(layout.pauses).toEqual(new Float64Array([0, 0, 0, 0.5, 0, 0]));
-    // "C" alone, centred, sits 0.16 right of where the whole line puts it; right-aligned, 0.32; left-aligned, where it is.
+    // "C" alone, centred, sits 0.16 right of where the whole line puts it; right-aligned, 0.32 (in a block as wide as
+    // the whole text); left-aligned, where it is in that block, or at the left of a revealed block of "AB" (0.32).
     expect(text2DRevealedLineShift(layout, 1, 0.16)).toBeCloseTo(0.16);
     expect(text2DRevealedLineShift(layout, 1, layout.lines[1]!.width)).toBe(0);
     expect(text2DRevealedLineShift(layoutText2D({ ...input, alignment: "right" }), 1, 0.16)).toBeCloseTo(0.32);
     expect(text2DRevealedLineShift(layoutText2D({ ...input, alignment: "left" }), 1, 0.16)).toBe(0);
-    // With only the first line, a centred block moves down to centre it and a bottom one to the bottom; a top one stays.
+    // Left: the revealed block -0.16..0.16 starts 0.08 right of the whole block's -0.24; right: ends at 0.16 (C at 0..0.16).
+    expect(text2DRevealedLineShift(layoutText2D({ ...input, alignment: "left" }), 1, 0.16, 0.32)).toBeCloseTo(0.08);
+    expect(text2DRevealedLineShift(layoutText2D({ ...input, alignment: "right" }), 1, 0.16, 0.32)).toBeCloseTo(0.24);
+    // Unwrapped, the present lines are centred, as layout sizes them, whatever the vertical alignment.
     expect(text2DRevealedBlockShift(layout, 1)).toBeCloseTo(-0.16);
     expect(text2DRevealedBlockShift(layout, 2)).toBe(0);
-    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "bottom" }), 1)).toBeCloseTo(-0.32);
+    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "bottom" }), 1)).toBeCloseTo(-0.16);
+    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "top" }), 1)).toBeCloseTo(-0.16);
+    // In a Wrap Height frame, a bottom block moves to the bottom and a top one stays.
+    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "bottom", wrapHeight: 200 }), 1)).toBeCloseTo(-0.32);
     expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "top", wrapHeight: 200 }), 1)).toBe(0);
   });
 
@@ -122,8 +170,9 @@ describe("layoutText2D", () => {
       pixelsPerUnit: 100,
       metrics: provider(),
     });
-    expect(right.items[0]?.x).toBeCloseTo(-0.24);
-    expect(right.items[1]?.x).toBeCloseTo(-0.08);
+    // One line is the whole block: right-aligned it spans the same rectangle.
+    expect(right.items[0]?.x).toBeCloseTo(-0.08);
+    expect(right.items[1]?.x).toBeCloseTo(0.08);
   });
 
   it("aligns left and right to wrap-box borders when wrapWidth is set", () => {
@@ -353,7 +402,7 @@ describe("layoutText2D", () => {
     const lines = layout.items.filter((item) => item.kind === "underline");
     expect(lines.map((line) => line.index)).toEqual([0, 1, 2]);
     for (const [index, width] of [0.12, 0.12, 0.08].entries()) expect(lines[index]!.width).toBeCloseTo(width);
-    for (const [index, x] of [0.06, 0.18, 0.28].entries()) expect(lines[index]!.x).toBeCloseTo(x);
+    for (const [index, x] of [-0.12, 0, 0.1].entries()) expect(lines[index]!.x).toBeCloseTo(x);
   });
 
   it("underlines with a shared line Y and ignores letter effects", () => {

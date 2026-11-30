@@ -576,10 +576,10 @@ describe("text2DRedraw", () => {
     const plane = text.getBoundingInfo().boundingBox;
     expect(plane.minimumWorld.asArray()).toEqual([expect.closeTo(2.68, 5), expect.closeTo(1.84, 5), 0]);
     expect(plane.maximumWorld.asArray()).toEqual([expect.closeTo(3.32, 5), expect.closeTo(2.16, 5), 0]);
-    // Left-aligned glyphs start at the text's origin.
+    // Unwrapped, left-aligned glyphs fill the plane: the block is the text's own rectangle.
     const glyphs = text.getChildMeshes()[0]!.getBoundingInfo().boundingBox;
-    expect(glyphs.minimumWorld.asArray()).toEqual([expect.closeTo(3, 5), expect.closeTo(1.84, 5), 0]);
-    expect(glyphs.maximumWorld.asArray()).toEqual([expect.closeTo(3.64, 5), expect.closeTo(2.16, 5), 0]);
+    expect(glyphs.minimumWorld.asArray()).toEqual([expect.closeTo(2.68, 5), expect.closeTo(1.84, 5), 0]);
+    expect(glyphs.maximumWorld.asArray()).toEqual([expect.closeTo(3.32, 5), expect.closeTo(2.16, 5), 0]);
   });
 
   it("re-poses the glyphs it draws now when an overlay box counter-scales them", () => {
@@ -589,9 +589,9 @@ describe("text2DRedraw", () => {
     (batch.metadata as { text2dCounterScale(x: number, y: number): void }).text2dCounterScale(0.5, 1);
     const positions = Array.from(batch.getVerticesData("position") ?? []);
     expect(positions).toHaveLength(48);
-    // The last of four 0.16-wide glyphs is centred at 0.56 and drawn at half its width.
-    expect(positions.slice(36, 39)).toEqual([expect.closeTo(0.52, 5), expect.closeTo(-0.16, 5), 0]);
-    expect(positions.slice(39, 42)).toEqual([expect.closeTo(0.6, 5), expect.closeTo(-0.16, 5), 0]);
+    // The last of four 0.16-wide glyphs, the block centred on the text, is centred at 0.24 and drawn at half its width.
+    expect(positions.slice(36, 39)).toEqual([expect.closeTo(0.2, 5), expect.closeTo(-0.16, 5), 0]);
+    expect(positions.slice(39, 42)).toEqual([expect.closeTo(0.28, 5), expect.closeTo(-0.16, 5), 0]);
   });
 
   it.each([
