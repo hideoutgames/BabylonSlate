@@ -1,6 +1,6 @@
 import {
-  isOverlaySlotParentClass, overlayActorRootBox, type SceneLayerNestedPreview, type SceneLayerPreviewClass, type SceneLayerPreviewRoot,
-  type SerializedComponent,
+  expandSceneLayerNestedPreview, type SceneLayerNestedPreview, type SceneLayerNestedPreviewOptions, type SceneLayerPreviewClass, type SceneLayerPreviewRoot,
+  type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import { plainDataEqual } from "./component-overrides";
@@ -37,14 +37,43 @@ export function sceneLayerPreviewClasses(graphs: ClassGraphs, parentOf: (classId
 }
 
 /**
- * A SceneLayerActor Switcher Class's own Switcher in its Prefab preview, whose stand-ins are the Class's components:
- * its entry hangs where a placed instance's child actor is laid out, in its root layout box, else in its first root
- * 2D surface or control (the actor's cell), else free at the Prefab Root.
+ * Expands a scene's actors with their nested preview (`expandSceneLayerNestedPreview`), each call against the last
+ * one's result kept in `memory` (`stableNestedPreview`): a viewport calls it for every frame it shows (a Timeline
+ * frame included) and keeps the generated actors it showed before wherever they hold the same data.
+ */
+export function nestedPreviewExpander(options: SceneLayerNestedPreviewOptions, memory: { current: SceneLayerNestedPreview | null } = { current: null }):
+  (actors: readonly SerializedActor[]) => SceneLayerNestedPreview {
+  return (actors) => {
+    const next = stableNestedPreview(memory.current, expandSceneLayerNestedPreview(actors, options));
+    memory.current = next;
+    return next;
+  };
+}
+
+/**
+ * The scene a viewport shows for `scene` (the document or one Timeline frame of it): its actors with the nested preview
+ * `expand` generates from those very actors, so a frame's lists show the window that frame lays out.
+ */
+export function sceneWithNestedPreview<T extends { actors: SerializedActor[] }>(scene: T,
+  expand: (actors: readonly SerializedActor[]) => SceneLayerNestedPreview): { scene: T; preview: SceneLayerNestedPreview } {
+  const preview = expand(scene.actors);
+  if (preview.actors === scene.actors) return { scene, preview };
+  // The same preview of the same scene is the same object, so a viewport that keys its loads on it loads nothing again.
+  const known = shownScenes.get(preview);
+  if (known?.source === scene) return { scene: known.shown as T, preview };
+  const shown = { ...scene, actors: [...preview.actors] };
+  shownScenes.set(preview, { source: scene, shown });
+  return { scene: shown, preview };
+}
+
+const shownScenes = new WeakMap<SceneLayerNestedPreview, { source: object; shown: object }>();
+
+/**
+ * A SceneLayerActor Switcher Class's own Switcher in its Prefab preview, whose stand-ins are the Class's components: the
+ * expansion lays its entry out as a placed instance of the Class lays its child actor out.
  */
 export function prefabPreviewSwitcherRoot(classId: string, components: readonly SerializedComponent[]): SceneLayerPreviewRoot {
-  const box = overlayActorRootBox({ components });
-  const surface = box ?? components.find((component) => !component.parentId && isOverlaySlotParentClass(component.classId));
-  return { id: PREFAB_ROOT_ID, classId, parentId: surface?.id ?? null };
+  return { id: PREFAB_ROOT_ID, classId, components };
 }
 
 /**
@@ -91,6 +120,24 @@ export function nestedPreviewKey(preview: Pick<SceneLayerNestedPreview, "generat
     if (token === undefined) previewTokens.set(actor, token = ++nextPreviewToken);
     return token;
   }).join(",");
+}
+
+/** How soon a second tap on the same nested preview actor counts as a double tap, which opens its Class. */
+export const NESTED_PREVIEW_DOUBLE_TAP_MS = 400;
+
+/**
+ * Follows a viewport's taps: answers the Class of the nested preview actor a tap lands on when it is the second tap on
+ * that actor within `NESTED_PREVIEW_DOUBLE_TAP_MS`, else null. Each tap still selects the actor's owner.
+ */
+export function nestedPreviewDoubleTaps(): (preview: Pick<SceneLayerNestedPreview, "generated"> | null, actorId: string | null, now: number) => string | null {
+  let last: { actorId: string; at: number } | null = null;
+  return (preview, actorId, now) => {
+    const actor = actorId ? preview?.generated.find((entry) => entry.id === actorId) : undefined;
+    if (!actor) { last = null; return null; }
+    const double = last?.actorId === actor.id && now - last.at <= NESTED_PREVIEW_DOUBLE_TAP_MS;
+    last = double ? null : { actorId: actor.id, at: now };
+    return double ? actor.classId : null;
+  };
 }
 
 /** A marquee's actors without generated preview content, which belongs to its Class and is never selected. */

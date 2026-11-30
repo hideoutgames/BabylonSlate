@@ -77,7 +77,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
         onChange: (value: string) => sessionState.savePreviewEntry(preview.documentId, preview.switcherId, Number(value) === playStart ? undefined : Number(value)),
       }] : [])]} />
     <EntryListEditor items={entries} onChange={changeEntries} onAdd={() => setPicking(entries.length)} addLabel="Add Scene Layer Actor" touchAdaptive data-testid="switcher-entries"
-      renderItemHeader={({ item, index }) => <PropertyGrid density="compact" rows={[{ kind: "asset", id: `switcher-class-${index}`, label: `Actor ${index + 1} Class`, value: item.classId, openGuid: classGuids.get(item.classId) ?? null, ...classRowIdentity(classes.find(entry => entry.id === item.classId) ?? { id: item.classId, name: item.classId }), onPick: () => setPicking(index), onChange: () => {} }]} />}
+      renderItemHeader={({ item, index }) => <PropertyGrid density="compact" rows={[{ kind: "asset", id: `switcher-class-${index}`, label: `Actor ${index + 1} Class`, value: item.classId, openGuid: classGuids.get(item.classId) ?? null, ...classRowIdentity({ id: item.classId, name: className(item.classId) }), onPick: () => setPicking(index), onChange: () => {} }]} />}
       renderItem={({ item, index, onChange: update }) => {
         const variables = new Map<string, GraphClassMember>();
         for (const id of walkAncestry(item.classId, parentOf).reverse()) for (const member of graphs[id]?.members ?? []) if (member.kind === "variable" && !member.functionId) variables.set(member.propertyKey ?? member.name, member);

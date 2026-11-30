@@ -139,13 +139,27 @@ test("a Scene Layer draws its Switcher's entry and its list's items as Play star
   const entry = (await previews(page)).find((actor) => actor.parentId === "switcher")!;
   await tap(entry.id);
   await expect(workspace.getByTestId("tree-row-actor:switcher")).toHaveAttribute("aria-selected", "true");
+  // A double-click on an item opens the item's Class.
+  const graphTabs = page.locator('[data-testid="document-tab"][data-document-kind="graph"]');
+  await expect(graphTabs).toHaveCount(0);
+  const itemAt = (await page.evaluate((id) => (globalThis as TestHost).__hapticViewportTest?.actorCanvasFraction(id) ?? null, item.id))!;
+  await page.mouse.dblclick(canvas.x + itemAt.x * canvas.width, canvas.y + itemAt.y * canvas.height);
+  await expect(graphTabs.filter({ hasText: "Item" })).toHaveCount(1);
+  // Closed again, so the Class edit below lands on the Main Class (the test host edits the first open Class).
+  await graphTabs.filter({ hasText: "Item" }).getByRole("button", { name: /^Close/ }).click();
+  await expect(graphTabs).toHaveCount(0);
+  await layerTab(page).click();
+  await waitForSceneViewportReady(page);
+  // The double-click's taps selected the list.
+  await expect(workspace.getByTestId("tree-row-actor:list")).toHaveAttribute("aria-selected", "true");
+  await workspace.getByTestId("tree-row-actor:switcher").click();
 
   // Back on the Play-start entry, an unsaved edit of its Class in its own tab reaches the layer.
   await previewEntry.click();
   await page.getByRole("option", { name: "Actor 1: Main", exact: true }).click();
   await expect.poll(() => entryOf(page)).toEqual([["main", ["Card A"], true]]);
   await openAssetFromBrowser(page, MAIN_CLASS_FILE);
-  await expect(page.locator('[data-testid="document-tab"][data-document-kind="graph"]')).toBeVisible();
+  await expect(graphTabs.filter({ hasText: "Main" })).toBeVisible();
   expect(await page.evaluate((components) => (globalThis as TestHost).__hapticTest.setMainGraphComponents(components),
     card("Card A Edited", [0.25, 0.45, 0.9, 1], [4, 2]))).toBe(true);
   await layerTab(page).click();
