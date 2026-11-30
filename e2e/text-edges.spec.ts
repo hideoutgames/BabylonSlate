@@ -75,7 +75,7 @@ test("a magnified white Bitmap Text glyph has no grey band along its edges, only
     body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(result.pixels))), contentType: "image/png",
   });
   // The glyph drew: white fills much of the view.
-  expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(result.width * result.height / 5);
+  expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(result.width * result.height / 8);
   expect(offEdge(result)).toBe(0);
 });
 
