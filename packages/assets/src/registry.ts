@@ -22,7 +22,9 @@ import {
 } from "./texture-compression";
 import type { AreaEmissionProgress } from "./area-emission";
 import { buildClassAliasIndex, resolveDependenciesWithClassAliases, type ClassAliasIndex } from "./catalog-class-dependencies";
-import { createAssetUnlocked, importFile, type ImportFileExtras } from "./registry-import";
+import { createAssetUnlocked, detachFromExistingAsset, importFile, type ImportFileExtras } from "./registry-import";
+import { withoutFontMsdfAtlas } from "./font-payload";
+import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
 import { copyFolder, duplicateAssetUnlocked } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked } from "./registry-folders";
 import { moveAssetUnlocked, renameAssetUnlocked } from "./registry-asset-moves";
@@ -769,6 +771,14 @@ export class AssetRegistry {
     extras?: ImportFileExtras,
   ): Promise<IndexedAsset[]> {
     return importFile(this.host, rootId, folderRelative, fileName, bytes, extras);
+  }
+
+  /**
+   * Removes a Font's MSDF atlas: its `msdf-atlas` and `msdf-atlas-png` chunks and the representation flags they set,
+   * in the header and a saved document chunk. Its source and facetype stay.
+   */
+  removeFontMsdfAtlas(guid: string): Promise<void> {
+    return detachFromExistingAsset(this.host, guid, [FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID], withoutFontMsdfAtlas);
   }
 
   /**

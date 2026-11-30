@@ -284,6 +284,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     fontMsdfJson: options.fontMsdfJson,
     fontMsdfPng: options.fontMsdfPng,
     fontFaceEntries: options.fontFaceEntries,
+    fontDefaultGuid: options.fontDefaultGuid,
     fontCssStack: options.fontCssStack,
     fontCssStackByGuid: options.fontCssStackByGuid,
     fontPixelSize: options.fontPixelSize,

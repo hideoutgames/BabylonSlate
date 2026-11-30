@@ -270,7 +270,7 @@ describe("unlit Material", () => {
     const outlined = MeshBuilder.CreatePlane("outlined", {}, target);
     const atlas = texture(target);
     const material = setUnlitMaterial(glyph, msdf, binding({ texture: atlas, blend: true, cutoff: 0.01, textureAlpha: false }));
-    setUnlitMaterial(outlined, msdf, binding({ texture: atlas, blend: true, cutoff: 0.01, msdf: { strokeColor: [1, 0, 0], strokeWidth: 0.32 } }));
+    setUnlitMaterial(outlined, msdf, binding({ texture: atlas, blend: true, cutoff: 0.01, msdf: { strokeColor: [1, 0, 0], strokeWidth: 0.32, distanceRange: 4, weight: 0 } }));
     const textured = unlitMaterial(target, world);
     for (const candidate of [material, textured]) await built(candidate);
     expect(material).not.toBe(textured);

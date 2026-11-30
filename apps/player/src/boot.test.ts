@@ -524,7 +524,7 @@ describe("player startup and Stop ownership", () => {
 
   it("holds Scene Layers for the layout fonts it measures after the load, and answers the worker's glyph requests", async () => {
     const { game, canvas } = await fixture();
-    const fonts: Text2DLayoutFonts = { fontCssStack: "Body", fontCssStackByGuid: {}, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {}, table: { glyphs: { Body: [{ A: [50, 80, 20] }, {}, {}, {}] }, pixel: {} } };
+    const fonts: Text2DLayoutFonts = { fontDefaultGuid: null, fontCssStack: "Body", fontCssStackByGuid: {}, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {}, table: { glyphs: { Body: [{ A: [50, 80, 20] }, {}, {}, {}] }, pixel: {} } };
     let measured!: (value: Text2DLayoutFonts | null) => void;
     vi.spyOn(rendering, "measureText2DLayoutFonts").mockReturnValue(new Promise((resolve) => { measured = resolve; }));
     const glyphs: Text2DFontMetricsTable = { glyphs: { Body: [{ "☃": [200, 80, 20] }, {}, {}, {}] }, pixel: {} };

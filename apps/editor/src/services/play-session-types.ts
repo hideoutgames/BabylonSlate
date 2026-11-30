@@ -264,6 +264,7 @@ export type PlaySessionOptions = {
   fontMsdfJson?: ReadonlyMap<string, Uint8Array>;
   fontMsdfPng?: ReadonlyMap<string, Uint8Array>;
   fontFaceEntries?: readonly import("@haptic/render").FontAssetEntry[];
+  fontDefaultGuid?: string | null;
   fontCssStack?: string;
   fontCssStackByGuid?: ReadonlyMap<string, string>;
   fontPixelSize?: number;

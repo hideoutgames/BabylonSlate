@@ -221,7 +221,7 @@ export interface EngineHandle {
   /** Material names on Play meshes and GLB descendants (Preview e2e). */
   playMeshMaterialNames: () => string[];
   /** Laid-out width in pixels and CSS stack of each Play 2D Text mesh (cold-load font e2e). */
-  playText2DLayouts: () => Array<{ slotId: number; name: string; fontStack: string; width: number }>;
+  playText2DLayouts: () => Array<{ slotId: number; name: string; renderer: string; fontStack: string; width: number }>;
   /** Compiled effect defines per Play mesh (e2e shader-state readout). */
   playMeshMaterialDefines: () => Array<{
     mesh: string;
@@ -476,6 +476,8 @@ export interface CreateEngineOptions {
   fontMsdfJson?: ReadonlyMap<string, Uint8Array>;
   /** MSDF atlas PNG keyed by Font asset guid, raw or already installed (`installTextureBytes`). */
   fontMsdfPng?: ReadonlyMap<string, Uint8Array | Blob>;
+  /** The project's Default Font, which a 2D Text without a Font draws with (`MeshAssetContext.fontDefaultGuid`). */
+  fontDefaultGuid?: string | null;
   /** CSS font stack when no Font is picked. */
   fontCssStack?: string;
   /** Per-Font compiled CSS stacks for Bitmap 2D Text. */

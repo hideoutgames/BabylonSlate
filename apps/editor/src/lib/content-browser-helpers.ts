@@ -451,6 +451,7 @@ type ContentBrowserContextAction =
   | "open"
   | "open-external-editor"
   | "generate-thumbnail"
+  | "generate-msdf-atlas"
   | "import-msdf-atlas"
   | "create-material-instance"
   | "convert-to-2d"
@@ -545,6 +546,8 @@ export function contentBrowserContextActions(options: {
   canCreateChildClass?: boolean;
   /** The host opens project files in other apps (the desktop app: `getProjectFilesHost`). */
   canOpenExternally?: boolean;
+  /** The one selected Font can have a generated MSDF atlas (it has a source font and is no pixel font). */
+  canGenerateMsdfAtlas?: boolean;
 }): ContentBrowserContextAction[] {
   const total = options.assetCount + options.folderCount;
   if (total === 0) return [];
@@ -557,6 +560,7 @@ export function contentBrowserContextActions(options: {
     // A Code asset's `.ts` source in the computer's default editor.
     if (options.canOpenExternally && options.singleAssetType === CODE_ASSET_TYPE) actions.push("open-external-editor");
     if (options.singleAssetType === "Font") {
+      if (options.canGenerateMsdfAtlas) actions.push("generate-msdf-atlas");
       actions.push("import-msdf-atlas");
     }
     if (isMaterialAssetType(options.singleAssetType ?? "")) {

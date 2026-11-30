@@ -52,15 +52,17 @@ const positionsOf = (mesh: Mesh) => Array.from(mesh.getVerticesData(VertexBuffer
 const uvsOf = (mesh: Mesh) => Array.from(mesh.getVerticesData(VertexBuffer.UVKind)!);
 const drawn = (items: readonly Text2DLayoutItem[]) => items.filter((item) => item.kind === "glyph" && item.ch?.trim());
 
-/** Corners of the plane a glyph used to get as its own mesh, posed with Babylon's own transform maths. */
+/**
+ * Corners of the plane a glyph gets as its own mesh, posed with Babylon's own transform maths; an italic MSDF glyph's
+ * plane leans a quarter of its height about its baseline.
+ */
 function perGlyphCorners(item: Text2DLayoutItem, msdf: boolean): number[] {
-  const scale = item.style.bold && msdf ? 1.08 : 1;
-  const rotation = item.style.italic && msdf ? -0.2 : 0;
-  const pose = Matrix.Compose(new Vector3(scale, scale, 1), Quaternion.RotationYawPitchRoll(0, 0, rotation), new Vector3(item.x, item.y, 0));
+  const shear = item.style.italic && msdf ? 0.25 : 0;
+  const pose = Matrix.Compose(new Vector3(1, 1, 1), Quaternion.Identity(), new Vector3(item.x, item.y, 0));
   const halfW = Math.max(item.width, 0.001) / 2;
   const halfH = Math.max(item.height, 0.001) / 2;
   return [[-halfW, -halfH], [halfW, -halfH], [halfW, halfH], [-halfW, halfH]].flatMap(([x, y]) => {
-    const corner = Vector3.TransformCoordinates(new Vector3(x, y, 0), pose);
+    const corner = Vector3.TransformCoordinates(new Vector3(x! + (y! - (item.baseline ?? 0)) * shear, y!, 0), pose);
     return [corner.x, corner.y, corner.z];
   });
 }
@@ -79,28 +81,29 @@ describe("static glyph batching", () => {
     expect(batch!.parent).toBe(root);
   });
 
-  it("bakes each MSDF glyph's bold and italic pose and atlas rectangle into the batch", () => {
+  it("bakes each MSDF glyph's italic shear and atlas rectangle into the batch, and draws bold with its own field weight", () => {
     const { scene } = host();
     const root = createText2DMesh(
       scene,
       "msdf",
-      { text: "[b]A[/b][i]A[/i]A", renderer: "msdf", size: 32, fontAssetGuid: "font-1" },
+      { text: "[i]A[/i]A[b]A[/b]", renderer: "msdf", size: 32, fontAssetGuid: "font-1" },
       msdfAssets,
       { rich: true },
     );
-    const [batch, ...others] = glyphMeshes(root);
+    const [batch, bold, ...others] = glyphMeshes(root);
     expect(others).toEqual([]);
     const items = drawn(text2DMeshLayout(root)!.items);
-    expect(items.map((item) => [item.style.bold, item.style.italic])).toEqual([[true, false], [false, true], [false, false]]);
+    expect(items.map((item) => [item.style.bold, item.style.italic])).toEqual([[false, true], [false, false], [true, false]]);
     const positions = positionsOf(batch!);
-    const expected = items.flatMap((item) => perGlyphCorners(item, true));
+    const expected = items.slice(0, 2).flatMap((item) => perGlyphCorners(item, true));
     expect(positions).toHaveLength(expected.length);
     positions.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 5));
+    // The italic quad leans right: its top edge sits further right than its bottom edge, by a quarter of its height.
+    expect(positions[9]! - positions[0]!).toBeCloseTo(items[0]!.height * 0.25, 5);
+    // Bold moves the field's edge out instead of scaling the quad: same corners, a batch (binding) of its own.
+    positionsOf(bold!).forEach((value, index) => expect(value).toBeCloseTo(perGlyphCorners(items[2]!, true)[index]!, 5));
     // The A cell is 16x16 at the atlas origin of a 64x64 sheet, V up: u 0..0.25, v 0.75..1.
-    expect(uvsOf(batch!)).toEqual([0, 0.75, 0.25, 0.75, 0.25, 1, 0, 1].concat(
-      [0, 0.75, 0.25, 0.75, 0.25, 1, 0, 1],
-      [0, 0.75, 0.25, 0.75, 0.25, 1, 0, 1],
-    ));
+    expect(uvsOf(batch!)).toEqual([0, 0.75, 0.25, 0.75, 0.25, 1, 0, 1].concat([0, 0.75, 0.25, 0.75, 0.25, 1, 0, 1]));
   });
 
   it("keeps one batch per MSDF style and per material kind, in glyph order", () => {

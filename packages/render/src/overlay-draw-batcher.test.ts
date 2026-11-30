@@ -623,7 +623,7 @@ describe("Scene Layer draw batching", () => {
       const mesh = MeshBuilder.CreatePlane(name, { size: 1 }, scene);
       mesh.material = compiled.material;
       mesh.position.x = x;
-      bindTextMaterialGlyph(mesh, { atlas, mode: "bitmap", color, outlineColor: [0, 0, 0], outline: 0, atlasRect, materialRect: [x, 0, 1, 2], ...changes });
+      bindTextMaterialGlyph(mesh, { atlas, mode: "bitmap", color, outlineColor: [0, 0, 0], stroke: 0, weight: 0, distanceRange: 0, atlasRect, materialRect: [x, 0, 1, 2], ...changes });
       return mesh;
     };
     const glyphs = [glyph("g0", -3, [0, 0, 0.25, 0.5], [1, 0, 0]), glyph("g1", 0, [0.25, 0, 0.25, 0.5], [0, 1, 0]), glyph("g2", 3, [0.5, 0.5, 0.125, 0.25], [0, 0, 1])];
@@ -643,10 +643,14 @@ describe("Scene Layer draw batching", () => {
       "0": [[0.25, 0, 0.25, 0.5], [0, 0, 1, 2], [0, 1, 0, 0.5]],
       "3": [[0.5, 0.5, 0.125, 0.25], [3, 0, 1, 2], [0, 0, 1, 1]],
     });
-    // What a text binds once for a draw tells glyphs apart: another outline, mode or atlas.
-    bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, outline: 1 });
+    // What a text binds once for a draw tells glyphs apart: another outline, bold weight, distance range, mode or atlas.
+    bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, stroke: 0.25 });
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
-    bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, outline: 0, mode: "msdf" });
+    bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, stroke: 0, weight: 0.1 });
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
+    bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, weight: 0, distanceRange: 8 });
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
+    bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, distanceRange: 0, mode: "msdf" });
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
     bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, mode: "bitmap", outlineColor: [1, 1, 1] });
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
@@ -1152,7 +1156,7 @@ describe("Scene Layer draw batching", () => {
         const mesh = MeshBuilder.CreatePlane(`g${index}`, { size: 1 }, scene);
         mesh.material = compiled.material;
         mesh.position.x = x;
-        bindTextMaterialGlyph(mesh, { atlas, mode: "bitmap", color: [1, 1, 1], outlineColor: [0, 0, 0], outline: 0, atlasRect: [0, 0, 0.25, 0.5], materialRect: [x, 0, 1, 2] });
+        bindTextMaterialGlyph(mesh, { atlas, mode: "bitmap", color: [1, 1, 1], outlineColor: [0, 0, 0], stroke: 0, weight: 0, distanceRange: 0, atlasRect: [0, 0, 0.25, 0.5], materialRect: [x, 0, 1, 2] });
         return mesh;
       });
       await compositor.prepare("hud", () => {});

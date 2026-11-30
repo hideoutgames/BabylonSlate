@@ -166,6 +166,7 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
     fontHasMsdfJson,
     fontHasMsdfPng,
     fontPixelSize,
+    defaultFontGuid: projectDocument?.settings.fonts.defaultFontGuid ?? null,
   };
 }
 

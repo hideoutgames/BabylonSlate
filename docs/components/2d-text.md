@@ -12,10 +12,10 @@ Type the words in the **Text** field below the other settings. For more room, op
 
 | Setting | Description |
 | --- | --- |
-| Font | The [Font](../assets/font.md) to use. Empty uses the default font. |
+| Font | The [Font](../assets/font.md) to use. Empty uses the project's **Default Font** (**Project Settings > Fonts**), for Bitmap and MSDF alike. |
 | Text Material | A Material with the **Text** domain. Its [Text Output](../scripting/material/text-output.md) colour multiplies the letters' colour while the letter shapes stay intact. |
 | Material UV | How the Material's UVs map: Text Box spreads 0 to 1 across the whole text box (default). Each Glyph repeats 0 to 1 on every letter. |
-| Renderer | Bitmap (default) or MSDF. Bitmap draws each glyph once at its Size and the screen's pixel density, so its edges step when it is shown much larger (a zoomed view or a scaled text). MSDF stays sharp at any scale but needs a Font with an MSDF atlas. The option is unavailable until the Font has one. |
+| Renderer | Bitmap (default) or MSDF. See [Renderer](#renderer). MSDF needs an MSDF atlas on the Font, or on the Default Font when Font is empty; Haptic makes one when you import a font file or choose **Generate MSDF Atlas** on the Font ([Font](../assets/font.md#msdf-atlas)). The option is unavailable until it has one, and the reason shows under the row. |
 | Size | Letter size in pixels, from 1 to 256. Default 32. |
 | Scale | With a [pixel font](../assets/font.md#pixel-fonts), shown instead of **Size** and **Renderer**: the whole multiple of the font's **Pixel Size** to draw at, from 1 to 64. The resolved size in pixels shows beside it. Default 1. |
 | Color | Colour of the letters. Default white. |
@@ -25,8 +25,24 @@ Type the words in the **Text** field below the other settings. For more room, op
 | Vertical Alignment | Top, Center (default) or Bottom, against the text box. |
 | Wrap Width | Width of the text box in pixels. Text wraps at this width. 0 breaks lines only at line breaks. Default 200. |
 | Wrap Height | Height of the text box in pixels. Extra lines can overflow the top and bottom. Default 64. |
-| Bold, Italic, Underline | Letter styles. Default off. With MSDF, the atlas has one weight and style, so Bold and Italic are approximations. |
+| Bold, Italic, Underline | Letter styles. Default off. With MSDF, Bold and Italic are drawn from the atlas's one face (see [Renderer](#renderer)). |
 | Hit Test | Ignore (default) lets taps pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
+
+## Renderer
+
+Both renderers draw the same text the same way, so you can switch between them without moving anything:
+
+- **Layout**: line breaks, letter spacing, line height, the text box, alignment, wrapping, underlines, Size To Content and Size To Revealed. MSDF takes each letter's advance and line height from its atlas and lays it out exactly as Bitmap lays out the same letter.
+- **Colour, Outline width, Opacity, Tint**, Rich Text tags, reveal and letter effects, and Text Materials.
+- **Missing letters**: a letter the MSDF atlas lacks is drawn as Bitmap in the Font's own face, then its fallbacks, as Bitmap draws it.
+- **Font**: an empty Font uses the Default Font in both.
+
+What differs, and why:
+
+- **Edges**: Bitmap draws each letter once at its Size and the screen's pixel density, so its edges step when the text is shown much larger (a zoomed view or a scaled text). MSDF stays sharp at any scale. Very small MSDF text is a little softer than Bitmap.
+- **Bold and Italic**: an MSDF atlas holds one weight and style. Bold thickens the letters by 2% of the Size on every side, and Italic leans them by a quarter of their height. Bitmap draws the Font's own bold and italic, or the browser's when the Font has none, so stroke weight and slant can differ slightly. For exact bold or italic letters, use a Font made from that face with its own atlas.
+- **Outline width**: an MSDF atlas stores distances only a few of its pixels past each letter (its distance range). A wider Outline draws at the widest the atlas allows and a warning is logged once. Use Bitmap, or an atlas made with a larger distance range, for thick outlines.
+- **Pixel fonts** always draw as Bitmap.
 
 ## Notes
 

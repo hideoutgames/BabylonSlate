@@ -143,9 +143,9 @@ describe("packedContentFromGame", () => {
     expect(packedSourceControls(game).some((control) => control.type === "loadText2DLayoutFonts")).toBe(false);
     const glyph = (width: number): [number, number, number] => [width, 70, 20];
     game.text2dLayoutFonts = new Map<string, Text2DLayoutFonts>([
-      ["boot", { fontCssStack: "\"Body\", sans-serif", fontCssStackByGuid: { body: "\"Body\", sans-serif" }, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {},
+      ["boot", { fontDefaultGuid: null, fontCssStack: "\"Body\", sans-serif", fontCssStackByGuid: { body: "\"Body\", sans-serif" }, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {},
         table: { glyphs: { "\"Body\", sans-serif": [{ a: glyph(50) }, {}, {}, {}] }, pixel: {} } }],
-      ["later", { fontCssStack: "\"Body\", sans-serif", fontCssStackByGuid: { title: "\"Title\", serif" }, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: { title: { size: 32, scaleW: 64, scaleH: 64, glyphs: [65, 0, 0, 10, 12, 0, 0, 11] } },
+      ["later", { fontDefaultGuid: null, fontCssStack: "\"Body\", sans-serif", fontCssStackByGuid: { title: "\"Title\", serif" }, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: { title: { size: 32, scaleW: 64, scaleH: 64, distanceRange: 4, lineHeight: 0, base: 0, glyphs: [65, 0, 0, 10, 12, 0, 0, 11] } },
         table: { glyphs: { "\"Body\", sans-serif": [{ a: glyph(99), b: glyph(40) }, {}, {}, {}], "\"Title\", serif": [{ a: glyph(60) }, {}, {}, {}] }, pixel: {} } }],
     ]);
     const control = packedSourceControls(game).find((entry) => entry.type === "loadText2DLayoutFonts");

@@ -8,6 +8,8 @@ import { canvasText2DFontSource } from "./text2d-bitmap";
 
 /** The font settings a host's 2D Text draws with: CSS stacks, Pixel Sizes and MSDF parts, by Font guid. */
 export type Text2DLayoutFontAssets = {
+  /** The project's Default Font: a text without a Font draws its stack and, as MSDF, its atlas. */
+  fontDefaultGuid?: string | null;
   fontCssStack?: string;
   fontCssStackByGuid?: ReadonlyMap<string, string>;
   fontPixelSize?: number;
@@ -17,18 +19,31 @@ export type Text2DLayoutFontAssets = {
 };
 
 const parsedAtlases = new WeakMap<Uint8Array, Text2DMsdfAtlas | null>();
-/** A Font's parsed MSDF atlas, only when both its parts exist (as the renderer draws MSDF). */
-function msdfAtlasFor(assets: Text2DLayoutFontAssets, guid: string): Text2DMsdfAtlas | null {
-  const json = assets.fontMsdfJson?.get(guid), png = assets.fontMsdfPng?.get(guid);
+/** The JSON of a Font's MSDF pair, only when both its parts exist with bytes (what the renderer draws MSDF from). */
+export function text2DMsdfPairJson(assets: Pick<Text2DLayoutFontAssets, "fontMsdfJson" | "fontMsdfPng"> | undefined, guid: string | null): Uint8Array | null {
+  if (!guid) return null;
+  const json = assets?.fontMsdfJson?.get(guid), png = assets?.fontMsdfPng?.get(guid);
   if (!json || json.byteLength === 0 || !png || (png instanceof Blob ? png.size : png.byteLength) === 0) return null;
+  return json;
+}
+
+/** A parsed atlas, once per installed JSON: a text reads it at every build, and a script may rewrite a text every tick. */
+export function parsedText2DMsdfAtlas(json: Uint8Array): Text2DMsdfAtlas | null {
   let atlas = parsedAtlases.get(json);
   if (atlas === undefined) { atlas = parseText2DMsdfAtlas(json); parsedAtlases.set(json, atlas); }
   return atlas;
 }
 
+/** A Font's parsed MSDF atlas, only when both its parts exist (as the renderer draws MSDF). */
+function msdfAtlasFor(assets: Text2DLayoutFontAssets, guid: string): Text2DMsdfAtlas | null {
+  const json = text2DMsdfPairJson(assets, guid);
+  return json ? parsedText2DMsdfAtlas(json) : null;
+}
+
 /** The catalog the renderer resolves 2D Text faces from, for layout to resolve them the same way. */
 export function text2DFontCatalogOf(assets: Text2DLayoutFontAssets | undefined): Text2DFontCatalog {
   return {
+    defaultFontGuid: assets?.fontDefaultGuid,
     fontCssStack: assets?.fontCssStack, fontCssStackByGuid: assets?.fontCssStackByGuid,
     fontPixelSize: assets?.fontPixelSize, fontPixelSizeByGuid: assets?.fontPixelSizeByGuid,
     msdfAtlas: (guid) => assets ? msdfAtlasFor(assets, guid) : null,
@@ -88,6 +103,7 @@ export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, f
     // A document without a 2D canvas measures nothing: its renderer draws the bundled face, as layout then does.
     if (!table) return null;
     return {
+      fontDefaultGuid: assets.fontDefaultGuid ?? null,
       fontCssStack: assets.fontCssStack ?? "",
       fontCssStackByGuid: Object.fromEntries(assets.fontCssStackByGuid ?? []),
       fontPixelSize: assets.fontPixelSize ?? 0,

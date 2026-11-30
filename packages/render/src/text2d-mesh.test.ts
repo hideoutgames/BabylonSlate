@@ -14,7 +14,7 @@ import {
   createMeshForComponent,
   editorMeshName,
 } from "./scene-loader";
-import { createText2DMesh, text2DMeshLayout, text2DRedraw, updateText2DAppear } from "./text2d-mesh";
+import { createText2DMesh, msdfFieldOf, MSDF_BOLD_EM, text2DMeshLayout, text2DMsdfOutlineLimit, text2DRedraw, updateText2DAppear } from "./text2d-mesh";
 import type { GlyphMetricsProvider } from "./text2d-layout";
 import {
   applyAssignMesh,
@@ -285,6 +285,23 @@ describe("createText2DMesh", () => {
     expect(red).not.toBe(green);
     expect(red!.color).toEqual([1, 0, 0]);
     expect(green!.color).toEqual([0, 1, 0]);
+  });
+
+  it("draws a text without a Font as MSDF from the Default Font's atlas, and Bitmap when that Font has none", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const json = new TextEncoder().encode(JSON.stringify({
+      info: { size: 32 }, common: { scaleW: 64, scaleH: 64 },
+      chars: [{ id: 65, x: 0, y: 0, width: 16, height: 16, xoffset: 0, yoffset: 0, xadvance: 16 }],
+    }));
+    const pair = { fontMsdfJson: new Map([["default", json]]), fontMsdfPng: new Map([["default", new Uint8Array([1, 2, 3])]]) };
+    const rendererOf = (assets: Parameters<typeof createText2DMesh>[3], properties: Record<string, unknown> = {}) =>
+      (createText2DMesh(handle.scene, "text", { text: "A", renderer: "msdf", size: 32, ...properties }, assets).metadata as { text2dRenderer: string }).text2dRenderer;
+    expect(rendererOf({ ...pair, fontDefaultGuid: "default" })).toBe("msdf");
+    expect(rendererOf({ ...pair, fontDefaultGuid: null })).toBe("bitmap");
+    expect(rendererOf({ fontDefaultGuid: "default" })).toBe("bitmap");
+    // A text with a Font of its own never borrows the Default Font's atlas.
+    expect(rendererOf({ ...pair, fontDefaultGuid: "default" }, { fontAssetGuid: "plain" })).toBe("bitmap");
   });
 
   it.each([
@@ -1188,5 +1205,44 @@ describe("2D Text on a high-density display", () => {
     expect(standard.cells).toEqual([[22, 26], [22, 26]]);
     expect(dense.cells).toEqual([[42, 50], [42, 50]]);
     expect(dense.bytes).toBe(standard.bytes * 4);
+  });
+});
+
+describe("MSDF field values", () => {
+  /** An atlas drawn at 32 texels per em with an 8-texel distance range: the field reaches 4 texels past an edge. */
+  const atlas = { size: 32, scaleW: 64, scaleH: 64, distanceRange: 8, lineHeight: 0, base: 0, chars: new Map() };
+  const style = (size: number, outline: number, bold = false) => ({ size, outline, bold });
+
+  it("gives an outline the field units that draw it as many text pixels wide as Bitmap's, at any size", () => {
+    // At 32 px a texel is a pixel: 2 px is 2 of the range's 8 texels.
+    expect(msdfFieldOf(atlas, style(32, 2)).stroke).toBeCloseTo(0.25, 10);
+    // At 64 px a texel is two pixels: the same 2 px outline is one texel.
+    expect(msdfFieldOf(atlas, style(64, 2)).stroke).toBeCloseTo(0.125, 10);
+    expect(msdfFieldOf(atlas, style(32, 0))).toEqual({ distanceRange: 8, stroke: 0, weight: 0 });
+  });
+
+  it("thickens bold by the same fraction of an em at every size", () => {
+    // MSDF_BOLD_EM of an em is that many texels of a 32-texel em, whatever size the text draws at.
+    const expected = MSDF_BOLD_EM * 32 / 8;
+    expect(msdfFieldOf(atlas, style(32, 0, true)).weight).toBeCloseTo(expected, 10);
+    expect(msdfFieldOf(atlas, style(96, 0, true)).weight).toBeCloseTo(expected, 10);
+  });
+
+  it("holds the outline inside what the field can draw, and warns once per Font", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // The field reaches 4 px past the edge at 32 px; half a pixel stays for the antialiased edge.
+      expect(text2DMsdfOutlineLimit(atlas, 32)).toBe(3.5);
+      expect(msdfFieldOf(atlas, style(32, 10), "limited").stroke).toBeCloseTo(3.5 / 8, 10);
+      // Bold takes its share of the same reach first.
+      expect(msdfFieldOf(atlas, style(32, 10, true), "limited").stroke).toBeCloseTo((3.5 - MSDF_BOLD_EM * 32) / 8, 10);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain("wider than the Font's atlas can draw");
+      // Within the limit nothing is clamped or reported.
+      msdfFieldOf(atlas, style(32, 3), "within");
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

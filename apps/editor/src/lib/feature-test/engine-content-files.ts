@@ -22,6 +22,12 @@ const HOLIDAY_PACK_DIR = "engine-content/kenney-assets/Holiday Pack";
 export const HOLIDAY_COLORMAP_PATH = `${HOLIDAY_PACK_DIR}/Textures/colormap.png`;
 /** Onest (SIL OFL 1.1); `OFL.txt` ships beside it. */
 export const ONEST_FONT_PATH = "engine-content/fonts/Onest/Onest-Latin-Variable.woff2";
+/**
+ * Onest's MSDF atlas (msdf-bmfont JSON naming its PNG page), made from the font by Haptic's own generator with the
+ * default options at weight 400 (`Source.txt`).
+ */
+export const ONEST_MSDF_JSON_PATH = "engine-content/fonts/Onest/Onest-msdf.json";
+export const ONEST_MSDF_PNG_PATH = "engine-content/fonts/Onest/Onest-msdf.png";
 const ONEST_LICENSE_PATH = "engine-content/fonts/Onest/OFL.txt";
 
 /**
@@ -97,6 +103,8 @@ export const FEATURE_TEST_ENGINE_CONTENT: readonly string[] = [
   PLATFORMER_TILESHEET_PATH,
   ...ROBOT_FRAMES.map(robotFramePath),
   ONEST_FONT_PATH,
+  ONEST_MSDF_JSON_PATH,
+  ONEST_MSDF_PNG_PATH,
   ONEST_LICENSE_PATH,
   ...ARK_PIXEL_FONTS.map((font) => font.path),
   ARK_PIXEL_LICENSE_PATH,

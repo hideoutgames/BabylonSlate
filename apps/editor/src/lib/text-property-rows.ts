@@ -15,6 +15,7 @@ import {
   TEXT2D_VERTICAL_ALIGNMENTS,
   TEXT3D_ALIGNMENT_LABELS,
   TEXT3D_ALIGNMENTS,
+  text2DEffectiveFontGuid,
   text2dMsdfDescription,
   text2dMsdfStatus,
   type SerializedComponent,
@@ -123,18 +124,15 @@ export function text2DPropertyRows(
   const parsed = parseText2DProperties(component.properties, {
     rich: component.classId === "2DRichTextComponent",
   });
-  const hasMsdfPair = Boolean(
-    parsed.fontAssetGuid &&
-      context.fontHasMsdfJson?.(parsed.fontAssetGuid) &&
-      context.fontHasMsdfPng?.(parsed.fontAssetGuid),
-  );
-  const msdfStatus = text2dMsdfStatus(parsed.fontAssetGuid, {
-    json: Boolean(
-      parsed.fontAssetGuid && context.fontHasMsdfJson?.(parsed.fontAssetGuid),
-    ),
-    png: Boolean(
-      parsed.fontAssetGuid && context.fontHasMsdfPng?.(parsed.fontAssetGuid),
-    ),
+  // A text without a Font draws the project's Default Font, MSDF atlas included.
+  const effectiveFont = (guid: string | null) => text2DEffectiveFontGuid(guid, context.defaultFontGuid);
+  const hasPair = (guid: string | null) => Boolean(guid && context.fontHasMsdfJson?.(guid) && context.fontHasMsdfPng?.(guid));
+  const fontGuid = effectiveFont(parsed.fontAssetGuid);
+  const viaDefault = !parsed.fontAssetGuid && fontGuid !== null;
+  const hasMsdfPair = hasPair(fontGuid);
+  const msdfStatus = text2dMsdfStatus(fontGuid, {
+    json: Boolean(fontGuid && context.fontHasMsdfJson?.(fontGuid)),
+    png: Boolean(fontGuid && context.fontHasMsdfPng?.(fontGuid)),
   });
   const rendererValue = resolveText2DRenderer(parsed.renderer, hasMsdfPair);
   const font = assetRow(
@@ -149,9 +147,7 @@ export function text2DPropertyRows(
   ) as Extract<PropertyRow, { kind: "asset" }>;
   const coerceRendererOnFontChange = (next: string | null) => {
     const guid = typeof next === "string" && next.trim() ? next.trim() : null;
-    const pair = Boolean(
-      guid && context.fontHasMsdfJson?.(guid) && context.fontHasMsdfPng?.(guid),
-    );
+    const pair = hasPair(effectiveFont(guid));
     update(
       "fontAssetGuid",
       next,
@@ -160,7 +156,7 @@ export function text2DPropertyRows(
   };
   const msdfStyleNote =
     rendererValue === "msdf"
-      ? " Bold thickens the field; Italic shears glyphs. True bold/italic faces need a second atlas (not in v1)."
+      ? " Bold thickens the field and Italic leans the glyphs; an outline is limited by the atlas's distance range."
       : "";
   // A pixel font always draws as Bitmap, at whole multiples of its Pixel Size: Scale replaces Size and Renderer.
   const pixelSize = context.fontPixelSize?.(parsed.fontAssetGuid) ?? 0;
@@ -175,17 +171,10 @@ export function text2DPropertyRows(
       label: TEXT2D_RENDERER_LABELS[value],
       disabled: value === "msdf" && msdfStatus !== "ready",
     })),
-    description: msdfStatus === "ready" ? `${text2dMsdfDescription(msdfStatus)}${msdfStyleNote}` : msdfStyleNote.trim() || undefined,
-    // Why MSDF is unavailable stays visible: the Font needs an atlas first.
-    status: msdfStatus === "ready" ? undefined : text2dMsdfDescription(msdfStatus),
-    onChange: (next) => {
-      const pair = Boolean(
-        parsed.fontAssetGuid &&
-          context.fontHasMsdfJson?.(parsed.fontAssetGuid) &&
-          context.fontHasMsdfPng?.(parsed.fontAssetGuid),
-      );
-      update("renderer", resolveText2DRenderer(next, pair));
-    },
+    description: msdfStatus === "ready" ? `${text2dMsdfDescription(msdfStatus, viaDefault)}${msdfStyleNote}` : msdfStyleNote.trim() || undefined,
+    // Why MSDF is unavailable stays visible: the Font (or the Default Font it follows) needs an atlas first.
+    status: msdfStatus === "ready" ? undefined : text2dMsdfDescription(msdfStatus, viaDefault),
+    onChange: (next) => update("renderer", resolveText2DRenderer(next, hasMsdfPair)),
   };
   const sizeRow: PropertyRow = pixelSize > 0
     ? {
@@ -207,7 +196,7 @@ export function text2DPropertyRows(
     {
       ...font,
       description:
-        "Bitmap uses the source FontFace. MSDF needs a JSON + PNG atlas on this Font.",
+        "Empty draws the project's Default Font. Bitmap uses the Font's face; MSDF needs a JSON + PNG atlas on it.",
       onChange: coerceRendererOnFontChange,
     },
     {
