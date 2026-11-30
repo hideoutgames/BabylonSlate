@@ -352,6 +352,8 @@ export type CodeHeaderMeta = ClassHeaderMeta & {
   rootClass: string;
   /** Its public methods that are not engine members, as `super` completion and validation in a child read them. */
   codeMethods: Array<Pick<CodeMethod, "name" | "params" | "returnAnnotation">>;
+  /** Its public fields by their source names, with their annotations as written, as `this.` completion in a child lists them. */
+  codeFields: Array<Pick<CodeField, "name" | "annotation">>;
 };
 
 /**
@@ -405,5 +407,6 @@ export function codeHeaderMeta(
     variableDefaults,
     rootClass,
     codeMethods: methods.map((method) => ({ name: method.name, params: method.params, returnAnnotation: method.returnAnnotation })),
+    codeFields: analysis.fields.map((field) => ({ name: field.name, annotation: field.annotation })),
   };
 }

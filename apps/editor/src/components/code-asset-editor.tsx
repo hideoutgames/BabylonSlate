@@ -15,13 +15,11 @@ import { useDocumentActions, useOpenDocument, useRegistryState } from "../contex
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalValidation } from "../context/validation-context";
 import { asRecord } from "../lib/as-record";
-import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
 import { codeExternalEditorHost, openCodeSourceExternally } from "../lib/code-external-editor";
-import { codeEngineBaseOf, codeEngineMembersFor } from "../lib/code-members";
-import type { CodeAncestorMethod, CodeParentMembers } from "../lib/code-override-completions";
+import { codeParentMembers, headerCodeMethods } from "../lib/code-parent-members";
 import { codeTemplateSource } from "../lib/code-template";
 import type { CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
@@ -67,21 +65,6 @@ function useCodeDocument() {
 }
 
 type RegistryAssets = ReturnType<typeof useCodeDocument>["assets"];
-
-/** The public methods a saved Code asset's header lists (`CodeHeaderMeta.codeMethods`). */
-function headerCodeMethods(asset: RegistryAssets[number] | undefined): CodeAncestorMethod[] {
-  const methods = (asset?.header.payload as { codeMethods?: unknown } | undefined)?.codeMethods;
-  return Array.isArray(methods) ? methods.filter((method): method is CodeAncestorMethod =>
-    typeof method === "object" && method !== null && typeof (method as CodeAncestorMethod).name === "string" && Array.isArray((method as CodeAncestorMethod).params)) : [];
-}
-
-/** The class's parents' members, as override and `super.` completion offer them: the engine base's, then its Code ancestors'. */
-function codeParentMembers(parentClass: string, assets: RegistryAssets): CodeParentMembers {
-  const parentOf = classParentLookup(assets);
-  const byClassId = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
-  const ancestorMethods = walkAncestry(parentClass, parentOf).flatMap((id) => headerCodeMethods(byClassId.get(id)));
-  return { members: codeEngineMembersFor(parentClass, parentOf), ancestorMethods, engineBase: codeEngineBaseOf(parentClass, parentOf) };
-}
 
 /** An event member's description: its node's tooltip. */
 function describeMember(member: { eventType?: string }): string | undefined {
@@ -139,7 +122,10 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
     setDiagnostics?.(diagnostics);
   }, [diagnostics, setDiagnostics]);
   const parents = useMemo(() => codeParentMembers(liveParent, assets), [assets, liveParent]);
-  const completions = useMemo(() => codeCompletionSource(analysis, parents, describeMember), [analysis, parents]);
+  // A bare `this.` does not parse, so completion reads the class's members from the last source that did.
+  const [parsed, setParsed] = useState<CodeSourceAnalysis | null>(null);
+  if (analysis && analysis !== parsed && !analysis.diagnostics.some((entry) => entry.code === "code.syntax")) setParsed(analysis);
+  const completions = useMemo(() => codeCompletionSource(parsed ?? analysis, parents, describeMember), [analysis, parents, parsed]);
   // Problems that name one token are underlined there too.
   const marks = useMemo(() => diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
     ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" as const : "error" as const }]

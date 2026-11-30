@@ -20,9 +20,9 @@ async function complete(text: string, parents: CodeParentMembers, explicit = fal
   return { state, result };
 }
 
-const ACTOR: CodeParentMembers = { members: codeBaseMembersFor("Actor").members, ancestorMethods: [] };
-const COMMAND: CodeParentMembers = { members: codeBaseMembersFor("DebugCommand").members, ancestorMethods: [] };
-const EASING: CodeParentMembers = { members: codeBaseMembersFor("CustomEasingCurve").members, ancestorMethods: [] };
+const ACTOR: CodeParentMembers = { members: codeBaseMembersFor("Actor").members, ancestors: [] };
+const COMMAND: CodeParentMembers = { members: codeBaseMembersFor("DebugCommand").members, ancestors: [] };
+const EASING: CodeParentMembers = { members: codeBaseMembersFor("CustomEasingCurve").members, ancestors: [] };
 
 describe("override completion", () => {
   it("offers at member position the parent's members the class does not define, with their signatures", async () => {
@@ -59,7 +59,7 @@ describe("override completion", () => {
   it("offers a Code ancestor's public methods, and the parents' methods after super. inside a method", async () => {
     const parents: CodeParentMembers = {
       members: codeBaseMembersFor("Actor").members,
-      ancestorMethods: [{ name: "open", params: [{ name: "by", annotation: "number", optional: false }], returnAnnotation: "string" }],
+      ancestors: [{ className: "Door", fields: [], methods: [{ name: "open", params: [{ name: "by", annotation: "number", optional: false }], returnAnnotation: "string" }] }],
     };
     const atMember = await complete(`export default class Made extends Door {
   beginPlay() {}
@@ -77,12 +77,20 @@ describe("override completion", () => {
 }`, parents);
     expect(afterSuper.result?.from).toBe(afterSuper.state.doc.toString().indexOf("super.") + "super.".length);
     expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
+    // The whole Code chain, nearest first: a grandparent's method is reachable through super too.
+    const chain: CodeParentMembers = { ...parents, ancestors: [...parents.ancestors, { className: "Gate", fields: [], methods: [{ name: "lock", params: [], returnAnnotation: "" }] }] };
+    const afterSuperChain = await complete(`export default class Made extends Door {
+  beginPlay() {
+    super.|
+  }
+}`, chain);
+    expect(afterSuperChain.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open", "lock"]);
   });
 
   it("completes after a typed override without writing it twice, and marks a Code ancestor's method override", async () => {
     const parents: CodeParentMembers = {
       members: codeBaseMembersFor("Actor").members,
-      ancestorMethods: [{ name: "open", params: [{ name: "by", annotation: "number", optional: false }], returnAnnotation: "string" }],
+      ancestors: [{ className: "Door", fields: [], methods: [{ name: "open", params: [{ name: "by", annotation: "number", optional: false }], returnAnnotation: "string" }] }],
     };
     const text = `export default class Made extends Door {
   override op|
@@ -250,7 +258,7 @@ describe("override completion of engine members", () => {
     codeNodeApi();
     const parents: CodeParentMembers = {
       ...ACTOR_MEMBERS,
-      ancestorMethods: [{ name: "getActorName", params: [], returnAnnotation: "string" }],
+      ancestors: [{ className: "Door", fields: [], methods: [{ name: "getActorName", params: [], returnAnnotation: "string" }] }],
     };
     const { result } = await complete(`export default class Made extends Door {
   override beginPlay() {}
@@ -275,7 +283,7 @@ describe("override completion of engine members", () => {
     // Engine variables are not offered: a field of that name hides the engine's (code.engine_member_hidden).
     const switcher = await complete(`export default class Made extends SceneLayerActorSwitcher {
   |
-}`, { members: codeBaseMembersFor("SceneLayerActorSwitcher").members, ancestorMethods: [], engineBase: "SceneLayerActorSwitcher" }, true);
+}`, { members: codeBaseMembersFor("SceneLayerActorSwitcher").members, ancestors: [], engineBase: "SceneLayerActorSwitcher" }, true);
     const switcherLabels = switcher.result!.options.map((option) => option.label);
     expect(switcherLabels).toContain("switchSceneLayerActor");
     expect(switcherLabels).not.toContain("initialIndex");
@@ -286,7 +294,7 @@ describe("override completion of engine members", () => {
     codeNodeApi();
     const { result } = await complete(`export default class Made extends GameInstance {
   |
-}`, { members: codeBaseMembersFor("GameInstance").members, ancestorMethods: [], engineBase: "GameInstance" }, true);
+}`, { members: codeBaseMembersFor("GameInstance").members, ancestors: [], engineBase: "GameInstance" }, true);
     const labels = result!.options.map((option) => option.label);
     expect(labels).toContain("getDisplayName");
     expect(labels).not.toContain("setRenderTransformTranslation");

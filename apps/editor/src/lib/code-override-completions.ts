@@ -11,26 +11,36 @@ import { ensureSyntaxTree, getIndentUnit, syntaxTree } from "@codemirror/languag
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { ASSET_TYPES } from "@haptic/core";
 import type { CodeBaseMember } from "@haptic/object-model";
-import { CODE_DEBUG_COMMAND_STATIC, type CodeMethod } from "./code-source";
+import { CODE_DEBUG_COMMAND_STATIC, type CodeField, type CodeMethod } from "./code-source";
 import { codeNodeApiReady } from "./code-api";
 import { engineMemberMethod, type EngineMemberMethod } from "./code-api-declarations";
 import { codeApiMembersOf } from "./code-api-members";
-import { codeBaseTicks, codeMemberSignature, codeMemberStub } from "./code-members";
+import { codeAncestorStub, codeBaseTicks, codeMemberSignature, codeMemberStub, type CodeStubMember } from "./code-members";
 
 /** A Code ancestor's public method, as its saved header lists it (`CodeHeaderMeta.codeMethods`). */
 export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation">;
+
+/** A Code ancestor's public field, as its saved header lists it (`CodeHeaderMeta.codeFields`). */
+export type CodeAncestorField = Pick<CodeField, "name" | "annotation">;
+
+/** A Code ancestor: the class name its source declares and its public methods and fields. */
+export interface CodeAncestor {
+  className: string;
+  methods: readonly CodeAncestorMethod[];
+  fields: readonly CodeAncestorField[];
+}
 
 /** What a Code tab knows about its class's parents. */
 export interface CodeParentMembers {
   /** The engine base's members (`codeBaseMembersFor`). */
   members: readonly CodeBaseMember[];
-  /** Its Code ancestors' public methods, nearest first. */
-  ancestorMethods: readonly CodeAncestorMethod[];
+  /** Its Code ancestors, nearest first, up to the engine base. */
+  ancestors: readonly CodeAncestor[];
   /** The engine base it extends, whose engine members `this.` also lists (`code-api-members.ts`). */
   engineBase?: string;
 }
 
-type StubMember = Pick<CodeBaseMember, "name" | "params" | "returns"> & { description?: string };
+type StubMember = CodeStubMember;
 
 /** An engine member method a stub overrides, declared as `haptic.d.ts` declares it on `this`. */
 export type EngineMemberStub = EngineMemberMethod & { name: string; engineMember: true; detail?: string; description?: string };
@@ -64,21 +74,11 @@ export function codeEngineMemberStubs(base: string | undefined): readonly Engine
   return stubs;
 }
 
-/** An ancestor method in the shape a stub is written from: its own parameters and return annotation. */
-function ancestorStub(method: CodeAncestorMethod): StubMember {
-  const returns = method.returnAnnotation.replace(/\s+/g, "");
-  return {
-    name: method.name,
-    params: method.params.map((param) => ({ name: param.name, type: param.annotation || "unknown", source: { kind: "arg" as const, key: param.name } })),
-    ...(returns && !/^(?:void|undefined|never)$/.test(returns) ? { returns: method.returnAnnotation } : {}),
-  };
-}
-
-/** The parents' members, engine ones first, each name once. */
+/** The parents' members, engine ones first, then every Code ancestor's methods nearest first, each name once. */
 function parentStubs(parents: CodeParentMembers): StubMember[] {
   const stubs = new Map<string, StubMember>();
   for (const member of parents.members) stubs.set(member.name, member);
-  for (const method of parents.ancestorMethods) if (!stubs.has(method.name)) stubs.set(method.name, ancestorStub(method));
+  for (const method of parents.ancestors.flatMap((ancestor) => ancestor.methods)) if (!stubs.has(method.name)) stubs.set(method.name, codeAncestorStub(method));
   return [...stubs.values()];
 }
 
