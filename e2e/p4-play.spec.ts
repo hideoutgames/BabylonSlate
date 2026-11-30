@@ -1,6 +1,6 @@
 import { WEBKIT_SMOKE_TAG } from "./ipad-tag";
 import { createContentBrowserAsset, openMainScene, openTestProject } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPlayOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayOverlay } from "./play";
 import { previewPhysicsScene } from "./preview-scene-fixture";
 import { expectSpheresRollDownhill, setPreviewScene } from "./preview-parity";
 import { expect, test } from "./profile-context";
@@ -58,6 +58,39 @@ test.describe("P4 Play overlay and session report", () => {
       "data-node-id",
       "throw-node",
     );
+  });
+
+  test("Escape stops Play like Stop; with the console open it closes the console first", async ({ page }) => {
+    test.setTimeout(180_000);
+    await openTestProject(page);
+    await openMainScene(page);
+    await showOverlayButtons(page, ["console"]);
+    const tick = () => page.evaluate(() => (globalThis as { __hapticPlayTest: { tickIndex(): number } }).__hapticPlayTest.tickIndex());
+    const startPlay = async () => {
+      await clickPlayAndWaitForOverlay(page);
+      await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });
+      await expect.poll(tick, { timeout: 30_000 }).toBeGreaterThan(2);
+    };
+
+    // From the game: the overlay closes and the editor wakes, as after Stop.
+    await startPlay();
+    await expect(page.getByTestId("play-canvas")).toBeFocused();
+    expect(await editorQuiet(page)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 30_000 });
+    await expect.poll(() => editorQuiet(page)).toBe(false);
+
+    // In the console, Escape closes it and Play continues; the next Escape stops.
+    await startPlay();
+    await page.getByTestId("play-console-open").click();
+    await expect(page.getByTestId("debug-console-input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("debug-console")).toHaveCount(0);
+    const afterConsole = await tick();
+    await expect.poll(tick).toBeGreaterThan(afterConsole + 2);
+    await expect(page.getByTestId("play-overlay")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 30_000 });
   });
 
   test("repeated Play cycles keep live mesh and texture counts stable", async ({

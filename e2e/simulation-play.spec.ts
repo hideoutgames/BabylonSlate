@@ -275,7 +275,7 @@ test("Only the Game / Edit toggle switches Simulation input; viewport clicks and
     const consoleInput = page.getByTestId("debug-console-input");
     await expect(consoleInput).toBeFocused();
     await consoleInput.pressSequentially("wiref");
-    // Tab completes in the console, and Escape closes it, rather than releasing game input.
+    // Tab completes in the console, and Escape closes it, rather than switching input or stopping.
     await consoleInput.press("Tab");
     await expect(consoleInput).toHaveValue(/^wireframe/);
     await consoleInput.fill(line);
@@ -313,6 +313,53 @@ test("Only the Game / Edit toggle switches Simulation input; viewport clicks and
   await expectMode("game");
   await expect(canvas).toBeFocused();
   await stopSimulation(page);
+});
+
+test("Tab from the game switches a Simulation to Edit; Escape stops it, after closing the console", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  const authored = await content(page);
+  await showOverlayButtons(page, ["console"]);
+  const input = page.getByTestId("simulation-input-mode");
+  const canvas = page.getByTestId("play-canvas");
+  const expectStopped = async () => {
+    await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 30_000 });
+    await expect.poll(() => state(page), { timeout: 30_000 }).toMatchObject({ mode: null, lifecycle: "idle", quarantined: false, error: null });
+    await expect(page.getByTestId("viewport-panel")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+    // The toolbar offers Play again and the authored Scene is back.
+    await expect(page.getByTestId("simulation-session-stop")).toHaveCount(0);
+    expect(await content(page)).toEqual(authored);
+  };
+
+  // Tab releases the game's keyboard to Edit and the Simulation keeps running.
+  await startSimulation(page);
+  await canvas.click();
+  await expect(canvas).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(input).toHaveAttribute("data-input-mode", "edit");
+  const editTick = await tick(page);
+  await expect.poll(() => tick(page)).toBeGreaterThan(editTick + 2);
+  expect((await state(page)).lifecycle).toBe("running");
+
+  // Escape in the console closes it and the Simulation goes on; the next Escape stops it.
+  await page.getByTestId("play-console-open").click();
+  await expect(page.getByTestId("debug-console-input")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("debug-console")).toHaveCount(0);
+  const consoleTick = await tick(page);
+  await expect.poll(() => tick(page)).toBeGreaterThan(consoleTick + 2);
+  expect((await state(page)).lifecycle).toBe("running");
+  await page.keyboard.press("Escape");
+  await expectStopped();
+
+  // In Game input, Escape from the game stops rather than switching to Edit.
+  await startSimulation(page);
+  await canvas.click();
+  await expect(canvas).toBeFocused();
+  await expect(input).toHaveAttribute("data-input-mode", "game");
+  await page.keyboard.press("Escape");
+  await expectStopped();
 });
 
 test("Simulation freezes real physics while Edit camera redraws and resumes without pause catch-up", async ({ page }, testInfo) => {

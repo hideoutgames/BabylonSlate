@@ -16,7 +16,7 @@ Create them in the **Content Browser** with **New Asset > Input > Input Action**
 Open the asset. The **Bindings** window lists its controls; the **Inspector** edits the selected one.
 
 1. Tap **Add Control** and choose **Keyboard**, **Mouse Button**, **Gamepad Button**, **Gamepad Axis** or **Touch**.
-2. Pick the control from its list. For a key, you can tap **Listen** and press it instead; <kbd>Esc</kbd> cancels.
+2. Pick the control from its list. For a key, you can tap **Listen** and press it instead; <kbd>Esc</kbd> cancels. A binding on <kbd>Esc</kbd> works in packaged games and Preview Build only: in **Play** and **Simulate**, <kbd>Esc</kbd> stops the game ([Stop with Esc](../debugging/index.md#stop-with-esc)).
 3. Add more controls as needed. Any of them can trigger the input.
 
 For an Input Axis, set **Value** to **1D · Number** or **2D · X and Y**. **Add Preset** adds **WASD**, **Arrow Keys**, **Left Stick** or **Right Stick** in one step.
