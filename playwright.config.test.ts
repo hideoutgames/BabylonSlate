@@ -99,6 +99,7 @@ describe("Playwright iPad project filter", () => {
     expect(filesOf(landscape)).toEqual([
       "compiler-results-open.spec.ts",
       "component-gallery.spec.ts",
+      "graph-pan-mode.spec.ts",
       "graph-reroute.spec.ts",
       "p10-tilemap.spec.ts",
       "play-touch-trace.spec.ts",
