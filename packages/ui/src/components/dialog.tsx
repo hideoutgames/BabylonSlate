@@ -97,7 +97,7 @@ function DialogContent({
         <div
           data-slot="dialog-body"
           className={cn(
-            "grid min-h-0 flex-auto gap-4 overflow-y-auto overscroll-contain p-4",
+            "grid min-h-0 flex-auto grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain p-4",
             bodyClassName
           )}
         >
