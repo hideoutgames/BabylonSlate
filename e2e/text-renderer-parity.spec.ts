@@ -15,7 +15,7 @@ import { createFontPayload } from "../packages/assets/src/font-payload";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
-import { openAssetFromBrowser, openMainScene, waitForSceneViewportReady } from "./open-test-project";
+import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
 import type { runTextParityProof, TextParityCase, TextParityDraw } from "../apps/editor/src/testing/text-renderer-parity-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
@@ -191,7 +191,7 @@ test("an MSDF text without a Font draws the Default Font's atlas in the editor a
     mkdirSync(shots, { recursive: true });
     await renderer.locator("xpath=..").screenshot({ path: path.join(shots, "inspector-default-font-renderer.png"), timeout: 20_000 });
   }
-  await openMainScene(page);
+  // Play runs the project's startup Scene, whichever document is open.
   await clickPlayAndWaitForOverlay(page);
   const playTexts = () => page.evaluate(() =>
     (globalThis as unknown as { __hapticPlayTest?: { text2dLayouts: () => TextRow[] } }).__hapticPlayTest?.text2dLayouts() ?? []);
