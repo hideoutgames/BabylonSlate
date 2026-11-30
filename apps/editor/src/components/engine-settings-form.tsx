@@ -520,6 +520,17 @@ export function EngineSettingsForm({
               }
             />
           </Field>
+          <Field orientation="horizontal" className="settings-field">
+            <LabelHint hint="Viewports with Joystick on hide it while they show 2D, including Scene Layers, and show it again in 3D.">
+              <FieldLabel htmlFor="setting-disable-joystick-2d">Disable Joystick In 2D Views</FieldLabel>
+            </LabelHint>
+            <Switch
+              id="setting-disable-joystick-2d"
+              data-testid="setting-disable-joystick-2d"
+              checked={settings.viewportDisableJoystickIn2D}
+              onCheckedChange={(viewportDisableJoystickIn2D) => void onChange({ viewportDisableJoystickIn2D })}
+            />
+          </Field>
           <Field className="settings-field">
             <LabelHint hint="Placed objects drop onto surfaces within this many world units.">
               <FieldLabel htmlFor="setting-drop-distance">Drop Distance</FieldLabel>

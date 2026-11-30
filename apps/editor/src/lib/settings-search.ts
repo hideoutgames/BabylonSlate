@@ -284,6 +284,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ]],
     ["cameraPlacement", "Camera And Placement", [
       ["Camera Speed", "setting-fly-speed"],
+      ["Disable Joystick In 2D Views", "setting-disable-joystick-2d"],
       ["Drop Distance", "setting-drop-distance"],
       ["Place On Surfaces", "setting-place-on-surfaces"],
       ["Placement Trace Distance", "setting-placement-distance"],

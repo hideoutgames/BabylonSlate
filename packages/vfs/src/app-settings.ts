@@ -294,6 +294,8 @@ export const engineSettingsSchema = z.object({
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.max(0.0001, value);
   }, z.number().positive().default(8)),
+  /** Editor viewports in 2D (and every Scene Layer viewport) hide the on-screen camera Joystick even where it is on. */
+  viewportDisableJoystickIn2D: z.boolean().default(true),
   viewportGridSize: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.max(0.0001, value);
