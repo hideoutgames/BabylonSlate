@@ -2,7 +2,9 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { SerializedActor } from "@haptic/core";
+import { overlayClipAllowsPoint, overlayClipOf } from "./overlay-layout-render";
 import { overlayBoxLocalBounds } from "./overlay-transform-box";
+import { projectToCanvas, type CanvasRect } from "./two-d";
 import { isRevealPending } from "./reveal-pending";
 import { hasRenderTransform, renderLayoutWorldMatrix } from "./render-transform";
 
@@ -41,11 +43,28 @@ function rayInsideOverlayBox(scene: Scene, origin: AbstractMesh, visuals: readon
   return localX >= bounds.minX && localX <= bounds.maxX && localY >= bounds.minY && localY <= bounds.maxY;
 }
 
+const scratchRayPoint = new Vector3();
+
+/**
+ * Whether the canvas pick point (`x`, `y`) shows `mesh` at all: outside every clip that bounds it (a Scroll Box's, a
+ * Mask's, a Mask Panel's, a virtualized list's or a Clip container's, `overlayClipAllowsPoint`, the rule Play's picks
+ * use) the element draws nothing there, so it is not hit there.
+ */
+function rayVisibleOn(scene: Scene, mesh: AbstractMesh, x: number, y: number): boolean {
+  const ray = scene.createPickingRay(x, y, null, scene.activeCamera);
+  const z = mesh.getAbsolutePosition().z;
+  if (Math.abs(ray.direction.z) < 1e-9) return false;
+  const t = (z - ray.origin.z) / ray.direction.z;
+  ray.origin.addToRef(ray.direction.scale(t), scratchRayPoint);
+  return overlayClipAllowsPoint(mesh, scratchRayPoint.x, scratchRayPoint.y);
+}
+
 /**
  * The actors of a 2D overlay viewport (a Scene Layer or a SceneLayerActor Prefab) whose drawn 2D visual rectangle,
  * the one the transform box frames, holds canvas pick point (`x`, `y`), front first: the draw order, nearer world Z
  * (higher Z-Order) first, then later in the document. Opacity plays no part, so a faint or transparent visual
- * picks where the GPU id pass, which writes no id below an alpha of 0.4, sees nothing.
+ * picks where the GPU id pass, which writes no id below an alpha of 0.4, sees nothing. Where a clip cuts the element
+ * off it is not listed, as Play does not hit it there.
  */
 export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x: number, y: number): string[] {
   const actors = source.serializedScene()?.actors ?? [];
@@ -57,6 +76,8 @@ export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x
     if (!origin) return;
     origin.computeWorldMatrix(true);
     if (!rayInsideOverlayBox(scene, origin, source.visualMeshesForActor(actor.id), x, y)) return;
+    // Clipped away there: the tap goes to what is visibly there instead.
+    if (!rayVisibleOn(scene, origin, x, y)) return;
     hits.push({ id: actor.id, z: origin.getAbsolutePosition().z, index });
   });
   hits.sort((a, b) => a.z - b.z || b.index - a.index);
@@ -77,6 +98,9 @@ export function overlayTapActor(scene: Scene, source: OverlayPickSource, x: numb
   const covering = overlayActorsAtCanvas(scene, source, x, y);
   // A render-transformed visual drawn outside its rectangle is not its hit area: the GPU pick that saw it there is dropped.
   if (picked && !covering.includes(picked) && pickedThroughRenderTransform(source, picked)) picked = null;
+  // Nor is a GPU pick of a part a clip cuts away there.
+  const pickedRoot = picked && !covering.includes(picked) ? source.meshForActor(picked) : null;
+  if (pickedRoot && !rayVisibleOn(scene, pickedRoot, x, y)) picked = null;
   if (!picked || covering.includes(picked)) return covering[0] ?? picked;
   const front = covering[0];
   if (!front) return picked;
@@ -88,4 +112,26 @@ export function overlayTapActor(scene: Scene, source: OverlayPickSource, x: numb
   };
   const a = order(front), b = order(picked);
   return a.z < b.z || (a.z === b.z && a.index > b.index) ? front : picked;
+}
+
+/**
+ * Whether a marquee (`rect`, canvas pixels of a `width` × `height` canvas) meets the part of `mesh` its clips leave
+ * visible: a mesh drawn through no clip always does (its origin decided), a clipped one only where its bounds and its
+ * clip overlap inside the marquee.
+ */
+export function overlayMarqueeMeetsVisible(scene: Scene, mesh: AbstractMesh, rect: CanvasRect, width: number, height: number): boolean {
+  const clip = overlayClipOf(mesh);
+  if (!clip) return true;
+  const box = mesh.getBoundingInfo().boundingBox;
+  const left = Math.max(box.minimumWorld.x, clip.x - clip.width / 2), right = Math.min(box.maximumWorld.x, clip.x + clip.width / 2);
+  const bottom = Math.max(box.minimumWorld.y, clip.y - clip.height / 2), top = Math.min(box.maximumWorld.y, clip.y + clip.height / 2);
+  if (left > right || bottom > top) return false;
+  const z = mesh.getAbsolutePosition().z;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const [cx, cy] of [[left, bottom], [right, bottom], [left, top], [right, top]] as const) {
+    const point = projectToCanvas(scene, new Vector3(cx, cy, z), width, height);
+    if (!point) return true;
+    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x); minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+  }
+  return minX <= rect.x + rect.width && maxX >= rect.x && minY <= rect.y + rect.height && maxY >= rect.y;
 }
