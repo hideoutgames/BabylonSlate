@@ -6,6 +6,7 @@ import {
   identitySerializedTransform,
   isClassAssetType,
   isFocusTargetClass,
+  isOverlayLayoutClass,
   normalizeRenderTargetCaptureProperties,
   parseOverlayPanelProperties,
   parseText2DAppearProperties,
@@ -157,6 +158,8 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
         ? (_targetId, component) => componentLayoutAxes(
           prefabLayoutOwner(components), component, () => undefined, prefabComponentLaidOut(laidOut))
         : undefined,
+      // A component's stand-in is an actor carrying its blocks; a layout box is that actor's root box.
+      componentClipping: laidOut ? (_targetId, component) => laidOut.clipping(component.id, isOverlayLayoutClass(component.classId) ? component.id : undefined) : undefined,
       actorVariableNames: () => saveGameVariableNames(actorClassId, classGraphs, parentOf),
       componentVariableNames: (classId) => saveGameVariableNames(classId, classGraphs, parentOf),
       sceneLayerClasses: sceneLayerClasses,

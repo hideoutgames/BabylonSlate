@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import {
-  overlayLayoutKey, resolveOverlayLayout, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, type OverlayLayoutOptions, type SerializedActor,
+  overlayLayoutKey, resolveOverlayLayout, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, type OverlayEffectiveClipping, type OverlayLayoutOptions, type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
@@ -18,6 +18,11 @@ export interface OverlayLaidOut {
   size(actorId: string, componentId?: string): readonly [number, number] | undefined;
   /** An element's laid-out local X and Y scale: what a Size To Content element's Scale draws. */
   scale(actorId: string, componentId?: string): readonly [number, number] | undefined;
+  /**
+   * What a slot container's Clipping resolves to (an Inherit one takes the container holding it): the layout's
+   * `clipping`. Allow Overflow for an element that holds nothing laid out, as a container without slotted children is.
+   */
+  clipping(actorId: string, componentId?: string): OverlayEffectiveClipping;
   /** Layer units to pixels, for rows that store pixels (2D Text Wrap Width and Wrap Height). */
   pixelsPerUnit: number;
 }
@@ -35,6 +40,7 @@ export function overlayLaidOut(actors: readonly SerializedActor[], options: Over
       const transform = componentId ? actor?.components.find((component) => component.id === componentId)?.transform : actor?.transform;
       return transform ? [transform.scale[0], transform.scale[1]] : undefined;
     },
+    clipping: (actorId, componentId) => result.entries.get(overlayLayoutKey(actorId, componentId))?.clipping ?? "overflow",
     pixelsPerUnit: ppu,
   };
 }

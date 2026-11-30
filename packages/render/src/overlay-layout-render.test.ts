@@ -567,7 +567,7 @@ describe("SceneLayer clip draw hooks", () => {
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
       // A render transform moves what the container draws, never the rectangle it clips to.
-      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" }, renderTransform: { translation: [3, 1], rotation: 20 } }),
+      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" }, renderTransform: { translation: [3, 1], rotation: 20, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] } }),
         panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);

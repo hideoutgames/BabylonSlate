@@ -195,7 +195,7 @@ export function componentPropertyRows(
     // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
     ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
     ...componentSizeLimitPropertyRows(actorId, component, family, update),
-    ...componentPaddingPropertyRows(actorId, component, update),
+    ...componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component)),
   ];
 }
 
