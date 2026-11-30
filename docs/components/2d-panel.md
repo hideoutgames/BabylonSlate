@@ -28,6 +28,7 @@ The Inspector also shows a preview of the source with the margins marked as dash
 - Add a [2D Button](2d-button.md) to the same actor to make the panel clickable.
 - Child actors keep their own size when the panel is resized; their alignment, margins and the panel's Padding place them. Turn on **Size To Content** in its Container rows and the panel takes the size of its children instead ([Elements inside elements](../scenes/scene-layers.md#size-size-limits-and-size-to-content)).
 - Every 2D Panel slices its nine parts for the size it draws, also a second panel on the same actor.
+- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

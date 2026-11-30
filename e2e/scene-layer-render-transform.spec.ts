@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import {
   createActor, createDefaultScene, createDefaultSceneLayer, createText2DComponent, MAIN_CLASS_FILE, MAIN_SCENE_FILE, renderTransformOf,
@@ -274,4 +274,121 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
   expect(settled.x).toBeCloseTo(held!.x, 3);
   expect(settled.y).toBeCloseTo(held!.y, 3);
   save("rt-resize-after", await page.screenshot({ clip: canvas }));
+});
+
+/**
+ * Where a canvas draws each showcase colour (every channel 0..255): the bounding box of the green Clip panel, the blue
+ * Allow Overflow panel and the white button, the yellow title pixels on each side of the gap between the two panels
+ * (within the panels' rows) and the red label pixels, in canvas pixels.
+ */
+const clippingPixels = (canvas: Locator) => canvas.evaluate((canvas: HTMLCanvasElement) => {
+  const copy = document.createElement("canvas");
+  copy.width = canvas.width; copy.height = canvas.height;
+  const context = copy.getContext("2d", { willReadFrequently: true })!;
+  context.drawImage(canvas, 0, 0);
+  const { data, width, height } = context.getImageData(0, 0, copy.width, copy.height);
+  type Box = { minX: number; maxX: number; minY: number; maxY: number; count: number };
+  const box = (): Box => ({ minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, count: 0 });
+  const grow = (b: Box, x: number, y: number) => { b.minX = Math.min(b.minX, x); b.maxX = Math.max(b.maxX, x); b.minY = Math.min(b.minY, y); b.maxY = Math.max(b.maxY, y); b.count++; };
+  const green = box(), blue = box(), white = box();
+  const yellow: Array<[number, number]> = [], red: Array<[number, number]> = [];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const o = (y * width + x) * 4, r = data[o]!, g = data[o + 1]!, b = data[o + 2]!;
+    if (g > 150 && r < 100 && b < 110) grow(green, x, y);
+    else if (b > 180 && r < 90 && g < 130) grow(blue, x, y);
+    else if (r > 215 && g > 215 && b > 215) grow(white, x, y);
+    else if (r > 200 && g > 170 && b < 90) yellow.push([x, y]);
+    else if (r > 170 && g < 70 && b < 70) red.push([x, y]);
+  }
+  const split = (blue.maxX + green.minX) / 2;
+  const right = box(), left = box(), label = box();
+  for (const [x, y] of yellow) if (y >= green.minY && y <= green.maxY) grow(x > split ? right : left, x, y);
+  for (const [x, y] of red) grow(label, x, y);
+  return { green, blue, white, right, left, label };
+});
+
+test("a Clip panel cuts its overflowing title in the editor and Play beside an Allow Overflow twin, and an Inherit button clips its label", async ({ page }) => {
+  test.setTimeout(240_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layerGuid = "00000000-0000-4000-8000-0000000000a1";
+  const colours = { blue: [0.1, 0.25, 0.95], green: [0.05, 0.75, 0.15], purple: [0.45, 0.15, 0.55], white: [0.97, 0.97, 0.97] } as const;
+  const guids: Record<keyof typeof colours, string> = {
+    blue: "00000000-0000-4000-8000-0000000000a2", green: "00000000-0000-4000-8000-0000000000a3",
+    purple: "00000000-0000-4000-8000-0000000000a4", white: "00000000-0000-4000-8000-0000000000a5",
+  };
+  for (const [key, color] of Object.entries(colours) as Array<[keyof typeof colours, readonly number[]]>) {
+    const material = createDefaultMaterialDocument(`Clip ${key}`, "ui");
+    material.nodes[0]!.properties.value = [...color];
+    files.set(`assets/Clip ${key}.material.hasset`, await encodeAssetDocument({ guid: guids[key], type: "Material", name: `Clip ${key}`,
+      version: versions.currentVersion("Material"), payload: material as unknown as Record<string, unknown> }));
+  }
+  const panel = (id: string, colour: keyof typeof colours, [x, y]: [number, number], [sx, sy]: [number, number], parentId: string | null = null) =>
+    createActor(id, id, { classId: "SceneLayerActor", parentId, transform: { position: [x, y, 0], rotation: [0, 0, 0, 1], scale: [sx, sy, 1] },
+      components: [{ id: "p", classId: "2DPanelComponent", properties: { source: "material", materialGuid: guids[colour] } }] });
+  const label = (id: string, parentId: string, value: string, size: number, color: number[]) => createActor(id, id, { classId: "SceneLayerActor", parentId,
+    transform: { position: [0, 0, -0.1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    components: [{ ...createText2DComponent("text"), properties: { ...createText2DComponent("text").properties, text: value, size, color, alignment: "center", wrapWidth: 0, wrapHeight: 0 } }] });
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+  layer.actors = [
+    // The same title, about 5 units wide, centred in two 3 × 1 panels: Inherit at the top (Allow Overflow) and Clip.
+    panel("overflow", "blue", [-4, 2], [3, 1]), label("overflow-title", "overflow", "Overflowing Title Text", 48, [1, 0.85, 0]),
+    { ...panel("clip", "green", [4, 2], [3, 1]), layoutContainer: { clipping: "clip" } }, label("clip-title", "clip", "Overflowing Title Text", 48, [1, 0.85, 0]),
+    // A Clip holder around an Inherit button whose label is wider than the button but not the holder.
+    { ...panel("holder", "purple", [0, -2.5], [10, 2]), layoutContainer: { clipping: "clip" } },
+    panel("button", "white", [0, 0], [2.5, 0.8], "holder"), label("button-label", "button", "Inherit clips to the button", 40, [0.9, 0.05, 0.05]),
+  ];
+  files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }, { dependencies: Object.values(guids) }));
+  const scene = createDefaultScene();
+  scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  scene.settings.environmentColor = [0, 0, 0];
+  scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }, { dependencies: [layerGuid] }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+
+  /** The Allow Overflow title runs past both its panel's edges; the Clip title and the button label are cut at their containers' edges. */
+  const expectClipped = async (canvas: Locator) => {
+    await expect.poll(async () => (await clippingPixels(canvas)).right.count, { timeout: 30_000 }).toBeGreaterThan(50);
+    const pixels = await clippingPixels(canvas);
+    expect(pixels.left.minX).toBeLessThan(pixels.blue.minX - 10);
+    expect(pixels.left.maxX).toBeGreaterThan(pixels.blue.maxX + 10);
+    expect(pixels.right.minX).toBeGreaterThanOrEqual(pixels.green.minX - 2);
+    expect(pixels.right.maxX).toBeLessThanOrEqual(pixels.green.maxX + 2);
+    expect(pixels.label.count).toBeGreaterThan(30);
+    expect(pixels.label.minX).toBeGreaterThanOrEqual(pixels.white.minX - 2);
+    expect(pixels.label.maxX).toBeLessThanOrEqual(pixels.white.maxX + 2);
+    // The cut runs through the letters: the clipped title and label reach their containers' edges.
+    expect(pixels.right.maxX - pixels.right.minX).toBeGreaterThan((pixels.green.maxX - pixels.green.minX) * 0.9);
+    expect(pixels.label.maxX - pixels.label.minX).toBeGreaterThan((pixels.white.maxX - pixels.white.minX) * 0.9);
+  };
+
+  // Editor: the Scene Layer tab draws what Play does; the Clip panel selected shows its Clipping row.
+  await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  await expectClipped(workspace.getByTestId("viewport-canvas"));
+  await workspace.getByTestId("tree-row-actor:clip").click();
+  const clipping = page.getByTestId("property-row-actor-clipping");
+  await expect(clipping).toBeVisible();
+  await clipping.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(1000);
+  save("clipping-editor", await page.screenshot());
+  // The Inherit button inside the Clip holder says what it inherits.
+  await workspace.getByTestId("tree-row-actor:button").click();
+  await expect(page.getByTestId("property-row-actor-clipping")).toContainText("Inherits Clip");
+  await page.getByTestId("property-row-actor-clipping").scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(1000);
+  save("clipping-inherit-nested", await page.screenshot());
+
+  // Play: the same picture.
+  await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
+  await clickPlayAndWaitForOverlay(page);
+  await expectClipped(page.getByTestId("play-canvas"));
+  save("clipping-play", await page.screenshot({ clip: (await page.getByTestId("play-canvas").boundingBox())! }));
+  await page.getByTestId("play-overlay-close").click();
 });

@@ -635,6 +635,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             return target ? componentLayoutAxes(target, component, (id) => layoutActorsById.get(id), laidOut) : null;
           }
         : undefined,
+      componentClipping: laidOut ? (targetId, component) => laidOut.clipping(targetId, component.id) : undefined,
       actorComponents: (targetId) =>
         ownersById.get(targetId)?.components
           ?? cableTargetComponents.get(targetId)
@@ -1020,7 +1021,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const visibleSizeRows = overlay ? filterRows(layoutTransform.size, "Size") : [];
   const visibleSizeLimitRows = overlay ? filterRows(overlaySizeLimitPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Size Limits") : [];
   const visibleZOrderRows = overlay ? filterRows(layoutTransform.zOrder, "Order") : [];
-  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors), "Container") : [];
+  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors, laidOut ? (id) => laidOut.clipping(id) : undefined), "Container") : [];
   // Render Transform: drawn only, never laid out or hit (`render-transform-property-rows.ts`).
   const visibleRenderTransformRows = overlay && spatialActors.length > 0 ? filterRows(actorRenderTransformPropertyRows(spatialActors, updateSelectedActors,
     { scaleLink: linkedScale.link(`${scaleLinkKey.actor(actor.id)}/renderScale`) }), "Render Transform") : [];

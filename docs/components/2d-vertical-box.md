@@ -16,6 +16,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 4. |
 | Gap | Space between children, in layer units. |
 | Padding | Space between the box edge and its children, in layer units. |
+| Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Clip cuts them off at the box's rectangle. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 
 ## Notes
 

@@ -6,6 +6,8 @@ import {
   normalizeOverlayLayoutSize,
   normalizeOverlayLayoutSlot,
   overlayActorSizesToContent,
+  overlayClassHasClipping,
+  overlayContainerClipping,
   overlayClassSizesToContent,
   overlaySlotParent,
   overlaySlotParentClassUsesPadding,
@@ -17,6 +19,8 @@ import {
   OVERLAY_LAYOUT_SIZE_KEYS,
   OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
   OVERLAY_SLOT_VERTICAL_ALIGNMENTS,
+  type OverlayClipping,
+  type OverlayEffectiveClipping,
   type OverlayLayoutContainer,
   type OverlayLayoutSize,
   type OverlayLayoutSlot,
@@ -46,6 +50,24 @@ export const SLOT_VERTICAL_ALIGNMENT_OPTIONS: readonly AlignmentOption[] = [
   { value: "fill", label: "Fill", glyph: "fill" },
 ] satisfies (AlignmentOption & { value: (typeof OVERLAY_SLOT_VERTICAL_ALIGNMENTS)[number] })[];
 const SIZE_RULE_OPTIONS = [{ value: "auto", label: "Auto" }, { value: "fill", label: "Fill" }];
+const CLIPPING_LABELS: Record<OverlayClipping, string> = { inherit: "Inherit", overflow: "Allow Overflow", clip: "Clip" };
+const CLIPPING_OPTIONS = (["inherit", "overflow", "clip"] as const).map((value) => ({ value, label: CLIPPING_LABELS[value] }));
+
+/**
+ * The Clipping row of containers storing `stored`: an Inherit selection shows what it resolves to (`resolved`, from
+ * the layout; omitted while unknown or when the selection's differ) as its live state.
+ */
+function clippingRow(id: string, stored: readonly OverlayClipping[], resolved: ReadonlyArray<OverlayEffectiveClipping | undefined>,
+  write: (clipping: OverlayEffectiveClipping | undefined) => void): PropertyRow {
+  const first = stored[0]!, mixed = stored.some((value) => value !== first);
+  const inherited = !mixed && first === "inherit" && resolved[0] && resolved.every((value) => value === resolved[0]) ? resolved[0] : undefined;
+  return {
+    kind: "enum", id, label: "Clipping", value: first, mixed, defaultValue: "inherit", options: CLIPPING_OPTIONS,
+    description: "Inherit follows the container that holds this one.",
+    ...(inherited ? { status: `Inherits ${CLIPPING_LABELS[inherited]}` } : {}),
+    onChange: (value) => write(value === "overflow" || value === "clip" ? value : undefined),
+  };
+}
 const SIZE_LIMIT_LABELS: Record<(typeof OVERLAY_LAYOUT_SIZE_KEYS)[number], string> = { minWidth: "Min Width", maxWidth: "Max Width", minHeight: "Min Height", maxHeight: "Max Height" };
 
 const NO_MARGIN: MarginValue = [0, 0, 0, 0];
@@ -185,10 +207,11 @@ export function overlaySlotPropertyRows(actors: readonly SerializedActor[], look
 }
 
 /**
- * The Container rows of actors that are all slot parents without a layout box (boxes keep their own Padding): Padding,
- * and Size To Content when every one is a scale-sized visual.
+ * The Container rows of actors that are all slot parents without a layout box (boxes keep their own Padding and
+ * Clipping): Padding, Size To Content when every one is a scale-sized visual, and Clipping, showing what an Inherit one
+ * resolves to (`clipping`, the layout's, by actor id).
  */
-export function overlayContainerPropertyRows(actors: readonly SerializedActor[], update: UpdateActors): PropertyRow[] {
+export function overlayContainerPropertyRows(actors: readonly SerializedActor[], update: UpdateActors, clipping?: (actorId: string) => OverlayEffectiveClipping | undefined): PropertyRow[] {
   if (actors.length === 0 || !actors.every(overlaySlotParentUsesPadding)) return [];
   const containers = actors.map((actor) => normalizeOverlayLayoutContainer(actor.layoutContainer));
   const paddings = containers.map(containerPadding), sides = mixedSides(paddings);
@@ -211,6 +234,8 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
       defaultValue: false, description: "Sizes this element to its children and Padding instead of its own Width and Height.",
       onChange: (value: boolean) => update((actor) => overlayActorSizesToContent(actor) ? apply(actor, { sizeToContent: value || undefined }) : actor),
     } satisfies PropertyRow] : []),
+    clippingRow("actor-clipping", containers.map(overlayContainerClipping), actors.map((actor) => clipping?.(actor.id)),
+      (value) => update((actor) => apply(actor, { clipping: value }))),
   ];
 }
 
@@ -345,11 +370,17 @@ export function componentSlotPropertyRows(actorId: string, component: Serialized
   return slotRows(`${actorId}-${component.id}`, [slot], [schema], (_index, fields) => write(typeof fields === "function" ? fields(slot) : fields), (fields) => write(fields(slot, 0)));
 }
 
-/** The Container rows of a slot-parent component without a layout box: Padding, and Size To Content for a scale-sized visual. */
-export function componentPaddingPropertyRows(actorId: string, component: SerializedComponent, update: ComponentUpdate): PropertyRow[] {
-  if (!overlaySlotParentClassUsesPadding(component.classId)) return [];
+/**
+ * The Container rows of a slot-parent component: without a layout box Padding and, for a scale-sized visual, Size To
+ * Content; then Clipping on every one that has it (not a Scroll Box, Mask Panel or virtualized list, which always
+ * clip), showing what Inherit resolves to (`resolved`, the layout's).
+ */
+export function componentPaddingPropertyRows(actorId: string, component: SerializedComponent, update: ComponentUpdate, resolved?: OverlayEffectiveClipping): PropertyRow[] {
+  if (!overlayClassHasClipping(component.classId)) return [];
   const container = normalizeOverlayLayoutContainer(component.properties.layoutContainer);
   const write = (fields: Partial<OverlayLayoutContainer>) => update("layoutContainer", normalizeOverlayLayoutContainer({ ...container, ...fields }));
+  const clipping = clippingRow(`${actorId}-${component.id}-clipping`, [overlayContainerClipping(container)], [resolved], (value) => write({ clipping: value }));
+  if (!overlaySlotParentClassUsesPadding(component.classId)) return [clipping];
   return [
     {
       kind: "margin", id: `${actorId}-${component.id}-padding`, label: "Padding", value: containerPadding(container), defaultValue: NO_MARGIN, min: 0,
@@ -360,6 +391,7 @@ export function componentPaddingPropertyRows(actorId: string, component: Seriali
       defaultValue: false, description: "Sizes this element to its children and Padding instead of its own Width and Height.",
       onChange: (value: boolean) => write({ sizeToContent: value || undefined }),
     } satisfies PropertyRow] : []),
+    clipping,
   ];
 }
 

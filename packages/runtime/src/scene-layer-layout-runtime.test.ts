@@ -327,12 +327,14 @@ describe("Scene Layer slots in Play", () => {
     const liveLayer = runtime.createSceneLayer("hud")!;
     runtime.start(); runtime.tick();
     const layouts = () => commands.filter((command): command is Extract<CommandMessage, { type: "sceneLayerLayout" }> => command.type === "sceneLayerLayout");
-    const rect = (actorId: string, componentId: string) =>
-      layouts().flatMap(command => command.entries).filter(entry => entry.actorId === `${liveLayer.guid}:${actorId}` && entry.componentId === componentId).at(-1)!.rect;
+    const entry = (actorId: string, componentId: string) =>
+      layouts().flatMap(command => command.entries).filter(entry => entry.actorId === `${liveLayer.guid}:${actorId}` && entry.componentId === componentId).at(-1)!;
+    const rect = (actorId: string, componentId: string) => entry(actorId, componentId).rect;
+    const clip = (actorId: string, componentId: string) => entry(actorId, componentId).clip;
     const glyphRequests = () => commands.filter((command): command is Extract<CommandMessage, { type: "requestText2DGlyphs" }> => command.type === "requestText2DGlyphs");
     /** The live layer's readiness, which its host and its layout fonts acknowledge. */
     const ready = () => (runtime as unknown as { layers: SceneLayers }).layers.get(liveLayer.guid)?.ready === true;
-    return { runtime, liveLayer, world: runtime.getWorld(), rect, published: () => layouts().length, glyphRequests, ready };
+    return { runtime, liveLayer, world: runtime.getWorld(), rect, clip, published: () => layouts().length, glyphRequests, ready };
   }
 
   /** A host's canvas, as a font source: every glyph 0.5 em wide, a snowman 2 em. */
@@ -511,6 +513,34 @@ describe("Scene Layer slots in Play", () => {
       session.runtime.tick();
       expect(session.rect("button", "surface").width).toBe(0.5);
       expect(scriptLayoutBlock(session.world, button, "size")).toMatchObject({ maxWidth: 0.5, minWidth: -1 });
+    } finally { session.runtime.stop(); }
+  });
+
+  it("carries a Clip container's clip on its contents' layout entries, and lays out again when a script sets Clipping", () => {
+    const layer = labelLayer("A label much wider than its panel");
+    layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
+    const session = play(layer);
+    try {
+      const panel = session.world.findActor(`${session.liveLayer.guid}:panel`)!;
+      const write = (owner: { setVariable(name: string, value: unknown): void }, name: string, value: unknown) => owner.setVariable(name, value);
+      expect(scriptLayoutBlock(session.world, panel, "container")).toMatchObject({ clipping: "inherit" });
+      const before = session.published();
+      setScriptLayoutBlock(panel, "container", { clipping: "clip" }, write);
+      session.runtime.tick();
+      expect(session.published()).toBe(before + 1);
+      expect(scriptLayoutBlock(session.world, panel, "container")).toMatchObject({ clipping: "clip" });
+      // The label keeps its laid-out size: only what draws of it is clipped to the panel.
+      expect(session.rect("label", "text").width).toBeGreaterThan(1);
+      expect(session.clip("label", "text")).toEqual({ x: 0, y: 0, width: 1, height: 0.5 });
+      expect(session.clip("panel", "surface")).toBeNull();
+      setScriptLayoutBlock(panel, "container", { clipping: "overflow" }, write);
+      session.runtime.tick();
+      expect(session.published()).toBe(before + 2);
+      expect(session.clip("label", "text")).toBeNull();
+      // An unknown value leaves it as it was.
+      setScriptLayoutBlock(panel, "container", { clipping: "sometimes" }, write);
+      session.runtime.tick();
+      expect(session.published()).toBe(before + 2);
     } finally { session.runtime.stop(); }
   });
 });

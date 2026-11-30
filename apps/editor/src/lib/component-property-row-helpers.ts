@@ -60,6 +60,8 @@ export type ComponentPropertyContext = {
    * (`componentLayoutAxes`): those rows show the laid-out size, disabled. Omitted outside Scene Layer layout.
    */
   componentLayoutAxes?: (actorId: string, component: SerializedComponent) => ComponentLayoutAxes | null;
+  /** What a slot-container component's Clipping resolves to in the layout, shown for Inherit. Omitted outside Scene Layer layout. */
+  componentClipping?: (actorId: string, component: SerializedComponent) => import("@haptic/core").OverlayEffectiveClipping | undefined;
   actorVariableNames?: (actorId: string) => readonly string[];
   componentVariableNames?: (classId: string) => readonly string[];
   onPickActor?: (componentId: string) => void;

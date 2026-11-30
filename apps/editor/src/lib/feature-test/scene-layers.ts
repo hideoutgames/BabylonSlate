@@ -304,6 +304,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-multiply", name: "Multiply", parentFolderId: null },
     { id: "ft-ui-folder-ui-materials", name: "User Interface Materials", parentFolderId: null },
     { id: "ft-ui-folder-slots", name: "Slots", parentFolderId: null },
+    { id: "ft-ui-folder-clipping", name: "Clipping", parentFolderId: null },
   ];
   const add = (actor: SerializedActor) => addLayerActor(layer, actor);
   addHeader(refs, add);
@@ -315,6 +316,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   addMultiply(refs, add, "ft-ui-multiply", "Multiply", [-4.9, -2.4], "ft-ui-folder-multiply");
   addUserInterfaceMaterials(refs, add);
   addSlots(refs, add);
+  addClipping(refs, add);
   // The SceneLayerScript of every FT_HUD instance probes its own title.
   const title = layer.actors.find((actor) => actor.id === "ft-ui-title");
   if (!title) throw new Error("FT_HUD has no title for its Scene Layer Script.");
@@ -1031,6 +1033,30 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
   add(layerActor("ft-ui-slots-badge-label", "Badge Label", [
     ui("ft-ui-slots-badge-label-text", "2DTextComponent", text(refs, "Right", 13.2, [72, 18], { alignment: "center" })),
   ], { parentId: "ft-ui-slots-badge", position: [0, 0, -0.05] }));
+}
+
+/**
+ * Clipping: two panels hold the same title, wider than either. The Inherit one (top level: Allow Overflow) lets it run
+ * past its edges; the Clip twin draws only what is inside it. Under them a Clip panel holds an Inherit button, which
+ * therefore clips its own overflowing label to the button.
+ */
+function addClipping(refs: LayerRefs, add: AddActor): void {
+  const folderId = "ft-ui-folder-clipping";
+  const title = (id: string, parentId: string, value: string, size = 16.8) => add(layerActor(id, `${parentId === "ft-ui-clip-nested-button" ? "Button" : "Panel"} Label`, [
+    ui(`${id}-text`, "2DTextComponent", text(refs, value, size, [0, 0], { bold: true, color: [1, 0.86, 0.42] })),
+  ], { parentId, position: [0, 0, -0.45] }));
+  add(layerActor("ft-ui-clip-overflow", "Allow Overflow Panel", [texturePanel("ft-ui-clip-overflow-panel", refs.panelTexture)],
+    { position: [3.9, -2.1, BACK_Z], scale: [1.5, 0.6], folderId }));
+  title("ft-ui-clip-overflow-title", "ft-ui-clip-overflow", "Overflowing Title Text");
+  add({ ...layerActor("ft-ui-clip-clip", "Clip Panel", [texturePanel("ft-ui-clip-clip-panel", refs.panelTexture)],
+    { position: [5.7, -2.1, BACK_Z], scale: [1.5, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
+  title("ft-ui-clip-clip-title", "ft-ui-clip-clip", "Overflowing Title Text");
+  add({ ...layerActor("ft-ui-clip-nested", "Clip Holder", [texturePanel("ft-ui-clip-nested-panel", refs.panelTexture)],
+    { position: [4.8, -2.95, BACK_Z], scale: [3.3, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
+  add(layerActor("ft-ui-clip-nested-button", "Inherit Button", [ui("ft-ui-clip-nested-button-panel", "2DPanelComponent", {
+    source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
+  })], { parentId: "ft-ui-clip-nested", position: [0, 0, -0.05], scale: [1.4, 0.36] }));
+  title("ft-ui-clip-nested-label", "ft-ui-clip-nested-button", "Inherit clips to the button", 13.2);
 }
 
 function addJoystickAndPainter(add: AddActor): void {

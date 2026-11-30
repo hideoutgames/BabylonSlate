@@ -9,8 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createMeshComponent, identitySerializedTransform, resolveOverlayLayout } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
-import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint } from "./overlay-layout-render";
+import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint, overlayDrawClip } from "./overlay-layout-render";
 import { canCacheShadowMaterial } from "./shadow-material-policy";
+import { openRenderChangeReader } from "./render-change-journal";
 import { applySceneToBabylonScene, editorComponentMeshName, editorMeshName, helperBillboardIconOf } from "./scene-loader";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
@@ -496,6 +497,105 @@ describe("SceneLayer clip draw hooks", () => {
     expect(drawn(glyph)).toBeNull();
     apply(rect);
     expect(drawn(glyph)).toEqual(clipped);
+  });
+
+  describe("Clipping containers", () => {
+    /** An editor viewport on the 16-unit view of `clippedPanel`: 8 px per unit, scissors bottom-left. */
+    function editorViewport() {
+      const { engine, scene } = createTestEngine();
+      const sync = new EditorSceneSync(scene);
+      cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
+      vi.spyOn(engine, "getRenderWidth").mockReturnValue(128);
+      vi.spyOn(engine, "getRenderHeight").mockReturnValue(128);
+      const scissor = vi.spyOn(engine, "enableScissor").mockImplementation(() => {});
+      vi.spyOn(engine, "disableScissor").mockImplementation(() => {});
+      const camera = new UniversalCamera("camera", new Vector3(0, 0, -10), scene);
+      camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+      camera.orthoLeft = -8; camera.orthoRight = 8; camera.orthoTop = 8; camera.orthoBottom = -8;
+      scene.activeCamera = camera;
+      scene.updateTransformMatrix(true);
+      /** The scissor of every mesh an actor draws (its own, its components' and their glyphs'), null for an unclipped draw. */
+      const drawn = (actorId: string) => {
+        const root = scene.getMeshByName(editorMeshName(actorId))!;
+        const meshes = [root, ...root.getChildMeshes(false)].filter((mesh): mesh is Mesh => mesh instanceof Mesh);
+        return meshes.map((mesh) => {
+          scissor.mockClear();
+          mesh.onBeforeBindObservable.notifyObservers(mesh);
+          mesh.onAfterRenderObservable.notifyObservers(mesh);
+          return scissor.mock.calls.at(-1) ?? null;
+        });
+      };
+      return { scene, sync, drawn, frame: () => scene.onBeforeRenderObservable.notifyObservers(scene) };
+    }
+    const panel = (id: string, scale: [number, number], extra: Partial<ReturnType<typeof createActor>> = {}) =>
+      createActor(id, id, { components: [{ id: "quad", classId: "2DPanelComponent", properties: {} }], ...extra,
+        transform: { ...identitySerializedTransform(), scale: [scale[0], scale[1], 1] } });
+    const title = (parentId: string) => createActor("title", "Title", { parentId,
+      components: [{ id: "text", classId: "2DTextComponent", properties: { text: "An overflowing title", size: 40, wrapWidth: 0, wrapHeight: 0 } }] });
+
+    it("scissors an overflowing text's glyphs to a Clip panel's rectangle, draws it whole under Inherit, and notes the change", () => {
+      const { scene, sync, drawn, frame } = editorViewport();
+      const document = createDefaultScene("2d");
+      document.actors = [panel("panel", [4, 2]), title("panel")];
+      sync.apply(document);
+      const glyphs = drawn("title");
+      expect(glyphs.length).toBeGreaterThan(1);
+      expect(glyphs.every((scissor) => scissor === null)).toBe(true);
+      const reader = openRenderChangeReader(scene);
+      cleanup.push(() => reader.dispose());
+      reader.drain(() => {});
+      document.actors = [panel("panel", [4, 2], { layoutContainer: { clipping: "clip" } }), title("panel")];
+      sync.apply(document);
+      frame();
+      // The panel spans world -2..2 × -1..1: pixels 48..80 × 56..72. Its own quad stays unclipped.
+      expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 56, 32, 16]))).toBe(true);
+      const quad = scene.getMeshByName(editorComponentMeshName("panel", "quad")) as Mesh;
+      expect(overlayDrawClip(quad) ?? null).toBeNull();
+      expect(overlayDrawClip(scene.getMeshByName(editorMeshName("panel"))!) ?? null).toBeNull();
+      // The batcher reads again what now draws through a scissor.
+      const noted = new Set<string>();
+      reader.drain((node) => { noted.add(node.name); });
+      const textMeshes = [scene.getMeshByName(editorMeshName("title"))!, ...scene.getMeshByName(editorMeshName("title"))!.getChildMeshes(false)];
+      expect(textMeshes.filter((mesh) => mesh instanceof Mesh).every((mesh) => noted.has(mesh.name))).toBe(true);
+    });
+
+    it("intersects a nested Inherit container's clip with its Clip parent's, and keeps it off the render transform", () => {
+      const { sync, drawn } = editorViewport();
+      const document = createDefaultScene("2d");
+      // The inner panel is wider than its parent: its own clip (6 × 1) meets the parent's (4 × 2) in 4 × 1.
+      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" } }), panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
+      sync.apply(document);
+      expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
+      // A render transform moves what the container draws, never the rectangle it clips to.
+      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" }, renderTransform: { translation: [3, 1], rotation: 20, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] } }),
+        panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
+      sync.apply(document);
+      expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
+    });
+
+    it("misses a Play pick on content its Clip parent clips away and hits what still shows", () => {
+      const { engine, scene } = createTestEngine();
+      vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+      vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+      const compositor = new SceneLayerCompositor({ engine });
+      const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(2, 2) });
+      const renderer = new OverlayLayoutRenderer(id => id === "hud" ? layer.scene : undefined);
+      cleanup.push(() => { renderer.dispose(); compositor.dispose(); scene.dispose(); engine.dispose(); });
+      // A 2 × 0.5 button in a 1 × 1 panel: world x 0.8 is on the button, outside the panel.
+      const button = MeshBuilder.CreatePlane("actor-2", { width: 2, height: 0.5 }, layer.scene);
+      button.metadata = { overlayActorGuid: "button", overlayHitTest: "block", overlayHasButton: true };
+      button.computeWorldMatrix(true);
+      const apply = (clipping?: "clip") => {
+        const actors = [panel("panel", [1, 1], clipping ? { layoutContainer: { clipping } } : {}), panel("button", [2, 0.5], { parentId: "panel" })];
+        const entries = [...resolveOverlayLayout(actors).entries.values()].map((entry) => ({ ...entry, slotId: entry.actorId === "panel" ? 1 : 2 }));
+        renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries });
+      };
+      apply();
+      expect(compositor.pickHits(230, 128).map(hit => hit.actorGuid)).toEqual(["button"]);
+      apply("clip");
+      expect(compositor.pickHits(230, 128)).toEqual([]);
+      expect(compositor.pickHits(128, 128).map(hit => hit.actorGuid)).toEqual(["button"]);
+    });
   });
 
   it("bounds a clip seen through a turned Scene Layer camera by all four of its corners", () => {

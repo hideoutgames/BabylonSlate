@@ -132,7 +132,7 @@ describe("Container and Size Limits rows", () => {
     expect(overlayContainerPropertyRows([doc.get("column")], doc.update(["column"]))).toEqual([]);
     expect(overlayContainerPropertyRows([doc.get("a")], doc.update(["a"]))).toEqual([]);
     const rows = overlayContainerPropertyRows([doc.get("panel")], doc.update(["panel"]));
-    expect(rows.map((entry) => entry.label)).toEqual(["Padding", "Size To Content"]);
+    expect(rows.map((entry) => entry.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
     const padding = row(rows, "actor-padding"), sized = row(rows, "actor-size-to-content");
     if (padding.kind !== "margin" || sized.kind !== "boolean") throw new Error("unexpected row kinds");
     padding.onChange([0.5, 0.1, 0.2, 0.3]);
@@ -143,6 +143,34 @@ describe("Container and Size Limits rows", () => {
     if (off.kind !== "boolean") throw new Error("expected a boolean row");
     off.onChange(false);
     expect(doc.get("panel")).not.toHaveProperty("layoutContainer");
+  });
+
+  it("edit a container's Clipping, omitted at Inherit, showing what Inherit resolves to and a mixed selection", () => {
+    const doc = document();
+    const clipping = (ids: string[], resolved?: (id: string) => "overflow" | "clip") =>
+      row(overlayContainerPropertyRows(ids.map(doc.get), doc.update(ids), resolved), "actor-clipping");
+    const first = clipping(["panel"], () => "clip");
+    if (first.kind !== "enum") throw new Error("expected an enum row");
+    expect(first).toMatchObject({ value: "inherit", defaultValue: "inherit", mixed: false, status: "Inherits Clip" });
+    expect(first.options.map((option) => option.label)).toEqual(["Inherit", "Allow Overflow", "Clip"]);
+    // Unknown until the layout is ready: no status rather than a guess.
+    expect(clipping(["panel"])).not.toHaveProperty("status");
+    first.onChange("clip");
+    expect(doc.get("panel").layoutContainer).toEqual({ clipping: "clip" });
+    // A stored mode is what it says; a mixed selection shows neither value nor resolved state.
+    expect(clipping(["panel"], () => "clip")).not.toHaveProperty("status");
+    const both = clipping(["panel", "d"], () => "overflow");
+    expect(both).toMatchObject({ value: "clip", mixed: true });
+    expect(both).not.toHaveProperty("status");
+    if (both.kind !== "enum") throw new Error("expected an enum row");
+    both.onChange("inherit");
+    expect(doc.get("panel")).not.toHaveProperty("layoutContainer");
+    expect(doc.get("d")).not.toHaveProperty("layoutContainer");
+    expect(clipping(["panel", "d"], (id) => id === "panel" ? "overflow" : "clip")).not.toHaveProperty("status");
+    // The Inspector's resolved mode is the layout's: an Inherit panel inside a Clip one clips.
+    const laid = overlayLaidOut([surface("outer", null, { layoutContainer: { clipping: "clip" } }), surface("inner", "outer"), text("label", "inner")], { pixelsPerUnit: 100 });
+    expect([laid.clipping("outer"), laid.clipping("inner")]).toEqual(["clip", "clip"]);
+    expect(overlayLaidOut([surface("outer", null), surface("inner", "outer")], { pixelsPerUnit: 100 }).clipping("inner")).toBe("overflow");
   });
 
   it("edit size limits of slotted or content-sized elements as numbers, empty for none", () => {
@@ -185,12 +213,22 @@ describe("component rows", () => {
   it("give a slot-parent component Container rows and a slotted one only its Z-Order and Size", () => {
     const writes: Array<[string, unknown]> = [];
     const rows = componentPaddingPropertyRows("button", hit, (key, value) => writes.push([key, value]));
-    expect(rows.map((entry) => entry.label)).toEqual(["Padding", "Size To Content"]);
+    expect(rows.map((entry) => entry.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
     const padding = rows[0]!;
     if (padding.kind !== "margin") throw new Error("expected a margin row");
     padding.onChange([0, 0.25, 0, 0]);
     expect(writes).toEqual([["layoutContainer", { paddingTop: 0.25 }]]);
     expect(componentPaddingPropertyRows("button", label, () => {})).toEqual([]);
+    // Layout boxes keep their own Padding but take a Clipping row; boxes that always clip take none.
+    const writesBox: Array<[string, unknown]> = [];
+    const column = componentPaddingPropertyRows("button", { id: "box", classId: "2DVerticalBoxComponent", properties: {} }, (key, value) => writesBox.push([key, value]), "clip");
+    expect(column.map((entry) => [entry.label, entry.status])).toEqual([["Clipping", "Inherits Clip"]]);
+    if (column[0]!.kind !== "enum") throw new Error("expected an enum row");
+    column[0]!.onChange("overflow");
+    expect(writesBox).toEqual([["layoutContainer", { clipping: "overflow" }]]);
+    for (const classId of ["2DScrollBoxComponent", "2DMaskPanelComponent", "2DVirtualizedListComponent", "2DVirtualizedGridComponent"]) {
+      expect(componentPaddingPropertyRows("button", { id: "box", classId, properties: {} }, () => {})).toEqual([]);
+    }
     const inset: SerializedComponent = { id: "inset", classId: "2DPanelComponent", parentId: "hit", properties: { layoutSlot: { verticalAlignment: "fill" } } };
     const transform = spatialTransformPropertyRows("inset", "2d", identitySerializedTransform(), () => {});
     const slotted = slottedComponentTransformRows(transform, inset, [hit, inset]);
