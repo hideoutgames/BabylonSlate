@@ -74,7 +74,7 @@ import type { SnapshotSceneBinding } from "./snapshot-apply";
 import { pickActorMeshName } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { meshNamesInCanvasRect } from "./two-d";
-import { overlayTapActor } from "./overlay-pick";
+import { overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
 
 import type { CreateEngineOptions, EditorTools } from "./create-engine-types";
@@ -520,7 +520,10 @@ export function createEditorViewportTools({
       if (!options.onMarqueeSelect) return;
       const css = canvas.getBoundingClientRect();
       // Overlay layout planes and text roots draw nothing (visibility 0) yet are the actor.
-      const names = meshNamesInCanvasRect(scene, rect, css.width, css.height, { includeInvisible: options.overlayTransformBox === true });
+      // A 2D overlay's element counts only where its clips leave it visible.
+      const names = meshNamesInCanvasRect(scene, rect, css.width, css.height, options.overlayTransformBox === true
+        ? { includeInvisible: true, accept: (mesh) => overlayMarqueeMeetsVisible(scene, mesh, rect, css.width, css.height) }
+        : {});
       const actorIds = [
         ...new Set(
           names

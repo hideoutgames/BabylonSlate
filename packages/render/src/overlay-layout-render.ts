@@ -56,6 +56,10 @@ function watchedInheritedClip(
   for (const node of path) { resolved.set(node, clip); watched.set(node, node.parent); }
   return clip;
 }
+/** The clip that bounds what `mesh` draws (its own layout entry's, else its nearest ancestor's); null for none. */
+export function overlayClipOf(mesh: AbstractMesh): OverlayLayoutRect | null {
+  return inheritedClip(mesh);
+}
 /** The same clip is checked by normal ray picks and enlarged touch targets. */
 export function overlayClipAllowsPoint(mesh: AbstractMesh, x: number, y: number): boolean {
   const clip = inheritedClip(mesh);

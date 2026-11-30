@@ -189,6 +189,29 @@ it("lays out the letters that have started as if typed with Size To Revealed, an
   expect(xs(plain, 0.15)).toEqual([-0.24, -0.08, 0.08, 0.24]);
 });
 
+it("keeps Size To Revealed letters inside the box layout sizes from them, for every alignment of an unwrapped text", () => {
+  const { scene } = host();
+  // "AB\nCDE": A to E at 0, 0.1, … 0.4 s for 0.1 s each (a 0.5 s timeline); every letter 0.16 by 0.32. With A and B started the
+  // revealed box is 0.32 × 0.32 centred on the text, so A and B fill it whatever the alignment.
+  for (const alignment of ["left", "center", "right"] as const) {
+    for (const verticalAlignment of ["top", "center", "bottom"] as const) {
+      const root = createText2DMesh(scene, `typed-${alignment}-${verticalAlignment}`, {
+        text: "AB\nCDE", size: 32, alignment, verticalAlignment, appearModes: ["fade"], appearTransition: "linear",
+        appearInterval: 0.1, appearDuration: 0.1, appearStart: "hidden", appearSizeToRevealed: true,
+      }, undefined, { rich: true, metrics });
+      const pose = (progress: number) => {
+        updateText2DAppear(root, progress);
+        return root.getChildMeshes().slice(0, 2).map((child) => [Number(child.position.x.toFixed(6)) + 0, Number(child.position.y.toFixed(6)) + 0]);
+      };
+      // At 0.15 s A and B have started.
+      expect(pose(0.15 / 0.5)).toEqual([[-0.08, 0], [0.08, 0]]);
+      // Whole: two lines in a 0.48 × 0.64 block centred on the text; "AB" aligned inside it.
+      const x0 = { left: -0.16, center: -0.08, right: 0 }[alignment];
+      expect(pose(1)).toEqual([[Number(x0.toFixed(6)), 0.16], [Number((x0 + 0.16).toFixed(6)) + 0, 0.16]]);
+    }
+  }
+});
+
 it("centres a Size To Revealed line on its visible letters, not on a revealed space after them", () => {
   const { scene } = host();
   // Letters 0.1 s apart, each for 0.1 s: "Hello there" lasts 1.1 s, and the space (index 5) starts at 0.5 s.

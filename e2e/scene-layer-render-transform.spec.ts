@@ -327,11 +327,11 @@ test("a Clip panel cuts its overflowing title in the editor and Play beside an A
       components: [{ id: "p", classId: "2DPanelComponent", properties: { source: "material", materialGuid: guids[colour] } }] });
   const label = (id: string, parentId: string, value: string, size: number, color: number[]) => createActor(id, id, { classId: "SceneLayerActor", parentId,
     transform: { position: [0, 0, -0.1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-    components: [{ ...createText2DComponent("text"), properties: { ...createText2DComponent("text").properties, text: value, size, color, alignment: "center", wrapWidth: 0, wrapHeight: 0 } }] });
+    components: [{ ...createText2DComponent("text"), properties: { ...createText2DComponent("text").properties, text: value, size, color, wrapWidth: 0, wrapHeight: 0 } }] });
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [
-    // The same title, about 5 units wide, centred in two 3 × 1 panels: Inherit at the top (Allow Overflow) and Clip.
+    // The same default-aligned (Left) title, about 5 units wide, centred by its slot in two 3 × 1 panels: Inherit at the top (Allow Overflow) and Clip.
     panel("overflow", "blue", [-4, 2], [3, 1]), label("overflow-title", "overflow", "Overflowing Title Text", 48, [1, 0.85, 0]),
     { ...panel("clip", "green", [4, 2], [3, 1]), layoutContainer: { clipping: "clip" } }, label("clip-title", "clip", "Overflowing Title Text", 48, [1, 0.85, 0]),
     // A Clip holder around an Inherit button whose label is wider than the button but not the holder.
@@ -355,6 +355,8 @@ test("a Clip panel cuts its overflowing title in the editor and Play beside an A
     const pixels = await clippingPixels(canvas);
     expect(pixels.left.minX).toBeLessThan(pixels.blue.minX - 10);
     expect(pixels.left.maxX).toBeGreaterThan(pixels.blue.maxX + 10);
+    // Unwrapped, the default Left alignment fills the text's own box, which the slot centres on the panel.
+    expect(Math.abs((pixels.left.minX + pixels.left.maxX) / 2 - (pixels.blue.minX + pixels.blue.maxX) / 2)).toBeLessThan(6);
     expect(pixels.right.minX).toBeGreaterThanOrEqual(pixels.green.minX - 2);
     expect(pixels.right.maxX).toBeLessThanOrEqual(pixels.green.maxX + 2);
     expect(pixels.label.count).toBeGreaterThan(30);
@@ -369,7 +371,19 @@ test("a Clip panel cuts its overflowing title in the editor and Play beside an A
   await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
   const workspace = page.getByTestId("document-workspace-scene-layer");
   await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
-  await expectClipped(workspace.getByTestId("viewport-canvas"));
+  const viewport = workspace.getByTestId("viewport-canvas");
+  await expectClipped(viewport);
+  // A tap where the Clip panel cuts its title off does not select the title; on its visible part it does.
+  const pixels = await clippingPixels(viewport);
+  const view = (await viewport.boundingBox())!, size = await viewport.evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height]);
+  const css = (x: number, y: number) => ({ x: view.x + x * view.width / size[0]!, y: view.y + y * view.height / size[1]! });
+  const row = (pixels.right.minY + pixels.right.maxY) / 2, width = pixels.green.maxX - pixels.green.minX;
+  const title = workspace.getByTestId("tree-row-actor:clip-title");
+  const visible = css((pixels.right.minX + pixels.right.maxX) / 2, row), cut = css(pixels.green.maxX + width * 0.15, row);
+  await page.mouse.click(visible.x, visible.y);
+  await expect(title).toHaveAttribute("aria-selected", "true");
+  await page.mouse.click(cut.x, cut.y);
+  await expect(title).not.toHaveAttribute("aria-selected", "true");
   await workspace.getByTestId("tree-row-actor:clip").click();
   const clipping = page.getByTestId("property-row-actor-clipping");
   await expect(clipping).toBeVisible();

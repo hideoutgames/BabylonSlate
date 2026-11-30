@@ -31,6 +31,7 @@ Type the words in the **Text** field below the other settings. For more room, op
 ## Notes
 
 - Scene Layers only.
+- With Wrap Width 0 the text box is as wide as the longest line, and with Wrap Height 0 as tall as the lines; it is centred on the actor's position, and Alignment places shorter lines inside it. A text inside a parent is drawn exactly in the cell its slot gives it.
 - Size, Wrap Width and Wrap Height are in pixels. Haptic divides them by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100) to get layer units.
 - Dragging the handles of the box in the viewport changes Wrap Width and Wrap Height. It does not scale the letters.
 - Inside a parent that draws a rectangle, the text asks for the size of its letters (Wrap Width and Wrap Height set to 0), or of its text box. A **Fill** alignment sets the text box to its cell's width or height, the lines wrap to it and the height follows, and the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
