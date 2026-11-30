@@ -332,7 +332,8 @@ export async function runMainPassExactnessProof(options: {
       }),
       cel: normalizeCelShadingSettings({ outlinesEnabled: false }),
       // The chain antialiases with FXAA, a post-process stage, instead of multisampling.
-      quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high", ...(options.chain ? { antiAliasing: "fxaa" as const } : {}) } }),
+      ...(options.chain ? { antiAliasing: { method: "fxaa" as const } } : {}),
+      quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
       shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 30, screenShadows: "high" }),
     });
     // The world at half the backbuffer: the chain ends at the view's size and its output copy fills the backbuffer.

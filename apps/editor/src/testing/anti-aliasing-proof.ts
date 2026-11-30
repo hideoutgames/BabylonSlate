@@ -20,7 +20,7 @@ import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaul
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { managedRenderReservations } from "@haptic/render/managed-render-resources";
 import { allowSceneScreenShadows, sceneMultisampleCount } from "@haptic/render/render-settings";
-import { setUnlitMaterial } from "@haptic/render/editor-proofs";
+import { antiAliasingSettingsFor, setUnlitMaterial } from "@haptic/render/editor-proofs";
 
 const WIDTH = 96;
 const HEIGHT = 64;
@@ -116,7 +116,8 @@ export async function runAntiAliasingProof() {
     const graph = new ForwardSceneFrameGraph(scene);
     const apply = async (antiAliasing: AntiAliasingMode, chain: boolean) => {
       const effects = normalizeRenderEffectsSettings(chain ? { vignette: { enabled: true, weight: 0.01 } } : undefined);
-      setSceneRenderSettings(scene, { mode: "pbr", effects, quality: normalizeRenderingQuality({ postprocessing: { antiAliasing } }) });
+      const { method, quality } = antiAliasingSettingsFor(antiAliasing);
+      setSceneRenderSettings(scene, { mode: "pbr", effects, antiAliasing: { method }, quality: normalizeRenderingQuality({ postprocessing: { antiAliasingQuality: quality } }) });
       const deadline = performance.now() + 15_000;
       await graph.prepare(camera);
       while (!graph.readiness(camera).ready) {
@@ -236,7 +237,8 @@ export async function runAntiAliasingHaloProof() {
     };
     try {
       for (const antiAliasing of ["off", "msaa4"] as const) {
-        setSceneRenderSettings(scene, { mode: "pbr", effects, quality: normalizeRenderingQuality({ postprocessing: { antiAliasing } }) });
+        const { method, quality } = antiAliasingSettingsFor(antiAliasing);
+        setSceneRenderSettings(scene, { mode: "pbr", effects, antiAliasing: { method }, quality: normalizeRenderingQuality({ postprocessing: { antiAliasingQuality: quality } }) });
         const deadline = performance.now() + 30_000;
         await graph.prepare(camera);
         for (let drawn = 0; drawn < 3;) {

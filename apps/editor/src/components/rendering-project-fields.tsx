@@ -1,6 +1,11 @@
 import {
+  ANTI_ALIASING_METHODS,
+  DEFAULT_ANTI_ALIASING_METHOD,
+  isAntiAliasingMethod,
   normalizeRenderEffectsSettings,
+  pixelatedUpscaling,
   PLAY_FRAME_CAP_DISPLAY,
+  type AntiAliasingMethod,
 } from "@haptic/core";
 import {
   AssetPickerControl,
@@ -113,6 +118,58 @@ export function LargeWorldRenderingField({ render, setRender }: RenderingProject
         data-testid="setting-render-large-world"
       />
       <FieldDescription id="setting-render-large-world-description" className="sr-only">{LARGE_WORLD_HINT}</FieldDescription>
+    </Field>
+  );
+}
+
+const ANTI_ALIASING_METHOD_HINT = "Smooths the world's edges. Each device's Scalability sets the cost: with MSAA, Low draws FXAA, Medium 2 samples and High 4.";
+const OCCLUSION_CULLING_HINT = "In Play and packaged games, objects wholly hidden behind boxes, spheres, cylinders and two-sided planes are not drawn.";
+const antiAliasingMethodLabels: Record<AntiAliasingMethod, string> = { msaa: "MSAA", fxaa: "FXAA", off: "Off" };
+
+/** Anti-Aliasing Method: the technique; each device's Anti-Aliasing Quality (Scalability) decides its cost. */
+export function AntiAliasingMethodField({ render, setRender }: RenderingProjectContext) {
+  const method = render.antiAliasing?.method ?? DEFAULT_ANTI_ALIASING_METHOD;
+  return (
+    <Field className="settings-field">
+      <LabelHint hint={ANTI_ALIASING_METHOD_HINT}>
+        <FieldLabel htmlFor="setting-anti-aliasing-method">Anti-Aliasing Method</FieldLabel>
+      </LabelHint>
+      <Select value={method}
+        onValueChange={(next) => {
+          if (isAntiAliasingMethod(next)) setRender({ ...render, antiAliasing: { method: next } });
+        }}>
+        <SelectTrigger id="setting-anti-aliasing-method" data-testid="setting-anti-aliasing-method"
+          aria-describedby="setting-anti-aliasing-method-description">
+          <SelectValue>{antiAliasingMethodLabels[method]}</SelectValue>
+        </SelectTrigger>
+        <SelectContent><SelectGroup>
+          {ANTI_ALIASING_METHODS.map((entry) => <SelectItem key={entry} value={entry}>{antiAliasingMethodLabels[entry]}</SelectItem>)}
+        </SelectGroup></SelectContent>
+      </Select>
+      <FieldDescription id="setting-anti-aliasing-method-description" className="sr-only">{ANTI_ALIASING_METHOD_HINT}</FieldDescription>
+      {pixelatedUpscaling(render) && method !== "off" ? (
+        <FieldDescription data-testid="setting-anti-aliasing-pixelated">
+          Upscaling is Pixelated: the world draws without anti-aliasing.
+        </FieldDescription>
+      ) : null}
+    </Field>
+  );
+}
+
+export function OcclusionCullingField({ render, setRender }: RenderingProjectContext) {
+  return (
+    <Field orientation="horizontal" className="settings-field">
+      <LabelHint hint={OCCLUSION_CULLING_HINT}>
+        <FieldLabel htmlFor="setting-occlusion-culling">Occlusion Culling</FieldLabel>
+      </LabelHint>
+      <Switch
+        id="setting-occlusion-culling"
+        aria-describedby="setting-occlusion-culling-description"
+        checked={render.occlusionCulling !== false}
+        onCheckedChange={(checked) => setRender({ ...render, occlusionCulling: checked === true })}
+        data-testid="setting-occlusion-culling"
+      />
+      <FieldDescription id="setting-occlusion-culling-description" className="sr-only">{OCCLUSION_CULLING_HINT}</FieldDescription>
     </Field>
   );
 }

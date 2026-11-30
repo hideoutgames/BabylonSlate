@@ -825,8 +825,10 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "Screen-Space Shadows" } });
     expect(screen.getByRole("button", { name: "Shadows" }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByLabelText("Screen-Space Shadows")).toBeTruthy();
-    // A status line names this device's value (Engine Settings → Scalability) as its control shows it.
-    expect(screen.getByText("Device Setting: PCF.")).toBeTruthy();
+    // Screen-Space Shadows is this device's (Engine Settings → Scalability): its status line names the device's value.
+    expect(screen.getAllByText(/^Device Setting: /).length).toBeGreaterThan(0);
+    // Shadow Filter is the project's: its status line names the project's default as its control shows it.
+    expect(screen.getByText("Project Setting: PCF.")).toBeTruthy();
   });
 
   it("overrides Post Processing fields for the Scene and resets them to the live project effects", () => {

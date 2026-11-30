@@ -25,6 +25,7 @@ const on = <T extends object>(group: T) => ({ ...group, enabled: true });
 // Every optional row showing: CEL mode, manual local shadows (this device's) and every effect on.
 const projectRender = normalizeRenderProjectSettings({
   mode: "cel",
+  shadows: { filter: "pcss", normalBias: 0.02 },
   environmentLighting: { enabled: true },
   cel: { outlinesEnabled: true, outlineDistanceFadeEnabled: true, specularEnabled: true },
   effects: {
@@ -70,28 +71,40 @@ function labels(node: ReactNode): string[] {
 
 const overridable = RENDERING_SETTINGS_SECTIONS.filter((section) => section.scene).map((section) => [section.title, section] as const);
 
-/** Where a section's values are owned: Project Settings, or for Shadows this device's Engine Settings → Scalability. */
+/**
+ * Where a section's values are owned: Project Settings; for Shadows, this device's Engine Settings → Scalability and
+ * then the project's shadow defaults, in the order a Scene shows them.
+ */
 function owner(section: RenderingSettingsSection): ReactNode {
-  return section.project?.(projectContext) ?? <ShadowSettingsFields device={deviceShadows} onChange={() => {}} />;
+  if (section.id !== "shadows") return section.project?.(projectContext);
+  return <><ShadowSettingsFields device={deviceShadows} onChange={() => {}} />{section.project?.(projectContext)}</>;
 }
 
-it("lets a Scene override the Project Settings sections that carry scene overrides, and Shadows over this device's", () => {
+it("lets a Scene override the Project Settings sections that carry scene overrides", () => {
   expect(overridable.map(([title]) => title)).toEqual(["Shadows", "Environment Lighting", "Post Processing", "CEL Shading"]);
-  expect(RENDERING_SETTINGS_SECTIONS.filter((section) => !section.project).map((section) => section.id)).toEqual(["shadows"]);
+  expect(RENDERING_SETTINGS_SECTIONS.filter((section) => !section.project).map((section) => section.id)).toEqual([]);
 });
 
-it("keeps Scalability and Shadows out of Project Settings → Rendering", () => {
+it("keeps Scalability and the device's Shadows out of Project Settings → Rendering", () => {
   const ids = RENDERING_SETTINGS_SECTIONS.filter((section) => section.project).map((section) => section.id);
   expect(ids).not.toContain("scalability");
-  expect(ids).not.toContain("shadows");
+  const shadows = RENDERING_SETTINGS_SECTIONS.find((section) => section.id === "shadows")!;
+  expect(labels(shadows.project!(projectContext))).toEqual([
+    "Shadow Filter", "Contact Hardening Size", "Automatic Shadow Bias", "Shadow Depth Bias", "Shadow Normal Bias", "Shadow Distance Fade",
+  ]);
+  expect(labels(<ShadowSettingsFields device={deviceShadows} onChange={() => {}} />)).not.toContain("Shadow Filter");
 });
 
-it("shows this device's Shadows behind a Scene's Shadows overrides", () => {
+it("shows this device's Shadows and the project's shadow defaults behind a Scene's Shadows overrides", () => {
   const shadows = RENDERING_SETTINGS_SECTIONS.find((section) => section.id === "shadows")!;
-  render(<>{shadows.scene!.render({ ...sceneContext, settings: { ...createDefaultSceneSettings(), shadowOverrides: { cascades: 2 } } })}</>);
+  render(<>{shadows.scene!.render({ ...sceneContext, settings: { ...createDefaultSceneSettings(), shadowOverrides: { cascades: 2, normalBias: 0.5 } } })}</>);
   expect(screen.getByText("Device Setting: 321.")).toBeTruthy();
   expect(screen.getByText(`Scene Override · Device: ${deviceShadows.cascades}.`)).toBeTruthy();
   expect(screen.getAllByText("Reset To Device")).toHaveLength(1);
+  // The project's fields inherit the project's defaults, not the device's.
+  expect(screen.getByText("Project Setting: Contact Hardening (PCSS).")).toBeTruthy();
+  expect(screen.getByText("Scene Override · Project: 0.02.")).toBeTruthy();
+  expect(screen.getAllByText("Reset To Project")).toHaveLength(1);
 });
 
 it.each(overridable)("shows every %s field of its owner as a Scene override, in the same order", (_title, section) => {

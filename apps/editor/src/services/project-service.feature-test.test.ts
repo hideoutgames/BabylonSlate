@@ -621,6 +621,26 @@ describe("FeatureTest starter", () => {
     expect(document.settings.garbageCollectionIntervalSeconds).toBe(0.5);
   });
 
+  it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {
+    expect(document.settings.render).toMatchObject({
+      antiAliasing: { method: "msaa" },
+      occlusionCulling: true,
+      shadows: { filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 },
+    });
+    const commands: Record<string, Record<string, unknown>> = {};
+    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Class" && entry.header.parentClass === "DebugCommand")) {
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      const run = graph.nodes.find((node) => node.type === "flow.event.commandRun");
+      const setter = graph.nodes.find((node) => node.type.startsWith("scalability."));
+      if (run && setter) commands[String(run.data?.commandName)] = { node: setter.type, ...setter.data };
+    }
+    expect(commands).toMatchObject({
+      ft_fxaa: { node: "scalability.setAntiAliasingMethod", "default:method": "fxaa" },
+      ft_msaa: { node: "scalability.setAntiAliasingMethod", "default:method": "msaa" },
+      ft_occlusion: { node: "scalability.setOcclusionCulling", "default:enabled": true },
+    });
+  });
+
   it("authors physics without pairing problems", async () => {
     const modelSimpleColliderCount = modelSimpleColliderCounter(reopened.registry);
     for (const scene of await sceneDocuments()) {

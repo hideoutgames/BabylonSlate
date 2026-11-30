@@ -10,7 +10,7 @@ import {
 import {
   defaultScalabilitySettings,
   normalizeScalabilitySettings,
-  normalizeShadowSettings,
+  normalizeShadowScalabilitySettings,
 } from "@haptic/core";
 import { RenderQualityFields } from "./render-quality-fields";
 import { ShadowSettingsFields } from "./shadow-settings-fields";
@@ -32,7 +32,7 @@ function Fields() {
       <ShadowSettingsFields
         device={settings.shadows}
         onChange={(shadows) =>
-          save({ ...settings, shadows: normalizeShadowSettings(shadows) })
+          save({ ...settings, shadows: normalizeShadowScalabilitySettings(shadows) })
         }
       />
     </>
@@ -127,17 +127,11 @@ it("switches automatic LOD and scales its distances within the Geometry tier", a
   expect(selected("Textures Quality")).toBe("High");
 });
 
-it("turns Occlusion Culling on at every Geometry tier and makes the tier Custom when switched off", async () => {
+it("shows no project-owned rows: Occlusion Culling and the shadow look are Project Settings", () => {
   render(<Fields />);
-  const occlusion = () => screen.getByRole("switch", { name: "Occlusion Culling" }).getAttribute("aria-checked");
-  expect(occlusion()).toBe("true");
-  fireEvent.click(screen.getByRole("switch", { name: "Occlusion Culling" }));
-  expect(occlusion()).toBe("false");
-  expect(selected("Geometry Quality")).toBe("Custom");
-  for (const tier of ["Low", "Medium", "High", "Ultra"]) {
-    await select("Geometry Quality", tier);
-    expect(occlusion()).toBe("true");
-  }
+  for (const label of ["Occlusion Culling", "Shadow Filter", "Contact Hardening Size", "Automatic Shadow Bias", "Shadow Depth Bias", "Shadow Normal Bias", "Shadow Distance Fade", "Anti-Aliasing Method"])
+    expect(screen.queryByLabelText(label), label).toBeNull();
+  expect(screen.getByLabelText("Shadow Filter Quality")).toBeTruthy();
 });
 
 it("caps Mirror Reflections within the Geometry tier, with no cap at any tier", async () => {
@@ -206,11 +200,15 @@ it("allows screen-space effects per Post Processing tier and keeps a manual allo
 
 it("shows each Post Processing tier's effect detail and keeps a manual detail Custom", async () => {
   render(<Fields />);
-  const details = () => [selected("Ambient Occlusion Detail"), selected("Volumetric Detail"), selected("Anti-Aliasing")];
-  expect(details()).toEqual(["Reduced", "Reduced", "MSAA 2x"]);
+  const details = () => [selected("Ambient Occlusion Detail"), selected("Volumetric Detail"), selected("Anti-Aliasing Quality")];
+  expect(details()).toEqual(["Reduced", "Reduced", "Medium"]);
   await select("Post Processing Quality", "Ultra");
-  expect(details()).toEqual(["Full", "Full", "MSAA 4x"]);
+  expect(details()).toEqual(["Full", "Full", "High"]);
   await select("Volumetric Detail", "Reduced");
-  expect(details()).toEqual(["Full", "Reduced", "MSAA 4x"]);
+  expect(details()).toEqual(["Full", "Reduced", "High"]);
+  expect(selected("Post Processing Quality")).toBe("Custom");
+  await select("Post Processing Quality", "Low");
+  expect(details()).toEqual(["Reduced", "Reduced", "Low"]);
+  await select("Anti-Aliasing Quality", "High");
   expect(selected("Post Processing Quality")).toBe("Custom");
 });

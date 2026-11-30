@@ -131,6 +131,8 @@ const classRef: Format = (value, lookup) => {
 const SOURCE_CONTROL_MODES = { off: "Off", integrated: "Integrated", manual: "Manual" };
 const LOCK_ON_EDIT = { ask: "Ask", always: "Always", never: "Never" };
 const RENDER_MODES = { pbr: "PBR", cel: "CEL" };
+const ANTI_ALIASING_METHODS = { msaa: "MSAA", fxaa: "FXAA", off: "Off" };
+const SHADOW_FILTERS = { pcf: "PCF", pcss: "Contact Hardening (PCSS)" };
 const UPSCALING = { smooth: "Smooth", pixelated: "Pixelated" };
 const LIGHT_MIXING = { strongest: "Strongest Light", additive: "Additive", blend: "Blend" };
 const COLOR_PIPELINES = { displaySpace: "Display Space", sceneLinear: "Scene Linear" };
@@ -430,7 +432,16 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
 
   // Pipeline
   rendering("mode", "Render Mode", choice(RENDER_MODES)),
+  rendering("antiAliasing.method", "Anti-Aliasing Method", choice(ANTI_ALIASING_METHODS)),
+  rendering("occlusionCulling", "Occlusion Culling", onOff),
   rendering("largeWorldRendering", "Large World Rendering", onOff),
+  // Shadows
+  rendering("shadows.filter", "Shadow Filter", choice(SHADOW_FILTERS)),
+  rendering("shadows.softness", "Contact Hardening Size", number),
+  rendering("shadows.autoBias", "Automatic Shadow Bias", onOff),
+  rendering("shadows.depthBias", "Shadow Depth Bias", number),
+  rendering("shadows.normalBias", "Shadow Normal Bias", number),
+  rendering("shadows.fadeFraction", "Shadow Distance Fade", number),
   // Environment Lighting
   rendering("environmentLighting.enabled", "Image-Based Lighting", onOff),
   rendering("environmentLighting.intensity", "Environment Intensity", number),

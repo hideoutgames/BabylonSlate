@@ -1,4 +1,4 @@
-import { normalizeRenderingQuality, normalizeShadowSettings, type ScalabilitySettings } from "../packages/core/src/index";
+import { normalizeRenderingQuality, normalizeShadowScalabilitySettings, type ScalabilitySettings } from "../packages/core/src/index";
 import { defaultEngineSettings } from "../packages/vfs/src/app-settings";
 import { expect, type Page } from "@playwright/test";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -24,7 +24,7 @@ export async function openMinimalTestProject(
   // Resolution Scale would resize every view the tests measure.
   settings.scalability = options.scalability ?? {
     quality: normalizeRenderingQuality({ ...normalizeRenderingQuality(undefined), resolution: { scale: 1 } }),
-    shadows: normalizeShadowSettings(undefined),
+    shadows: normalizeShadowScalabilitySettings(undefined),
   };
   settings.recents = [
     {

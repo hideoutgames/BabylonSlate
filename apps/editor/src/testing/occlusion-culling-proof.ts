@@ -44,7 +44,7 @@ export async function runOcclusionCullingProof() {
     setSceneBindsPreviousEffects(scene);
     /** The project's Occlusion Culling setting; a Play world view (allowed below) follows it. */
     const occlusionSetting = (occlusionCulling: boolean) => setSceneRenderSettings(scene, {
-      quality: normalizeRenderingQuality({ geometry: { occlusionCulling } }), shadows: normalizeShadowSettings({}),
+      occlusionCulling, quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({}),
     });
     occlusionSetting(false);
     allowSceneOcclusionCulling(scene, "setting");

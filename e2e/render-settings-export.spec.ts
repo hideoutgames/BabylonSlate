@@ -47,8 +47,11 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
   const renderSettings = normalizeRenderSettings({
     mode: "cel",
     cel: { shadowBands: 5, lightMixing: "blend", specularEnabled: false },
-    shadows: { enabled: false },
-    quality: { resolution: { scale: 0.8 }, postprocessing: { antiAliasing: "fxaa" } },
+    // The project's method and shadow look; the packaging device's quality.
+    antiAliasing: { method: "fxaa" },
+    occlusionCulling: false,
+    shadows: { enabled: false, filter: "pcss", normalBias: 0.02 },
+    quality: { resolution: { scale: 0.8 }, postprocessing: { antiAliasingQuality: "high" } },
     environmentLighting: { enabled: false, intensity: 2 },
     customResolution: true, width: 480, height: 270, blackBars: true,
   });
@@ -162,7 +165,12 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
     expect((await read(page)).scalability?.effective?.render.environmentLighting?.intensity).toBe(3);
     expect(await command(page, "framecap")).toMatchObject({ success: true, output: "framecap 20" });
     const stored = await (await page.request.get(new URL(GAME_MANIFEST_FILE, server.url).href)).json();
-    expect(stored.render).toMatchObject({ mode: "cel", quality: { resolution: { scale: 0.8 }, postprocessing: { antiAliasing: "fxaa" } } });
+    expect(stored.render).toMatchObject({
+      mode: "cel", antiAliasing: { method: "fxaa" }, occlusionCulling: false, shadows: { enabled: false, filter: "pcss", normalBias: 0.02 },
+      quality: { resolution: { scale: 0.8 }, postprocessing: { antiAliasingQuality: "high" } },
+    });
+    // The packaged game starts from the project's values.
+    expect(boot.scalability?.effective?.render).toMatchObject({ antiAliasing: { method: "fxaa" }, occlusionCulling: false, shadows: { filter: "pcss", normalBias: 0.02 } });
     const environment = await page.evaluate(() => ({ userAgent: navigator.userAgent, devicePixelRatio: window.devicePixelRatio }));
     await testInfo.attach("standalone-settings", { body: JSON.stringify({
       evidence: renderingEvidence("e2e/render-settings-export.spec.ts", SOFTWARE_GL ? SOFTWARE_GL_ARGS : undefined), environment,
@@ -180,8 +188,10 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
       await expect.poll(async () => (await read(page)).scalability?.effective?.render.quality?.lighting.profile).toBe(preset);
       const applied = (await read(page)).scalability!;
       expect(applied.effective?.render.mode).toBe("cel");
-      // Anti-Aliasing is a quality setting: each tier sets its own.
-      expect(applied.effective?.render.quality?.postprocessing.antiAliasing).toBe(preset === "low" ? "fxaa" : preset === "ultra" ? "msaa4" : "msaa2");
+      // A tier sets its Anti-Aliasing Quality, never the project's method or shadow look.
+      expect(applied.effective?.render.quality?.postprocessing.antiAliasingQuality).toBe(preset === "low" ? "low" : preset === "ultra" ? "high" : "medium");
+      expect(applied.effective?.render.antiAliasing?.method).toBe("fxaa");
+      expect(applied.effective?.render.shadows).toMatchObject({ filter: "pcss", normalBias: 0.02 });
       expect(applied.effective?.render.cel?.shadowBands).toBe(7);
       expect(applied.effective?.frameCap).toBe(30);
     }
@@ -191,7 +201,8 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
     expect(custom.rendering).toMatchObject({ width: 300, height: 180, scalingLevel: 1 / 0.75 });
     expect(custom.scalability?.effective).toMatchObject({ frameCap: 24, render: {
       width: 400, height: 240, customResolution: true, blackBars: true,
-      quality: { resolution: { scale: 0.75 }, lighting: { localLightMode: "manual", maxLocalLights: 3 }, textures: { lodBias: 1, anisotropy: 2, byteBudget: 128 * 1024 ** 2 }, geometry: { autoLod: false, lodDistanceScale: 2 }, postprocessing: { resolutionScale: 0.5, antiAliasing: "off" } },
+      quality: { resolution: { scale: 0.75 }, lighting: { localLightMode: "manual", maxLocalLights: 3 }, textures: { lodBias: 1, anisotropy: 2, byteBudget: 128 * 1024 ** 2 }, geometry: { autoLod: false, lodDistanceScale: 2 }, postprocessing: { resolutionScale: 0.5, antiAliasingQuality: "low" } },
+      antiAliasing: { method: "off" }, occlusionCulling: false,
       shadows: { enabled: false, distance: 80, fadeFraction: 0.2, mapSize: 512, cascades: 1, filterQuality: "low", autoBias: false, depthBias: 0.002, normalBias: 0.01, localLightMode: "manual", maxLocalLights: 1, localMapSize: 256 },
       effects: { exposure: 1.5, contrast: 1.2, vignette: { enabled: true, weight: 1.1, color: [0.2, 0.1, 0.3] } },
       cel: { shadowBands: 6, shadowThreshold: 0.4, shadowStrength: 0.7, specularEnabled: false, specularStrength: 0.1, specularSize: 0.3, lightColorInfluence: 0.8, lightMixing: "additive" },

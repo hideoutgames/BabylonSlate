@@ -210,7 +210,7 @@ vi.mock("../context/document-context", async () => {
   });
 });
 
-const RENDERING_SECTIONS = ["pipeline", "environment", "postProcessing", "sceneLayerPostProcessing", "cel", "resolution", "water", "playPreview"];
+const RENDERING_SECTIONS = ["pipeline", "shadows", "environment", "postProcessing", "sceneLayerPostProcessing", "cel", "resolution", "water", "playPreview"];
 
 /** Collapses every Rendering sub-category except `open`, so jsdom renders only what a test uses. */
 function showRenderingSections(...open: string[]) {
@@ -605,7 +605,7 @@ describe("SettingsModal Engine Settings Scalability", () => {
     ["texture anisotropy", /Texture Anisotropy/, "Quality", "quality-textures-anisotropy"],
     ["fft size", /Water FFT Size/, "Quality", "quality-water-fft-size"],
     ["allow reflections", /Allow Reflections/, "Quality", "quality-postprocessing-reflections"],
-    ["msaa", /Anti-Aliasing/, "Quality", "quality-postprocessing-antialiasing"],
+    ["msaa", /Anti-Aliasing Quality/, "Quality", "quality-postprocessing-antialiasing"],
     ["overall quality", /Overall Quality/, "Quality", "quality-all"],
   ])("finds %s on this device's Scalability page", async (query, result, section, targetId) => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
@@ -1038,36 +1038,53 @@ describe("SettingsModal project authoring", () => {
   });
 
   it("says FSR Upscaling and Anti-Aliasing stay off while Upscaling is Pixelated", async () => {
-    showRenderingSections("postProcessing");
+    showRenderingSections("pipeline", "postProcessing");
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "smooth" };
     const view = render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
     expect(screen.queryByTestId("project-effects-upscaling-note")).toBeNull();
+    expect(screen.queryByTestId("setting-anti-aliasing-pixelated")).toBeNull();
     view.unmount();
     const engine = render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" />);
     expect(await screen.findByTestId("settings-section-quality")).toBeTruthy();
-    expect(screen.queryByTestId("quality-antialiasing-pixelated")).toBeNull();
+    expect(screen.queryByTestId("quality-resolution-pixelated")).toBeNull();
     engine.unmount();
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "pixelated" };
     render(<SettingsModal open onOpenChange={() => {}} scope="project" key="pixelated" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
     expect(screen.getByTestId("project-effects-upscaling-note").textContent).toContain("Pixelated");
     expect(screen.getByTestId("project-effects-upscaling").getAttribute("aria-describedby")).toContain("project-effects-upscaling-note");
+    // The Anti-Aliasing Method's own row says the world draws without it.
+    expect(screen.getByTestId("setting-anti-aliasing-pixelated").textContent).toContain("Pixelated");
     cleanup();
-    // The open project's Pixelated Upscaling is noted on this device's Scalability page.
+    // The open project's Pixelated Upscaling is noted under this device's Resolution Scale; Anti-Aliasing Quality says
+    // nothing of it, since the method is the project's.
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" key="pixelated-engine" />);
-    expect(await screen.findByTestId("quality-antialiasing-pixelated")).toBeTruthy();
-    expect(screen.getByTestId("quality-resolution-pixelated")).toBeTruthy();
+    expect(await screen.findByTestId("quality-resolution-pixelated")).toBeTruthy();
+    expect(screen.queryByTestId("quality-antialiasing-method")).toBeNull();
   });
 
-  it("keeps Scalability and Shadows out of Project Settings and its search", () => {
+  it("notes on this device's Anti-Aliasing Quality that the open project's FXAA or Off method takes no quality", async () => {
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, antiAliasing: { method: "fxaa" } };
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" />);
+    expect((await screen.findByTestId("quality-antialiasing-method")).textContent).toContain("FXAA");
+    cleanup();
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, antiAliasing: { method: "msaa" } };
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" key="msaa" />);
+    expect(await screen.findByTestId("settings-section-quality")).toBeTruthy();
+    expect(screen.queryByTestId("quality-antialiasing-method")).toBeNull();
+  });
+
+  it("keeps Scalability and the device's Shadows out of Project Settings and its search", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" initialCategoryId="rendering" />);
     expect(screen.queryByRole("button", { name: "Scalability" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Shadows" })).toBeNull();
     expect(screen.queryByLabelText("Overall Quality")).toBeNull();
-    for (const query of ["overall quality", "shadow distance", "texture anisotropy", "anti-aliasing"]) {
+    // The project's Shadows hold its shadow defaults only.
+    expect(screen.getByLabelText("Shadow Filter")).toBeTruthy();
+    for (const label of ["Shadow Distance", "Shadow Filter Quality", "Directional Map Size"]) expect(screen.queryByLabelText(label), label).toBeNull();
+    for (const query of ["overall quality", "shadow cascades", "texture anisotropy", "anti-aliasing quality"]) {
       fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: query } });
-      expect(screen.queryAllByRole("button", { name: /Rendering › (Scalability|Shadows)/ }), query).toEqual([]);
+      expect(screen.queryAllByRole("button", { name: /Rendering › (Scalability|Shadows|Quality)/ }), query).toEqual([]);
     }
   });
 
