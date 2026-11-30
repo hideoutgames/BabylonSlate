@@ -48,12 +48,12 @@ Vignette and Color Grading apply in both pipelines.
 
 Post-processing cost follows the **Post Processing** group in **Engine Settings > Scalability**, which belongs to this device.
 
-| Level | Post Processing Resolution Scale | Anti-Aliasing | Allow Ambient Occlusion | Allow Reflections | Allow Volumetric Lighting | Ambient Occlusion Detail | Volumetric Detail |
+| Level | Post Processing Resolution Scale | Anti-Aliasing Quality | Allow Ambient Occlusion | Allow Reflections | Allow Volumetric Lighting | Ambient Occlusion Detail | Volumetric Detail |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Low | 0.75 | FXAA | Off | Off | Off | Reduced | Reduced |
-| Medium | 1 | MSAA 2x | On | On | Off | Reduced | Reduced |
-| High | 1 | MSAA 2x | On | On | On | Reduced | Reduced |
-| Ultra | 1 | MSAA 4x | On | On | On | Full | Full |
+| Low | 0.75 | Low | Off | Off | Off | Reduced | Reduced |
+| Medium | 1 | Medium | On | On | Off | Reduced | Reduced |
+| High | 1 | Medium | On | On | On | Reduced | Reduced |
+| Ultra | 1 | High | On | On | On | Full | Full |
 
 An **Allow** switch never turns an effect on; the effect also has to be on in **Post Processing**. **Post Processing Resolution Scale** applies to passes marked **Scalable**.
 
@@ -68,22 +68,28 @@ The project's own values keep their meaning: a level scales them, so raising **O
 
 ## Anti-aliasing
 
-**Anti-Aliasing** in the **Post Processing** quality group smooths the jagged edges of geometry in the Scene Viewport, Play, Preview Build and exported games.
+Anti-aliasing smooths the jagged edges of geometry in the Scene Viewport, Play, Preview Build and exported games. Two settings decide it:
 
-| Mode | Description |
-| --- | --- |
-| **MSAA 4x** | Draws each pixel of the scene from four samples. Edges are smooth and the image stays sharp and still. |
-| **MSAA 2x** | Two samples per pixel: cheaper, a little less smooth. |
-| **FXAA** | Draws one sample per pixel, then blurs edges in a full-screen pass. Cheapest, slightly soft. |
-| **Off** | No anti-aliasing. |
+- **Anti-Aliasing Method**, in **Project Settings > Rendering > Pipeline**, is the technique your project uses: **MSAA** (the default), **FXAA** or **Off**.
+- **Anti-Aliasing Quality**, in the **Post Processing** group of **Engine Settings > Scalability**, is how much this device spends on it: **Low**, **Medium** or **High**.
+
+| Method | Low | Medium | High |
+| --- | --- | --- | --- |
+| **MSAA** | FXAA | MSAA 2x | MSAA 4x |
+| **FXAA** | FXAA | FXAA | FXAA |
+| **Off** | Off | Off | Off |
+
+- **MSAA 4x** draws each pixel of the scene from four samples: edges are smooth and the image stays sharp and still. **MSAA 2x** takes two samples: cheaper, a little less smooth. **FXAA** draws one sample per pixel, then blurs edges in a full-screen pass: cheapest, slightly soft.
+- With the method at **FXAA** or **Off**, Anti-Aliasing Quality has no effect, and Scalability says so under the setting.
 
 - Under MSAA, alpha-tested surfaces (Materials with **Blend Mode** set to **Masked**, and cut-out text) use alpha-to-coverage: the edges of their cut-outs, such as leaves and fences, are smoothed like geometric edges. Sprites and tiles keep crisp pixel-art cut-outs: their textures are sampled without filtering, so there is no soft edge to smooth.
 - MSAA costs GPU memory and time in proportion to the samples. Lower it first on a device that struggles.
 - Effects that read the scene's depth, such as water and Screen-Space Shadows, see one real surface depth at every pixel, never a blend of the surfaces along an edge.
 - Render Target Captures, previews and thumbnails always draw one sample per pixel.
-- With **Upscaling** set to **Pixelated** (see [Graphics](index.md)), the world draws with no anti-aliasing, whatever the level says, so pixel art keeps hard edges. The setting shows a note while that holds.
+- With **Upscaling** set to **Pixelated** (see [Graphics](index.md)), the world draws with no anti-aliasing, whatever the method and quality say, so pixel art keeps hard edges. **Anti-Aliasing Method** shows a note while that holds.
 - Devices that cannot multisample, or support fewer samples, draw with what they support.
-- Changing the mode while a game runs keeps the last image on screen for a moment while the view rebuilds.
+- Changing the method or quality while a game runs keeps the last image on screen for a moment while the view rebuilds.
+- In Play, `antialiasing method msaa`, `fxaa` or `off` overrides the method for the session and `quality postprocessing antialiasing low`, `medium` or `high` sets the quality; `quality reset` returns to the starting values.
 
 ## Scene passes
 
@@ -104,7 +110,7 @@ To post-process only part of a layer, add a [Post Processing Panel](../component
 
 ## From scripts
 
-- [Set Rendering Effects](../scripting/class/set-rendering-effects.md) changes the colour pipeline, tone mapping, exposure, bloom and vignette for the session. [Set Anti-Aliasing](../scripting/class/set-anti-aliasing.md) and [Set Vignette Color](../scripting/class/set-vignette-color.md) change one setting.
+- [Set Rendering Effects](../scripting/class/set-rendering-effects.md) changes the colour pipeline, tone mapping, exposure, bloom and vignette for the session. [Set Anti-Aliasing Method](../scripting/class/set-anti-aliasing-method.md), [Set Anti-Aliasing Quality](../scripting/class/set-anti-aliasing-quality.md) and [Set Vignette Color](../scripting/class/set-vignette-color.md) change one setting.
 - [Set Post Processing Quality](../scripting/class/set-post-processing-quality.md) changes the Post Processing quality group.
 - To animate a Post Processing Panel's Material, call **Get Material** on the panel and use the same Set Material Parameter nodes.
 - To animate a scene pass, copy its **Entry ID** (the **#** button beside the pass's Material), get its Material with [Get Post Process Entry](../scripting/class/get-post-process-entry.md), then use [Set Material Float Parameter](../scripting/class/set-material-float-parameter.md), [Set Material Vector2 Parameter](../scripting/class/set-material-vector2-parameter.md), [Set Material Vector3 Parameter](../scripting/class/set-material-vector3-parameter.md), [Set Material Vector4 Parameter](../scripting/class/set-material-vector4-parameter.md) or [Set Material Color Parameter](../scripting/class/set-material-color-parameter.md).

@@ -4,7 +4,7 @@ node: scalability.setGeometryQuality
 
 # Set Geometry Quality
 
-Turns automatic Model level of detail on or off, scales when simpler levels take over, and turns occlusion culling on or off.
+Turns automatic Model level of detail on or off, scales when simpler levels take over, and caps what Mirrors draw live.
 
 ## Inputs
 
@@ -24,4 +24,4 @@ Turns automatic Model level of detail on or off, scales when simpler levels take
 
 - The distance scale runs from 0.25 to 4. A higher value keeps detailed levels visible for longer.
 - Applies without reloading models.
-- **Occlusion Culling** skips objects hidden behind solid shapes during Play. See [Occlusion culling](../../graphics/index.md#occlusion-culling).
+- Occlusion culling is the project's: set it for the session with [Set Occlusion Culling](set-occlusion-culling.md).

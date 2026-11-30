@@ -4,7 +4,7 @@ node: scalability.setEffects
 
 # Set Rendering Effects
 
-Sets the colour pipeline, tone mapping, exposure, bloom and vignette. Anti-aliasing is set with [Set Anti-Aliasing](set-anti-aliasing.md).
+Sets the colour pipeline, tone mapping, exposure, bloom and vignette. Anti-aliasing is set with [Set Anti-Aliasing Method](set-anti-aliasing-method.md) and [Set Anti-Aliasing Quality](set-anti-aliasing-quality.md).
 
 ## Inputs
 
