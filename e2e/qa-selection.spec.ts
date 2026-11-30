@@ -26,7 +26,8 @@ test("H8: repeated viewport marquee selects the actor without placing duplicates
     await tool.click();
     await expect(tool).toHaveAttribute("aria-pressed", "true");
     const box = (await canvas.boundingBox())!;
-    await page.mouse.move(box.x + 12, box.y + 70);
+    // Start clear of the tool rail and the top islands.
+    await page.mouse.move(box.x + 60, box.y + 150);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width - 12, box.y + box.height - 20, {
       steps: 12,

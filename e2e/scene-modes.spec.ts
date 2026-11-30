@@ -70,9 +70,12 @@ test.describe("Scene modes", () => {
     test.setTimeout(150_000);
     await openMinimalTestProject(page, await landscapeProjectFiles()); await openMainScene(page);
     await expect(page.getByTestId("scene-mode-select")).toContainText("Design");
-    const designIslandHeight = (await page.getByTestId("viewport-panel-frame").boundingBox())!.height;
+    const designIslandHeight = (await page.getByTestId("viewport-toolbar-view").boundingBox())!.height;
     await selectMode(page, "Landscape");
-    expect((await page.getByTestId("viewport-panel-frame").boundingBox())!.height).toBe(designIslandHeight);
+    expect((await page.getByTestId("viewport-toolbar-view").boundingBox())!.height).toBe(designIslandHeight);
+    // The brush target and fields keep the compact island height; brush modes have no Game Camera.
+    expect((await page.getByTestId("viewport-toolbar-start").boundingBox())!.height).toBe(designIslandHeight);
+    await expect(page.getByTestId("viewport-game-camera-toggle")).toHaveCount(0);
     await page.getByRole("button", { name: "Create Landscape", exact: true }).click();
     await expect(page.getByRole("treeitem", { name: /Landscape 1/ })).toBeVisible();
     const collisions = page.getByRole("checkbox", { name: "Landscape Collisions", exact: true });
@@ -104,7 +107,7 @@ test.describe("Scene modes", () => {
     await page.screenshot({ path: testInfo.outputPath("landscape.png") });
     await toggleWindow(page, "landscape-outliner");
     await selectMode(page, "Foliage");
-    expect((await page.getByTestId("viewport-panel-frame").boundingBox())!.height).toBe(designIslandHeight);
+    expect((await page.getByTestId("viewport-toolbar-view").boundingBox())!.height).toBe(designIslandHeight);
     await page.getByTestId("focus-layout").click();
     await expect(page.getByTestId("focus-layout")).toHaveAttribute("aria-pressed", "true");
     await selectMode(page, "Design");
@@ -177,7 +180,7 @@ test.describe("Scene modes", () => {
     await expect(page.getByTestId("timeline-clips-empty")).toBeVisible();
     await expect(page.getByTestId("scene-timeline-title")).toHaveText("No Timeline Clips");
     // Both windows sit in the default layout beside the Viewport, not on top of it.
-    const viewport = (await page.getByTestId("viewport-panel-frame").boundingBox())!;
+    const viewport = (await page.getByTestId("viewport-panel").boundingBox())!;
     const timeline = (await page.getByTestId("scene-timeline-panel").boundingBox())!;
     expect(timeline.y).toBeGreaterThanOrEqual(viewport.y + viewport.height - 1);
     await page.getByTestId("timeline-clips-new").click();

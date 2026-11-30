@@ -184,8 +184,8 @@ test.describe("Timeline Clip asset proxies", () => {
     const remove = (await page.getByTestId("timeline-proxy-delete-chip").boundingBox())!;
     expect(remove.x + remove.width).toBeLessThanOrEqual(panel.x + panel.width);
     const box = (await canvas.boundingBox())!;
-    // From the empty corner below the toolbar: a hold arms the marquee, which the drag draws over both proxies.
-    await page.mouse.move(box.x + 12, box.y + 60);
+    // From the empty corner right of the tool rail: a hold arms the marquee, which the drag draws over both proxies.
+    await page.mouse.move(box.x + 60, box.y + 60);
     await page.mouse.down();
     await page.waitForTimeout(500);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });

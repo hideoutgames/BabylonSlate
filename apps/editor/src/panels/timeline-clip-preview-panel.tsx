@@ -363,13 +363,13 @@ function ClipPreview(_props: IDockviewPanelProps) {
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0 w-full flex-col bg-background" data-testid="timeline-clip-preview-panel">
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1.5 p-2">
-        <div className="pointer-events-auto toolbar-island">
-          {/* The proxies move with the clip; the gizmo keys them or moves their preview placement. */}
-          <ViewportToolbar testIdPrefix="timeline-clip-" showViewportModeToggle={false} showGameCamera={false} />
-        </div>
-        <ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} className="mr-1 self-end" testId="timeline-clip-viewport-fps" />
-      </div>
+      {/* The proxies move with the clip; the gizmo keys them or moves their preview placement. */}
+      <ViewportToolbar
+        testIdPrefix="timeline-clip-"
+        showViewportModeToggle={false}
+        showGameCamera={false}
+        fps={<ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} testId="timeline-clip-viewport-fps" />}
+      />
       {marqueeRect ? <div
         data-testid="timeline-clip-viewport-marquee"
         className="pointer-events-none absolute z-10 border border-dashed border-primary bg-primary/15"

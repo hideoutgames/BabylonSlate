@@ -4,7 +4,7 @@ Sculpt terrain and scatter models such as grass, rocks and trees with brushes, r
 
 ## Switch scene mode
 
-With a Scene open, pick **Landscape** or **Foliage** in the **Scene Mode** picker in the toolbar. **Design** returns to ordinary editing. Each mode has its own windows, and the viewport toolbar shows brush tools instead of the gizmo. Switching modes keeps the scene and its undo history.
+With a Scene open, pick **Landscape** or **Foliage** in the **Scene Mode** picker in the toolbar. **Design** returns to ordinary editing. Each mode has its own windows. In the viewport toolbar the brush tools take the place of the gizmo tools down the left edge; beside them are the brush target (the landscape or Foliage Group the brush works on, with an arrow to pick another) and the brush settings. At the top right only **View** and **Viewport Settings** stay. Switching modes keeps the scene and its undo history.
 
 To brush, drag with one finger, the mouse or a pen. A ring on the surface shows the brush. Choose **Navigate** to move the camera with the usual gestures.
 
@@ -19,6 +19,8 @@ To brush, drag with one finger, the mouse or a pen. A ring on the surface shows 
 | Smooth | Evens out bumps. |
 | Flatten | Levels the ground to **Flatten Height**. |
 | Paint Layer | Paints one of four material layers. |
+
+**Radius**, **Strength** and **Falloff** are also in the viewport toolbar; both places edit the same brush. In a narrow viewport only **Radius** stays in the toolbar, and the arrow after it opens the others.
 
 **Landscape Settings** holds the brush and the selected landscape:
 
@@ -45,7 +47,7 @@ Set a Material's **Domain** to **Landscape** to unlock [Landscape Coordinates](.
 2. Tap **Add Model** and pick Model assets. For each one, set **Weight** (its share of the instances), **Scale Range** (default 0.8 to 1.2) and an optional **Material Override**.
 3. Pick **Paint Foliage** and drag over any visible, unlocked surface. **Erase Foliage** removes instances under the brush.
 
-**Foliage Settings** controls the brush:
+**Foliage Settings** controls the brush. The viewport toolbar shows **Radius** and **Density**, and the arrow after them opens the rest; both places edit the same brush. In a narrow viewport **Density** moves behind the arrow too.
 
 | Setting | Description |
 | --- | --- |

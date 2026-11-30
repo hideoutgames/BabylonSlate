@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createActor, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
-import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual, useTouchUi, type PropertyRow } from "@haptic/editor-kit";
+import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual, useTouchUi } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
@@ -9,6 +9,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@h
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { MountainIcon, PlusIcon, ScanIcon, Trash2Icon, TreesIcon } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
+import { foliageBrushRows, foliagePlacementRows, landscapeBrushRows } from "../lib/scene-brush-rows";
 import { LANDSCAPE_TOOL_LABELS, FOLIAGE_TOOL_LABELS } from "../lib/scene-brush-tools";
 import {
   useDocumentActions,
@@ -137,11 +138,7 @@ export function LandscapeSettingsPanel(_props: IDockviewPanelProps) {
   const setData = (next: typeof data) => { if (selected && next) update({ ...selected.component, properties: { ...serializeLandscapeProperties(next) } }); };
   const brush = tools.landscapeBrush;
   const tool = tools.landscapeTool;
-  const brushRows: PropertyRow[] = [
-    { id: "radius", label: "Radius", kind: "number", value: brush.radius, min: 0.1, max: 512, onChange: (radius) => tools.setLandscapeBrush({ ...brush, radius }) },
-    { id: "strength", label: "Strength", kind: "number", value: brush.strength, min: 0.01, max: 10, onChange: (strength) => tools.setLandscapeBrush({ ...brush, strength }) },
-    { id: "falloff", label: "Falloff", kind: "slider", value: brush.falloff, min: 0.01, max: 1, step: 0.01, onChange: (falloff) => tools.setLandscapeBrush({ ...brush, falloff }) },
-  ];
+  const brushRows = landscapeBrushRows(brush, tools.setLandscapeBrush);
   if (tool === "flatten") brushRows.push({ id: "height", label: "Flatten Height", kind: "number", value: brush.height, onChange: (height) => tools.setLandscapeBrush({ ...brush, height }) });
   if (tool === "paint") brushRows.push({ id: "layer", label: "Paint Layer", kind: "enum", value: String(brush.layer), options: [0, 1, 2, 3].map((i) => ({ value: String(i), label: `Layer ${i + 1}` })), onChange: (layer) => tools.setLandscapeBrush({ ...brush, layer: Number(layer) }) });
   const domains = materialDomainsFromAssets(assetRegistry?.list() ?? [], materialDocuments);
@@ -264,15 +261,7 @@ export function FoliageSettingsPanel(_props: IDockviewPanelProps) {
       <AlertDescription>{group ? "Add Models to this Foliage Group to paint." : "Pick a Foliage Group with Models to paint."}</AlertDescription>
     </Alert>}
     <PropertySectionTitle aside={<ToolBadge label={FOLIAGE_TOOL_LABELS[foliageTool]} testId="foliage-settings-tool" />}>Brush</PropertySectionTitle>
-    <PropertyGrid rows={[
-      { id: "radius", label: "Radius", kind: "number", value: brush.radius, min: 0.1, max: 128, onChange: (radius) => setFoliageBrush({ ...brush, radius }) },
-      { id: "density", label: "Density", kind: "number", value: brush.density, min: 0.01, max: 10, description: "Instances per square unit", onChange: (density) => setFoliageBrush({ ...brush, density }) },
-    ]} />
-    <PropertyGrid title="Placement" rows={[
-      { id: "spacing", label: "Minimum Spacing", kind: "number", value: brush.spacing, min: 0.05, max: 50, onChange: (spacing) => setFoliageBrush({ ...brush, spacing }) },
-      { id: "maxSlope", label: "Maximum Slope", kind: "slider", value: brush.maxSlope, min: 0, max: 90, step: 1, onChange: (maxSlope) => setFoliageBrush({ ...brush, maxSlope }) },
-      { id: "alignToNormal", label: "Align To Surface", kind: "boolean", value: brush.alignToNormal, onChange: (alignToNormal) => setFoliageBrush({ ...brush, alignToNormal }) },
-      { id: "randomYaw", label: "Random Rotation", kind: "boolean", value: brush.randomYaw, onChange: (randomYaw) => setFoliageBrush({ ...brush, randomYaw }) },
-    ]} />
+    <PropertyGrid rows={foliageBrushRows(brush, setFoliageBrush)} />
+    <PropertyGrid title="Placement" rows={foliagePlacementRows(brush, setFoliageBrush)} />
   </div></PanelFrame>;
 }

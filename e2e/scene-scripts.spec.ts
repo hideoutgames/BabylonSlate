@@ -45,7 +45,7 @@ test.describe("Scene scripts", () => {
     await selectMode(page, "Script");
     const graph = page.getByTestId("graph-panel");
     await expect(graph).toBeVisible();
-    await expect(page.getByTestId("viewport-panel-frame")).toHaveCount(0);
+    await expect(page.getByTestId("viewport-toolbar-view")).toHaveCount(0);
     await expect(page.getByTestId("my-class-panel")).toContainText("Main Scene Script");
     await expect(graph.getByText("Event Begin Play", { exact: true })).toBeVisible();
 
