@@ -29,15 +29,15 @@ The pages in this section cover Class graphs.
 Every graph has the same controls over its canvas. Hover or long-press a button to see its name.
 
 - **Add Node** (**+**) sits alone at the top left. It opens the full **Add Node** menu over the graph area; the tabs, the **Inspector** and other panels stay in view. While the menu is open the button shows **×** (**Close Add Node**) and closes it.
-- Below it, the tool rail chooses what a drag on empty canvas does:
+- Below it, the tool rail chooses what a drag does:
 
-  | Tool | Drag on empty canvas | Hold, then drag |
-  | --- | --- | --- |
-  | **Pointer** (default) | Pans | Draws a selection box |
-  | **Drag Select** | Draws a selection box | Draws a selection box |
-  | **Pan** | Pans | Pans |
+  | Tool | Drag on empty canvas | Hold, then drag | Drag a node or a pin |
+  | --- | --- | --- | --- |
+  | **Pointer** (default) | Pans | Draws a selection box | Moves the node or draws a wire |
+  | **Drag Select** | Draws a selection box | Draws a selection box | Moves the node or draws a wire |
+  | **Pan** | Pans | Pans | Pans |
 
-  In every tool, dragging a node moves it, dragging from a pin draws a wire, the mouse wheel and pinching zoom, and two fingers or the middle mouse button pan. The tool you pick applies to every graph until you close the editor. **Cut Links** sits under the tools; see [Cut Links](#cut-links). The rail is dimmed while the **Add Node** menu is open.
+  With **Pan**, every drag pans wherever it starts, on a node, a pin, a wire or a Reroute knot too, so nothing moves, connects or disconnects by accident. Clicks and taps work as in **Pointer**: they select, open menus and press buttons in nodes. In every tool, the mouse wheel and pinching zoom, and two fingers or the middle mouse button pan. The tool you pick applies to every graph until you close the editor. **Cut Links** sits under the tools; see [Cut Links](#cut-links). The rail is dimmed while the **Add Node** menu is open.
 - At the top right: **Copy**, **Paste**, **Delete**, **Break Links** (removes the wires of the selected nodes) and **Format** (lays out the selected chains, see [Format](#format)). Some graphs add buttons of their own after **Format**. In a narrow graph, the buttons that do not fit move into **More** (**…**); **Copy** and **Paste** are the last to move.
 - At the bottom left: **Zoom In**, **Zoom Out** and **Size Graph To Fit**. **Reset Graph Zoom**, <kbd>Shift</kbd>+<kbd>0</kbd> by default, returns the graph you last tapped or focused to 100% ([Keyboard shortcuts](../start/shortcuts.md)).
 
@@ -100,7 +100,7 @@ Select one or more nodes and press **Format** in the graph toolbar to lay out wh
 
 ## Cut Links
 
-**Cut Links**, under the tools on the graph's tool rail, turns on a tool for removing wires; the pointer becomes a blade. It works with whichever of **Pointer**, **Drag Select** and **Pan** is chosen. While it is on:
+**Cut Links**, under the tools on the graph's tool rail, turns on a tool for removing wires; the pointer becomes a blade. It works with **Pointer** and **Drag Select**. Choosing **Pan** turns it off, since every drag in **Pan** pans, and turning it on while **Pan** is chosen switches to **Pointer**. While it is on:
 
 - Click or tap a wire to remove it.
 - Click or tap a pin to remove every wire on it.
