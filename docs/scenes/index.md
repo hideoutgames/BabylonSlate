@@ -23,21 +23,28 @@ See [Touch Gestures](../start/gestures.md) for the full list.
 
 ## The viewport toolbar
 
+The toolbar is three groups that keep their place in every viewport: the tools down the left edge, snapping and selection beside them, and the view controls at the top right.
+
 | Control | What it does |
 | --- | --- |
+| **Select** | Selects with a tap or click and shows no gizmo, so a drag never moves the selection by accident. It has no shortcut; assign one in [Keyboard Shortcuts](../start/shortcuts.md). |
 | **Move**, **Rotate**, **Scale** | Gizmo for the selection. Keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>. In 2D the gizmo moves on X and Y, rotates around Z and scales X and Y. While the selection's **Scale** is linked in the **Inspector**, each Scale handle keeps its proportions. |
-| **World Space** / **Local Space** | Aligns the gizmo with the world axes or the actor's own axes. |
-| **Snap Grid** | Snaps gizmo moves to the increment shown on the button (<kbd>G</kbd>). Hold or right-click it for **Grid Settings**. |
+| **World** / **Local** | Aligns the gizmo with the world axes or the actor's own axes. |
+| **Snap Grid** | Snaps gizmo moves to the increment shown on the button (<kbd>G</kbd>). The arrow beside it, or a hold or right-click on it, opens **Grid Settings**. |
 | **Drag Select** | The next drag draws a selection box (<kbd>Q</kbd>). |
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
+| **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
 | **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Navmesh**, **Show Collisions** and **Show FPS**. |
 | **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. Not shown for Scene Layers, whose camera only scripts move. |
 | **Viewport Settings** | **Joystick**, **Pivot Around Center**, **Grid Settings** and **Camera Speed**. |
-| **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
 
-**Show FPS** (off by default) shows the frames the viewport draws per second under the toolbar, at the right, as a whole number that updates four times a second. It is green from 55, yellow from 25, orange from 15 and red below 15. It is an editor preference: it applies to every viewport and stays on until you turn it off. The viewport draws no faster than **Viewport Frame Cap (FPS)** in [Engine Settings](../editor/settings.md) (default 60), and at half that while it sits idle when **Half Rate When Idle** is on (the default).
+Scene Layers have no gizmo tools, so their toolbar starts with **Snap Grid** at the edge.
 
-**Grid Settings** holds **Grid Size** (visible cell spacing), **Grid Snap** (move increment), **Rotation Snap** and **Scale Snap**. From **Viewport Settings** it opens beside the menu; from **Snap Grid** it opens as a small popup under the button. Changes apply when you press Enter or close it by tapping outside. New scenes use 1, 1, 15 and 0.25.
+In a narrow viewport the toolbar first drops its labels (**World**, the snap step and the shading name), leaving the icons. Narrower still, **World** / **Local**, **Drag Select** and **Drop** move into a **More** menu (**…**) beside **Snap Grid**, and **2D** / **3D** and **Game Camera** move to the top of the **View** menu. The tools on the left always stay.
+
+**Show FPS** (off by default) shows the frames the viewport draws per second as plain text under the view controls, at the right, as a whole number that updates four times a second. It is green from 55, yellow from 25, orange from 15 and red below 15. It is an editor preference: it applies to every viewport and stays on until you turn it off. The viewport draws no faster than **Viewport Frame Cap (FPS)** in [Engine Settings](../editor/settings.md) (default 60), and at half that while it sits idle when **Half Rate When Idle** is on (the default).
+
+**Grid Settings** holds **Grid Size** (visible cell spacing), **Grid Snap** (move increment), **Rotation Snap** and **Scale Snap**. From **Viewport Settings** it opens beside the menu; from **Snap Grid** or the arrow beside it, it opens as a small popup under the button. Changes apply when you press Enter or close it by tapping outside. New scenes use 1, 1, 15 and 0.25.
 
 As you zoom out, the grid fades its finest lines and adds coarser ones every 10, 100 and 1,000 cells, so it stays readable from up close to far above the scene. The red line is the X axis and the blue line the Z axis (green Y in 2D).
 

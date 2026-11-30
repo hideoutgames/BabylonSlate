@@ -48,6 +48,7 @@ The breakpoint shortcuts act on every selected node in a graph. **Edit Breakpoin
 
 | Command | Shortcut |
 | --- | --- |
+| Select Tool | Unassigned |
 | Move Tool | <kbd>1</kbd> |
 | Rotate Tool | <kbd>2</kbd> |
 | Scale Tool | <kbd>3</kbd> |

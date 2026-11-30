@@ -17,12 +17,15 @@ test("Show FPS in the viewport View menu shows whole frames per second under the
 
   await expect(counter).toHaveText(/^\d+ FPS$/);
   await expect(counter).toHaveAttribute("data-tone", /^(good|fair|poor|bad)$/);
-  // Below the island, right-aligned inside the viewport.
-  const island = (await page.getByTestId("viewport-panel-frame").boundingBox())!;
+  // Plain text below the view island, right-aligned with it.
+  const island = (await page.getByTestId("viewport-toolbar-view").boundingBox())!;
   const panel = (await page.getByTestId("viewport-panel").boundingBox())!;
   const box = (await counter.boundingBox())!;
   expect(box.y).toBeGreaterThan(island.y + island.height);
+  expect(Math.abs(island.x + island.width - (box.x + box.width))).toBeLessThan(8);
   expect(panel.x + panel.width - (box.x + box.width)).toBeLessThan(24);
+  await expect(counter).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(counter).toHaveCSS("border-top-width", "0px");
   await page.screenshot({ path: testInfo.outputPath("viewport-show-fps.png"), animations: "disabled" });
 
   // An editor preference: it stays on after a reload, and turning it off removes the counter.
