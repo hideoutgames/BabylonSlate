@@ -66,12 +66,12 @@ export function createPlayHandleInspection(binding: SnapshotSceneBinding): PlayH
     return [...names].sort();
   },
   playText2DLayouts: () => {
-    const rows: Array<{ slotId: number; name: string; fontStack: string; width: number }> = [];
+    const rows: Array<{ slotId: number; name: string; renderer: string; fontStack: string; width: number }> = [];
     for (const [slotId, root] of binding.meshes) {
       for (const mesh of [root, ...root.getChildMeshes()]) {
-        const metadata = mesh.metadata as { text2d?: boolean; text2dFontStack?: string; text2dLayoutWidth?: number } | null;
+        const metadata = mesh.metadata as { text2d?: boolean; text2dRenderer?: string; text2dFontStack?: string; text2dLayoutWidth?: number } | null;
         if (metadata?.text2d !== true) continue;
-        rows.push({ slotId, name: mesh.name, fontStack: metadata.text2dFontStack ?? "", width: metadata.text2dLayoutWidth ?? 0 });
+        rows.push({ slotId, name: mesh.name, renderer: metadata.text2dRenderer ?? "", fontStack: metadata.text2dFontStack ?? "", width: metadata.text2dLayoutWidth ?? 0 });
       }
     }
     return rows.sort((a, b) => a.slotId - b.slotId || a.name.localeCompare(b.name));

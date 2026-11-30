@@ -272,7 +272,9 @@ function msdfAtlasTexture(
     {
       noMipmap: true,
       samplingMode: Texture.BILINEAR_SAMPLINGMODE,
-      invertY: false,
+      // Glyph UVs count V up from the page's bottom row (`text2DGlyphMetrics`), the image's first row at V 1, as an
+      // msdf-bmfont page's glyph rows (Y down from its top) need. Unflipped, every glyph sampled the mirrored rows.
+      invertY: true,
     },
   );
 }
