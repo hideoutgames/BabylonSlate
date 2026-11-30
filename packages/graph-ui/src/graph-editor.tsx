@@ -3692,7 +3692,7 @@ function GraphEditorCanvas({
         return;
       }
       const command = graphCommandForEvent(event, bindings);
-      // Breakpoints are not graph data, so a read-only canvas still sets them.
+      // Breakpoints and the view are not graph data, so a read-only canvas still takes their keys.
       if (!command || (locked && !READ_ONLY_GRAPH_COMMANDS.has(command))) return;
       if (event.target instanceof Element) {
         if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
