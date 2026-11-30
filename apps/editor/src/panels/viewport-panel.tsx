@@ -1,7 +1,6 @@
 import { documentSceneMode, parseSceneDocumentLayout } from "../shell/scene-document-layout";
 import type { TimelinePlayhead } from "../lib/timeline-playhead";
 import { timelineTransformEdit } from "../lib/timeline-transform-edit";
-import { SceneBrushToolbar } from "../components/scene-brush-toolbar";
 import { useSceneTools } from "../context/scene-tools-context";
 import { attachSceneBrushInput, type SceneBrushState } from "@haptic/render";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -678,21 +677,15 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       data-scene-ready={sceneReady ? "true" : "false"}
       {...bind}
     >
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1.5 p-2">
-        <div
-          className="pointer-events-auto toolbar-island"
-          data-testid="viewport-panel-frame"
-        >
-          {sceneMode !== "design" ? <SceneBrushToolbar mode={sceneMode} scene={scene} disabled={!sceneReady || playing || preparing} /> : <ViewportToolbar
-            onDrop={dropSelection}
-            dropDisabled={dropDisabled}
-            showViewportModeToggle={doc?.ref.kind !== "scene-layer"}
-            showGameCamera={doc?.ref.kind !== "scene-layer"}
-            showGizmoTools={!overlayTransformBox}
-          />}
-        </div>
-        <ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} className="mr-1 self-end" />
-      </div>
+      <ViewportToolbar
+        onDrop={dropSelection}
+        dropDisabled={dropDisabled}
+        showViewportModeToggle={doc?.ref.kind !== "scene-layer"}
+        showGameCamera={doc?.ref.kind !== "scene-layer"}
+        showGizmoTools={!overlayTransformBox}
+        brush={sceneMode === "landscape" || sceneMode === "foliage" ? { mode: sceneMode, scene, disabled: !sceneReady || playing || preparing } : null}
+        fps={<ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} />}
+      />
       <canvas
         ref={canvasRef}
         className="h-full min-h-0 min-w-0 w-full flex-1 touch-none"

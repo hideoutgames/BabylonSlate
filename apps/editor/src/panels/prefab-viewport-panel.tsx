@@ -788,27 +788,23 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       className="relative flex h-full min-h-0 min-w-0 w-full flex-col bg-background"
       data-testid="prefab-viewport-panel"
     >
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1.5 p-2">
-        <div className="pointer-events-auto toolbar-island">
-          <ViewportToolbar
-            testIdPrefix="prefab-"
-            showDragSelect={false}
-            showViewportModeToggle={!overlayPrefab}
-            showGameCamera={!overlayPrefab}
-            showGizmoTools={!overlayPrefab}
-            onDrop={dropSelection}
-            dropDisabled={dropDisabled}
-            extra={overlayDesign ? (
-              <SceneLayerActorFrameControls
-                design={overlayDesign}
-                disabled={!classGraph}
-                onChange={setOverlayDesign}
-              />
-            ) : undefined}
+      <ViewportToolbar
+        testIdPrefix="prefab-"
+        showDragSelect={false}
+        showViewportModeToggle={!overlayPrefab}
+        showGameCamera={!overlayPrefab}
+        showGizmoTools={!overlayPrefab}
+        onDrop={dropSelection}
+        dropDisabled={dropDisabled}
+        extra={overlayDesign ? (
+          <SceneLayerActorFrameControls
+            design={overlayDesign}
+            disabled={!classGraph}
+            onChange={setOverlayDesign}
           />
-        </div>
-        <ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} className="mr-1 self-end" testId="prefab-viewport-fps" />
-      </div>
+        ) : undefined}
+        fps={<ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} testId="prefab-viewport-fps" />}
+      />
       <canvas
         ref={canvasRef}
         className="h-full min-h-0 min-w-0 w-full flex-1 touch-none"

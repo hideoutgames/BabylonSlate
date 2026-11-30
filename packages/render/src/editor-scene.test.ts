@@ -2236,7 +2236,12 @@ describe("gizmo host", () => {
     expect(host.attachedMesh()).toBe(sync.meshForActor("a"));
 
     host.setTool("none");
+    // The Select tool keeps the selection but shows no transform gizmo.
     expect(host.attachedMesh()).toBe(sync.meshForActor("a"));
+    expect([host.positionGizmo.attachedMesh, host.rotationGizmo.attachedMesh, host.scaleGizmo.attachedMesh]).toEqual([null, null, null]);
+    expect(host.hitTest(0, 0)).toBe(false);
+    host.setTool("rotate");
+    expect(host.rotationGizmo.attachedMesh).toBe(sync.meshForActor("a"));
 
     host.attachTo(null);
     expect(host.attachedMesh()).toBeNull();

@@ -49,6 +49,8 @@ const COMMAND_LIST = [
   { id: "graph.toggleBreakpoint", label: "Toggle Breakpoint", category: "Play", defaultChords: ["F9"] },
   { id: "graph.toggleBreakpointEnabled", label: "Enable Or Disable Breakpoint", category: "Play", defaultChords: ["Mod+F9"] },
   { id: "graph.editBreakpoint", label: "Edit Breakpoint", category: "Play", defaultChords: ["Shift+F9"] },
+  // Q, the usual Select key, already toggles Drag Select.
+  { id: "viewport.select", label: "Select Tool", category: "Viewport", defaultChords: [] },
   { id: "viewport.translate", label: "Move Tool", category: "Viewport", defaultChords: ["1"] },
   { id: "viewport.rotate", label: "Rotate Tool", category: "Viewport", defaultChords: ["2"] },
   { id: "viewport.scale", label: "Scale Tool", category: "Viewport", defaultChords: ["3"] },

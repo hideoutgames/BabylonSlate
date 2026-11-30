@@ -11,8 +11,8 @@ const TONE_CLASS: Record<FpsTone, string> = {
 };
 
 /**
- * The View menu's **Show FPS** readout: frames the viewport rendered per second, right-aligned under the toolbar
- * island. Reads the view's render scheduler, so it counts this viewport's frames only.
+ * The View menu's **Show FPS** readout: frames the viewport rendered per second, as plain text right-aligned
+ * under the toolbar's view island. Reads the view's render scheduler, so it counts this viewport's frames only.
  */
 export function ViewportFpsCounter({
   scheduler,
@@ -60,7 +60,7 @@ export function ViewportFpsCounter({
   return (
     <div
       className={cn(
-        "pointer-events-none rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[11px] leading-4 font-semibold tabular-nums",
+        "pointer-events-none pr-1 font-mono [text-shadow:0_1px_2px_rgb(0_0_0/0.75)] text-[11px] leading-4 font-semibold tabular-nums",
         TONE_CLASS[tone],
         className,
       )}
