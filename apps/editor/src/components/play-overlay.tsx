@@ -7,6 +7,7 @@ import type { GizmoTool, RuntimeTransformTools } from "@haptic/render";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { useGraphDebugStore } from "../context/graph-debug-context";
 import { usePublishSimulationControls } from "../context/simulation-controls-context";
+import { escapeStopsPlay } from "../lib/play-escape";
 import { useAppSettings } from "../context/app-settings-context";
 import { scaleGizmoLinked, scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
@@ -632,7 +633,7 @@ function PlayOverlayView({
       session.requestPausedRedraw();
     }, (error: unknown) => {
       if (sessionRef.current !== session || inputSequenceRef.current !== sequence) return;
-      // The session keeps its previous mode after a failed reset; so do Escape, Tab and the transform tools.
+      // The session keeps its previous mode after a failed reset; so do Tab and the transform tools.
       inputModeRef.current = previousMode;
       transformEditableRef.current = previousEditable;
       syncTransformVisibilityRef.current();
@@ -735,20 +736,35 @@ function PlayOverlayView({
     };
   }, [graphDebug, graphDebugSession, graphDebugging, simulating]);
 
-  // Only the toolbar's Game / Edit toggle and Escape or Tab from the game switch Simulation input.
+  // Escape stops Play, Simulation and stopped Play alike, through the Stop button's path. Only an
+  // Escape nothing else claimed (`escapeStopsPlay`): the window's bubble phase runs after popups,
+  // the console, field editors and canvases have taken theirs. Editor input capture and SceneLayer
+  // UI leave Escape to it (`input-capture.ts`, `hostOwnsEscape`), so the game never reads it here.
+  useEffect(() => {
+    const stopOnEscape = (event: KeyboardEvent) => {
+      if (!escapeStopsPlay(event)) return;
+      event.preventDefault();
+      finishSessionRef.current();
+    };
+    window.addEventListener("keydown", stopOnEscape);
+    return () => window.removeEventListener("keydown", stopOnEscape);
+  }, []);
+
+  // Only the toolbar's Game / Edit toggle and Tab from the game switch Simulation input.
   // Pointer presses never do: the viewport's are game input, and the debug toolbar, the console
   // and editor chrome keep the mode (the game reads keys only while its canvas has focus).
   useEffect(() => {
     if (!simulating) return;
-    // Escape or Tab while the game holds the keyboard releases it to Edit. Keys in the console or
-    // any other field are theirs. Focus events are not gestures: dialogs restoring focus as the
-    // session starts must not release it.
-    const escape = (event: KeyboardEvent) => {
-      if (inputModeRef.current === "game" && (event.key === "Escape" || event.key === "Tab") &&
-        event.target === canvasRef.current) changeInputModeRef.current("edit");
+    // Tab while the game holds the keyboard releases it to Edit. Tab in the console or any other
+    // field is theirs. Focus events are not gestures: dialogs restoring focus as the session
+    // starts must not release it.
+    const tab = (event: KeyboardEvent) => {
+      if (inputModeRef.current === "game" && event.key === "Tab" && event.target === canvasRef.current) {
+        changeInputModeRef.current("edit");
+      }
     };
-    document.addEventListener("keydown", escape, true);
-    return () => document.removeEventListener("keydown", escape, true);
+    document.addEventListener("keydown", tab, true);
+    return () => document.removeEventListener("keydown", tab, true);
   }, [simulating]);
 
   const scriptsRef = useRef(scripts);

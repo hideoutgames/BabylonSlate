@@ -3689,6 +3689,8 @@ function GraphEditorCanvas({
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
         if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
+        // Claimed, so the editor's Escape that stops Play waits for the next press.
+        event.preventDefault();
         leaveGraphCutLinks();
         return;
       }

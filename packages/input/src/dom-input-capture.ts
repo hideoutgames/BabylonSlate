@@ -155,6 +155,11 @@ export function attachInputCapture(
      * over later is cancelled for the game. Either stays away until it lifts.
      */
     ownsPointer?: (pointerId: number) => boolean;
+    /**
+     * Physical keys (`KeyboardEvent.code`) the host keeps for itself: they never reach the game.
+     * Editor Play reserves Escape, which stops Play; the packaged player reserves none.
+     */
+    reservedKeyCodes?: readonly string[];
   } = {},
 ): InputCaptureHandle {
   const ring = options.ring ?? new InputRingBuffer(512);
@@ -404,6 +409,7 @@ export function attachInputCapture(
       if (heldKeys.delete(event.code)) push({ kind: "key", tick, code: event.code, phase });
       return;
     }
+    if (options.reservedKeyCodes?.includes(event.code)) return;
     if (isSuppressed()) { blockedKeys.add(event.code); return; }
     if (exclusive && (blockedKeys.has(event.code) || event.repeat)) return;
     if (options.skipPointerAndKeyboard?.()) {

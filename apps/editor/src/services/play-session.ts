@@ -260,6 +260,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     physicsWorld: options.physics?.physicsWorld ?? options.scene?.settings.physicsWorld,
     sharedEngine,
     playMode: true,
+    // Escape stops editor Play (`PlayOverlay`); SceneLayer UI keeps it only to close an open Dropdown.
+    hostOwnsEscape: true,
     // The editor page loads the mesh decoders' and KTX2 transcoder's wasm in workers: Play keeps them there.
     workerDecoders: true,
     // While the view holds its image for shaders that are still compiling the game waits, as for a blocking load.

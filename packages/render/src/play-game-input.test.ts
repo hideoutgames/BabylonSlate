@@ -36,7 +36,7 @@ const buttonHit: OverlayPointerHit = { layerId: "hud", actorGuid: "button", hasB
  * and control inputs record what they are told, and an overlay press on the
  * left half of the canvas lands on a joystick, on the right half on a button.
  */
-function fixture({ compositor = true } = {}) {
+function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
   const view = new FakeTarget();
   const document = Object.assign(new FakeTarget(), { hidden: false, defaultView: view, pointerLockElement: null });
   // Play listens on the page's window and document.
@@ -69,6 +69,7 @@ function fixture({ compositor = true } = {}) {
     cancelForScroll: vi.fn(),
     keyDown: vi.fn(),
     ownsElement: (element: unknown) => element === editor,
+    escapeCloses: vi.fn(() => false),
   };
   const overlayPointerState = createOverlayPointerState();
   const overlayEvents: OverlayPointerDispatch[] = [];
@@ -87,7 +88,7 @@ function fixture({ compositor = true } = {}) {
   const input = createPlayGameInput({
     canvas: canvas as unknown as HTMLCanvasElement,
     scene: { getEngine: () => ({ getHardwareScalingLevel: () => 1, getRenderWidth: () => 100, getRenderHeight: () => 100 }) } as unknown as Scene,
-    options: { playMode: true, onSceneLayerPointer: (event) => overlayEvents.push(event), onSceneLayerScroll: (event) => scrolls.push(event) },
+    options: { playMode: true, hostOwnsEscape, onSceneLayerPointer: (event) => overlayEvents.push(event), onSceneLayerScroll: (event) => scrolls.push(event) },
     pointerCanvas: () => ({ width: 100, height: 100 }),
     sceneLayerCompositor: compositor
       ? {
@@ -114,6 +115,20 @@ function fixture({ compositor = true } = {}) {
 }
 
 describe("createPlayGameInput", () => {
+  it("gives a focused 2D control every key in the exported player, but Escape only to close something in editor Play", () => {
+    const exported = fixture();
+    exported.canvas.emit("keydown", { key: "Escape", code: "Escape" });
+    expect(exported.uiControls.keyDown).toHaveBeenCalledTimes(1);
+
+    const editor = fixture({ hostOwnsEscape: true });
+    editor.canvas.emit("keydown", { key: "Escape", code: "Escape" });
+    editor.canvas.emit("keydown", { key: "Enter", code: "Enter" });
+    expect(editor.uiControls.keyDown.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual(["Enter"]);
+    editor.uiControls.escapeCloses.mockReturnValue(true);
+    editor.canvas.emit("keydown", { key: "Escape", code: "Escape" });
+    expect(editor.uiControls.keyDown.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual(["Enter", "Escape"]);
+  });
+
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("lets go of a stick, a scroll and 2D presses held by a finger that lifts while the game takes no input, and delivers nothing", () => {

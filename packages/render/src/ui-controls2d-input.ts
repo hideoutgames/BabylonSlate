@@ -44,6 +44,11 @@ export class UIControls2DInput {
 
   /** The native text editor is part of the game surface; focusing it is not leaving the canvas. */
   ownsElement(element: EventTarget | null): boolean { return element !== null && element === this.editor; }
+  /** Whether Escape on the canvas would close something: a native editor or an expanded Dropdown. */
+  escapeCloses(): boolean {
+    const target = this.focused;
+    return target !== null && this.usable(target) && (this.editor !== null || target.visual.expanded);
+  }
 
   owns(pointerId: number): boolean { return this.captures.has(pointerId) || this.ignoredPointers.has(pointerId); }
 

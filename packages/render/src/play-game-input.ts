@@ -222,6 +222,8 @@ export function createPlayGameInput({
   const onControlKeyDown = (event: KeyboardEvent) => {
     const key = event.code || event.key;
     if (!acceptsGameInput() || (event.repeat && !activeControlKeys.has(key))) return;
+    // The editor's Escape stops Play, unless a control has something open that it closes.
+    if (options.hostOwnsEscape && event.key === "Escape" && !uiControls.escapeCloses()) return;
     activeControlKeys.add(key);
     uiControls.keyDown(event);
   };

@@ -138,6 +138,20 @@ describe("SceneLayer controls", () => {
     expect(events.filter(event => event.action === "change").at(-1)?.value).toBe(1);
   });
 
+  it("reports that Escape closes something only while the focused Dropdown is open", () => {
+    // Editor Play leaves every other Escape to the host, which stops Play.
+    const { input, visual, key } = setup("2DDropdownComponent", { options: ["First", "Second"] });
+    expect(input.escapeCloses()).toBe(false);
+    input.syncFocus(visual.mesh, true);
+    expect(input.escapeCloses()).toBe(false);
+    key(" ");
+    expect(visual.expanded).toBe(true);
+    expect(input.escapeCloses()).toBe(true);
+    key("Escape");
+    expect(visual.expanded).toBe(false);
+    expect(input.escapeCloses()).toBe(false);
+  });
+
   it("does not optimistically edit read-only sliders or interact with disabled controls and progress meters", () => {
     const readonly = setup("2DSliderComponent", { readOnly: true, value: 3 });
     readonly.input.down(1, readonly.hits(), 400, 225); readonly.input.move(1, 800, 225); readonly.input.release(1);

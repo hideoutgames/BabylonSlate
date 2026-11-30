@@ -25,6 +25,7 @@ import {
   type EditorCommandId,
   type ResolvedKeybinds,
 } from "../lib/editor-keybinds";
+import { modalPopupOpen } from "../lib/modal-popup";
 import { useAppSettings } from "./app-settings-context";
 
 interface Registration {
@@ -42,14 +43,6 @@ interface KeybindContextValue {
 const EMPTY_BINDINGS = resolveKeybinds();
 
 const KeybindContext = createContext<KeybindContextValue | null>(null);
-
-/**
- * Open modal popups: DialogContent and modal SheetContent set `aria-modal`
- * (Base UI does not), alert dialogs carry their own role. A popup in its exit
- * animation is `data-closed` and no longer swallows commands.
- */
-const MODAL_SELECTOR =
-  '[role="dialog"][aria-modal="true"]:not([data-closed]), [role="alertdialog"]:not([data-closed])';
 
 /** Menus, pickers, and selects keep their own arrow/letter navigation. */
 function blockedTarget(target: EventTarget | null): boolean {
@@ -69,10 +62,6 @@ const ACTIVATES_ON_KEY =
 
 function activatedByKey(target: EventTarget | null, chord: KeyChord): boolean {
   return (chord === "Space" || chord === "Enter") && target instanceof Element && target.closest(ACTIVATES_ON_KEY) !== null;
-}
-
-function modalOpen(): boolean {
-  return typeof document !== "undefined" && document.querySelector(MODAL_SELECTOR) !== null;
 }
 
 export function KeybindProvider({
@@ -106,7 +95,7 @@ export function KeybindProvider({
     const onPointerUp = (event: PointerEvent) => pointers.delete(event.pointerId);
     /** The newest registration that may run now, if any. */
     const runnable = (commandId: EditorCommandId) => {
-      const modal = modalOpen();
+      const modal = modalPopupOpen();
       const handlers = registry.current.get(commandId) ?? [];
       for (let index = handlers.length - 1; index >= 0; index -= 1) {
         const registration = handlers[index]!.current;
