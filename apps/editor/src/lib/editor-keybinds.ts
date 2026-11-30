@@ -49,8 +49,7 @@ const COMMAND_LIST = [
   { id: "graph.toggleBreakpoint", label: "Toggle Breakpoint", category: "Play", defaultChords: ["F9"] },
   { id: "graph.toggleBreakpointEnabled", label: "Enable Or Disable Breakpoint", category: "Play", defaultChords: ["Mod+F9"] },
   { id: "graph.editBreakpoint", label: "Edit Breakpoint", category: "Play", defaultChords: ["Shift+F9"] },
-  // Q, the usual Select key, already toggles Drag Select.
-  { id: "viewport.select", label: "Select Tool", category: "Viewport", defaultChords: [] },
+  { id: "viewport.select", label: "Select Tool", category: "Viewport", defaultChords: ["Q"] },
   { id: "viewport.translate", label: "Move Tool", category: "Viewport", defaultChords: ["1"] },
   { id: "viewport.rotate", label: "Rotate Tool", category: "Viewport", defaultChords: ["2"] },
   { id: "viewport.scale", label: "Scale Tool", category: "Viewport", defaultChords: ["3"] },
@@ -61,7 +60,7 @@ const COMMAND_LIST = [
   { id: "viewport.toggleCollisions", label: "Toggle Collisions", category: "Viewport", defaultChords: ["Alt+C"] },
   { id: "viewport.toggleNavmesh", label: "Toggle Navmesh", category: "Viewport", defaultChords: ["Shift+N"] },
   { id: "viewport.toggleGameCamera", label: "Toggle Game Camera", category: "Viewport", defaultChords: ["Shift+C"] },
-  { id: "viewport.toggleDragSelect", label: "Toggle Drag Select", category: "Viewport", defaultChords: ["Q"] },
+  { id: "viewport.toggleDragSelect", label: "Toggle Drag Select", category: "Viewport", defaultChords: ["B"] },
   { id: "viewport.toggleMode", label: "Switch 2D / 3D", category: "Viewport", defaultChords: ["Alt+V"] },
   { id: "viewport.drop", label: "Drop Selection", category: "Viewport", defaultChords: ["End"] },
   { id: "scene.modeDesign", label: "Design Mode", category: "Viewport", defaultChords: ["Shift+1"] },
@@ -127,9 +126,10 @@ export const EDITOR_COMMAND_CATEGORIES: readonly EditorCommandCategory[] = [
 
 /**
  * Categories whose commands never act together, so they may share a chord
- * (Bucket Tool and Toggle Snap Grid both default to G): Tilemap Paint acts
- * only while a Tilemap's Paint window has focus, and a Tilemap document has
- * no viewport, Timeline or Content Browser (one document shows at a time).
+ * (Bucket Tool and Toggle Snap Grid both default to G, Brush Tool and Toggle
+ * Drag Select to B): Tilemap Paint acts only while a Tilemap's Paint window
+ * has focus, and a Tilemap document has no viewport, Timeline or Content
+ * Browser (one document shows at a time).
  * Code Editor acts only with focus in a code editor, a text field where only
  * `allowInTextInput` commands (General and Editing) still run.
  */

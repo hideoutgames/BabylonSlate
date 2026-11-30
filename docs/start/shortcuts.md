@@ -48,7 +48,7 @@ The breakpoint shortcuts act on every selected node in a graph. **Edit Breakpoin
 
 | Command | Shortcut |
 | --- | --- |
-| Select Tool | Unassigned |
+| Select Tool | <kbd>Q</kbd> |
 | Move Tool | <kbd>1</kbd> |
 | Rotate Tool | <kbd>2</kbd> |
 | Scale Tool | <kbd>3</kbd> |
@@ -59,7 +59,7 @@ The breakpoint shortcuts act on every selected node in a graph. **Edit Breakpoin
 | Toggle Collisions | <kbd>Alt</kbd>+<kbd>C</kbd> |
 | Toggle Navmesh | <kbd>Shift</kbd>+<kbd>N</kbd> |
 | Toggle Game Camera | <kbd>Shift</kbd>+<kbd>C</kbd> |
-| Toggle Drag Select | <kbd>Q</kbd> |
+| Toggle Drag Select | <kbd>B</kbd> |
 | Switch 2D / 3D | <kbd>Alt</kbd>+<kbd>V</kbd> |
 | Drop Selection | <kbd>End</kbd> |
 | Design Mode | <kbd>Shift</kbd>+<kbd>1</kbd> |

@@ -60,8 +60,8 @@ describe("keybindConflicts", () => {
     // Bucket Tool and Toggle Snap Grid both default to G: a Tilemap document has no viewport.
     expect(keybindConflicts(bindings, "tilemapPaint.bucket", "G")).toEqual([]);
     expect(keybindConflicts(bindings, "viewport.toggleSnap", "G")).toEqual([]);
-    expect(keybindConflicts(bindings, "timeline.setKey", "B")).toEqual([]);
-    expect(keybindConflicts(bindings, "browser.newAsset", "B")).toEqual([]);
+    expect(keybindConflicts(bindings, "timeline.setKey", "E")).toEqual([]);
+    expect(keybindConflicts(bindings, "browser.newAsset", "E")).toEqual([]);
     // Global and Editing commands, and the other tools, act in Paint too.
     expect(keybindConflicts(bindings, "tilemapPaint.brush", "Mod+S")).toEqual(["editor.saveAll"]);
     expect(keybindConflicts(bindings, "tilemapPaint.brush", "Delete")).toEqual(["edit.delete"]);

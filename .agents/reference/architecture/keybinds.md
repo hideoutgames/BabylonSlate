@@ -6,8 +6,8 @@ Desktop keyboard shortcuts for Haptic editor commands: chord format, catalog, di
 
 - Buttons and menus stay the primary (touch) affordance. Keybinds only add a desktop path; every command keeps a visible control.
 - Shortcuts are shown as keycaps wherever the command appears and hidden in the touch layout (Compact Mode off).
-- W/A/S/D fly the viewport camera, so viewport tools default to 1 / 2 / 3, and Space cycles Move → Rotate → Scale (`viewport.cycleTool`); settings warn when a tool is bound to W/A/S/D.
-- Tilemap Paint tools take single letters (Move M, Select S, Brush B, Eraser E, Rect R, Bucket G, Stamp T, Picker I) because they act only with focus in a Tilemap's Paint window, which never shows a viewport: Bucket shares G with Toggle Snap Grid and S never meets the fly keys.
+- W/A/S/D fly the viewport camera, so viewport tools default to Q (Select) and 1 / 2 / 3, Space cycles Move → Rotate → Scale (`viewport.cycleTool`) and B (box) toggles Drag Select; settings warn when a tool is bound to W/A/S/D.
+- Tilemap Paint tools take single letters (Move M, Select S, Brush B, Eraser E, Rect R, Bucket G, Stamp T, Picker I) because they act only with focus in a Tilemap's Paint window, which never shows a viewport: Bucket shares G with Toggle Snap Grid, Brush shares B with Toggle Drag Select, and S never meets the fly keys.
 
 ## Ownership
 
