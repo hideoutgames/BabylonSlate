@@ -156,8 +156,9 @@ function prepareGlyph(codePoint: number, glyph: FontkitGlyph, unitsPerEm: number
 }
 
 /**
- * Shelf packing, tallest first: places every box with `padding` empty pixels around it in the smallest power-of-two
- * atlas (width ≥ height) up to `maxSize`. Returns its size, or null when none fits.
+ * Shelf packing, tallest first: places every box with `padding` empty pixels around it in the narrowest power-of-two
+ * width (at least as wide as the result is tall) up to `maxSize`, then trims the height to the rows used, rounded up
+ * to a multiple of 4 (texture block rows). Returns its size, or null when none fits.
  */
 function packGlyphs(glyphs: PreparedGlyph[], padding: number, maxSize: number): { width: number; height: number } | null {
   const boxes = glyphs.filter((glyph) => glyph.width > 0).sort((a, b) => b.height - a.height || b.width - a.width || a.codePoint - b.codePoint);
@@ -178,9 +179,12 @@ function packGlyphs(glyphs: PreparedGlyph[], padding: number, maxSize: number): 
     }
     return true;
   };
+  const used = (width: number) => {
+    const bottom = boxes.reduce((max, glyph) => Math.max(max, glyph.y + glyph.height), 0) + padding;
+    return { width, height: Math.min(width, Math.max(4, Math.ceil(bottom / 4) * 4)) };
+  };
   for (let size = 32; size <= maxSize; size *= 2) {
-    if (size / 2 >= 32 && tryPack(size, size / 2)) return { width: size, height: size / 2 };
-    if (tryPack(size, size)) return { width: size, height: size };
+    if (tryPack(size, size)) return used(size);
   }
   return null;
 }
