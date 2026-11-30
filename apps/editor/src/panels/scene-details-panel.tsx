@@ -15,7 +15,6 @@ import {
   AssetPicker,
   PanelFrame,
   PropertyGrid,
-  SearchInput,
   SearchDialog,
   humanizePropertyLabel,
   mergePropertyRows,
@@ -66,7 +65,7 @@ import {
   selectionAfterLockChange,
 } from "../context/scene-editing-context";
 import { useOptionalNavBake } from "../context/nav-bake-context";
-import { IconActionButton } from "../components/icon-action-button";
+import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { AddComponentMenu } from "../components/add-component-menu";
 import { anchorBelow } from "../lib/menu-anchor";
 import {
@@ -208,7 +207,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   );
   const propertySearch = (
     <div className="sticky top-0 z-10 bg-sidebar px-2 py-1">
-      <SearchInput
+      <PanelHeaderSearch
         aria-label="Filter Properties"
         placeholder="Filter Properties"
         value={propertyQuery}
@@ -1073,22 +1072,20 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           : null}
         {/* The Components panel's header: find a component, or add one to every selected actor. */}
         <div className="mx-2 flex items-center gap-1" data-testid="details-components-header">
-          <SearchInput
-            className="h-7 pointer-coarse:h-11"
+          <PanelHeaderSearch
             placeholder="Search components"
             aria-label="Search components"
             value={componentSearch}
             onChange={setComponentSearch}
             data-testid="details-component-search"
           />
-          <IconActionButton
+          <PanelHeaderAction
             label={addComponentLabel}
-            className="pointer-coarse:size-11"
             onClick={(event) => setAddComponentAnchor(anchorBelow(event.currentTarget))}
             data-testid="details-add-component"
           >
             <PlusIcon />
-          </IconActionButton>
+          </PanelHeaderAction>
         </div>
         {componentNeedle && !shownComponentDetails.length && componentDetails.length ? (
           <p className="mx-2 text-xs text-muted-foreground" data-testid="details-component-search-empty">
