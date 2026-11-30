@@ -30,6 +30,9 @@ import {
   type WaterQuality,
   normalizeWaterBlendDistance,
   antiAliasingSamples,
+  resolveAntiAliasingMode,
+  DEFAULT_ANTI_ALIASING_METHOD,
+  splitShadowOverrides,
   type AntiAliasingMode,
   type PostProcessingDetailField,
   type PostProcessingEffectField,
@@ -48,7 +51,7 @@ import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { clampWaterQualityToDevice, type WaterQualityDeviceClamp } from "./water-quality-device";
 
 export type RenderShadingSettings = Partial<
-  Pick<RenderSettings, "mode" | "cel" | "shadows" | "quality" | "environmentLighting" | "effects" | "water" | "customResolution" | "upscaling">
+  Pick<RenderSettings, "mode" | "cel" | "shadows" | "quality" | "environmentLighting" | "effects" | "water" | "customResolution" | "upscaling" | "antiAliasing" | "occlusionCulling">
 >;
 type SceneRendering = {
   mode: RenderMode;
@@ -61,7 +64,7 @@ type SceneRendering = {
   /** Automatic Model LOD selection; false keeps every model on full detail. */
   autoLod: boolean;
   lodDistanceScale: number;
-  /** The Occlusion Culling quality setting; a world view culls by it only where its Scene allows (`view-occlusion.ts`). */
+  /** The project's Occlusion Culling (or the session's); a world view culls by it only where its Scene allows (`view-occlusion.ts`). */
   occlusionCulling: boolean;
   /** The most a Mirror draws live at this quality (`capMirrorReflects`). */
   mirrorReflections: MirrorReflects;
@@ -77,6 +80,7 @@ type SceneRendering = {
     shadowOverrides: ShadowOverrides;
     local: QualityOverrides;
     session: QualityOverrides;
+    runtime: RenderSettingsPatch;
     quality: EffectiveRenderingQuality;
   } | null;
   /** Scenes (such as SceneLayers) resolving their quality through this Scene. */
@@ -113,7 +117,7 @@ type SceneRendering = {
   effectAllowances: Pick<PostProcessingQuality, PostProcessingEffectField>;
   /** How much of Ambient Occlusion's and Volumetric Lighting's work the resolved quality tier runs. */
   effectDetail: Pick<PostProcessingQuality, PostProcessingDetailField>;
-  /** The quality tier's Anti-Aliasing; a world view's alone (`sceneMultisampleCount`, the plan's FXAA). */
+  /** The project's Anti-Aliasing Method at the tier's quality (`resolveAntiAliasingMode`); a world view's alone (`sceneMultisampleCount`, the plan's FXAA). */
   antiAliasing: AntiAliasingMode;
   /** Loads the requested LUT asset; only a ready texture enters the plan. */
   colorGrading: ColorGradingSource;
@@ -176,7 +180,7 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
       textureAnisotropy: 4,
       autoLod: quality.geometry.autoLod,
       lodDistanceScale: quality.geometry.lodDistanceScale,
-      occlusionCulling: quality.geometry.occlusionCulling,
+      occlusionCulling: true,
       mirrorReflections: quality.geometry.mirrorReflections,
       water: waterQualityValues(quality.water),
       waterRevision: ++waterRevisions,
@@ -207,7 +211,7 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
         ambientOcclusionDetail: quality.postprocessing.ambientOcclusionDetail,
         volumetricDetail: quality.postprocessing.volumetricDetail,
       },
-      antiAliasing: quality.postprocessing.antiAliasing,
+      antiAliasing: resolveAntiAliasingMode(DEFAULT_ANTI_ALIASING_METHOD, quality.postprocessing.antiAliasingQuality),
       colorGrading: undefined as unknown as ColorGradingSource,
       colorGradingTexture: null,
       effectsKey: sceneEffectsKey(effects, "pbr", true),
@@ -257,15 +261,17 @@ export function updateSceneRenderingSettings(
   state.effectAllowances = { ambientOcclusion, reflections, volumetricLighting };
   const { ambientOcclusionDetail, volumetricDetail } = quality.postprocessing;
   state.effectDetail = { ambientOcclusionDetail, volumetricDetail };
-  // Upscaling Pixelated keeps every edge on the pixel grid: no tier, Scene or session smooths it (MSAA or FXAA).
+  // The project's (or the session's) method at the tier's quality. Upscaling Pixelated keeps every edge on the pixel
+  // grid: no method, tier, Scene or session smooths it (MSAA or FXAA).
   const pixelated = pixelatedUpscaling(state.project);
-  state.antiAliasing = pixelated ? "off" : quality.postprocessing.antiAliasing;
+  state.antiAliasing = resolveAntiAliasingMode(resolved.antiAliasing?.method ?? DEFAULT_ANTI_ALIASING_METHOD,
+    quality.postprocessing.antiAliasingQuality, pixelated);
   readMultisampleLimit(scene, state);
   state.localLightBudget = resolveLocalLightBudget(quality.lighting);
   state.textureLodBias = quality.textures.lodBias;
   state.autoLod = quality.geometry.autoLod;
   state.lodDistanceScale = quality.geometry.lodDistanceScale;
-  state.occlusionCulling = quality.geometry.occlusionCulling;
+  state.occlusionCulling = resolved.occlusionCulling !== false;
   state.mirrorReflections = quality.geometry.mirrorReflections;
   syncWaterQuality(scene, state, quality.water);
   state.textureAnisotropy = Math.min(quality.textures.anisotropy, scene.getEngine().getCaps().maxAnisotropy ?? 1);
@@ -313,7 +319,8 @@ function replanSceneEffects(state: SceneRendering): void {
   state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}`;
   state.effectsPlan = planSceneEffects(state.effects, state.mode, state.effectsEnabled, inputs);
   // The light block's scene-level defines: the render mode, Screen-Space Shadows support, and Contact Hardening (PCSS)
-  // in PBR mode. Quality tier switches stay on PCF so lit programs never recompile across tiers.
+  // in PBR mode. The filter is the project's (or a Scene's or the session's), never a quality tier's, so a tier switch
+  // never recompiles lit programs.
   const lightingDefines = `${state.mode}|${readsScreenShadows(state)}|${state.mode !== "cel" && state.shadows.filter === "pcss"}`;
   if (lightingDefines === state.lightingDefines) return;
   state.lightingDefines = lightingDefines;
@@ -601,16 +608,19 @@ export function sceneWaterQualityDeviceClamp(scene: Scene): WaterQualityDeviceCl
  */
 export function resolveSceneRenderingQuality(scene: Scene): EffectiveRenderingQuality {
   const state = sceneRenderingSettings(scene);
-  const { project, shadowOverrides, localQualityOverrides: local, qualityOverrides: session } = state;
+  const { project, shadowOverrides, localQualityOverrides: local, qualityOverrides: session, runtimeOverrides: runtime } = state;
   const cached = state.resolvedQuality;
   if (cached && cached.project === project && cached.shadowOverrides === shadowOverrides && cached.local === local &&
-    cached.session === session) return cached.quality;
+    cached.session === session && cached.runtime === runtime) return cached.quality;
   const overrides = mergeRenderingQualityOverrides(local, session);
+  // The session's values of the project's shadow fields (Set Shadow Appearance) win over the Scene's, as its quality does.
+  const sessionShadows = splitShadowOverrides(runtime.shadows as ShadowOverrides | undefined).project;
+  if (Object.keys(sessionShadows).length) overrides.shadows = { ...overrides.shadows, ...sessionShadows };
   const resolved = resolveRenderingQuality(project, shadowOverrides, overrides);
   // A Scene given no quality (an editor view or asset preview without render settings) has no tier to
   // take a Resolution Scale from: it draws at full resolution unless an override sets a scale.
   const quality = project.quality || overrides.resolution?.scale !== undefined ? resolved
     : { ...resolved, resolution: { ...resolved.resolution, scale: 1 } };
-  state.resolvedQuality = { project, shadowOverrides, local, session, quality };
+  state.resolvedQuality = { project, shadowOverrides, local, session, runtime, quality };
   return quality;
 }

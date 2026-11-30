@@ -70,20 +70,21 @@ describe("compiled Class Graph scalability", () => {
   it("executes typed setters, emits confirmed readback through the event and shares reset with console commands", async () => {
     const { runtime, commands, subsystem } = await run({ id: "settings", kind: "event", nodes: [
       node("init", "flow.event.init"), node("cap", "scalability.setFrameCap", { "default:fps": 20 }),
-      node("scale", "scalability.setRenderScale", { "default:scale": 0.5 }), node("aa", "scalability.setAntiAliasing", { "default:mode": "msaa2" }),
+      node("scale", "scalability.setRenderScale", { "default:scale": 0.5 }), node("aa", "scalability.setAntiAliasingQuality", { "default:quality": "low" }),
+      node("method", "scalability.setAntiAliasingMethod", { "default:method": "fxaa" }),
       node("changed", "flow.event.scalabilityChanged"), node("log", "debug.log"),
       node("revision", "struct.break", { structGuid: "engine:ScalabilitySnapshot", fields: [{ name: "appliedRevision", typeId: "float" }] }),
       node("revisionText", "literal.toStringFloat"),
       node("resetEvent", "flow.event.custom", { name: "Restore" }), node("reset", "scalability.reset"),
-    ], edges: [edge("init", "execOut", "cap", "execIn"), edge("cap", "execOut", "scale", "execIn"), edge("scale", "execOut", "aa", "execIn"),
+    ], edges: [edge("init", "execOut", "cap", "execIn"), edge("cap", "execOut", "scale", "execIn"), edge("scale", "execOut", "aa", "execIn"), edge("aa", "execOut", "method", "execIn"),
       edge("changed", "execOut", "log", "execIn"), edge("changed", "settings", "revision", "in"), edge("revision", "appliedRevision", "revisionText", "in"), edge("revisionText", "out", "log", "message"), edge("resetEvent", "execOut", "reset", "execIn")] });
     try {
       const snapshot = runtime.getScalability();
-      expect(snapshot.requested).toMatchObject({ frameCap: 20, render: { quality: { resolution: { scale: 0.5 }, postprocessing: { antiAliasing: "msaa2" } } } });
+      expect(snapshot.requested).toMatchObject({ frameCap: 20, render: { antiAliasing: { method: "fxaa" }, quality: { resolution: { scale: 0.5 }, postprocessing: { antiAliasingQuality: "low" } } } });
       runtime.applyScalabilityStatus({ revision: snapshot.result.revision, status: "applied", message: "Ready", effective: snapshot.requested });
       const logs = commands.filter((command) => command.type === "log");
       expect(logs).toHaveLength(1);
-      expect(logs[0]?.message).toBe("3");
+      expect(logs[0]?.message).toBe("4");
       runtime.applyScalabilityStatus({ revision: 1, status: "failed", message: "Stale failure" });
       expect(commands.filter((command) => command.type === "log")).toHaveLength(1);
       runtime.executeConsoleCommand("quality lighting budget 3");
@@ -92,6 +93,9 @@ describe("compiled Class Graph scalability", () => {
       expect(runtime.getScalability().requested.frameCap).toBe(30);
       // The Medium tier the session started with, not Set Render Scale's 0.5.
       expect(runtime.getScalability().requested.render.quality?.resolution.scale).toBe(0.85);
+      // The project's Anti-Aliasing Method and the Medium tier's Anti-Aliasing Quality.
+      expect(runtime.getScalability().requested.render.antiAliasing?.method).toBe("msaa");
+      expect(runtime.getScalability().requested.render.quality?.postprocessing.antiAliasingQuality).toBe("medium");
     } finally { runtime.stop(); }
   });
   it("returns validation failures from a graph instead of changing requested settings", async () => {

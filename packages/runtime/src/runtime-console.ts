@@ -51,7 +51,7 @@ interface RuntimeConsoleHost {
   scriptHost(): Pick<ScriptHost, "invokeCommand" | "invokeCommandAsync">;
   assetPreloads(): Pick<RuntimeAssetPreloads, "getState" | "acquire" | "release">;
   sceneRealizer(): Pick<SceneRealizer, "change">;
-  scalability(): Pick<ScalabilitySession, "executeQuality" | "requested">;
+  scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "requested">;
   requestScalability(request: ScalabilityRequest): void;
   physics(): Pick<RuntimePhysicsWorlds, "setShowCollision" | "main" | "syncLayers" | "emitDebugColliders">;
   navigation(): Pick<RuntimeNavigation, "setShowPathfinding" | "setShowNavAgent">;
@@ -165,6 +165,7 @@ export class RuntimeConsole {
     return {
       changeScene: (scene) => host.sceneRealizer().change(scene),
       quality: (group, choice, value) => host.scalability().executeQuality(group, choice, value),
+      antiAliasingMethod: (method) => host.scalability().executeAntiAliasingMethod(method),
       setLightsDebug: (enabled) => host.emit({ type: "setLightsDebug", enabled }),
       setShowOcclusion: (enabled) => host.emit({ type: "setOcclusionDebug", show: Boolean(enabled) }),
       setFreezeOcclusion: (enabled) => host.emit({ type: "setOcclusionDebug", freeze: Boolean(enabled) }),

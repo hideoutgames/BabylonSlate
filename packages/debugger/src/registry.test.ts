@@ -19,6 +19,10 @@ function recordingHost(): ConsoleCommandHost & { calls: string[] } {
       if (choice) calls.push(`quality:${group ?? "all"}:${choice}${value ? `:${value}` : ""}`);
       return quality.execute(group, choice, value);
     },
+    antiAliasingMethod: (method) => {
+      calls.push(`antialiasing:${method ?? "query"}`);
+      return { success: true, output: `antialiasing method ${method ?? "msaa"}` };
+    },
     setFrameCap: (fps) => {
       calls.push(`framecap:${fps}`);
     },
@@ -288,6 +292,11 @@ describe("createCommandRegistry", () => {
     expect(registry.execute("quality water meshdensity 1.25", host).success).toBe(true);
     expect(registry.execute("quality water reflections screenSpace", host).success).toBe(true);
     expect(registry.execute("quality water octaves 3", host).success).toBe(false);
+    expect(registry.execute("quality postprocessing antialiasing low", host).success).toBe(true);
+    expect(registry.execute("quality postprocessing antialiasing msaa4", host).success).toBe(false);
+    expect(registry.execute("antialiasing method fxaa", host).output).toBe("antialiasing method fxaa");
+    expect(registry.execute("antialiasing method", host).output).toBe("antialiasing method msaa");
+    expect(registry.execute("antialiasing method msaa4", host).success).toBe(false);
     expect(registry.execute("framecap 30", host).success).toBe(true);
     expect(registry.execute("volume 0.5", host).success).toBe(true);
     expect(registry.execute("quit", host)).toEqual({
@@ -304,6 +313,10 @@ describe("createCommandRegistry", () => {
       "quality:geometry:distance:2",
       "quality:water:meshDensity:1.25",
       "quality:water:reflections:screenSpace",
+      "quality:postprocessing:antialiasing:low",
+      "quality:postprocessing:antialiasing:msaa4",
+      "antialiasing:fxaa",
+      "antialiasing:query",
       "framecap:30",
       "volume:0.5",
       "quit",

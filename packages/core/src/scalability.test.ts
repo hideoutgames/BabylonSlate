@@ -170,4 +170,71 @@ describe("runtime scalability session", () => {
     snapshot.requested.render.width = 10;
     expect(settings.requested.render.width).toBe(800);
   });
+  it("overrides the project's Anti-Aliasing Method for the session; presets leave it and a reset returns it", () => {
+    const transactions: ScalabilityTransaction[] = [];
+    const settings = new ScalabilitySession(normalizeRenderSettings({ antiAliasing: { method: "fxaa" } }), 30, {}, (value) => transactions.push(value));
+    expect(settings.requested.render.antiAliasing).toEqual({ method: "fxaa" });
+    expect(settings.request({ kind: "patch", render: { antiAliasing: { method: "msaa" } } }).status).toBe("rebuildPending");
+    expect(transactions.at(-1)?.overrides).toEqual({ antiAliasing: { method: "msaa" } });
+    expect(renderingApplicationPolicy("antiAliasing.method")).toBe("rebuild");
+    settings.request({ kind: "patch", render: { quality: { postprocessing: { antiAliasingQuality: "low" } } } });
+    settings.request({ kind: "preset", preset: "ultra" });
+    expect(settings.requested.render.antiAliasing?.method).toBe("msaa");
+    expect(settings.requested.render.quality.postprocessing.antiAliasingQuality).toBe("high");
+    expect(settings.request({ kind: "patch", render: { antiAliasing: { method: "msaa4" as never } } }).status).toBe("failed");
+    expect(settings.request({ kind: "patch", render: { quality: { postprocessing: { antiAliasingQuality: "ultra" as never } } } }).status).toBe("failed");
+    // A group reset is the quality's alone.
+    settings.request({ kind: "reset", group: "postprocessing" });
+    expect(settings.requested.render.antiAliasing?.method).toBe("msaa");
+    settings.request({ kind: "reset" });
+    expect(settings.requested.render.antiAliasing?.method).toBe("fxaa");
+    // The device's quality, the session's start (High: Medium Anti-Aliasing Quality), comes back too.
+    expect(settings.requested.render.quality.postprocessing.antiAliasingQuality).toBe("medium");
+  });
+  it("sets and queries the Anti-Aliasing Method from the console; a quality reset returns it to the project's", () => {
+    const settings = new ScalabilitySession(normalizeRenderSettings({}), 30);
+    expect(settings.executeAntiAliasingMethod()).toEqual({ success: true, output: "antialiasing method msaa" });
+    expect(settings.executeAntiAliasingMethod("OFF")).toEqual({ success: true, output: "antialiasing method off" });
+    expect(settings.executeAntiAliasingMethod("msaa4").success).toBe(false);
+    expect(settings.requested.render.antiAliasing?.method).toBe("off");
+    expect(settings.executeQuality("postprocessing", "antialiasing", "low").success).toBe(true);
+    expect(settings.requested.render.antiAliasing?.method).toBe("off");
+    expect(settings.executeAntiAliasingMethod("reset").output).toBe("antialiasing method msaa");
+    settings.executeAntiAliasingMethod("fxaa");
+    settings.executeQuality(undefined, "reset");
+    expect(settings.requested.render.antiAliasing?.method).toBe("msaa");
+  });
+  it("overrides the project's Occlusion Culling from the console until a quality reset, without making Geometry Custom", () => {
+    const settings = new ScalabilitySession(normalizeRenderSettings({ occlusionCulling: true }), 30);
+    settings.request({ kind: "preset", preset: "low", group: "geometry" });
+    expect(settings.executeQuality("geometry", "occlusion", "off")).toEqual({ success: true, output: "quality geometry occlusion off" });
+    expect(settings.requested.render.occlusionCulling).toBe(false);
+    expect(settings.requested.render.quality.geometry.preset).toBe("low");
+    expect(settings.executeQuality("geometry", "occlusion", "maybe").success).toBe(false);
+    expect(renderingApplicationPolicy("occlusionCulling")).toBe("live");
+    // Another group's reset leaves it; the Geometry group's returns it.
+    settings.executeQuality("water", "reset");
+    expect(settings.requested.render.occlusionCulling).toBe(false);
+    settings.executeQuality("geometry", "reset");
+    expect(settings.requested.render.occlusionCulling).toBe(true);
+    // Scripts patch it as a project setting.
+    settings.request({ kind: "patch", render: { occlusionCulling: false } });
+    expect(settings.overrides).toEqual({ occlusionCulling: false });
+    settings.request({ kind: "reset" });
+    expect(settings.requested.render.occlusionCulling).toBe(true);
+  });
+  it("overrides the project's shadow fields over the Scene's, keeps the Shadows level and survives a Shadows preset", () => {
+    const settings = new ScalabilitySession(normalizeRenderSettings({ shadows: { filter: "pcf", softness: 0.1 } }), 30,
+      { shadowOverrides: { softness: 0.2, distance: 75 } });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcf", softness: 0.2, distance: 75 });
+    settings.request({ kind: "patch", render: { shadows: { filter: "pcss", softness: 0.6, distance: 90 } } });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 90 });
+    expect(settings.overrides.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 90 });
+    settings.request({ kind: "preset", preset: "ultra", group: "shadows" });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, preset: "ultra", distance: 600 });
+    settings.request({ kind: "reset", group: "shadows" });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 75 });
+    settings.request({ kind: "reset" });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcf", softness: 0.2, distance: 75 });
+  });
 });

@@ -31,6 +31,8 @@ export type ConsoleCommandHost = {
   /** Returns false when no loaded scene matches the guid. */
   changeScene(sceneAssetGuid: string): boolean | void;
   quality(group?: QualityGroup, choice?: string, value?: string): CommandResult;
+  /** `antialiasing method`: the session's Anti-Aliasing Method over the project's (`msaa`, `fxaa`, `off` or `reset`); bare, a query. */
+  antiAliasingMethod(method?: string): CommandResult;
   setFrameCap(fps: number): void;
   setVolume(volume: number): void;
   getFrameCap?(): number;

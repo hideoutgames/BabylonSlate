@@ -90,7 +90,7 @@ import type { EngineOptions } from "@babylonjs/core/Engines/thinEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
-import { parseEasingCurve, setCustomEasingCurves, qualitySettingsFingerprint, qualityValuesKey, resolveRenderingQuality } from "@haptic/core";
+import { parseEasingCurve, setCustomEasingCurves, qualitySettingsFingerprint, qualityValuesKey, resolveRenderingQuality, splitShadowOverrides, type ShadowOverrides } from "@haptic/core";
 import { captureView, ViewBlend } from "./view-blend";
 import { CameraShakeView } from "./camera-shake-view";
 import { DrawnCameraViewReporter } from "./drawn-camera-view";
@@ -1364,8 +1364,9 @@ function initializeEngine(
   /** `RenderDiagnostics.settings`: what the Feature Test Check's Breakdown and Profile steps change, as effective now. */
   const breakdownSettings = (): Record<string, string> => {
     const quality = resolveSceneRenderingQuality(scene);
+    const { antiAliasing, occlusionCulling } = sceneRenderingSettings(scene);
     return {
-      ...qualitySettingsFingerprint({ ...quality, water: sceneWaterQualityDeviceClamp(scene).quality }),
+      ...qualitySettingsFingerprint({ ...quality, water: sceneWaterQualityDeviceClamp(scene).quality }, { antiAliasing, occlusionCulling }),
       "post.samples": String(sceneMultisampleCount(scene)),
       "post.enabled": String(postProcessingEnabled),
       captures: renderTargetCaptures.isEveryFrameSuspended() ? "suspended" : "on",
@@ -2637,9 +2638,12 @@ function initializeEngine(
       apply: (transaction) => {
         markSessionTrail(`play: quality change ${transaction.revision} applied`);
         const state = sceneRenderingSettings(scene);
-        const { quality, shadows, ...visual } = transaction.overrides;
-        state.runtimeOverrides = visual;
-        state.qualityOverrides = { ...quality, ...(shadows ? { shadows } : {}) };
+        const { quality, shadows: allShadows, ...visual } = transaction.overrides;
+        // The project's shadow fields are project-owned overrides, as the Anti-Aliasing Method and Occlusion Culling
+        // are; the device's join the quality overrides.
+        const { project: projectShadows, scalability: shadows } = splitShadowOverrides(allShadows as ShadowOverrides | undefined);
+        state.runtimeOverrides = Object.keys(projectShadows).length ? { ...visual, shadows: projectShadows } : visual;
+        state.qualityOverrides = { ...quality, ...(Object.keys(shadows).length ? { shadows } : {}) };
         const output = transaction.settings.render;
         // The session's output decides Upscaling Pixelated, which keeps FSR and anti-aliasing off.
         setSceneRenderSettings(scene, { ...state.project, customResolution: output.customResolution, upscaling: output.upscaling });

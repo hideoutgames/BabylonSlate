@@ -42,7 +42,6 @@ import {
   normalizeRenderingQuality,
   normalizeShadowSettings,
   qualityPresetPatch,
-  qualitySettingPatch,
   type AntiAliasingMode,
 } from "@haptic/core";
 import { upsertFogVolumes } from "./fog-volumes";
@@ -61,6 +60,7 @@ import {
   setSceneFsrOutputDebug,
   updateSceneRenderingSettings,
 } from "./render-settings";
+import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { managedRenderReservations } from "./managed-render-resources";
 import { setSceneWorldDebug } from "./world-debug";
 import { setSceneRenderSettings } from "./scene-render-mode";
@@ -137,7 +137,7 @@ function host(engine = new NullEngine()) {
 /** A world view's Scene at the tier's FXAA Anti-Aliasing (the FXAA pass), or Off. */
 function setTierFxaa(scene: Scene, on: boolean) {
   allowSceneScreenShadows(scene, () => false);
-  sceneRenderingSettings(scene).qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing: on ? "fxaa" : "off" });
+  requestSceneAntiAliasingMode(scene, on ? "fxaa" : "off");
   updateSceneRenderingSettings(scene);
 }
 
@@ -161,10 +161,9 @@ it("draws a multisampled world view into its own scene targets, copies them to t
   const { engine, scene, camera } = host();
   engine.getCaps().maxMSAASamples = 4;
   allowSceneScreenShadows(scene, () => false);
-  const state = sceneRenderingSettings(scene);
   const graph = new ForwardSceneFrameGraph(scene);
   const prepare = async (antiAliasing: AntiAliasingMode, chain = false) => {
-    state.qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing });
+    requestSceneAntiAliasingMode(scene, antiAliasing);
     updateSceneRenderingSettings(scene, { effects: { ...DEFAULT_RENDER_EFFECTS, vignette: { ...DEFAULT_RENDER_EFFECTS.vignette, enabled: chain } } });
     expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
     const frame = captureRenderFrame(engine, () => graph.render(camera));
@@ -206,7 +205,7 @@ it.each([
     const { engine, scene, camera } = host();
     engine.getCaps().maxMSAASamples = 4;
     allowSceneScreenShadows(scene, () => false);
-    sceneRenderingSettings(scene).qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing: "msaa4" });
+    requestSceneAntiAliasingMode(scene, "msaa4");
     // No spatial stage before bloom: it reads the objects' own scene colour. FSR upscaling follows the pass with a stage
     // of its own, so the pass then writes a target of its own.
     updateSceneRenderingSettings(scene, {
@@ -262,7 +261,7 @@ it.each(["displaySpace", "sceneLinear"] as const)(
     const { engine, scene, camera } = host();
     engine.getCaps().maxMSAASamples = 4;
     allowSceneScreenShadows(scene, () => false);
-    sceneRenderingSettings(scene).qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing: "msaa4" });
+    requestSceneAntiAliasingMode(scene, "msaa4");
     updateSceneRenderingSettings(scene, {
       mode: "pbr",
       effects: { ...DEFAULT_RENDER_EFFECTS, colorPipeline: { mode }, bloom: { enabled: true, threshold: 0.8, weight: 0.2, kernel: 16, scale: 0.5 } },
@@ -296,7 +295,7 @@ it("retains the previous graph's tasks during a settings transaction, frees its 
   // 4x MSAA: the view draws into its own multisampled scene colour and depth.
   engine.getCaps().maxMSAASamples = 4;
   allowSceneScreenShadows(scene, () => false);
-  sceneRenderingSettings(scene).qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing: "msaa4" });
+  requestSceneAntiAliasingMode(scene, "msaa4");
   updateSceneRenderingSettings(scene);
   const live = () => engine.getLoadedTexturesCache().filter((texture) => texture._references > 0);
   // The light block's one-texel atlas stand-in, which the first lighting sync makes and the Scene keeps, is not the graph's.
@@ -2247,7 +2246,7 @@ it.each([["msaa4", true], ["fxaa", false]] as const)("with %s, a seeded Fog Volu
     Object.assign(engine.getCaps(), { maxMSAASamples: 4 });
     vi.spyOn(engine as NullEngine, "webGLVersion", "get").mockReturnValue(2);
     allowSceneScreenShadows(scene, () => false);
-    sceneRenderingSettings(scene).qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing });
+    requestSceneAntiAliasingMode(scene, antiAliasing);
     updateSceneRenderingSettings(scene, {});
   }, { seedsFromSceneDepth: true });
   expect(spatialGeometry(graph).seed).toBeDefined();
@@ -2522,9 +2521,10 @@ it("keeps occlusion's march and blurs in one half-float channel, which every rea
   });
   updateSceneRenderingSettings(scene, {
     mode: "pbr",
+    antiAliasing: { method: "off" },
     effects: { ...DEFAULT_RENDER_EFFECTS, ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } },
     quality: normalizeRenderingQuality({
-      postprocessing: { resolutionScale: 1, antiAliasing: "off", ambientOcclusion: true, ambientOcclusionDetail: "full" },
+      postprocessing: { resolutionScale: 1, ambientOcclusion: true, ambientOcclusionDetail: "full" },
     }),
   });
   const graph = new ForwardSceneFrameGraph(scene);
@@ -2558,6 +2558,7 @@ it("sizes every screen-space target of the world view from its render scale; onl
   });
   updateSceneRenderingSettings(scene, {
     mode: "pbr",
+    antiAliasing: { method: "off" },
     effects: {
       ...DEFAULT_RENDER_EFFECTS,
       ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true },
@@ -2566,7 +2567,7 @@ it("sizes every screen-space target of the world view from its render scale; onl
     },
     quality: normalizeRenderingQuality({
       postprocessing: {
-        resolutionScale: 1, antiAliasing: "off", ambientOcclusion: true, reflections: true, volumetricLighting: true,
+        resolutionScale: 1, ambientOcclusion: true, reflections: true, volumetricLighting: true,
         ambientOcclusionDetail: "full", volumetricDetail: "full",
       },
     }),
@@ -2617,10 +2618,8 @@ it("splits ForwardSceneFrameGraph for projected decals while the scene has autho
   camera.setTarget(new Vector3(0, 0, 0));
   updateSceneRenderingSettings(scene, {
     effects: { ...DEFAULT_RENDER_EFFECTS, toneMapping: "none" },
-    quality: {
-      ...RENDER_QUALITY_PROFILES.low,
-      postprocessing: { ...RENDER_QUALITY_PROFILES.low.postprocessing, antiAliasing: "off" },
-    },
+    antiAliasing: { method: "off" },
+    quality: RENDER_QUALITY_PROFILES.low,
   });
   const graph = new ForwardSceneFrameGraph(scene);
   const taskNames = () => (graph as unknown as { graph: FrameGraph }).graph.tasks.map((task) => task.name);
@@ -2683,7 +2682,8 @@ it("releases a replaced graph's decal split, holding the same GPU buffers after 
   camera.setTarget(new Vector3(0, 0, 0));
   updateSceneRenderingSettings(scene, {
     effects: { ...DEFAULT_RENDER_EFFECTS, toneMapping: "none" },
-    quality: { ...RENDER_QUALITY_PROFILES.low, postprocessing: { ...RENDER_QUALITY_PROFILES.low.postprocessing, antiAliasing: "off" } },
+    antiAliasing: { method: "off" },
+    quality: RENDER_QUALITY_PROFILES.low,
   });
   // The vertex and index buffers the Engine holds.
   const buffers = new Set<object>();

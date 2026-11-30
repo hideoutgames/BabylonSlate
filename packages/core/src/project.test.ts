@@ -162,10 +162,10 @@ describe("project schema", () => {
     const plain = createEmptyProject("Plain").settings;
     expect(plain.twoD).toMatchObject({ pixelPerfect: false, nearestTextures: false });
     expect(plain.render.upscaling).toBe("smooth");
-    // Scalability belongs to the device: no project, Pixel Art Optimized or not, carries quality or Shadows.
+    // Scalability belongs to the device: no project, Pixel Art Optimized or not, carries quality or the device's Shadows.
     for (const render of [pixelArt.render, plain.render]) {
       expect(render).not.toHaveProperty("quality");
-      expect(render).not.toHaveProperty("shadows");
+      expect(Object.keys(render.shadows ?? {}).sort()).toEqual(["autoBias", "depthBias", "fadeFraction", "filter", "normalBias", "softness"]);
     }
   });
 
@@ -630,16 +630,23 @@ describe("project schema", () => {
     expect(normalizeRenderProjectSettings(JSON.parse(JSON.stringify(on))).largeWorldRendering).toBe(true);
   });
 
-  it("keeps no Scalability in a project: a saved project's quality and Shadows are dropped on load", () => {
+  it("keeps no Scalability in a project: a saved project's quality and the device's Shadows fields are dropped on load", () => {
     const created = createEmptyProject("Demo").settings;
     expect(created.render).not.toHaveProperty("quality");
-    expect(created.render).not.toHaveProperty("shadows");
+    expect(created.render.shadows).toEqual({ filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 });
+    expect(created.render).toMatchObject({ antiAliasing: { method: "msaa" }, occlusionCulling: true });
     expect(normalizeProjectSettings(JSON.parse(JSON.stringify(created)))).toEqual(created);
-    const saved = normalizeRenderProjectSettings({ mode: "cel", quality: { resolution: { scale: 0.5 } }, shadows: { enabled: false } });
+    const saved = normalizeRenderProjectSettings({
+      mode: "cel", quality: { resolution: { scale: 0.5 } }, shadows: { enabled: false, distance: 9, filter: "pcss" },
+      antiAliasing: { method: "msaa4" },
+    });
     expect(saved.mode).toBe("cel");
     expect(Object.keys(saved)).not.toContain("quality");
-    expect(Object.keys(saved)).not.toContain("shadows");
+    // Only the project's shadow fields stay; an unknown method takes the default.
+    expect(saved.shadows).toEqual({ filter: "pcss", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 });
+    expect(saved.antiAliasing).toEqual({ method: "msaa" });
   });
+
 
   it("keeps a custom 1920×1080 black-bars override on new projects", () => {
     expect(

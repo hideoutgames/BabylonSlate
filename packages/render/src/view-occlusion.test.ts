@@ -68,7 +68,7 @@ const names = (meshes: readonly AbstractMesh[]) => meshes.map((mesh) => mesh.nam
 
 /** Sets the Occlusion Culling quality setting of `scene`'s project. */
 function occlusionSetting(scene: Scene, occlusionCulling: boolean): void {
-  setSceneRenderSettings(scene, { quality: normalizeRenderingQuality({ geometry: { occlusionCulling } }) });
+  setSceneRenderSettings(scene, { quality: normalizeRenderingQuality({}), occlusionCulling });
 }
 
 describe("primitiveOccluderShape", () => {

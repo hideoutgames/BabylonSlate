@@ -86,6 +86,7 @@ import { setSceneBindsPreviousEffects } from "./variant-swaps";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { createStartingStateDraw, type StartingStateDraw } from "./starting-state-draw";
 import { glbContainerLoadCount } from "./glb-anim";
+import { antiAliasingSettingsFor } from "./test-support/anti-aliasing-mode";
 
 // The load draws its starting state without view culling behind the loading screen; a case leaves it out unless it
 // sets `drawStartingState`, so its cause meets the scene as a load without it would.
@@ -1520,7 +1521,8 @@ describe("the lighting CI gate", () => {
   /** The world view's Anti-Aliasing, on a device that multisamples at up to 4. */
   function withAntiAliasing(world: PlayWorld, antiAliasing: AntiAliasingMode) {
     Object.assign(world.engine.getCaps(), { maxMSAASamples: 4 });
-    world.handle.setRenderSettings(normalizeRenderSettings({ quality: { postprocessing: { antiAliasing } } }));
+    const { method, quality } = antiAliasingSettingsFor(antiAliasing);
+    world.handle.setRenderSettings(normalizeRenderSettings({ antiAliasing: { method }, quality: { postprocessing: { antiAliasingQuality: quality } } }));
   }
 
   it.each(MODELS)("with MSAA 4x, lights change without compiling or rebuilding the view: %s", async (model) => {
@@ -1566,7 +1568,7 @@ describe("the lighting CI gate", () => {
     const wall: Actor = { slotId: 20, guid: "wall", position: [0, 2, -5], scale: [6, 4, 0.2], assign: { meshAssetGuid: null, meshKind: "box" } };
     const world = playWorld(model, [...actors(), wall]);
     // Play's world view follows the project's Occlusion Culling setting.
-    world.handle.setRenderSettings(normalizeRenderSettings({ quality: { geometry: { occlusionCulling: true } } }));
+    world.handle.setRenderSettings(normalizeRenderSettings({ occlusionCulling: true }));
     const surfaces = unlitSurfaces(world);
     await settle(world);
     world.driver.arm();
