@@ -83,7 +83,8 @@ describe("loadGameFromFiles", () => {
     game.dispose!();
   });
   it("reads only selected Font representations and resolves a later default-font consumer offline", async () => {
-    const scene = { ...createDefaultScene(), actors: [{ classId: "Actor", components: [{ classId: "2DTextComponent", properties: { fontAssetGuid: "font", renderer: "msdf" } }] }] };
+    // An MSDF text without a Font draws the Default Font: its atlas pair, and its source for glyphs the atlas lacks.
+    const scene = { ...createDefaultScene(), actors: [{ classId: "Actor", components: [{ classId: "2DTextComponent", properties: { renderer: "msdf" } }] }] };
     const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", defaultFontGuid: "font", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(scene)) },
       { guid: "font", type: "Font", name: "Body", sceneGuid: "scene", bytes: new Uint8Array([1]) },
@@ -96,21 +97,21 @@ describe("loadGameFromFiles", () => {
     const metadata = new Map([...exported.value.files].filter(([path]) => path === GAME_MANIFEST_FILE));
     const game = await loadGameFromFiles(metadata, { readFile: async path => { paths.push(path); return exported.value.files.get(path)!; } });
     const path = (guid: string) => exported.value.manifest.assets.find(asset => asset.guid === guid)!.path!;
-    expect(paths).toEqual(expect.arrayContaining([path("scene"), path(fontMsdfExportGuid("font")), path(fontMsdfAtlasExportGuid("font"))]));
-    expect(paths).not.toContain(path("font"));
+    expect(paths).toEqual(expect.arrayContaining([path("scene"), path("font"), path(fontMsdfExportGuid("font")), path(fontMsdfAtlasExportGuid("font"))]));
     expect(paths).not.toContain(path(fontFacetypeExportGuid("font")));
-    expect(game.fontBytes.size).toBe(0);
+    expect(game.fontBytes.has("font")).toBe(true);
+    expect(game.fontMsdfJson.has("font")).toBe(true);
     expect(game.fontMsdfPng.has("font")).toBe(true);
+    // A later Bitmap consumer of the Default Font shares the face already read.
     const later = await game.acquireAssets!([], { consumer: "dynamic-text", signal: new AbortController().signal, fontModes: new Map([["", new Set(["bitmap" as const])]]) });
     expect(paths.filter(entry => entry === path("font"))).toHaveLength(1);
     expect(later.assetGuids?.has("font")).toBe(true);
-    expect(game.fontBytes.has("font")).toBe(true);
     later.release();
     game.assets!.trim({ force: true });
-    expect(game.fontBytes.has("font")).toBe(false);
-    expect(game.fontMsdfPng.has("font")).toBe(true);
+    expect(game.fontBytes.has("font")).toBe(true);
     game.releaseStartup!();
     game.assets!.trim({ force: true });
+    expect(game.fontBytes.size).toBe(0);
     expect(game.fontMsdfPng.size).toBe(0);
     game.dispose!();
   });

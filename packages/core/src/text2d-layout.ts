@@ -236,10 +236,14 @@ function flushLine(
     runStart = null;
   };
   cursorX = shift;
+  // A glyph's box along the line: its quad, or for an MSDF glyph (whose quad is its atlas cell) the Bitmap cell it
+  // stands in, its advance from the pen, so underlines run the same under either renderer.
+  const boxBearing = (entry: Pending) => entry.source === "msdf" ? 0 : entry.bearingX;
+  const boxWidth = (entry: Pending) => entry.source === "msdf" ? entry.advance : entry.width;
   for (let index = 0; index < line.length; index++) {
     const entry = line[index]!;
-    const left = cursorX + entry.bearingX;
-    const right = left + entry.width;
+    const left = cursorX + boxBearing(entry);
+    const right = left + boxWidth(entry);
     if (entry.style.underline) {
       if (runStart === null) {
         runStart = left;
@@ -248,7 +252,7 @@ function flushLine(
       }
       const next = line[index + 1];
       runEnd = separateUnderlines && next?.style.underline
-        ? cursorX + entry.advance + next.bearingX
+        ? cursorX + entry.advance + boxBearing(next)
         : right;
       if (separateUnderlines) flushUnderline();
     } else {

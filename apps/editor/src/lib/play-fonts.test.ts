@@ -20,9 +20,21 @@ describe("font representation selection", () => {
     const sources = ["glyph", "atlas", "default", "fallback", "unused"].map((guid) => ({
       guid, path: guid, type: "Font", payload: { fallbackGuids: guid === "atlas" ? ["fallback"] : guid === "fallback" ? ["atlas"] : [] },
     }));
-    expect(fontGuidsForSceneRepresentation([scene], sources, "source", "default")).toEqual(["default"]);
+    // An MSDF text loads its Font's face too: a glyph its atlas lacks draws as Bitmap in that face, then its fallbacks.
+    expect(fontGuidsForSceneRepresentation([scene], sources, "source", "default")).toEqual(["atlas", "default", "fallback"]);
     expect(fontGuidsForSceneRepresentation([scene], sources, "facetype", "default")).toEqual(["glyph"]);
     expect(fontGuidsForSceneRepresentation([scene], sources, "msdf", "default")).toEqual(["atlas", "fallback"]);
+  });
+
+  it("gives an MSDF text without a Font the Default Font's atlas and face", () => {
+    const scene = { ...createDefaultScene(), actors: [createActor("text", "Text", { components: [
+      { id: "msdf", classId: "2DTextComponent", properties: { renderer: "msdf" } },
+    ] })] };
+    const sources = ["default", "other"].map((guid) => ({ guid, path: guid, type: "Font", payload: {} }));
+    expect(fontGuidsForSceneRepresentation([scene], sources, "msdf", "default")).toEqual(["default"]);
+    expect(fontGuidsForSceneRepresentation([scene], sources, "source", "default")).toEqual(["default"]);
+    // No Default Font: nothing to load, and the text draws Bitmap in the generic face.
+    expect(fontGuidsForSceneRepresentation([scene], sources, "msdf", null)).toEqual([]);
   });
 });
 

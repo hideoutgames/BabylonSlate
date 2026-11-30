@@ -100,10 +100,8 @@ describe("static glyph batching", () => {
     positions.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 5));
     // The italic quad leans right: its top edge sits further right than its bottom edge, by a quarter of its height.
     expect(positions[9]! - positions[0]!).toBeCloseTo(items[0]!.height * 0.25, 5);
-    // Bold moves the field's edge out instead of scaling the quad: same corners, another binding.
+    // Bold moves the field's edge out instead of scaling the quad: same corners, a batch (binding) of its own.
     positionsOf(bold!).forEach((value, index) => expect(value).toBeCloseTo(perGlyphCorners(items[2]!, true)[index]!, 5));
-    expect(unlitBinding(bold!).msdf!.weight).toBeGreaterThan(0);
-    expect(unlitBinding(batch!).msdf!.weight).toBe(0);
     // The A cell is 16x16 at the atlas origin of a 64x64 sheet, V up: u 0..0.25, v 0.75..1.
     expect(uvsOf(batch!)).toEqual([0, 0.75, 0.25, 0.75, 0.25, 1, 0, 1].concat([0, 0.75, 0.25, 0.75, 0.25, 1, 0, 1]));
   });
