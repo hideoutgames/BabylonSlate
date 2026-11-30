@@ -25,7 +25,7 @@ import {
 import { isTestModeEnabled } from "@haptic/vfs";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
-import { ViewportJoystick } from "../components/viewport-joystick";
+import { ViewportJoystickOverlay } from "../components/viewport-joystick";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLayerActorFrameControls } from "../components/scene-layer-actor-frame-controls";
 import { usePrefabEditing } from "../context/prefab-editing-context";
@@ -65,6 +65,9 @@ import {
   prefabSelectedActorIds,
   prefabSelectedIdFromPick,
 } from "../lib/prefab-preview";
+import { nestedPreviewDoubleTaps, nestedPreviewKey, previewPickOwner } from "../lib/scene-layer-nested-preview";
+import { useOpenClassAsset } from "../lib/use-open-class-asset";
+import { usePrefabNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import {
   editorDracoPublicBase,
   editorKtx2PublicBase,
@@ -152,8 +155,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     const asset = assetRegistry?.getByGuid?.(guid);
     return asset?.header.type === "Scene" ? asset.header.name : undefined;
   }), [components, assetRegistry, registryEpoch]);
-  const previewComponentsRef = useRef(previewComponents);
-  previewComponentsRef.current = previewComponents;
   const { documentId } = useDocumentWorkspace();
   const openDocument = useOpenDocument(documentId);
   const documentPath = openDocument?.ref.path;
@@ -184,6 +185,25 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   prefabPhysicsWorldRef.current = prefabPhysicsWorld;
   const overlayPrefabRef = useRef(overlayPrefab);
   overlayPrefabRef.current = overlayPrefab;
+  // A SceneLayerActor Class draws the nested content Play realizes in its instances (its Switcher's entry, its
+  // lists' items) as generated actors after its stand-ins; picks on them select their owner.
+  const previewBaseScene = useMemo(() => previewSceneFor(previewComponents, prefabPhysicsWorld), [previewComponents, prefabPhysicsWorld]);
+  const nestedPreview = usePrefabNestedPreview(overlayPrefab ? previewBaseScene.actors : null, components,
+    { documentId, classId: documentComponentClassId(openDocument?.ref), layoutOptions: useSceneEditing().overlayLayoutOptions });
+  const nestedPreviewRef = useRef(nestedPreview);
+  nestedPreviewRef.current = nestedPreview;
+  const [nestedDoubleTaps] = useState(nestedPreviewDoubleTaps);
+  const openNestedClass = useOpenClassAsset();
+  const openNestedClassRef = useRef(openNestedClass);
+  openNestedClassRef.current = openNestedClass;
+  const previewScene = useMemo(() => nestedPreview && nestedPreview.actors !== previewBaseScene.actors
+    ? { ...previewBaseScene, actors: [...nestedPreview.actors] } : previewBaseScene, [nestedPreview, previewBaseScene]);
+  const previewSceneRef = useRef(previewScene);
+  previewSceneRef.current = previewScene;
+  // Changes only when generated actors do; their components' payload keys what their assets load.
+  const nestedSceneKey = nestedPreviewKey(nestedPreview);
+  const nestedLoadKey = useMemo(() => prefabPreviewLoadKey([...new Set(nestedPreview?.generated.map((actor) => actor.components) ?? [])].flat()),
+    [nestedPreview]);
   const overlayDesign = useMemo(
     () => overlayPrefab ? normalizeSceneLayerActorDesign(classGraph?.overlayDesign) : null,
     [classGraph?.overlayDesign, overlayPrefab],
@@ -207,7 +227,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     gizmoSpace,
     snapEnabled,
     viewportMode,
-    joystickEnabled,
     gridVisible,
     saveEditorCameraPose,
     loadEditorCameraPose,
@@ -291,7 +310,9 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         const ids = new Set(
           componentsRef.current.map((component) => component.id),
         );
-        selectPickedRef.current(prefabSelectedIdFromPick(actorId, ids));
+        selectPickedRef.current(prefabSelectedIdFromPick(previewPickOwner(nestedPreviewRef.current, actorId), ids));
+        const nestedClass = nestedDoubleTaps(nestedPreviewRef.current, actorId, performance.now());
+        if (nestedClass) openNestedClassRef.current?.(nestedClass);
       },
       onGizmoDragEnd: () => {
         const lives =
@@ -409,10 +430,11 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   const workingDocumentKey = useMemo(() => {
     void registryEpoch;
     return viewportWorkingDocumentKey(
-      sceneViewportRootGuids(previewSceneFor(previewComponents, prefabPhysicsWorld)), assetRegistry?.list() ?? [], workingDocuments);
-  }, [assetRegistry, prefabPhysicsWorld, previewComponents, registryEpoch, workingDocuments]);
+      sceneViewportRootGuids(previewScene), assetRegistry?.list() ?? [], workingDocuments);
+  }, [assetRegistry, previewScene, registryEpoch, workingDocuments]);
   const dropLoadKey = JSON.stringify([
     previewLoadKey,
+    nestedLoadKey,
     workingDocumentKey,
     prefabPhysicsWorld,
     materialLibraryKey,
@@ -449,16 +471,14 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   };
 
   useEffect(() => {
-    engineRef.current?.loadScene(
-      previewSceneFor(previewComponentsRef.current, prefabPhysicsWorld),
-    );
-  }, [previewLoadKey, previewTransformKey, sharedEngine, prefabPhysicsWorld]);
+    engineRef.current?.loadScene(previewSceneRef.current);
+  }, [previewLoadKey, previewTransformKey, nestedSceneKey, sharedEngine, prefabPhysicsWorld]);
 
   useEffect(() => {
     const handle = engineRef.current;
     if (!handle) return;
     setDropReady(null);
-    const scene = previewSceneFor(componentsRef.current, prefabPhysicsWorld);
+    const scene = previewSceneRef.current;
     let cancelled = false;
     void (async () => {
       try {
@@ -544,6 +564,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     // authored payload unchanged, which would cancel in-flight material binds.
   }, [
     previewLoadKey,
+    nestedLoadKey,
     workingDocumentKey,
     materialLibraryKey,
     areaEmissionKey,
@@ -660,7 +681,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     const handle = engineRef.current;
     if (!handle?.editor) return;
     const frame = requestAnimationFrame(() => {
-      const ids = componentsRef.current.map((component) => component.id);
+      const ids = [...componentsRef.current.map((component) => component.id), ...(nestedPreviewRef.current?.generated.map((actor) => actor.id) ?? [])];
       const next = handle.editor?.visualBounds2D(ids) ?? null;
       setContentBounds((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     });
@@ -807,30 +828,24 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           className="pointer-events-none h-[180px] w-[320px] shrink-0 rounded-md border border-border bg-black object-contain"
         />
       </div>
-      {joystickEnabled ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-start p-4">
-          <div className="pointer-events-auto">
-            <ViewportJoystick
-              speed={flySpeed}
-              onFly={(forward, right) => {
-                const camera = engineRef.current?.editor?.camera;
-                if (camera) applyViewportJoystickSteer(camera, forward, right);
-              }}
-              onActiveChange={(active) => {
-                const scheduler = engineRef.current?.scheduler;
-                if (!scheduler) return;
-                if (active) {
-                  joystickLeaseRef.current ??=
-                    scheduler.acquireContinuous("viewport-joystick");
-                } else {
-                  joystickLeaseRef.current?.();
-                  joystickLeaseRef.current = null;
-                }
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
+      <ViewportJoystickOverlay
+        speed={flySpeed}
+        onFly={(forward, right) => {
+          const camera = engineRef.current?.editor?.camera;
+          if (camera) applyViewportJoystickSteer(camera, forward, right);
+        }}
+        onActiveChange={(active) => {
+          const scheduler = engineRef.current?.scheduler;
+          if (!scheduler) return;
+          if (active) {
+            joystickLeaseRef.current ??=
+              scheduler.acquireContinuous("viewport-joystick");
+          } else {
+            joystickLeaseRef.current?.();
+            joystickLeaseRef.current = null;
+          }
+        }}
+      />
     </div>
   );
 }

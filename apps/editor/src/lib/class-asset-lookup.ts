@@ -91,6 +91,17 @@ export function classIdFromClassAsset(asset: ClassAssetRef): string {
   return classIdForGraphPath(asset.path ?? newAssetFileName(asset.header.type === CODE_ASSET_TYPE ? CODE_ASSET_TYPE : "Class", asset.header.name));
 }
 
+/** Each Class or Code asset's guid by its class id (the first file of a shared id wins), for rows that open the Class. */
+export function classAssetGuidLookup(assets: ReadonlyArray<ClassAssetRef>): (classId: string) => string | undefined {
+  const byId = new Map<string, string>();
+  for (const asset of assets) {
+    if (!isClassAssetType(asset.header.type) || !asset.header.guid) continue;
+    const id = classIdFromClassAsset(asset);
+    if (!byId.has(id)) byId.set(id, asset.header.guid);
+  }
+  return (classId) => byId.get(classId);
+}
+
 /** Whether a class id names an engine class, which no project Class can take. */
 export function isEngineClassId(classId: string): boolean {
   return isLockedEngineClassId(classId) || engineParentOf(classId) !== undefined;

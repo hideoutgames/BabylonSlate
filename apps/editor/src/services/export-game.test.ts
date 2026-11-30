@@ -640,7 +640,7 @@ describe("collectAndExportGame", () => {
     // The Scene ships without its outliner folders and viewport settings; everything else is as authored.
     const expected = JSON.parse(JSON.stringify(scene)) as { folders?: unknown; settings: Record<string, unknown>; actors: Array<Record<string, unknown>> };
     delete expected.folders;
-    for (const key of ["grid", "editorJoystickEnabled", "showNavmesh"]) delete expected.settings[key];
+    for (const key of ["grid", "showNavmesh"]) delete expected.settings[key];
     for (const actor of expected.actors) delete actor.folderId;
     expect(JSON.parse(new TextDecoder().decode(result.value.files.get(startupAsset.path!)))).toEqual(expected);
     expect(

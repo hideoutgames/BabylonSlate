@@ -19,7 +19,7 @@ Rich Text has every setting of [2D Text](2d-text.md), plus the settings that rev
 | Appear Transition | The curve each character follows, such as Linear, Cubic Out (default) or Bounce Out, or Instant. Your [custom easing curves](../scripting/curves-and-ranges.md#custom-easing-curves) follow, listed as their Class name followed by **(Custom)**. |
 | Time Between Characters | Seconds between one character starting and the next. 0 starts them together. Default 0.1. |
 | Character Reveal Duration | Seconds each character takes to appear. Default 0.3. |
-| Size To Revealed | Places the text as if only the letters revealed so far were there, as if they were being typed. Centred and right-aligned lines grow from their alignment, and with **Vertical Alignment** Center or Bottom the block grows line by line. Lines still break where the whole text breaks. A parent that places the text, such as a Size To Content button, follows the revealed size. Off by default. See [Size To Revealed](#size-to-revealed). |
+| Size To Revealed | Places the text as if only the letters revealed so far were there, as if they were being typed. With a Wrap Width, centred and right-aligned lines grow from their alignment inside it; with Wrap Width 0 the text box is the revealed letters' size, centred on the text, and its lines align inside it. With a Wrap Height and **Vertical Alignment** Center or Bottom the block grows line by line from there; without one, the revealed lines stay centred. Lines still break where the whole text breaks. A parent that places the text, such as a Size To Content button, follows the revealed size. Off by default. See [Size To Revealed](#size-to-revealed). |
 | Appear Sound | Plays a sound while the text appears. Off by default. The three settings below show only while it is on. |
 | Sound | The [Audio](../assets/audio.md) asset to play. |
 | Sound Play | When the sound plays: Every Letter (default), Every Other Letter, Every Third Letter, Every Fourth Letter, Once or Loop Until Finished. |
@@ -30,7 +30,7 @@ The transition, timing and sound settings are greyed out when they do not apply,
 ## Size To Revealed
 
 - A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place. Spaces count only once a letter after them appears, so the visible words stay centred.
-- Left-aligned, top-aligned text looks the same as without it.
+- Left-aligned, top-aligned text with a Wrap Width and Wrap Height looks the same as without it.
 - The editor shows the whole text, and so does the text once it is fully revealed.
 - **Play Reverse** shrinks the text again as letters hide.
 - In a parent that places it, the text asks for the size of its revealed part, so a box or a Size To Content button around it grows as it types out; it is laid out again only when another letter starts. Clicks on the text still use the size of the whole text.

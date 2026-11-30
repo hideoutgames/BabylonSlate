@@ -280,19 +280,6 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
     defaultCameraRow(scene, changeScene, setCameraPickerOpen),
     ...layerCameraRows(scene, changeScene, projectDocument),
     {
-      kind: "boolean",
-      id: "scene-editor-joystick",
-      label: "Joystick",
-      description: "Shows an on-screen joystick for moving the editor camera. The viewport toolbar has the same switch.",
-      value: scene.settings.editorJoystickEnabled,
-      defaultValue: defaults.editorJoystickEnabled,
-      onChange: (editorJoystickEnabled) =>
-        changeScene((current) => ({
-          ...current,
-          settings: { ...current.settings, editorJoystickEnabled },
-        })),
-    },
-    {
       kind: "vector3",
       id: "scene-gravity",
       label: "Gravity",

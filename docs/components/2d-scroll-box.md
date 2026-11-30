@@ -27,6 +27,7 @@ Add the content as child actors or child components of the box. It stacks them a
 - Clipping applies to drawing and to clicks. Hidden or disabled boxes do not scroll.
 - Keyboard and gamepad focus scrolls an offscreen target into view.
 - Animate the offset with [Tween Scroll Offset](../scripting/class/tween-scroll-offset.md), or resize the window with [Tween Layout Size](../scripting/class/tween-layout-size.md).
+- It always clips, so it has no **Clipping** row, and a panel or box set to **Inherit** inside it clips its own children too ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

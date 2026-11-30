@@ -461,7 +461,7 @@ Deliberate product decisions that can look like bugs. Do not "fix" them without 
 - Infinite synchronous loops are guarded at runtime and warned at compile time where provable; termination of data-dependent loops is not decided at compile time.
 - Particle capacity has a minimum of 16 and Pre Warm caps at 10 s.
 - Basic 3D has no ambient fill light and the skybox supplies no IBL; unlit faces away from the sun are dark.
-- Editor camera joystick defaults on.
+- Editor camera joystick is the Engine Setting `viewportJoystickEnabled` (default on; also every viewport's Viewport Settings menu), not scene data; `viewportDisableJoystickIn2D` (default on) hides it in 2D viewports.
 - Console arguments containing spaces need quotes; `actorboundingbox` takes a Boolean.
 - Space activates a focused toolbar button (native button semantics) until focus returns to the canvas.
 - No networking or replication exists yet ([Multiplayer (planned)](#multiplayer-planned)), and no game HUD or AI controller exists; their absence is scope, not a defect.

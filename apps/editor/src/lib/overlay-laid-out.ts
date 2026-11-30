@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import {
-  overlayLayoutKey, resolveOverlayLayout, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, type OverlayLayoutOptions, type SerializedActor,
+  overlayLayoutKey, resolveOverlayLayout, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, type OverlayEffectiveClipping, type OverlayLayoutOptions, type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
 import { previewSceneFor } from "./prefab-preview";
+import { usePrefabNestedPreview } from "./use-scene-layer-nested-preview";
 
 const OVERLAY_CLASS_IDS: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS);
 
@@ -17,6 +18,11 @@ export interface OverlayLaidOut {
   size(actorId: string, componentId?: string): readonly [number, number] | undefined;
   /** An element's laid-out local X and Y scale: what a Size To Content element's Scale draws. */
   scale(actorId: string, componentId?: string): readonly [number, number] | undefined;
+  /**
+   * What a slot container's Clipping resolves to (an Inherit one takes the container holding it): the layout's
+   * `clipping`. Allow Overflow for an element that holds nothing laid out, as a container without slotted children is.
+   */
+  clipping(actorId: string, componentId?: string): OverlayEffectiveClipping;
   /** Layer units to pixels, for rows that store pixels (2D Text Wrap Width and Wrap Height). */
   pixelsPerUnit: number;
 }
@@ -34,6 +40,7 @@ export function overlayLaidOut(actors: readonly SerializedActor[], options: Over
       const transform = componentId ? actor?.components.find((component) => component.id === componentId)?.transform : actor?.transform;
       return transform ? [transform.scale[0], transform.scale[1]] : undefined;
     },
+    clipping: (actorId, componentId) => result.entries.get(overlayLayoutKey(actorId, componentId))?.clipping ?? "overflow",
     pixelsPerUnit: ppu,
   };
 }
@@ -51,11 +58,13 @@ export function useOverlayLaidOut(actors: readonly SerializedActor[] | null | un
 
 /**
  * The laid-out sizes of a Prefab's components, keyed by component id (the stand-in actor ids `previewSceneFor` gives
- * them, which carry the components' layout blocks), as the Prefab preview lays them out; null without 2D components or
- * until the preview has registered its fonts.
+ * them, which carry the components' layout blocks), as the Prefab preview lays them out, its nested preview content
+ * included; null without 2D components or until the preview has registered its fonts.
  */
-export function usePrefabOverlayLaidOut(components: readonly SerializedComponent[]): OverlayLaidOut | null {
+export function usePrefabOverlayLaidOut(components: readonly SerializedComponent[], target: { documentId: string; classId: string }): OverlayLaidOut | null {
   const options = useOptionalSceneEditing()?.overlayLayoutOptions ?? null;
-  return useMemo(() => options && components.some((component) => OVERLAY_CLASS_IDS.has(component.classId))
-    ? overlayLaidOut(previewSceneFor([...components]).actors, options) : null, [components, options]);
+  const overlay = components.some((component) => OVERLAY_CLASS_IDS.has(component.classId));
+  const standIns = useMemo(() => overlay ? previewSceneFor([...components]).actors : null, [components, overlay]);
+  const preview = usePrefabNestedPreview(standIns, components, { ...target, layoutOptions: options });
+  return useMemo(() => options && preview ? overlayLaidOut(preview.actors, options) : null, [preview, options]);
 }

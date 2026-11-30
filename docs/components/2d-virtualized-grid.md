@@ -31,7 +31,9 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 - Scrolling works like a [2D Scroll Box](2d-scroll-box.md): mouse wheel, or a touch or pen drag. Content outside the window is clipped for drawing and for clicks.
 - Items leaving the visible range are destroyed, and new ones are created as the grid scrolls. Keep item data outside the item actors.
 - Each item has a read-only **Item Index** variable. Read it in the item Class to fill the item with the right data.
+- The editor viewport shows the items in view, up to 50, with the Item Class's own settings. Clicking one selects the grid. Double-click one, or use the open button beside **Item Class**, to edit the Class ([Nested Classes in the editor](../scenes/scene-layers.md#nested-classes-in-the-editor)).
 - Limits: 2,048 live items per grid and 8,192 per Scene Layer. To prevent endless nesting, a grid does not create items of its own actor's Class or of the Class of any actor above it.
+- It always clips, so it has no **Clipping** row, and a panel or box set to **Inherit** inside it clips its own children too ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

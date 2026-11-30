@@ -178,7 +178,7 @@ export const sceneLayerNodes: NodeDefinition[] = [
  * Scene Layer layout from scripts, on a Scene Layer actor or a 2D component alike (`scriptLayoutBlock` in the runtime):
  * the slot its parent places it by, its container settings and its size limits. Margins and padding are a Vector 4
  * (x Left, y Top, z Right, w Bottom) in layer units; alignments are the names `left`, `center`, `right`, `fill` and
- * `top`, `center`, `bottom`, `fill`; a size limit of -1 is none. Every write lays the layer out again.
+ * `top`, `center`, `bottom`, `fill`; Clipping is `inherit`, `overflow` (Allow Overflow) or `clip`; a size limit of -1 is none. Every write lays the layer out again.
  */
 function layoutNodes(): NodeDefinition[] {
   const setter = (id: string, title: string, blockName: string, inputs: Array<[string, string, PinType]>, fields: string[]): NodeDefinition => ({
@@ -204,11 +204,12 @@ function layoutNodes(): NodeDefinition[] {
     setter("setSlotSize", "Set Slot Size", "slot", [["size", "Size", STRING], ["fillWeight", "Fill Weight", FLOAT]], ["size", "fillWeight"]),
     {
       id: "scene-layer.getLayoutContainer", title: "Get Layout Container", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
-      pins: () => [elementPin(), pin("padding", "Padding", "out", VEC4), pin("sizeToContent", "Size To Content", "out", BOOL)],
-      codegen: (ctx) => ({ padding: `${block(ctx, "container")}.padding`, sizeToContent: `${block(ctx, "container")}.sizeToContent` }),
+      pins: () => [elementPin(), pin("padding", "Padding", "out", VEC4), pin("sizeToContent", "Size To Content", "out", BOOL), pin("clipping", "Clipping", "out", STRING)],
+      codegen: (ctx) => ({ padding: `${block(ctx, "container")}.padding`, sizeToContent: `${block(ctx, "container")}.sizeToContent`, clipping: `${block(ctx, "container")}.clipping` }),
     },
     setter("setContainerPadding", "Set Container Padding", "container", [["padding", "Padding", VEC4]], ["padding"]),
     setter("setSizeToContent", "Set Size To Content", "container", [["sizeToContent", "Size To Content", BOOL]], ["sizeToContent"]),
+    setter("setClipping", "Set Clipping", "container", [["clipping", "Clipping", STRING]], ["clipping"]),
     {
       id: "scene-layer.getSizeLimits", title: "Get Size Limits", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("minWidth", "Min Width", "out", FLOAT), pin("maxWidth", "Max Width", "out", FLOAT),

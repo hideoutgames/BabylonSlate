@@ -23,6 +23,7 @@ The panel arranges its actor's child actors and any components attached beneath 
 - Clips from nested panels and scroll boxes combine, and only the overlap shows.
 - Use it to reveal a bar as it fills, wipe an image in, or crop content. Animate the size with [Tween Layout Size](../scripting/class/tween-layout-size.md) when the mode is Fixed.
 - To clip an actor's own visuals without changing any layout, use a [2D Mask](2d-mask.md).
+- It always clips, so it has no **Clipping** row, and a panel or box set to **Inherit** inside it clips its own children too ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

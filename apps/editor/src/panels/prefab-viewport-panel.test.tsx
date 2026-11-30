@@ -258,7 +258,6 @@ vi.mock("../context/scene-editing-context", () => ({
     gizmoSpace: viewportState.space,
     snapEnabled: false,
     viewportMode: viewportState.mode,
-    joystickEnabled: false,
     gridVisible: true,
     saveEditorCameraPose: vi.fn(),
     loadEditorCameraPose: vi.fn(() => null),
@@ -285,7 +284,7 @@ vi.mock("../components/viewport-toolbar", () => ({
 }));
 
 vi.mock("../components/viewport-joystick", () => ({
-  ViewportJoystick: () => null,
+  ViewportJoystickOverlay: () => null,
 }));
 
 vi.mock("../lib/viewport-render-gate", () => ({

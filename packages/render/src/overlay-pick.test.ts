@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createActor, createDefaultScene, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createEditorCamera } from "./editor-camera";
 import { EditorSceneSync } from "./editor-scene-sync";
-import { overlayActorsAtCanvas, overlayTapActor } from "./overlay-pick";
+import { overlayActorsAtCanvas, overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { meshNamesInCanvasRect, projectToCanvas } from "./two-d";
 
 const WIDTH = 800;
@@ -113,5 +113,63 @@ describe("overlay viewport picking", () => {
     const actors = (names: string[]) => [...new Set(names.map((name) => sync.actorForMesh(name)))];
     expect(actors(meshNamesInCanvasRect(scene, rect, WIDTH, HEIGHT))).toEqual([]);
     expect(actors(meshNamesInCanvasRect(scene, rect, WIDTH, HEIGHT, { includeInvisible: true }))).toEqual(["column"]);
+  });
+
+  describe("under clips", () => {
+    const sized = (id: string, position: [number, number, number], scale: [number, number], extra: Partial<SerializedActor> = {}): SerializedActor => ({
+      ...layerActor(id, position, [panel()], { transform: { position, rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } }), ...extra,
+    });
+    /** A 2 × 2 Clip panel at the origin holding a 6 × 0.5 bar, with a backdrop behind its right side. */
+    const clipped = (bar: Partial<SerializedActor> = {}) => [
+      sized("backdrop", [3, 0, 1], [2, 2]),
+      sized("panel", [0, 0, 0], [2, 2], { layoutContainer: { clipping: "clip" } }),
+      sized("bar", [0, 0, 0], [6, 0.5], { parentId: "panel", ...bar }),
+    ];
+
+    it("falls through where a Clip container cuts its content off, and selects the visible part", () => {
+      show(clipped());
+      // The bar's rectangle runs to x = 3, but the panel shows it only to x = 1.
+      expect(tap(0.5, 0, null)).toBe("bar");
+      expect(tap(2.5, 0, null)).toBe("backdrop");
+      // A GPU pick of the cut-off part is dropped too.
+      expect(tap(2.5, 0, "bar")).toBe("backdrop");
+      expect(tap(-2.5, 0, "bar")).toBeNull();
+    });
+
+    it("applies every clipper's clip: nested Clip containers, a Scroll Box and a Mask Panel", () => {
+      // An Inherit panel inside a Clip one clips too, inside the outer clip: the bar shows only from -1 to 1.
+      show([
+        sized("outer", [0, 0, 0], [2, 4], { layoutContainer: { clipping: "clip" } }),
+        sized("inner", [0, 0, 0], [4, 1], { parentId: "outer" }),
+        sized("bar", [0, 0, 0], [6, 0.5], { parentId: "inner" }),
+      ]);
+      expect(tap(0.5, 0, null)).toBe("bar");
+      expect(tap(1.5, 0, null)).toBeNull();
+      for (const classId of ["2DScrollBoxComponent", "2DMaskPanelComponent"]) {
+        show([
+          layerActor("box", [0, 0, 0], [{ id: "b", classId, properties: { width: 2, height: 2 } }]),
+          sized("bar", [0, 0, 0], [6, 0.5], { parentId: "box", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } }),
+        ]);
+        // A Scroll Box stacks the bar at its top.
+        const y = sync.meshForActor("bar")!.getAbsolutePosition().y;
+        expect(tap(0.5, y, null)).toBe("bar");
+        expect(tap(2.5, y, null)).toBeNull();
+      }
+    });
+
+    it("marquee-selects a clipped element only where its visible part meets the marquee", () => {
+      // Left-aligned, the bar spans -1 to 5 with its origin at 2: outside the panel's clip.
+      show(clipped({ layoutSlot: { horizontalAlignment: "left" } }));
+      const select = (from: [number, number], to: [number, number]) => {
+        const a = at(...from), b = at(...to);
+        const rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
+        const names = meshNamesInCanvasRect(scene, rect, WIDTH, HEIGHT, { includeInvisible: true, accept: (mesh) => overlayMarqueeMeetsVisible(scene, mesh, rect, WIDTH, HEIGHT) });
+        return [...new Set(names.map((name) => sync.actorForMesh(name)))];
+      };
+      // Around its origin only: what is there is cut off.
+      expect(select([1.8, -0.2], [2.2, 0.2])).not.toContain("bar");
+      // From inside the panel to its origin: the visible part is in it.
+      expect(select([0.5, -0.2], [2.2, 0.2])).toContain("bar");
+    });
   });
 });

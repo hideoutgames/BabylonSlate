@@ -85,7 +85,7 @@ import {
   type ComponentPropertyContext,
 } from "../lib/component-property-rows";
 import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
-import { classIdFromClassAsset } from "../lib/class-asset-lookup";
+import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import {
   classParentLookup,
   materialPickerEntries,
@@ -96,6 +96,7 @@ import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/tra
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
 import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
 import { useOverlayLaidOut } from "../lib/overlay-laid-out";
+import { useSceneLayerNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
@@ -160,7 +161,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const linkedScale = useLinkedScale();
   // Open Model tabs' unsaved material slots win over saved headers.
   const modelDocuments = useOpenDocumentsOfKinds(MODEL_KINDS);
-  const { selectedActorIds, setSelectedActorIds, shapeEditTarget, setShapeEditTarget } = useSceneEditing();
+  const { selectedActorIds, setSelectedActorIds, shapeEditTarget, setShapeEditTarget, overlayLayoutOptions } = useSceneEditing();
   const navBake = useOptionalNavBake();
   const [propertyQuery, setPropertyQuery] = useState("");
   const [expandedOverrides, setExpandedOverrides] = useState<Set<string>>(() => new Set());
@@ -263,11 +264,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       environmentPickerAssets: pickerAssets.filter((entry) => environmentGuids.has(entry.guid)),
       classEntries: gameInstanceClassEntries(assets),
       sceneLayerClasses: subclassClassEntries("SceneLayerActor", assets),
+      classAssetGuid: classAssetGuidLookup(assets),
       projectComponentItems: projectAddComponentItems(assets),
       customEasingCurves: projectCustomEasingCurves(assets),
     };
   }, [assetRegistry, registryEpoch]);
-  const { parentOf, pickerAssets, environmentPickerAssets, classEntries, sceneLayerClasses, projectComponentItems, customEasingCurves } = registryViews;
+  const { parentOf, pickerAssets, environmentPickerAssets, classEntries, sceneLayerClasses, classAssetGuid, projectComponentItems, customEasingCurves } = registryViews;
   // An open Material tab's unsaved domain wins over its saved header.
   const materialDocuments = useOpenDocumentsOfKinds(MATERIAL_DOCUMENT_KINDS);
   const materialDomains = useMemo(() => {
@@ -357,8 +359,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     return byId;
   }, [sceneActors]);
   // What Scene Layer layout makes of the current document, for the sizes Fill and Size To Content decide. Only a
-  // Scene Layer's component rows read the actors for it, so a world Scene's stay memoized across actor edits.
-  const laidOut = useOverlayLaidOut(overlay ? sceneActors : null);
+  // Scene Layer's component rows read the actors for it, so a world Scene's stay memoized across actor edits. The
+  // nested content the viewport previews is laid out with them, so a Switcher sized to its entry shows that size.
+  const nestedPreview = useSceneLayerNestedPreview(overlay ? sceneActors : null, { documentId, layoutOptions: overlayLayoutOptions });
+  const laidOut = useOverlayLaidOut(nestedPreview?.actors ?? null);
   const layoutActorsById = overlay ? actorsById : null;
   const actorId = selectedActorIds[0] ?? null;
   const actor = actorId ? (actorsById.get(actorId) ?? null) : null;
@@ -631,6 +635,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             return target ? componentLayoutAxes(target, component, (id) => layoutActorsById.get(id), laidOut) : null;
           }
         : undefined,
+      componentClipping: laidOut ? (targetId, component) => laidOut.clipping(targetId, component.id) : undefined,
       actorComponents: (targetId) =>
         ownersById.get(targetId)?.components
           ?? cableTargetComponents.get(targetId)
@@ -639,6 +644,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       actorVariableNames: () => saveGameVariableNames(owner.classId, classSaveGraphs, parentOf),
       componentVariableNames: (classId) => saveGameVariableNames(classId, classSaveGraphs, parentOf),
       sceneLayerClasses,
+      classAssetGuid,
       focusTargets,
       customEasingCurves,
       onPickActor: (componentId) => setConstraintTargetPick({ actorId: owner.id, componentId }),
@@ -801,6 +807,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     classSaveGraphs,
     parentOf,
     sceneLayerClasses,
+    classAssetGuid,
     focusTargets,
     customEasingCurves,
     templateOf,
@@ -1014,7 +1021,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const visibleSizeRows = overlay ? filterRows(layoutTransform.size, "Size") : [];
   const visibleSizeLimitRows = overlay ? filterRows(overlaySizeLimitPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Size Limits") : [];
   const visibleZOrderRows = overlay ? filterRows(layoutTransform.zOrder, "Order") : [];
-  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors), "Container") : [];
+  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors, laidOut ? (id) => laidOut.clipping(id) : undefined), "Container") : [];
   // Render Transform: drawn only, never laid out or hit (`render-transform-property-rows.ts`).
   const visibleRenderTransformRows = overlay && spatialActors.length > 0 ? filterRows(actorRenderTransformPropertyRows(spatialActors, updateSelectedActors,
     { scaleLink: linkedScale.link(`${scaleLinkKey.actor(actor.id)}/renderScale`) }), "Render Transform") : [];
@@ -1060,7 +1067,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         {visibleZOrderRows.length > 0 ? <PropertyGrid title="Order" rows={visibleZOrderRows} data-testid="actor-order-grid" /> : null}
         {visibleContainerRows.length > 0 ? <PropertyGrid title="Container" rows={visibleContainerRows} data-testid="actor-container-grid" /> : null}
         {visibleRenderTransformRows.length > 0 ? <PropertyGrid title="Render Transform" rows={visibleRenderTransformRows} data-testid="actor-render-transform-grid" /> : null}
-        {!multiSelection && walkAncestry(actor.classId, parentOf).includes("SceneLayerActorSwitcher") && matches("Scene Layer Actors Switcher Initial Index Defaults") ? <SceneLayerSwitcherFields classId={actor.classId} properties={actor.properties ?? {}} onChange={properties => updateActor(entry => ({ ...entry, properties }))} /> : null}
+        {!multiSelection && walkAncestry(actor.classId, parentOf).includes("SceneLayerActorSwitcher") && matches("Scene Layer Actors Switcher Initial Index Preview Entry Defaults") ? <SceneLayerSwitcherFields classId={actor.classId} properties={actor.properties ?? {}} preview={{ documentId, switcherId: actor.id }} onChange={properties => updateActor(entry => ({ ...entry, properties }))} /> : null}
         {!visibleTransformRows.length && !componentDetails.length
           ? noMatchingProperties
           : null}

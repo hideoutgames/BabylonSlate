@@ -6,7 +6,7 @@ import {
   NavMeshDebugOverlay,
   type EngineHandle,
 } from "@haptic/render";
-import { sceneLayerCameraFrame, type EnvironmentLightingSettings, type SerializedScene } from "@haptic/core";
+import { sceneLayerCameraFrame, type EnvironmentLightingSettings, type SceneLayerNestedPreview, type SerializedScene } from "@haptic/core";
 import { prefersReducedMotion } from "@haptic/editor-kit";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { usePlay } from "../context/play-context";
@@ -20,6 +20,7 @@ import {
 import { createCanvasResizeGuard, waitForCanvasSize } from "../lib/canvas-resize-guard";
 import { waitForSceneLoadingPaint } from "@haptic/render/scene-load-readiness";
 import { sceneViewportRenderSettings } from "../lib/scene-viewport-load";
+import { nestedPreviewDoubleTaps, previewPickOwner, withoutPreviewActors } from "../lib/scene-layer-nested-preview";
 import type { ViewportDropReady, ViewportSceneLoadState } from "./use-viewport-scene-load";
 
 export interface ViewportEngineDeps {
@@ -39,6 +40,10 @@ export interface ViewportEngineDeps {
   sceneRef: RefObject<SerializedScene | null>;
   dragStartSceneRef: RefObject<SerializedScene | null>;
   joystickLeaseRef: RefObject<(() => void) | null>;
+  /** The Scene Layer's nested preview content: a pick on it selects its owner, a marquee leaves it out. */
+  nestedPreviewRef: RefObject<SceneLayerNestedPreview | null>;
+  /** Opens a nested preview Class for editing: a double tap on its content. */
+  openNestedClassRef: RefObject<((classId: string) => void) | null>;
   /** Read when the Engine is created; a change alone does not recreate it. */
   renderSettingsKey: string;
   /** A change recreates the Engine, as do `reloadVersion` and `overlayTransformBox`. */
@@ -81,6 +86,8 @@ export function useViewportEngine({
   sceneRef,
   dragStartSceneRef,
   joystickLeaseRef,
+  nestedPreviewRef,
+  openNestedClassRef,
   renderSettingsKey,
   renderMode,
   reloadVersion,
@@ -119,6 +126,7 @@ export function useViewportEngine({
   const cameraPreviewFrameRateRef = useRef(cameraPreviewFrameRate);
   cameraPreviewFrameRateRef.current = cameraPreviewFrameRate;
   const [sharedEngine, setSharedEngine] = useState<AbstractEngine | null>(null);
+  const [nestedDoubleTaps] = useState(nestedPreviewDoubleTaps);
   const selectActorRef = useRef(selectActor);
   selectActorRef.current = selectActor;
   const setSelectedActorIdsRef = useRef(setSelectedActorIds);
@@ -198,9 +206,12 @@ export function useViewportEngine({
           ktx2BasePath: editorKtx2PublicBase(),
           dracoBasePath: editorDracoPublicBase(),
           meshoptBasePath: editorMeshoptPublicBase(),
-          onPickActor: (actorId, pick) =>
-            selectActorRef.current(actorId, pick?.additive === true),
-          onMarqueeSelect: (actorIds) => setSelectedActorIdsRef.current(actorIds),
+          onPickActor: (actorId, pick) => {
+            selectActorRef.current(previewPickOwner(nestedPreviewRef.current, actorId), pick?.additive === true);
+            const nestedClass = nestedDoubleTaps(nestedPreviewRef.current, actorId, performance.now());
+            if (nestedClass) openNestedClassRef.current?.(nestedClass);
+          },
+          onMarqueeSelect: (actorIds) => setSelectedActorIdsRef.current(withoutPreviewActors(nestedPreviewRef.current, actorIds)),
           onMarqueeMove: (rect) => setMarqueeRectRef.current(rect),
           dragSelectActive: () => dragSelectActiveRef.current,
           onDragSelectEnd: () => {

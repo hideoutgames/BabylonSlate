@@ -44,7 +44,7 @@ import { usePlay } from "../context/play-context";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
 import { useExtensionMenuItems } from "../components/use-extension-menu-items";
-import { ViewportJoystick } from "../components/viewport-joystick";
+import { ViewportJoystickOverlay } from "../components/viewport-joystick";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLoadingDialog } from "../components/scene-loading-dialog";
 import { isTestModeEnabled } from "@haptic/vfs";
@@ -73,6 +73,9 @@ import {
   type ViewportSceneLoadState,
 } from "./use-viewport-scene-load";
 import { useViewportEditorSync } from "./use-viewport-editor-sync";
+import { useNestedPreviewExpander } from "../lib/use-scene-layer-nested-preview";
+import { sceneWithNestedPreview } from "../lib/scene-layer-nested-preview";
+import { useOpenClassAsset } from "../lib/use-open-class-asset";
 import {
   installViewportTestHost,
   publishViewportRenderDiagnostics,
@@ -101,10 +104,10 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const activeDocumentId = useActiveDocumentId();
   const {
     selectedActorIds,
-    joystickEnabled,
     setFrameActorHandler,
     setViewportDropApi,
     setOverlayLayoutOptions,
+    overlayLayoutOptions,
   } = useSceneEditing();
   const {
     flySpeed,
@@ -270,6 +273,23 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const shownScene = useMemo(() => editorScene && timelineClip
     ? applyTimelineClipToScene(editorScene, timelineClip, Math.min(timelineClip.length, timelinePlayhead.get()), timelineUnkeyed)
     : editorScene, [editorScene, timelineClip, timelinePlayhead, timelineUnkeyed]);
+  // A Scene Layer draws the nested content Play realizes in it (Switcher entries, list items) as generated actors
+  // after the document's: the viewport lays them out and draws them as Play's, and the document never holds them.
+  const expandNested = useNestedPreviewExpander({ documentId, layoutOptions: overlayLayoutOptions });
+  const expandNestedRef = useRef(expandNested);
+  expandNestedRef.current = expandNested;
+  const shown = useMemo(() => shownScene && overlayTransformBox ? sceneWithNestedPreview(shownScene, expandNested) : null,
+    [shownScene, overlayTransformBox, expandNested]);
+  const nestedPreview = shown?.preview ?? null;
+  // Picks map through what the viewport last loaded: the rendered scene's preview, or a Timeline frame's.
+  const nestedPreviewRef = useRef(nestedPreview);
+  nestedPreviewRef.current = nestedPreview;
+  const viewportScene = shown?.scene ?? shownScene;
+  const openNestedClass = useOpenClassAsset();
+  const openNestedClassRef = useRef(openNestedClass);
+  openNestedClassRef.current = openNestedClass;
+  const contentScene = useMemo(() => scene && nestedPreview && nestedPreview.generated.length > 0
+    ? { ...scene, actors: [...scene.actors, ...nestedPreview.generated] } : scene, [scene, nestedPreview]);
   const brushStateRef = useRef<SceneBrushState | null>(null);
   const group = scene?.settings.foliageGroups?.find((entry) => entry.id === sceneTools.groupId);
   brushStateRef.current = {
@@ -434,6 +454,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     sceneRef,
     dragStartSceneRef,
     joystickLeaseRef,
+    nestedPreviewRef,
+    openNestedClassRef,
     renderSettingsKey,
     renderMode,
     reloadVersion,
@@ -538,7 +560,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   useViewportSceneLoad({
     scene,
     setOverlayLayoutOptions,
-    editorScene: shownScene,
+    contentScene,
+    editorScene: viewportScene,
     scenePath: doc?.ref.path,
     requestedRenderSettingsKey,
     renderSettingsKey,
@@ -568,16 +591,22 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const sceneAssetGuidRef = useRef<string | undefined>(undefined);
   sceneAssetGuidRef.current = doc?.ref.path ? assetRegistry?.getByPath?.(doc.ref.path)?.header.guid : undefined;
   const previewing = timelineClip !== null;
+  const overlayRef = useRef(overlayTransformBox);
+  overlayRef.current = overlayTransformBox;
   useEffect(() => {
     if (!previewing) return;
     return timelinePlayhead.subscribe(() => {
       const { editorScene: base, timelineClip: clip, timelineUnkeyed: unkeyed, sceneReady: ready } = previewRef.current;
       const handle = engineRef.current;
       if (!handle || !base || !clip || !ready || dragStartSceneRef.current || simulationDetachedRef.current) return;
-      handle.loadScene(
-        applyTimelineClipToScene(base, clip, Math.min(clip.length, timelinePlayhead.get()), unkeyed),
-        { sceneAssetGuid: sceneAssetGuidRef.current },
-      );
+      let frame = applyTimelineClipToScene(base, clip, Math.min(clip.length, timelinePlayhead.get()), unkeyed);
+      // The frame's own nested preview: a list a track scrolls shows the items of this frame's window.
+      if (overlayRef.current) {
+        const framed = sceneWithNestedPreview(frame, expandNestedRef.current);
+        frame = framed.scene;
+        nestedPreviewRef.current = framed.preview;
+      }
+      handle.loadScene(frame, { sceneAssetGuid: sceneAssetGuidRef.current });
     });
   }, [previewing, timelinePlayhead]);
 
@@ -725,30 +754,24 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
           className="pointer-events-none h-[180px] w-[320px] shrink-0 rounded-md border border-border bg-black object-contain"
         />
       </div>
-      {joystickEnabled ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-start p-4">
-          <div className="pointer-events-auto">
-            <ViewportJoystick
-              speed={flySpeed}
-              onFly={(forward, right) => {
-                const navigation = engineRef.current?.editor?.navigation;
-                if (navigation) applyViewportJoystickSteer(navigation, forward, right);
-              }}
-              onActiveChange={(active) => {
-                const scheduler = engineRef.current?.scheduler;
-                if (!scheduler) return;
-                if (active) {
-                  joystickLeaseRef.current ??=
-                    scheduler.acquireContinuous("viewport-joystick");
-                } else {
-                  joystickLeaseRef.current?.();
-                  joystickLeaseRef.current = null;
-                }
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
+      <ViewportJoystickOverlay
+        speed={flySpeed}
+        onFly={(forward, right) => {
+          const navigation = engineRef.current?.editor?.navigation;
+          if (navigation) applyViewportJoystickSteer(navigation, forward, right);
+        }}
+        onActiveChange={(active) => {
+          const scheduler = engineRef.current?.scheduler;
+          if (!scheduler) return;
+          if (active) {
+            joystickLeaseRef.current ??=
+              scheduler.acquireContinuous("viewport-joystick");
+          } else {
+            joystickLeaseRef.current?.();
+            joystickLeaseRef.current = null;
+          }
+        }}
+      />
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
       <SceneLoadingDialog
         open={sceneLoad.open}

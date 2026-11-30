@@ -59,6 +59,17 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 
 The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
 
+## Nested Classes in the editor
+
+The Scene Layer viewport and a Scene Layer Actor's **Prefab** draw what Play shows inside a Switcher or a list when the game starts, laid out exactly as Play lays it out:
+
+- A Switcher shows the entry its **Initial Index** picks. To look at another entry, choose it in the Switcher's **Preview Entry** row in the **Inspector**. Preview Entry only changes the editor view: it is not saved, does not mark the layer as changed, and Play still starts with **Initial Index**.
+- A 2D Virtualized List or Grid shows the items its window holds at its **Scroll X** and **Scroll Y**, up to 50, each with its **Item Class**'s own settings, since item data only exists in Play.
+- Content nested deeper (a list inside a Switcher entry, a Switcher inside a list item) shows too, with the same limits Play has, up to 1,000 nested elements in one view.
+- While a **Timeline** clip plays or you scrub it, each frame shows what that frame's Switchers and lists hold.
+
+This content belongs to its Class. It is not listed in the **Outliner** and is never saved into the layer. Clicking it selects the Switcher or list that shows it, and a drag selection leaves it out. To change it, double-click it in the viewport, or use the open button beside the entry's Class row or the **Item Class** row, to open its Class. Edits to the Class, its parent Classes and the assets it uses show in every layer as you make them.
+
 ## Elements inside elements
 
 An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
@@ -98,6 +109,26 @@ The **Slot** rows of the **Inspector** depend on the parent:
 - An element that places children shows a **Container** group. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height (their fields show that size and say what sets it, as they do on an axis a Fill slot sets; a free one's **Scale** shows the scale it is drawn at), so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size. Off by default.
 - A [2D Rich Text](../components/2d-rich-text.md) with **Size To Revealed** asks for the size of its revealed part while it reveals, so a Size To Content button around it grows as the letters type out.
 
+### Clipping
+
+A child can draw outside its parent: a title longer than its panel, or a child pushed past the edge by its margins. The **Clipping** row in the **Container** group decides whether it shows there, as Unreal's widget Clipping does.
+
+| Setting | Description |
+| --- | --- |
+| Inherit | Does what the container holding this one does. A container at the top, inside no other, allows overflow. Default. |
+| Allow Overflow | Children may draw outside this element. |
+| Clip | Everything this element holds, its children and everything inside them, draws only inside its rectangle, like a mask: a title longer than the panel is cut off at the panel's edges. |
+
+- When the row is **Inherit**, the row says what it inherits: **Inherits Clip** or **Inherits Allow Overflow**. So an Inherit button inside a Clip panel clips its own label to the button.
+- Clip cuts at the element's whole rectangle; **Padding** only places the children and does not move the edge.
+- The element's own panel, texture or material is never clipped by its own setting.
+- Clips add up: inside a Clip panel, a child set to **Allow Overflow** still cannot draw outside that panel. It only adds no clip of its own.
+- Clipping never changes a size or a place: Size To Content, Fill, scroll limits and the layout stay the same, whatever the setting.
+- What is clipped away cannot be tapped or clicked, in the game or in the editor: a tap there selects what is visibly there instead, and a selection box picks an element only if it covers some of its visible part. Selected, for example from the **Outliner**, a child keeps its whole selection outline, even where its drawing is cut off.
+- A render transform moves what draws, not the clip: a Clip element with a render transform still clips to its untransformed rectangle.
+- Panels, buttons, textures, materials, Post Processing Panels, form controls, and Vertical, Horizontal and Overlay Boxes and Safe Areas have the row. A layout box shows it on its component card. A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask Panel](../components/2d-mask-panel.md), [2D Virtualized List](../components/2d-virtualized-list.md) or [2D Virtualized Grid](../components/2d-virtualized-grid.md) always clips and has no row; a container set to Inherit inside one of them, or inside an actor with a [2D Mask](../components/2d-mask.md), clips.
+- Scripts read it with [Get Layout Container](../scripting/class/get-layout-container.md) and change it with [Set Clipping](../scripting/class/set-clipping.md).
+
 ### Editing placed elements
 
 - A placed element's **Inspector** shows Slot, Size, Size Limits and Z-Order, and no Position, Rotation or Scale.
@@ -105,7 +136,7 @@ The **Slot** rows of the **Inspector** depend on the parent:
 - In the viewport such a child shows only an outline when selected: it has no handles and cannot be dragged, since its parent places and sizes it. Tapping it still selects, and dragging over it pans or, after a hold, selects with a box. With free actors selected too, the box and its handles act on the free ones and the placed ones keep just their outline. **Drop** leaves placed children where they are. While you resize the parent, its children are laid out again at each step.
 - Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again.
 - A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has its Container rows; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.
-- Scripts read and change all of this on a Scene Layer actor or a 2D component with [Get Layout Slot](../scripting/class/get-layout-slot.md), [Set Slot Alignment](../scripting/class/set-slot-alignment.md), [Set Slot Margin](../scripting/class/set-slot-margin.md), [Set Slot Size](../scripting/class/set-slot-size.md), [Get Layout Container](../scripting/class/get-layout-container.md), [Set Container Padding](../scripting/class/set-container-padding.md), [Set Size To Content](../scripting/class/set-size-to-content.md), [Get Size Limits](../scripting/class/get-size-limits.md) and [Set Size Limits](../scripting/class/set-size-limits.md). The layer is laid out again after each change.
+- Scripts read and change all of this on a Scene Layer actor or a 2D component with [Get Layout Slot](../scripting/class/get-layout-slot.md), [Set Slot Alignment](../scripting/class/set-slot-alignment.md), [Set Slot Margin](../scripting/class/set-slot-margin.md), [Set Slot Size](../scripting/class/set-slot-size.md), [Get Layout Container](../scripting/class/get-layout-container.md), [Set Container Padding](../scripting/class/set-container-padding.md), [Set Size To Content](../scripting/class/set-size-to-content.md), [Set Clipping](../scripting/class/set-clipping.md), [Get Size Limits](../scripting/class/get-size-limits.md) and [Set Size Limits](../scripting/class/set-size-limits.md). The layer is laid out again after each change.
 - In Play, text is measured from the same fonts the game draws with, so a layer lays out as it does in the editor.
 
 ## Render Transform
@@ -126,7 +157,7 @@ The values apply in this order around the pivot: Scale, then Shear, then Rotatio
 - Taps and clicks hit the untransformed rectangle too. A button drawn moved away by its render transform still answers where it would be without it, and not where it is drawn. In the editor, selecting and the selection box use that rectangle as well.
 - An actor's render transform carries everything attached to it, its components and child actors, which add their own on top. A component's render transform moves only that component and the components attached beneath it.
 - A layout box component (Vertical, Horizontal, Overlay and Scroll Box, Mask Panel, Safe Area, Virtualized List and Grid) draws nothing itself: its render transform moves everything it holds as one, about the box's own rectangle (Pivot is a fraction of the box). That is the components attached beneath it and, for the actor's own box, the child actors it places, every item of a virtualized list or grid included. What it holds adds its own render transform on top, and a box inside a box adds the inner box's. A child actor follows only the boxes it is placed in, never a visual component's render transform.
-- A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask](../components/2d-mask.md) or [2D Mask Panel](../components/2d-mask-panel.md) still clips its contents to its own untransformed rectangle, also when the box itself has a render transform: clipping never turns or slants.
+- A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask](../components/2d-mask.md), [2D Mask Panel](../components/2d-mask-panel.md) or a container set to [Clip](#clipping) still clips its contents to its own untransformed rectangle, also when it has a render transform itself: clipping never turns or slants.
 - A [Post Processing Panel](../components/post-processing-panel.md) whose actor, or an actor above it, has a render transform draws its processed picture moved, turned, scaled and slanted as one with its content: the effect covers the transformed rectangle. The panel component's own **Render Transform** transforms the same picture: everything on its actor and under it, about the panel's rectangle.
 - Actors with 3D meshes on a layer are moved, turned, scaled and slanted the same way on the layer's plane.
 - A negative Scale that mirrors the element does not mirror its render transform: Rotation still turns counter-clockwise on screen, and Pivot 0, 0 is still the top-left corner as the element is drawn.

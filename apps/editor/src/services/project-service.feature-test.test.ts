@@ -5,7 +5,11 @@ import {
   componentRenderTransformOf,
   isIdentityRenderTransform,
   isOverlaySlotBoxClass,
+  normalizeOverlayLayoutContainer,
   overlayActorRootBox,
+  overlayContainerClipping,
+  overlayLayoutKey,
+  resolveOverlayLayout,
   resolvedOverlayActorSlot,
   overlaySlotParent,
   PLAY_FRAME_CAP_DISPLAY,
@@ -328,6 +332,29 @@ describe("FeatureTest starter", () => {
       }
     }
     expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true, weighted: true, sizedToContent: true, revealed: true, limited: true });
+  });
+
+  it("clips a Clip panel's overflowing title beside an Allow Overflow twin, and an Inherit container inside a Clip one", async () => {
+    const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
+    const shown = { clipped: false, overflowing: false, inherited: false };
+    for (const layer of layers) {
+      const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
+      const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+      for (const actor of layer.actors) {
+        const parent = overlaySlotParent(actor, (id) => byId.get(id));
+        const holder = parent ? layout.entries.get(parent.id) : undefined;
+        if (!parent || !holder) continue;
+        for (const component of actor.components.filter((entry) => entry.classId === "2DTextComponent")) {
+          const drawn = layout.entries.get(overlayLayoutKey(actor.id, component.id));
+          if (!drawn || drawn.rect.width <= holder.rect.width) continue;
+          if (holder.clipping === "clip" && drawn.clip && drawn.clip.width <= holder.rect.width + 1e-6) shown.clipped = true;
+          if (holder.clipping === "overflow" && !drawn.clip) shown.overflowing = true;
+        }
+        if (overlayContainerClipping(normalizeOverlayLayoutContainer(actor.layoutContainer)) === "inherit" && layout.entries.get(actor.id)?.clipping === "clip" &&
+          normalizeOverlayLayoutContainer(parent.layoutContainer)?.clipping === "clip") shown.inherited = true;
+      }
+    }
+    expect(shown).toEqual({ clipped: true, overflowing: true, inherited: true });
   });
 
   it("draws an actor's Render Transform over its child, a component's own, a layout box's over what it places, and tweens one from a Class", async () => {

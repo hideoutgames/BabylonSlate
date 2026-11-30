@@ -143,6 +143,8 @@ export * from "./dynamic-runtime-mesh";
 export * from "./joystick2d";
 export * from "./ui-controls2d";
 export * from "./overlay-containers";
+export * from "./scene-layer-actor-switcher";
+export * from "./scene-layer-nested-preview";
 export * from "./overlay-visual-style";
 
 export * from "./save-game-rpc";

@@ -521,7 +521,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             });
           }}
         />
-        {walkAncestry(parentClass ?? "Actor", parentOf).includes("SceneLayerActorSwitcher") ? <SceneLayerSwitcherFields classId={selfClassId} properties={defaults.properties ?? {}} onChange={properties => persistGraph({ ...classGraph, actorDefaults: { ...defaults, properties } })} /> : null}
+        {walkAncestry(parentClass ?? "Actor", parentOf).includes("SceneLayerActorSwitcher") ? <SceneLayerSwitcherFields classId={selfClassId} properties={defaults.properties ?? {}} preview={{ documentId: classDoc.id, switcherId: PREFAB_ROOT_ID }} onChange={properties => persistGraph({ ...classGraph, actorDefaults: { ...defaults, properties } })} /> : null}
         {walkAncestry(parentClass ?? "Actor", parentOf).includes("GameInstance") ? (
           <GameInstanceDefaultsGrid
             parentClass={parentClass ?? "GameInstance"}

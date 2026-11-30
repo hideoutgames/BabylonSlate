@@ -1,5 +1,5 @@
 import {
-  isOverlayLayoutClass, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
+  isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
   overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
   OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema,
 } from "@haptic/core";
@@ -49,12 +49,13 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
     };
   }
   if (block === "container") {
+    const container = normalizeOverlayLayoutContainer(target.getVariable("layoutContainer"));
+    const clipping = overlayContainerClipping(container);
     if (isBox(target)) {
       const side = (key: string) => finite(target.getVariable(key)) ?? 0;
-      return { padding: { x: side("paddingLeft"), y: side("paddingTop"), z: side("paddingRight"), w: side("paddingBottom") }, sizeToContent: false };
+      return { padding: { x: side("paddingLeft"), y: side("paddingTop"), z: side("paddingRight"), w: side("paddingBottom") }, sizeToContent: false, clipping };
     }
-    const container = normalizeOverlayLayoutContainer(target.getVariable("layoutContainer"));
-    return { padding: { x: container?.paddingLeft ?? 0, y: container?.paddingTop ?? 0, z: container?.paddingRight ?? 0, w: container?.paddingBottom ?? 0 }, sizeToContent: container?.sizeToContent === true };
+    return { padding: { x: container?.paddingLeft ?? 0, y: container?.paddingTop ?? 0, z: container?.paddingRight ?? 0, w: container?.paddingBottom ?? 0 }, sizeToContent: container?.sizeToContent === true, clipping };
   }
   const limits = normalizeOverlayLayoutSize(target.getVariable("layoutSize"));
   // A limit that is not set reads as -1.
@@ -63,7 +64,7 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
 
 /**
  * Write `fields` of `target`'s layout block: for a slot `horizontalAlignment`, `verticalAlignment`, `margin`, `size`,
- * `fillWeight`; for a container `padding`, `sizeToContent`; for size limits the four limits (negative clears one).
+ * `fillWeight`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
  * Invalid values leave their field as it was. `write` stores a variable.
  */
 export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fields: Readonly<Record<string, unknown>>,
@@ -82,11 +83,15 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
   }
   if (block === "container") {
     const padding = vec4Of(fields.padding);
+    const container = plain(target.getVariable("layoutContainer"));
+    const clipping = (OVERLAY_CLIPPING_MODES as readonly unknown[]).includes(fields.clipping) ? fields.clipping : undefined;
+    if (clipping !== undefined) container.clipping = clipping;
     if (isBox(target)) {
       if (padding) for (const [key, value] of [["paddingLeft", padding.x], ["paddingTop", padding.y], ["paddingRight", padding.z], ["paddingBottom", padding.w]] as const) write(target, key, Math.max(0, value));
+      // A box keeps its Padding in its own properties and only its Clipping in the container block.
+      if (clipping !== undefined) write(target, "layoutContainer", normalizeOverlayLayoutContainer(container));
       return;
     }
-    const container = plain(target.getVariable("layoutContainer"));
     if (padding) Object.assign(container, { paddingLeft: padding.x, paddingTop: padding.y, paddingRight: padding.z, paddingBottom: padding.w });
     if (typeof fields.sizeToContent === "boolean") container.sizeToContent = fields.sizeToContent;
     write(target, "layoutContainer", normalizeOverlayLayoutContainer(container));

@@ -1,9 +1,11 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { EditorSessionState } from "../lib/editor-session-state";
@@ -53,5 +55,14 @@ export function useEditorSessionState(): EditorSessionState {
   if (shared) return shared;
   ownRef.current ??= new EditorSessionState();
   return ownRef.current;
+}
+/**
+ * The entries a document's Scene Layer Actor Switchers preview instead of the one Play starts with (Preview Entry),
+ * by Switcher id; re-renders when they change.
+ */
+export function useSwitcherPreviewEntries(documentId: string | null | undefined): ReadonlyMap<string, number> {
+  const store = useEditorSessionState();
+  const subscribe = useCallback((listener: () => void) => store.subscribePreviewEntries(listener), [store]);
+  return useSyncExternalStore(subscribe, () => store.loadPreviewEntries(documentId ?? ""));
 }
 /* eslint-enable react-refresh/only-export-components */

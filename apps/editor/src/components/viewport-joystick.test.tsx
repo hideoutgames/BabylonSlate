@@ -1,0 +1,98 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ViewportMode } from "@haptic/core";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
+import { receiveActiveAppSettingsUpdate, updateAppSettings } from "../context/app-settings-context";
+import { SceneEditingProvider, useSceneEditing } from "../context/scene-editing-context";
+import { patchEngineViewportPrefs } from "../lib/viewport-engine-prefs";
+import { ViewportJoystickOverlay } from "./viewport-joystick";
+
+let controls: ReturnType<typeof useSceneEditing>;
+function Controls() {
+  controls = useSceneEditing();
+  return null;
+}
+
+function renderOverlay(mode: ViewportMode, props: Partial<Parameters<typeof ViewportJoystickOverlay>[0]> = {}) {
+  return render(
+    <SceneEditingProvider initialViewportMode={mode}>
+      <Controls />
+      <ViewportJoystickOverlay onFly={() => {}} {...props} />
+    </SceneEditingProvider>,
+  );
+}
+
+const stick = () => screen.queryByTestId("viewport-joystick");
+
+describe("ViewportJoystickOverlay", () => {
+  beforeAll(() => {
+    // jsdom has no pointer capture.
+    HTMLElement.prototype.setPointerCapture = () => {};
+  });
+  afterEach(async () => {
+    cleanup();
+    await updateAppSettings((settings) => {
+      settings.viewportJoystickEnabled = true;
+      settings.viewportDisableJoystickIn2D = true;
+    });
+  });
+
+  it("hides the stick in 2D and shows it in 3D while Disable Joystick In 2D Views is on", () => {
+    renderOverlay("2d");
+    expect(stick()).toBeNull();
+    act(() => controls.setViewportMode("3d"));
+    expect(stick()).not.toBeNull();
+    act(() => controls.setViewportMode("2d"));
+    expect(stick()).toBeNull();
+    act(() => controls.setViewportMode("3d"));
+    expect(stick()).not.toBeNull();
+  });
+
+  it("shows the stick in 2D once the setting is off, applying the change live", () => {
+    renderOverlay("2d");
+    act(() => receiveActiveAppSettingsUpdate({ viewportDisableJoystickIn2D: false }));
+    expect(stick()).not.toBeNull();
+    act(() => receiveActiveAppSettingsUpdate({ viewportDisableJoystickIn2D: true }));
+    expect(stick()).toBeNull();
+  });
+
+  it("follows the Joystick Engine Setting in every open viewport, in 2D and 3D", async () => {
+    await updateAppSettings((settings) => {
+      settings.viewportDisableJoystickIn2D = false;
+    });
+    render(<>
+      <SceneEditingProvider initialViewportMode="3d"><ViewportJoystickOverlay onFly={() => {}} /></SceneEditingProvider>
+      <SceneEditingProvider initialViewportMode="2d"><ViewportJoystickOverlay onFly={() => {}} /></SceneEditingProvider>
+    </>);
+    expect(screen.queryAllByTestId("viewport-joystick")).toHaveLength(2);
+    // The toolbar's Viewport Settings > Joystick writes the setting this way.
+    await act(() => patchEngineViewportPrefs({ viewportJoystickEnabled: false }));
+    expect(screen.queryAllByTestId("viewport-joystick")).toHaveLength(0);
+    await act(() => patchEngineViewportPrefs({ viewportJoystickEnabled: true }));
+    expect(screen.queryAllByTestId("viewport-joystick")).toHaveLength(2);
+  });
+
+  it.each([
+    ["the viewport switches to 2D", () => controls.setViewportMode("2d")],
+    ["the Joystick is turned off", () => receiveActiveAppSettingsUpdate({ viewportJoystickEnabled: false })],
+  ])("ends a held drag when %s", (_case, hide) => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      const onFly = vi.fn();
+      const onActiveChange = vi.fn();
+      renderOverlay("3d", { onFly, onActiveChange });
+      act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -40 }));
+      expect(onActiveChange).toHaveBeenLastCalledWith(true);
+      act(() => vi.advanceTimersByTime(100));
+      expect(onFly).toHaveBeenCalled();
+      act(hide);
+      expect(stick()).toBeNull();
+      expect(onActiveChange).toHaveBeenLastCalledWith(false);
+      onFly.mockClear();
+      act(() => vi.advanceTimersByTime(100));
+      expect(onFly).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

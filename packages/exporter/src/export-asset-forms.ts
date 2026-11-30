@@ -95,7 +95,7 @@ function without(row: Row, keys: readonly string[]): Row {
  */
 const STRIPPED_FIELDS = {
   scene: ["script", "folders"],
-  sceneSettings: ["grid", "editorJoystickEnabled", "showNavmesh"],
+  sceneSettings: ["grid", "showNavmesh"],
   actor: ["folderId", "prefabGuid"],
   component: ["overrideKeys"],
   material: ["preview", "description"],

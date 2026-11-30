@@ -15,7 +15,7 @@ A new Scene starts in 3D with an empty actor, a skybox, a directional light and 
 
 - **3D**: drag with one finger or the mouse to look around, pinch or scroll to zoom, and use three fingers or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to fly. Turn on **Pivot Around Center** to orbit instead of looking.
 - **2D**: drag to pan, pinch or scroll to zoom. Hold, then drag, to box-select actors.
-- The on-screen **Joystick** moves the editor camera too.
+- The on-screen **Joystick** moves the editor camera too. It is one editor setting for every viewport: turn it on or off in **Viewport Settings** or in **Engine Settings > Viewport**. While **Disable Joystick In 2D Views** is on there (the default), it shows only in 3D.
 - To zoom without pinching, turn on **Viewport Zoom Buttons** in [Engine Settings > Accessibility](../editor/settings.md#accessibility): tap or hold **Zoom In** and **Zoom Out** in the viewport's bottom-right corner. They also appear in other viewports and in asset previews.
 - Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name renames it.
 
@@ -41,7 +41,7 @@ See [Touch Gestures](../start/gestures.md) for the full list.
 
 As you zoom out, the grid fades its finest lines and adds coarser ones every 10, 100 and 1,000 cells, so it stays readable from up close to far above the scene. The red line is the X axis and the blue line the Z axis (green Y in 2D).
 
-**Camera Speed** (default 8 units per second), **Drop Distance** (default 10,000 units), **Place On Surfaces** (default on), **Placement Trace Distance** (default 25 units) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
+**Camera Speed** (default 8 units per second), **Joystick** (default on), **Disable Joystick In 2D Views** (default on), **Drop Distance** (default 10,000 units), **Place On Surfaces** (default on), **Placement Trace Distance** (default 25 units) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
 
 ## Scene Settings
 
@@ -56,7 +56,6 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 | Environment | Background colour. |
 | Fog | Distance fog, with **Fog Mode**, **Fog Color** and its distance or density settings. See [Sky and Fog](../graphics/sky-and-fog.md). |
 | Default Camera | The placed actor Play looks through when the scene starts; **None** starts on the Layer Camera. See [Cameras](../graphics/cameras.md#choose-the-camera-in-view). |
-| Joystick | Shows the on-screen joystick for the editor camera. |
 | Gravity | Default 0, −9.81, 0. |
 | Grid Snap, Grid Size, Grid Subdivisions | The snap distance for moving actors, the distance between major grid lines, and how many minor cells each grid cell is split into. The same as the viewport toolbar's grid settings. |
 | Layer Camera Location, Layer Camera Width, Layer Camera Height | Where the scene's [Layer Camera](../graphics/cameras.md#layer-camera) starts and the area it frames, shown as the orange outline in 2D. Default 0, 0 and 16 × 9. |

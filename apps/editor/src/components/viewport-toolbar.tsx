@@ -98,7 +98,7 @@ export function ViewportToolbar({
   const { applySceneChange } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const doc = useOpenDocument(documentId);
-  const { flySpeed, gridSize, snapTranslate, snapRotateDeg, snapScale, showFps } =
+  const { flySpeed, gridSize, snapTranslate, snapRotateDeg, snapScale, showFps, joystickEnabled } =
     useEditorViewportPrefs();
   const [numberPrompt, setNumberPrompt] = useState<null | "grid" | "camera">(
     null,
@@ -122,8 +122,6 @@ export function ViewportToolbar({
     setGizmoSpace,
     snapEnabled,
     setSnapEnabled,
-    joystickEnabled,
-    setJoystickEnabled,
     gridVisible,
     setGridVisible,
     navmeshVisible,
@@ -175,14 +173,9 @@ export function ViewportToolbar({
     }
   };
 
+  /** The Joystick Engine Setting: every viewport and Engine Settings read the same value. */
   const toggleJoystick = (enabled: boolean) => {
-    setJoystickEnabled(enabled);
-    if (scene && scene.settings.editorJoystickEnabled !== enabled) {
-      void applySceneChange(documentId, {
-        ...scene,
-        settings: { ...scene.settings, editorJoystickEnabled: enabled },
-      });
-    }
+    void patchEngineViewportPrefs({ viewportJoystickEnabled: enabled });
   };
 
   const toggleSnap = (enabled: boolean) => {

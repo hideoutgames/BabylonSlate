@@ -115,7 +115,6 @@ export const SCENE_RENDER_SETTING_OWNERS = {
   gravity: "non-rendering",
   physicsWorld: "non-rendering",
   grid: "non-rendering",
-  editorJoystickEnabled: "non-rendering",
   showNavmesh: "non-rendering",
   foliageGroups: "non-rendering",
   layerPhysicsEnabled: "non-rendering",

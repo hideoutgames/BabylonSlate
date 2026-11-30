@@ -4,6 +4,27 @@ export const OVERLAY_CONTAINER_CLASSES = ["2DVirtualizedListComponent", "2DVirtu
 const OVERLAY_VIRTUAL_ITEM_LIMIT = 2048;
 export type OverlaySafeAreaInsets = { left: number; right: number; top: number; bottom: number };
 export type VirtualizedItem = { containerId: string; index: number };
+/** How many virtualized items may hold one another (a list's item holding a list, …); deeper containers realize nothing. */
+export const OVERLAY_VIRTUALIZED_NESTING_LIMIT = 16;
+/** The most realized virtualized items one Scene Layer holds at once. */
+export const OVERLAY_VIRTUALIZED_LAYER_ITEM_LIMIT = 8192;
+/**
+ * Whether a virtualized container realizes items of `itemClassId` under an owner whose ancestry (the owner included)
+ * holds `virtualizedDepth` virtualized items and the Classes `ancestorClassIds`: an item Class never realizes inside
+ * itself, so a Class whose list shows that Class draws nothing at the repeating level.
+ */
+export function overlayVirtualizedItemsRealize(itemClassId: string, virtualizedDepth: number, ancestorClassIds: ReadonlySet<string>): boolean {
+  return virtualizedDepth < OVERLAY_VIRTUALIZED_NESTING_LIMIT && !!itemClassId && !ancestorClassIds.has(itemClassId);
+}
+/**
+ * The virtualized item an editor document's actor stands for, from its `itemIndex` and `virtualizedContainerId`
+ * properties (the variables Play's items carry): the editor's generated preview items.
+ */
+export function serializedVirtualizedItem(properties: Readonly<Record<string, unknown>> | undefined): VirtualizedItem | undefined {
+  const index = properties?.itemIndex, containerId = properties?.virtualizedContainerId;
+  return typeof index === "number" && Number.isSafeInteger(index) && index >= 0 && typeof containerId === "string"
+    ? { containerId, index } : undefined;
+}
 export function isVirtualizedOverlayClass(classId: string): boolean {
   return classId === "2DVirtualizedListComponent" || classId === "2DVirtualizedGridComponent";
 }
@@ -24,7 +45,11 @@ export function parseOverlayContainerProperties(value: Record<string, unknown> =
   };
 }
 export type VirtualizedOverlayWindow = {
-  first: number; end: number; count: number; columns: number;
+  /** The realized half-open range: the visible items plus the overscan. */
+  first: number; end: number;
+  /** The items the viewport shows, without the overscan. */
+  visibleFirst: number; visibleEnd: number;
+  count: number; columns: number;
   contentWidth: number; contentHeight: number; scrollX: number; scrollY: number;
 };
 /** Half-open range; touching a viewport edge does not allocate another item. */
@@ -47,5 +72,11 @@ export function virtualizedOverlayWindow(classId: string, properties: Record<str
   const visibleCount = Math.ceil((offset + extent) / step) * stride - visibleFirst;
   const spare = Math.max(0, OVERLAY_VIRTUAL_ITEM_LIMIT - visibleCount);
   const first = Math.min(count, Math.max(startRow * stride, visibleFirst - Math.floor(spare / 2)));
-  return { first, end: width <= 0 || height <= 0 ? first : Math.min(count, endRow * stride, first + OVERLAY_VIRTUAL_ITEM_LIMIT), count, columns, contentWidth, contentHeight, scrollX, scrollY };
+  const empty = width <= 0 || height <= 0;
+  const shownFirst = Math.min(count, Math.max(0, visibleFirst));
+  return {
+    first, end: empty ? first : Math.min(count, endRow * stride, first + OVERLAY_VIRTUAL_ITEM_LIMIT),
+    visibleFirst: shownFirst, visibleEnd: empty ? shownFirst : Math.max(shownFirst, Math.min(count, visibleFirst + visibleCount)),
+    count, columns, contentWidth, contentHeight, scrollX, scrollY,
+  };
 }

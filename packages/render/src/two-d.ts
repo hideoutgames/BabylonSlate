@@ -1,5 +1,6 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { actorMeshName } from "./picking";
 
@@ -69,7 +70,7 @@ export function meshNamesInCanvasRect(
   rect: CanvasRect,
   width: number,
   height: number,
-  options: { includeInvisible?: boolean } = {},
+  options: { includeInvisible?: boolean; accept?: (mesh: AbstractMesh) => boolean } = {},
 ): string[] {
   scene.updateTransformMatrix();
   const hits: string[] = [];
@@ -84,7 +85,7 @@ export function meshNamesInCanvasRect(
       width,
       height,
     );
-    if (point && rectContains(rect, point)) {
+    if (point && rectContains(rect, point) && (!options.accept || options.accept(mesh))) {
       hits.push(actorMeshName(mesh));
     }
   }
