@@ -39,8 +39,8 @@ export async function readLibraryDefaults(storage: ProjectStorage): Promise<Reco
   return defaults;
 }
 
-export function writeLibraryDefaults(storage: ProjectStorage, defaults: Record<string, boolean>): Promise<void> {
-  return storage.writeText(LIBRARY_DEFAULTS_FILE, JSON.stringify(defaults));
+export async function writeLibraryDefaults(storage: ProjectStorage, defaults: Record<string, boolean>): Promise<void> {
+  await storage.writeText(LIBRARY_DEFAULTS_FILE, JSON.stringify(defaults));
 }
 
 /** A file's bytes before an import, or `null` when it does not exist yet. */

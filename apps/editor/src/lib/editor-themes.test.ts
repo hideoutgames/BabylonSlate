@@ -93,10 +93,26 @@ describe("editor themes", () => {
       expect(contrast(colors.foreground, colors.card), `${name} text`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(colors["muted-foreground"], colors.card), `${name} muted text`).toBeGreaterThanOrEqual(3);
       expect(contrast(colors["primary-foreground"], colors.primary), `${name} primary`).toBeGreaterThanOrEqual(4.5);
+      // The code editor sits on the background: Rider's colors, moved just enough where a theme needs it.
+      for (const key of THEME_COLOR_KEYS.filter((entry) => entry.startsWith("code-") && entry !== "code-bracket-match")) {
+        expect(contrast(colors[key], colors.background), `${name} ${key}`).toBeGreaterThanOrEqual(key === "code-comment" ? 3 : 4.5);
+      }
       for (const key of THEME_COLOR_KEYS.filter((entry) => entry.startsWith("node-") && entry !== "node-title-foreground")) {
         expect(contrast(colors["node-title-foreground"], colors[key]), `${name} ${key}`).toBeGreaterThanOrEqual(3);
       }
     }
+  });
+
+  it("gives dark themes Rider Dark's code colors and light ones Rider Light's, adjusted only where they lack contrast", () => {
+    const byId = (id: string) => BUILT_IN_EDITOR_THEMES.find((theme) => theme.id === id)!.colors;
+    // Rider Dark reads on Dracula as it is.
+    expect(byId("dracula")["code-keyword"]).toBe("#6c95eb");
+    expect(byId("dracula")["code-function"]).toBe("#39cc9b");
+    // Rider Light's keyword and comment read on Solarized Light as they are; its property color is darkened.
+    expect(byId("solarized-light")["code-type"]).toBe("#6b2fba");
+    expect(byId("solarized-light")["code-comment"]).toBe("#248700");
+    expect(byId("solarized-light")["code-property"]).not.toBe("#0093a1");
+    expect(byId("haptic-white")["code-text"]).toBe("#202020");
   });
 
   it("marks light themes so native controls follow them", () => {

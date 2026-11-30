@@ -38,6 +38,7 @@ import { JOURNAL_FLUSH_DELAY_MS } from "../lib/journal-buffer";
 import { registerNavBakeSaveFlush } from "../lib/nav-bake-save";
 import { registerAudioReverbSaveFlush } from "../lib/audio-reverb-bake";
 import { setEditorQuiet } from "../lib/editor-quiet";
+import { receiveActiveAppSettingsUpdate } from "./app-settings-context";
 import { subscribeEditorViewportFrameHold } from "../lib/editor-frame-hold";
 import { onEncodeQueuePause } from "../services/encode-queue-pause";
 import type { OpenDocument } from "../services/document-service";
@@ -2378,23 +2379,51 @@ describe("DocumentProvider closed document history", () => {
     }
   });
 
+  it("auto-saves at this device's Auto-Save Interval, not a fixed two minutes", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    act(() => receiveActiveAppSettingsUpdate({ autoSave: true, autoSaveIntervalMinutes: 5 }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 2)));
+      await act(() => vi.advanceTimersByTimeAsync(299_000));
+      expect(documents().autoSaveStatus).toBeNull();
+      expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([MAIN_SCENE_ID]);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state !== "saved"; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+      expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+      expect(documents().dirtyDocuments).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+      receiveActiveAppSettingsUpdate({ autoSave: true, autoSaveIntervalMinutes: 2 });
+    }
+  });
+
   it("saves nothing on its own with Auto-Save off, and starts a new interval when it is turned back on", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     await act(() => actions.saveAll());
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      // The interval this edit starts is dropped when Auto-Save is turned off.
+      // The interval this edit starts is dropped when Auto-Save is turned off in Engine Settings.
       await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 2)));
-      act(() => actions.updateProjectSettings({ autoSave: false }));
+      act(() => receiveActiveAppSettingsUpdate({ autoSave: false }));
       await act(() => vi.advanceTimersByTimeAsync(300_000));
       await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 1)));
       await act(() => vi.advanceTimersByTimeAsync(300_000));
       expect(documents().autoSaveStatus).toBeNull();
       expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([MAIN_SCENE_ID]);
-      expect(documents().projectDirty).toBe(true);
+      // A device setting: the project itself has nothing new to save.
+      expect(documents().projectDirty).toBe(false);
 
-      act(() => actions.updateProjectSettings({ autoSave: true }));
+      // Turned back on with the project still open: a new interval starts, without another edit.
+      act(() => receiveActiveAppSettingsUpdate({ autoSave: true }));
       await act(() => vi.advanceTimersByTimeAsync(119_000));
       expect(documents().autoSaveStatus).toBeNull();
       await act(() => vi.advanceTimersByTimeAsync(1_000));
@@ -2406,9 +2435,9 @@ describe("DocumentProvider closed document history", () => {
       }
       expect(documents().autoSaveStatus).toEqual({ state: "saved" });
       expect(documents().dirtyDocuments).toHaveLength(0);
-      expect(documents().projectDirty).toBe(false);
     } finally {
       vi.useRealTimers();
+      receiveActiveAppSettingsUpdate({ autoSave: true, autoSaveIntervalMinutes: 2 });
     }
   });
 
@@ -2734,15 +2763,15 @@ describe("DocumentProvider unsaved new assets", () => {
 
   it("writes no new asset with Auto-Save off, and starts a new interval when it is turned on or the interval changes", async () => {
     try {
-      const { actions, stats, disk } = await withAutoSavedDefinition((actions) => actions.updateProjectSettings({ autoSave: false }));
+      const { stats, disk } = await withAutoSavedDefinition(() => act(() => receiveActiveAppSettingsUpdate({ autoSave: false })));
       await act(() => vi.advanceTimersByTimeAsync(600_000));
       expect(documents().autoSaveStatus).toBeNull();
       expect(await disk.exists(stats.path)).toBe(false);
 
-      act(() => actions.updateProjectSettings({ autoSave: true }));
+      act(() => receiveActiveAppSettingsUpdate({ autoSave: true }));
       await act(() => vi.advanceTimersByTimeAsync(60_000));
       // A five-minute interval replaces the two-minute one that had a minute left.
-      act(() => actions.updateProjectSettings({ autoSaveIntervalMs: 300_000 }));
+      act(() => receiveActiveAppSettingsUpdate({ autoSaveIntervalMinutes: 5 }));
       await act(() => vi.advanceTimersByTimeAsync(299_000));
       expect(documents().autoSaveStatus).toBeNull();
       expect(await disk.exists(stats.path)).toBe(false);
@@ -2753,6 +2782,7 @@ describe("DocumentProvider unsaved new assets", () => {
       expect(documents().unsavedAssets).toEqual([]);
     } finally {
       vi.useRealTimers();
+      receiveActiveAppSettingsUpdate({ autoSave: true, autoSaveIntervalMinutes: 2 });
     }
   });
 

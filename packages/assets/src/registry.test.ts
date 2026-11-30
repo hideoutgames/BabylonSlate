@@ -713,8 +713,9 @@ describe("AssetRegistry", () => {
     const writeBinary = storage.writeBinary.bind(storage);
     // The cancel lands after the GLB's first asset file is written.
     vi.spyOn(storage, "writeBinary").mockImplementation(async (path, bytes) => {
-      await writeBinary(path, bytes);
+      const written = await writeBinary(path, bytes);
       if (path.endsWith(".hasset")) controller.abort();
+      return written;
     });
 
     await expect(registry.importFile("project", "", "crate.glb", buildMinimalGlbFixture(), { signal: controller.signal }))

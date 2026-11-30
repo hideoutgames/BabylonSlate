@@ -41,7 +41,6 @@ export type DockviewDocumentKind =
   | "audio-channel"
   | "sound-attenuation"
   | "camera-shake"
-  | "code"
   | "particle-emitter"
   | "particle-graph"
   | "particle-system"
@@ -97,7 +96,6 @@ const DOCKVIEW_KINDS = new Set<DockviewDocumentKind>([
   "audio-channel",
   "sound-attenuation",
   "camera-shake",
-  "code",
   "particle-emitter",
   "particle-graph",
   "particle-system",
@@ -191,7 +189,6 @@ const DOCK_PRIMARY_PANEL: Record<DockviewDocumentKind, string> = {
   "audio-channel": "audio-channel-details",
   "sound-attenuation": "sound-attenuation-details",
   "camera-shake": "camera-shake-preview",
-  code: "code-source",
   "particle-emitter": "particle-emitter-preview",
   "particle-graph": "particle-graph-canvas",
   "particle-system": "particle-system-preview",
@@ -1130,11 +1127,6 @@ const CAMERA_SHAKE_WINDOWS: DockWindowDefinition[] = [
   },
 ];
 
-/** A Code asset: one window, its source (everything about the class is written there). */
-const CODE_WINDOWS: DockWindowDefinition[] = [
-  { id: "code-source", component: "code-source", title: "Code" },
-];
-
 /**
  * The State Machine canvas (Graph) and the Animation Object script share the centre group as tabs. The Preview stacks
  * above the Inspector and Preview Values under Variables, so the centre keeps its width.
@@ -1365,9 +1357,6 @@ export function listDockWindows(
   }
   if (kind === "camera-shake") {
     return CAMERA_SHAKE_WINDOWS;
-  }
-  if (kind === "code") {
-    return CODE_WINDOWS;
   }
   if (isAnimGraphDocumentKind(kind)) {
     return ANIM_GRAPH_WINDOWS;

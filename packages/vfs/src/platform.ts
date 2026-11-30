@@ -79,7 +79,8 @@ export interface ElectronProjectBridge {
   releaseFolder(): Promise<void>;
   readBinary(path: string): Promise<ArrayBuffer>;
   readBinaryRange(path: string, offset: number, length: number, expectedRevision?: string): Promise<Omit<import("@haptic/core").StorageRangeRead, "bytes"> & { bytes: ArrayBuffer; error?: string; errorCode?: "source-revision-changed" | "not-found" }>;
-  writeBinary(path: string, data: ArrayBuffer): Promise<void>;
+  /** `expectedRevision` as `StorageWriteOptions.expectedRevision`; resolves the written revision. */
+  writeBinary(path: string, data: ArrayBuffer, expectedRevision: string | null | undefined): Promise<import("@haptic/core").StorageWriteResult>;
   exists(path: string): Promise<boolean>;
   readdir(path: string): Promise<DirEntry[]>;
   /** Staged write files directly in `path` (`NodeStorageAdapter.listStagedWrites`). */

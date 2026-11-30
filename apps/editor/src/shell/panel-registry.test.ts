@@ -42,7 +42,6 @@ const KINDS = Object.keys({
   "audio-channel": true,
   "sound-attenuation": true,
   "camera-shake": true,
-  code: true,
   "particle-emitter": true,
   "particle-graph": true,
   "particle-system": true,

@@ -70,6 +70,11 @@ import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { type DockviewDocumentKind } from "../shell/window-catalog";
 import { parseSceneDocumentLayout, type SceneMode } from "../shell/scene-document-layout";
 
+// A Code tab is its code editor, with no windows; it loads CodeMirror and the TypeScript tools when first opened.
+const CodeAssetEditor = lazy(() =>
+  import("./code-asset-editor").then((module) => ({ default: module.CodeAssetEditor })),
+);
+
 // A Text Editor tab loads its page (and CodeMirror) when first opened, never with the Editor route.
 const TextEditorWorkspace = lazy(() =>
   import("./text-editor-workspace").then((module) => ({ default: module.TextEditorWorkspace })),
@@ -368,6 +373,21 @@ export function DocumentWorkspace() {
               >
                 <ContentBrowserWorkspace hidden={!active} />
               </div>
+            </WorkspaceErrorBoundary>
+          );
+        }
+
+        if (doc.ref.kind === "code") {
+          if (!shouldMount) return null;
+          return (
+            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+              <DocumentWorkspaceProvider documentId={id}>
+                <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-code" active={active}>
+                  <Suspense fallback={null}>
+                    <CodeAssetEditor active={active} />
+                  </Suspense>
+                </DocumentShell>
+              </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
           );
         }
@@ -706,7 +726,6 @@ export function DocumentWorkspace() {
           doc.ref.kind === "audio-channel" ||
           doc.ref.kind === "sound-attenuation" ||
           doc.ref.kind === "camera-shake" ||
-          doc.ref.kind === "code" ||
           doc.ref.kind === "float-curve" ||
           doc.ref.kind === "vector-curve" ||
           doc.ref.kind === "color-curve" ||

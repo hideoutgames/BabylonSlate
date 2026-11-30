@@ -125,7 +125,7 @@ describe("Extension packages", () => {
         failed = true;
         throw new Error("Disk full");
       }
-      await originalWrite(path, bytes);
+      return originalWrite(path, bytes);
     });
     await expect(applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" })).rejects.toThrow("Disk full");
     expect(await source.readText("extensions/tools/index.ts")).toBe("original module");

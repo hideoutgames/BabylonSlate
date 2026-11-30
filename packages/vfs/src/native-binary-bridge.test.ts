@@ -110,11 +110,13 @@ describe("binary storage transport", () => {
     await storage.writeBinary("assets/a b+c.bin", bytes);
     expect(await storage.readBinary("assets/a b+c.bin")).toEqual(bytes);
 
+    // The write, the empty range that reads the written revision, the read.
     expect(host.requests.map((request) => request.url)).toEqual([
       "haptic-storage://bridge/launch-token/file?directory=DOCUMENTS&path=Projects%2FMy%20Game%2Fassets%2Fa%20b%2Bc.bin&size=300",
+      "haptic-storage://bridge/launch-token/file?directory=DOCUMENTS&path=Projects%2FMy%20Game%2Fassets%2Fa%20b%2Bc.bin&offset=0&length=0",
       "haptic-storage://bridge/launch-token/file?directory=DOCUMENTS&path=Projects%2FMy%20Game%2Fassets%2Fa%20b%2Bc.bin",
     ]);
-    expect(host.requests.map((request) => request.method)).toEqual(["POST", "GET"]);
+    expect(host.requests.map((request) => request.method)).toEqual(["POST", "GET", "GET"]);
     expect(readFile).not.toHaveBeenCalled();
     expect(writeFile).not.toHaveBeenCalled();
     expect(storage.getReadMetrics()).toMatchObject({ fullReads: 1, actualBytesRead: 300 });
@@ -159,7 +161,10 @@ describe("binary storage transport", () => {
   it("writes through the plugin, staged and renamed, once the web view proves it drops request bodies", async () => {
     const { fs, storage } = documents(host);
     await storage.openDocumentsProject("Game");
-    host.fetch.mockImplementation(async () => new Response("Body missing", { status: 400, headers: { "X-Haptic-Error": "BODY_MISSING" } }));
+    // Reads still cross the transport: here, the revision of each file the plugin wrote.
+    host.fetch.mockImplementation(async (_input, init) => init?.method === "POST"
+      ? new Response("Body missing", { status: 400, headers: { "X-Haptic-Error": "BODY_MISSING" } })
+      : new Response(new Uint8Array(0), { headers: { "X-Haptic-Revision": "native", "X-Haptic-Total-Bytes": "1", "X-Haptic-Actual-Bytes": "0" } }));
     const rename = vi.spyOn(fs, "rename");
 
     await storage.writeBinary("a.bin", new Uint8Array([1, 2]));
@@ -189,7 +194,8 @@ describe("binary storage transport", () => {
     expect(atob(host.plugin.commitWrite.mock.calls[0]![0].data).length).toBe(5);
     // Element-wise equality of megabytes is slow; compare the bytes directly.
     expect(Buffer.compare(host.files.get("DOCUMENTS|Projects/Game/big.bin")!.bytes, bytes)).toBe(0);
-    expect(host.requests).toEqual([]);
+    // No bytes cross as a request body; only the written revision is read.
+    expect(host.requests).toEqual([{ method: "GET", url: "https://localhost/_haptic_storage/launch-token/file?directory=DOCUMENTS&path=Projects%2FGame%2Fbig.bin&offset=0&length=0" }]);
   });
 
   it("aborts a failed chunked write, leaving the original file and no open session", async () => {
@@ -225,6 +231,7 @@ describe("binary storage transport", () => {
     expect(read).toEqual(new Uint8Array([4, 5]));
     expect(host.requests.map((request) => request.url)).toEqual([
       "haptic-storage://bridge/launch-token/file?folder=folder-1&path=assets%2Fa.bin&size=2",
+      "haptic-storage://bridge/launch-token/file?folder=folder-1&path=assets%2Fa.bin&offset=0&length=0",
       "haptic-storage://bridge/launch-token/file?folder=folder-1&readScope=scan&path=assets%2Fa.bin",
     ]);
     expect(plugin.readFile).not.toHaveBeenCalled();
@@ -240,12 +247,13 @@ describe("binary storage transport", () => {
       getBinaryBridgeConfig: vi.fn().mockResolvedValue({}),
       pickFolder: vi.fn().mockResolvedValue({ folder: { id: "folder-1", name: "Game" } }),
       readFile: vi.fn().mockResolvedValue({ data: btoa("\u0001\u0002") }),
+      readFileRange: vi.fn().mockResolvedValue({ data: "", totalSize: 1, revision: "r2", actualBytesRead: 0 }),
       writeFile: vi.fn().mockResolvedValue(undefined),
     } as unknown as BabylonSlateScopedStoragePlugin;
     const storage = new ScopedStorageAdapter(plugin);
     await storage.pickProjectFolder();
     expect(await storage.readBinary("a.bin")).toEqual(new Uint8Array([1, 2]));
-    await storage.writeBinary("a.bin", new Uint8Array([3]));
+    expect(await storage.writeBinary("a.bin", new Uint8Array([3]))).toEqual({ revision: "r2" });
     expect(plugin.writeFile).toHaveBeenCalledWith({ folder: "folder-1", path: "a.bin", data: btoa("\u0003"), encoding: "base64" });
     expect(plugin.getBinaryBridgeConfig).toHaveBeenCalledTimes(1);
   });

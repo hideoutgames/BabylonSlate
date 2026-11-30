@@ -51,6 +51,7 @@ import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
 import { parseAnimGraphDocument, singlePlayerOf } from "@haptic/anim-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
+import { CodeSourceChangedError } from "./code-source-conflict";
 import { DocumentService } from "./document-service";
 import { createDefaultLogicGraphSerialized } from "./graph-validation";
 import { MANNEQUIN_CLASS_FILE } from "../lib/scaffold-empty-3d";
@@ -223,6 +224,48 @@ describe("project documents as .hasset", () => {
     const fresh = new ProjectService(storage);
     await fresh.loadCurrentProject();
     expect(fresh.registry!.getByPath("assets/Door.code.hasset")!.header.dependencies).toEqual(expect.arrayContaining(["rock", "sand"]));
+    // An outside edit just before a rename, with no rescan between: the renamed asset's dependencies are the file's.
+    await storage.writeText("assets/Door.ts", source());
+    await service.renameAsset(door().header.guid, "Gate");
+    const gate = service.registry!.getByPath("assets/Gate.code.hasset")!;
+    expect(gate.header.dependencies).toEqual(expect.arrayContaining(["rock", "opened"]));
+    expect(gate.header.dependencies).not.toContain("sand");
+    const renamedClosure = collectHeaderReachability({
+      startupSceneGuid: "scene",
+      assets: [
+        ...assetsFromIndexed([gate]),
+        { guid: "scene", name: "Scene", type: "Scene", rootId: "project", parentClass: null, dependencies: [gate.header.guid] },
+        ...["rock", "sand"].map((guid) => ({ guid, name: guid, type: "Texture", rootId: "project", parentClass: null, dependencies: [] })),
+        { guid: "opened", name: "Opened", type: "GlobalEvent", rootId: "project", parentClass: null, dependencies: [] },
+      ],
+      pluginEnabledGuids: new Set(),
+      parentOf: () => "Actor",
+    });
+    expect(renamedClosure.ok && renamedClosure.value.guids).toEqual([gate.header.guid, "opened", "rock", "scene"].sort());
+  });
+
+  it("keeps the revision its own save wrote, so an IDE's save just after it is never overwritten by the next save", async () => {
+    const { service, storage } = await scaffolded();
+    const path = "assets/Door.code.hasset";
+    await service.saveDocument("code", path, { source: "export default class Door extends Actor {}\n" });
+    await service.loadDocument("code", path);
+    // The IDE saves the moment the editor's write lands, before anything could read the file again.
+    const write = storage.writeBinary.bind(storage);
+    let raced = false;
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (target, bytes, options) => {
+      const written = await write(target, bytes, options);
+      if (target === "assets/Door.ts" && !raced) {
+        raced = true;
+        await write(target, new TextEncoder().encode("export default class Door extends Actor {} // theirs\n"));
+      }
+      return written;
+    });
+    await service.saveDocument("code", path, { source: "export default class Door extends Actor {} // mine\n" });
+    expect(raced).toBe(true);
+    await expect(service.saveDocument("code", path, { source: "export default class Door extends Actor {} // mine again\n" }))
+      .rejects.toBeInstanceOf(CodeSourceChangedError);
+    expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Actor {} // theirs\n");
+    expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: "export default class Door extends Actor {} // mine again\n" })).toBe(false);
   });
 
   it("leaves a Code child's code alone when its Code Parent's asset is renamed, and keeps a deleted Parent", async () => {
@@ -1688,7 +1731,7 @@ describe("project documents as .hasset", () => {
         startedWrite();
         await gate;
       }
-      await write(path, bytes);
+      return write(path, bytes);
     });
     const save = service.saveDocument("scene", MAIN_SCENE_FILE, { ...scene, name: "Explicitly saved" });
     await started;

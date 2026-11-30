@@ -43,6 +43,41 @@ export class SourceRevisionChangedError extends Error {
   }
 }
 
+/** What a write requires of the file it replaces. */
+export interface StorageWriteOptions {
+  /**
+   * Write only while the file is still at this revision (as `readBinaryRange` reports it), or, with `null`,
+   * only while it does not exist. Otherwise the write rejects with `StorageWriteConflictError` and leaves
+   * the file as it is. Omitted, the write replaces whatever is there.
+   */
+  expectedRevision?: string | null;
+}
+
+/** A finished write. */
+export interface StorageWriteResult {
+  /** The revision `readBinaryRange` reports for the bytes just written, until anything writes the file again. */
+  revision: string;
+}
+
+/** A conditional write found the file at another revision than expected (`StorageWriteOptions.expectedRevision`); nothing was written. */
+export class StorageWriteConflictError extends Error {
+  readonly code = "write-conflict";
+  readonly path: string;
+  constructor(path: string, message = `File changed on disk: ${path}`) {
+    super(message);
+    this.name = "StorageWriteConflictError";
+    this.path = path;
+  }
+}
+
+/** True for a conditional write that wrote nothing because the file had changed; read the type, never the message. */
+export function isStorageWriteConflict(error: unknown): error is StorageWriteConflictError {
+  if (error instanceof StorageWriteConflictError) return true;
+  const candidate = error as { name?: unknown; code?: unknown } | null;
+  return typeof candidate === "object" && candidate !== null &&
+    candidate.name === "StorageWriteConflictError" && candidate.code === "write-conflict";
+}
+
 /**
  * The path, or one of its parent directories, does not exist. Permission,
  * I/O, quota, stale-handle and invalid-path failures use other errors, so only
@@ -135,7 +170,8 @@ export interface ProjectStorage {
   withReadScope?<T>(operation: (storage: ProjectStorageReader) => Promise<T>): Promise<T>;
 
   readText(path: string, options?: StorageReadOptions): Promise<string>;
-  writeText(path: string, data: string): Promise<void>;
+  /** UTF-8 `data`, as `writeBinary` writes bytes. */
+  writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult>;
   readBinary(path: string, options?: StorageReadOptions): Promise<Uint8Array>;
   /** Read exactly length bytes; reject invalid bounds or a changed expected revision. Never fall back to a full read. */
   readBinaryRange(path: string, offset: number, length: number, expectedRevision?: string, options?: StorageReadOptions): Promise<StorageRangeRead>;
@@ -155,7 +191,12 @@ export interface ProjectStorage {
   readonly speculativeRangeReads?: boolean;
   /** Cumulative I/O at this adapter's boundary; counters do not measure retained memory. */
   getReadMetrics?(): StorageReadMetrics;
-  writeBinary(path: string, data: Uint8Array): Promise<void>;
+  /**
+   * Replaces the file (creating parents) and returns the revision of what it wrote. With
+   * `expectedRevision`, a file changed since that revision is left alone (`StorageWriteConflictError`).
+   * Adapters compare as close to the replacement as their platform allows (see vfs.md).
+   */
+  writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult>;
   /** False only for a missing path; rejects on permission, I/O or invalid-path failures. */
   exists(path: string): Promise<boolean>;
   readdir(path: string): Promise<DirEntry[]>;

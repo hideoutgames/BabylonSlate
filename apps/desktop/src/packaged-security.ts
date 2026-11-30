@@ -405,7 +405,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     "account-secrets:get": 1, "account-secrets:set": 2, "account-secrets:delete": 1,
     "lfs:fetch": 1, "files:transfer": 2, "files:cancel": 1, "auth:open-browser": 2, "project:pickFolder": 0, "project:openDocuments": 1, "project:openKnown": 1,
     "project:list": 0, "project:delete": 1, "project:release": 0, "project:readBinary": 1, "project:readBinaryRange": 4,
-    "project:writeBinary": 2, "project:exists": 1, "project:readdir": 1, "project:listStagedWrites": 1, "project:mkdir": 2,
+    "project:writeBinary": 3, "project:exists": 1, "project:readdir": 1, "project:listStagedWrites": 1, "project:mkdir": 2,
     "project:remove": 1, "project:stat": 1, "project:openPath": 1, "file:save": 2, "game-shell:runtime": 2, "game-shell:mac-identities": 0, "game-shell:package-mac": 1,
     "game-shell:android-settings": 1, "game-shell:package-android": 1, "game-shell:ios-toolchain": 0, "game-shell:package-ios": 1,
   };
@@ -541,7 +541,11 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       requireValue(Number.isSafeInteger(Number(offset) + Number(length)));
       if (args[3] !== undefined) text(args[3], 4096);
     }
-    if (channel === "project:writeBinary") requireValue(args[1] instanceof ArrayBuffer && args[1].byteLength <= MAX_IPC_BYTES);
+    if (channel === "project:writeBinary") {
+      requireValue(args[1] instanceof ArrayBuffer && args[1].byteLength <= MAX_IPC_BYTES);
+      // The revision a conditional write expects: a range read's, or null for "must not exist".
+      if (args[2] !== undefined && args[2] !== null) text(args[2], 4096);
+    }
     if (channel === "project:mkdir") requireValue(args[1] === undefined || typeof args[1] === "boolean");
   }
 }

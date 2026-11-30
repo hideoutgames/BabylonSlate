@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
+import { isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
 import { ElectronLibraryStorageAdapter, ElectronStorageAdapter } from "./electron-storage-adapter";
 import type { ElectronLibraryBridge, ElectronProjectBridge } from "./platform";
 import { createMountedProjectStorage } from "./mounted-storage";
@@ -40,6 +40,7 @@ function fakeProjectBridge(): ElectronProjectBridge {
     }),
     writeBinary: vi.fn(async (path: string, data: ArrayBuffer) => {
       files.set(path, new Uint8Array(data));
+      return { revision: "written" };
     }),
     exists: vi.fn(async (path: string) => files.has(path)),
     readdir: vi.fn(async () => []),
@@ -82,6 +83,24 @@ describe("ElectronStorageAdapter", () => {
     const sent = vi.mocked(bridge.writeBinary).mock.calls[1]![1];
     expect(sent).not.toBe(backing.buffer);
     expect(new Uint8Array(sent)).toEqual(new Uint8Array([4, 5]));
+  });
+
+  it("sends a conditional write's revision to main and restores main's write conflict", async () => {
+    const bridge = fakeProjectBridge();
+    const storage = new ElectronStorageAdapter(bridge);
+    await storage.openDocumentsProject("Game");
+    expect(await storage.writeText("Mover.ts", "a", { expectedRevision: "seen" })).toEqual({ revision: "written" });
+    expect(vi.mocked(bridge.writeBinary).mock.calls[0]![2]).toBe("seen");
+    await storage.writeText("New.ts", "b", { expectedRevision: null });
+    expect(vi.mocked(bridge.writeBinary).mock.calls[1]![2]).toBeNull();
+    await storage.writeText("Plain.ts", "c");
+    expect(vi.mocked(bridge.writeBinary).mock.calls[2]![2]).toBeUndefined();
+
+    vi.mocked(bridge.writeBinary).mockRejectedValueOnce(new Error(
+      "Error invoking remote method 'project:writeBinary': StorageWriteConflictError: File changed on disk: Mover.ts"));
+    const error = await storage.writeText("Mover.ts", "d", { expectedRevision: "seen" }).catch((failure: unknown) => failure);
+    expect(isStorageWriteConflict(error)).toBe(true);
+    expect((error as Error).message).toBe("File changed on disk: Mover.ts");
   });
 
   it("deletes through main and forgets only a deleted bound folder", async () => {
@@ -163,7 +182,7 @@ function fakeLibraryBridge(): ElectronLibraryBridge & { files: Map<string, Uint8
       const bytes = files.get(key(scope, path))!;
       return { bytes: bytes.slice(offset, offset + length).buffer, totalSize: bytes.length, revision: "1", actualBytesRead: length };
     }),
-    writeBinary: vi.fn(async (scope, path, data) => { files.set(key(scope, path), new Uint8Array(data)); }),
+    writeBinary: vi.fn(async (scope, path, data) => { files.set(key(scope, path), new Uint8Array(data)); return { revision: "written" }; }),
     exists: vi.fn(async (scope, path) => files.has(key(scope, path))),
     readdir: vi.fn(async () => []),
     mkdir: vi.fn(async () => {}),

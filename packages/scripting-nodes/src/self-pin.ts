@@ -23,3 +23,10 @@ export function selfPin(id: string, name: string, type: PinType): GraphPin {
 export function selfActorPin(id: string, name: string = id): GraphPin {
   return selfPin(id, name, objectRef("Actor"));
 }
+
+/**
+ * What a Scene Layer element is: a Scene Layer actor (a Scene Layer holds only classes deriving from it) or a
+ * component, on one. The `targetClasses` of nodes whose target is typed Object only because both are accepted
+ * (Render Transform, layout), so Code classes of other kinds do not get them on `this`.
+ */
+export const SCENE_LAYER_ELEMENT_CLASSES: readonly string[] = ["SceneLayerActor", "ActorComponent"];

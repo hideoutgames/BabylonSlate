@@ -55,6 +55,8 @@ export const DEFAULT_DOUBLE_TAP_TIME_MS = 350;
 export const MIN_GRAPH_SNAP_GRID_SIZE = 1;
 export const MAX_GRAPH_SNAP_GRID_SIZE = 200;
 export const DEFAULT_GRAPH_SNAP_GRID_SIZE = 32;
+/** Auto-Save Interval bounds and default, in whole minutes. */
+export const AUTO_SAVE_INTERVAL_MINUTES = { min: 1, max: 60, default: 2 } as const;
 /** Number Snap Strength: 0 Off, 1 Light, 2 Normal, 3 Strong. */
 export const MAX_NUMBER_SNAP_STRENGTH = 3;
 export const DEFAULT_NUMBER_SNAP_STRENGTH = 2;
@@ -117,7 +119,6 @@ const DEFAULT_FOCUS_KEEP_PANELS = {
   "audio-channel": ["audio-channel-details"],
   "sound-attenuation": ["sound-attenuation-details"],
   "camera-shake": ["camera-shake-details"],
-  code: ["code-source"],
   "particle-emitter": ["particle-emitter-preview"],
   "particle-graph": ["particle-graph-canvas"],
   "particle-system": ["particle-system-preview"],
@@ -234,6 +235,18 @@ export const engineSettingsSchema = z.object({
         return parsed.success ? [parsed.data] : [];
       }),
     ),
+  /**
+   * Save All runs on its own (dirty documents and never-saved new assets),
+   * `autoSaveIntervalMinutes` after the first unsaved change, in every project
+   * opened on this device.
+   */
+  autoSave: z.boolean().catch(true).default(true),
+  /** Whole minutes within `AUTO_SAVE_INTERVAL_MINUTES`; anything not a positive number is the default. */
+  autoSaveIntervalMinutes: z.preprocess((value) => {
+    const { min, max, default: fallback } = AUTO_SAVE_INTERVAL_MINUTES;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+    return Math.min(max, Math.max(min, Math.round(value)));
+  }, z.number().int().min(AUTO_SAVE_INTERVAL_MINUTES.min).max(AUTO_SAVE_INTERVAL_MINUTES.max)),
   undoHistoryLength: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.min(MAX_UNDO_HISTORY_LENGTH, Math.max(1, Math.round(value)));

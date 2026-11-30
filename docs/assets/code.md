@@ -22,15 +22,24 @@ A Code asset is two files side by side in its folder, shown as one asset everywh
 
 Renaming, moving, duplicating and deleting the asset does the same to both files, and **Source Control** treats them as one asset. Phones, tablets and computers open the same files, so a project edited on one works on the others.
 
-If the `.ts` file is missing, the asset shows **Compile Error** in the **Content Browser**, **Play** reports it, and the **Code** window says which file is missing, with **Create From Template**, which writes a new `.ts` from the template at once. A `.ts` file without a `.code.hasset` beside it is not an asset and is left alone.
+If the `.ts` file is missing, the asset shows **Compile Error** in the **Content Browser**, **Play** reports it, and the Code tab says which file is missing, with **Create From Template**, which writes a new `.ts` from the template at once. Until then, **Show References** and packaging keep the assets the code loaded when it was last saved. A `.ts` file without a `.code.hasset` beside it is not an asset and is left alone.
+
+## External editing
+
+You can edit the `.ts` in any code editor while Haptic is open ([Edit in an external editor](../scripting/code.md#edit-in-an-external-editor)).
+
+- The assets the code loads are always the ones the file names now: **Show References**, **Play** and packaging follow your editor's saves, also when you rename, move, duplicate or copy the asset, or move its folder, before Haptic has looked at the change.
+- Haptic never writes over a save from your editor. If your editor saves the file while Haptic is saving the asset, Haptic keeps your editor's file, the Code tab keeps your edits unsaved, and Haptic asks whether to **Reload From Disk** or **Keep Edits**. The other assets in the same **Save All** still save.
 
 ## Editor
 
-Double-tap the asset to open it. The tab has one window, **Code**, which holds the source; there is no Inspector, because everything about the class is in its code.
+Double-tap the asset to open it. The tab is the code editor itself: it has no windows to arrange and no Inspector, because everything about the class is in its code.
 
 - Edits apply when you pause typing, when you leave the editor and when you save; each is one Undo step.
 - Problems in the source show in a list under the code, with their line and column; tap one to go to its line. An error stops the class running in **Play**; a warning does not.
-- In the desktop app, **Open in External Editor** at the top right of the window opens the `.ts` file in your computer's default editor for it; the asset's context menu in the **Content Browser** has it too. See [Edit in an external editor](../scripting/code.md#edit-in-an-external-editor).
+- The code is colored like JetBrains Rider's default schemes: Rider Dark on dark themes and Rider Light on light ones. Keywords, strings, escapes, numbers, comments, types, functions and properties each have a color; `Engine`, its categories and `Math` take the type color. The bracket next to the cursor and its partner are highlighted. Change the colors in the **Code** group of the editor [theme](../editor/settings.md#theme).
+- Typing a name suggests `Engine` and `Math` along with the keywords and names in the code; after `Engine.` come its categories.
+- In the desktop app, **Open in External Editor** at the top right of the tab opens the `.ts` file in your computer's default editor for it; the asset's context menu in the **Content Browser** has it too. See [Edit in an external editor](../scripting/code.md#edit-in-an-external-editor).
 
 ## In the code
 

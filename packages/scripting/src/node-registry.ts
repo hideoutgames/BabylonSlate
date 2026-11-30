@@ -157,6 +157,15 @@ export type NodeDefinition = {
    */
   hosts?: readonly string[];
   /**
+   * The engine classes whose objects the node's target (its Self pin, else its subject first input) works on,
+   * when the pin's type is broader: a pin typed Object because several unrelated classes are accepted. The node
+   * API makes its function a member of `this` only in Code classes of these classes and their subclasses
+   * (`NodeApiFunction.selfParam.classIds`, the manifest's `thisOf`); `["Object"]` for a function that works on
+   * every object, `[]` for one whose target no Code class can be (a Scene). A node whose target is typed Object
+   * must set it (`node-api.test.ts`). Graphs ignore it.
+   */
+  targetClasses?: readonly string[];
+  /**
    * When the Inspector flag is omitted, export compiles strip this node.
    * Print, Print String, and Draw Debug opt in so shipping games stay clean
    * unless the author unchecks Development Only.

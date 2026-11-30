@@ -108,7 +108,7 @@ import {
   validateSerializedGraph,
 } from "./graph-validation";
 import type { ProjectService } from "./project-service";
-import { codeParentCatalog, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
+import { codeGraphCompileClasses, codeParentCatalog, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import {
   classIdForGraphPath,
   compileAnimGraphScripts,
@@ -326,8 +326,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
     const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
+    // Open Code assets are read and checked too, so Play reuses their analysis; graphs wait for their `async` methods.
+    const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
+    const openCode = await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
+      path: doc.ref.path, content: doc.content, parentClassId: codeAssets.get(doc.ref.path)?.header.parentClass ?? null,
+    })), codeCompileOptions(registryClassParentLookup(projectService.registry)));
     compileGraphDocuments(graphs, {
       ...EDITOR_PLAY_COMPILE,
+      codeClasses: codeGraphCompileClasses(openCode.bundles, assets),
       inputAssets,
       globalEvents,
       dataAssets,
@@ -339,11 +345,6 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       transformScriptBody,
     });
     compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, globalEvents, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
-    // Open Code assets are read and checked too, so Play reuses their analysis.
-    const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
-    await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
-      path: doc.ref.path, content: doc.content, parentClassId: codeAssets.get(doc.ref.path)?.header.parentClass ?? null,
-    })), codeCompileOptions(registryClassParentLookup(projectService.registry)));
     return graphCompileSignature(
       [...graphs, ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssets,
@@ -573,6 +574,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ? await compileCodeDocuments(await loadCodeDocuments(codeGuids), codeCompileOptions(parentOf))
       : { bundles: [] as ScriptBundleEntry[] };
     return [...compileGraphDocuments(selected, {
+      codeClasses: codeGraphCompileClasses(code.bundles, assets),
       transformScriptBody,
       inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
@@ -715,6 +717,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // compile (a previous Play, the whole project, Compile on Save) is not generated again.
     const bundles = [
       ...compileGraphDocuments(documents, {
+        // A Call of an `async` Code method waits for it.
+        codeClasses: codeGraphCompileClasses(code.bundles, assets),
         inputAssets,
         globalEvents,
         dataAssets,

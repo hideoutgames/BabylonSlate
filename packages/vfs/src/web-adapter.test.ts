@@ -10,6 +10,7 @@ import { createMountedProjectStorage } from "./mounted-storage";
 import { createOpfsFileOps, type OpfsFileOps } from "./opfs-file-ops";
 import { createOpfsWorkerClient } from "./opfs-worker-client";
 import { createMemoryOpfsWorker, type MemoryOpfsWorker } from "./test-support/memory-opfs-worker";
+import { expectConditionalWrites } from "./test-support/conditional-write-contract";
 
 vi.mock("./test-mode", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./test-mode")>();
@@ -43,6 +44,12 @@ describe("OPFS / web storage adapter", () => {
     const storage = await openedAdapter();
     await storage.writeText("project.json", '{"name":"test"}');
     expect(await storage.readText("project.json")).toBe('{"name":"test"}');
+  });
+
+  it("returns each write's revision and replaces only the revision a conditional write names", async () => {
+    const storage = await openedAdapter();
+    await storage.mkdir("assets/Code");
+    await expectConditionalWrites(storage);
   });
 
   it("retries the project folder digest after a failure instead of remembering it", async () => {

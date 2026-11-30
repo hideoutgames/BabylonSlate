@@ -79,13 +79,13 @@ describe("diffProjectVersions", () => {
 
   it("shows a changed setting under its dialog category and label, with its value as the dialog shows it", () => {
     const result = diff(
-      manifest({ settings: { autoSave: true, render: { mode: "pbr", effects: { volumetricLighting: { density: 0.003 } } }, sourceControl: { lockOnEdit: "ask" } } }),
-      manifest({ settings: { autoSave: false, autoSaveIntervalMs: 300_000, render: { mode: "cel", effects: { volumetricLighting: { density: 0.0045 } } }, sourceControl: { lockOnEdit: "always" } } }),
+      manifest({ settings: { compileOnSave: true, render: { mode: "pbr", effects: { volumetricLighting: { density: 0.003 } } }, sourceControl: { lockOnEdit: "ask" } } }),
+      manifest({ settings: { compileOnSave: false, loopCount: 5_000, render: { mode: "cel", effects: { volumetricLighting: { density: 0.0045 } } }, sourceControl: { lockOnEdit: "always" } } }),
     );
     expect(result.status).toBe("changed");
     expect(changes(result)).toEqual([
-      ["general", "Auto-Save", "On", "Off"],
-      ["general", "Auto-Save Interval (Minutes)", "2", "5"],
+      ["general", "Compile On Save", "On", "Off"],
+      ["general", "Loop Count", "1000000", "5000"],
       ["sourceControl", "Lock On Edit", "Ask", "Always"],
       ["rendering", "Render Mode", "PBR", "CEL"],
       ["rendering", "Scene-Wide Fog Density", "0.003", "0.0045"],
@@ -228,7 +228,7 @@ describe("diffProjectVersions", () => {
   it("is added or removed when one version has no project.json", () => {
     const added = diff(null, manifest());
     expect(added.status).toBe("added");
-    expect(groupsOf(added).find((group) => group.id === "general")?.rows.find((row) => row.label === "Auto-Save")).toMatchObject({ base: null, compare: "On", changed: true });
+    expect(groupsOf(added).find((group) => group.id === "general")?.rows.find((row) => row.label === "Compile On Save")).toMatchObject({ base: null, compare: "On", changed: true });
     expect(diff(manifest(), null).status).toBe("removed");
   });
 

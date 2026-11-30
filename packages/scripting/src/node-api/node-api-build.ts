@@ -70,10 +70,11 @@ export interface NodeApiFunction {
   declaration?: string;
   /**
    * The parameter of the object the node acts on (its pin that reads Self when unwired, else a first input that is the
-   * node's subject object), and the class it takes: a Code class of that class gets the function as a method on
-   * `this`, that parameter bound to its object.
+   * node's subject object), and the classes it works on: the node's `targetClasses`, else the pin's class. A Code
+   * class of one of them (or of a subclass) gets the function as a method on `this`, that parameter bound to its object.
+   * Absent when the node has no such pin, or its `targetClasses` is empty (no Code class is what it acts on).
    */
-  selfParam?: { index: number; classId: string };
+  selfParam?: { index: number; classIds: readonly string[] };
   /** Whether its code holds the project's Tag table (a Tags node): each project compiles its own (`NodeApiOptions.tagRegistry`). */
   projectTags?: true;
 }
@@ -490,6 +491,9 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
   const selfWired = inputs.findIndex((pin) => pin.selfWhenUnwired === true && pin.type.kind === "objectRef");
   const selfIndex = selfWired >= 0 ? selfWired : inputs[0]?.subject === true && inputs[0].type.kind === "objectRef" ? 0 : -1;
   const selfPin = selfIndex >= 0 ? inputs[selfIndex]! : undefined;
+  if (def.targetClasses && !(selfPin && selfPin.type.kind === "objectRef")) {
+    throw new Error(`${def.id} sets targetClasses but has no target pin that takes an object.`);
+  }
   const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
   const fields = outputs.length > 1 ? outputs.map((pin) => pinFieldName(pin.name)) : [];
   const returns = outputs.length === 0
@@ -511,7 +515,9 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
     source: compiled.source,
     usesContext: readsContext(compiled.source),
     ...(compiled.strippedSource !== undefined ? { strippedSource: compiled.strippedSource } : {}),
-    ...(selfPin && selfPin.type.kind === "objectRef" ? { selfParam: { index: selfIndex, classId: selfPin.type.classId || "Object" } } : {}),
+    ...(selfPin && selfPin.type.kind === "objectRef" && def.targetClasses?.length !== 0
+      ? { selfParam: { index: selfIndex, classIds: def.targetClasses ?? [selfPin.type.classId || "Object"] } }
+      : {}),
   };
 }
 
@@ -582,9 +588,19 @@ export interface NodeApiManifestFunction {
   description: string;
   /** Written by hand rather than generated from a node. */
   handWritten?: true;
-  /** The class whose Code classes (and their subclasses') also have it on `this`, the object bound. */
-  thisOf?: string;
+  /**
+   * The engine bases a Code asset can extend whose Code classes also have it on `this`, the object bound: those whose
+   * objects are what it acts on (`selfParam.classIds`, resolved by `NodeApiMemberBases`). Absent when there are none,
+   * as for a function on Light Components, which no Code class is.
+   */
+  memberOf?: readonly string[];
 }
+
+/**
+ * The engine bases a Code asset can extend whose objects are one of `classIds` or descend from one (object-model's
+ * `codeMemberBasesOf`, which the editor's member table uses too). Passed in: the class hierarchy is not this package's.
+ */
+export type NodeApiMemberBases = (classIds: readonly string[]) => readonly string[];
 
 /** The node API's names and signatures, and each excluded node's reason: what completions and the reference page show. */
 export interface NodeApiManifest {
@@ -592,19 +608,22 @@ export interface NodeApiManifest {
   excluded: Array<{ id: string; reason: string }>;
 }
 
-export function nodeApiManifest(api: NodeApi): NodeApiManifest {
+export function nodeApiManifest(api: NodeApi, memberBases: NodeApiMemberBases): NodeApiManifest {
   return {
-    functions: api.functions.map((fn) => ({
-      id: fn.id,
-      call: `Engine.${fn.namespace}.${fn.name}`,
-      params: fn.params,
-      returns: fn.returns,
-      async: fn.async,
-      ...(fn.trust ? { trust: fn.trust } : {}),
-      description: fn.description,
-      ...(fn.handWritten ? { handWritten: true as const } : {}),
-      ...(fn.selfParam ? { thisOf: fn.selfParam.classId } : {}),
-    })),
+    functions: api.functions.map((fn) => {
+      const memberOf = fn.selfParam ? memberBases(fn.selfParam.classIds) : [];
+      return {
+        id: fn.id,
+        call: `Engine.${fn.namespace}.${fn.name}`,
+        params: fn.params,
+        returns: fn.returns,
+        async: fn.async,
+        ...(fn.trust ? { trust: fn.trust } : {}),
+        description: fn.description,
+        ...(fn.handWritten ? { handWritten: true as const } : {}),
+        ...(memberOf.length > 0 ? { memberOf } : {}),
+      };
+    }),
     excluded: api.excluded.map(({ id, reason }) => ({ id, reason })),
   };
 }

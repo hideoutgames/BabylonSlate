@@ -4,7 +4,7 @@
  * (`scheduleCodeNodeApiBuild`), so the IDE files never build the API a second time.
  */
 import { ASSET_TYPES } from "@haptic/core";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { codeNodeApi, codeNodeApiMath, scheduleCodeNodeApiBuild } from "./code-api";
 import { engineApiDeclarations, engineMemberDeclarations, type EngineMemberDeclaration } from "./code-api-declarations";
 import { codeApiMembersOf } from "./code-api-members";

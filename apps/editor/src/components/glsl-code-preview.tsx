@@ -1,7 +1,6 @@
 import { highlightTree } from "@lezer/highlight";
 import type { ReactNode } from "react";
-import { codeHighlight, glslLanguage } from "./code-highlighting";
-import { typescriptLanguage } from "@codemirror/lang-javascript";
+import { codeHighlight, codeLanguage, glslLanguage } from "./code-highlighting";
 import { codePreviewText } from "./code-preview-text";
 
 /** Static spans: graph nodes never allocate an editable CodeMirror view. */
@@ -9,7 +8,7 @@ export function GlslCodePreview({ value, language = "glsl" }: { value: string; l
   const code = codePreviewText(value);
   const spans: ReactNode[] = [];
   let offset = 0;
-  highlightTree((language === "glsl" ? glslLanguage : typescriptLanguage).parser.parse(code), codeHighlight, (from, to, className) => {
+  highlightTree((language === "glsl" ? glslLanguage : codeLanguage(true).language).parser.parse(code), codeHighlight, (from, to, className) => {
     if (from > offset) spans.push(code.slice(offset, from));
     spans.push(<span key={from} className={className}>{code.slice(from, to)}</span>);
     offset = to;

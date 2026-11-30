@@ -1,16 +1,16 @@
 /**
  * The engine members a Code class gets on `this` from its engine base (`this.getActorLocation()`): every node function
- * whose Self parameter takes the base or one of its engine ancestors, with that parameter bound to the object, and the
+ * whose Self parameter works on the base or one of its engine ancestors (the node's `targetClasses`, else the pin's
+ * class: `selfParam.classIds`), with that parameter bound to the object, and the
  * engine class catalog's variables (accessor properties) and functions (methods) of the base and its ancestors, each
  * compiled as the graph's Get, Set and Call nodes are. One name everywhere: a node function's name under `Engine.*`,
  * and the catalog's display names in the same camelCase. They are installed on the engine bases' shared prototypes
  * (`nodeApiModule`), never on a Code class, so a name used in any Code class reaches the objects of every class of
  * that base.
  */
-import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, engineClassAncestry, type EngineScriptPin } from "@haptic/object-model";
+import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, engineClassAncestry, type EngineScriptPin } from "@haptic/object-model";
 import { camelCaseName, nodeApiCompiler, type NodeApiCompiledMember, type NodeApiFunction } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
 import { codeNodeApi, codeNodeApiSignature } from "./code-api";
 import { CODE_API_MEMBER_COLLISIONS } from "./code-api-member-collisions";
 import { CODE_RESERVED_MEMBERS } from "./code-source";
@@ -18,9 +18,9 @@ import { CODE_RESERVED_MEMBERS } from "./code-source";
 /** One engine member, with the bases it is on. */
 export interface CodeApiMember {
   name: string;
-  /** The engine class it acts on (the Self pin's class, or the catalog's class). */
-  ownerClass: string;
-  /** The engine bases a Code class can extend whose objects have it (`ownerClass` or a descendant). */
+  /** The engine classes it acts on (the node function's `selfParam.classIds`, or the catalog's class). */
+  ownerClasses: readonly string[];
+  /** The engine bases a Code class can extend whose objects have it (`codeMemberBasesOf(ownerClasses)`; the manifest's `memberOf`). */
   bases: readonly string[];
   kind: "method" | "property";
   /** `(location: Vector3) => void` for a method, the type for a property. */
@@ -35,9 +35,6 @@ export interface CodeApiMember {
   call?: NodeApiCompiledMember;
 }
 
-/** Engine bases whose calls have no object, so no member could act on one: they get none. */
-const OBJECTLESS_BASES: ReadonlySet<string> = new Set(["FunctionLibrary", "EditorFunctionLibrary", "DebugCommand"]);
-
 /** The names every Code class's base API already has, which an engine member never replaces. */
 export function codeBaseApiNames(base: string): ReadonlySet<string> {
   return new Set([
@@ -46,8 +43,10 @@ export function codeBaseApiNames(base: string): ReadonlySet<string> {
   ]);
 }
 
-function basesOf(ownerClass: string): string[] {
-  return ENGINE_BASE_CLASSES.filter((base) => !OBJECTLESS_BASES.has(base) && engineClassAncestry(base).includes(ownerClass));
+/** The class of `member.ownerClasses` that base `base` is (or descends from), as messages name the member's owner. */
+export function codeApiMemberOwner(member: Pick<CodeApiMember, "ownerClasses">, base: string): string {
+  const ancestry = engineClassAncestry(base);
+  return member.ownerClasses.find((id) => ancestry.includes(id)) ?? member.ownerClasses[0]!;
 }
 
 function pinRow(pin: EngineScriptPin) {
@@ -89,14 +88,15 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
   for (const fn of codeNodeApi().functions) {
     if (!fn.selfParam) continue;
     add({
-      name: fn.name, ownerClass: fn.selfParam.classId, bases: basesOf(fn.selfParam.classId), kind: "method",
+      name: fn.name, ownerClasses: fn.selfParam.classIds, bases: codeMemberBasesOf(fn.selfParam.classIds), kind: "method",
       detail: codeNodeApiSignature({ ...fn, params: fn.params.filter((_, index) => index !== fn.selfParam!.index) }),
       description: fn.description || fn.title, async: fn.async, fn,
     });
   }
   const compile = nodeApiCompiler(createDefaultNodeRegistry());
   for (const api of ENGINE_CLASS_SCRIPT_APIS) {
-    const bases = basesOf(api.classId);
+    const ownerClasses = [api.classId];
+    const bases = codeMemberBasesOf(ownerClasses);
     if (bases.length === 0) continue;
     for (const variable of api.variables ?? []) {
       const properties = {
@@ -108,7 +108,7 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
       };
       const label = `${api.classId}.${variable.name}`;
       add({
-        name: camelCaseName(variable.name), ownerClass: api.classId, bases, kind: "property",
+        name: camelCaseName(variable.name), ownerClasses, bases, kind: "property",
         detail: variable.container ? `${variable.typeId} ${variable.container}` : variable.typeId,
         description: `${api.classId}'s ${variable.name}${variable.getOnly ? " (read-only)" : ""}.`, async: false,
         ...(variable.getOnly ? { readOnly: true } : {}),
@@ -122,7 +122,7 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
       const inputs = fn.pins.filter((pin) => pin.direction === "in" && pin.typeId !== "exec");
       const outputs = fn.pins.filter((pin) => pin.direction === "out" && pin.typeId !== "exec");
       add({
-        name: camelCaseName(fn.name), ownerClass: api.classId, bases, kind: "method",
+        name: camelCaseName(fn.name), ownerClasses, bases, kind: "method",
         detail: `(${inputs.map((pin) => `${camelCaseName(pin.name)}: ${pin.typeId}`).join(", ")}) => ${outputs.length === 0 ? "void" : outputs.length === 1 ? outputs[0]!.typeId : `{ ${outputs.map((pin) => camelCaseName(pin.name)).join(", ")} }`}`,
         description: fn.description ?? fn.name, async: call.async, call,
       });

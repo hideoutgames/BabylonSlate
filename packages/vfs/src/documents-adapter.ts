@@ -1,5 +1,5 @@
 import { BabylonSlateScopedStorage, decodeBase64, encodeBase64, type BabylonSlateScopedStoragePlugin, type NativeRangeOptions, type NativeRangeRead } from "./capacitor-scoped-storage";
-import { rethrowNativeStorageRangeError, rethrowStorageReadFailure, StorageReadCounter, utf8ByteLength, validateStorageRange, validateStorageRangeResult } from "./storage-range";
+import { checkThenWrite, rethrowNativeStorageRangeError, rethrowStorageReadFailure, StorageReadCounter, utf8ByteLength, validateStorageRange, validateStorageRangeResult } from "./storage-range";
 import { StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
@@ -7,6 +7,8 @@ import type {
   ProjectFolderHandle,
   ProjectStorage,
   StorageReadOptions,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { getHostPlatform, type HostPlatform } from "./platform";
@@ -283,11 +285,14 @@ export class DocumentsStorageAdapter implements ProjectStorage {
     }
   }
 
-  async writeText(path: string, data: string): Promise<void> {
+  /** Conditional writes are checked before and read after the native write (`checkThenWrite`): it has no compare. */
+  async writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     const full = this.abs(path);
     const bridge = await this.bridge;
-    if (bridge && await bridge.write({ directory: this.directory, path: full }, textEncoder.encode(data))) return;
-    await this.stagedWrite(full, { data, encoding: "utf8" });
+    return checkThenWrite(this, path, options, async () => {
+      if (bridge && await bridge.write({ directory: this.directory, path: full }, textEncoder.encode(data))) return;
+      await this.stagedWrite(full, { data, encoding: "utf8" });
+    });
   }
 
   /**
@@ -372,11 +377,14 @@ export class DocumentsStorageAdapter implements ProjectStorage {
     } catch (error) { rethrowStorageReadFailure(error, result.actualBytesRead); }
   }
 
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
+  /** As `writeText`: checked before and read after the native write. */
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     const full = this.abs(path);
     const bridge = await this.bridge;
-    if (bridge && await bridge.write({ directory: this.directory, path: full }, data)) return;
-    await this.stagedWrite(full, { data: encodeBase64(data) });
+    return checkThenWrite(this, path, options, async () => {
+      if (bridge && await bridge.write({ directory: this.directory, path: full }, data)) return;
+      await this.stagedWrite(full, { data: encodeBase64(data) });
+    });
   }
 
   /**

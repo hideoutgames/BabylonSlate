@@ -22,6 +22,15 @@ describe("the Engine Functions page", () => {
     expect(readFileSync(file, "utf8")).toBe(page);
   });
 
+  it("names only the Code-extendable bases that have a function on this, and nothing where none does", () => {
+    const page = engineFunctionsPage(manifest, nodePagesById(docsRoot));
+    const row = (name: string) => page.split("\n").find((line) => line.startsWith(`| [\`${name}\``))!;
+    // A Light Component's function: no Code class is one.
+    expect(row("setLightIntensity")).toBeDefined();
+    expect(row("setLightIntensity")).not.toContain("in Code classes of");
+    expect(row("getActorLocation")).toContain("Also `this.getActorLocation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor.");
+  });
+
   it("writes a row per function under its namespace, linked to its node's page", () => {
     const page = engineFunctionsPage({
       functions: [

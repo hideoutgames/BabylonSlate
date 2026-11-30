@@ -5,6 +5,8 @@ import type {
   ProjectStorage,
   ProjectStorageReader,
   StorageReadOptions,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
 import { DocumentsStorageAdapter } from "./documents-adapter";
 import { ScopedStorageAdapter } from "./scoped-storage-adapter";
@@ -115,9 +117,9 @@ export class MobileStorageAdapter implements ProjectStorage {
     return storage.withReadScope ? storage.withReadScope(operation) : operation(storage);
   }
 
-  async writeText(path: string, data: string): Promise<void> {
+  async writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     await this.init();
-    return this.port().writeText(path, data);
+    return this.port().writeText(path, data, options);
   }
 
   getReadMetrics() { return this.port().getReadMetrics?.() ?? { operations: 0, fullReads: 0, rangeReads: 0, requestedBytes: 0, actualBytesRead: 0 }; }
@@ -134,9 +136,9 @@ export class MobileStorageAdapter implements ProjectStorage {
     return this.port().readBinary(path, options);
   }
 
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     await this.init();
-    return this.port().writeBinary(path, data);
+    return this.port().writeBinary(path, data, options);
   }
 
   async exists(path: string): Promise<boolean> {

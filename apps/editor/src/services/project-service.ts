@@ -1,4 +1,4 @@
-import { isProjectOpenElsewhere, isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
+import { isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
@@ -503,9 +503,10 @@ export class ProjectService {
   }
 
   /** Save All owns one admission, even when it saves several documents after awaits. */
-  withBaselineSave<T>(save: (writer: Pick<ProjectService, "saveDocument" | "saveProject" | "saveUnsavedAssets"> & ProjectSceneWriter) => Promise<T>): Promise<T> {
+  withBaselineSave<T>(save: (writer: Pick<ProjectService, "saveDocument" | "saveDocumentUnlessSourceChanged" | "saveProject" | "saveUnsavedAssets"> & ProjectSceneWriter) => Promise<T>): Promise<T> {
     return withProjectWriter(this.writeAdmission, {
       saveDocument: this.saveDocument.bind(this),
+      saveDocumentUnlessSourceChanged: this.saveDocumentUnlessSourceChanged.bind(this),
       saveProject: this.saveProject.bind(this),
       saveUnsavedAssets: this.saveUnsavedAssets.bind(this),
       ...this.sceneWriter(),
@@ -1804,47 +1805,88 @@ export class ProjectService {
   }
 
   /**
+   * `saveDocument` for Save All: a Code document whose `.ts` changed on disk since the document read it,
+   * found before or during the write, resolves false with nothing written (`CodeSourceChangedError`)
+   * rather than failing the save, so the other documents still save.
+   */
+  async saveDocumentUnlessSourceChanged(kind: AssetDocumentKind, path: string, content: Parameters<ProjectService["saveDocument"]>[2]): Promise<boolean> {
+    try {
+      await this.saveDocument(kind, path, content);
+      return true;
+    } catch (error) {
+      if (error instanceof CodeSourceChangedError) return false;
+      throw error;
+    }
+  }
+
+  /**
    * Writes a Code document's changed files (`writeCodeAsset`: the `.ts` first, and only when its text
-   * changed; the `.code.hasset` writes nothing when its bytes are unchanged). A `.ts` changed on disk
-   * since the document read it is not overwritten (`CodeSourceChangedError`) until Keep Edits or a reload.
+   * changed; the `.code.hasset` writes nothing when its bytes are unchanged). The `.ts` is written only
+   * while it is still at the revision the document last read or wrote: one changed on disk since, even
+   * by a save landing between the check here and the write, is not overwritten (`CodeSourceChangedError`,
+   * nothing written) until Keep Edits or a reload. The revision kept afterwards is the one the write
+   * returned, so the folder watch's report of this write reads as the editor's own.
    */
   private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>): Promise<void> {
     const key = this.codeSourceKey(path);
-    const { current, writeSource, conflict } = await this.codeSourceWrite(path, storage, code);
+    const { current, writeSource, conflict, expected } = await this.codeSourceWrite(path, storage, code);
     if (conflict) throw new CodeSourceChangedError(path);
-    const { sourceRevision } = await writeCodeAsset(storage, path, { source: writeSource ? code.source : undefined, writeAsset });
+    let sourceRevision: string | null;
+    try {
+      ({ sourceRevision } = await writeCodeAsset(storage, path, {
+        source: writeSource ? code.source : undefined,
+        expectedSourceRevision: expected,
+        writeAsset,
+      }));
+    } catch (error) {
+      if (isStorageWriteConflict(error)) throw new CodeSourceChangedError(path);
+      throw error;
+    }
     this.codeSourceRevisions.set(key, writeSource ? sourceRevision : current?.revision ?? null);
     // The asset's mtime covers its `.ts`: the index takes this write's, so the change snapshot does not see it as external.
     if (writeSource) await this.assetRegistry?.reindexPath(path);
   }
 
-  /** What saving `code` would do to its `.ts`: whether it writes it, and whether that would overwrite an outside change. */
+  /**
+   * What saving `code` would do to its `.ts`: whether it writes it, whether that would overwrite an
+   * outside change, and the revision the write must find (the document's, else the one just read).
+   */
   private async codeSourceWrite(path: string, storage: ProjectStorage, code: CodeAssetPayload) {
     const current = await readCodeSource(storage, path);
     // A document read while the file was missing writes none until its source is created.
     const writeSource = !code.sourceMissing && (current === null || current.source !== code.source);
     const known = this.codeSourceRevisions.get(this.codeSourceKey(path));
-    return { current, writeSource, conflict: writeSource && known !== undefined && (current?.revision ?? null) !== known };
+    const found = current?.revision ?? null;
+    return { current, writeSource, conflict: writeSource && known !== undefined && found !== known, expected: known ?? found };
   }
 
   /**
-   * Whether saving this Code document now would overwrite its `.ts` as changed outside the editor since
-   * the document read it (until Keep Edits or a reload). Save All leaves such a document unsaved.
+   * The Code assets of `paths` whose `.ts` is at the revision the editor last read or wrote: a change
+   * reported for one of them (the folder watch seeing the editor's own save) is no change to its tab.
    */
-  async codeSourceChangedOnDisk(path: string, content: unknown): Promise<boolean> {
-    if (!isCodeAssetPath(path)) return false;
-    return (await this.codeSourceWrite(path, this.storageForPath(path), normalizeCodeAsset(content))).conflict;
+  async codeSourcesAtKnownRevision(paths: readonly string[]): Promise<string[]> {
+    const own: string[] = [];
+    for (const path of paths) {
+      if (!isCodeAssetPath(path)) continue;
+      const known = this.codeSourceRevisions.get(this.codeSourceKey(path));
+      if (known === undefined || known === null) continue;
+      const read = await readCodeSource(this.storageForPath(path), path).catch(() => undefined);
+      if (read && read.revision === known) own.push(path);
+    }
+    return own;
   }
 
   /**
    * Writes a missing `.ts` source for the Code asset at `path` at once (restoring a file, not an edit), in
-   * its asset's write queue. Refuses when the file exists by then. Returns the revision written.
+   * its asset's write queue. Refuses, writing nothing, when the file exists by then (another app wrote it).
    */
   async restoreCodeSource(path: string, source: string): Promise<void> {
     await this.withDocumentWrite(path, async (currentPath) => {
       const storage = this.storageForPath(currentPath);
-      if (await readCodeSource(storage, currentPath)) throw new Error(`${codeSourceFileName(currentPath)} exists already.`);
-      const { sourceRevision } = await writeCodeAsset(storage, currentPath, { source });
+      const { sourceRevision } = await writeCodeAsset(storage, currentPath, { source, expectedSourceRevision: null })
+        .catch((error: unknown) => {
+          throw isStorageWriteConflict(error) ? new Error(`${codeSourceFileName(currentPath)} exists already.`) : error;
+        });
       this.codeSourceRevisions.set(this.codeSourceKey(currentPath), sourceRevision);
       await this.assetRegistry?.reindexPath(currentPath);
     });
@@ -1995,14 +2037,17 @@ export class ProjectService {
           ? payloadToSave
           : undefined,
         // A Code asset's members come from its parsed source, so graph Classes extending it read them from the header.
-        // The references its source names, so the registry can follow the `.ts` when it changes outside the editor.
+        // The references its source names: what stands in for the `.ts` while it is missing (`CODE_REFERENCES_META`).
         headerMeta: codeSave && code
           ? { ...codeSave.meta, [CODE_REFERENCES_META]: codeAssetReferences(code.source) }
           : headerMetaForSave(type, content),
         dependencyMetadata: {
+          // A Code asset's stored dependencies leave out its source's references: the registry indexes those from
+          // its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes the
+          // parent's dependency with it.
           ...assetHeaderDependencyMetadata(
             type,
-            payloadToSave,
+            code ? { ...codeAssetSettings(code) } : payloadToSave,
             this.assetRegistry?.list(),
             parentClass,
           ),

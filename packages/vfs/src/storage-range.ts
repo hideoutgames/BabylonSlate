@@ -1,5 +1,5 @@
-import type { StorageRangeRead, StorageReadMetrics } from "@haptic/core";
-import { SourceRevisionChangedError } from "@haptic/core";
+import type { ProjectStorageReader, StorageRangeRead, StorageReadMetrics, StorageWriteOptions, StorageWriteResult } from "@haptic/core";
+import { isStorageNotFound, SourceRevisionChangedError, StorageWriteConflictError } from "@haptic/core";
 
 /**
  * UTF-8 size of `text` as `TextEncoder` would produce it, without allocating the
@@ -31,6 +31,44 @@ export function validateStorageRange(offset: number, length: number, totalSize?:
 export function checkStorageRevision(path: string, revision: string, expectedRevision?: string): void {
   if (!revision) throw new Error(`Storage did not provide a source revision: ${path}`);
   if (expectedRevision !== undefined && expectedRevision !== revision) throw new SourceRevisionChangedError(`Source revision changed: ${path}`);
+}
+
+/**
+ * Throws `StorageWriteConflictError` unless a conditional write may replace a file now at `current`
+ * (null: missing). Unconditional writes (`expectedRevision` omitted) always may.
+ */
+export function checkWriteRevision(path: string, current: string | null, options: StorageWriteOptions | undefined): void {
+  const expected = options?.expectedRevision;
+  if (expected !== undefined && expected !== current) throw new StorageWriteConflictError(path);
+}
+
+/** The revision `readBinaryRange` reports for `path` now, or null when it does not exist. */
+export async function storageRevisionOf(storage: Pick<ProjectStorageReader, "readBinaryRange">, path: string): Promise<string | null> {
+  try {
+    return (await storage.readBinaryRange(path, 0, 0)).revision;
+  } catch (error) {
+    if (isStorageNotFound(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * A write for an adapter whose platform cannot compare a file's revision in the step that replaces it
+ * (Capacitor's Documents and chosen folders, whose native write has no compare): the revision is read
+ * just before `write` and again just after it. Another app writing between the check and the write, or
+ * between the write and the read after it, is not caught; nothing tighter is available there.
+ */
+export async function checkThenWrite(
+  storage: Pick<ProjectStorageReader, "readBinaryRange">,
+  path: string,
+  options: StorageWriteOptions | undefined,
+  write: () => Promise<void>,
+): Promise<StorageWriteResult> {
+  if (options?.expectedRevision !== undefined) checkWriteRevision(path, await storageRevisionOf(storage, path), options);
+  await write();
+  const revision = await storageRevisionOf(storage, path);
+  if (revision === null) throw new Error(`File missing right after it was written: ${path}`);
+  return { revision };
 }
 
 /** Native plugins use an explicit revision code; other I/O failures stay intact. */

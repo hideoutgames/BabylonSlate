@@ -483,7 +483,7 @@ describe("a Scene's navmesh bake", () => {
 
   const damages: Record<string, (storage: MemoryStorageAdapter) => Promise<void>> = {
     "a kept chunk's blob is missing": async (storage) => storage.remove(await blobPath(SIDECAR)),
-    "a kept chunk's blob is short": async (storage) => storage.writeBinary(await blobPath(SIDECAR), SIDECAR.subarray(0, 100)),
+    "a kept chunk's blob is short": async (storage) => { await storage.writeBinary(await blobPath(SIDECAR), SIDECAR.subarray(0, 100)); },
     "a kept inline chunk no longer matches its digest": async (storage) => {
       const damaged = (await storage.readBinary(MAIN_SCENE_FILE)).slice();
       // The note is the last inline chunk, at the end of the file.

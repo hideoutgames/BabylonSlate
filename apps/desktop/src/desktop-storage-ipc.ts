@@ -33,7 +33,9 @@ export const STORAGE_OPERATIONS: Record<FileOperation, StorageOperation> = {
         actualBytesRead: (error as { actualBytesRead?: number } | null)?.actualBytesRead ?? 0 };
     }
   },
-  writeBinary: (storage, path, data) => storage.writeBinary(String(path), new Uint8Array(data as ArrayBuffer)),
+  // A conditional write's compare runs here, beside the rename (`NodeStorageAdapter.writeBinary`).
+  writeBinary: (storage, path, data, expectedRevision) => storage.writeBinary(String(path), new Uint8Array(data as ArrayBuffer),
+    expectedRevision === undefined ? {} : { expectedRevision: expectedRevision as string | null }),
   exists: (storage, path) => storage.exists(String(path)),
   readdir: (storage, path) => storage.readdir(String(path)),
   listStagedWrites: (storage, path) => storage.listStagedWrites(String(path)),

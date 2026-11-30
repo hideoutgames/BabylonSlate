@@ -25,3 +25,4 @@ Runs when the command it defines is entered in the console.
 
 - Use it in a DebugCommand class to create your own console command.
 - Each parameter becomes an output. Integer and Boolean parameters keep their type, String and Enum parameters arrive as strings, and any other type is a Float.
+- A Debug Command written in Code sets the same settings with `static override debugCommand` and takes its parameters from its `run` method ([Debug Commands in Code](../code.md#debug-commands)).

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeStorageAdapter } from "@haptic/vfs/node";
@@ -36,8 +36,8 @@ afterEach(async () => {
 
 describe("desktop user library IPC", () => {
   it("stores each allowlisted library as its own folder under userData/libraries", async () => {
-    await invoke("library:writeBinary", "__haptic_templates__", "Starter.zip", new Uint8Array([1, 2, 3]).buffer);
-    await invoke("library:writeBinary", "__haptic_engine_plugins__", "catalog.json", new TextEncoder().encode("{}").buffer);
+    await invoke("library:writeBinary", "__haptic_templates__", "Starter.zip", new Uint8Array([1, 2, 3]).buffer, undefined);
+    await invoke("library:writeBinary", "__haptic_engine_plugins__", "catalog.json", new TextEncoder().encode("{}").buffer, undefined);
 
     expect(await readFile(join(librariesHome, "__haptic_templates__", "Starter.zip"))).toEqual(Buffer.from([1, 2, 3]));
     expect(new Uint8Array(await invoke("library:readBinary", "__haptic_templates__", "Starter.zip") as ArrayBuffer))
@@ -48,6 +48,26 @@ describe("desktop user library IPC", () => {
     expect(await invoke("library:readdir", "__haptic_engine_extensions__", "")).toEqual([]);
     await invoke("library:remove", "__haptic_templates__", "Starter.zip");
     expect(await readdir(join(librariesHome, "__haptic_templates__"))).toEqual([]);
+  });
+
+  it("writes conditionally in main: the revision it returns is the file's, and another program's save is never overwritten", async () => {
+    const scope = "__haptic_templates__";
+    const file = join(librariesHome, scope, "Mover.ts");
+    const created = await invoke("library:writeBinary", scope, "Mover.ts", new TextEncoder().encode("mine").buffer, null) as { revision: string };
+    expect(created.revision).toBe((await invoke("library:readBinaryRange", scope, "Mover.ts", 0, 0, undefined) as { revision: string }).revision);
+
+    await writeFile(file, "your");
+    const refused = await invoke("library:writeBinary", scope, "Mover.ts", new TextEncoder().encode("lost").buffer, created.revision)
+      .catch((error: unknown) => error);
+    // Electron carries only the message across, as `<name>: <message>`, which the renderer turns back into the type.
+    expect(String(refused)).toBe("StorageWriteConflictError: File changed on disk: Mover.ts");
+    expect(await readFile(file, "utf8")).toBe("your");
+    await expect(invoke("library:writeBinary", scope, "Mover.ts", new ArrayBuffer(1), null)).rejects.toThrow("File changed on disk");
+
+    const seen = (await invoke("library:readBinaryRange", scope, "Mover.ts", 0, 0, undefined) as { revision: string }).revision;
+    const saved = await invoke("library:writeBinary", scope, "Mover.ts", new TextEncoder().encode("kept").buffer, seen) as { revision: string };
+    expect(saved.revision).not.toBe(seen);
+    expect(await readFile(file, "utf8")).toBe("kept");
   });
 
   it("keeps libraries out of the project list and project reopen", async () => {
@@ -63,7 +83,7 @@ describe("desktop user library IPC", () => {
       await expect(invoke("library:exists", scope, "project.json")).rejects.toThrow("Invalid desktop request");
     }
     for (const path of ["../__haptic_engine_plugins__/catalog.json", "../../projects/Game/project.json", "/etc/passwd", "C:\\secret", "a/../../b"]) {
-      await expect(invoke("library:writeBinary", "__haptic_templates__", path, new ArrayBuffer(1))).rejects.toThrow("Invalid desktop request");
+      await expect(invoke("library:writeBinary", "__haptic_templates__", path, new ArrayBuffer(1), undefined)).rejects.toThrow("Invalid desktop request");
     }
     // The bind itself also refuses a scope that skipped validation.
     await expect(handlers["library:exists"]!(1, "projects", "project.json")).rejects.toThrow("Invalid desktop request");
@@ -91,7 +111,7 @@ describe("desktop user library IPC", () => {
     // Junctions need no privilege on Windows; other hosts create directory links.
     await symlink(outside, join(librariesHome, "__haptic_engine_extensions__"), "junction");
 
-    await expect(invoke("library:writeBinary", "__haptic_engine_extensions__", "x.zip", new ArrayBuffer(1)))
+    await expect(invoke("library:writeBinary", "__haptic_engine_extensions__", "x.zip", new ArrayBuffer(1), undefined))
       .rejects.toThrow("not inside the libraries home");
     expect(await readdir(outside)).toEqual([]);
   });
