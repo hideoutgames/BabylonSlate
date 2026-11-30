@@ -7,7 +7,8 @@ import { classGraphFromHeaderPayload } from "./logic-graph-document";
 import { overlayLaidOut } from "./overlay-laid-out";
 import { PREFAB_ROOT_ID, previewSceneFor } from "./prefab-preview";
 import {
-  nestedPreviewKey, prefabPreviewSwitcherRoot, previewPickOwner, sceneLayerPreviewClasses, stableNestedPreview, withoutPreviewActors,
+  NESTED_PREVIEW_DOUBLE_TAP_MS, nestedPreviewDoubleTaps, nestedPreviewExpander, nestedPreviewKey, prefabPreviewSwitcherRoot, previewPickOwner,
+  sceneLayerPreviewClasses, sceneWithNestedPreview, stableNestedPreview, withoutPreviewActors,
 } from "./scene-layer-nested-preview";
 
 const surface = (id: string, scale: [number, number], parentId: string | null = null): SerializedComponent =>
@@ -102,20 +103,67 @@ describe("Scene Layer nested preview in the editor", () => {
     expect(nestedPreviewKey(third)).not.toBe(nestedPreviewKey(second));
   });
 
-  it("hangs a Switcher Class's Prefab entry where an instance lays its child actor out", () => {
-    const box: SerializedComponent = { id: "column", classId: "2DVerticalBoxComponent", properties: {}, parentId: null };
-    expect(prefabPreviewSwitcherRoot("Menu", [surface("frame", [1, 1]), box])).toEqual({ id: PREFAB_ROOT_ID, classId: "Menu", parentId: "column" });
-    expect(prefabPreviewSwitcherRoot("Menu", [surface("inner", [1, 1], "column-missing"), surface("frame", [1, 1])]).parentId).toBe("frame");
-    expect(prefabPreviewSwitcherRoot("Menu", []).parentId).toBeNull();
+  it("lays a Switcher Class's Prefab entry out exactly where a placed instance of the Class lays it out", () => {
+    const classOf = sceneLayerPreviewClasses(graphs, parentOf);
+    const at = (component: SerializedComponent, x: number, y: number): SerializedComponent =>
+      ({ ...component, transform: { position: [x, y, 0], rotation: [0, 0, 0, 1], scale: component.transform?.scale ?? [1, 1, 1] } });
+    const cases: Record<string, SerializedComponent[]> = {
+      // Two root surfaces, apart and of different sizes: the instance's cell is its own rectangle (the larger of them, about its origin).
+      "two root surfaces": [at({ ...surface("back", [3, 1]), classId: "2DPanelComponent" }, 1, 0), at(surface("badge", [1, 2]), -2, 0.5)],
+      // A root layout box, moved and padded: the entry stacks in it.
+      "a root box": [at({ id: "column", classId: "2DVerticalBoxComponent", parentId: null, properties: { width: 5, height: 3, paddingTop: 0.5 } }, 2, 1),
+        at(surface("under", [1, 1]), 0, -3)],
+      "no surface": [],
+    };
+    const entryId = `${PREFAB_ROOT_ID}:preview:entry@1`;
+    for (const [name, components] of Object.entries(cases)) {
+      const placed = expandSceneLayerNestedPreview([createActor("menu", "Menu", { classId: "Menu", components })], { classOf });
+      const placedRect = resolveOverlayLayout(placed.actors, { includeUnmanagedBounds: true }).entries.get("menu:preview:entry@1")?.rect;
+      const prefab = expandSceneLayerNestedPreview(previewSceneFor(components, "2d").actors, {
+        classOf, roots: [prefabPreviewSwitcherRoot("Menu", components)], ancestorClassIds: ["Menu"],
+      });
+      const prefabRect = resolveOverlayLayout(prefab.actors, { includeUnmanagedBounds: true }).entries.get(entryId)?.rect;
+      expect(placedRect, name).toBeDefined();
+      for (const key of ["x", "y", "width", "height"] as const) expect(prefabRect?.[key], `${name} ${key}`).toBeCloseTo(placedRect![key], 9);
+      // Picks on it, or on a frame standing for the instance's rectangle, select the Prefab Root.
+      for (const actor of prefab.generated) expect(previewPickOwner(prefab, actor.id)).toBe(PREFAB_ROOT_ID);
+    }
+    // The two surfaces' instance cell is centred on the actor's origin, not on either surface.
+    const twoSurfaces = expandSceneLayerNestedPreview([createActor("menu", "Menu", { classId: "Menu", components: cases["two root surfaces"] })], { classOf });
+    expect(resolveOverlayLayout(twoSurfaces.actors, { includeUnmanagedBounds: true }).entries.get("menu:preview:entry@1")?.rect).toMatchObject({ x: 0, y: 0 });
+  });
 
-    // In the Prefab preview, the entry is centred in the frame's stand-in and picks select the Prefab Root.
-    const components = [{ ...surface("frame", [6, 4]), properties: { layoutContainer: { sizeToContent: false } } }];
-    const standIns = previewSceneFor(components, "2d").actors;
-    const preview = expandSceneLayerNestedPreview(standIns, {
-      classOf: sceneLayerPreviewClasses(graphs, parentOf), roots: [prefabPreviewSwitcherRoot("Menu", components)], ancestorClassIds: ["Menu"],
-    });
-    expect(preview.generated.map((actor) => [actor.id, actor.parentId])).toEqual([[`${PREFAB_ROOT_ID}:preview:entry@1`, "frame"]]);
-    expect(previewPickOwner(preview, `${PREFAB_ROOT_ID}:preview:entry@1`)).toBe(PREFAB_ROOT_ID);
-    expect(resolveOverlayLayout(preview.actors).entries.get(`${PREFAB_ROOT_ID}:preview:entry@1`)?.rect).toMatchObject({ x: 0, y: 0, width: 4, height: 0.5 });
+  it("regenerates a Timeline frame's nested preview from that frame, keeping the items both frames show", () => {
+    const expand = nestedPreviewExpander({ classOf: sceneLayerPreviewClasses(graphs, parentOf) });
+    const scene = { actors: [list()] };
+    const first = sceneWithNestedPreview(scene, expand);
+    const items = (preview: { generated: readonly SerializedActor[] }) => preview.generated.map((actor) => actor.properties?.itemIndex);
+    expect(items(first.preview)).toEqual([0, 1, 2]);
+    // The same frame again is the same scene object, so the viewport loads nothing again.
+    expect(sceneWithNestedPreview(scene, expand).scene).toBe(first.scene);
+    // A track scrolls the list by one row: the frame shows rows 1 to 3, two of them the same objects as before.
+    const scrolled = { actors: [{ ...scene.actors[0]!, components: scene.actors[0]!.components.map((component) => ({ ...component, properties: { ...component.properties, scrollY: 0.5 } })) }] };
+    const second = sceneWithNestedPreview(scrolled, expand);
+    expect(items(second.preview)).toEqual([1, 2, 3]);
+    expect(second.preview.generated[0]).toBe(first.preview.generated[1]);
+    expect(second.preview.generated[1]).toBe(first.preview.generated[2]);
+    expect(second.scene.actors.slice(1)).toEqual(second.preview.generated);
+    // Without nested content the frame is shown as it is.
+    const plain = { actors: [createActor("plain", "Plain", { components: [surface("face", [1, 1])] })] };
+    expect(sceneWithNestedPreview(plain, expand).scene).toBe(plain);
+  });
+
+  it("opens a nested Class on a second tap on the same preview actor, and on nothing else", () => {
+    const preview = expandSceneLayerNestedPreview([list(), menu()], { classOf: sceneLayerPreviewClasses(graphs, parentOf) });
+    const taps = nestedPreviewDoubleTaps();
+    const item = "list:preview:items@0";
+    expect(taps(preview, item, 1000)).toBeNull();
+    expect(taps(preview, item, 1000 + NESTED_PREVIEW_DOUBLE_TAP_MS)).toBe("Row");
+    // A third tap starts again; a slow second tap, another actor or an authored actor never opens anything.
+    expect(taps(preview, item, 1100 + NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
+    expect(taps(preview, item, 1200 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
+    expect(taps(preview, "list:preview:items@1", 1210 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
+    expect(taps(preview, "menu", 1220 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
+    expect(taps(preview, "menu", 1230 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
   });
 });

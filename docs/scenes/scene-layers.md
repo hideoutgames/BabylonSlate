@@ -65,9 +65,10 @@ The Scene Layer viewport and a Scene Layer Actor's **Prefab** draw what Play sho
 
 - A Switcher shows the entry its **Initial Index** picks. To look at another entry, choose it in the Switcher's **Preview Entry** row in the **Inspector**. Preview Entry only changes the editor view: it is not saved, does not mark the layer as changed, and Play still starts with **Initial Index**.
 - A 2D Virtualized List or Grid shows the items its window holds at its **Scroll X** and **Scroll Y**, up to 50, each with its **Item Class**'s own settings, since item data only exists in Play.
-- Content nested deeper (a list inside a Switcher entry, a Switcher inside a list item) shows too, with the same limits Play has.
+- Content nested deeper (a list inside a Switcher entry, a Switcher inside a list item) shows too, with the same limits Play has, up to 1,000 nested elements in one view.
+- While a **Timeline** clip plays or you scrub it, each frame shows what that frame's Switchers and lists hold.
 
-This content belongs to its Class. It is not listed in the **Outliner** and is never saved into the layer. Clicking it selects the Switcher or list that shows it, and a drag selection leaves it out. To change it, open the Class with the open button beside the entry's Class row or the **Item Class** row. Edits to the Class, its parent Classes and the assets it uses show in every layer as you make them.
+This content belongs to its Class. It is not listed in the **Outliner** and is never saved into the layer. Clicking it selects the Switcher or list that shows it, and a drag selection leaves it out. To change it, double-click it in the viewport, or use the open button beside the entry's Class row or the **Item Class** row, to open its Class. Edits to the Class, its parent Classes and the assets it uses show in every layer as you make them.
 
 ## Elements inside elements
 

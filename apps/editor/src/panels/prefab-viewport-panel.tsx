@@ -65,7 +65,8 @@ import {
   prefabSelectedActorIds,
   prefabSelectedIdFromPick,
 } from "../lib/prefab-preview";
-import { nestedPreviewKey, previewPickOwner } from "../lib/scene-layer-nested-preview";
+import { nestedPreviewDoubleTaps, nestedPreviewKey, previewPickOwner } from "../lib/scene-layer-nested-preview";
+import { useOpenClassAsset } from "../lib/use-open-class-asset";
 import { usePrefabNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import {
   editorDracoPublicBase,
@@ -191,6 +192,10 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     { documentId, classId: documentComponentClassId(openDocument?.ref), layoutOptions: useSceneEditing().overlayLayoutOptions });
   const nestedPreviewRef = useRef(nestedPreview);
   nestedPreviewRef.current = nestedPreview;
+  const [nestedDoubleTaps] = useState(nestedPreviewDoubleTaps);
+  const openNestedClass = useOpenClassAsset();
+  const openNestedClassRef = useRef(openNestedClass);
+  openNestedClassRef.current = openNestedClass;
   const previewScene = useMemo(() => nestedPreview && nestedPreview.actors !== previewBaseScene.actors
     ? { ...previewBaseScene, actors: [...nestedPreview.actors] } : previewBaseScene, [nestedPreview, previewBaseScene]);
   const previewSceneRef = useRef(previewScene);
@@ -307,6 +312,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           componentsRef.current.map((component) => component.id),
         );
         selectPickedRef.current(prefabSelectedIdFromPick(previewPickOwner(nestedPreviewRef.current, actorId), ids));
+        const nestedClass = nestedDoubleTaps(nestedPreviewRef.current, actorId, performance.now());
+        if (nestedClass) openNestedClassRef.current?.(nestedClass);
       },
       onGizmoDragEnd: () => {
         const lives =
