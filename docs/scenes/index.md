@@ -35,18 +35,20 @@ The toolbar is three groups that keep their place in every viewport: the tools d
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
 | **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
 | **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Navmesh**, **Show Collisions** and **Show FPS**. |
-| **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. Not shown for Scene Layers, whose camera only scripts move. |
-| **Viewport Settings** | **Joystick**, **Pivot Around Center**, **Grid Settings** and **Camera Speed**. |
+| **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. A hold or right-click on it opens **Camera Speed** instead. Not shown for Scene Layers, whose camera only scripts move. |
+| **Viewport Settings** | **Joystick**, **Pivot Around Center**, and the **Grid Settings** and **Camera Speed** panels, which open beside the menu. |
 
 Scene Layers have no gizmo tools, so their toolbar starts with **Snap Grid** at the edge.
 
-In a narrow viewport the toolbar first drops its labels (**World**, the snap step and the shading name), leaving the icons. Narrower still, **World** / **Local**, **Drag Select** and **Drop** move into a **More** menu (**…**) beside **Snap Grid**, and **2D** / **3D** and **Game Camera** move to the top of the **View** menu. The tools on the left always stay.
+In a narrow viewport the toolbar first drops its labels (**World**, the snap step and the shading name), leaving the icons. Narrower still, **World** / **Local**, **Drag Select** and **Drop** move into a **More** menu (**…**) beside **Snap Grid**, and **2D** / **3D** and **Game Camera** move to the top of the **View** menu; **Camera Speed** is then in **Viewport Settings** only. The tools on the left always stay.
 
 **Show FPS** (off by default) shows the frames the viewport draws per second as plain text under the view controls, at the right, as a whole number that updates four times a second. It is green from 55, yellow from 25, orange from 15 and red below 15. It is an editor preference: it applies to every viewport and stays on until you turn it off. The viewport draws no faster than **Viewport Frame Cap (FPS)** in [Engine Settings](../editor/settings.md) (default 60), and at half that while it sits idle when **Half Rate When Idle** is on (the default).
 
 **Grid Settings** holds **Grid Size** (visible cell spacing), **Grid Snap** (move increment), **Rotation Snap** and **Scale Snap**. From **Viewport Settings** it opens beside the menu; from **Snap Grid** or the arrow beside it, it opens as a small popup under the button. Changes apply when you press Enter or close it by tapping outside. New scenes use 1, 1, 15 and 0.25.
 
 As you zoom out, the grid fades its finest lines and adds coarser ones every 10, 100 and 1,000 cells, so it stays readable from up close to far above the scene. The red line is the X axis and the blue line the Z axis (green Y in 2D).
+
+**Camera Speed** sets how fast the editor camera flies, in world units per second. From **Viewport Settings** it opens beside the menu; from a hold or right-click on **Game Camera**, it opens as a small popup under the button. Like **Grid Settings**, a change applies when you press Enter or close it by tapping outside, and an invalid value is never saved.
 
 **Camera Speed** (default 8 units per second), **Joystick** (default on), **Disable Joystick In 2D Views** (default on), **Drop Distance** (default 10,000 units), **Place On Surfaces** (default on), **Placement Trace Distance** (default 25 units) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
 
