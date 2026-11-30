@@ -277,10 +277,12 @@ class OverlappingContourCombiner {
 
 /** `ShapeDistanceFinder`: the combined distance at a point, reusing each edge's cache between neighbouring points. */
 class ShapeDistanceFinder {
+  private readonly shape: Shape;
   private readonly combiner: OverlappingContourCombiner;
   private readonly caches: EdgeCache[];
 
-  constructor(private readonly shape: Shape) {
+  constructor(shape: Shape) {
+    this.shape = shape;
     this.combiner = new OverlappingContourCombiner(shape);
     this.caches = Array.from({ length: shape.edgeCount() }, newEdgeCache);
   }

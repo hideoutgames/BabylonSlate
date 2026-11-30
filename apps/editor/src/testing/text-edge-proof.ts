@@ -1,8 +1,10 @@
 /**
- * Test-build-only oracle for Bitmap 2D Text edges: the Feature Test's Scene Layer Actor card label (Onest, bold, 15.6 px,
+ * Test-build-only oracle for 2D Text edges: the Feature Test's Scene Layer Actor card label (Onest, bold, 15.6 px,
  * centred) drawn white by a Play compositor over a near-black background, magnified by the layer camera's
  * zoom so a text pixel covers many screen pixels. Returns the image, where each glyph quad lands on it, and the
- * Scene's bitmap glyph page, so a test can check the glyph edges themselves.
+ * Scene's bitmap glyph page, so a test can check the glyph edges themselves. With `renderer: "msdf"` the label draws
+ * from Onest's committed MSDF atlas (made by Haptic's generator), and the result also holds the atlas's advances
+ * beside the ones the Bitmap path measures from the same face.
  */
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -12,7 +14,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import { SceneLayerCompositor } from "@haptic/render/editor-proofs";
-import { createText2DMesh } from "@haptic/render";
+import { createText2DMesh, ResourceCache } from "@haptic/render";
 
 const WIDTH = 480;
 const HEIGHT = 360;
@@ -20,6 +22,8 @@ const BACKGROUND = new Color4(0.02, 0.03, 0.05, 1);
 const FONT_GUID = "onest";
 const FAMILY = "HapticTextEdgeProofOnest";
 const ONEST_URL = "/engine-content/fonts/Onest/Onest-Latin-Variable.woff2";
+const ONEST_MSDF_JSON_URL = "/engine-content/fonts/Onest/Onest-msdf.json";
+const ONEST_MSDF_PNG_URL = "/engine-content/fonts/Onest/Onest-msdf.png";
 
 export type TextEdgeProofOptions = {
   text?: string;
@@ -30,11 +34,30 @@ export type TextEdgeProofOptions = {
   /** Which glyph (in drawing order) the camera centres on. */
   glyph?: number;
   antialias?: boolean;
+  renderer?: "bitmap" | "msdf";
 };
 
+/**
+ * Each character's advance at 100 px: from the MSDF atlas (`xadvance` scaled from its `info.size`) and as the Bitmap
+ * path measures it (the canvas's width of the character in the same face at weight 400, `measureRawBitmapGlyph`).
+ */
+function advances(text: string, atlas: { info: { size: number }; chars: Array<{ id: number; xadvance: number }> }) {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.font = `100px "${FAMILY}"`;
+  return [...new Set(text)].map((ch) => ({
+    ch,
+    msdf: (atlas.chars.find((entry) => entry.id === ch.codePointAt(0))?.xadvance ?? NaN) * 100 / atlas.info.size,
+    bitmap: ctx.measureText(ch).width,
+  }));
+}
+
 export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
-  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, antialias = true } = options;
+  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, antialias = true, renderer = "bitmap" } = options;
   const bytes = await (await fetch(ONEST_URL)).arrayBuffer();
+  const msdf = renderer === "msdf"
+    ? { json: new Uint8Array(await (await fetch(ONEST_MSDF_JSON_URL)).arrayBuffer()), png: new Uint8Array(await (await fetch(ONEST_MSDF_PNG_URL)).arrayBuffer()) }
+    : null;
+  const resourceCache = msdf ? new ResourceCache() : null;
   const face = new FontFace(FAMILY, bytes, { weight: "100 900" });
   await face.load();
   document.fonts.add(face);
@@ -54,8 +77,12 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
         rect: { width: WIDTH / 100, height: HEIGHT / 100, center: [0, 0] },
       } });
     const root = createText2DMesh(layer.scene, "label", {
-      text, size, bold, alignment: "center", wrapWidth: 162, wrapHeight: 19.2, fontAssetGuid: FONT_GUID, color: [1, 1, 1],
-    }, { pixelsPerUnit: 100, fontCssStackByGuid: new Map([[FONT_GUID, `"${FAMILY}"`]]) });
+      text, size, bold, alignment: "center", wrapWidth: 162, wrapHeight: 19.2, fontAssetGuid: FONT_GUID, color: [1, 1, 1], renderer,
+    }, {
+      pixelsPerUnit: 100,
+      fontCssStackByGuid: new Map([[FONT_GUID, `"${FAMILY}"`]]),
+      ...(msdf && resourceCache ? { resourceCache, fontMsdfJson: new Map([[FONT_GUID, msdf.json]]), fontMsdfPng: new Map([[FONT_GUID, msdf.png]]) } : {}),
+    });
     root.computeWorldMatrix(true);
     const glyphs = root.getChildMeshes(false).filter((mesh) => mesh.isVisible && mesh.visibility > 0) as Mesh[];
     /** World-space rectangles of every glyph quad, from their vertices. */
@@ -107,6 +134,8 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
     const size2 = page?.getSize();
     const pagePixels = page ? await page.readPixels() : null;
     return {
+      renderer,
+      advances: msdf ? advances(text, JSON.parse(new TextDecoder().decode(msdf.json)) as Parameters<typeof advances>[1]) : [],
       width: WIDTH,
       height: HEIGHT,
       background: [BACKGROUND.r, BACKGROUND.g, BACKGROUND.b].map((value) => Math.round(value * 255)),
@@ -119,6 +148,7 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
     };
   } finally {
     await compositor.dispose();
+    resourceCache?.dispose();
     engine.dispose();
     canvas.remove();
     document.fonts.delete(face);

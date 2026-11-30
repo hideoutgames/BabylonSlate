@@ -132,8 +132,10 @@ export type MsdfAtlasErrorCode = "unreadableFont" | "noGlyphs" | "atlasFull";
 
 /** A generation the options cannot produce; the message says what to change. */
 export class MsdfAtlasError extends Error {
-  constructor(readonly code: MsdfAtlasErrorCode, message: string) {
+  readonly code: MsdfAtlasErrorCode;
+  constructor(code: MsdfAtlasErrorCode, message: string) {
     super(message);
+    this.code = code;
     this.name = "MsdfAtlasError";
   }
 }
@@ -175,3 +177,10 @@ export function fontWeightNumber(weight: number | string): number {
   const parsed = Number(text);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 400;
 }
+
+/** The worker's messages: one job in, progress steps and then its result or error out. */
+export type MsdfAtlasWorkerRequest = { fontBytes: Uint8Array; request: MsdfAtlasRequest };
+export type MsdfAtlasWorkerReply =
+  | { progress: MsdfAtlasProgress }
+  | { result: MsdfAtlasResult }
+  | { error: string; code?: MsdfAtlasErrorCode };

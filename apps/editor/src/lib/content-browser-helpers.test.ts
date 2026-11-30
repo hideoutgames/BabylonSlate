@@ -1937,6 +1937,15 @@ describe("content-browser-helpers", () => {
         singleAssetType: "Font",
       }),
     ).toContain("import-msdf-atlas");
+    // Generate MSDF Atlas… sits before Import for a Font that can have one, and is absent for one that cannot
+    // (a pixel font, or a Font with no source font file).
+    const fontActions = (canGenerateMsdfAtlas: boolean) =>
+      contentBrowserContextActions({ assetCount: 1, folderCount: 0, singleAssetType: "Font", canGenerateMsdfAtlas })
+        .filter((action) => action.endsWith("msdf-atlas"));
+    expect(fontActions(true)).toEqual(["generate-msdf-atlas", "import-msdf-atlas"]);
+    expect(fontActions(false)).toEqual(["import-msdf-atlas"]);
+    expect(contentBrowserContextActions({ assetCount: 1, folderCount: 0, singleAssetType: "Texture", canGenerateMsdfAtlas: true }))
+      .not.toContain("generate-msdf-atlas");
   });
 
   it("allows Retarget only when every selected asset is an Animation with a skeleton", () => {

@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
-import type { IndexedAsset } from "@haptic/assets";
+import { normalizeFontPayload, type IndexedAsset } from "@haptic/assets";
 import type { FileLock } from "@haptic/source-control";
 import {
   normalizeAnimationPayload,
@@ -90,6 +90,7 @@ import { ForceUnlockDialog } from "./source-control-force-unlock-dialog";
 import { ContentBrowserMoveDialog } from "./content-browser-move-dialog";
 import { ContentBrowserCopyProgressDialog } from "./content-browser-copy-progress-dialog";
 import { ImportProgressDialog } from "./import-progress-dialog";
+import { useMsdfAtlasGeneration } from "./use-msdf-atlas-generation";
 import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
 import { ContentBrowserNewAssetDialog } from "./content-browser-new-asset-dialog";
 import { ContentBrowserSelectionActions } from "./content-browser-selection-actions";
@@ -740,6 +741,13 @@ function ContentBrowserWorkspaceBody({
   }, [assetRegistry, browserRoots, integratedSync, runLockAction, sourceControl, sourceControlActions]);
 
   const keybinds = useKeybindings();
+  const { request: requestMsdf, dialogs: msdfDialogs } = useMsdfAtlasGeneration({ assetRegistry, onGenerated: () => refreshAssetRegistry() });
+  const requestMsdfGeneration = useCallback((guid: string) => {
+    const asset = assetRegistry?.getByGuid(guid);
+    if (!asset || asset.header.type !== "Font") return;
+    const font = normalizeFontPayload(asset.header.payload, asset.header.name);
+    requestMsdf({ guid, name: font.family, regenerate: font.representations.msdfJson || font.representations.msdfPng });
+  }, [assetRegistry, requestMsdf]);
   const {
     menu,
     closeMenu,
@@ -789,6 +797,7 @@ function ContentBrowserWorkspaceBody({
     onNewFolder: newFolderInGrid,
     handleImport,
     sourceControlMenu,
+    requestMsdfGeneration,
   });
 
   const applyTileSelection = useCallback(
@@ -1130,6 +1139,7 @@ function ContentBrowserWorkspaceBody({
 
 
       <ImportProgressDialog {...importProgressDialogProps} />
+      {msdfDialogs}
       <ExecuteScriptImportDialog
         assets={executeScriptReview}
         onConfirm={() => answerExecuteScriptReview(true)}

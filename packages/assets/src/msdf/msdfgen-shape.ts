@@ -9,16 +9,18 @@
 
 export type Vec = { x: number; y: number };
 
-export const enum EdgeColor {
-  BLACK = 0,
-  RED = 1,
-  GREEN = 2,
-  YELLOW = 3,
-  BLUE = 4,
-  MAGENTA = 5,
-  CYAN = 6,
-  WHITE = 7,
-}
+/** Which colour channels an edge belongs to (`EdgeColor`): a bit each for red, green and blue. */
+export const EdgeColor = {
+  BLACK: 0,
+  RED: 1,
+  GREEN: 2,
+  YELLOW: 3,
+  BLUE: 4,
+  MAGENTA: 5,
+  CYAN: 6,
+  WHITE: 7,
+} as const;
+export type EdgeColor = number;
 
 const vec = (x: number, y: number): Vec => ({ x, y });
 const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y });
@@ -722,7 +724,10 @@ const EDGE_LENGTH_PRECISION = 4;
 
 /** The deterministic colour sequence msdfgen draws from its seed. */
 class ColoringSeed {
-  constructor(private seed: number) {}
+  private seed: number;
+  constructor(seed: number) {
+    this.seed = seed;
+  }
   extract2(): number {
     const v = this.seed % 2;
     this.seed = Math.floor(this.seed / 2);
@@ -876,7 +881,7 @@ export function edgeColoringInkTrap(shape: Shape, angleThreshold: number, seedVa
           }
         }
       }
-      let initialColor = EdgeColor.BLACK;
+      let initialColor: EdgeColor = EdgeColor.BLACK;
       for (let i = 0; i < cornerCount; ++i) {
         if (!corners[i]!.minor) {
           --majorCornerCount;

@@ -6,8 +6,11 @@ import {
   embedGltfImportBatch,
   executeScriptInImportFile,
   expandImportZip,
+  fontFamilyFromRepresentationFileName,
   groupMsdfImportBatch,
   isImportableFileName,
+  isMsdfJsonFile,
+  normalizeFontPayload,
   pairCodeSourceImports,
   isZipFileName,
   pickerImportAccept,
@@ -20,6 +23,8 @@ import { convertObjImportBatch } from "@haptic/render/convert-obj-to-glb";
 import { convertStlImportBatch } from "@haptic/render/convert-stl-to-glb";
 import { convertFbxImportBatch } from "@haptic/render/fbx-import";
 import { createAppSettingsStore, isMobilePlatform, pickImportFiles } from "@haptic/vfs";
+import { DEFAULT_MSDF_ATLAS_OPTIONS } from "@haptic/assets/msdf-atlas-options";
+import { generateAndAttachMsdfAtlas, msdfGenerationBlocker, msdfProgressFraction } from "../lib/font-msdf-atlas";
 import type { useDocumentActions } from "../context/document-context";
 import type { useOptionalPlay } from "../context/play-context";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
@@ -192,6 +197,41 @@ async function addZipImportGroups(
 }
 
 /**
+ * Generates an MSDF atlas for each Font the batch created that has none, after every file imported. A Font whose
+ * family an MSDF JSON of the batch names gets none: the imported pair wins. A Font whose generation fails stays
+ * imported, with the failure in `errors`; a cancel throws.
+ */
+async function generateImportedFontAtlases(
+  assetRegistry: AssetRegistry,
+  fontGuids: readonly string[],
+  importedMsdfFamilies: ReadonlySet<string>,
+  context: { signal: AbortSignal; errors: string[]; onPhase: (patch: Partial<ImportProgress>) => void },
+): Promise<void> {
+  const pending = fontGuids.flatMap((guid) => {
+    const asset = assetRegistry.getByGuid(guid);
+    if (!asset) return [];
+    const font = normalizeFontPayload(asset.header.payload, asset.header.name);
+    if (importedMsdfFamilies.has(font.family.toLowerCase()) || importedMsdfFamilies.has(asset.header.name.toLowerCase())) return [];
+    return msdfGenerationBlocker(font) === null && !font.representations.msdfJson && !font.representations.msdfPng ? [{ guid, path: asset.path, name: font.family }] : [];
+  });
+  for (const [index, font] of pending.entries()) {
+    context.signal.throwIfAborted();
+    const phase = `Generating MSDF Atlas: ${font.name}`;
+    context.onPhase({ phase, completed: index, total: pending.length, fraction: 0 });
+    try {
+      await generateAndAttachMsdfAtlas(assetRegistry, font.guid, { ...DEFAULT_MSDF_ATLAS_OPTIONS }, {
+        signal: context.signal,
+        onProgress: (progress) => context.onPhase({ fraction: msdfProgressFraction(progress) }),
+      });
+    } catch (error) {
+      context.signal.throwIfAborted();
+      context.errors.push(`${font.path}: Imported without an MSDF atlas. ${errorMessage(error)}`);
+    }
+    context.onPhase({ completed: index + 1, fraction: null });
+  }
+}
+
+/**
  * Import from the toolbar, the empty grid, a shortcut or the file input,
  * behind the cancelable Importing dialog, with the errors it reports.
  */
@@ -312,9 +352,10 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                 errors.push(...prepared.errors.map((error) => `${prefix}${error}`));
                 queue.push(...prepared.files.map((file) => ({ group, file, path: `${prefix}${file.name}` })));
               }
-              const { modelImportDefaultScale, hdrImportFaceSize } = queue.length > 0
+              const { modelImportDefaultScale, hdrImportFaceSize, fontImportGenerateMsdf } = queue.length > 0
                 ? await createAppSettingsStore().load()
-                : { modelImportDefaultScale: undefined, hdrImportFaceSize: undefined };
+                : { modelImportDefaultScale: undefined, hdrImportFaceSize: undefined, fontImportGenerateMsdf: false };
+              const createdFonts: string[] = [];
               for (let index = 0; index < queue.length; index += 1) {
                 signal.throwIfAborted();
                 const { group, file, path } = queue[index]!;
@@ -340,6 +381,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                   group.imported += created.length;
                   for (const asset of created) {
                     createdGuids.push(asset.header.guid);
+                    if (asset.header.type === "Font") createdFonts.push(asset.header.guid);
                     if (asset.header.type !== "Model" && asset.header.type !== "Animation") continue;
                     createdModels.push({
                       guid: asset.header.guid,
@@ -353,6 +395,16 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                   errors.push(`${path}: ${errorMessage(err)}`);
                 }
                 updateImportProgress(signal, { completed: index + 1, fraction: null });
+              }
+              if (fontImportGenerateMsdf && createdFonts.length > 0) {
+                const importedMsdfFamilies = new Set(queue
+                  .filter(({ file }) => isMsdfJsonFile(file.name, file.bytes))
+                  .map(({ file }) => fontFamilyFromRepresentationFileName(file.name).toLowerCase()));
+                await generateImportedFontAtlases(assetRegistry, createdFonts, importedMsdfFamilies, {
+                  signal,
+                  errors,
+                  onPhase: (patch) => updateImportProgress(signal, patch),
+                });
               }
             } catch (err) {
               if (!signal.aborted) errors.push(errorMessage(err));

@@ -1843,6 +1843,14 @@ describe("AssetRegistry", () => {
     };
     expect((await decodeAssetDocument(await storage.readBinary("assets/Ui.hasset"))).payload).toMatchObject(expected);
     expect(registry.getByGuid("font")!.header.payload).toMatchObject(expected);
+
+    // Removing the atlas drops both chunks and both flags from the document and the header, and keeps the rest.
+    await registry.removeFontMsdfAtlas("font");
+    const removed = { ...expected, representations: { source: true, facetype: false, msdfJson: false, msdfPng: false, msdf: false } };
+    expect((await decodeAssetDocument(await storage.readBinary("assets/Ui.hasset"))).payload).toMatchObject(removed);
+    expect(registry.getByGuid("font")!.header.payload).toMatchObject(removed);
+    expect(registry.getByGuid("font")!.header.chunks.map((chunk) => chunk.id).sort()).toEqual(["document", "source"]);
+    expect(await registry.readChunk("font", "source")).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it("fails a pending Texture's encode that has no source pixels instead of leaving it pending", async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ImportProgressDialog, type ImportProgress } from "./import-progress-dialog";
-import { CheckIcon, MinusIcon, UploadIcon } from "lucide-react";
+import { CheckIcon, ImagePlusIcon, MinusIcon, RefreshCwIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import {
   AssetPicker,
   AssetPickerControl,
@@ -40,6 +40,7 @@ import {
   msdfAtlasPickError,
   normalizeFontPayload,
   normalizeFontPixelSize,
+  withoutFontMsdfAtlas,
 } from "@haptic/assets";
 import { FontRegistry } from "@haptic/render";
 import { pickImportFiles } from "@haptic/vfs";
@@ -57,6 +58,8 @@ import {
   pixelPreviewGlyphScale,
 } from "../lib/pixel-font-preview";
 import { PixelFontText } from "./pixel-font-text";
+import { useMsdfAtlasGeneration } from "./use-msdf-atlas-generation";
+import { msdfGenerationBlocker } from "../lib/font-msdf-atlas";
 
 const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 const WATERFALL_SIZES = [12, 16, 24, 36, 48] as const;
@@ -319,6 +322,35 @@ export function FontInspector({
   const [msdfProgress, setMsdfProgress] = useState<ImportProgress | null>(null);
   const msdfJob = useRef<AbortController | null>(null);
 
+  const [removeConfirm, setRemoveConfirm] = useState(false);
+  /**
+   * A saved Font keeps its payload in the document chunk, so the header only reliably carries the newly attached
+   * representation flags. Merge those into the open document instead of replacing it with the header.
+   */
+  const mergeAttachedFlags = (guid: string) => {
+    const updated = assetRegistry?.getByGuid(guid);
+    if (!updated) return;
+    const attached = normalizeFontPayload(updated.header.payload, font.family);
+    onChange(
+      mergeFontAttachPayload(
+        payloadRef.current,
+        { representations: attached.representations },
+        font.family,
+      ) as unknown as Record<string, unknown>,
+    );
+  };
+  const generation = useMsdfAtlasGeneration({ assetRegistry, onGenerated: (guid) => mergeAttachedFlags(guid) });
+  const removeMsdf = async () => {
+    if (!assetRegistry || !indexedFont) return;
+    try {
+      await assetRegistry.removeFontMsdfAtlas(indexedFont.header.guid);
+      onChange(withoutFontMsdfAtlas(payloadRef.current, font.family));
+      setMsdfError(null);
+    } catch (error) {
+      setMsdfError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   const attachMsdfFiles = async (files: Array<{ name: string; bytes: Uint8Array }>) => {
     if (!assetRegistry || !indexedFont || msdfJob.current) return;
     const prepared = groupMsdfImportBatch(files);
@@ -350,20 +382,7 @@ export function FontInspector({
       msdfJob.current = null;
       setMsdfProgress(null);
     }
-    const updated = assetRegistry.getByGuid(indexedFont.header.guid);
-    if (updated) {
-      // A saved Font keeps its payload in the document chunk, so the header
-      // only reliably carries the newly attached representation flags. Merge
-      // those into the open document instead of replacing it with the header.
-      const attached = normalizeFontPayload(updated.header.payload, font.family);
-      onChange(
-        mergeFontAttachPayload(
-          payloadRef.current,
-          { representations: attached.representations },
-          font.family,
-        ) as unknown as Record<string, unknown>,
-      );
-    }
+    mergeAttachedFlags(indexedFont.header.guid);
   };
   const fontAssets = (assetRegistry?.list() ?? [])
     .filter((asset) => asset.header.type === "Font" && asset.path !== path)
@@ -393,6 +412,7 @@ export function FontInspector({
     })();
   };
 
+  const hasAtlas = font.representations.msdfJson || font.representations.msdfPng;
   const representations = [
     ["font-rep-source", "Source Font", font.representations.source],
     ["font-rep-typeface", "Typeface", font.representations.facetype],
@@ -462,16 +482,7 @@ export function FontInspector({
           <p className="px-1 pb-1 text-xs text-muted-foreground">Missing glyphs use the project default font, then the global fallback.</p>
         ) : null}
       </div>
-      <PropertySectionTitle
-        aside={
-          <Button type="button" variant="ghost" size="xs" className={TOOL_ITEM} data-testid="font-import-msdf" onClick={importMsdf}>
-            <UploadIcon />
-            Import MSDF Atlas
-          </Button>
-        }
-      >
-        Representations
-      </PropertySectionTitle>
+      <PropertySectionTitle>Representations</PropertySectionTitle>
       <ul className="flex flex-col py-1" data-testid="font-representations">
         {representations.map(([id, label, present]) => (
           <li key={id} className="flex items-center justify-between gap-2 px-2 py-1 text-xs" data-testid={id} data-present={present ? "true" : "false"}>
@@ -483,9 +494,47 @@ export function FontInspector({
           </li>
         ))}
       </ul>
-      {!font.representations.msdf ? (
+      <div className="flex flex-wrap gap-1 px-1 pb-2" data-testid="font-msdf-actions">
+        {/* A pixel font draws its own bitmap glyphs: it never offers a generated atlas. */}
+        {font.pixelSize === 0 && font.representations.source ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className={TOOL_ITEM}
+            disabled={generation.running || msdfGenerationBlocker(font) !== null}
+            data-testid="font-generate-msdf"
+            onClick={() => {
+              if (!indexedFont) return;
+              generation.request({ guid: indexedFont.header.guid, name: font.family, regenerate: hasAtlas, payload: payloadRef.current });
+            }}
+          >
+            {hasAtlas ? <RefreshCwIcon data-icon="inline-start" /> : <ImagePlusIcon data-icon="inline-start" />}
+            {hasAtlas ? "Regenerate MSDF Atlas" : "Generate MSDF Atlas"}
+          </Button>
+        ) : null}
+        <Button type="button" variant="ghost" size="xs" className={TOOL_ITEM} data-testid="font-import-msdf" onClick={importMsdf}>
+          <UploadIcon data-icon="inline-start" />
+          Import MSDF Atlas
+        </Button>
+        {hasAtlas ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className={TOOL_ITEM}
+            disabled={generation.running}
+            data-testid="font-remove-msdf"
+            onClick={() => setRemoveConfirm(true)}
+          >
+            <Trash2Icon data-icon="inline-start" />
+            Remove MSDF Atlas
+          </Button>
+        ) : null}
+      </div>
+      {!font.representations.msdf && font.pixelSize === 0 ? (
         <p className="px-2 pb-2 text-xs text-muted-foreground">
-          MSDF text needs a JSON glyph map and an atlas PNG (msdf-bmfont). Import both together.
+          MSDF text needs an atlas: generate one, or import an msdf-bmfont JSON and its PNG together.
         </p>
       ) : null}
       {msdfError ? <FieldError className="px-2 pb-2">{msdfError}</FieldError> : null}
@@ -541,6 +590,30 @@ export function FontInspector({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={removeConfirm} onOpenChange={setRemoveConfirm}>
+        <AlertDialogContent variant="destructive" data-testid="font-remove-msdf-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove MSDF Atlas</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`Remove ${font.family}'s MSDF atlas? 2D Text set to MSDF draws Bitmap glyphs until the Font has an atlas again. This can't be undone.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-testid="font-remove-msdf-confirm-action"
+              onClick={() => {
+                setRemoveConfirm(false);
+                void removeMsdf();
+              }}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {generation.dialogs}
       <ImportProgressDialog
         progress={msdfProgress}
         onCancel={() => {

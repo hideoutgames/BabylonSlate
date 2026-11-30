@@ -8,6 +8,7 @@ import {
   FolderInputIcon,
   GitMergeIcon,
   ImageIcon,
+  ImagePlusIcon,
   LinkIcon,
   PencilIcon,
   Trash2Icon,
@@ -86,6 +87,8 @@ export interface ContentBrowserTileMenuDeps {
   requestDeleteSnapshot: (guids: string[], folderPaths: string[]) => void;
   classParentOf: (id: string) => string | null;
   getOpenDocuments: () => OpenDocument[];
+  /** Opens **Generate MSDF Atlas** for a Font. */
+  requestMsdfGeneration: (guid: string) => void;
 }
 
 /** The asset tile context menu: Open, thumbnails, the Create items, Duplicate, Rename, Move, Copy, References and Delete. */
@@ -122,6 +125,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
     requestDeleteSnapshot,
     classParentOf,
     getOpenDocuments,
+    requestMsdfGeneration,
   } = deps;
   return [
     {
@@ -159,6 +163,16 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
         void thumbnailJobsFor(assetRegistry.list(), guids, projectGuid, projectDocument?.settings.twoD?.pixelsPerUnit)
           .then(enqueueModelThumbnailJobs)
           .catch((error) => setImportErrors([error instanceof Error ? error.message : String(error)]));
+      },
+    },
+    {
+      id: "generate-msdf-atlas" as const,
+      label: "Generate MSDF Atlas…",
+      icon: <ImagePlusIcon />,
+      onSelect: () => {
+        if (busy) return;
+        const guid = menuTargetGuidsRef.current[0];
+        if (guid) requestMsdfGeneration(guid);
       },
     },
     {

@@ -2,8 +2,14 @@
  * Runs `generateMsdfAtlas` in its own module worker, so the editor never loads the generator or fontkit on the main
  * thread. Each job owns its worker; Cancel terminates it.
  */
-import { MsdfAtlasError, type MsdfAtlasProgress, type MsdfAtlasRequest, type MsdfAtlasResult } from "./msdf-atlas-options";
-import type { MsdfAtlasWorkerReply } from "./msdf-atlas-worker";
+import {
+  MsdfAtlasError,
+  type MsdfAtlasProgress,
+  type MsdfAtlasRequest,
+  type MsdfAtlasResult,
+  type MsdfAtlasWorkerReply,
+  type MsdfAtlasWorkerRequest,
+} from "./msdf-atlas-options";
 
 export function generateMsdfAtlasInWorker(
   fontBytes: Uint8Array,
@@ -41,7 +47,8 @@ export function generateMsdfAtlasInWorker(
     // The worker gets its own copy: the caller's bytes stay usable.
     const bytes = fontBytes.slice();
     try {
-      worker.postMessage({ fontBytes: bytes, request }, [bytes.buffer]);
+      const message: MsdfAtlasWorkerRequest = { fontBytes: bytes, request };
+      worker.postMessage(message, [bytes.buffer]);
     } catch (error) {
       fail(error);
     }

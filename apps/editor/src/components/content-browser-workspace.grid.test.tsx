@@ -88,6 +88,12 @@ vi.mock("../shell/use-platform-layout", () => ({
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => docs));
 
+// The MSDF generator's worker cannot run in jsdom: its client is the external boundary.
+const msdf = vi.hoisted(() => ({ generate: vi.fn() }));
+vi.mock("@haptic/assets/msdf-atlas-client", () => ({
+  generateMsdfAtlasInWorker: (...args: unknown[]) => msdf.generate(...args),
+}));
+
 vi.mock("../context/project-search-context", () => ({
   useProjectSearch: () => ({
     pendingTarget: null,
@@ -1263,6 +1269,115 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.change(picker, { target: { files: [png] } });
     expect(await screen.findByText("MSDF needs both JSON and PNG.")).toBeTruthy();
     expect(importFile).not.toHaveBeenCalled();
+  });
+
+  describe("MSDF atlases for imported fonts", () => {
+    const generated = () => ({
+      json: new Uint8Array([0x7b, 0x7d]),
+      png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      report: { glyphCount: 2, missing: [], kerningPairs: 0, width: 64, height: 32, instance: {} },
+    });
+    /** A registry whose `importFile` makes a source Font for a font file and records every call. */
+    function fontImportRegistry() {
+      const assets: IndexedAsset[] = [];
+      installRegistry(assets);
+      const importFile = vi.fn(async (_root: string, _folder: string, name: string, _bytes: Uint8Array, options?: { attachToGuid?: string }) => {
+        if (options?.attachToGuid || !/\.(ttf|json|png)$/.test(name)) return [];
+        if (name.endsWith(".json") || name.endsWith(".png")) return [];
+        const font = texture(assets.length);
+        font.path = `assets/${name.replace(/\..*$/, "")}.hasset`;
+        font.header = { ...font.header, type: "Font", name: name.replace(/\..*$/, ""), guid: `font-${assets.length}`,
+          payload: { family: name.replace(/\..*$/, ""), representations: { source: true } } };
+        assets.push(font);
+        return [font];
+      });
+      const deleteAsset = vi.fn(async () => {});
+      docs.assetRegistry = { ...(docs.assetRegistry as object), importFile, deleteAsset, readChunk: vi.fn(async () => new Uint8Array([1, 2])) };
+      return { importFile, deleteAsset };
+    }
+    const pick = (...names: string[]) => names.map((name) => {
+      const file = new File([new Uint8Array([1])], name);
+      Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode(name.endsWith(".json") ? '{"chars":[]}' : "x").buffer });
+      return file;
+    });
+    afterEach(() => {
+      msdf.generate.mockReset();
+      localStorage.clear();
+    });
+
+    it("generates each imported font's atlas with the defaults after the batch, attaching it to the Font", async () => {
+      const { importFile } = fontImportRegistry();
+      msdf.generate.mockResolvedValue(generated());
+      render(<ContentBrowserWorkspace />);
+      fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: pick("Body.ttf") } });
+      await waitFor(() => expect(importFile).toHaveBeenCalledTimes(2));
+      expect(msdf.generate).toHaveBeenCalledWith(
+        new Uint8Array([1, 2]),
+        expect.objectContaining({ charset: "latinExtended", glyphSize: 42, distanceRange: 4, padding: 2, maxAtlasSize: 2048, weight: 400, pageName: "Body-msdf.png" }),
+        expect.anything(),
+      );
+      expect(importFile).toHaveBeenLastCalledWith("project", "", "Body-msdf.json", new Uint8Array([0x7b, 0x7d]),
+        expect.objectContaining({ attachToGuid: "font-0", sidecars: { "Body-msdf.png": new Uint8Array([0x89, 0x50, 0x4e, 0x47]) } }));
+    });
+
+    it("keeps an MSDF pair imported with the font instead of generating one", async () => {
+      const { importFile } = fontImportRegistry();
+      render(<ContentBrowserWorkspace />);
+      fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: pick("Body.ttf", "Body-msdf.json", "Body-msdf.png") } });
+      await waitFor(() => expect(importFile.mock.calls.map((call) => call[2])).toContain("Body.ttf"));
+      await waitFor(() => expect(screen.queryByTestId("importing-overlay")).toBeNull());
+      expect(msdf.generate).not.toHaveBeenCalled();
+    });
+
+    it("keeps the font when its atlas cannot be made, listing why", async () => {
+      const { deleteAsset } = fontImportRegistry();
+      msdf.generate.mockRejectedValue(new Error("The font could not be read: broken glyf table"));
+      render(<ContentBrowserWorkspace />);
+      fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: pick("Body.ttf") } });
+      expect(await screen.findByText(/Body.hasset: Imported without an MSDF atlas. The font could not be read: broken glyf table/)).toBeTruthy();
+      expect(deleteAsset).not.toHaveBeenCalled();
+    });
+
+    it("imports fonts without an atlas when Engine Settings turn generation off", async () => {
+      const { createAppSettingsStore, defaultEngineSettings } = await import("@haptic/vfs");
+      await createAppSettingsStore().save({ ...defaultEngineSettings(), fontImportGenerateMsdf: false });
+      const { importFile } = fontImportRegistry();
+      render(<ContentBrowserWorkspace />);
+      fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: pick("Body.ttf") } });
+      await waitFor(() => expect(importFile).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByTestId("importing-overlay")).toBeNull());
+      expect(msdf.generate).not.toHaveBeenCalled();
+    });
+
+    it("generates a Font's atlas from its tile menu with the chosen options", async () => {
+      const font = texture(0);
+      font.path = "assets/Display.font.hasset";
+      font.header = { ...font.header, type: "Font", name: "Display", guid: "font-1", payload: { family: "Display", weight: 700, representations: { source: true } } };
+      installRegistry([font]);
+      const importFile = vi.fn(async () => []);
+      docs.assetRegistry = { ...(docs.assetRegistry as object), importFile, readChunk: vi.fn(async () => new Uint8Array([3])) };
+      msdf.generate.mockResolvedValue(generated());
+      render(<ContentBrowserWorkspace />);
+      fireEvent.contextMenu(screen.getByTestId("content-item-assets/Display.font.hasset"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Generate MSDF Atlas…" }));
+      const dialog = await screen.findByTestId("msdf-atlas-dialog");
+      expect(within(dialog).getByRole("heading").textContent).toBe("Generate MSDF Atlas");
+      fireEvent.click(within(dialog).getByTestId("msdf-atlas-generate"));
+      await waitFor(() => expect(importFile).toHaveBeenCalled());
+      expect(msdf.generate).toHaveBeenCalledWith(new Uint8Array([3]), expect.objectContaining({ weight: 700, pageName: "Display-msdf.png" }), expect.anything());
+      expect(importFile).toHaveBeenCalledWith("project", "", "Display-msdf.json", expect.anything(), expect.objectContaining({ attachToGuid: "font-1" }));
+    });
+
+    it("offers no Generate MSDF Atlas for a pixel font", () => {
+      const font = texture(0);
+      font.path = "assets/Pixel.font.hasset";
+      font.header = { ...font.header, type: "Font", name: "Pixel", guid: "font-1", payload: { family: "Pixel", pixelSize: 12, representations: { source: true } } };
+      installRegistry([font]);
+      render(<ContentBrowserWorkspace />);
+      fireEvent.contextMenu(screen.getByTestId("content-item-assets/Pixel.font.hasset"));
+      expect(screen.getByRole("menuitem", { name: "Import MSDF Atlas…" })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: "Generate MSDF Atlas…" })).toBeNull();
+    });
   });
 
   it("opens the connected reference graph focused on the target and navigates to a selected asset", async () => {

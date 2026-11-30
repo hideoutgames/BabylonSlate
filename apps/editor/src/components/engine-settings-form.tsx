@@ -667,6 +667,17 @@ export function EngineSettingsForm({
               }
             />
           </Field>
+          <Field orientation="horizontal" className="settings-field">
+            <LabelHint hint="New font imports get an MSDF atlas made with the default options, unless the import brings its own. Change it in the Font editor.">
+              <FieldLabel htmlFor="setting-font-import-msdf">Generate MSDF Atlas For Fonts</FieldLabel>
+            </LabelHint>
+            <Switch
+              id="setting-font-import-msdf"
+              data-testid="setting-font-import-msdf"
+              checked={settings.fontImportGenerateMsdf}
+              onCheckedChange={(checked) => void onChange({ fontImportGenerateMsdf: checked === true })}
+            />
+          </Field>
           <Field className="settings-field">
             <LabelHint hint="Largest cube face for new .hdr imports. Change an imported Texture in its Inspector.">
               <FieldLabel htmlFor="setting-hdr-import-face-size">
