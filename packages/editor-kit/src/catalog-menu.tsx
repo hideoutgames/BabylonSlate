@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -42,14 +42,19 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   anchor?: { x: number; y: number } | null;
   /**
    * Which popup corner sits on `anchor`: `start` (default) the top-left, `end`
-   * the top-right, so the popup extends left of the point. Ignored by `modal`.
+   * the top-right, so the popup extends left of the point. Ignored by `panel`.
    */
   anchorAlign?: "start" | "end";
   /**
-   * `modal` fills the viewport like other large catalogs, ignores `anchor`, and
-   * adds a category sidebar (hidden on phones) unless `flat`.
+   * `panel` fills `container` (an area of the host's own view, not the whole
+   * window), ignores `anchor`, leaves the page around it visible, and adds a
+   * category sidebar (hidden on phones) unless `flat`. It traps focus and closes
+   * on Escape or a press outside it (`data-popup-picker` marks controls that
+   * count as inside, such as the button that toggles it).
    */
-  presentation?: "popup" | "modal";
+  presentation?: "popup" | "panel";
+  /** Where `panel` mounts; required for it. */
+  container?: RefObject<HTMLElement | null>;
   /** Defaults to a title / category / description substring match. */
   filterItems?: (items: readonly T[], query: string) => T[];
   /**
@@ -141,8 +146,18 @@ export function popupMenuFrame(
   return { left: x, top: y, width, height };
 }
 
+/** `panel` fills its container: the dialog frame's window centring and size rules do not apply. */
+const PANEL_FRAME: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  maxWidth: "none",
+  maxHeight: "none",
+};
+
 /**
- * Unreal-style searchable popup menu: a pointer-anchored (or modal) Dialog with
+ * Unreal-style searchable popup menu: a pointer-anchored (or panel) Dialog with
  * a search combobox, a collapsible A–Z category tree, and keyboard navigation.
  */
 export function CatalogMenu<T extends CatalogMenuItem>({
@@ -154,6 +169,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   anchor,
   anchorAlign = "start",
   presentation = "popup",
+  container,
   filterItems,
   rankedSearch = false,
   flat = false,
@@ -168,11 +184,11 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   listKey = "",
   "data-testid": testId,
 }: CatalogMenuProps<T>) {
-  const modal = presentation === "modal";
+  const panel = presentation === "panel";
   const [search, setSearch] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  /** Sidebar filter in the modal; `null` lists every category. */
+  /** Sidebar filter in the panel; `null` lists every category. */
   const [sidebarCategory, setSidebarCategory] = useState<string | null>(null);
   const listId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -211,7 +227,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
       rank(a) - rank(b) || formatCategory(a).localeCompare(formatCategory(b));
   }, [formatCategory, leadingCategories, trailingCategories]);
 
-  const sidebar = modal && !flat;
+  const sidebar = panel && !flat;
   const sidebarCategories = useMemo(() => {
     if (!sidebar) return [];
     const counts = new Map<string, number>();
@@ -348,40 +364,12 @@ export function CatalogMenu<T extends CatalogMenuItem>({
     setActiveKey(rows[next]!.key);
   };
 
-  const frame = modal ? null : popupMenuFrame(anchor, undefined, anchorAlign);
-  usePopupOutsideDismiss(open && !modal, () => onOpenChange(false));
+  const frame: CSSProperties = panel ? PANEL_FRAME : popupMenuFrame(anchor, undefined, anchorAlign);
+  // Base UI's own outside press stays off: canvas and viewport handlers can consume the press.
+  usePopupOutsideDismiss(open, () => onOpenChange(false));
   const activeDescendant = highlightIndex >= 0 ? rowId(listId, rows[highlightIndex]!.key) : undefined;
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        data-testid={testId}
-        data-presentation={presentation}
-        data-popup-picker=""
-        showCloseButton={modal}
-        overlayClassName={cn("catalog-menu-overlay", !modal && "bg-transparent")}
-        initialFocus={(interaction) =>
-          coarse && interaction !== "keyboard" ? bodyRef.current : searchRef.current
-        }
-        className={cn(
-          "catalog-menu max-w-none sm:max-w-none",
-          modal
-            ? "catalog-menu-modal editor-dialog-large"
-            : "catalog-menu-popup translate-x-0 translate-y-0 rounded-lg",
-        )}
-        bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
-        style={frame ?? undefined}
-      >
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-between gap-2",
-            modal ? "min-h-14 px-4 py-3 pr-14" : "px-2 pt-2 pb-1.5",
-          )}
-        >
-          <DialogTitle className={modal ? undefined : "text-sm"}>{title}</DialogTitle>
-          {headerAccessory}
-        </div>
-        <div className={cn("shrink-0 border-b pb-2", modal ? "px-4" : "px-2")}>
+  const searchInput = (
           <SearchInput
             ref={searchRef}
             role="combobox"
@@ -398,10 +386,46 @@ export function CatalogMenu<T extends CatalogMenuItem>({
             }}
             onKeyDown={onSearchKeyDown}
             placeholder={searchPlaceholder}
-            className="h-7 min-h-[var(--chrome-row,28px)]"
+            className={cn("h-7 min-h-[var(--chrome-row,28px)]", panel && "min-w-0 flex-1")}
             data-testid={`${testId}-search`}
           />
-        </div>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} modal={panel ? "trap-focus" : true} disablePointerDismissal={panel}>
+      <DialogContent
+        data-testid={testId}
+        data-presentation={presentation}
+        data-popup-picker=""
+        portalContainer={panel ? container : undefined}
+        showOverlay={!panel}
+        showCloseButton={false}
+        overlayClassName="catalog-menu-overlay bg-transparent"
+        initialFocus={(interaction) =>
+          coarse && interaction !== "keyboard" ? bodyRef.current : searchRef.current
+        }
+        className={cn(
+          "catalog-menu max-w-none translate-x-0 translate-y-0 sm:max-w-none",
+          panel ? "catalog-menu-panel pointer-events-auto rounded-[10px]" : "catalog-menu-popup rounded-lg",
+        )}
+        bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
+        style={frame}
+      >
+        {panel ? (
+          <div className="flex shrink-0 items-center gap-3 border-b px-3 py-2.5">
+            <DialogTitle className="sr-only">{title}</DialogTitle>
+            {searchInput}
+            {headerAccessory}
+          </div>
+        ) : (
+          <>
+            <div className="flex shrink-0 items-center justify-between gap-2 px-2 pt-2 pb-1.5">
+              <DialogTitle className="text-sm">{title}</DialogTitle>
+              {headerAccessory}
+            </div>
+            <div className="shrink-0 border-b px-2 pb-2">{searchInput}</div>
+          </>
+        )}
         <div className="flex min-h-0 flex-1">
         {sidebar ? (
           <nav
@@ -445,7 +469,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
           tabIndex={-1}
           className={cn(
             "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain outline-none",
-            modal ? "px-3 py-1" : "p-1",
+            panel ? "px-2 py-1" : "p-1",
           )}
           style={{ overflowY: "auto" }}
           data-testid={`${testId}-body`}
@@ -463,7 +487,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
                 {(index) => {
                   const row = rows[index]!;
                   const active = index === highlightIndex;
-                  const stripe = modal && stripedRows.has(index) ? "true" : undefined;
+                  const stripe = panel && stripedRows.has(index) ? "true" : undefined;
                   if (row.kind === "category") {
                     return (
                       <div
@@ -515,7 +539,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
                     >
                       {renderLeading?.(item)}
                       <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                      {modal && item.description ? (
+                      {panel && item.description ? (
                         <span className="min-w-0 flex-[2] truncate text-xs text-muted-foreground">
                           {item.description}
                         </span>
@@ -536,7 +560,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         <div
           className={cn(
             "catalog-menu-hints shrink-0 items-center gap-3 border-t py-1.5 text-xs text-muted-foreground",
-            modal ? "px-4" : "px-2",
+            panel ? "px-3" : "px-2",
           )}
         >
           <span className="flex items-center gap-1">

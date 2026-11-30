@@ -673,6 +673,14 @@
 }
 
 /*
+ * Drag Select: empty canvas shows that a plain drag draws the selection box (Pointer and Pan keep
+ * XYFlow's grab cursor; Cut Links' cursor wins below).
+ */
+[data-graph-mode="dragSelect"] .graph-editor-canvas .react-flow__pane {
+  cursor: crosshair;
+}
+
+/*
  * Cut Links: the cursor is the tool's icon (`--graph-cut-cursor`, set while the tool is on) over
  * the canvas, wires, pins and knots. Hovering what a click removes, or crossing it with a held drag
  * (`data-cut-pending`), draws it in the destructive colour.

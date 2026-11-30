@@ -9,12 +9,13 @@ import { XIcon } from "lucide-react"
 
 // Local change: Base UI never sets aria-modal on a Dialog popup, so the editor
 // keybind dispatcher cannot tell a modal dialog from the page. The root passes
-// its `modal` prop down and DialogContent marks modal popups.
+// its `modal` prop down and DialogContent marks modal popups, including
+// `trap-focus` ones (focus cannot leave them, so their keys are theirs).
 const DialogModalContext = React.createContext(true)
 
 function Dialog({ modal = true, ...props }: DialogPrimitive.Root.Props) {
   return (
-    <DialogModalContext.Provider value={modal === true}>
+    <DialogModalContext.Provider value={modal !== false}>
       <DialogPrimitive.Root data-slot="dialog" modal={modal} {...props} />
     </DialogModalContext.Provider>
   )
@@ -67,8 +68,11 @@ function DialogContent({
   showCloseButton = true,
   showOverlay = true,
   overlayClassName,
+  portalContainer,
   ...props
 }: DialogPrimitive.Popup.Props & {
+  /** Where the popup mounts; defaults to the document body. */
+  portalContainer?: DialogPrimitive.Portal.Props["container"]
   showCloseButton?: boolean
   /** Disable the backdrop for nonmodal tools over an interactive view. */
   showOverlay?: boolean
@@ -78,7 +82,7 @@ function DialogContent({
 }) {
   const modal = React.useContext(DialogModalContext)
   return (
-    <DialogPortal>
+    <DialogPortal container={portalContainer}>
       {showOverlay && <DialogOverlay className={overlayClassName} />}
       <DialogPrimitive.Popup
         data-slot="dialog-content"

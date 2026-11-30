@@ -143,10 +143,23 @@ function isEmptyPaneTarget(target: EventTarget | null): boolean {
 }
 
 /**
+ * When a press on empty pane arms the marquee: `hold` after `dragArmDelayMs()` without
+ * moving (an earlier move pans), `immediate` at once for a primary button or the first
+ * finger (Drag Select), `off` never (the drag pans, held or not).
+ */
+export type PaneMarqueeArming = "hold" | "immediate" | "off";
+
+function isPrimaryPress(event: Event): boolean {
+  const pointer = event as PointerEvent;
+  return pointer.isPrimary !== false && (pointer.button ?? 0) === 0;
+}
+
+/**
  * Hold empty pane ~250ms then move to marquee. Immediate move pans (React Flow).
  * Once armed, window-capture mouse/touch/pointer moves are swallowed so d3-zoom
  * cannot pan under the overlay. XYFlow `selectionOnDrag` is not used.
  * `onMarqueePoint` receives every point of the drag, for hosts that follow its path.
+ * `arming` is read at each press (default `hold`).
  */
 export function attachGraphPaneMarquee(
   wrapper: HTMLElement,
@@ -161,6 +174,7 @@ export function attachGraphPaneMarquee(
       client: { x: number; y: number },
       startClient: { x: number; y: number },
     ) => void;
+    arming?: () => PaneMarqueeArming;
   },
 ): GraphMarqueeGestureHandle {
   let gesture: {
@@ -213,6 +227,8 @@ export function attachGraphPaneMarquee(
       if (secondPointer) return;
     }
     if (!isEmptyPaneTarget(event.target)) return;
+    const arming = options.arming?.() ?? "hold";
+    if (arming === "off") return;
     const startClient = clientPointFromEvent(event);
     if (!startClient) return;
     const next = {
@@ -224,12 +240,17 @@ export function attachGraphPaneMarquee(
       moved: false,
       captured: false,
     };
+    gesture = next;
+    if (arming === "immediate" && isPrimaryPress(event)) {
+      next.armed = true;
+      options.onArmedChange?.(true);
+      return;
+    }
     next.timer = setTimeout(() => {
       if (!gesture || gesture.moved) return;
       gesture.armed = true;
       options.onArmedChange?.(true);
     }, dragArmDelayMs());
-    gesture = next;
   };
 
   const onMove = (event: Event) => {
