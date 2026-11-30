@@ -64,6 +64,8 @@ export type ComponentPropertyContext = {
   componentVariableNames?: (classId: string) => readonly string[];
   onPickActor?: (componentId: string) => void;
   sceneLayerClasses?: readonly ClassPickerEntry[];
+  /** A Class's asset guid by its class id, for the Open Asset control of rows that pick a Class. */
+  classAssetGuid?: (classId: string) => string | undefined;
   focusTargets?: readonly { value: string; label: string }[];
   /** Why an assigned emission Texture cannot light its emitter yet. */
   areaEmissionStatus?: (guid: string) => string | undefined;

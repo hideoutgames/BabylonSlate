@@ -84,7 +84,7 @@ function overlayLayoutComponentRows(
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
-  return overlayLayoutPropertyRows(actorId, component, update, context.sceneLayerClasses);
+  return overlayLayoutPropertyRows(actorId, component, update, context.sceneLayerClasses, context.classAssetGuid);
 }
 
 function focusTargetComponentRows(

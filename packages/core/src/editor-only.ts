@@ -216,7 +216,21 @@ export type ClassHeaderMeta = {
   componentsAuthored?: true;
   /** Event Dispatchers; absent when the Class declares none, so older headers stay byte-identical. */
   dispatchers?: ClassHeaderDispatcher[];
+  /**
+   * A Scene Layer Actor Switcher Class's own Scene Layer Actors and Initial Index (its Actor Defaults), so the editor
+   * previews the entry a closed one starts with; absent when its Actor Defaults set neither.
+   */
+  switcherDefaults?: ClassHeaderSwitcherDefaults;
 };
+
+export type ClassHeaderSwitcherDefaults = { sceneLayerActors?: unknown[]; initialIndex?: number };
+
+/** The Switcher fields of a Class's Actor Defaults properties, or undefined when it sets neither. */
+export function classHeaderSwitcherDefaults(properties: Readonly<Record<string, unknown>> | undefined): ClassHeaderSwitcherDefaults | undefined {
+  const entries = properties?.sceneLayerActors, index = properties?.initialIndex;
+  if (!Array.isArray(entries) && typeof index !== "number") return undefined;
+  return { ...(Array.isArray(entries) ? { sceneLayerActors: structuredClone(entries) } : {}), ...(typeof index === "number" ? { initialIndex: index } : {}) };
+}
 
 function copySignature(signature: readonly DelegateSignatureType[] | undefined): DelegateSignatureType[] {
   return (signature ?? []).map((input) => ({
@@ -265,6 +279,7 @@ export function classHeaderMeta(graph: {
     signature?: DelegateSignatureType[];
   }>;
   components?: Array<Partial<ClassHeaderComponent>>;
+  actorDefaults?: { properties?: Record<string, unknown> };
 }): ClassHeaderMeta {
   const functions: ClassHeaderFunction[] = [];
   const variables: ClassHeaderVariable[] = [];
@@ -353,6 +368,7 @@ export function classHeaderMeta(graph: {
     const row = classHeaderComponentRow(component);
     if (row) components.push(row);
   }
+  const switcherDefaults = classHeaderSwitcherDefaults(graph.actorDefaults?.properties);
   return {
     functions,
     variables,
@@ -361,5 +377,6 @@ export function classHeaderMeta(graph: {
     components,
     ...(Array.isArray(graph.components) ? { componentsAuthored: true as const } : {}),
     ...(dispatchers.length > 0 ? { dispatchers } : {}),
+    ...(switcherDefaults ? { switcherDefaults } : {}),
   };
 }

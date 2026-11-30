@@ -1,4 +1,7 @@
-import { isVirtualizedOverlayClass, overlayLayoutKey, parseOverlayContainerProperties, type OverlayLayoutEntry } from "@haptic/core";
+import {
+  isVirtualizedOverlayClass, OVERLAY_VIRTUALIZED_LAYER_ITEM_LIMIT, OVERLAY_VIRTUALIZED_NESTING_LIMIT, overlayLayoutKey, overlayVirtualizedItemsRealize,
+  parseOverlayContainerProperties, type OverlayLayoutEntry,
+} from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 
 type Pool = { layerId: string; owner: Actor; classId: string; actors: Map<number, Actor> };
@@ -38,10 +41,10 @@ export class SceneLayerVirtualization {
       for (const component of owner.components) {
         if (component.destroyed || !isVirtualizedOverlayClass(component.classId)) continue;
         ancestors ??= ancestry(owner);
-        if (ancestors.depth >= 16) break;
+        if (ancestors.depth >= OVERLAY_VIRTUALIZED_NESTING_LIMIT) break;
         const key = overlayLayoutKey(owner.guid, component.guid), entry = entries.get(key);
         const p = parseOverlayContainerProperties(Object.fromEntries(component.variables));
-        if (!entry?.virtual || !p.itemClassId || entry.interactive === false || ancestors.classes.has(p.itemClassId)) continue;
+        if (!entry?.virtual || entry.interactive === false || !overlayVirtualizedItemsRealize(p.itemClassId, ancestors.depth, ancestors.classes)) continue;
         live.add(key);
         let pool = this.pools.get(key);
         if (pool && (pool.classId !== p.itemClassId || pool.owner !== owner)) {
@@ -59,7 +62,7 @@ export class SceneLayerVirtualization {
         }
         for (let index = entry.virtual.first; index < entry.virtual.end; index++) {
           if (pool.actors.has(index)) continue;
-          if (liveCount >= 8192) break;
+          if (liveCount >= OVERLAY_VIRTUALIZED_LAYER_ITEM_LIMIT) break;
           const actor = spawn(owner, p.itemClassId, { itemIndex: index, virtualizedContainerId: component.guid });
           if (actor && !actor.destroyed) { pool.actors.set(index, actor); liveCount++; changed = true; }
         }

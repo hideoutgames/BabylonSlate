@@ -1,16 +1,5 @@
+import { sceneLayerActorSwitcherEntryAt, sceneLayerActorSwitcherStartIndex } from "@haptic/core";
 import { Actor, SceneLayerActorSwitcher, type ClassRegistry } from "@haptic/object-model";
-
-type SceneLayerActorEntry = { classId: string; defaults: Record<string, unknown> };
-
-/** Strings remain convenient graph array inputs; authored entries carry defaults. */
-function actorEntry(value: unknown): SceneLayerActorEntry | null {
-  if (typeof value === "string" && value.trim()) return { classId: value.trim(), defaults: {} };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const entry = value as Record<string, unknown>;
-  if (typeof entry.classId !== "string" || !entry.classId.trim()) return null;
-  return { classId: entry.classId.trim(), defaults: entry.defaults && typeof entry.defaults === "object" && !Array.isArray(entry.defaults)
-    ? structuredClone(entry.defaults as Record<string, unknown>) : {} };
-}
 
 type SwitcherServices = {
   classes: ClassRegistry;
@@ -34,7 +23,7 @@ export class SceneLayerActorSwitchers {
   initialize(actor: Actor): void {
     if (!(actor instanceof SceneLayerActorSwitcher) || this.initialized.has(actor) || !this.services.alive(actor)) return;
     this.initialized.add(actor);
-    this.switchTo(actor, actor.getVariable("initialIndex") ?? 0);
+    this.switchTo(actor, sceneLayerActorSwitcherStartIndex({ initialIndex: actor.getVariable("initialIndex") }));
   }
 
   current(target: unknown): Actor | null {
@@ -50,7 +39,7 @@ export class SceneLayerActorSwitchers {
     const previousIndex = previousActor ? target.currentIndex : -1;
     if (typeof index !== "number" || !Number.isInteger(index) || index < -1) return previousActor;
     const entries = target.sceneLayerActorEntries;
-    const entry = index === -1 ? null : actorEntry(Array.isArray(entries) ? entries[index] : null);
+    const entry = sceneLayerActorSwitcherEntryAt(entries, index);
     if (index !== -1 && (!entry || !this.services.classes.isA(entry.classId, "SceneLayerActor"))) return previousActor;
     if (index === previousIndex && (index === -1 || previousActor)) return previousActor;
     this.initialized.add(target);

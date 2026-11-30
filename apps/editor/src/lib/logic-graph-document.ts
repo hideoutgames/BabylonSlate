@@ -1,6 +1,7 @@
 import {
   classGraphComponentFromHeaderRow,
   classHeaderComponentRow,
+  classHeaderSwitcherDefaults,
   declaredValueUnit,
   isFunctionLibraryClass,
   normalizeClassMemberCategory,
@@ -499,12 +500,16 @@ export function classGraphFromHeaderPayload(
       if (row) components.push(classGraphComponentFromHeaderRow(row));
     }
   }
+  // A closed Switcher Class's own entries, so its instances preview the entry it starts with.
+  const switcherDefaults = payload?.switcherDefaults && typeof payload.switcherDefaults === "object"
+    ? classHeaderSwitcherDefaults(payload.switcherDefaults as Record<string, unknown>) : undefined;
   return {
     nodes: [],
     edges: [],
     members,
     // A Class that authored components keeps its list, even an empty one: it is an empty template, not a new Class.
     ...(components.length > 0 || payload?.componentsAuthored === true ? { components } : {}),
+    ...(switcherDefaults ? { actorDefaults: { properties: switcherDefaults } } : {}),
   };
 }
 

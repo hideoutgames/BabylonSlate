@@ -8,7 +8,8 @@ const INSETS = {
   inset: ["insetLeft", "insetTop", "insetRight", "insetBottom"],
 } as const;
 
-export function overlayLayoutPropertyRows(actorId: string, component: SerializedComponent, update: ComponentPropertyUpdate, classes: readonly ClassPickerEntry[] = []): PropertyRow[] {
+export function overlayLayoutPropertyRows(actorId: string, component: SerializedComponent, update: ComponentPropertyUpdate, classes: readonly ClassPickerEntry[] = [],
+  classAssetGuid?: (classId: string) => string | undefined): PropertyRow[] {
   const props = { ...parseOverlayLayoutProperties(component.properties, component.classId), ...parseOverlayContainerProperties(component.properties) };
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
   const number = (key: keyof typeof props, min = 0): PropertyRow => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value: Number(props[key]), min, onChange: value => update(key, value) });
@@ -24,7 +25,7 @@ export function overlayLayoutPropertyRows(actorId: string, component: Serialized
   const virtual = component.classId === "2DVirtualizedListComponent" || component.classId === "2DVirtualizedGridComponent";
   if (component.classId === "2DScrollBoxComponent" || virtual) rows.push(select("scrollAxis", component.classId === "2DVirtualizedGridComponent" ? ["vertical"] : virtual ? ["vertical", "horizontal"] : ["vertical", "horizontal", "both"]), number("scrollX"), number("scrollY"));
   if (virtual) {
-    rows.push({ kind: "enum", id: id("itemClassId"), label: "Item Class", value: props.itemClassId ?? "", options: [{ value: "", label: "None" }, ...classes.map(entry => ({ value: entry.id, label: humanizePropertyLabel(entry.name) }))], onChange: value => update("itemClassId", value || null) }, number("itemCount"), number("itemWidth", 0.001), number("itemHeight", 0.001), number("overscan"));
+    rows.push({ kind: "enum", id: id("itemClassId"), label: "Item Class", value: props.itemClassId ?? "", openGuid: props.itemClassId ? classAssetGuid?.(props.itemClassId) ?? null : null, options: [{ value: "", label: "None" }, ...classes.map(entry => ({ value: entry.id, label: humanizePropertyLabel(entry.name) }))], onChange: value => update("itemClassId", value || null) }, number("itemCount"), number("itemWidth", 0.001), number("itemHeight", 0.001), number("overscan"));
     if (component.classId === "2DVirtualizedGridComponent") rows.push(number("columns"));
   }
   if (component.classId === "2DSafeAreaComponent") rows.push(...(["useSafeArea", "safeLeft", "safeRight", "safeTop", "safeBottom"] as const).map(bool), inset("inset", "Inset"));

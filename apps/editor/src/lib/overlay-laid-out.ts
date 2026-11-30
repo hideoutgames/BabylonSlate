@@ -5,6 +5,7 @@ import {
 } from "@haptic/core";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
 import { previewSceneFor } from "./prefab-preview";
+import { usePrefabNestedPreview } from "./use-scene-layer-nested-preview";
 
 const OVERLAY_CLASS_IDS: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS);
 
@@ -51,11 +52,13 @@ export function useOverlayLaidOut(actors: readonly SerializedActor[] | null | un
 
 /**
  * The laid-out sizes of a Prefab's components, keyed by component id (the stand-in actor ids `previewSceneFor` gives
- * them, which carry the components' layout blocks), as the Prefab preview lays them out; null without 2D components or
- * until the preview has registered its fonts.
+ * them, which carry the components' layout blocks), as the Prefab preview lays them out, its nested preview content
+ * included; null without 2D components or until the preview has registered its fonts.
  */
-export function usePrefabOverlayLaidOut(components: readonly SerializedComponent[]): OverlayLaidOut | null {
+export function usePrefabOverlayLaidOut(components: readonly SerializedComponent[], target: { documentId: string; classId: string }): OverlayLaidOut | null {
   const options = useOptionalSceneEditing()?.overlayLayoutOptions ?? null;
-  return useMemo(() => options && components.some((component) => OVERLAY_CLASS_IDS.has(component.classId))
-    ? overlayLaidOut(previewSceneFor([...components]).actors, options) : null, [components, options]);
+  const overlay = components.some((component) => OVERLAY_CLASS_IDS.has(component.classId));
+  const standIns = useMemo(() => overlay ? previewSceneFor([...components]).actors : null, [components, overlay]);
+  const preview = usePrefabNestedPreview(standIns, components, { ...target, layoutOptions: options });
+  return useMemo(() => options && preview ? overlayLaidOut(preview.actors, options) : null, [preview, options]);
 }

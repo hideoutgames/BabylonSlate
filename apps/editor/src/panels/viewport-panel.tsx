@@ -72,6 +72,7 @@ import {
   type ViewportSceneLoadState,
 } from "./use-viewport-scene-load";
 import { useViewportEditorSync } from "./use-viewport-editor-sync";
+import { useSceneLayerNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import {
   installViewportTestHost,
   publishViewportRenderDiagnostics,
@@ -104,6 +105,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     setFrameActorHandler,
     setViewportDropApi,
     setOverlayLayoutOptions,
+    overlayLayoutOptions,
   } = useSceneEditing();
   const {
     flySpeed,
@@ -269,6 +271,15 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const shownScene = useMemo(() => editorScene && timelineClip
     ? applyTimelineClipToScene(editorScene, timelineClip, Math.min(timelineClip.length, timelinePlayhead.get()), timelineUnkeyed)
     : editorScene, [editorScene, timelineClip, timelinePlayhead, timelineUnkeyed]);
+  // A Scene Layer draws the nested content Play realizes in it (Switcher entries, list items) as generated actors
+  // after the document's: the viewport lays them out and draws them as Play's, and the document never holds them.
+  const nestedPreview = useSceneLayerNestedPreview(overlayTransformBox ? shownScene?.actors : null, { documentId, layoutOptions: overlayLayoutOptions });
+  const nestedPreviewRef = useRef(nestedPreview);
+  nestedPreviewRef.current = nestedPreview;
+  const viewportScene = useMemo(() => shownScene && nestedPreview && nestedPreview.actors !== shownScene.actors
+    ? { ...shownScene, actors: [...nestedPreview.actors] } : shownScene, [shownScene, nestedPreview]);
+  const contentScene = useMemo(() => scene && nestedPreview && nestedPreview.generated.length > 0
+    ? { ...scene, actors: [...scene.actors, ...nestedPreview.generated] } : scene, [scene, nestedPreview]);
   const brushStateRef = useRef<SceneBrushState | null>(null);
   const group = scene?.settings.foliageGroups?.find((entry) => entry.id === sceneTools.groupId);
   brushStateRef.current = {
@@ -429,6 +440,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     sceneRef,
     dragStartSceneRef,
     joystickLeaseRef,
+    nestedPreviewRef,
     renderSettingsKey,
     renderMode,
     reloadVersion,
@@ -533,7 +545,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   useViewportSceneLoad({
     scene,
     setOverlayLayoutOptions,
-    editorScene: shownScene,
+    contentScene,
+    editorScene: viewportScene,
     scenePath: doc?.ref.path,
     requestedRenderSettingsKey,
     renderSettingsKey,
@@ -569,8 +582,10 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       const { editorScene: base, timelineClip: clip, timelineUnkeyed: unkeyed, sceneReady: ready } = previewRef.current;
       const handle = engineRef.current;
       if (!handle || !base || !clip || !ready || dragStartSceneRef.current || simulationDetachedRef.current) return;
+      const shown = applyTimelineClipToScene(base, clip, Math.min(clip.length, timelinePlayhead.get()), unkeyed);
+      const generated = nestedPreviewRef.current?.generated ?? [];
       handle.loadScene(
-        applyTimelineClipToScene(base, clip, Math.min(clip.length, timelinePlayhead.get()), unkeyed),
+        generated.length > 0 ? { ...shown, actors: [...shown.actors, ...generated] } : shown,
         { sceneAssetGuid: sceneAssetGuidRef.current },
       );
     });

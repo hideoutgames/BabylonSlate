@@ -37,6 +37,7 @@ import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
 import { componentLayoutAxes, slottedComponentTransformRows, type ComponentLaidOut } from "../lib/overlay-slot-property-rows";
+import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { usePrefabOverlayLaidOut, type OverlayLaidOut } from "../lib/overlay-laid-out";
 import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
@@ -50,7 +51,7 @@ import {
 import { materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
 import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
-import { classIdFromClassAsset } from "../lib/class-asset-lookup";
+import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import {
   MATERIAL_DOCUMENT_KINDS,
@@ -118,8 +119,13 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
     void registryEpoch;
     return materialDomainsFromAssets(assetRegistry?.list() ?? [], materialDocuments);
   }, [assetRegistry, materialDocuments, registryEpoch]);
+  const classAssetGuid = useMemo(() => {
+    void registryEpoch;
+    return classAssetGuidLookup(assetRegistry?.list() ?? []);
+  }, [assetRegistry, registryEpoch]);
   // The stand-ins the Prefab preview lays out, for the sizes Fill and Size To Content decide.
-  const laidOut = usePrefabOverlayLaidOut(components);
+  const { documentId } = useDocumentWorkspace();
+  const laidOut = usePrefabOverlayLaidOut(components, { documentId, classId: actorClassId });
   return {
     materialDomains,
     laidOut,
@@ -154,6 +160,7 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
       actorVariableNames: () => saveGameVariableNames(actorClassId, classGraphs, parentOf),
       componentVariableNames: (classId) => saveGameVariableNames(classId, classGraphs, parentOf),
       sceneLayerClasses: sceneLayerClasses,
+      classAssetGuid,
       customEasingCurves,
       focusTargets: components.filter((entry) => isFocusTargetClass(entry.classId)).map((entry, index) => ({ value: entry.id, label: `${humanizePropertyLabel(entry.classId.replace(/Component$/, ""))} ${index + 1}` })),
     },

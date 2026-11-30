@@ -85,6 +85,11 @@ export interface ViewportSceneLoadDeps {
   scene: SerializedScene | null;
   /** Receives the layout inputs of each installed asset set, for the Inspector's laid-out sizes. */
   setOverlayLayoutOptions: (options: OverlayLayoutOptions) => void;
+  /**
+   * `scene` with the actors only the viewport shows (a Scene Layer's nested preview content), whose assets it collects
+   * too; `scene` when there are none.
+   */
+  contentScene?: SerializedScene | null;
   /** `scene` as the viewport realizes it, with Scene Streaming labels. */
   editorScene: SerializedScene | null;
   /** The document's path, which names the scene's asset GUID. */
@@ -148,6 +153,7 @@ function sameSceneAssetReferences(
 export function useViewportSceneLoad({
   scene,
   setOverlayLayoutOptions,
+  contentScene: shownContent,
   editorScene,
   scenePath,
   requestedRenderSettingsKey,
@@ -189,6 +195,7 @@ export function useViewportSceneLoad({
   } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { assetRegistry, registryEpoch } = useRegistryState();
+  const contentScene = shownContent ?? scene;
   const appliedSceneRef = useRef<{ scene: SerializedScene; handle: EngineHandle } | null>(null);
   /** `textures` maps each installed Texture to the stored encoding its bytes came from. */
   const appliedAssetsRef = useRef<{ key: string; handle: EngineHandle; textures: Map<string, string> } | null>(null);
@@ -224,9 +231,9 @@ export function useViewportSceneLoad({
   // Retain the last scene whose asset-bearing fields (settings, actor classes,
   // components, actor properties) changed so transform scrubs skip full-scene
   // asset key and area-emission scans.
-  const assetScanSceneRef = useRef<SerializedScene | null>(scene);
-  if (!sameSceneAssetReferences(assetScanSceneRef.current, scene)) {
-    assetScanSceneRef.current = scene;
+  const assetScanSceneRef = useRef<SerializedScene | null>(contentScene);
+  if (!sameSceneAssetReferences(assetScanSceneRef.current, contentScene)) {
+    assetScanSceneRef.current = contentScene;
   }
   const assetScanScene = assetScanSceneRef.current;
 
@@ -276,7 +283,7 @@ export function useViewportSceneLoad({
 
   useEffect(() => {
     const handle = engineRef.current;
-    if (!scene || !editorScene || !handle || simulationDetachedRef.current) return;
+    if (!scene || !contentScene || !editorScene || !handle || simulationDetachedRef.current) return;
     // Scene overrides arrive before the coalesced settings transaction. Do not
     // apply them through incremental loadScene while its blocking UI is pending.
     if (requestedRenderSettingsKey !== renderSettingsKey) return;
@@ -379,13 +386,13 @@ export function useViewportSceneLoad({
           resolvedPayloadRevisions = cachedCollection.payloadRevisions;
         } else {
           const fontSources = catalog.map((asset) => ({ guid: asset.header.guid, path: asset.path, type: asset.header.type, payload: asset.header.payload }));
-          const bitmapFonts = new Set(fontGuidsForSceneRepresentation([scene], fontSources, "source", projectDocument?.settings.fonts.defaultFontGuid));
+          const bitmapFonts = new Set(fontGuidsForSceneRepresentation([contentScene], fontSources, "source", projectDocument?.settings.fonts.defaultFontGuid));
           const effectsAssetGuids = JSON.parse(effectsAssetGuidsKey) as string[];
           const preserveSourceGuids = effectsAssetGuids.length > 0 ? new Set(effectsAssetGuids) : undefined;
-          const required = sceneViewportRequiredAssets(scene, catalog, [
+          const required = sceneViewportRequiredAssets(contentScene, catalog, [
             ...effectsAssetGuids,
             ...bitmapFonts,
-            ...fontGuidsForSceneRepresentation([scene], fontSources, "msdf", projectDocument?.settings.fonts.defaultFontGuid),
+            ...fontGuidsForSceneRepresentation([contentScene], fontSources, "msdf", projectDocument?.settings.fonts.defaultFontGuid),
           ]);
           // Independent collectors read at once. When no open Model or Water tab can introduce
           // unindexed references, Materials and Textures start immediately at t=0 from the
@@ -412,17 +419,17 @@ export function useViewportSceneLoad({
             }
           }
           const prefetchedTextureSet = new Set(prefetchedTextureGuids);
-          const spritesWork = started(collectPlaySpritePayloads(scene));
-          const tileContentWork = started(collectPlayTilemapContent(scene));
+          const spritesWork = started(collectPlaySpritePayloads(contentScene));
+          const tileContentWork = started(collectPlayTilemapContent(contentScene));
           const watersWork = started(collectPlayWaterContent(required));
           const renderTargetsWork = started(collectPlayRenderTargets(required));
-          const modelBytesWork = started(collectPlayModelBytes(scene, [], required));
-          const modelPayloadsWork = started(collectPlayModelPayloads(scene));
+          const modelBytesWork = started(collectPlayModelBytes(contentScene, [], required));
+          const modelPayloadsWork = started(collectPlayModelPayloads(contentScene));
           const materialsWork = started(
             !hasOpenModelOrWater
-              ? collectPlayMaterialLibrary(scene, [], requiredMaterialGuids)
+              ? collectPlayMaterialLibrary(contentScene, [], requiredMaterialGuids)
               : Promise.all([modelPayloadsWork, watersWork]).then(([payloads, waterContent]) => collectPlayMaterialLibrary(
-                  scene,
+                  contentScene,
                   [],
                   [...modelSlotMaterialGuidsFromPayloads(payloads), ...[...waterContent.values()].flatMap((water) => water.materialGuid ? [water.materialGuid] : [])],
                 )),
@@ -432,12 +439,12 @@ export function useViewportSceneLoad({
             : null;
           const texturesWork = started(Promise.all([spritesWork, tileContentWork, materialsWork]).then(async ([spritePayloads, tiles, materialLibrary]) => {
             const extraTextureGuids = [
-              ...environmentTextureGuidsFromScenes([scene]),
-              ...postProcessTextureGuidsFromScenes([scene]),
-              ...materialInstanceTextureGuidsFromScenes([scene]),
+              ...environmentTextureGuidsFromScenes([contentScene]),
+              ...postProcessTextureGuidsFromScenes([contentScene]),
+              ...materialInstanceTextureGuidsFromScenes([contentScene]),
               ...materialLibrary.textureGuids,
-              ...skyboxFaceGuidsFromScene(scene),
-              ...overlayTextureGuidsFromScene(scene),
+              ...skyboxFaceGuidsFromScene(contentScene),
+              ...overlayTextureGuidsFromScene(contentScene),
               ...effectsAssetGuids,
             ];
             let bytes: Map<string, Uint8Array>;
@@ -467,9 +474,9 @@ export function useViewportSceneLoad({
               pixelSizes: collectPlayTexturePixelSizes(spritePayloads, tiles.tilesets, extraTextureGuids),
             };
           }));
-          const fontFacetypeWork = started(collectPlayFontFacetypeBytes(scene));
-          const areaEmissionsWork = started(collectPlayAreaEmissions([scene]));
-          const msdfWork = started(collectPlayFontMsdfPair(scene));
+          const fontFacetypeWork = started(collectPlayFontFacetypeBytes(contentScene));
+          const areaEmissionsWork = started(collectPlayAreaEmissions([contentScene]));
+          const msdfWork = started(collectPlayFontMsdfPair(contentScene));
           const fontFaceEntriesWork = started(collectPlayFontFaceEntries(bitmapFonts));
           sprites = await spritesWork;
           controller.signal.throwIfAborted();
@@ -697,6 +704,7 @@ export function useViewportSceneLoad({
     };
   }, [
     scene,
+    contentScene,
     editorScene,
     viewportAssetsKey,
     requestedRenderSettingsKey,

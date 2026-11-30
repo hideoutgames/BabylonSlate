@@ -65,6 +65,8 @@ import {
   prefabSelectedActorIds,
   prefabSelectedIdFromPick,
 } from "../lib/prefab-preview";
+import { nestedPreviewKey, previewPickOwner } from "../lib/scene-layer-nested-preview";
+import { usePrefabNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import {
   editorDracoPublicBase,
   editorKtx2PublicBase,
@@ -152,8 +154,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     const asset = assetRegistry?.getByGuid?.(guid);
     return asset?.header.type === "Scene" ? asset.header.name : undefined;
   }), [components, assetRegistry, registryEpoch]);
-  const previewComponentsRef = useRef(previewComponents);
-  previewComponentsRef.current = previewComponents;
   const { documentId } = useDocumentWorkspace();
   const openDocument = useOpenDocument(documentId);
   const documentPath = openDocument?.ref.path;
@@ -184,6 +184,21 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   prefabPhysicsWorldRef.current = prefabPhysicsWorld;
   const overlayPrefabRef = useRef(overlayPrefab);
   overlayPrefabRef.current = overlayPrefab;
+  // A SceneLayerActor Class draws the nested content Play realizes in its instances (its Switcher's entry, its
+  // lists' items) as generated actors after its stand-ins; picks on them select their owner.
+  const previewBaseScene = useMemo(() => previewSceneFor(previewComponents, prefabPhysicsWorld), [previewComponents, prefabPhysicsWorld]);
+  const nestedPreview = usePrefabNestedPreview(overlayPrefab ? previewBaseScene.actors : null, components,
+    { documentId, classId: documentComponentClassId(openDocument?.ref), layoutOptions: useSceneEditing().overlayLayoutOptions });
+  const nestedPreviewRef = useRef(nestedPreview);
+  nestedPreviewRef.current = nestedPreview;
+  const previewScene = useMemo(() => nestedPreview && nestedPreview.actors !== previewBaseScene.actors
+    ? { ...previewBaseScene, actors: [...nestedPreview.actors] } : previewBaseScene, [nestedPreview, previewBaseScene]);
+  const previewSceneRef = useRef(previewScene);
+  previewSceneRef.current = previewScene;
+  // Changes only when generated actors do; their components' payload keys what their assets load.
+  const nestedSceneKey = nestedPreviewKey(nestedPreview);
+  const nestedLoadKey = useMemo(() => prefabPreviewLoadKey([...new Set(nestedPreview?.generated.map((actor) => actor.components) ?? [])].flat()),
+    [nestedPreview]);
   const overlayDesign = useMemo(
     () => overlayPrefab ? normalizeSceneLayerActorDesign(classGraph?.overlayDesign) : null,
     [classGraph?.overlayDesign, overlayPrefab],
@@ -291,7 +306,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         const ids = new Set(
           componentsRef.current.map((component) => component.id),
         );
-        selectPickedRef.current(prefabSelectedIdFromPick(actorId, ids));
+        selectPickedRef.current(prefabSelectedIdFromPick(previewPickOwner(nestedPreviewRef.current, actorId), ids));
       },
       onGizmoDragEnd: () => {
         const lives =
@@ -409,10 +424,11 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   const workingDocumentKey = useMemo(() => {
     void registryEpoch;
     return viewportWorkingDocumentKey(
-      sceneViewportRootGuids(previewSceneFor(previewComponents, prefabPhysicsWorld)), assetRegistry?.list() ?? [], workingDocuments);
-  }, [assetRegistry, prefabPhysicsWorld, previewComponents, registryEpoch, workingDocuments]);
+      sceneViewportRootGuids(previewScene), assetRegistry?.list() ?? [], workingDocuments);
+  }, [assetRegistry, previewScene, registryEpoch, workingDocuments]);
   const dropLoadKey = JSON.stringify([
     previewLoadKey,
+    nestedLoadKey,
     workingDocumentKey,
     prefabPhysicsWorld,
     materialLibraryKey,
@@ -449,16 +465,14 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   };
 
   useEffect(() => {
-    engineRef.current?.loadScene(
-      previewSceneFor(previewComponentsRef.current, prefabPhysicsWorld),
-    );
-  }, [previewLoadKey, previewTransformKey, sharedEngine, prefabPhysicsWorld]);
+    engineRef.current?.loadScene(previewSceneRef.current);
+  }, [previewLoadKey, previewTransformKey, nestedSceneKey, sharedEngine, prefabPhysicsWorld]);
 
   useEffect(() => {
     const handle = engineRef.current;
     if (!handle) return;
     setDropReady(null);
-    const scene = previewSceneFor(componentsRef.current, prefabPhysicsWorld);
+    const scene = previewSceneRef.current;
     let cancelled = false;
     void (async () => {
       try {
@@ -544,6 +558,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     // authored payload unchanged, which would cancel in-flight material binds.
   }, [
     previewLoadKey,
+    nestedLoadKey,
     workingDocumentKey,
     materialLibraryKey,
     areaEmissionKey,
@@ -660,7 +675,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     const handle = engineRef.current;
     if (!handle?.editor) return;
     const frame = requestAnimationFrame(() => {
-      const ids = componentsRef.current.map((component) => component.id);
+      const ids = [...componentsRef.current.map((component) => component.id), ...(nestedPreviewRef.current?.generated.map((actor) => actor.id) ?? [])];
       const next = handle.editor?.visualBounds2D(ids) ?? null;
       setContentBounds((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     });

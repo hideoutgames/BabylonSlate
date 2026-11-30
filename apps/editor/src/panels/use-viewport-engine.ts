@@ -6,7 +6,7 @@ import {
   NavMeshDebugOverlay,
   type EngineHandle,
 } from "@haptic/render";
-import { sceneLayerCameraFrame, type EnvironmentLightingSettings, type SerializedScene } from "@haptic/core";
+import { sceneLayerCameraFrame, type EnvironmentLightingSettings, type SceneLayerNestedPreview, type SerializedScene } from "@haptic/core";
 import { prefersReducedMotion } from "@haptic/editor-kit";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { usePlay } from "../context/play-context";
@@ -20,6 +20,7 @@ import {
 import { createCanvasResizeGuard, waitForCanvasSize } from "../lib/canvas-resize-guard";
 import { waitForSceneLoadingPaint } from "@haptic/render/scene-load-readiness";
 import { sceneViewportRenderSettings } from "../lib/scene-viewport-load";
+import { previewPickOwner, withoutPreviewActors } from "../lib/scene-layer-nested-preview";
 import type { ViewportDropReady, ViewportSceneLoadState } from "./use-viewport-scene-load";
 
 export interface ViewportEngineDeps {
@@ -39,6 +40,8 @@ export interface ViewportEngineDeps {
   sceneRef: RefObject<SerializedScene | null>;
   dragStartSceneRef: RefObject<SerializedScene | null>;
   joystickLeaseRef: RefObject<(() => void) | null>;
+  /** The Scene Layer's nested preview content: a pick on it selects its owner, a marquee leaves it out. */
+  nestedPreviewRef: RefObject<SceneLayerNestedPreview | null>;
   /** Read when the Engine is created; a change alone does not recreate it. */
   renderSettingsKey: string;
   /** A change recreates the Engine, as do `reloadVersion` and `overlayTransformBox`. */
@@ -81,6 +84,7 @@ export function useViewportEngine({
   sceneRef,
   dragStartSceneRef,
   joystickLeaseRef,
+  nestedPreviewRef,
   renderSettingsKey,
   renderMode,
   reloadVersion,
@@ -199,8 +203,8 @@ export function useViewportEngine({
           dracoBasePath: editorDracoPublicBase(),
           meshoptBasePath: editorMeshoptPublicBase(),
           onPickActor: (actorId, pick) =>
-            selectActorRef.current(actorId, pick?.additive === true),
-          onMarqueeSelect: (actorIds) => setSelectedActorIdsRef.current(actorIds),
+            selectActorRef.current(previewPickOwner(nestedPreviewRef.current, actorId), pick?.additive === true),
+          onMarqueeSelect: (actorIds) => setSelectedActorIdsRef.current(withoutPreviewActors(nestedPreviewRef.current, actorIds)),
           onMarqueeMove: (rect) => setMarqueeRectRef.current(rect),
           dragSelectActive: () => dragSelectActiveRef.current,
           onDragSelectEnd: () => {

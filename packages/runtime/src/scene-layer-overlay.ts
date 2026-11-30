@@ -13,6 +13,7 @@ import {
   sceneLayerPlayCanvas,
   sceneLayerRelativeAnchorWorldPosition,
   sceneLayerView,
+  SCENE_LAYER_SPAWN_DEPTH_LIMIT,
   type FocusNavigationSettings,
   type PixelMatchedContext,
   type SceneLayerRect,
@@ -546,7 +547,7 @@ export class SceneLayerOverlay {
   private spawnActor(parent: Actor, classId: string, defaults: Record<string, unknown> = {}): Actor | null {
     const world = this.deps.world;
     if (this.host.stopped() || parent.destroyed || !parent.sceneLayerId || !world.findSceneLayer(parent.sceneLayerId) ||
-      !world.classRegistry.isA(classId, "SceneLayerActor") || this.spawnDepth >= 32) return null;
+      !world.classRegistry.isA(classId, "SceneLayerActor") || this.spawnDepth >= SCENE_LAYER_SPAWN_DEPTH_LIMIT) return null;
     this.spawnDepth++;
     let actor: Actor | null = null;
     try {
