@@ -45,8 +45,19 @@ export interface ResolvedOverlaySlot {
 }
 
 /**
- * What a slot parent does for its children (`layoutContainer`): the inset of its rectangle and, for a scale-sized visual,
- * Size To Content (its size becomes its children's). Layout boxes keep their own Padding properties instead.
+ * Whether a slot container draws what it holds outside its rectangle, as Unreal's widget Clipping: Inherit takes the
+ * effective mode of the nearest slot-container ancestor (Allow Overflow at the top), Allow Overflow adds no clip of its
+ * own, and Clip draws everything it holds only inside its laid-out rectangle (its full bounds, not the padded box).
+ */
+export const OVERLAY_CLIPPING_MODES = ["inherit", "overflow", "clip"] as const;
+export type OverlayClipping = (typeof OVERLAY_CLIPPING_MODES)[number];
+/** What a container's Clipping resolves to once Inherit has looked at its ancestors. */
+export type OverlayEffectiveClipping = Exclude<OverlayClipping, "inherit">;
+
+/**
+ * What a slot parent does for its children (`layoutContainer`): the inset of its rectangle, its Clipping (omitted at
+ * Inherit) and, for a scale-sized visual, Size To Content (its size becomes its children's). Layout boxes keep their own
+ * Padding properties instead, and store only Clipping here.
  */
 export interface OverlayLayoutContainer {
   paddingLeft?: number;
@@ -54,6 +65,7 @@ export interface OverlayLayoutContainer {
   paddingRight?: number;
   paddingBottom?: number;
   sizeToContent?: boolean;
+  clipping?: OverlayEffectiveClipping;
 }
 
 /** Optional limits on an element's size (`layoutSize`), in layer units; a limit left out is none. Max wins over Fill, Min over Max. */
@@ -96,7 +108,7 @@ export function normalizeOverlayLayoutSlot(value: unknown): OverlayLayoutSlot | 
   return Object.keys(slot).length > 0 ? slot : undefined;
 }
 
-/** The container settings an element stores, or undefined at the defaults (no padding, Size To Content off). */
+/** The container settings an element stores, or undefined at the defaults (no padding, Size To Content off, Clipping Inherit). */
 export function normalizeOverlayLayoutContainer(value: unknown): OverlayLayoutContainer | undefined {
   const source = record(value);
   if (!source) return undefined;
@@ -106,7 +118,16 @@ export function normalizeOverlayLayoutContainer(value: unknown): OverlayLayoutCo
     if (padding) container[key] = padding;
   }
   if (source.sizeToContent === true) container.sizeToContent = true;
+  if (source.clipping === "overflow" || source.clipping === "clip") container.clipping = source.clipping;
   return Object.keys(container).length > 0 ? container : undefined;
+}
+
+/** A container's stored Clipping: Inherit when it stores none. */
+export const overlayContainerClipping = (container: OverlayLayoutContainer | undefined): OverlayClipping => container?.clipping ?? "inherit";
+
+/** A container's effective Clipping: its own mode, or for Inherit the effective mode of the slot container holding it. */
+export function resolveOverlayClipping(stored: OverlayClipping | undefined, inherited: OverlayEffectiveClipping): OverlayEffectiveClipping {
+  return stored === "overflow" || stored === "clip" ? stored : inherited;
 }
 
 /** The size limits an element stores, or undefined when it has none. */
@@ -166,6 +187,16 @@ const live = (actor: SlotActor) => actor.components.filter((component) => !compo
 
 export const isOverlayScaleSizedClass = (classId: string): boolean => SCALE_SIZED_CLASSES.has(classId);
 export const isOverlaySlotBoxClass = (classId: string): boolean => SLOT_BOX_CLASSES.has(classId);
+
+/**
+ * Slot containers that always clip what they hold by their nature (to their padded box): a Scroll Box and the
+ * virtualized lists scroll, and a Mask Panel exists to clip. They have no Clipping setting and count as Clip for an
+ * Inherit container inside them, as does the actor a 2D Mask decorates.
+ */
+const ALWAYS_CLIPPING_CLASSES: ReadonlySet<string> = new Set(["2DScrollBoxComponent", "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent"]);
+export const overlayClassAlwaysClips = (classId: string): boolean => ALWAYS_CLIPPING_CLASSES.has(classId);
+/** Whether a slot-parent class has a Clipping setting (every slot parent but those that always clip). */
+export const overlayClassHasClipping = (classId: string): boolean => SLOT_PARENT_CLASSES.has(classId) && !ALWAYS_CLIPPING_CLASSES.has(classId);
 
 /** Whether an actor draws a 2D rectangle that places its child actors: a 2D surface, a UI control or a layout box. */
 export function isOverlaySlotParent(actor: SlotActor): boolean {

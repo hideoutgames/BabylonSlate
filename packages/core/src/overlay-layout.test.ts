@@ -503,3 +503,110 @@ describe("Size To Content", () => {
     expect(at(undefined)).toEqual({ x: 0, y: 0, width: 1.128, height: 0.86 });
   });
 });
+
+describe("Clipping", () => {
+  /** A 4 × 2 panel (at 10, 0 when free) holding what it is given. */
+  const panel = (id: string, clipping?: "overflow" | "clip", padding = 0, parentId: string | null = null) => {
+    const result = actor(id, [component(`${id}-quad`, "2DPanelComponent")], parentId);
+    result.transform.scale = [4, 2, 1];
+    if (parentId === null) result.transform.position = [10, 0, 0];
+    result.layoutContainer = { ...(clipping ? { clipping } : {}),
+      ...(padding ? { paddingLeft: padding, paddingTop: padding, paddingRight: padding, paddingBottom: padding } : {}) };
+    return result;
+  };
+  /** A label of 0.2-unit glyphs: 40 of them are twice as wide as the panel. */
+  const text = (id: string, parentId: string, content = "x".repeat(40)) => actor(id, [component(`${id}-text`, "2DTextComponent", label(content))], parentId);
+  const clipOf = (result: ReturnType<typeof resolveOverlayLayout>, key: string) => {
+    const clip = result.entries.get(key)!.clip;
+    return clip ? rounded(clip) : null;
+  };
+
+  it("leaves a top-level Inherit container and an Allow Overflow one unclipped", () => {
+    for (const clipping of [undefined, "overflow"] as const) {
+      const result = resolveOverlayLayout([panel("panel", clipping), text("label", "panel")], measured);
+      expect(result.entries.get("panel")!.clipping).toBe("overflow");
+      expect(clipOf(result, "label")).toBeNull();
+      expect(clipOf(result, "label/label-text")).toBeNull();
+    }
+  });
+
+  it("clips what a Clip container holds to its full rectangle, whatever its padding, and never its own visual", () => {
+    for (const padding of [0, 0.5]) {
+      const result = resolveOverlayLayout([panel("panel", "clip", padding), text("label", "panel")], measured);
+      expect(result.entries.get("panel")!.clipping).toBe("clip");
+      expect(clipOf(result, "label")).toEqual({ x: 10, y: 0, width: 4, height: 2 });
+      expect(clipOf(result, "label/label-text")).toEqual({ x: 10, y: 0, width: 4, height: 2 });
+      expect(clipOf(result, "panel")).toBeNull();
+      expect(clipOf(result, "panel/panel-quad")).toBeNull();
+    }
+    // A child its margins push past the panel's edge still clips to the panel.
+    const shifted = text("label", "panel", "ab");
+    shifted.layoutSlot = { horizontalAlignment: "left", marginLeft: 3.9 };
+    const result = resolveOverlayLayout([panel("panel", "clip"), shifted], measured);
+    expect(rect(result, "label").x).toBeGreaterThan(12);
+    expect(clipOf(result, "label")).toEqual({ x: 10, y: 0, width: 4, height: 2 });
+  });
+
+  it("resolves Inherit from the nearest slot container, and intersects nested clips", () => {
+    const outer = panel("outer", "clip");
+    outer.transform.scale = [6, 4, 1];
+    const inner = (clipping?: "overflow" | "clip") => {
+      const result = panel("inner", clipping, 0, "outer");
+      result.layoutSlot = { horizontalAlignment: "right" };
+      return result;
+    };
+    // Inherit under Clip: the inner panel clips to itself, inside the outer clip.
+    let result = resolveOverlayLayout([outer, inner(), text("label", "inner")], measured);
+    expect(result.entries.get("inner")!.clipping).toBe("clip");
+    expect(clipOf(result, "inner")).toEqual({ x: 10, y: 0, width: 6, height: 4 });
+    expect(clipOf(result, "label")).toEqual({ x: 11, y: 0, width: 4, height: 2 });
+    // Allow Overflow under Clip: no clip of its own, still bounded by the outer one.
+    result = resolveOverlayLayout([outer, inner("overflow"), text("label", "inner")], measured);
+    expect(result.entries.get("inner")!.clipping).toBe("overflow");
+    expect(clipOf(result, "label")).toEqual({ x: 10, y: 0, width: 6, height: 4 });
+    // Inherit under Allow Overflow under Clip: overflow, bounded by the outer clip.
+    result = resolveOverlayLayout([outer, inner("overflow"), panel("deep", undefined, 0, "inner"), text("label", "deep")], measured);
+    expect(result.entries.get("deep")!.clipping).toBe("overflow");
+    expect(clipOf(result, "label")).toEqual({ x: 10, y: 0, width: 6, height: 4 });
+  });
+
+  it("resolves component-level containers and counts Scroll Boxes, Mask Panels and Masks as Clip", () => {
+    const button = actor("button", [
+      component("quad", "2DPanelComponent", { layoutContainer: { clipping: "clip" } }),
+      component("caption", "2DTextComponent", label("x".repeat(40)), "quad"),
+    ]);
+    button.transform.scale = [2, 1, 1];
+    let result = resolveOverlayLayout([button], measured);
+    expect(result.entries.get("button/quad")!.clipping).toBe("clip");
+    expect(clipOf(result, "button/caption")).toEqual({ x: 0, y: 0, width: 2, height: 1 });
+    expect(clipOf(result, "button/quad")).toBeNull();
+
+    for (const classId of ["2DScrollBoxComponent", "2DMaskPanelComponent"]) {
+      const holder = actor("holder", [component("box", classId, { width: 6, height: 4 })]);
+      const inner = panel("inner", undefined, 0, "holder");
+      inner.layoutSlot = { horizontalAlignment: "center", verticalAlignment: "center" };
+      result = resolveOverlayLayout([holder, inner, text("label", "inner")], measured);
+      expect(result.entries.get("holder/box")!.clipping).toBe("clip");
+      expect(result.entries.get("inner")!.clipping).toBe("clip");
+      expect(clipOf(result, "label")!.width).toBe(4);
+    }
+    // The Mask clips what its actor holds: its own Inherit still resolves from outside it.
+    const masked = panel("masked");
+    masked.components.push(component("mask", "2DMaskComponent", { width: 8, height: 8 }));
+    result = resolveOverlayLayout([masked, panel("inner", undefined, 0, "masked"), text("label", "inner")], measured);
+    expect(result.entries.get("masked")!.clipping).toBe("overflow");
+    expect(result.entries.get("inner")!.clipping).toBe("clip");
+    expect(clipOf(result, "label")!.width).toBe(4);
+  });
+
+  it("changes no desired size, arrangement or Size To Content", () => {
+    const layout = (clipping?: "overflow" | "clip") => {
+      const holder = panel("panel", clipping, 0.1);
+      holder.layoutContainer = { ...holder.layoutContainer, sizeToContent: true };
+      const result = resolveOverlayLayout([holder, text("label", "panel", "abc")], measured);
+      return { sizes: [...result.sizes], rects: [...result.entries].map(([key, entry]) => [key, rounded(entry.rect)]), poses: result.actors.map((entry) => entry.transform) };
+    };
+    expect(layout("clip")).toEqual(layout());
+    expect(layout("overflow")).toEqual(layout());
+  });
+});

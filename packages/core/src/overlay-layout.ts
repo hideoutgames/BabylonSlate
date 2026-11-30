@@ -1,5 +1,5 @@
 import {
-  clampOverlaySize, isOverlayScaleSizedClass, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
+  clampOverlaySize, isOverlayScaleSizedClass, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
   overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
@@ -44,6 +44,8 @@ export type OverlayLayoutEntry = {
   /** Virtual items outside the viewport and overscan are neither drawn nor picked. */
   realized?: boolean;
   virtual?: VirtualizedOverlayWindow;
+  /** A slot container's effective Clipping (`resolveOverlayClipping`); absent on elements that hold no slots. */
+  clipping?: OverlayEffectiveClipping;
   scrollAncestors: string[]; scroll?: { x: number; y: number; maxX: number; maxY: number; axis: OverlayLayoutProperties["scrollAxis"]; viewport: OverlayLayoutRect; scaleX: number; scaleY: number };
 };
 export type OverlayLayoutResult = {
@@ -499,11 +501,25 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     return size;
   }
 
+  /** Each visible 2D Mask with the actor it decorates (a mask-only helper actor decorates its spatial parent). */
+  const masks: Array<[Node, Node]> = [];
+  for (const mask of nodes.values()) {
+    if (mask.classId !== "2DMaskComponent" || !visible(mask)) continue;
+    let owner = actorNodes.get(mask.actor.id);
+    if (owner && helperOnly(owner) && owner.actualParent) owner = owner.actualParent;
+    if (owner) masks.push([mask, owner]);
+  }
+  /**
+   * The actors a Mask decorates and their components: what they hold counts as inside a Clip container, so an Inherit
+   * container there clips, as inside a Scroll Box or Mask Panel. Their own Clipping resolves from outside the Mask.
+   */
+  const maskOwners = new Set<Node>();
+  for (const [, owner] of masks) for (const node of nodes.values()) if (node.actor === owner.actor) maskOwners.add(node);
   const entries = new Map<string, OverlayLayoutEntry>();
   const drawnSizes = new Map<string, readonly [number, number]>();
   const arranged = new Set<string>();
   /** Lay a slotted node out at `world` (centre and rotation from its cell) with `size` (world units). */
-  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean) {
+  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping) {
     const sx = parentWorld.sx || 1, sy = parentWorld.sy || 1;
     const at = compose(parentWorld, { ...origin, x: center[0] / sx, y: center[1] / sy });
     let local: Size = size, scale: Size = [1, 1];
@@ -527,9 +543,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       }
     }
     n.managed = "all";
-    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0], sy: scale[1] }, local, clip, scrollAncestors, realized);
+    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0], sy: scale[1] }, local, clip, scrollAncestors, realized, mode);
   }
-  function arrange(n: Node, world: Pose, localSize: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean) {
+  /**
+   * `clip` bounds what `n` draws (its clipping ancestors' rectangles intersected); `mode` is the effective Clipping of the
+   * nearest slot container holding it, which an Inherit container takes.
+   */
+  function arrange(n: Node, world: Pose, localSize: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping) {
     if (arranged.has(n.key)) return;
     arranged.add(n.key);
     n.world = world;
@@ -545,7 +565,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       n.component!.properties.layoutDestWidth = Math.abs(world.sx);
       n.component!.properties.layoutDestHeight = Math.abs(world.sy);
     }
-    let childClip = clip, ancestors = scrollAncestors;
+    let childClip = clip, ancestors = scrollAncestors, childMode = mode;
     // The node's rectangle in world units, its padded inner box, and that box's centre in its local units.
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
     const W = localSize[0] * absX, H = localSize[1] * absY, pad = padding(n);
@@ -555,9 +575,10 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (proxied) {
       // A root box lends the actor its rectangle; the actor's children belong to it.
       const proxy = n.proxy!;
-      arrange(proxy, compose(world, pose(proxy.local)), localSize, childClip, ancestors, realized);
+      arrange(proxy, compose(world, pose(proxy.local)), localSize, childClip, ancestors, realized, childMode);
     }
     const slotParent = !proxied && (n.component ? isOverlaySlotParentClass(n.classId) : isOverlaySlotParent(n.actor));
+    if (maskOwners.has(n)) childMode = "clip";
     if (slotParent && hasLayout) {
       const virtual = isVirtualizedOverlayClass(n.classId);
       const scroll = isOverlayScrollClass(n.classId);
@@ -565,6 +586,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       let scrollX = 0, scrollY = 0;
       const placed = virtual ? { placements: [] as Placement[], content: [0, 0] as Size } : place(n, [innerW, innerH]);
       const placements = placed.placements;
+      // Clipping: one that always clips does so below (its padded box); a Clip container bounds what it holds by its
+      // full laid-out rectangle, padding aside, and its own visual (the actor's own parts) keeps its incoming clip.
+      const effective = overlayClassAlwaysClips(n.classId) ? "clip" : resolveOverlayClipping(n.container?.clipping, mode);
+      entry.clipping = effective;
+      if (effective === "clip" && !overlayClassAlwaysClips(n.classId)) childClip = intersectOverlayRects(clip, rect);
+      childMode = maskOwners.has(n) ? "clip" : effective;
       const virtualWindow = virtual ? virtualizedOverlayWindow(n.classId, n.component?.properties ?? {}, innerW / absX, innerH / absY, children.length) : undefined;
       if (virtualWindow) entry.virtual = virtualWindow;
       if (scroll) {
@@ -586,7 +613,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const done = new Set<Node>();
       for (const placement of placements) {
         done.add(placement.child);
-        arrangeSlotted(placement.child, world, [placement.center[0] + offsetX, placement.center[1] + offsetY], placement.size, childClip, ancestors, realized);
+        arrangeSlotted(placement.child, world, [placement.center[0] + offsetX, placement.center[1] + offsetY], placement.size, childClip, ancestors, realized, childMode);
       }
       if (virtualWindow) {
         const p = parseOverlayContainerProperties(n.component?.properties);
@@ -599,16 +626,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
           const itemRealized = realized && index >= virtualWindow.first && index < virtualWindow.end;
           done.add(child);
           // Generated items keep their own size, centred in their item cell.
-          arrangeSlotted(child, world, [x + offsetX, y + offsetY], measure(child), childClip, ancestors, itemRealized);
+          arrangeSlotted(child, world, [x + offsetX, y + offsetY], measure(child), childClip, ancestors, itemRealized, childMode);
         });
       }
       // Slotted children that take no cell (hidden, or drawing nothing) keep their size at the inner box's centre.
-      for (const child of n.children) if (child.slotted && !done.has(child)) arrangeSlotted(child, world, [offsetX, offsetY], measure(child), childClip, ancestors, realized);
+      for (const child of n.children) if (child.slotted && !done.has(child)) arrangeSlotted(child, world, [offsetX, offsetY], measure(child), childClip, ancestors, realized, childMode);
     }
-    for (const child of n.children) if (!child.slotted && child !== n.proxy) free(child, world, childClip, ancestors, realized);
+    for (const child of n.children) {
+      if (child.slotted || child === n.proxy) continue;
+      // An actor's own components draw its own visual: its own Clipping never clips them.
+      free(child, world, n.classId === "actor" && child.component ? clip : childClip, ancestors, realized, childMode);
+    }
   }
   /** A free node: placed by its own transform under its parent, sized by what it draws. */
-  function free(n: Node, parentWorld: Pose, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean) {
+  function free(n: Node, parentWorld: Pose, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping) {
     if (arranged.has(n.key)) return;
     let world = compose(parentWorld, pose(n.local));
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
@@ -628,23 +659,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     else if (isOverlayScaleSizedClass(n.classId)) local = surfaceNative(n);
     else if (n.classId === "2DButtonComponent" || !resizable(n) && !TEXT_CLASSES.has(n.classId)) local = [1, 1];
     else local = measure(n);
-    arrange(n, world, local, clip, scrollAncestors, realized);
+    arrange(n, world, local, clip, scrollAncestors, realized, mode);
   }
   /** A free box's local size: its Width and Height, or its content (layer units) over its world scale. */
   function freeBoxSize(n: Node, absX: number, absY: number): Size {
     const size = measure(n);
     return [n.props.widthMode === "fixed" ? n.props.width : size[0] / absX, n.props.heightMode === "fixed" ? n.props.height : size[1] / absY];
   }
-  for (const node of nodes.values()) if (!node.parent) free(node, origin, null, [], true);
+  // A top-level container set to Inherit allows overflow.
+  for (const node of nodes.values()) if (!node.parent) free(node, origin, null, [], true, "overflow");
   // A Mask is an actor decorator: its authored rect clips the owning actor,
   // sibling components and actor descendants without changing their layout.
-  for (const mask of nodes.values()) {
-    if (mask.classId !== "2DMaskComponent" || !visible(mask)) continue;
+  for (const [mask, owner] of masks) {
     const bounds = entries.get(mask.key)?.rect;
-    let owner = actorNodes.get(mask.actor.id);
-    // A mask-only helper actor decorates its spatial parent.
-    if (owner && helperOnly(owner) && owner.actualParent) owner = owner.actualParent;
-    if (!bounds || !owner) continue;
+    if (!bounds) continue;
     for (const node of nodes.values()) {
       let ancestor: Node | null = node;
       const seen = new Set<string>();
