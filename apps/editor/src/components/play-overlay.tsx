@@ -186,6 +186,7 @@ export interface PlayOverlayProps {
   fontMsdfJson?: ReadonlyMap<string, Uint8Array>;
   fontMsdfPng?: ReadonlyMap<string, Uint8Array>;
   fontFaceEntries?: readonly FontAssetEntry[];
+  fontDefaultGuid?: string | null;
   fontCssStack?: string;
   fontCssStackByGuid?: ReadonlyMap<string, string>;
   fontPixelSize?: number;
@@ -457,6 +458,7 @@ function PlayOverlayView({
   fontMsdfJson,
   fontMsdfPng,
   fontFaceEntries,
+  fontDefaultGuid,
   fontCssStack,
   fontCssStackByGuid,
   fontPixelSize,
@@ -805,6 +807,8 @@ function PlayOverlayView({
   fontMsdfPngRef.current = fontMsdfPng;
   const fontFaceEntriesRef = useRef(fontFaceEntries);
   fontFaceEntriesRef.current = fontFaceEntries;
+  const fontDefaultGuidRef = useRef(fontDefaultGuid);
+  fontDefaultGuidRef.current = fontDefaultGuid;
   const fontCssStackRef = useRef(fontCssStack);
   fontCssStackRef.current = fontCssStack;
   const fontCssStackByGuidRef = useRef(fontCssStackByGuid);
@@ -1066,6 +1070,7 @@ function PlayOverlayView({
           fontMsdfJson: fontMsdfJsonRef.current,
           fontMsdfPng: fontMsdfPngRef.current,
           fontFaceEntries: fontFaceEntriesRef.current,
+          fontDefaultGuid: fontDefaultGuidRef.current,
           fontCssStack: fontCssStackRef.current,
           fontCssStackByGuid: fontCssStackByGuidRef.current,
           fontPixelSize: fontPixelSizeRef.current,

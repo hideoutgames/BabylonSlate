@@ -65,7 +65,8 @@ A character that a Font does not cover is drawn with its **Fallbacks**, then the
 
 ## Notes
 
-- 2D Text and 2D Rich Text draw with **Renderer** set to **Bitmap** or **MSDF**. **MSDF** is available only when the Font has both the MSDF JSON and the MSDF Atlas. A pixel font always draws as Bitmap.
+- 2D Text and 2D Rich Text draw with **Renderer** set to **Bitmap** or **MSDF**. **MSDF** is available only when the Font has both the MSDF JSON and the MSDF Atlas; a text with no Font uses the **Default Font**'s atlas. Characters the atlas lacks are drawn as Bitmap in the Font's own face. A pixel font always draws as Bitmap. What matches and what differs between the two: [2D Text renderer](../components/2d-text.md#renderer).
+- An MSDF atlas's JSON should carry the face's line box (`common.lineHeight` and `common.base`) and its distance range (`distanceField.distanceRange`). Without a line box, line height is estimated; without a distance range, 4 is assumed. A larger distance range allows wider outlines.
 - Haptic includes the Onest font (SIL Open Font License) with an MSDF atlas made by Haptic. The **Feature Test** project uses it. Its license is listed in **Application Settings > Third-Party Notices** and in the notices every exported game includes.
 - 3D Text uses the Font's typeface data. Without it, the text uses a built-in typeface with basic ASCII characters.
 - Play, Preview Build and exported games load each Font before they draw the text that uses it, and 2D Text with no Font uses the **Default Font**. If a Font cannot be loaded, for example because its file is damaged, loading stops with an error that names the Font instead of drawing the text in another font.

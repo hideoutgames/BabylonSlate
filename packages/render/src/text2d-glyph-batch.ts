@@ -1,17 +1,18 @@
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 
 /**
- * Rest pose of one glyph plane inside its text root: the plane a glyph used to
- * get as its own mesh, with Babylon's scale, then rotation about Z, then
- * translation. A batch bakes this pose into its vertices.
+ * Rest pose of one glyph plane inside its text root: the plane a glyph gets as
+ * its own mesh (`glyphPlanePositions`), sheared, scaled and translated. A batch
+ * bakes this pose into its vertices.
  */
 export type GlyphBatchQuad = {
   x: number;
   y: number;
   width: number;
   height: number;
-  /** Radians about Z (MSDF italic shear). */
-  rotation: number;
+  /** Horizontal shear per unit of height (MSDF italic), about the line at `shearPivot` above the quad's centre. */
+  shear: number;
+  shearPivot: number;
   scaleX: number;
   scaleY: number;
   /** Atlas rectangle; without one the quad keeps a plane's 0..1 UVs. */
@@ -34,18 +35,26 @@ export function writeGlyphBatchPositions(
 ): void {
   let offset = 0;
   for (const quad of quads) {
-    const cos = Math.cos(quad.rotation);
-    const sin = Math.sin(quad.rotation);
     const width = quad.width * quad.scaleX * counterX;
     const height = quad.height * quad.scaleY * counterY;
+    const pivot = quad.shearPivot * quad.scaleY * counterY;
     for (const [cornerX, cornerY] of CORNERS) {
-      const x = cornerX * width;
       const y = cornerY * height;
-      positions[offset++] = x * cos - y * sin + quad.x;
-      positions[offset++] = x * sin + y * cos + quad.y;
+      positions[offset++] = cornerX * width + (y - pivot) * quad.shear + quad.x;
+      positions[offset++] = y + quad.y;
       positions[offset++] = 0;
     }
   }
+}
+
+/**
+ * A glyph plane's own vertices, as `CreatePlane` gives them, sheared about the line `pivot` above its centre: an
+ * italic MSDF glyph leans about its baseline, as a canvas obliques a face. Positions only; the plane keeps its UVs.
+ */
+export function glyphPlanePositions(width: number, height: number, shear: number, pivot: number): Float32Array {
+  const positions = new Float32Array(12);
+  writeGlyphBatchPositions([{ x: 0, y: 0, width, height, shear, shearPivot: pivot, scaleX: 1, scaleY: 1 }], positions);
+  return positions;
 }
 
 /** Four vertices and two triangles per quad, in quad order, like that many plane meshes concatenated. */

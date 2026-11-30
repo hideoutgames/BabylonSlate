@@ -63,6 +63,8 @@ export interface MeshAssetContext {
   fontMsdfJson?: ReadonlyMap<string, Uint8Array>;
   /** MSDF atlas PNG keyed by Font asset guid. */
   fontMsdfPng?: ReadonlyMap<string, Uint8Array | Blob>;
+  /** The project's Default Font, which a 2D Text without a Font draws with, its MSDF atlas included (`text2DEffectiveFontGuid`). */
+  fontDefaultGuid?: string | null;
   /** CSS font stack when no Font is picked (project default + generic). */
   fontCssStack?: string;
   /** Per-Font compiled CSS stacks for Bitmap 2D Text. */
@@ -195,7 +197,7 @@ export function meshAssetFingerprintWithoutModels(
     }`,
     `fonts:${byteMapFingerprint(assets?.fontFacetypeBytes)}`,
     `msdf:${byteMapFingerprint(assets?.fontMsdfJson)}:${byteMapFingerprint(assets?.fontMsdfPng)}`,
-    `fontCss:${assets?.fontCssStack ?? ""}:${sortedStringMapFingerprint(assets?.fontCssStackByGuid)}`,
+    `fontCss:${assets?.fontDefaultGuid ?? ""}:${assets?.fontCssStack ?? ""}:${sortedStringMapFingerprint(assets?.fontCssStackByGuid)}`,
     `fontPixel:${assets?.fontPixelSize ?? 0}:${sortedStringMapFingerprint(assets?.fontPixelSizeByGuid)}`,
   ].join("|");
 }
@@ -234,7 +236,7 @@ export function meshAssetInstallRevision(assets: MeshAssetContext): number {
   const key = [
     assets.pixelsPerUnit, assets.spritePayloads, assets.spriteAnimations, assets.tilemaps, assets.waters, assets.tilesets,
     assets.payloadRevisions, assets.textureBytes, assets.texturePixelSizes, assets.fontFacetypeBytes, assets.fontMsdfJson,
-    assets.fontMsdfPng, assets.fontCssStack, assets.fontCssStackByGuid, assets.fontPixelSize, assets.fontPixelSizeByGuid, assets.areaEmissions, assets.modelSources ?? assets.modelBytes,
+    assets.fontMsdfPng, assets.fontDefaultGuid, assets.fontCssStack, assets.fontCssStackByGuid, assets.fontPixelSize, assets.fontPixelSizeByGuid, assets.areaEmissions, assets.modelSources ?? assets.modelBytes,
   ].map((value) => {
     if (typeof value !== "object" || value === null) return `${typeof value}:${String(value)}`;
     let identity = installedIdentities.get(value);

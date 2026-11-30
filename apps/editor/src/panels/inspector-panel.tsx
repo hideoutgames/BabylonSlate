@@ -158,6 +158,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     fontHasMsdfJson,
     fontHasMsdfPng,
     fontPixelSize,
+    defaultFontGuid,
   } = catalogs;
   // Open Class and Script Interface tabs' unsaved content feeds pin hydration.
   const classGraphs = useClassGraphs();
@@ -336,6 +337,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     fontHasMsdfJson,
     fontHasMsdfPng,
     fontPixelSize,
+    defaultFontGuid,
   });
 
   if (selectedPrefabComponents.length > 1) {

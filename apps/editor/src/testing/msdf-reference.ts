@@ -1,10 +1,15 @@
 /**
- * Test-build-only: Text2D's MSDF glyph shader as the engine drew it before the unlit Material replaced it
- * (`text2d-mesh.ts`), the reference the unlit parity proof (`unlit-parity-proof.ts`) draws MSDF glyphs against.
+ * Test-build-only: Text2D's MSDF glyph shader written as a plain ShaderMaterial, the reference the unlit parity proof
+ * (`unlit-parity-proof.ts`) draws MSDF glyphs against. It started as the shader the engine drew with before the unlit
+ * Material replaced it (`text2d-mesh.ts`), with the unlit Material's changes:
  *
- * One change, the one the unlit Material makes: under a Scene Linear display stage the glyph colour decodes with the
- * Engine's own conversion (`useExactSrgbConversions`, exact sRGB in the editor and player) instead of a fixed 2.2 power,
- * so it round-trips through the Display Color stage's encode as every other surface's colour does.
+ * - under a Scene Linear display stage the glyph colour decodes with the Engine's own conversion
+ *   (`useExactSrgbConversions`) instead of a fixed 2.2 power, as every other surface's colour does;
+ * - the edge is antialiased over one screen pixel of the field from the atlas's distance range (the standard
+ *   `screenPxRange`, held at 1 or more) instead of the field's own derivative, which spikes where the median switches
+ *   channel;
+ * - bold moves the edge out by a weight, and the colour is the fill's share of the outline's coverage (straight
+ *   colour), so an edge never darkens towards the outline colour where only the fill draws.
  */
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { Effect } from "@babylonjs/core/Materials/effect";
@@ -36,6 +41,8 @@ uniform sampler2D atlas;
 uniform vec3 fillColor;
 uniform vec3 strokeColor;
 uniform float strokeWidth;
+uniform float distanceRange;
+uniform float weight;
 uniform float glyphOpacity;
 uniform vec4 overlayTint;
 uniform float linearOutput;
@@ -45,30 +52,30 @@ float median(float r, float g, float b) {
 }
 void main() {
   vec3 msd = texture2D(atlas, vUV).rgb;
-  float sd = median(msd.r, msd.g, msd.b);
-  float screenPxDistance = fwidth(sd) * 0.5;
-  float fill = clamp((sd - 0.5) / max(screenPxDistance, 0.0001) + 0.5, 0.0, 1.0);
-  float outline = strokeWidth > 0.0
-    ? clamp((sd - 0.5 + strokeWidth) / max(screenPxDistance, 0.0001) + 0.5, 0.0, 1.0)
-    : fill;
-  vec3 color = mix(strokeColor, fillColor, fill);
+  float sd = median(msd.r, msd.g, msd.b) + weight;
+  vec2 unitRange = vec2(distanceRange) / vec2(textureSize(atlas, 0));
+  vec2 screenTexSize = vec2(1.0) / max(fwidth(vUV), vec2(1e-6));
+  float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
+  float fill = clamp(screenPxRange * (sd - 0.5) + 0.5, 0.0, 1.0);
+  float outline = max(fill, clamp(screenPxRange * (sd - 0.5 + strokeWidth) + 0.5, 0.0, 1.0));
+  vec3 color = mix(strokeColor, fillColor, outline > 0.0 ? fill / outline : 1.0);
   if (linearOutput > 0.5) {
     color = exactSrgb > 0.5
       ? mix(pow(color * 0.947867 + 0.0521327, vec3(2.4)), color * 0.0773993, vec3(lessThanEqual(color, vec3(0.04045))))
       : pow(max(color, vec3(0.0)), vec3(2.2));
   }
-  float alpha = max(fill, outline) * glyphOpacity;
+  float alpha = outline * glyphOpacity;
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(color, alpha) * overlayTint;
 }
 `;
 }
 
-/** A glyph style's MSDF material: fill, outline (the style's `outline`, scaled as the engine scaled it) and opacity. */
+/** A glyph style's MSDF material: fill, outline and bold weight (in field units), the atlas's distance range, and opacity. */
 export function msdfReferenceMaterial(
   scene: Scene,
   color: readonly [number, number, number],
-  outline: number,
+  field: { stroke: number; weight: number; distanceRange: number },
   outlineColor: readonly [number, number, number],
   atlas: BaseTexture,
 ): ShaderMaterial {
@@ -80,7 +87,7 @@ export function msdfReferenceMaterial(
     {
       shaderLanguage: ShaderLanguage.GLSL,
       attributes: ["position", "uv"],
-      uniforms: ["worldViewProjection", "fillColor", "strokeColor", "strokeWidth", "glyphOpacity", "overlayTint", "linearOutput", "exactSrgb"],
+      uniforms: ["worldViewProjection", "fillColor", "strokeColor", "strokeWidth", "distanceRange", "weight", "glyphOpacity", "overlayTint", "linearOutput", "exactSrgb"],
       samplers: ["atlas"],
       needAlphaBlending: true,
     },
@@ -89,7 +96,9 @@ export function msdfReferenceMaterial(
   material.setTexture("atlas", atlas);
   material.setColor3("fillColor", new Color3(color[0], color[1], color[2]));
   material.setColor3("strokeColor", new Color3(outlineColor[0], outlineColor[1], outlineColor[2]));
-  material.setFloat("strokeWidth", Math.max(0, outline) * 0.08);
+  material.setFloat("strokeWidth", field.stroke);
+  material.setFloat("distanceRange", field.distanceRange);
+  material.setFloat("weight", field.weight);
   material.setFloat("glyphOpacity", 1);
   material.onBindObservable.add((mesh) => {
     material.getEffect()?.setFloat("glyphOpacity", mesh?.visibility ?? 1);

@@ -497,15 +497,16 @@ export async function loadGameFromFiles(
     for (const [guid, selected] of modes) inheritModes(guid, selected);
     const variants = new Set<string>();
     // A Font exports only the representations it has. 3D Text without a
-    // facetype draws the bundled face; MSDF text without the full atlas pair
-    // draws Bitmap, which needs the Font's own source to keep its face.
+    // facetype draws the bundled face. MSDF text loads the Font's own source
+    // beside its atlas pair: glyphs the atlas lacks, and the whole text
+    // without a complete pair, draw Bitmap in the Font's own face.
     for (const [guid, selected] of modes) {
       if (selected.has("bitmap")) variants.add(guid);
       if (selected.has("facetype") && entries.has(fontFacetypeExportGuid(guid))) variants.add(fontFacetypeExportGuid(guid));
       if (selected.has("msdf")) {
         const pair = [fontMsdfExportGuid(guid), fontMsdfAtlasExportGuid(guid)];
         if (pair.every(id => entries.has(id))) for (const id of pair) variants.add(id);
-        else variants.add(guid);
+        variants.add(guid);
       }
     }
     // The closure only grows after the snapshot, so the Fonts requireFont added follow it in insertion order.

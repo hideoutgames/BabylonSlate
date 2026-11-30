@@ -346,7 +346,7 @@ describe("Scene Layer slots in Play", () => {
   /** The layout fonts that host measured at load: the base characters of the default face, which hold no snowman. */
   function hostFonts(): Text2DLayoutFonts {
     return {
-      fontCssStack: "Body", fontCssStackByGuid: {}, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {},
+      fontDefaultGuid: null, fontCssStack: "Body", fontCssStackByGuid: {}, fontPixelSize: 0, fontPixelSizeByGuid: {}, msdf: {},
       table: measureText2DFontMetricsTable(hostCanvas, text2DGlyphRequests([{ stack: "Body", pixelSize: 0 }])),
     };
   }

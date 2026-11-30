@@ -185,25 +185,25 @@ const CASES: Case[] = [
     prepare: (mesh) => { mesh.visibility = 0.5; },
   },
   {
-    // A Text2D MSDF glyph (`text2d-mesh.ts` before the migration): its fill alone, antialiased at its edge.
+    // A Text2D MSDF glyph (`text2d-mesh.ts`): its fill alone, antialiased at its edge.
     name: "msdf",
     msdf: true,
-    reference: (scene, atlas) => msdfReferenceMaterial(scene, [0.95, 0.85, 0.2], 0, [0, 0, 0], atlas),
+    reference: (scene, atlas) => msdfReferenceMaterial(scene, [0.95, 0.85, 0.2], { stroke: 0, weight: 0, distanceRange: MSDF_RANGE }, [0, 0, 0], atlas),
     key: { textured: true, msdf: true, backFaceCulling: false, fog: false, role: "world", imageProcessing: "atlas" },
     binding: (atlas) => ({
       ...unbound, texture: atlas, color: [0.95, 0.85, 0.2], cutoff: 0.01, blend: true, textureAlpha: false,
-      msdf: { strokeColor: [0, 0, 0], strokeWidth: 0 },
+      msdf: { strokeColor: [0, 0, 0], strokeWidth: 0, distanceRange: MSDF_RANGE, weight: 0 },
     }),
   },
   {
-    // An outlined MSDF glyph (outline 4), fading, under an overlay tint.
+    // An outlined bold MSDF glyph, fading, under an overlay tint.
     name: "msdfOutline",
     msdf: true,
-    reference: (scene, atlas) => msdfReferenceMaterial(scene, [0.2, 0.9, 0.6], 4, [0.8, 0.1, 0.3], atlas),
+    reference: (scene, atlas) => msdfReferenceMaterial(scene, [0.2, 0.9, 0.6], { stroke: 0.12, weight: 0.04, distanceRange: MSDF_RANGE }, [0.8, 0.1, 0.3], atlas),
     key: { textured: true, msdf: true, backFaceCulling: false, fog: false, role: "world", imageProcessing: "atlas" },
     binding: (atlas) => ({
       ...unbound, texture: atlas, color: [0.2, 0.9, 0.6], cutoff: 0.01, blend: true, textureAlpha: false,
-      msdf: { strokeColor: [0.8, 0.1, 0.3], strokeWidth: 4 * 0.08 },
+      msdf: { strokeColor: [0.8, 0.1, 0.3], strokeWidth: 0.12, distanceRange: MSDF_RANGE, weight: 0.04 },
     }),
     prepare: (mesh) => {
       mesh.visibility = 0.8;
@@ -231,6 +231,9 @@ const FOGS = [
   { name: "linear", mode: Scene.FOGMODE_LINEAR },
   { name: "exp2", mode: Scene.FOGMODE_EXP2 },
 ];
+
+/** The test atlas's distance range in texels: its field changes by 2.5 per atlas width, 64 texels (`msdfTexture`). */
+const MSDF_RANGE = 64 / 2.5;
 
 /**
  * A disc's signed distance field, 0.5 on its edge, with each channel offset differently so only their median is the
