@@ -6,7 +6,6 @@ import {
   DialogContent,
   DialogTitle,
 } from "@haptic/ui/components/dialog";
-import { Kbd } from "@haptic/ui/components/kbd";
 import { cn } from "@haptic/ui/lib/utils";
 import { clampOverlayMenuPosition } from "./clamp-overlay-menu";
 import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
@@ -556,29 +555,6 @@ export function CatalogMenu<T extends CatalogMenuItem>({
             </div>
           )}
         </div>
-        </div>
-        <div
-          className={cn(
-            "catalog-menu-hints shrink-0 items-center gap-3 border-t py-1.5 text-xs text-muted-foreground",
-            panel ? "px-3" : "px-2",
-          )}
-        >
-          <span className="flex items-center gap-1">
-            <Kbd>↑</Kbd>
-            <Kbd>↓</Kbd>
-            Navigate
-          </span>
-          {flat || (sidebar && sidebarCategory !== null) ? null : (
-            <span className="flex items-center gap-1">
-              <Kbd>←</Kbd>
-              <Kbd>→</Kbd>
-              Collapse / Expand
-            </span>
-          )}
-          <span className="flex items-center gap-1">
-            <Kbd>Enter</Kbd>
-            Add
-          </span>
         </div>
       </DialogContent>
     </Dialog>

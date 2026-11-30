@@ -17,6 +17,7 @@ export const domLogicTests = [
   "apps/editor/src/shell/dock-window-close.test.ts",
   "packages/graph-ui/src/graph-connect.test.ts",
   "packages/graph-ui/src/graph-marquee.test.ts",
+  "packages/graph-ui/src/graph-pan-drag.test.ts",
   "packages/graph-ui/src/graph-canvas-api.test.ts",
   "packages/graph-ui/src/run-flash.test.ts",
   "packages/vfs/src/web-adapter.test.ts",

@@ -123,7 +123,7 @@ test("a Class graph wire splits with a Reroute knot, and Cut Links removes wires
   await expect(edges).toHaveCount(2);
 
   // Wire Tick into the knot's input as well, so its In has two wires, then cut the pin.
-  await editor.getByTestId("graph-cut-links").click();
+  await editor.getByTestId("graph-tool-pointer").click();
   await expect(root).toHaveCount(0);
   const tickOut = await center(editor.locator('[data-id="tick"] [data-handleid="execOut"]'));
   const knotIn = await center(editor.locator(`[data-id="${knotId}"] [data-handleid="in"]`));
@@ -141,9 +141,9 @@ test("a Class graph wire splits with a Reroute knot, and Cut Links removes wires
   await page.mouse.click(knotBody.x, knotBody.y);
   await expect(knots).toHaveCount(0);
   await expect(edges).toHaveCount(0);
-  // The tool stays on until it is turned off (the Engine Setting's default).
+  // The tool stays chosen until another is (the Engine Setting's default).
   await expect(root).toHaveCount(1);
-  await editor.getByTestId("graph-cut-links").click();
+  await editor.getByTestId("graph-tool-pointer").click();
   await expect(root).toHaveCount(0);
 });
 

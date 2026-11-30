@@ -249,13 +249,29 @@ describe("ViewportToolbar", () => {
     expect(harness.setGizmoTool).not.toHaveBeenCalledWith("rotate");
   });
 
+  it("picks the Select tool on Q and toggles Drag Select on B, each without the other", () => {
+    harness.gizmoTool = "translate";
+    render(<KeybindProvider><TooltipProvider>
+      <ViewportToolbar />
+    </TooltipProvider></KeybindProvider>);
+    expect(screen.getByRole("button", { name: "Select" }).getAttribute("aria-keyshortcuts")).toBe("Q");
+    expect(screen.getByTestId("viewport-drag-select").getAttribute("aria-keyshortcuts")).toBe("B");
+    fireEvent.keyDown(document.body, { key: "q", code: "KeyQ" });
+    expect(harness.setGizmoTool).toHaveBeenCalledExactlyOnceWith("none");
+    expect(harness.setDragSelectActive).not.toHaveBeenCalled();
+    harness.setGizmoTool.mockClear();
+    fireEvent.keyDown(document.body, { key: "b", code: "KeyB" });
+    expect(harness.setDragSelectActive).toHaveBeenCalledExactlyOnceWith(true);
+    expect(harness.setGizmoTool).not.toHaveBeenCalled();
+  });
+
   it("keeps unavailable viewport actions disabled when their keys are pressed", () => {
     const drop = vi.fn();
     const view = render(<KeybindProvider><TooltipProvider>
       <ViewportToolbar showDragSelect={false} showViewportModeToggle={false} onDrop={drop} dropDisabled />
     </TooltipProvider></KeybindProvider>);
     fireEvent.keyDown(document.body, { key: "End", code: "End" });
-    fireEvent.keyDown(document.body, { key: "q", code: "KeyQ" });
+    fireEvent.keyDown(document.body, { key: "b", code: "KeyB" });
     fireEvent.keyDown(document.body, { key: "v", code: "KeyV", altKey: true });
     expect(drop).not.toHaveBeenCalled();
     expect(harness.setDragSelectActive).not.toHaveBeenCalled();
@@ -939,7 +955,7 @@ describe("ViewportToolbar in brush modes", () => {
     fireEvent.keyDown(document.body, { key: "C", code: "KeyC", shiftKey: true });
     fireEvent.keyDown(document.body, { key: "v", code: "KeyV", altKey: true });
     fireEvent.keyDown(document.body, { key: "g", code: "KeyG" });
-    fireEvent.keyDown(document.body, { key: "q", code: "KeyQ" });
+    fireEvent.keyDown(document.body, { key: "b", code: "KeyB" });
     fireEvent.keyDown(document.body, { key: "1", code: "Digit1" });
     expect(harness.setPreviewGameCamera).not.toHaveBeenCalled();
     expect(harness.setViewportMode).not.toHaveBeenCalled();

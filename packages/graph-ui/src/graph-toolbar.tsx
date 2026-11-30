@@ -23,16 +23,24 @@ export const GRAPH_TOOL_COLUMN_EDGE = 56;
 /** The islands' and the full Add Node menu's inset from the graph's edges. */
 export const GRAPH_ISLAND_INSET = 10;
 
-const TOOL_MODES: readonly { mode: GraphToolMode; label: string; icon: ReactNode; testId: string }[] = [
+const TOOL_MODES: readonly {
+  mode: GraphToolMode;
+  label: string;
+  icon: ReactNode;
+  activeIcon?: ReactNode;
+  testId: string;
+}[] = [
   { mode: "pointer", label: "Pointer", icon: <MousePointer2Icon />, testId: "graph-tool-pointer" },
   { mode: "dragSelect", label: "Drag Select", icon: <SquareDashedMousePointerIcon />, testId: "graph-tool-drag-select" },
   { mode: "pan", label: "Pan", icon: <HandIcon />, testId: "graph-tool-pan" },
+  // The active icon is filled; the canvas cursor copies it (`graph-editor.tsx`).
+  { mode: "cutLinks", label: "Cut Links", icon: <IconBlade />, activeIcon: <IconBladeFilled />, testId: "graph-cut-links" },
 ];
 
 /**
  * The top-left column: Add Node alone in its island (an X that closes the full menu while
- * it is open), then the tool rail: Pointer, Drag Select and Pan, then Cut Links. While the
- * menu is open the rail is dimmed and its buttons are disabled.
+ * it is open), then the tool rail: one exclusive group of Pointer, Drag Select, Pan and Cut Links.
+ * While the menu is open the rail is dimmed and its buttons are disabled.
  */
 export function GraphToolColumn({
   addNode,
@@ -40,7 +48,6 @@ export function GraphToolColumn({
   onToggleMenu,
   mode,
   onModeChange,
-  cutLinks,
 }: {
   /** Whether Add Node is offered (the host has nodes to add). */
   addNode: boolean;
@@ -48,8 +55,6 @@ export function GraphToolColumn({
   onToggleMenu: () => void;
   mode: GraphToolMode;
   onModeChange: (mode: GraphToolMode) => void;
-  /** Null when the host hides Cut Links. */
-  cutLinks: { on: boolean; onToggle: () => void } | null;
 }) {
   return (
     <div
@@ -89,24 +94,9 @@ export function GraphToolColumn({
             onClick={() => onModeChange(tool.mode)}
             data-testid={tool.testId}
           >
-            {tool.icon}
+            {mode === tool.mode && tool.activeIcon ? tool.activeIcon : tool.icon}
           </IslandIconButton>
         ))}
-        {cutLinks ? (
-          <>
-            <Separator orientation="horizontal" />
-            <IslandIconButton
-              label="Cut Links"
-              side="right"
-              aria-pressed={cutLinks.on}
-              disabled={menuOpen}
-              onClick={cutLinks.onToggle}
-              data-testid="graph-cut-links"
-            >
-              {cutLinks.on ? <IconBladeFilled /> : <IconBlade />}
-            </IslandIconButton>
-          </>
-        ) : null}
       </div>
     </div>
   );

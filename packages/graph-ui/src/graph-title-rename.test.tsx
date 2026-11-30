@@ -4,8 +4,13 @@ import { GraphEditor, type GraphEditorProps } from "./graph-editor";
 import type { GraphDocument, SerializedPin } from "./graph-types";
 import { animGraphNodeTypes } from "./anim-graph-nodes";
 import { treeNodeTypes } from "./tree-node";
+import { setGraphToolMode } from "./graph-tool-mode";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The tool rail's mode lasts the editor session; each test starts in Pointer.
+  setGraphToolMode("pointer");
+});
 
 const execIn: SerializedPin = { id: "execIn", name: "Exec", kind: "exec", direction: "in", type: { kind: "exec" } };
 
@@ -57,7 +62,7 @@ describe("node title double-click", () => {
     expect(onNodeTitleDoubleClick).not.toHaveBeenCalled();
   });
 
-  it("does nothing read-only or with Cut Links on", () => {
+  it("does nothing read-only or in Cut Links", () => {
     const onNodeTitleDoubleClick = vi.fn();
     const first = renderGraph({ onNodeTitleDoubleClick, readOnly: true });
     fireEvent.doubleClick(titleOf(first.container, "event"));

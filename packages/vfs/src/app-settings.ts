@@ -180,7 +180,7 @@ export type NewProjectHosting = (typeof NEW_PROJECT_HOSTINGS)[number];
 /** Where Stack New 2D Actors applies: no host, 2D Scenes, Scene Layers, or both. */
 export const STACK_NEW_ACTORS_2D_MODES = ["disabled", "scenes", "sceneLayers", "both"] as const;
 export type StackNewActors2D = (typeof STACK_NEW_ACTORS_2D_MODES)[number];
-/** Whether a graph's Cut Links tool stays on until turned off, or turns off after one cut. */
+/** Whether a graph's Cut Links tool mode stays until another tool is chosen, or returns to the previous one after one cut. */
 export const GRAPH_CUT_TOOL_MODES = ["toggle", "oneShot"] as const;
 export type GraphCutToolMode = (typeof GRAPH_CUT_TOOL_MODES)[number];
 
