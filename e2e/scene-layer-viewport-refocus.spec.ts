@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import {
   createActor, createDefaultScene, createDefaultSceneLayer, createText2DComponent, MAIN_SCENE_FILE,
@@ -139,4 +139,43 @@ test("a Scene Layer tab keeps its framing when Play stops behind it, and a click
   await selectTab(page, "scene-layer");
   await select("stick");
   await select("uipanel");
+});
+
+test("Disable Joystick In 2D Views hides the editor Joystick in a Scene Layer tab and keeps it in the 3D Scene", async ({ page }) => {
+  test.setTimeout(120_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000071", type: "SceneLayer",
+    name: "Hud", version: versions.currentVersion("SceneLayer"), payload: createDefaultSceneLayer() as unknown as Record<string, unknown> }));
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: createDefaultScene() as unknown as Record<string, unknown> }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
+  const stick = (kind: "scene" | "scene-layer") => page.getByTestId(`document-workspace-${kind}`).getByTestId("viewport-joystick");
+  const save = async (name: string, target: Locator) => {
+    if (!SHOTS) return;
+    mkdirSync(SHOTS, { recursive: true });
+    writeFileSync(`${SHOTS}/${name}.png`, await page.screenshot({ clip: (await target.boundingBox())! }));
+  };
+
+  await selectTab(page, "scene-layer");
+  await expect(stick("scene-layer")).toHaveCount(0);
+  await save("joystick-2d-hidden", page.getByTestId("document-workspace-scene-layer").getByTestId("viewport-panel"));
+  await selectTab(page, "scene");
+  await expect(stick("scene")).toBeVisible();
+  await save("joystick-3d-shown", page.getByTestId("document-workspace-scene").getByTestId("viewport-panel"));
+
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("engine-settings").click();
+  await page.getByTestId("engine-settings-modal-category-viewport").click();
+  const setting = page.getByRole("switch", { name: "Disable Joystick In 2D Views", exact: true });
+  await expect(setting).toHaveAttribute("aria-checked", "true");
+  await setting.scrollIntoViewIfNeeded();
+  await save("joystick-setting-row", page.getByTestId("engine-settings-modal"));
+  await setting.click();
+  await expect(setting).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
+  await selectTab(page, "scene-layer");
+  await expect(stick("scene-layer")).toBeVisible();
 });

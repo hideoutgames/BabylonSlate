@@ -15,7 +15,7 @@ A new Scene starts in 3D with an empty actor, a skybox, a directional light and 
 
 - **3D**: drag with one finger or the mouse to look around, pinch or scroll to zoom, and use three fingers or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to fly. Turn on **Pivot Around Center** to orbit instead of looking.
 - **2D**: drag to pan, pinch or scroll to zoom. Hold, then drag, to box-select actors.
-- The on-screen **Joystick** moves the editor camera too.
+- The on-screen **Joystick** moves the editor camera too. While **Disable Joystick In 2D Views** is on in **Engine Settings > Viewport** (the default), it shows only in 3D.
 - To zoom without pinching, turn on **Viewport Zoom Buttons** in [Engine Settings > Accessibility](../editor/settings.md#accessibility): tap or hold **Zoom In** and **Zoom Out** in the viewport's bottom-right corner. They also appear in other viewports and in asset previews.
 - Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name renames it.
 
@@ -41,7 +41,7 @@ See [Touch Gestures](../start/gestures.md) for the full list.
 
 As you zoom out, the grid fades its finest lines and adds coarser ones every 10, 100 and 1,000 cells, so it stays readable from up close to far above the scene. The red line is the X axis and the blue line the Z axis (green Y in 2D).
 
-**Camera Speed** (default 8 units per second), **Drop Distance** (default 10,000 units), **Place On Surfaces** (default on), **Placement Trace Distance** (default 25 units) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
+**Camera Speed** (default 8 units per second), **Disable Joystick In 2D Views** (default on), **Drop Distance** (default 10,000 units), **Place On Surfaces** (default on), **Placement Trace Distance** (default 25 units) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
 
 ## Scene Settings
 
