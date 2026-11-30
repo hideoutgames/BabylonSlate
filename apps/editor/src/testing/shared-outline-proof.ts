@@ -11,6 +11,7 @@ import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { SharedOutlineOwner, beginEngineDrawCallFrame, readEngineDrawCalls, type SharedOutlineContribution } from "@haptic/render";
 import { normalizeRenderingQuality } from "@haptic/core";
 import { allowSceneScreenShadows, updateSceneRenderingSettings } from "@haptic/render/render-settings";
+import { antiAliasingSettingsFor } from "@haptic/render/editor-proofs";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { removeOutlineContribution, setOutlineContribution } from "@haptic/render/shared-outline-contributions";
 import { managedRenderReservations } from "@haptic/render/managed-render-resources";
@@ -53,8 +54,9 @@ export async function runSharedOutlineProof(
   if (options.antiAliasing) {
     // Only a world view's Scene follows the tier's anti-aliasing.
     allowSceneScreenShadows(scene, () => false);
-    updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({
-      postprocessing: { resolutionScale: 1, antiAliasing: options.antiAliasing, ambientOcclusion: false, reflections: false, volumetricLighting: false },
+    const { method, quality } = antiAliasingSettingsFor(options.antiAliasing);
+    updateSceneRenderingSettings(scene, { antiAliasing: { method }, quality: normalizeRenderingQuality({
+      postprocessing: { resolutionScale: 1, antiAliasingQuality: quality, ambientOcclusion: false, reflections: false, volumetricLighting: false },
     }) });
   }
   const camera = new FreeCamera("Shared Outline Camera", new Vector3(0, 0, -5), scene);

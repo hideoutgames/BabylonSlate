@@ -10,8 +10,8 @@ import { FEATURE_TEST_MAIN_CAMERA, FEATURE_TEST_PROFILE_VIEWS } from "../lib/fea
 
 /** Console commands each scene runs in Play; the main scene exercises the full set. */
 function featureTestCheckCommands(sceneName: string, mode: FeatureTestCheckMode): string[] {
-  if (sceneName === "main" && mode === "full") return ["ft_stats", "ft_spawn 10", "ft_stats", "ft_stream", "ft_cel", "ft_pbr"];
-  // Occlusion Culling is on at every tier; the yardstick turns it on in case the project turned it off.
+  if (sceneName === "main" && mode === "full") return ["ft_stats", "ft_spawn 10", "ft_stats", "ft_stream", "ft_cel", "ft_pbr", "ft_fxaa", "ft_msaa"];
+  // Occlusion Culling is the project's, on in the starter; the yardstick turns it on in case it was turned off.
   if (sceneName === "FT_Occlusion") return ["ft_stats", "ft_occlusion"];
   return ["ft_stats"];
 }
@@ -67,7 +67,7 @@ export const FEATURE_TEST_BREAKDOWN_BASES: Readonly<Record<FeatureTestBreakdownM
       "quality water reflections sky",
       "quality water refraction off",
       "quality geometry occlusion off",
-      "quality postprocessing antialiasing off",
+      "antialiasing method off",
       "quality postprocessing ambientOcclusion off",
       "quality postprocessing reflections off",
       "quality postprocessing volumetricLighting off",
@@ -134,10 +134,10 @@ export interface FeatureTestBreakdownStep {
 }
 
 const POST_FIELDS = [
-  "post.scale", "post.ambientOcclusion", "post.reflections", "post.volumetricLighting", "post.antiAliasing", "post.samples",
+  "post.scale", "post.ambientOcclusion", "post.reflections", "post.volumetricLighting", "post.antiAliasingQuality", "post.antiAliasing", "post.samples",
   "post.ambientOcclusionDetail", "post.volumetricDetail",
 ] as const;
-const ANTI_ALIASING_FIELDS = ["post.antiAliasing", "post.samples"] as const;
+const ANTI_ALIASING_FIELDS = ["post.antiAliasingQuality", "post.antiAliasing", "post.samples"] as const;
 const WATER_DETAIL_FIELDS = ["water.shadingDetail", "water.fft"] as const;
 
 /**
@@ -158,9 +158,10 @@ export const FEATURE_TEST_BREAKDOWN_STEPS: readonly FeatureTestBreakdownStep[] =
   { label: "AO off", commands: ["quality postprocessing ambientOcclusion off"], fields: ["post.ambientOcclusion"], overlaps: true },
   { label: "SSR off", commands: ["quality postprocessing reflections off"], fields: ["post.reflections"], overlaps: true },
   { label: "volumetrics off", commands: ["quality postprocessing volumetricLighting off"], fields: ["post.volumetricLighting"], overlaps: true },
-  { label: "MSAA off", commands: ["quality postprocessing antialiasing off"], fields: ANTI_ALIASING_FIELDS },
+  // The project's method off for the session; `quality reset` returns it.
+  { label: "MSAA off", commands: ["antialiasing method off"], fields: ANTI_ALIASING_FIELDS },
   // Its saving is part of "MSAA off": a lower setting of the same feature.
-  { label: "MSAA 2x", commands: ["quality postprocessing antialiasing msaa2"], fields: ANTI_ALIASING_FIELDS, overlaps: true },
+  { label: "MSAA 2x", commands: ["quality postprocessing antialiasing medium"], fields: ANTI_ALIASING_FIELDS, overlaps: true },
   { label: "post off", commands: ["postprocessing off"], restore: ["postprocessing on"], fields: ["post.enabled"] },
   { label: "captures off", commands: ["rendertargets off"], restore: ["rendertargets on"], fields: ["captures"] },
   { label: "resolution 0.5", commands: ["quality resolution scale 0.5"], fields: ["resolution.scale"], overlaps: true },
@@ -171,11 +172,12 @@ export const FEATURE_TEST_BREAKDOWN_STEPS: readonly FeatureTestBreakdownStep[] =
  * against the baselines around it is that feature's own cost below the GPU cap. The base's commands undo each step.
  */
 export const FEATURE_TEST_BREAKDOWN_ADD_ONE_STEPS: readonly FeatureTestBreakdownStep[] = [
-  { label: "MSAA 2x", commands: ["quality postprocessing antialiasing msaa2"], fields: ANTI_ALIASING_FIELDS },
-  { label: "MSAA 4x", commands: ["quality postprocessing antialiasing msaa4"], fields: ANTI_ALIASING_FIELDS },
+  // The base turns the method off; each step names the method and its quality.
+  { label: "MSAA 2x", commands: ["antialiasing method msaa", "quality postprocessing antialiasing medium"], fields: ANTI_ALIASING_FIELDS },
+  { label: "MSAA 4x", commands: ["antialiasing method msaa", "quality postprocessing antialiasing high"], fields: ANTI_ALIASING_FIELDS },
   // FXAA runs in the post-processing stack, so its step includes it, as AO's and SSR's do.
   {
-    label: "AA fxaa", commands: ["postprocessing on", "quality postprocessing antialiasing fxaa"],
+    label: "AA fxaa", commands: ["postprocessing on", "antialiasing method fxaa"],
     fields: ["post.enabled", ...ANTI_ALIASING_FIELDS], includes: "post-processing",
   },
   {

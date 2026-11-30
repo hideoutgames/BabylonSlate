@@ -1,9 +1,13 @@
 import {
+  isShadowProjectField,
+  normalizeShadowProjectSettings,
   normalizeShadowSettings,
   resolveShadowSettings,
+  splitShadowOverrides,
   SHADOW_LIMITS,
   SHADOW_CAPACITY_PROFILES,
   type ShadowOverrides,
+  type ShadowProjectSettings,
   type ShadowSettings,
 } from "@haptic/core";
 import { LabelHint, NumberField } from "@haptic/editor-kit";
@@ -41,7 +45,10 @@ const options: Partial<Record<keyof ShadowSettings, Record<string, string>>> = {
     4096: "4096",
   },
 };
-/** `hint` is the label's tooltip and the control's screen-reader description. */
+/**
+ * The device's fields (Scalability), then the project's (`SHADOW_PROJECT_FIELDS`). `hint` is the label's tooltip and
+ * the control's screen-reader description.
+ */
 const fields: {
   key: Exclude<keyof ShadowSettings, "profile" | "preset">;
   label: string;
@@ -52,11 +59,6 @@ const fields: {
     key: "distance",
     label: "Shadow Distance",
     hint: "Directional shadow coverage around the camera, in world units.",
-  },
-  {
-    key: "fadeFraction",
-    label: "Shadow Distance Fade",
-    hint: "Fades the far edge over this fraction of the distance. Zero disables fading.",
   },
   {
     key: "mapSize",
@@ -73,17 +75,7 @@ const fields: {
     label: "Shadow Cascades",
     hint: "Splits directional coverage to keep detail near the camera.",
   },
-  {
-    key: "filter",
-    label: "Shadow Filter",
-    hint: "PCF softens edges. PCSS adds contact-hardening penumbra in PBR. CEL always uses PCF.",
-  },
   { key: "filterQuality", label: "Shadow Filter Quality" },
-  {
-    key: "softness",
-    label: "Contact Hardening Size",
-    hint: "PCSS light size. Larger values widen the penumbra.",
-  },
   {
     key: "screenShadows",
     label: "Screen-Space Shadows",
@@ -93,21 +85,6 @@ const fields: {
     key: "reflections",
     label: "Reflection Shadows",
     hint: "Mirrors and planar water reflections show the sun's shadow, at the cost of a sun shadow render per drawing reflection.",
-  },
-  {
-    key: "depthBias",
-    label: "Shadow Depth Bias",
-    hint: "High values detach shadows from surfaces.",
-  },
-  {
-    key: "autoBias",
-    label: "Automatic Shadow Bias",
-    hint: "Scales directional bias per cascade, with Depth Bias as the minimum. Turn off for manual offsets.",
-  },
-  {
-    key: "normalBias",
-    label: "Shadow Normal Bias",
-    hint: "Normal offset in world units.",
   },
   {
     key: "localLightMode",
@@ -124,6 +101,36 @@ const fields: {
     label: "Local Shadow Map Size",
     hint: "Resolution for each local light map or cube face.",
   },
+  {
+    key: "filter",
+    label: "Shadow Filter",
+    hint: "PCF softens edges. PCSS adds contact-hardening penumbra in PBR. CEL always uses PCF.",
+  },
+  {
+    key: "softness",
+    label: "Contact Hardening Size",
+    hint: "PCSS light size. Larger values widen the penumbra.",
+  },
+  {
+    key: "autoBias",
+    label: "Automatic Shadow Bias",
+    hint: "Scales directional bias per cascade, with Depth Bias as the minimum. Turn off for manual offsets.",
+  },
+  {
+    key: "depthBias",
+    label: "Shadow Depth Bias",
+    hint: "High values detach shadows from surfaces.",
+  },
+  {
+    key: "normalBias",
+    label: "Shadow Normal Bias",
+    hint: "Normal offset in world units.",
+  },
+  {
+    key: "fadeFraction",
+    label: "Shadow Distance Fade",
+    hint: "Fades the far edge over this fraction of the distance. Zero disables fading.",
+  },
 ];
 
 export const SHADOW_SETTINGS_SEARCH_TEXT = [
@@ -131,61 +138,80 @@ export const SHADOW_SETTINGS_SEARCH_TEXT = [
   ...fields.map(({ label, hint }) => (hint ? `${label} ${hint}` : label)),
 ].join(" ");
 
+/** The Project Settings Shadows rows alone, for search. */
+export const PROJECT_SHADOW_SETTINGS_SEARCH_TEXT = [
+  "Shadows",
+  ...fields.filter(({ key }) => isShadowProjectField(key)).map(({ label, hint }) => (hint ? `${label} ${hint}` : label)),
+].join(" ");
+
 /**
- * This device's Shadows (Engine Settings → Scalability), or, with `overrides`, a Scene's overrides of them (Scene
- * Inspector). `device` is this device's Shadows, which a Scene row shows behind its override.
+ * Shadows in one of three places. With `device` alone: this device's Shadows (Engine Settings → Scalability), without
+ * the project's fields. With `project` alone: the project's shadow defaults (Project Settings → Rendering). With
+ * `overrides`: a Scene's overrides of every field (Scene Inspector), where `device` is what the Scene inherits (the
+ * project's render settings with this device's Scalability), so each row shows the project's or the device's value
+ * behind its override.
  */
 export function ShadowSettingsFields({
   device,
+  project,
   overrides,
   onChange,
   hideTitle = false,
 }: {
-  device?: ShadowSettings;
+  device?: Partial<ShadowSettings>;
+  project?: ShadowProjectSettings;
   overrides?: ShadowOverrides;
   onChange: (value: ShadowOverrides) => void;
   hideTitle?: boolean;
 }) {
-  const scene = overrides !== undefined;
-  const defaults = normalizeShadowSettings(device);
+  const scope = overrides !== undefined ? "scene" : project !== undefined ? "project" : "device";
+  const scene = scope === "scene";
+  const defaults = normalizeShadowSettings(scope === "project" ? normalizeShadowProjectSettings(project) : device);
   const effective = resolveShadowSettings(defaults, overrides);
   const patch = (
     key: keyof ShadowSettings,
     value: string | number | boolean,
     selectManual = false,
   ) => {
+    if (scope === "project") {
+      onChange({ ...normalizeShadowProjectSettings(project), [key]: value });
+      return;
+    }
     onChange({
-      ...(scene ? overrides : defaults),
+      ...(scene ? overrides : splitShadowOverrides(defaults).scalability),
       [key]: value,
       ...(selectManual ? { localLightMode: "manual" as const } : {}),
       ...(!scene ? { preset: "custom" as const } : {}),
     });
   };
   return (
-    <FieldSet
-      data-testid={scene ? "scene-shadow-settings" : "device-shadow-settings"}
-    >
+    <FieldSet data-testid={`${scope}-shadow-settings`}>
       <FieldLegend className={hideTitle ? "sr-only" : undefined}>
         Shadows
       </FieldLegend>
       <FieldGroup className="gap-2">
         {fields.map(({ key, label, hint }) => {
+          // Each owner's page shows its own fields; a Scene overrides both.
+          if (scope === "device" && isShadowProjectField(key)) return null;
+          if (scope === "project" && !isShadowProjectField(key)) return null;
           if (key !== "enabled" && !effective.enabled) return null;
           if (key === "maxLocalLights" && effective.localLightMode !== "manual")
             return null;
-          const id = `${scene ? "scene" : "device"}-shadow-${key}`;
-          const overridden = scene && Object.hasOwn(overrides, key);
+          const id = `${scope}-shadow-${key}`;
+          const overridden = overrides !== undefined && Object.hasOwn(overrides, key);
           const choices = options[key];
           const limits =
             key in SHADOW_LIMITS
               ? SHADOW_LIMITS[key as keyof typeof SHADOW_LIMITS]
               : [0, 2048];
-          // Live state stays visible: this device's value behind a scene row, as its control shows it, and the current Auto budget.
-          const deviceValue = defaults[key];
-          const shown = choices ? choices[String(deviceValue)] ?? String(deviceValue)
-            : typeof deviceValue === "boolean" ? (deviceValue ? "On" : "Off") : String(deviceValue);
+          // Live state stays visible: the inherited value behind a scene row (the project's or this device's), as its
+          // control shows it, and the current Auto budget.
+          const owner = isShadowProjectField(key) ? "Project" : "Device";
+          const inheritedValue = defaults[key];
+          const shown = choices ? choices[String(inheritedValue)] ?? String(inheritedValue)
+            : typeof inheritedValue === "boolean" ? (inheritedValue ? "On" : "Off") : String(inheritedValue);
           const status = [
-            scene ? `${overridden ? "Scene Override · Device" : "Device Setting"}: ${shown}.` : "",
+            scene ? `${overridden ? `Scene Override · ${owner}` : `${owner} Setting`}: ${shown}.` : "",
             key === "localLightMode" && effective.localLightMode === "auto"
               ? `Current Auto Budget: ${SHADOW_CAPACITY_PROFILES[effective.profile].autoLocalLights} local shadow lights.`
               : "",
@@ -212,7 +238,7 @@ export function ShadowSettingsFields({
                       onChange(next);
                     }}
                   >
-                    {overridden ? "Reset To Device" : "Override"}
+                    {overridden ? `Reset To ${owner}` : "Override"}
                   </Button>
                 ) : null}
               </div>

@@ -8,6 +8,7 @@ import {
   lookAtRotation,
   normalizeCelShadingSettings,
   normalizeRenderEffectsSettings,
+  normalizeShadowProjectSettings,
   parseAreaRectLightProperties,
   parseDecalProperties,
   parseDeformerProperties,
@@ -123,7 +124,8 @@ const refsByContext = new WeakMap<FeatureTestContext, RenderingRefs>();
 /**
  * Create rendering assets: Skybox Creator, Render Targets with their sampler
  * Textures and monitor Materials, the spring arm / camera tour / dynamic mesh /
- * manual capture Classes, the `ft_*` scalability commands and the `FT_Lights` scene.
+ * manual capture Classes, the `ft_*` scalability commands (shading, Anti-Aliasing Method, occlusion culling) and
+ * the `FT_Lights` scene.
  */
 export async function buildFeatureTestRendering(ctx: FeatureTestContext): Promise<void> {
   await createSkyboxCreator(ctx);
@@ -664,15 +666,27 @@ async function saveManualCapture(ctx: FeatureTestContext, renderTargetGuid: stri
   return { ref, components };
 }
 
-/** Console commands perf agents use to flip shading and occlusion culling mid-run. */
+/**
+ * Console commands perf agents use to flip shading, the Anti-Aliasing Method and occlusion culling mid-run: each a
+ * session override of a project setting, as a game's settings menu would make it.
+ */
 async function saveScalabilityCommands(ctx: FeatureTestContext): Promise<void> {
   const commands = [
     { name: "FT_RenderCelCommand", command: "ft_cel", node: "scalability.setRenderMode", data: { "default:mode": "cel" }, report: "Requested CEL shading" },
     { name: "FT_RenderPbrCommand", command: "ft_pbr", node: "scalability.setRenderMode", data: { "default:mode": "pbr" }, report: "Requested PBR shading" },
-    // Occlusion Culling is off on every quality tier until measured on device; this turns it on for the session.
+    // The project's method is MSAA, at the device's Anti-Aliasing Quality; FXAA draws one sample and the FXAA pass.
     {
-      name: "FT_RenderOcclusionCommand", command: "ft_occlusion", node: "debug.executeConsoleCommand",
-      data: { "default:command": "quality geometry occlusion on" }, report: "Turned occlusion culling on",
+      name: "FT_RenderFxaaCommand", command: "ft_fxaa", node: "scalability.setAntiAliasingMethod",
+      data: { "default:method": "fxaa" }, report: "Requested FXAA anti-aliasing",
+    },
+    {
+      name: "FT_RenderMsaaCommand", command: "ft_msaa", node: "scalability.setAntiAliasingMethod",
+      data: { "default:method": "msaa" }, report: "Requested MSAA anti-aliasing",
+    },
+    // The project turns Occlusion Culling on; this keeps it on for the session even where a script turned it off.
+    {
+      name: "FT_RenderOcclusionCommand", command: "ft_occlusion", node: "scalability.setOcclusionCulling",
+      data: { "default:enabled": true }, report: "Turned occlusion culling on",
     },
   ];
   for (const entry of commands) {
@@ -1220,7 +1234,9 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
 }
 
 /**
- * Moderate-cost PBR showcase: every effect on at modest resolution scales, FSR below native. Real-Time Reflections
+ * Moderate-cost PBR showcase: every effect on at modest resolution scales, FSR below native. The project-owned
+ * rendering choices are authored as the defaults (MSAA, Occlusion Culling on, the default shadow look), so each device's
+ * Scalability alone sets their cost and a change to them is a baseline decision. Real-Time Reflections
  * apply in CEL too (`ft_cel`), so the metal and mirror surfaces keep reflecting there; CEL opts in to Reflection
  * Textures, so an imported model's metalness, roughness and specular maps would apply too.
  */
@@ -1232,6 +1248,9 @@ function applyRenderSettings(settings: ProjectSettings, lut: string | null): Pro
     render: {
       ...render,
       mode: "pbr",
+      antiAliasing: { method: "msaa" },
+      occlusionCulling: true,
+      shadows: normalizeShadowProjectSettings({ filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 }),
       cel: normalizeCelShadingSettings(render.cel),
       effects: {
         ...effects,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SessionReportEntry } from "@haptic/runtime";
 import {
-  antiAliasingSamples, QUALITY_GROUPS, qualitySettingsFingerprint, RENDER_QUALITY_PROFILES, RenderingQualitySession, SHADOW_DEBUG_PARTS, SHADOW_PROFILES, WATER_DEBUG_PARTS, WORLD_DEBUG_PARTS,
-  type QualityGroup, type QualityLevel,
+  antiAliasingSamples, normalizeRenderSettings, QUALITY_GROUPS, qualitySettingsFingerprint, RENDER_QUALITY_PROFILES, resolveAntiAliasingMode, ScalabilitySession,
+  SHADOW_DEBUG_PARTS, SHADOW_PROFILES, WATER_DEBUG_PARTS, WORLD_DEBUG_PARTS, type QualityGroup, type QualityLevel,
 } from "@haptic/core";
 import {
   ADD_ONE_CAP_MS, breakdownAdditivity, breakdownDelta, breakdownOverCap, breakdownSaturation, breakdownSequence, breakdownSkip,
@@ -158,15 +158,28 @@ const REMOVE_ONE: FeatureTestBreakdownInfo = { method: "remove-one", tier: "medi
 
 /**
  * The render-settings fingerprint (`RenderDiagnostics.settings`) after `commands`, as a Play session derives it: quality
- * commands through the session's real `RenderingQualitySession` (on `project`'s quality, which `quality reset` returns
- * to), `postprocessing`, `rendertargets` and the Engine's `framesinflight` as the toggles they are, and MSAA samples at
- * the tier's request (no device limit).
+ * and `antialiasing method` commands through the session's real `ScalabilitySession` (on `project`'s settings, which
+ * `quality reset` returns to), `postprocessing`, `rendertargets` and the Engine's `framesinflight` as the toggles they
+ * are, and MSAA samples at the request (no device limit).
  */
 function fingerprintAfter(
   commands: readonly string[],
-  options: { project?: ConstructorParameters<typeof RenderingQualitySession>[0]; framesInFlight?: string } = {},
+  options: { project?: Record<string, unknown>; framesInFlight?: string } = {},
 ): Record<string, string> {
-  const session = new RenderingQualitySession(options.project);
+  // A fake Play reads its snapshot every sampled frame: replay each command list once.
+  const key = JSON.stringify([commands, options]);
+  const known = fingerprints.get(key);
+  if (known) return { ...known };
+  const result = replayFingerprint(commands, options);
+  fingerprints.set(key, result);
+  return { ...result };
+}
+const fingerprints = new Map<string, Record<string, string>>();
+function replayFingerprint(
+  commands: readonly string[],
+  options: { project?: Record<string, unknown>; framesInFlight?: string },
+): Record<string, string> {
+  const session = new ScalabilitySession(normalizeRenderSettings(options.project ?? {}), 0);
   let post = true;
   let captures = true;
   let framesInFlight = options.framesInFlight ?? "2";
@@ -182,9 +195,10 @@ function fingerprintAfter(
   for (const line of commands) {
     const [name, first, second, third] = line.split(" ");
     if (name === "quality") {
-      if (QUALITY_GROUPS.includes(first as QualityGroup)) session.execute(first as QualityGroup, second, third);
-      else session.execute(undefined, first, second);
-    } else if (name === "postprocessing") post = first === "on";
+      if (QUALITY_GROUPS.includes(first as QualityGroup)) session.executeQuality(first as QualityGroup, second, third);
+      else session.executeQuality(undefined, first, second);
+    } else if (name === "antialiasing") session.executeAntiAliasingMethod(second);
+    else if (name === "postprocessing") post = first === "on";
     else if (name === "rendertargets") captures = first === "on";
     else if (name === "framesinflight") framesInFlight = first!;
     else if (name === "discardsamples") discard = first === "on";
@@ -195,10 +209,11 @@ function fingerprintAfter(
     else if (name === "shadowdebug") { if (second === "off") shadowOff.add(first!); else shadowOff.delete(first!); }
     else if (name === "worlddebug") { if (second === "off") worldSwitched.add(first!); else worldSwitched.delete(first!); }
   }
-  const quality = session.effective();
+  const { render } = session.requested;
+  const antiAliasing = resolveAntiAliasingMode(render.antiAliasing?.method ?? "msaa", render.quality.postprocessing.antiAliasingQuality);
   return {
-    ...qualitySettingsFingerprint(quality),
-    "post.samples": String(antiAliasingSamples(quality.postprocessing.antiAliasing)),
+    ...qualitySettingsFingerprint({ ...render.quality, shadows: render.shadows }, { antiAliasing, occlusionCulling: render.occlusionCulling !== false }),
+    "post.samples": String(antiAliasingSamples(antiAliasing)),
     "post.enabled": String(post),
     captures: captures ? "on" : "suspended",
     "water.debug": WATER_DEBUG_PARTS.filter((part) => waterOff.has(part)).join(",") || "none",
@@ -213,8 +228,8 @@ function fingerprintAfter(
   };
 }
 
-/** A project at a quality tier, as `RenderingQualitySession` takes it: `quality reset` returns to this tier. */
-function projectAt(tier: QualityLevel): ConstructorParameters<typeof RenderingQualitySession>[0] {
+/** A project at a quality tier, as a session starts from it: `quality reset` returns to this tier. */
+function projectAt(tier: QualityLevel): Record<string, unknown> {
   return { quality: RENDER_QUALITY_PROFILES[tier], shadows: { ...SHADOW_PROFILES[tier], profile: tier } };
 }
 
@@ -559,7 +574,7 @@ describe("runFeatureTestCheck", () => {
       ["shadow filter medium", "already shadows.filter medium"],
       ["water detail medium", "already water.shadingDetail medium, water.fft 64x3"],
       ["volumetrics off", "already post.volumetricLighting false"],
-      ["MSAA 2x", "already post.antiAliasing msaa2, post.samples 2"],
+      ["MSAA 2x", "already post.antiAliasingQuality medium, post.antiAliasing msaa2, post.samples 2"],
     ]);
     expect(skipped.every((sample) => sample.frames === null)).toBe(true);
     // The water refraction step changes the fingerprint, so it is measured.

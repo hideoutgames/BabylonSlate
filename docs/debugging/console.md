@@ -27,14 +27,15 @@ The game keeps running while the console is open, and pressing the game does not
 | Command | Arguments | Description | Debug only |
 | --- | --- | --- | --- |
 | `changescene` | scene | Loads a scene by its asset GUID or name. |  |
-| `quality` | `low`, `medium`, `high`, `ultra` or `reset` | Sets every rendering quality group, or resets them. No argument prints the current values. |  |
+| `quality` | `low`, `medium`, `high`, `ultra` or `reset` | Sets every rendering quality group, or resets them (and the session's Anti-Aliasing Method and Occlusion Culling). No argument prints the current values. |  |
 | `quality shadows` | tier or `reset`; `budget` N or `auto`; `distance` N; `enabled` `on`/`off`; `screen` `off`/`low`/`medium`/`high`; `filter` `low`/`medium`/`high`; `reflections` `on`/`off` | Shadow quality, the number of shadowed lights, shadow distance (1 to 1,000,000), shadows on or off, Screen-Space Shadows, **Shadow Filter Quality**, and [Reflection Shadows](../graphics/shadows.md#shadows-in-reflections). |  |
 | `quality resolution` | tier or `reset`; `scale` 0.25 to 1 | Render resolution quality, or the fraction of the output size the world draws at. |  |
 | `quality textures` | tier or `reset` | Texture quality. |  |
-| `quality geometry` | tier or `reset`; `lod` `on`/`off`; `distance` 0.25 to 4; `occlusion` `on`/`off` | Geometry quality: automatic Model LOD, its switch distance scale, and occlusion culling. |  |
+| `quality geometry` | tier or `reset`; `lod` `on`/`off`; `distance` 0.25 to 4; `occlusion` `on`/`off` | Geometry quality: automatic Model LOD and its switch distance scale. `occlusion` overrides the project's Occlusion Culling for the session; `quality reset` and `quality geometry reset` return to the project's. |  |
 | `quality water` | tier or `reset`; setting and value | Water rendering quality, or one water setting (see below). Buoyancy is unaffected. |  |
-| `quality postprocessing` | tier or `reset`; `ambientOcclusion`, `reflections` or `volumetricLighting` `on`/`off`; `antialiasing` `msaa4`/`msaa2`/`fxaa`/`off`; `ambientOcclusionDetail` or `volumetricDetail` `full`/`reduced` | Post-processing quality, whether the tier allows one effect, the [Anti-Aliasing](../graphics/post-processing.md#anti-aliasing) mode, or how much of an effect's work it runs ([Detail](../graphics/post-processing.md#quality)). An effect still runs only where the project turns it on. |  |
+| `quality postprocessing` | tier or `reset`; `ambientOcclusion`, `reflections` or `volumetricLighting` `on`/`off`; `antialiasing` `low`/`medium`/`high` (Anti-Aliasing Quality); `ambientOcclusionDetail` or `volumetricDetail` `full`/`reduced` | Post-processing quality, whether the tier allows one effect, the [Anti-Aliasing Quality](../graphics/post-processing.md#anti-aliasing), or how much of an effect's work it runs ([Detail](../graphics/post-processing.md#quality)). An effect still runs only where the project turns it on. |  |
 | `quality lighting` | tier or `reset`; `budget` N or `auto` | Lighting quality and the number of local lights. |  |
+| `antialiasing method` | `msaa`, `fxaa`, `off` or `reset` | Overrides the project's [Anti-Aliasing Method](../graphics/post-processing.md#anti-aliasing) for the session; `reset` returns to the project's, as `quality reset` does. No argument prints the method in use. |  |
 | `framecap` | fps | Limits the frame rate. 0 or less follows the display's refresh rate, the default. With no argument it prints the cap. |  |
 | `volume` | 0 to 1 | Sets the master volume, like [Set Global Volume](../scripting/class/set-global-volume.md). |  |
 | `quit` |  | Stops the session. Play and Preview Build close and return to the editor; an exported game stops running. |  |

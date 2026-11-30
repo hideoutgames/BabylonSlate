@@ -53,8 +53,54 @@ describe("device Scalability settings", () => {
     const render = resolveRenderSettings(project, device);
     expect(render).toMatchObject({ mode: "cel", width: 640, height: 360, customResolution: true });
     expect(render.quality).toBe(device.quality);
-    expect(render.shadows).toBe(device.shadows);
+    expect(render.shadows).toEqual({ ...device.shadows, filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 });
     expect(labels(render)).toEqual(QUALITY_GROUPS.map(() => "low"));
+  });
+
+  it("takes the shadow look from the project and every other shadow field from the device", () => {
+    const project = normalizeRenderProjectSettings({
+      shadows: { filter: "pcss", softness: 0.3, autoBias: false, depthBias: 0.002, normalBias: 0.04, fadeFraction: 0.25, distance: 9 },
+    });
+    expect(project.shadows).toEqual({ filter: "pcss", softness: 0.3, autoBias: false, depthBias: 0.002, normalBias: 0.04, fadeFraction: 0.25 });
+    const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra"));
+    const render = resolveRenderSettings(project, device);
+    expect(render.shadows).toMatchObject({ ...project.shadows, distance: SHADOW_PROFILES.ultra.distance, preset: "ultra" });
+    // A level applied to a whole render block leaves the project's fields.
+    expect(applyScalabilityPatch(render, qualityPresetPatch("low")).shadows).toMatchObject({ ...project.shadows, preset: "low" });
+    expect(labels(render)).toEqual(QUALITY_GROUPS.map(() => "ultra"));
+  });
+
+  it.each([
+    ["filter", "pcss", "pcf"],
+    ["softness", 0.4, 0.2],
+    ["autoBias", false, true],
+    ["depthBias", 0.003, 0.0007],
+    ["normalBias", 0.07, 0.01],
+    ["fadeFraction", 0.3, 0.05],
+  ] as const)("resolves %s as the Scene's override, else the project's default", (key, projectValue, sceneValue) => {
+    const render = resolveRenderSettings(normalizeRenderProjectSettings({ shadows: { [key]: projectValue } }), defaultScalabilitySettings());
+    expect(resolveRenderingQuality(render).shadows[key]).toBe(projectValue);
+    expect(resolveRenderingQuality(render, { [key]: sceneValue }).shadows[key]).toBe(sceneValue);
+    // The device's level does not reach it.
+    expect(resolveRenderingQuality(render, {}, qualityPresetPatch("low")).shadows[key]).toBe(projectValue);
+  });
+
+  it("drops the fields a device no longer owns, and keeps its level", () => {
+    const saved = normalizeScalabilitySettings({
+      shadows: { ...SHADOW_PROFILES.low, profile: "low", preset: "low", filter: "pcss", softness: 0.5, autoBias: false, depthBias: 0.01, normalBias: 0.2, fadeFraction: 0.3 },
+      quality: {
+        geometry: { ...RENDER_QUALITY_PROFILES.low.geometry, profile: "low", preset: "low", occlusionCulling: false },
+        postprocessing: { ...RENDER_QUALITY_PROFILES.low.postprocessing, profile: "low", preset: "low", antiAliasing: "msaa4" },
+      },
+    });
+    for (const key of ["filter", "softness", "autoBias", "depthBias", "normalBias", "fadeFraction"]) expect(saved.shadows).not.toHaveProperty(key);
+    expect(saved.quality.geometry).not.toHaveProperty("occlusionCulling");
+    expect(saved.quality.postprocessing).not.toHaveProperty("antiAliasing");
+    expect(saved.shadows.preset).toBe("low");
+    expect(qualityGroupLabel(resolveRenderingQuality(saved), "geometry")).toBe("low");
+    expect(qualityGroupLabel(resolveRenderingQuality(saved), "postprocessing")).toBe("low");
+    // Applying a level never writes the project's fields into a device's Shadows.
+    expect(applyScalabilityPatch(saved, qualityPresetPatch("high")).shadows).not.toHaveProperty("filter");
   });
 
   it("normalizes the composite across a boundary, both parts", () => {

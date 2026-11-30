@@ -39,7 +39,7 @@ export const PROJECT_CATEGORIES: Array<CatalogCategory & { keywords: string }> =
     id: "rendering",
     label: "Rendering",
     keywords:
-      "frame cap fps play preview aspect ratio letterbox follow system custom resolution width height black bars upscaling pixelated PBR CEL shader shadow bands specular light mixing strongest additive blend outlines outline color width",
+      "frame cap fps play preview aspect ratio letterbox follow system custom resolution width height black bars upscaling pixelated PBR CEL shader shadow bands specular light mixing strongest additive blend outlines outline color width anti-aliasing antialiasing method msaa fxaa occlusion culling shadows shadow filter pcf pcss contact hardening bias distance fade",
   },
   {
     id: "textures",
@@ -116,7 +116,7 @@ export const ENGINE_CATEGORIES: Array<
     id: "scalability",
     label: "Scalability",
     keywords:
-      "quality preset overall low medium high ultra device resolution scale textures anisotropy lod bias budget geometry auto lod distance occlusion culling mirror reflections water shading refraction fft post processing anti-aliasing msaa fxaa ambient occlusion volumetric lighting local light budget shadows shadow distance cascades map size filter pcf pcss contact hardening screen-space bias",
+      "quality preset overall low medium high ultra device resolution scale textures anisotropy lod bias budget geometry auto lod distance mirror reflections water shading refraction fft post processing anti-aliasing quality msaa fxaa ambient occlusion volumetric lighting local light budget shadows shadow distance cascades map size filter quality screen-space",
   },
   {
     id: "assets",

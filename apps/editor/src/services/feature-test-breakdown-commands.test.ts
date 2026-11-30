@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RenderingQualitySession, type QualityGroup } from "@haptic/core";
+import { normalizeRenderSettings, ScalabilitySession, type QualityGroup } from "@haptic/core";
 import { createCommandRegistry, type ConsoleCommandHost } from "@haptic/debugger";
 import {
   FEATURE_TEST_BENCHMARK_PROFILES, FEATURE_TEST_BREAKDOWN_BASES, FEATURE_TEST_BREAKDOWN_METHODS, FEATURE_TEST_BREAKDOWN_SCENES,
@@ -41,12 +41,13 @@ function measuredCommands(): { source: string; line: string }[] {
   return lines;
 }
 
-/** A console host whose `quality` is a real session; every other host call succeeds. */
-function host(session: RenderingQualitySession): ConsoleCommandHost {
+/** A console host whose `quality` and `antialiasing method` are a real session; every other host call succeeds. */
+function host(session: ScalabilitySession): ConsoleCommandHost {
   const succeed = () => ({ success: true, output: "" });
   return new Proxy({} as ConsoleCommandHost, {
     get: (_, key) => key === "quality"
-      ? (group?: QualityGroup, choice?: string, value?: string) => session.execute(group, choice, value)
+      ? (group?: QualityGroup, choice?: string, value?: string) => session.executeQuality(group, choice, value)
+      : key === "antiAliasingMethod" ? (method?: string) => session.executeAntiAliasingMethod(method)
       : succeed,
   });
 }
@@ -56,6 +57,7 @@ describe("Feature Test measurement commands", () => {
     const registry = createCommandRegistry({ includeDebug: true });
     const commands = measuredCommands();
     expect(commands.some(({ line }) => line.startsWith("quality postprocessing antialiasing"))).toBe(true);
+    expect(commands.some(({ line }) => line === "antialiasing method off")).toBe(true);
     expect(commands.some(({ source, line }) => source === "profile heavy geometry effects off" && line === "quality postprocessing ambientOcclusion off")).toBe(true);
     for (const line of ["shadowdebug sunpasses off", "shadowdebug localpasses on", "shadowdebug fulltiles off", "worlddebug geometryonce off", "worlddebug geometryoncescissor on"])
       expect(commands.some((command) => command.line === line), line).toBe(true);
@@ -64,7 +66,7 @@ describe("Feature Test measurement commands", () => {
     expect(commands.filter(({ line }) => line.startsWith("worlddebug ")).length).toBeGreaterThan(4);
     expect(commands.some(({ line }) => line === 'possess "Profile Mirror Camera"')).toBe(true);
     for (const { source, line } of commands) {
-      const session = new RenderingQualitySession();
+      const session = new ScalabilitySession(normalizeRenderSettings({}), 0);
       const result = registry.execute(line, host(session));
       expect(result, `${source}: ${line}`).toMatchObject({ success: true });
     }

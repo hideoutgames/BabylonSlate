@@ -96,7 +96,7 @@ function ErrorListDialog({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+        <ul className="flex max-h-48 list-disc flex-col gap-1 overflow-y-auto overscroll-y-contain pl-5 text-sm">
           {/* Two files can fail with the same message. */}
           {errors?.map((message, index) => (
             <li key={`${index}:${message}`}>

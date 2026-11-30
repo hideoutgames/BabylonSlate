@@ -109,11 +109,12 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
       mode: "pbr",
       effects,
       cel: normalizeCelShadingSettings({ outlinesEnabled: false }),
+      antiAliasing: { method: "off" },
       quality: normalizeRenderingQuality({
         resolution: { scale: 1, dynamic: false },
         // Each effect's full work, so the frames compare the compose alone.
         postprocessing: {
-          resolutionScale: 1, antiAliasing: "off", ambientOcclusion: true, reflections: true, volumetricLighting: true,
+          resolutionScale: 1, ambientOcclusion: true, reflections: true, volumetricLighting: true,
           ambientOcclusionDetail: "full", volumetricDetail: "full",
         },
       }),

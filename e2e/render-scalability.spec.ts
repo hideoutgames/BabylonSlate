@@ -61,12 +61,8 @@ async function commitRendering(page: Page) {
   await waitForSceneViewportReady(page);
 }
 
-test("this device's Scalability updates budgets, persists Custom beside the project's own settings and admits an Ultra sun", async ({
-  page,
-}, testInfo) => {
-  test.setTimeout(180_000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+/** The minimal project whose main Scene holds the default camera and lights and one box. */
+async function boxProjectFiles() {
   const files = await minimalProjectFiles();
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter(
@@ -91,7 +87,29 @@ test("this device's Scalability updates budgets, persists Custom beside the proj
       payload: scene as unknown as Record<string, unknown>,
     }),
   );
-  await openMinimalTestProject(page, files);
+  return files;
+}
+
+/** The editor viewport's render settings as drawn (`RenderDiagnostics.settings`). */
+const drawnSettings = (page: Page) => page.evaluate(() => (globalThis as unknown as {
+  __hapticViewportTest: { renderingBaseline(): { render: { settings: Record<string, string> } } | null };
+}).__hapticViewportTest.renderingBaseline()?.render.settings ?? null);
+
+/** The saved project.json of the minimal test project, read from its OPFS folder. */
+const savedProject = (page: Page) => page.evaluate(async () => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify("opfs:TestProject")));
+  const folder = `project-v2-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  const project = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+  return JSON.parse(await (await (await project.getFileHandle("project.json")).getFile()).text()) as { settings: { render: Record<string, unknown> } };
+});
+
+test("this device's Scalability updates budgets, persists Custom beside the project's own settings and admits an Ultra sun", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openMinimalTestProject(page, await boxProjectFiles());
   await openMainScene(page);
   await openScalability(page);
   await choose(page, "Overall Quality", "High");
@@ -117,10 +135,12 @@ test("this device's Scalability updates budgets, persists Custom beside the proj
     page.getByText(/Current Auto Budget: 8 local shadow lights/),
   ).toBeVisible();
   await closeScalability(page);
-  // Project Settings → Rendering keeps the project's own settings, and no Scalability or Shadows.
+  // Project Settings → Rendering keeps the project's own settings: no Scalability, and only the project's shadow look.
   await openRendering(page);
   await expect(page.getByTestId("settings-modal").getByRole("button", { name: "Scalability", exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("settings-modal").getByRole("button", { name: "Shadows", exact: true })).toHaveCount(0);
+  await openSection(page, "settings-modal", "Shadows");
+  await expect(page.getByTestId("settings-modal").getByLabel("Shadow Filter", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("settings-modal").getByLabel("Shadow Distance", { exact: true })).toHaveCount(0);
   await choose(page, "Render Mode", "CEL");
   await openEnvironment(page);
   await page.getByLabel("Environment Rotation", { exact: true }).fill("45");
@@ -190,5 +210,65 @@ test("this device's Scalability updates budgets, persists Custom beside the proj
   await page.screenshot({
     path: testInfo.outputPath("scalability-categories.png"),
   });
+  expect(errors).toEqual([]);
+});
+
+test("the project's Anti-Aliasing Method changes what draws and saves with the project; this device's quality sets the MSAA samples", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openMinimalTestProject(page, await boxProjectFiles());
+  await openMainScene(page);
+  const drawn = async () => {
+    const settings = await drawnSettings(page);
+    return settings ? `${settings["post.antiAliasing"]} ${settings["post.samples"]}` : null;
+  };
+  const canvas = page.getByTestId("viewport-canvas");
+  const setMethod = async (method: string) => {
+    await openRendering(page);
+    await openSection(page, "settings-modal", "Pipeline");
+    await choose(page, "Anti-Aliasing Method", method);
+    await commitRendering(page);
+  };
+  const setQuality = async (quality: string) => {
+    await openScalability(page);
+    await choose(page, "Anti-Aliasing Quality", quality);
+    await closeScalability(page);
+  };
+  // The test device's Medium tier: Medium quality, so the project's MSAA draws two samples.
+  await expect.poll(drawn).toBe("msaa2 2");
+  const msaa = await canvas.screenshot();
+  await setMethod("FXAA");
+  await expect.poll(drawn).toBe("fxaa 1");
+  // Another technique smooths the same edges differently.
+  await expect.poll(async () => !(await canvas.screenshot()).equals(msaa)).toBe(true);
+  // Quality has no effect on FXAA, and the Scalability row says so.
+  await openScalability(page);
+  await expect(page.getByTestId("quality-antialiasing-method")).toContainText("FXAA");
+  await page.screenshot({ path: testInfo.outputPath("anti-aliasing-quality-note.png") });
+  await choose(page, "Anti-Aliasing Quality", "High");
+  await closeScalability(page);
+  await expect.poll(drawn).toBe("fxaa 1");
+  // Back on MSAA, this device's quality sets the samples: High 4, Low the FXAA fallback, Medium 2.
+  await setMethod("MSAA");
+  await expect.poll(drawn).toBe("msaa4 4");
+  await setQuality("Low");
+  await expect.poll(drawn).toBe("fxaa 1");
+  await setQuality("Medium");
+  await expect.poll(drawn).toBe("msaa2 2");
+  // The method is the project's: it saves in project.json, and no Scalability does.
+  await setMethod("Off");
+  await expect.poll(drawn).toBe("off 1");
+  await saveAllIfEnabled(page, 30_000);
+  const saved = (await savedProject(page)).settings.render;
+  expect(saved).toMatchObject({ antiAliasing: { method: "off" }, occlusionCulling: true });
+  expect(saved).not.toHaveProperty("quality");
+  expect(Object.keys(saved.shadows as object).sort()).toEqual(["autoBias", "depthBias", "fadeFraction", "filter", "normalBias", "softness"]);
+  // Reopened, the project draws with its method.
+  await openTestProject(page);
+  await openMainScene(page);
+  await expect.poll(drawn).toBe("off 1");
   expect(errors).toEqual([]);
 });

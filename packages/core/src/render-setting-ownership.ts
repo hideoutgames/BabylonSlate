@@ -1,27 +1,26 @@
 /**
  * Compile-time ownership tables: `satisfies` makes the package typecheck fail when a setting has no owner. Nothing
- * imports this module, so no build ships it.
+ * imports this module, so no build ships it. The principle: the project decides methods and content-dependent values;
+ * the device decides quality and cost.
  */
 import type { RenderProjectSettings } from "./project";
 import type { ScalabilitySettings } from "./scalability-settings";
 import type { SceneSettings, ScenePostProcessEntry } from "./scene";
-import type { EffectiveRenderingQuality, QualityGroup } from "./render-quality";
+import type { QualityGroup, RenderingQuality } from "./render-quality";
+import type { ShadowProjectSettings, ShadowScalabilitySettings, ShadowSettings } from "./shadows";
+
+/** What each quality group of a device's Scalability holds. */
+type ScalabilityGroupFields = RenderingQuality & { shadows: ShadowScalabilitySettings };
 
 /** Every renderer cost field has one owner; provenance and safety-tier metadata are not controls. */
 export const SCALABILITY_FIELD_OWNERS = {
   shadows: {
     enabled: "shadows",
     distance: "shadows",
-    fadeFraction: "shadows",
     mapSize: "shadows",
     firstCascadeScale: "shadows",
     cascades: "shadows",
-    filter: "shadows",
     filterQuality: "shadows",
-    softness: "shadows",
-    autoBias: "shadows",
-    depthBias: "shadows",
-    normalBias: "shadows",
     localLightMode: "shadows",
     maxLocalLights: "shadows",
     localMapSize: "shadows",
@@ -36,7 +35,7 @@ export const SCALABILITY_FIELD_OWNERS = {
     anisotropy: "textures",
     byteBudget: "textures",
   },
-  geometry: { autoLod: "geometry", lodDistanceScale: "geometry", occlusionCulling: "geometry", mirrorReflections: "geometry" },
+  geometry: { autoLod: "geometry", lodDistanceScale: "geometry", mirrorReflections: "geometry" },
   water: {
     shadingDetail: "water",
     meshDensity: "water",
@@ -51,7 +50,8 @@ export const SCALABILITY_FIELD_OWNERS = {
   },
   postprocessing: {
     resolutionScale: "postprocessing",
-    antiAliasing: "postprocessing",
+    // How much the project's Anti-Aliasing Method may cost.
+    antiAliasingQuality: "postprocessing",
     ambientOcclusion: "postprocessing",
     reflections: "postprocessing",
     volumetricLighting: "postprocessing",
@@ -61,12 +61,30 @@ export const SCALABILITY_FIELD_OWNERS = {
   lighting: { localLightMode: "lighting", maxLocalLights: "lighting" },
 } as const satisfies {
   [G in QualityGroup]: Record<
-    Exclude<keyof EffectiveRenderingQuality[G], "profile" | "preset">,
+    Exclude<keyof ScalabilityGroupFields[G], "profile" | "preset">,
     G
   >;
 };
 
-/** Artistic intent and structural Engine/output choices are independent of scalability. */
+/** The project's shadow defaults: how shadows look on its content, which no quality level changes. */
+export const PROJECT_SHADOW_FIELD_OWNERS = {
+  filter: "project",
+  softness: "project",
+  autoBias: "project",
+  depthBias: "project",
+  normalBias: "project",
+  fadeFraction: "project",
+} as const satisfies Record<keyof ShadowProjectSettings, "project">;
+
+/** Every shadow field is the project's or the device's, never both and never neither. */
+type UnownedShadowField = Exclude<
+  keyof ShadowSettings,
+  keyof typeof SCALABILITY_FIELD_OWNERS.shadows | keyof typeof PROJECT_SHADOW_FIELD_OWNERS | "profile" | "preset"
+>;
+type DoublyOwnedShadowField = keyof typeof SCALABILITY_FIELD_OWNERS.shadows & keyof typeof PROJECT_SHADOW_FIELD_OWNERS;
+export const SHADOW_FIELDS_PARTITIONED: [UnownedShadowField | DoublyOwnedShadowField] extends [never] ? true : never = true;
+
+/** Artistic intent, methods, content-dependent values and structural Engine/output choices are independent of scalability. */
 export const PROJECT_RENDER_SETTING_OWNERS = {
   mode: "independent",
   cel: "independent",
@@ -81,6 +99,12 @@ export const PROJECT_RENDER_SETTING_OWNERS = {
   upscaling: "independent",
   // An Engine construction option: no quality tier or session command may change it.
   largeWorldRendering: "independent",
+  // The method; the device's Anti-Aliasing Quality (Post Processing) decides what it may cost.
+  antiAliasing: "independent",
+  // The project's shadow defaults (`PROJECT_SHADOW_FIELD_OWNERS`); the device's Shadows hold the rest.
+  shadows: "independent",
+  // Whether the content's occluders cull: a property of the content, not of a device's budget.
+  occlusionCulling: "independent",
 } as const satisfies Record<
   keyof RenderProjectSettings,
   QualityGroup | "scalability" | "independent"
@@ -92,7 +116,10 @@ export const DEVICE_RENDER_SETTING_OWNERS = {
   shadows: "shadows",
 } as const satisfies Record<keyof ScalabilitySettings, QualityGroup | "scalability">;
 
-/** Scene content owns feature intent; only shadow cost overrides enter scalability. */
+/**
+ * Scene content owns feature intent. Its Shadows overrides layer on both shadow owners: a Scene value of a device field
+ * on the device's Shadows, of a project field (`PROJECT_SHADOW_FIELD_OWNERS`) on the project's default.
+ */
 export const SCENE_RENDER_SETTING_OWNERS = {
   shadowOverrides: "shadows",
   celShading: "independent",

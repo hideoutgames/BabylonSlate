@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_MODES, DEFAULT_SHADOW_SETTINGS, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
 import type { EngineEnum, EngineStructDefinition, EngineStructField } from "./engine-types";
 
 const enumeration = (name: string, members: string[]): EngineEnum => ({
@@ -12,7 +12,8 @@ export const SCALABILITY_ENUMS: EngineEnum[] = [
   enumeration("ShadowFilter", ["pcf", "pcss"]),
   enumeration("ShadowFilterQuality", ["low", "medium", "high"]),
   enumeration("ScreenShadowsQuality", [...SCREEN_SHADOWS_QUALITIES]),
-  enumeration("AntiAliasingMode", [...ANTI_ALIASING_MODES]),
+  enumeration("AntiAliasingMethod", [...ANTI_ALIASING_METHODS]),
+  enumeration("AntiAliasingQuality", [...ANTI_ALIASING_QUALITIES]),
   enumeration("CelLightMixing", ["strongest", "additive", "blend"]),
   enumeration("ToneMapping", ["none", "standard", "aces", "neutral"]),
   enumeration("ColorPipeline", ["displaySpace", "sceneLinear"]),
@@ -29,6 +30,15 @@ const structure = (name: string, type: string) => field(name, "struct", undefine
 const define = (name: string, fields: EngineStructField[]): EngineStructDefinition => ({ id: `engine:${name}`, name: name.replace(/([a-z])([A-Z])/g, "$1 $2"), fields });
 /** Quality structs default to the Medium tier. */
 const medium = RENDER_QUALITY_PROFILES.medium, shadows = DEFAULT_SHADOW_SETTINGS;
+const shadowQualityFields = [bool("enabled", shadows.enabled), number("distance", shadows.distance),
+  number("mapSize", shadows.mapSize), number("firstCascadeScale", shadows.firstCascadeScale), number("cascades", shadows.cascades),
+  choice("filterQuality", "ShadowFilterQuality", shadows.filterQuality), choice("localLightMode", "LightBudgetMode", shadows.localLightMode),
+  number("maxLocalLights", shadows.maxLocalLights), number("localMapSize", shadows.localMapSize),
+  choice("screenShadows", "ScreenShadowsQuality", shadows.screenShadows), bool("reflections", shadows.reflections)];
+/** The project's shadow fields (`SHADOW_PROJECT_FIELDS`), defaulting to the project defaults. */
+const shadowAppearanceFields = [choice("filter", "ShadowFilter", shadows.filter), number("softness", shadows.softness),
+  bool("autoBias", shadows.autoBias), number("depthBias", shadows.depthBias), number("normalBias", shadows.normalBias),
+  number("fadeFraction", shadows.fadeFraction)];
 /** Stable built-in types use the same property keys as runtime readback. */
 export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("ScalabilityResult", [number("revision", 0), choice("status", "ScalabilityStatus", "rebuildPending"), field("message", "string", "")]),
@@ -36,21 +46,22 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("TextureQuality", [number("lodBias", medium.textures.lodBias), number("anisotropy", medium.textures.anisotropy),
     number("byteBudget", medium.textures.byteBudget)]),
   define("GeometryQuality", [bool("autoLod", medium.geometry.autoLod), number("lodDistanceScale", medium.geometry.lodDistanceScale),
-    bool("occlusionCulling", medium.geometry.occlusionCulling), choice("mirrorReflections", "MirrorReflects", medium.geometry.mirrorReflections)]),
+    choice("mirrorReflections", "MirrorReflects", medium.geometry.mirrorReflections)]),
   // Defaults equal the Medium tier; normalization rounds integer fields and snaps FFT Size.
   define("WaterQuality", [choice("shadingDetail", "WaterShadingDetail", medium.water.shadingDetail), number("meshDensity", medium.water.meshDensity),
     number("contactResolution", medium.water.contactResolution), bool("refraction", medium.water.refraction),
     number("refractionScale", medium.water.refractionScale), choice("reflections", "WaterReflectionMode", medium.water.reflections),
     number("reflectionSteps", medium.water.reflectionSteps), number("planarScale", medium.water.planarScale),
     number("fftSize", medium.water.fftSize), number("fftCascades", medium.water.fftCascades)]),
-  define("PostProcessingQuality", [number("resolutionScale", medium.postprocessing.resolutionScale)]),
+  define("PostProcessingQuality", [number("resolutionScale", medium.postprocessing.resolutionScale),
+    choice("antiAliasingQuality", "AntiAliasingQuality", medium.postprocessing.antiAliasingQuality)]),
   define("LightingQuality", [choice("localLightMode", "LightBudgetMode", medium.lighting.localLightMode), number("maxLocalLights", medium.lighting.maxLocalLights)]),
-  define("ShadowQuality", [bool("enabled", shadows.enabled), number("distance", shadows.distance), number("fadeFraction", shadows.fadeFraction),
-    number("mapSize", shadows.mapSize), number("firstCascadeScale", shadows.firstCascadeScale), number("cascades", shadows.cascades), choice("filter", "ShadowFilter", shadows.filter),
-    choice("filterQuality", "ShadowFilterQuality", shadows.filterQuality), number("softness", shadows.softness), bool("autoBias", shadows.autoBias),
-    number("depthBias", shadows.depthBias), number("normalBias", shadows.normalBias), choice("localLightMode", "LightBudgetMode", shadows.localLightMode),
-    number("maxLocalLights", shadows.maxLocalLights), number("localMapSize", shadows.localMapSize),
-    choice("screenShadows", "ScreenShadowsQuality", shadows.screenShadows), bool("reflections", shadows.reflections)]),
+  // A device's Shadows (Scalability); the project's shadow fields are Shadow Appearance.
+  define("ShadowQuality", shadowQualityFields),
+  define("ShadowAppearance", shadowAppearanceFields),
+  // Readback: what a session's shadows resolve to, both parts.
+  define("ShadowSettings", [...shadowQualityFields, ...shadowAppearanceFields]),
+  define("AntiAliasingSettings", [choice("method", "AntiAliasingMethod", DEFAULT_ANTI_ALIASING_METHOD)]),
   define("CelShading", [number("shadowBands", 3), number("shadowThreshold", 0.5), number("shadowStrength", 0.65), bool("specularEnabled", true),
     number("specularStrength", 0.2), number("specularSize", 0.2), number("lightColorInfluence", 1), choice("lightMixing", "CelLightMixing", "strongest"),
     bool("outlinesEnabled", true), field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", 1),
@@ -65,8 +76,10 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
     structure("geometry", "GeometryQuality"), structure("water", "WaterQuality"), structure("lighting", "LightingQuality"),
     structure("postprocessing", "PostProcessingQuality")]),
   define("RenderSettings", [choice("mode", "RenderMode", "pbr"),
-    structure("quality", "RenderingQuality"), structure("shadows", "ShadowQuality"), structure("cel", "CelShading"), structure("effects", "RenderEffects"),
-    structure("environmentLighting", "EnvironmentLighting"), bool("customResolution", false), number("width", 1920), number("height", 1080), bool("blackBars", false)]),
+    structure("quality", "RenderingQuality"), structure("shadows", "ShadowSettings"), structure("cel", "CelShading"), structure("effects", "RenderEffects"),
+    structure("environmentLighting", "EnvironmentLighting"), structure("antiAliasing", "AntiAliasingSettings"),
+    bool("occlusionCulling", DEFAULT_RENDER_PROJECT_SETTINGS.occlusionCulling !== false),
+    bool("customResolution", false), number("width", 1920), number("height", 1080), bool("blackBars", false)]),
   define("RuntimeRenderingSettings", [structure("render", "RenderSettings"), number("frameCap", 60)]),
   define("ScalabilitySnapshot", [structure("requested", "RuntimeRenderingSettings"), structure("effective", "RuntimeRenderingSettings"),
     structure("result", "ScalabilityResult"), number("appliedRevision", -1)]),

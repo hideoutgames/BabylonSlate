@@ -11,9 +11,15 @@ import {
   normalizeRenderingQuality,
   RENDER_QUALITY_PROFILES,
   qualitySettingsFingerprint,
+  resolveAntiAliasingMode,
+  ANTI_ALIASING_METHODS,
+  ANTI_ALIASING_QUALITIES,
 } from "./render-quality";
-import { DEFAULT_RENDER_PROJECT_SETTINGS } from "./project";
+import { DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderProjectSettings } from "./project";
 import { applyScalabilityPatch, defaultScalabilitySettings, normalizeRenderSettings, normalizeScalabilitySettings } from "./scalability-settings";
+
+/** The project-owned values a fingerprint reads besides the quality groups. */
+const DRAWN = { antiAliasing: "msaa2", occlusionCulling: true } as const;
 
 describe("rendering quality sessions", () => {
   it("replaces the complete shadow category including a saved Manual budget when applying presets", () => {
@@ -69,14 +75,14 @@ describe("rendering quality sessions", () => {
     expect(session.effective().shadows.reflections).toBe(false);
     expect(session.execute("shadows", "reflections", "on")).toMatchObject({ success: true });
     expect(session.effective().shadows).toMatchObject({ reflections: true, profile: "high", mapSize: 2048, preset: "custom" });
-    expect(qualitySettingsFingerprint(session.effective())["shadows.reflections"]).toBe("true");
+    expect(qualitySettingsFingerprint(session.effective(), DRAWN)["shadows.reflections"]).toBe("true");
     expect(session.execute("shadows", "reflections", "yes").success).toBe(false);
     expect(session.effective().shadows.reflections).toBe(true);
     expect(session.execute("shadows", "reflections", "off").success).toBe(true);
     expect(session.effective().shadows.reflections).toBe(false);
     // A level sets it as the level does: on at Ultra.
     session.execute("shadows", "ultra");
-    expect(qualitySettingsFingerprint(session.effective())["shadows.reflections"]).toBe("true");
+    expect(qualitySettingsFingerprint(session.effective(), DRAWN)["shadows.reflections"]).toBe("true");
     session.execute("shadows", "reset");
     expect(session.effective().shadows.reflections).toBe(false);
   });
@@ -220,33 +226,47 @@ describe("rendering quality sessions", () => {
     session.execute("geometry", "reset");
     expect(session.effective().geometry).toMatchObject({ autoLod: true, lodDistanceScale: 1.25 });
   });
-  it("sets Anti-Aliasing from the console, refuses an unknown mode, and fills it from the saved tier", () => {
+  it("sets Anti-Aliasing Quality from the console, refuses another value, and fills a missing one from the saved tier", () => {
     const session = new RenderingQualitySession({ quality: normalizeRenderingQuality({ postprocessing: { profile: "ultra", preset: "ultra" } }) });
-    expect(session.effective().postprocessing.antiAliasing).toBe("msaa4");
-    expect(session.execute("postprocessing", "antialiasing", "msaa2").success).toBe(true);
-    expect(session.effective().postprocessing).toMatchObject({ antiAliasing: "msaa2", preset: "custom" });
-    expect(session.execute("postprocessing", "antialiasing", "msaa8").success).toBe(false);
-    expect(session.effective().postprocessing.antiAliasing).toBe("msaa2");
+    expect(session.effective().postprocessing.antiAliasingQuality).toBe("high");
+    expect(session.execute("postprocessing", "antialiasing", "medium").success).toBe(true);
+    expect(session.effective().postprocessing).toMatchObject({ antiAliasingQuality: "medium", preset: "custom" });
+    // The modes the setting used to take are no quality.
+    for (const value of ["msaa4", "fxaa", "off", "ultra", undefined])
+      expect(session.execute("postprocessing", "antialiasing", value).success).toBe(false);
+    expect(session.effective().postprocessing.antiAliasingQuality).toBe("medium");
     session.execute("postprocessing", "reset");
-    expect(session.effective().postprocessing.antiAliasing).toBe("msaa4");
-    // Saved before the setting existed: the saved tier fills it (Low runs FXAA), Medium without one.
+    expect(session.effective().postprocessing.antiAliasingQuality).toBe("high");
+    // Missing or unknown (a removed key among them): the saved tier fills it, Medium without one.
     expect(normalizeRenderingQuality({ postprocessing: { profile: "low", preset: "low", resolutionScale: 0.75 } }).postprocessing)
-      .toMatchObject({ antiAliasing: "fxaa", preset: "low" });
-    expect(normalizeRenderingQuality({ postprocessing: { antiAliasing: "supersample" } }).postprocessing.antiAliasing).toBe("msaa2");
-    expect(resolveRenderingQuality({ quality: normalizeRenderingQuality({}) }, {}, qualityPresetPatch("low")).postprocessing.antiAliasing)
-      .toBe("fxaa");
+      .toMatchObject({ antiAliasingQuality: "low", preset: "low" });
+    const removed = normalizeRenderingQuality({ postprocessing: { antiAliasing: "msaa4", antiAliasingQuality: "ultra" } as never }).postprocessing;
+    expect(removed.antiAliasingQuality).toBe("medium");
+    expect(removed).not.toHaveProperty("antiAliasing");
+  });
+  it("resolves every Anti-Aliasing Method at every quality, and Pixelated to Off", () => {
+    const matrix = Object.fromEntries(ANTI_ALIASING_METHODS.map((method) =>
+      [method, ANTI_ALIASING_QUALITIES.map((quality) => resolveAntiAliasingMode(method, quality))]));
+    expect(matrix).toEqual({
+      msaa: ["fxaa", "msaa2", "msaa4"],
+      fxaa: ["fxaa", "fxaa", "fxaa"],
+      off: ["off", "off", "off"],
+    });
+    for (const method of ANTI_ALIASING_METHODS) for (const quality of ANTI_ALIASING_QUALITIES)
+      expect(resolveAntiAliasingMode(method, quality, true)).toBe("off");
   });
   it("runs Ultra's full occlusion, fog and four samples, and every lower tier the reduced ones and at most two", () => {
+    // With the default method (MSAA), each tier draws the anti-aliasing it drew before the method was the project's.
     const tiers = Object.fromEntries((["low", "medium", "high", "ultra"] as const).map((level) => {
-      const { antiAliasing, ambientOcclusionDetail, volumetricDetail } =
+      const { antiAliasingQuality, ambientOcclusionDetail, volumetricDetail } =
         resolveRenderingQuality({ quality: normalizeRenderingQuality({}) }, {}, qualityPresetPatch(level)).postprocessing;
-      return [level, [antiAliasing, ambientOcclusionDetail, volumetricDetail]];
+      return [level, [antiAliasingQuality, resolveAntiAliasingMode("msaa", antiAliasingQuality), ambientOcclusionDetail, volumetricDetail]];
     }));
     expect(tiers).toEqual({
-      low: ["fxaa", "reduced", "reduced"],
-      medium: ["msaa2", "reduced", "reduced"],
-      high: ["msaa2", "reduced", "reduced"],
-      ultra: ["msaa4", "full", "full"],
+      low: ["low", "fxaa", "reduced", "reduced"],
+      medium: ["medium", "msaa2", "reduced", "reduced"],
+      high: ["medium", "msaa2", "reduced", "reduced"],
+      ultra: ["high", "msaa4", "full", "full"],
     });
   });
   it("sets each effect's detail from the console, refuses another value, and fills a missing or unknown one from the saved tier", () => {
@@ -266,16 +286,16 @@ describe("rendering quality sessions", () => {
     expect(normalizeRenderingQuality({ postprocessing: { profile: "ultra", volumetricDetail: "half" as "full" } }).postprocessing.volumetricDetail)
       .toBe("full");
     expect(normalizeRenderingQuality({}).postprocessing).toMatchObject({ ambientOcclusionDetail: "reduced", volumetricDetail: "reduced" });
-    expect(qualitySettingsFingerprint(session.effective())).toMatchObject({ "post.ambientOcclusionDetail": "reduced", "post.volumetricDetail": "reduced" });
+    expect(qualitySettingsFingerprint(session.effective(), DRAWN)).toMatchObject({ "post.ambientOcclusionDetail": "reduced", "post.volumetricDetail": "reduced" });
   });
   it("caps what Mirrors draw live from the console, with no cap at any tier", () => {
     const session = new RenderingQualitySession();
     expect(session.effective().geometry.mirrorReflections).toBe("everything");
-    expect(qualitySettingsFingerprint(session.effective())["geometry.mirrors"]).toBe("everything");
+    expect(qualitySettingsFingerprint(session.effective(), DRAWN)["geometry.mirrors"]).toBe("everything");
     // Any case, as the other named values are typed.
     expect(session.execute("geometry", "mirrors", "movingactors").success).toBe(true);
     expect(session.effective().geometry).toMatchObject({ mirrorReflections: "movingActors", preset: "custom" });
-    expect(qualitySettingsFingerprint(session.effective())["geometry.mirrors"]).toBe("movingActors");
+    expect(qualitySettingsFingerprint(session.effective(), DRAWN)["geometry.mirrors"]).toBe("movingActors");
     expect(session.execute("geometry", "mirrors", "Environment").success).toBe(true);
     expect(session.effective().geometry.mirrorReflections).toBe("environment");
     expect(session.execute("geometry", "mirrors", "none").success).toBe(false);
@@ -288,15 +308,15 @@ describe("rendering quality sessions", () => {
     expect(normalizeRenderingQuality({ geometry: { mirrorReflections: "sometimes" as never } }).geometry.mirrorReflections).toBe("everything");
     expect(normalizeRenderingQuality({ geometry: { mirrorReflections: "environment" } }).geometry.mirrorReflections).toBe("environment");
   });
-  it("switches occlusion culling from the console, on at every tier", () => {
-    const session = new RenderingQualitySession();
-    expect(session.effective().geometry.occlusionCulling).toBe(true);
-    expect(session.execute("geometry", "occlusion", "off").success).toBe(true);
-    expect(session.effective().geometry).toMatchObject({ occlusionCulling: false, preset: "custom" });
-    expect(session.execute("geometry", "occlusion", "maybe").success).toBe(false);
-    session.execute("geometry", "reset");
-    expect(session.effective().geometry.occlusionCulling).toBe(true);
-    for (const level of ["low", "medium", "high", "ultra"] as const) expect(RENDER_QUALITY_PROFILES[level].geometry.occlusionCulling).toBe(true);
+  it("keeps Occlusion Culling out of the Geometry group: a saved value is dropped and leaves the level as it was", () => {
+    const geometry = normalizeRenderingQuality({ geometry: { ...RENDER_QUALITY_PROFILES.low.geometry, occlusionCulling: false, profile: "low" } as never }).geometry;
+    expect(geometry).not.toHaveProperty("occlusionCulling");
+    expect(geometry.preset).toBe("low");
+  });
+  it("takes Occlusion Culling from the project, on by default", () => {
+    expect(normalizeRenderProjectSettings({}).occlusionCulling).toBe(true);
+    expect(normalizeRenderProjectSettings({ occlusionCulling: false }).occlusionCulling).toBe(false);
+    expect(normalizeRenderSettings({ occlusionCulling: false, quality: { geometry: { occlusionCulling: true } } }).occlusionCulling).toBe(false);
   });
   it("detects legacy mismatched shadow settings without overwriting their values", () => {
     const settings = normalizeScalabilitySettings({
@@ -313,17 +333,24 @@ describe("rendering quality sessions", () => {
     ).toBe("custom");
   });
   it.each([
-    { enabled: false },
-    { distance: 123 },
     { fadeFraction: 0.2 },
-    { mapSize: 512 },
-    { cascades: 4 },
     { filter: "pcss" as const },
-    { filterQuality: "low" as const },
     { softness: 0.1 },
     { autoBias: false },
     { depthBias: 0.01 },
     { normalBias: 0.01 },
+  ])("keeps the level when a Scene or session sets a project shadow field: %j", (patch) => {
+    const level = { quality: normalizeRenderingQuality({}), shadows: qualityPresetPatch("medium").shadows };
+    expect(qualityGroupLabel(resolveRenderingQuality(level, patch), "shadows")).toBe("medium");
+    expect(qualityGroupLabel(resolveRenderingQuality(level, {}, { shadows: patch }), "shadows")).toBe("medium");
+    expect(resolveRenderingQuality(level, patch).shadows).toMatchObject(patch);
+  });
+  it.each([
+    { enabled: false },
+    { distance: 123 },
+    { mapSize: 512 },
+    { cascades: 4 },
+    { filterQuality: "low" as const },
     { localLightMode: "manual" as const },
     { maxLocalLights: 5 },
     { localMapSize: 512 },

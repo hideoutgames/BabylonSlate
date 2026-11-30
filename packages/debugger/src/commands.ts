@@ -1,4 +1,4 @@
-import { POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
 import { fail, ok } from "./parser";
 import type {
   CommandParameter,
@@ -20,6 +20,7 @@ export const CORE_COMMAND_NAMES = [
   "changescene",
   "quality",
   ...QUALITY_GROUPS.map((group) => `quality ${group}`),
+  "antialiasing method",
   "framecap",
   "volume",
   "quit",
@@ -156,6 +157,12 @@ export function builtinCommands(): RegisteredCommand[] {
       ],
       run: (args, host) => host.quality(group, args.choice as string | undefined, args.value as string | undefined),
     })),
+    {
+      name: "antialiasing method", tier: "core", category: "engine",
+      description: "Query, set or reset the session's Anti-Aliasing Method over the project's",
+      parameters: [{ name: "method", type: "enum", optional: true, enumValues: [...ANTI_ALIASING_METHODS, "reset"] }],
+      run: (args, host) => host.antiAliasingMethod(args.method as string | undefined),
+    },
     flagCommand("lightsdebug", (host, enabled) => host.setLightsDebug?.(enabled), "Show light illumination and shadow allocation diagnostics"),
     flagCommand("showocclusion", (host, enabled) => host.setShowOcclusion?.(enabled),
       "Show the occlusion culling buffer and how many meshes it culls (needs Occlusion Culling on)"),

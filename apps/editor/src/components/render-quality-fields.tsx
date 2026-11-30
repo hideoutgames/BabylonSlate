@@ -19,9 +19,11 @@ import {
   WATER_REFLECTION_MODES,
   WATER_REFLECTION_STEPS_MAX,
   WATER_REFLECTION_STEPS_MIN,
-  ANTI_ALIASING_MODES,
-  isAntiAliasingMode,
-  type AntiAliasingMode,
+  ANTI_ALIASING_QUALITIES,
+  DEFAULT_ANTI_ALIASING_METHOD,
+  isAntiAliasingQuality,
+  type AntiAliasingMethod,
+  type AntiAliasingQuality,
   WATER_SHADING_DETAILS,
   WATER_TARGET_SCALE_MAX,
   WATER_TARGET_SCALE_MIN,
@@ -85,12 +87,8 @@ const postProcessingDetails: { field: PostProcessingDetailField; id: string; lab
   },
 ];
 const effectDetailLabels: Record<EffectDetail, string> = { full: "Full", reduced: "Reduced" };
-const antiAliasingLabels: Record<AntiAliasingMode, string> = {
-  msaa4: "MSAA 4x",
-  msaa2: "MSAA 2x",
-  fxaa: "FXAA",
-  off: "Off",
-};
+const antiAliasingQualityLabels: Record<AntiAliasingQuality, string> = { low: "Low", medium: "Medium", high: "High" };
+const antiAliasingMethodLabels: Record<AntiAliasingMethod, string> = { msaa: "MSAA", fxaa: "FXAA", off: "Off" };
 const mirrorLabels: Record<MirrorReflects, string> = {
   everything: "Everything",
   movingActors: "Moving Actors",
@@ -106,12 +104,15 @@ export function RenderQualityFields({
   settings,
   onChange,
   pixelated = false,
+  antiAliasingMethod = DEFAULT_ANTI_ALIASING_METHOD,
   hideTitle = false,
 }: {
   settings: ScalabilitySettings;
   onChange: (settings: ScalabilitySettings) => void;
-  /** The open project's Upscaling is Pixelated, which overrides Resolution Scale and Anti-Aliasing. */
+  /** The open project's Upscaling is Pixelated, which overrides Resolution Scale. */
   pixelated?: boolean;
+  /** The open project's Anti-Aliasing Method: only MSAA has qualities to choose between. */
+  antiAliasingMethod?: AntiAliasingMethod;
   hideTitle?: boolean;
 }) {
   const effective = resolveRenderingQuality(settings);
@@ -275,16 +276,6 @@ export function RenderQualityFields({
             value={effective.geometry.lodDistanceScale}
             disabled={!effective.geometry.autoLod}
             onChange={(lodDistanceScale) => edit("geometry", { lodDistanceScale })}
-          />
-        </Field>
-        <Field className="settings-field">
-          <LabelHint hint="In Play, objects wholly hidden behind boxes, spheres, cylinders and two-sided planes are not drawn.">
-            <FieldLabel htmlFor="quality-geometry-occlusion">Occlusion Culling</FieldLabel>
-          </LabelHint>
-          <Switch
-            id="quality-geometry-occlusion"
-            checked={effective.geometry.occlusionCulling}
-            onCheckedChange={(occlusionCulling) => edit("geometry", { occlusionCulling })}
           />
         </Field>
         <Field className="settings-field">
@@ -490,32 +481,32 @@ export function RenderQualityFields({
           />
         </Field>
         <Field className="settings-field">
-          <LabelHint hint="MSAA renders each pixel from several samples; FXAA blurs edges after rendering.">
-            <FieldLabel htmlFor="quality-postprocessing-antialiasing">Anti-Aliasing</FieldLabel>
+          <LabelHint hint="How much the project's Anti-Aliasing Method may cost. With MSAA: Low draws FXAA, Medium MSAA 2x and High MSAA 4x.">
+            <FieldLabel htmlFor="quality-postprocessing-antialiasing">Anti-Aliasing Quality</FieldLabel>
           </LabelHint>
           <Select
-            value={effective.postprocessing.antiAliasing}
-            onValueChange={(antiAliasing) => {
-              if (isAntiAliasingMode(antiAliasing)) edit("postprocessing", { antiAliasing });
+            value={effective.postprocessing.antiAliasingQuality}
+            onValueChange={(antiAliasingQuality) => {
+              if (isAntiAliasingQuality(antiAliasingQuality)) edit("postprocessing", { antiAliasingQuality });
             }}
           >
             <SelectTrigger id="quality-postprocessing-antialiasing" data-testid="quality-postprocessing-antialiasing">
-              <SelectValue>{antiAliasingLabels[effective.postprocessing.antiAliasing]}</SelectValue>
+              <SelectValue>{antiAliasingQualityLabels[effective.postprocessing.antiAliasingQuality]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                {ANTI_ALIASING_MODES.map((mode) => (
-                  <SelectItem key={mode} value={mode}>
-                    {antiAliasingLabels[mode]}
+                {ANTI_ALIASING_QUALITIES.map((quality) => (
+                  <SelectItem key={quality} value={quality}>
+                    {antiAliasingQualityLabels[quality]}
                   </SelectItem>
                 ))}
               </SelectGroup>
             </SelectContent>
           </Select>
-          {pixelated ? (
-            <FieldDescription data-testid="quality-antialiasing-pixelated">
-              This project's Upscaling is Pixelated: the world draws without
-              anti-aliasing.
+          {antiAliasingMethod !== "msaa" ? (
+            <FieldDescription data-testid="quality-antialiasing-method">
+              This project's Anti-Aliasing Method is {antiAliasingMethodLabels[antiAliasingMethod]}: quality has no
+              effect.
             </FieldDescription>
           ) : null}
         </Field>

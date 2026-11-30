@@ -914,21 +914,24 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Get Effective Scalability](get-effective-scalability.md) | Returns the quality settings you requested and the ones the renderer is using. |
 | [Reset Scalability To Defaults](reset-scalability-to-defaults.md) | Clears all temporary quality and rendering changes made during this session. |
-| [Set Anti-Aliasing](set-anti-aliasing.md) | Sets the view's edge anti-aliasing: MSAA 4x, MSAA 2x, FXAA or off. |
+| [Set Anti-Aliasing Method](set-anti-aliasing-method.md) | Overrides the project's Anti-Aliasing Method for the current session. |
+| [Set Anti-Aliasing Quality](set-anti-aliasing-quality.md) | Sets how much the project's anti-aliasing may cost: Low, Medium or High. |
 | [Set CEL Outlines](set-cel-outlines.md) | Turns global CEL outlines on or off and sets their colour and width. |
 | [Set CEL Shading](set-cel-shading.md) | Changes CEL banding, specular highlights, light mixing and outlines. |
 | [Set Environment Lighting](set-environment-lighting.md) | Changes image-based lighting: whether it is on, its intensity, rotation and CEL strength. |
 | [Set Frame Cap](set-frame-cap.md) | Limits how many frames per second the game presents. |
 | [Set Geometry Quality](set-geometry-quality.md) | Turns automatic Model level of detail on or off and scales when simpler levels take over. |
 | [Set Lighting Quality](set-lighting-quality.md) | Chooses automatic or manual limits on how many local lights are drawn. |
-| [Set Post Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution. |
+| [Set Occlusion Culling](set-occlusion-culling.md) | Overrides the project's Occlusion Culling for the current session. |
+| [Set Post Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
 | [Set Render Mode](set-render-mode.md) | Switches between PBR and CEL rendering for the current session. |
 | [Set Render Resolution](set-render-resolution.md) | Locks the rendered output to a fixed width and height, with black bars if needed. |
 | [Set Render Scale](set-render-scale.md) | Sets the render scale of the 3D world. |
 | [Set Rendering Effects](set-rendering-effects.md) | Sets the colour pipeline, tone mapping, exposure, bloom and vignette. |
 | [Set Resolution Quality](set-resolution-quality.md) | Sets the render scale of the 3D world. |
 | [Set Scalability Preset](set-scalability-preset.md) | Applies a Low, Medium, High or Ultra quality tier to the current session. |
-| [Set Shadow Quality](set-shadow-quality.md) | Sets shadow map size, filtering, distance and the limits for local-light shadows. |
+| [Set Shadow Appearance](set-shadow-appearance.md) | Overrides the project's shadow filter, contact hardening, bias and distance fade for the current session. |
+| [Set Shadow Quality](set-shadow-quality.md) | Sets shadow map size, filter quality, distance and the limits for local-light shadows. |
 | [Set Shadows Enabled](set-shadows-enabled.md) | Turns shadows on or off for the current session without losing their settings. |
 | [Set Texture Quality](set-texture-quality.md) | Sets texture detail bias, anisotropic filtering and the texture memory budget. |
 | [Set Vignette Color](set-vignette-color.md) | Sets the vignette tint colour for the current session. |

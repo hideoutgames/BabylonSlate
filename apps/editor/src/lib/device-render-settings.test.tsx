@@ -16,6 +16,7 @@ import { deviceRenderSettings, deviceScalability, useRenderSettings } from "./de
 
 const project = normalizeRenderProjectSettings({ mode: "cel", width: 640, height: 360, customResolution: true });
 const low = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
+// What renders holds both shadow parts: the project's shadow look and the device's Shadows.
 
 afterEach(() => {
   cleanup();
@@ -23,10 +24,11 @@ afterEach(() => {
 });
 
 it("joins the project's rendering settings with this device's Scalability for services", () => {
-  expect(deviceRenderSettings(project)).toEqual({ ...project, ...defaultScalabilitySettings() });
+  const defaults = defaultScalabilitySettings();
+  expect(deviceRenderSettings(project)).toEqual({ ...project, quality: defaults.quality, shadows: { ...project.shadows, ...defaults.shadows } });
   receiveActiveAppSettingsUpdate({ scalability: low });
   expect(deviceScalability()).toEqual(low);
-  expect(deviceRenderSettings(project)).toEqual({ ...project, quality: low.quality, shadows: low.shadows });
+  expect(deviceRenderSettings(project)).toEqual({ ...project, quality: low.quality, shadows: { ...project.shadows, ...low.shadows } });
 });
 
 it("follows an Engine Settings change in a component, and stays the same object while nothing changes", () => {
@@ -40,7 +42,7 @@ it("follows an Engine Settings change in a component, and stays the same object 
   rerender({ render: project });
   expect(result.current).toBe(first);
   act(() => receiveActiveAppSettingsUpdate({ scalability: low }));
-  expect(result.current).toEqual({ ...project, quality: low.quality, shadows: low.shadows });
+  expect(result.current).toEqual({ ...project, quality: low.quality, shadows: { ...project.shadows, ...low.shadows } });
   // A Project Settings edit replaces the project block and is followed too; no project resolves to nothing.
   const edited = { ...project, mode: "pbr" as const };
   rerender({ render: edited });
@@ -63,5 +65,5 @@ it("reaches components through the settings-changed event another window or stor
   );
   const saved = { ...defaultEngineSettings(), scalability: low };
   act(() => { window.dispatchEvent(new CustomEvent(ENGINE_SETTINGS_CHANGED_EVENT, { detail: { ...saved, theme: saved.appearance.theme } })); });
-  expect(seen.at(-1)).toEqual({ ...project, quality: low.quality, shadows: low.shadows });
+  expect(seen.at(-1)).toEqual({ ...project, quality: low.quality, shadows: { ...project.shadows, ...low.shadows } });
 });
