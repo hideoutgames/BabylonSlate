@@ -48,7 +48,7 @@ import { ClipboardPasteIcon, CopyIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } f
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { GRAPH_ISLAND_INSET, GRAPH_TOOL_COLUMN_EDGE, GraphActionsIsland, GraphToolColumn, type GraphToolbarActionButton } from "./graph-toolbar";
 import { graphToolbarOverflow } from "./graph-toolbar-layout";
-import { graphToolMode, setGraphToolMode, useGraphToolMode } from "./graph-tool-mode";
+import { leaveGraphCutLinks, setGraphToolMode, toggleGraphCutLinks, useGraphToolMode } from "./graph-tool-mode";
 import {
   AssetOpenProvider,
   doubleTapWindowMs,
@@ -295,7 +295,7 @@ export interface GraphEditorProps {
   toolbarExtra?: ReactNode;
   selectedAttachmentId?: string | null;
   onAttachmentSelect?: (id: string | null) => void;
-  hiddenToolbarActions?: Array<"copy" | "paste" | "delete" | "breakLinks" | "cutLinks" | "format">;
+  hiddenToolbarActions?: Array<"copy" | "paste" | "delete" | "breakLinks" | "format">;
   /**
    * The host's own Format layout, in place of the Script graph formatter: Format passes it every node (measured size,
    * else the estimate, and its data), every wire and the selected ids (empty with nothing selected, which the layout
@@ -320,7 +320,7 @@ export interface GraphEditorProps {
   renamingNodeValue?: string;
   /**
    * A double-click, or two taps within the double-tap time, on a node's title bar (not its pins or
-   * body): hosts start the inline rename. Not called read-only, while Cut Links is on, or for the
+   * body): hosts start the inline rename. Not called read-only, in Cut Links, or for the
    * node already renaming; such a double-click never reaches `onNodeDoubleClick`.
    */
   onNodeTitleDoubleClick?: (nodeId: string) => void;
@@ -1523,17 +1523,15 @@ function GraphEditorCanvas({
     [hiddenToolbarActions],
   );
 
-  // Pointer, Drag Select or Pan: one choice for the whole editor session (`graph-tool-mode.ts`), read at
-  // each press. A read-only canvas shows no tool rail, so it keeps the Pointer gestures.
+  // Pointer, Drag Select, Pan or Cut Links: one choice for the whole editor session
+  // (`graph-tool-mode.ts`), read at each press. A read-only canvas shows no tool rail, so it keeps
+  // the Pointer gestures.
   const sessionToolMode = useGraphToolMode();
   const toolMode = readOnly ? "pointer" : sessionToolMode;
 
-  // Cut Links: while on, a click on a wire, a pin or a Reroute knot removes it (`cutTargetOf`), and a
-  // held drag is its blade. Locking the canvas or hiding the button turns it off, and so does Pan,
-  // whose every drag pans; turning it on in Pan goes back to Pointer.
-  const [cutToolOn, setCutToolOn] = useState(false);
-  const cutTool = cutToolOn && !readOnly && !hiddenToolbar.has("cutLinks") && toolMode !== "pan";
-  if (cutToolOn && !cutTool) setCutToolOn(false);
+  // Cut Links: a click on a wire, a pin or a Reroute knot removes it (`cutTargetOf`), and a plain
+  // drag on empty canvas is its blade.
+  const cutTool = toolMode === "cutLinks";
   const cutToolRef = useRef(cutTool);
   const cutTrailRef = useRef<SVGPolylineElement | null>(null);
   const cutOneShotRef = useRef(interactions.cutToolOneShot === true);
@@ -1547,13 +1545,10 @@ function GraphEditorCanvas({
     rerouteRef.current = reroute;
     onEdgeDoubleClickRef.current = onEdgeDoubleClick;
   });
-  const toggleCutTool = useCallback(() => {
-    if (!cutToolRef.current && graphToolMode() === "pan") setGraphToolMode("pointer");
-    setCutToolOn(!cutToolRef.current);
-  }, []);
 
+  // Drag Select's selection box and Cut Links' blade both start at the press.
   const marqueeArming: PaneMarqueeArming =
-    toolMode === "dragSelect" ? "immediate" : toolMode === "pan" ? "off" : "hold";
+    toolMode === "dragSelect" || toolMode === "cutLinks" ? "immediate" : toolMode === "pan" ? "off" : "hold";
   const marqueeArmingRef = useRef(marqueeArming);
   const panDragActiveRef = useRef(toolMode === "pan");
   useLayoutEffect(() => {
@@ -3269,7 +3264,7 @@ function GraphEditorCanvas({
   }, []);
 
   // Cut Links: wires, every wire on a pin, and Reroute knots with their wires, as one graph
-  // change. One Use turns the tool off after a cut that removed something.
+  // change. One Use leaves Cut Links for the previous mode after a cut that removed something.
   const cutTargets = useCallback(
     (targets: readonly CutTarget[]): boolean => {
       const { nodes: currentNodes } = graphStateRef.current;
@@ -3285,7 +3280,7 @@ function GraphEditorCanvas({
         }
       }
       const removed = removeGraphElements(nodeIds, edgeIds);
-      if (removed && cutOneShotRef.current) setCutToolOn(false);
+      if (removed && cutOneShotRef.current) leaveGraphCutLinks();
       return removed;
     },
     [pinLinkIds, removeGraphElements],
@@ -3298,7 +3293,7 @@ function GraphEditorCanvas({
     cutTargetsRef.current = cutTargets;
   });
 
-  // While Cut Links is on, a click on a wire, a pin or a knot cuts instead of selecting, and a
+  // In Cut Links, a click on a wire, a pin or a knot cuts instead of selecting, and a
   // press on a pin starts no wire; other nodes and the canvas keep their gestures. Everything is
   // read through refs, so pans and drags render nothing extra.
   useEffect(() => {
@@ -3643,8 +3638,7 @@ function GraphEditorCanvas({
           return true;
         }
         case "toggleCutLinks":
-          if (hiddenToolbar.has("cutLinks")) return false;
-          toggleCutTool();
+          toggleGraphCutLinks();
           return true;
         case "toggleBreakpoint":
           return breakpoints ? toggleBreakpoints(breakpoints, selectedBreakableIds()) : false;
@@ -3668,7 +3662,7 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, toggleCutTool, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
   useLayoutEffect(() => {
@@ -3695,7 +3689,7 @@ function GraphEditorCanvas({
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
         if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-        setCutToolOn(false);
+        leaveGraphCutLinks();
         return;
       }
       const command = graphCommandForEvent(event, bindings);
@@ -4019,7 +4013,7 @@ function GraphEditorCanvas({
   useEffect(() => {
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
-    // With Cut Links on, the held drag is a blade: what its path crosses is marked and cut as
+    // In Cut Links, the pane drag is a blade: what its path crosses is marked and cut as
     // one graph change on release. Everything is imperative, so the drag renders nothing.
     let swipe: {
       last: { x: number; y: number };
@@ -4616,7 +4610,6 @@ function GraphEditorCanvas({
             onToggleMenu={toggleFullMenu}
             mode={toolMode}
             onModeChange={setGraphToolMode}
-            cutLinks={hiddenToolbar.has("cutLinks") ? null : { on: cutTool, onToggle: toggleCutTool }}
           />
         )}
         {readOnly ? null : (
@@ -4735,7 +4728,7 @@ function GraphEditorCanvas({
             </Alert>
           </div>
         )}
-        {readOnly || hiddenToolbar.has("cutLinks") ? null : (
+        {readOnly ? null : (
           <div
             data-testid="graph-cut-trail"
             className="pointer-events-none absolute inset-0 z-30 overflow-hidden"

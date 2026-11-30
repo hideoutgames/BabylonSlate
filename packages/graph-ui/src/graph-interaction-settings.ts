@@ -15,7 +15,7 @@ export interface GraphInteractionSettings {
   pinTypeLetters?: boolean;
   /** Snapped Nodes: a released node drag rounds positions to this grid (flow units); unset or 0 is off. */
   nodeSnapGrid?: number;
-  /** Cut Links turns itself off after its first cut; unset keeps it on until turned off. */
+  /** Cut Links returns to the previous tool mode after its first cut; unset keeps it until another tool is chosen. */
   cutToolOneShot?: boolean;
 }
 

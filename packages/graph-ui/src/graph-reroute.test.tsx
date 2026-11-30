@@ -1,14 +1,16 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DRAG_ARM_MS } from "@haptic/editor-kit";
 import { GraphEditor, type GraphEditorProps } from "./graph-editor";
 import type { GraphDocument, PaletteNode, SerializedPin } from "./graph-types";
 import { GraphInteractionSettingsContext, type GraphInteractionSettings } from "./graph-interaction-settings";
+import { setGraphToolMode } from "./graph-tool-mode";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  // The tool rail's mode lasts the editor session; each test starts in Pointer.
+  setGraphToolMode("pointer");
 });
 
 function pointer(target: Element, type: "pointerdown" | "pointermove" | "pointerup", clientX: number, clientY: number, pointerId = 1): void {
@@ -498,7 +500,7 @@ describe("Cut Links", () => {
     fireEvent.click(getByTestId("graph-cut-links"));
   }
 
-  it("turns on and off from the toolbar, marking the canvas", () => {
+  it("is chosen like the other tool modes, marking the canvas, and clicking it again keeps it", () => {
     const { getByTestId } = renderGraph({ initialGraph: wiredGraph() });
     const button = getByTestId("graph-cut-links");
     expect(button.getAttribute("aria-pressed")).toBe("false");
@@ -506,8 +508,12 @@ describe("Cut Links", () => {
     toggle(getByTestId);
     expect(button.getAttribute("aria-pressed")).toBe("true");
     expect(getByTestId("graph-editor").getAttribute("data-graph-tool")).toBe("cut");
+    expect(getByTestId("graph-editor").getAttribute("data-graph-mode")).toBe("cutLinks");
     toggle(getByTestId);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(getByTestId("graph-tool-pointer"));
     expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(getByTestId("graph-editor").getAttribute("data-graph-tool")).toBeNull();
   });
 
   it("removes only the clicked wire, without selecting it", async () => {
@@ -567,7 +573,7 @@ describe("Cut Links", () => {
     }
   });
 
-  it("cuts everything a held drag crosses as one change, in place of the selection rectangle", async () => {
+  it("cuts everything a plain drag on empty canvas crosses as one change, in place of the selection rectangle", async () => {
     const restoreLayout = stubMeasuredGraphLayout();
     let restoreHits = () => {};
     try {
@@ -581,11 +587,8 @@ describe("Cut Links", () => {
       // The drag runs from x 20 to 300: a wire at 100, a pin at 200, an ordinary node at 260.
       restoreHits = stubElementFromPoint([[100, dataWire], [200, posePin], [260, node]], pane);
       toggle(getByTestId);
-      vi.useFakeTimers();
-      act(() => {
-        pointer(pane, "pointerdown", 20, 20);
-        vi.advanceTimersByTime(DRAG_ARM_MS);
-      });
+      // No hold: the press arms the blade, as Drag Select's press arms the selection box.
+      act(() => pointer(pane, "pointerdown", 20, 20));
       act(() => pointer(pane, "pointermove", 150, 20));
       expect(queryByTestId("graph-marquee")).toBeNull();
       expect(getByTestId("graph-cut-trail").hasAttribute("hidden")).toBe(false);
@@ -607,7 +610,7 @@ describe("Cut Links", () => {
     }
   });
 
-  it("cuts nothing when a second finger ends the held drag", async () => {
+  it("cuts nothing when a second finger ends the drag", async () => {
     const restoreLayout = stubMeasuredGraphLayout();
     let restoreHits = () => {};
     try {
@@ -617,11 +620,7 @@ describe("Cut Links", () => {
       const pane = container.querySelector(".react-flow__pane")!;
       restoreHits = stubElementFromPoint([[100, dataWire]], pane);
       toggle(getByTestId);
-      vi.useFakeTimers();
-      act(() => {
-        pointer(pane, "pointerdown", 20, 20);
-        vi.advanceTimersByTime(DRAG_ARM_MS);
-      });
+      act(() => pointer(pane, "pointerdown", 20, 20));
       act(() => pointer(pane, "pointermove", 150, 20));
       expect(dataWire.hasAttribute("data-cut-pending")).toBe(true);
       act(() => {
@@ -637,7 +636,7 @@ describe("Cut Links", () => {
     }
   });
 
-  it("selects other nodes as usual while on", async () => {
+  it("selects other nodes as usual", async () => {
     const restore = stubMeasuredGraphLayout();
     try {
       const onChange = vi.fn();
@@ -653,7 +652,7 @@ describe("Cut Links", () => {
     }
   });
 
-  it("with One Use, stays on after a click that removed nothing and turns off after a cut", async () => {
+  it("with One Use, stays after a click that removed nothing and returns to the previous mode after a cut", async () => {
     const restore = stubMeasuredGraphLayout();
     try {
       const onChange = vi.fn();
@@ -661,6 +660,7 @@ describe("Cut Links", () => {
       graph.nodes.push({ id: "lone", type: "debug.log", position: { x: 0, y: 800 }, data: { title: "Lone", __pins: logPins } });
       const { container, getByTestId } = renderGraph({ initialGraph: graph, onChange }, { cutToolOneShot: true });
       await findWire(container, DATA_WIRE);
+      fireEvent.click(getByTestId("graph-tool-drag-select"));
       toggle(getByTestId);
       fireEvent.click(container.querySelector('.react-flow__node[data-id="lone"] .react-flow__handle[data-handleid="exec"]')!);
       expect(onChange).not.toHaveBeenCalled();
@@ -668,35 +668,88 @@ describe("Cut Links", () => {
       fireEvent.click(container.querySelector(`.react-flow__edge[data-id="${DATA_WIRE}"]`)!);
       expect(onChange).toHaveBeenCalledTimes(1);
       expect(getByTestId("graph-cut-links").getAttribute("aria-pressed")).toBe("false");
+      expect(getByTestId("graph-tool-drag-select").getAttribute("aria-pressed")).toBe("true");
     } finally {
       restore();
     }
   });
 
-  it("turns off with Escape and toggles with its key while the graph is engaged", () => {
+  it("is entered by its key and left for the previous mode by the key again or Escape, while the graph is engaged", () => {
     const { getByTestId } = renderGraph({ initialGraph: wiredGraph() });
     const editor = getByTestId("graph-editor");
+    const mode = () => editor.getAttribute("data-graph-mode");
+    const cutKey = () => fireEvent.keyDown(document, { key: "x", code: "KeyX", altKey: true });
+    // Not engaged yet: the key belongs to another panel.
+    cutKey();
+    expect(mode()).toBe("pointer");
     fireEvent.pointerDown(editor);
-    fireEvent.keyDown(document, { key: "x", code: "KeyX", altKey: true });
-    expect(editor.getAttribute("data-graph-tool")).toBe("cut");
+    cutKey();
+    expect([mode(), editor.getAttribute("data-graph-tool")]).toEqual(["cutLinks", "cut"]);
+    cutKey();
+    expect([mode(), editor.getAttribute("data-graph-tool")]).toEqual(["pointer", null]);
+    fireEvent.click(getByTestId("graph-tool-pan"));
+    cutKey();
+    expect(mode()).toBe("cutLinks");
+    expect(getByTestId("graph-tool-pan").getAttribute("aria-pressed")).toBe("false");
+    cutKey();
+    expect(mode()).toBe("pan");
+    fireEvent.click(getByTestId("graph-tool-drag-select"));
+    cutKey();
     fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
-    expect(editor.getAttribute("data-graph-tool")).toBeNull();
+    expect(mode()).toBe("dragSelect");
   });
 
-  it("turns off when the canvas becomes read-only, and is hidden with hiddenToolbarActions", () => {
+  it("keeps the Pointer gestures on a read-only canvas while the session is in Cut Links", () => {
     const graph = wiredGraph();
-    const { getByTestId, rerender } = renderGraph({ initialGraph: graph });
+    const { getByTestId, rerender, container, queryByTestId } = renderGraph({ initialGraph: graph });
     toggle(getByTestId);
     rerender(
       <GraphInteractionSettingsContext.Provider value={{ assistantEnabled: true, assistantDistance: 48, shakeEnabled: true }}>
         <GraphEditor initialGraph={graph} sessionViewport={{ x: 0, y: 0, zoom: 1 }} readOnly />
       </GraphInteractionSettingsContext.Provider>,
     );
-    expect(getByTestId("graph-editor").getAttribute("data-graph-tool")).toBeNull();
-    cleanup();
-    const hidden = renderGraph({ initialGraph: graph, hiddenToolbarActions: ["cutLinks"] });
-    expect(hidden.queryByTestId("graph-cut-links")).toBeNull();
-    expect(hidden.getByTestId("graph-break-links")).toBeTruthy();
+    const editor = getByTestId("graph-editor");
+    expect(editor.getAttribute("data-graph-tool")).toBeNull();
+    expect(queryByTestId("graph-tool-rail")).toBeNull();
+    expect(queryByTestId("graph-cut-trail")).toBeNull();
+    // A plain drag on empty canvas pans as in Pointer: no blade, no selection box.
+    const pane = container.querySelector(".react-flow__pane")!;
+    act(() => {
+      pointer(pane, "pointerdown", 20, 20);
+      pointer(pane, "pointermove", 150, 20);
+    });
+    expect(queryByTestId("graph-marquee")).toBeNull();
+    act(() => pointer(pane, "pointerup", 150, 20));
+  });
+
+  it("still drags a node, without cutting what it passes over", async () => {
+    const restore = stubMeasuredGraphLayout();
+    try {
+      const onChange = vi.fn();
+      const { container, getByTestId } = renderGraph({ initialGraph: wiredGraph(), onChange });
+      await findWire(container, DATA_WIRE);
+      toggle(getByTestId);
+      const node = container.querySelector<HTMLElement>('.react-flow__node[data-id="log"]')!;
+      expect(node.classList.contains("draggable")).toBe(true);
+      const before = node.style.transform;
+      // React Flow's node drag (d3-drag) follows the press's window.
+      const mouse = (target: EventTarget, type: string, clientX: number, clientY: number) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY });
+        Object.defineProperty(event, "view", { value: window });
+        target.dispatchEvent(event);
+      };
+      act(() => {
+        mouse(node, "mousedown", 300, 40);
+        mouse(window, "mousemove", 340, 90);
+        mouse(window, "mousemove", 380, 140);
+        mouse(window, "mouseup", 380, 140);
+      });
+      await waitFor(() => expect(node.style.transform).not.toBe(before));
+      expect(getByTestId("graph-cut-trail").hasAttribute("hidden")).toBe(true);
+      expect(onChange.mock.calls.every(([graph]) => (graph as GraphDocument).edges.length === 3)).toBe(true);
+    } finally {
+      restore();
+    }
   });
 
   it("suppresses the wire double-click that would add a knot", async () => {

@@ -681,8 +681,8 @@
 }
 
 /*
- * Cut Links: the cursor is the tool's icon (`--graph-cut-cursor`, set while the tool is on) over
- * the canvas, wires, pins and knots. Hovering what a click removes, or crossing it with a held drag
+ * Cut Links: the cursor is the tool's icon (`--graph-cut-cursor`, set while the mode is chosen) over
+ * the canvas, wires, pins and knots. Hovering what a click removes, or crossing it with a drag
  * (`data-cut-pending`), draws it in the destructive colour.
  */
 [data-graph-tool="cut"] :is(

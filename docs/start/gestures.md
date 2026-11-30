@@ -34,20 +34,20 @@ Text fields keep the system's own selection, copy and paste menus.
 
 ## Graphs
 
-Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors share these gestures. They describe the default **Pointer** tool; **Drag Select** and **Pan** on the graph's tool rail change what a drag does ([Graph toolbar](../scripting/index.md#graph-toolbar)). With **Pan**, a one-finger drag pans wherever it starts, even on a node or a pin, and never moves a node or draws a wire; taps work as with **Pointer**.
+Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors share these gestures. They describe the default **Pointer** tool; **Drag Select**, **Pan** and **Cut Links** on the graph's tool rail change what a drag does ([Graph toolbar](../scripting/index.md#graph-toolbar)). With **Pan**, a one-finger drag pans wherever it starts, even on a node or a pin, and never moves a node or draws a wire; taps work as with **Pointer**.
 
 | Gesture | Result |
 | --- | --- |
-| One-finger drag on empty space or a wire | Pan. With **Drag Select**, a drag on empty space draws a selection box. |
+| One-finger drag on empty space or a wire | Pan. With **Drag Select**, a drag on empty space draws a selection box; with **Cut Links**, it cuts every wire, pin and Reroute knot it crosses. |
 | Two-finger drag | Pan, with any tool. |
 | Pinch, including over wires | Zoom between 10% and 150%. |
 | Double-tap empty space | Open **Add Node** at that spot. |
 | Double-tap a wire | Split it with a **Reroute** knot, in graphs that have them. |
 | Double-tap a node's title | Rename it in place, where the node can be renamed. |
-| Tap a wire, a pin or a Reroute knot with **Cut Links** on | Remove the wire, every wire on the pin, or the knot and its wires. |
-| Hold empty space, then drag | Draw a selection box; with **Pan**, pan. With **Cut Links** on, cut every wire, pin and Reroute knot the drag crosses. |
+| Tap a wire, a pin or a Reroute knot with **Cut Links** | Remove the wire, every wire on the pin, or the knot and its wires. |
+| Hold empty space, then drag | Draw a selection box; with **Pan**, pan; with **Cut Links**, cut what the drag crosses. |
 | Tap a pin, then a pin on the other side | Connect them, when **Tap To Connect Pins** is on in **Engine Settings > Accessibility**. Either side can go first; tap the first pin again, or anything else, to cancel. Panning and zooming keep it. |
-| Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node. With **Pan**, pan instead. |
+| Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node. With **Pan**, pan instead; with **Cut Links**, nothing. |
 | Tap empty space | Clear the selection. |
 | Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted. Every pin has one: its header names the pin's type, then **Break Links** removes the pin's wires, plus any actions the node offers for that pin. Moving your finger before the menu opens draws a wire instead. |
 | Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete**, **Break Links** and **Refresh Node**, and every editable graph offers **Refresh Node**; holding an unselected node selects only that node. |

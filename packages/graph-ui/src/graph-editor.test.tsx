@@ -4896,19 +4896,25 @@ describe("GraphEditor", () => {
       expect(paneMoves).toHaveBeenCalled();
     });
 
-    it("never shows Cut Links beside Pan: Pan turns it off, and turning it on goes back to Pointer", () => {
-      const { getByTestId } = render(<GraphEditor initialGraph={graphWithPins()} />);
-      const pressed = (id: string) => getByTestId(id).getAttribute("aria-pressed");
-      fireEvent.click(getByTestId("graph-cut-links"));
-      expect(pressed("graph-cut-links")).toBe("true");
-      fireEvent.click(getByTestId("graph-tool-pan"));
-      expect([pressed("graph-tool-pan"), pressed("graph-cut-links")]).toEqual(["true", "false"]);
-      expect(getByTestId("graph-editor").hasAttribute("data-graph-tool")).toBe(false);
-      fireEvent.click(getByTestId("graph-cut-links"));
-      expect([pressed("graph-tool-pointer"), pressed("graph-tool-pan"), pressed("graph-cut-links")]).toEqual(["true", "false", "true"]);
-      // Drag Select keeps Cut Links on, as before.
-      fireEvent.click(getByTestId("graph-tool-drag-select"));
-      expect(pressed("graph-cut-links")).toBe("true");
+    it("presses exactly one of the four tools, and clicking the pressed one keeps it", () => {
+      const first = render(<GraphEditor initialGraph={graphWithPins()} />);
+      const second = render(<GraphEditor initialGraph={graphWithPins()} />);
+      const tools = ["graph-tool-pointer", "graph-tool-drag-select", "graph-tool-pan", "graph-cut-links"];
+      const pressedIn = (view: typeof first) =>
+        tools.map((id) => view.container.querySelector(`[data-testid="${id}"]`)!.getAttribute("aria-pressed"));
+      const click = (view: typeof first, id: string) =>
+        fireEvent.click(view.container.querySelector(`[data-testid="${id}"]`)!);
+      const expected = (index: number) => tools.map((_, at) => String(at === index));
+      // Each tool in turn, from every other one; the other graph follows.
+      for (const [index, id] of [3, 2, 3, 1, 3, 0, 2, 1, 0].map((at) => [at, tools[at]!] as const)) {
+        click(first, id);
+        click(first, id);
+        expect(pressedIn(first)).toEqual(expected(index));
+        expect(pressedIn(second)).toEqual(expected(index));
+      }
+      click(second, "graph-cut-links");
+      expect(pressedIn(first)).toEqual(expected(3));
+      expect(first.container.querySelector('[data-testid="graph-editor"]')!.getAttribute("data-graph-tool")).toBe("cut");
     });
 
     it("pans from a drag on a node in Pan without moving or selecting it, and a click still selects it", async () => {

@@ -903,7 +903,7 @@ export function EngineSettingsForm({
             />
           </Field>
           <Field className="settings-field">
-            <LabelHint hint="Whether Cut Links stays on until you turn it off or turns off after one cut.">
+            <LabelHint hint="Whether Cut Links stays chosen until you pick another tool or returns to the previous tool after one cut.">
               <FieldLabel htmlFor="setting-graph-cut-tool-mode">Cut Links Tool</FieldLabel>
             </LabelHint>
             <Select

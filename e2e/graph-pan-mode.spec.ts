@@ -18,7 +18,7 @@ const GRAPH: SerializedGraph = {
   edges: [{ id: "x", source: "begin", sourceHandle: "execOut", target: "print", targetHandle: "execIn" }],
 };
 
-async function openPanGraph(page: Page): Promise<Locator> {
+async function openGraphIn(page: Page, tool: { testId: string; mode: string }): Promise<Locator> {
   await openTestProject(page);
   const installed = await page.evaluate(async (next) => (
     globalThis as unknown as { __hapticTest: { setMainGraphContent: (graph: SerializedGraph) => Promise<boolean> } }
@@ -27,9 +27,23 @@ async function openPanGraph(page: Page): Promise<Locator> {
   await openAssetFromBrowser(page, GRAPH_PATH);
   const editor = page.getByTestId("graph-editor");
   await expect(editor.locator('.react-flow__node[data-id="print"]')).toBeVisible({ timeout: 15_000 });
-  await editor.getByTestId("graph-tool-pan").click();
-  await expect(editor).toHaveAttribute("data-graph-mode", "pan");
+  await editor.getByTestId(tool.testId).click();
+  await expect(editor).toHaveAttribute("data-graph-mode", tool.mode);
   return editor;
+}
+
+const openPanGraph = (page: Page) => openGraphIn(page, { testId: "graph-tool-pan", mode: "pan" });
+const openCutLinksGraph = (page: Page) => openGraphIn(page, { testId: "graph-cut-links", mode: "cutLinks" });
+
+/** The screen point halfway along a wire's path. */
+async function wireMiddle(editor: Locator, edgeId: string): Promise<{ x: number; y: number }> {
+  const path = editor.locator(`.react-flow__edge[data-id="${edgeId}"] path.react-flow__edge-path`);
+  await expect(path).toHaveCount(1);
+  return path.evaluate((element: SVGPathElement) => {
+    const at = element.getPointAtLength(element.getTotalLength() / 2);
+    const matrix = element.getScreenCTM()!;
+    return { x: at.x * matrix.a + at.y * matrix.c + matrix.e, y: at.x * matrix.b + at.y * matrix.d + matrix.f };
+  });
 }
 
 async function center(locator: Locator): Promise<{ x: number; y: number }> {
@@ -136,4 +150,64 @@ test("in Pan, a one-finger drag that starts on a node or a pin pans the canvas a
   expect(Math.round(viewAfterPin.y - viewAfter.y)).toBe(40);
   await expect(editor.locator(".react-flow__edge")).toHaveCount(1);
   await expect(page.getByTestId("node-palette")).toHaveCount(0);
+});
+
+test("in Cut Links, a plain mouse drag from empty canvas cuts the wire it crosses, and a node drag still moves the node", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const editor = await openCutLinksGraph(page);
+  await expect(editor).toHaveAttribute("data-graph-tool", "cut");
+  const print = editor.locator('.react-flow__node[data-id="print"]');
+  const edges = editor.locator(".react-flow__edge");
+  await expect(edges).toHaveCount(1);
+
+  // A node drag moves the node and cuts nothing it passes.
+  const nodeBefore = await nodePosition(editor, "print");
+  const viewBefore = await viewportOffset(editor);
+  const title = await center(print.getByText("Print", { exact: true }));
+  await page.mouse.move(title.x, title.y);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 40, title.y + 60, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => (await nodePosition(editor, "print")).y - nodeBefore.y).toBeGreaterThan(40);
+  expect(await viewportOffset(editor)).toEqual(viewBefore);
+  await expect(edges).toHaveCount(1);
+
+  // A plain drag (no hold) from empty canvas across the wire draws the blade, then cuts on release.
+  const middle = await wireMiddle(editor, "x");
+  await page.mouse.move(middle.x - 30, middle.y - 70);
+  await page.mouse.down();
+  await page.mouse.move(middle.x + 30, middle.y + 70, { steps: 14 });
+  await expect(editor.getByTestId("graph-cut-trail")).not.toHaveAttribute("hidden");
+  await expect(editor.locator('.react-flow__edge[data-id="x"][data-cut-pending]')).toHaveCount(1);
+  await expect(editor.getByTestId("graph-marquee")).toHaveCount(0);
+  await shot(editor, "cut-links-mode-blade", testInfo);
+  await page.mouse.up();
+  await expect(edges).toHaveCount(0);
+  expect(await viewportOffset(editor)).toEqual(viewBefore);
+  // The tool stays chosen (the Engine Setting's default).
+  await expect(editor).toHaveAttribute("data-graph-mode", "cutLinks");
+});
+
+test("in Cut Links, a one-finger drag from empty canvas cuts the wire it crosses", {
+  tag: IPAD_TEST_TAG,
+}, async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, "One-finger drags need a touch screen.");
+  test.setTimeout(120_000);
+  const editor = await openCutLinksGraph(page);
+  const edges = editor.locator(".react-flow__edge");
+  await expect(edges).toHaveCount(1);
+  const session = await page.context().newCDPSession(page);
+  const middle = await wireMiddle(editor, "x");
+  const from = { x: middle.x - 30, y: middle.y - 70 };
+  const viewBefore = await viewportOffset(editor);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+  for (let step = 1; step <= 10; step++) {
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: from.x + (60 * step) / 10, y: from.y + (140 * step) / 10 }],
+    });
+  }
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(edges).toHaveCount(0);
+  expect(await viewportOffset(editor)).toEqual(viewBefore);
 });
