@@ -1,4 +1,4 @@
-import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
+import { AppSettingsProvider, getAppSettingsSnapshot, receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -7,7 +7,10 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SceneToolsProvider } from "../context/scene-tools-context";
 import { syncEditorPlayState } from "@haptic/render";
-import { createActor, createDefaultScene, createEmptyProject, engineCommandBus, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createEmptyProject, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedScene } from "@haptic/core";
+import { createAppSettingsStore } from "@haptic/vfs";
+import { useState } from "react";
+import { SettingsModal } from "../components/settings-modal";
 import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
@@ -757,6 +760,77 @@ describe("ViewportPanel engine", () => {
     expect(handle.dispose).toHaveBeenCalledOnce();
     expect(handle.editor.camera.exportSessionState).toHaveBeenCalledOnce();
     expect(createEngineMock.mock.calls[1]?.[1]?.sharedEngine).toBe(createEngineMock.mock.calls[0]?.[1]?.sharedEngine);
+  });
+
+  it("keeps Engine Settings open, focused and interactive while its Scalability change waits, then updates rendering once it closes", async () => {
+    const previousProject = documents.projectDocument;
+    documents.projectDocument = createEmptyProject("Rendering");
+    documents.openDocuments = [{
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: createDefaultScene(),
+    }];
+    const scrollTo = vi.fn();
+    vi.stubGlobal("scrollTo", scrollTo);
+    // Overall Quality Low: every Scalability group at Low.
+    const allLow = (scalability: Parameters<typeof resolveRenderingQuality>[0]) =>
+      QUALITY_GROUPS.every((group) => qualityGroupLabel(resolveRenderingQuality(scalability), group) === "low");
+    const appliedLow = () => handle.setRenderSettings.mock.calls.some(([settings]) => allLow(settings as Parameters<typeof resolveRenderingQuality>[0]));
+    function EngineSettingsHost() {
+      const [open, setOpen] = useState(true);
+      return <SettingsModal open={open} onOpenChange={setOpen} scope="engine" initialCategoryId="scalability" />;
+    }
+    try {
+      render(
+        <AppSettingsProvider>
+          <DocumentWorkspaceProvider documentId="scene:S">
+            <ViewportPanel {...({} as IDockviewPanelProps)} />
+          </DocumentWorkspaceProvider>
+          <EngineSettingsHost />
+        </AppSettingsProvider>,
+        { wrapper: SceneToolsProvider },
+      );
+      const ready = () => screen.getByTestId("viewport-panel").getAttribute("data-scene-ready");
+      await waitFor(() => expect(ready()).toBe("true"));
+      // The rendering update this change starts would stay on its first frame until `present` runs.
+      let present!: () => void;
+      handle.presentFirstFrame.mockReturnValueOnce(new Promise<void>((resolve) => { present = resolve; }));
+      const modal = screen.getByTestId("engine-settings-modal");
+      const overall = await screen.findByLabelText("Overall Quality");
+      fireEvent.click(overall);
+      const low = await screen.findByRole("option", { name: "Low" });
+      fireEvent.pointerDown(low);
+      fireEvent.click(low);
+      await waitFor(() => expect(allLow(getAppSettingsSnapshot().settings.scalability)).toBe(true));
+      // Longer than the update's coalescing delay.
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
+      expect(screen.queryByTestId("scene-loading-dialog")).toBeNull();
+      expect(screen.getAllByRole("dialog")).toEqual([modal]);
+      expect(modal.isConnected && !modal.hasAttribute("data-closed")).toBe(true);
+      expect(appliedLow()).toBe(false);
+      expect(document.scrollingElement?.scrollTop ?? 0).toBe(0);
+      expect(scrollTo).not.toHaveBeenCalled();
+      await waitFor(() => expect(document.activeElement).toBe(overall));
+      // The next press on the dropdown opens its list; Engine Settings stays open.
+      fireEvent.click(overall);
+      expect(await screen.findByRole("option", { name: "High" })).toBeTruthy();
+      expect(modal.isConnected && !modal.hasAttribute("data-closed")).toBe(true);
+      fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      expect(screen.getByTestId("engine-settings-modal")).toBe(modal);
+      // Closing Engine Settings applies the change behind the blocking progress.
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await waitFor(() => expect(screen.queryByTestId("engine-settings-modal")).toBeNull());
+      await waitFor(() => expect(screen.getByTestId("scene-loading-dialog").textContent).toContain("Updating Rendering"));
+      await waitFor(() => expect(appliedLow()).toBe(true));
+      await waitFor(() => expect(handle.presentFirstFrame).toHaveBeenCalledTimes(2));
+      expect(screen.getByTestId("scene-loading-dialog").textContent).toContain("Presenting First Frame");
+      expect(ready()).toBe("false");
+      await act(async () => present());
+      await waitFor(() => expect(ready()).toBe("true"));
+    } finally {
+      documents.projectDocument = previousProject;
+      await createAppSettingsStore().update((settings) => { settings.scalability = normalizeScalabilitySettings(undefined); });
+    }
   });
 
   it("rejects stale same-handle asset completion while the replacement waits for presentation", async () => {

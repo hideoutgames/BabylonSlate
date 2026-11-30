@@ -118,7 +118,7 @@ Haptic is built with open-source software. To read the licences, open **Manage A
 
 ## Scalability
 
-Scalability belongs to the device, not to the project: a fast desktop and a phone can each draw the same project at the level they can afford. Change it in **Engine Settings > Scalability**. Like other Engine Settings, it saves at once, and open viewports and previews redraw with it.
+Scalability belongs to the device, not to the project: a fast desktop and a phone can each draw the same project at the level they can afford. Change it in **Engine Settings > Scalability**. Like other Engine Settings, it saves at once. Previews redraw with it straight away; Scene viewports update when you close **Engine Settings**, behind **Updating Rendering**, so you can keep changing settings without waiting.
 
 - A device starts at **High** in every group.
 - Editor viewports, asset previews, **Play** and **Preview Build** use this device's Scalability. A Play session that is running keeps the values it started with; the next Play uses your change.

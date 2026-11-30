@@ -52,6 +52,13 @@ function DialogOverlay({
  * Modal frame plus scrolling body. `className`, `style`, `ref` and data props
  * size and position the fixed frame, which also holds the pinned close
  * button; `bodyClassName` sets the content layout (padding, gap, flex).
+ *
+ * Local change: the frame clips (`overflow-clip`) rather than hiding overflow.
+ * It is the containing block of the body's absolutely positioned content
+ * (`sr-only` descriptions and legends), which overflows it, and an
+ * `overflow: hidden` box still scrolls programmatically: a focus or
+ * scroll-into-view inside the body would shift the whole dialog, header and
+ * all, with no way to scroll it back. Only the body scrolls.
  */
 function DialogContent({
   className,
@@ -77,7 +84,7 @@ function DialogContent({
         data-slot="dialog-content"
         aria-modal={modal ? true : undefined}
         className={cn(
-          "editor-dialog fixed top-1/2 left-1/2 z-50 flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-popover shadow-xl text-sm text-popover-foreground ring-1 ring-border duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none",
+          "editor-dialog fixed top-1/2 left-1/2 z-50 flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-clip rounded-xl bg-popover shadow-xl text-sm text-popover-foreground ring-1 ring-border duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none",
           showCloseButton && "[--dialog-close-inset:--spacing(12)]",
           className
         )}
