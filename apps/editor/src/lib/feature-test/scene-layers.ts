@@ -502,17 +502,36 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       alignment: "left",
     }),
   ], { position: [-7.32, 3.78], folderId }));
-  // The same Onest label twice: Bitmap glyphs, then MSDF from the Font's attached atlas, which stays sharp at any zoom.
-  const rendererPair = [["bitmap", "Bitmap Text", 5.94], ["msdf", "MSDF Text", 7.86]] as const;
-  for (const [renderer, label, x] of rendererPair) {
-    add(layerActor(`ft-ui-${renderer}-text`, label, [
-      ui(`ft-ui-${renderer}-text-label`, "2DTextComponent", text(refs, label, 19.2, [180, 26.4], {
-        renderer,
-        alignment: "center",
-        color: [0.92, 0.95, 1],
-      })),
-    ], { position: [x, 3.78], folderId }));
+  // Each Onest style twice, side by side: Bitmap glyphs, then MSDF from the Font's attached atlas, which stays sharp
+  // at any zoom (bold is a distance threshold and italic a shear of the one atlas).
+  const styles = [
+    ["", {}, 4.98],
+    [" Bold", { bold: true }, 4.62],
+    [" Italic", { italic: true }, 4.26],
+    [" Outline", { outline: 1.2, outlineColor: [0.1, 0.2, 0.45] }, 3.9],
+  ] as const;
+  for (const [style, extra, y] of styles) {
+    for (const [renderer, name, x] of [["bitmap", "Bitmap", 5.94], ["msdf", "MSDF", 7.86]] as const) {
+      const id = `ft-ui-${renderer}-text${style.trim() ? `-${style.trim().toLowerCase()}` : ""}`;
+      add(layerActor(id, `${name} Text${style}`, [
+        ui(`${id}-label`, "2DTextComponent", text(refs, `${name}${style}`, 16.8, [180, 24], {
+          renderer,
+          alignment: "center",
+          color: [0.92, 0.95, 1],
+          ...extra,
+        })),
+      ], { position: [x, y], folderId }));
+    }
   }
+  // MSDF with no Font of its own: it draws from the project Default Font's (Onest's) atlas.
+  add(layerActor("ft-ui-msdf-text-default-font", "MSDF Default Font Text", [
+    ui("ft-ui-msdf-text-default-font-label", "2DTextComponent", text(refs, "MSDF Default Font", 16.8, [240, 24], {
+      renderer: "msdf",
+      alignment: "center",
+      color: [0.7, 0.9, 1],
+      fontAssetGuid: null,
+    })),
+  ], { position: [6.9, 3.54], folderId }));
   // No Font of its own: the label draws with the project Default Font (Onest).
   add(layerActor("ft-ui-safe-area-label", "Safe Area Label", [
     ui("ft-ui-safe-area-label-text", "2DTextComponent", text(refs, "Safe Area", 14.4, [132, 19.2], { color: [0.7, 0.9, 1], fontAssetGuid: null })),

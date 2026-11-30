@@ -269,7 +269,7 @@ export function generateMsdfAtlas(
       spacing: [padding, padding],
     },
     common: {
-      lineHeight: round4((font.ascent - font.descent + font.lineGap) * pxPerUnit),
+      lineHeight: round4((font.ascent - font.descent) * pxPerUnit),
       base: round4(baseline),
       scaleW: size.width,
       scaleH: size.height,

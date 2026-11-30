@@ -1313,7 +1313,7 @@ describe("ContentBrowserWorkspace grid window", () => {
       await waitFor(() => expect(importFile).toHaveBeenCalledTimes(2));
       expect(msdf.generate).toHaveBeenCalledWith(
         new Uint8Array([1, 2]),
-        expect.objectContaining({ charset: "latinExtended", glyphSize: 42, distanceRange: 4, padding: 2, maxAtlasSize: 2048, weight: 400, pageName: "Body-msdf.png" }),
+        expect.objectContaining({ charset: "latinExtended", glyphSize: 42, distanceRange: 8, padding: 2, maxAtlasSize: 2048, weight: 400, pageName: "Body-msdf.png" }),
         expect.anything(),
       );
       expect(importFile).toHaveBeenLastCalledWith("project", "", "Body-msdf.json", new Uint8Array([0x7b, 0x7d]),

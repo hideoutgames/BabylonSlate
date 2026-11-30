@@ -121,3 +121,30 @@ test("the generated Onest atlas advances each character as the Bitmap path measu
     expect(Math.abs(msdf - bitmap), ch).toBeLessThan(0.5);
   }
 });
+
+test("large MSDF corners of E, L and 4 from the generated Onest atlas draw without notches, fringes or specks", async ({ browser, baseURL }, testInfo) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ baseURL, deviceScaleFactor: 1 });
+  try {
+    const page = await context.newPage();
+    await page.goto("/?test=1&textEdgeProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __textEdgeProof?: unknown }).__textEdgeProof === "function");
+    const result = await page.evaluate(() => (window as unknown as { __textEdgeProof: Proof }).__textEdgeProof({ text: "EL4", size: 60, bold: false, zoom: 2, glyph: 1, renderer: "msdf" }));
+    await testInfo.attach("text-edges-msdf-corners.png", {
+      body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(result.pixels))), contentType: "image/png",
+    });
+    // All three glyphs drew from the field.
+    expect(result.quads).toHaveLength(3);
+    expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(4000);
+    // A channel artefact at a corner shows as a grey pixel away from the edge, or as a coloured one.
+    expect(offEdge(result)).toBe(0);
+    let fringe = 0;
+    for (let index = 0; index < result.pixels.length; index += 4) {
+      const [r, g, b] = [result.pixels[index]!, result.pixels[index + 1]!, result.pixels[index + 2]!];
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 24) fringe += 1;
+    }
+    expect(fringe).toBe(0);
+  } finally {
+    await context.close();
+  }
+});

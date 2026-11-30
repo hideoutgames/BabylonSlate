@@ -9,7 +9,7 @@ and its RGB page), made from Onest-Latin-Variable.woff2 by Haptic's own MSDF
 atlas generator (packages/assets/src/msdf: fontkit 3.0.0 and a TypeScript port
 of msdfgen), deterministically, with no other input. Settings: the generator's
 defaults, which are the Font editor's Generate MSDF Atlas defaults:
-Characters Latin Extended, Glyph Size 42 px, Distance Range 4 px, Padding 2 px,
+Characters Latin Extended, Glyph Size 42 px, Distance Range 8 px, Padding 2 px,
 Maximum Atlas Size 2048, weight axis instanced at 400 (the Font's weight).
 To regenerate after a generator change, run its reproducibility test with
 HAPTIC_WRITE_ONEST_MSDF=1 (packages/assets/src/msdf/onest-msdf.test.ts).

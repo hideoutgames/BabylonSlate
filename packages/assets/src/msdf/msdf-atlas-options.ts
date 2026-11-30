@@ -21,16 +21,16 @@ export interface MsdfAtlasOptions {
 }
 
 /**
- * Defaults: Latin Extended covers what Latin-script text needs; 42 px em glyphs and a 4 px range are the
- * msdf-bmfont defaults, so a generated atlas draws as atlases made with that tool do (the outline width is a
- * fraction of the range), and Onest's Latin set fits one 512 × 512 page; 2 px padding keeps bilinear sampling of one
- * cell from reading its neighbour.
+ * Defaults: Latin Extended covers what Latin-script text needs. 42 px em glyphs (msdf-bmfont's size) with an 8 px
+ * range: the renderer clamps an outline to half the range on screen, (8 / 2) × size / 42 px, so outlines up to about
+ * 3 px at 32 px text and 1.5 px at 16 px text draw in full; the range costs atlas space (Onest's Latin set needs
+ * 1024 × 512 at 8 px, 512 × 512 at 4). 2 px padding keeps bilinear sampling of one cell from reading its neighbour.
  */
 export const DEFAULT_MSDF_ATLAS_OPTIONS: Readonly<MsdfAtlasOptions> = {
   charset: "latinExtended",
   customCharacters: "",
   glyphSize: 42,
-  distanceRange: 4,
+  distanceRange: 8,
   padding: 2,
   maxAtlasSize: 2048,
 };

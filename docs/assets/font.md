@@ -37,7 +37,7 @@ An MSDF (multi-channel signed distance field) atlas stores each glyph's outline 
 | --- | --- |
 | Characters | **Basic Latin** (letters, digits and punctuation of English), **Latin Extended** (default: the letters of European languages written in Latin script, with common punctuation, currency and maths symbols), **All Glyphs In Font**, or **Custom** with the characters you type. Characters the font lacks are skipped and listed when the atlas is done. |
 | Glyph Size | Pixels per em the glyphs are drawn at, 8 to 256. Default 42. Larger keeps finer detail and needs more atlas space. |
-| Distance Range | How far, in atlas pixels, the field reaches past each edge, 1 to 32. Default 4, as in common MSDF tools. Wider ranges allow thicker outlines. |
+| Distance Range | How far, in atlas pixels, the field reaches past each edge, 1 to 32. Default 8. An **Outline** on MSDF text can be at most half the range wide on screen, scaled from the Glyph Size to the text's Size (about 3 pixels for 32-pixel text at the defaults); a wider range allows wider outlines but makes each glyph's cell, and so the atlas, larger. |
 | Padding | Empty pixels between glyphs, 0 to 16. Default 2. |
 | Maximum Atlas Size | 512, 1024, 2048 (default) or 4096 pixels square. |
 

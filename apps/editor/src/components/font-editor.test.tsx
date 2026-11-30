@@ -231,7 +231,7 @@ describe("Font editor", () => {
     expect(fontHarness.readChunk).toHaveBeenCalledWith("font-1", "source");
     expect(fontHarness.generate).toHaveBeenCalledWith(
       new Uint8Array([0x77, 0x4f, 0x46, 0x32]),
-      expect.objectContaining({ charset: "latinExtended", glyphSize: 48, distanceRange: 4, weight: 650, italic: false, pageName: "Display-msdf.png" }),
+      expect.objectContaining({ charset: "latinExtended", glyphSize: 48, distanceRange: 8, weight: 650, italic: false, pageName: "Display-msdf.png" }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(fontHarness.importFile).toHaveBeenCalledWith(

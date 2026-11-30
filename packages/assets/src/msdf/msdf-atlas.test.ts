@@ -163,11 +163,12 @@ describe("generateMsdfAtlas", () => {
     const atlas = parse(json);
     const image = decodeRgbPng(png);
     expect(atlas.pages).toEqual(["Onest-msdf.png"]);
-    expect(atlas.distanceField).toEqual({ fieldType: "msdf", distanceRange: 4 });
+    expect(atlas.distanceField).toEqual({ fieldType: "msdf", distanceRange: 8 });
     expect(atlas.info.size).toBe(42);
     expect([atlas.common.scaleW, atlas.common.scaleH]).toEqual([image.width, image.height]);
     expect(report).toMatchObject({ glyphCount: atlas.chars.length, missing: [], width: image.width, height: image.height, instance: { wght: 400 } });
-    // Onest at 400: hhea ascent 970 and descent -305 of 1000 units, no line gap; "H" advances 727 units.
+    // Onest at 400: hhea ascent 970 and descent -305 of 1000 units, the line box the browser reports (no line gap);
+    // "H" advances 727 units, kept fractional.
     expect(atlas.common.base).toBeCloseTo(970 * 42 / 1000, 3);
     expect(atlas.common.lineHeight).toBeCloseTo(1275 * 42 / 1000, 3);
     expect(char(atlas, "H").xadvance).toBeCloseTo(727 * 42 / 1000, 3);
@@ -197,8 +198,8 @@ describe("generateMsdfAtlas", () => {
     const stemX = h.x - h.xoffset + Math.round(130 * 42 / 1000), lowY = h.y + Math.round(atlas.common.base - h.yoffset - 150 * 42 / 1000);
     expect(medianAt(stemX, lowY)).toBeGreaterThan(160);
     expect(medianAt(h.x + Math.round(h.width / 2), h.y + Math.round(h.height / 4))).toBeLessThan(96);
-    // The cell's top is the ink top plus half the range, rounded out to a whole pixel: 29.7 + 2 → 33.
-    expect(atlas.common.base - h.yoffset).toBeCloseTo(33, 6);
+    // The cell's top is the ink top plus half the range, rounded out to a whole pixel: 29.7 + 4 → 35.
+    expect(atlas.common.base - h.yoffset).toBeCloseTo(35, 6);
   });
 
   it("gives the same bytes for the same font and options", () => {
