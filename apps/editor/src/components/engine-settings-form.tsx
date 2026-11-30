@@ -12,6 +12,7 @@ import { MacSigningSettings } from "./mac-signing-settings";
 import { AndroidPackagingSettings } from "./android-packaging-settings";
 import { IosSigningSettings } from "./ios-signing-settings";
 import { EngineScalabilitySettings } from "./engine-scalability-settings";
+import type { AntiAliasingMethod } from "@haptic/core";
 import { LabelHint, NumberField, SelectableText } from "@haptic/editor-kit";
 import { getBuildIdentity } from "../lib/build-identity";
 import {
@@ -256,12 +257,15 @@ export function EngineSettingsForm({
   onChange,
   categoryId,
   projectPixelated = false,
+  projectAntiAliasingMethod,
 }: {
   settings: EngineSettings;
   onChange: (patch: Partial<EngineSettings>) => void | Promise<void>;
   categoryId: EngineSettingsCategoryId;
   /** The open project's Upscaling is Pixelated, which the Scalability page notes. */
   projectPixelated?: boolean;
+  /** The open project's Anti-Aliasing Method, which the Scalability page notes when quality has no effect. */
+  projectAntiAliasingMethod?: AntiAliasingMethod;
 }) {
   const identity = getBuildIdentity();
   return (
@@ -412,7 +416,7 @@ export function EngineSettingsForm({
       ) : null}
 
       {categoryId === "scalability" ? (
-        <EngineScalabilitySettings scalability={settings.scalability} pixelated={projectPixelated}
+        <EngineScalabilitySettings scalability={settings.scalability} pixelated={projectPixelated} antiAliasingMethod={projectAntiAliasingMethod}
           onChange={(scalability) => void onChange({ scalability })} />
       ) : null}
 
@@ -465,7 +469,7 @@ export function EngineSettingsForm({
         </SettingsSection>
         <SettingsSection id="culling" title="Culling">
           <Field orientation="horizontal" className="settings-field">
-            <LabelHint hint="Skips objects hidden behind solid shapes in Scene viewports; Play and packaged games follow Scalability's Occlusion Culling.">
+            <LabelHint hint="Skips objects hidden behind solid shapes in Scene viewports; Play and packaged games follow the project's Occlusion Culling.">
               <FieldLabel htmlFor="setting-viewport-occlusion-culling">
                 Occlusion Culling
               </FieldLabel>

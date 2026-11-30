@@ -2,6 +2,7 @@ import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
+  normalizeShadowProjectSettings,
   normalizeShadowSettings,
   type ShadowOverrides,
 } from "@haptic/core";
@@ -164,4 +165,32 @@ it("switches Reflection Shadows for the project, which leaves its level Custom, 
   fireEvent.click(toggle());
   await waitFor(() => expect(written.at(-1)).toEqual({ reflections: false }));
   expect(toggle().getAttribute("aria-checked")).toBe("false");
+});
+it("edits the project's shadow defaults alone, with no level to make Custom", async () => {
+  const written: ShadowOverrides[] = [];
+  function ProjectFields() {
+    const [project, setProject] = useState(() => normalizeShadowProjectSettings(undefined));
+    return <ShadowSettingsFields project={project}
+      onChange={(next) => { written.push(next); setProject(normalizeShadowProjectSettings(next)); }} />;
+  }
+  render(<ProjectFields />);
+  expect(screen.getByTestId("project-shadow-settings")).toBeTruthy();
+  expect(screen.queryByLabelText("Shadow Distance")).toBeNull();
+  expect(screen.queryByLabelText("Shadow Filter Quality")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Shadow Filter"));
+  const pcss = await screen.findByRole("option", { name: "Contact Hardening (PCSS)" });
+  fireEvent.pointerDown(pcss);
+  fireEvent.click(pcss);
+  await waitFor(() => expect(written.at(-1)).toEqual({ filter: "pcss", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 }));
+  fireEvent.click(screen.getByRole("switch", { name: "Automatic Shadow Bias" }));
+  await waitFor(() => expect(written.at(-1)).toMatchObject({ filter: "pcss", autoBias: false }));
+  expect(written.at(-1)).not.toHaveProperty("preset");
+});
+it("never writes the project's fields into this device's Shadows", () => {
+  const written: ShadowOverrides[] = [];
+  render(<ShadowSettingsFields device={normalizeShadowSettings({ profile: "high", filter: "pcss" })} onChange={(next) => written.push(next)} />);
+  expect(screen.queryByLabelText("Shadow Filter")).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: "Reflection Shadows" }));
+  expect(written.at(-1)).toMatchObject({ reflections: true, preset: "custom" });
+  for (const key of ["filter", "softness", "autoBias", "depthBias", "normalBias", "fadeFraction"]) expect(written.at(-1)).not.toHaveProperty(key);
 });

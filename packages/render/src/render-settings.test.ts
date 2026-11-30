@@ -14,6 +14,7 @@ import {
   allowSceneScreenShadows, sceneMultisampleCount, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, updateSceneRenderingSettings, pinFullRenderQuality,
   resolveSceneRenderingQuality,
 } from "./render-settings";
+import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { onSceneReadinessDirty } from "./scene-readiness-signal";
 
 const engines: NullEngine[] = [];
@@ -282,7 +283,7 @@ it("multisamples a world view's scene pass at the tier's Anti-Aliasing, within t
   engine.getCaps().maxMSAASamples = 4;
   const state = sceneRenderingSettings(scene);
   const mode = (antiAliasing: "msaa4" | "msaa2" | "fxaa" | "off") => {
-    state.qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing });
+    requestSceneAntiAliasingMode(scene, antiAliasing);
     updateSceneRenderingSettings(scene);
     return { samples: sceneMultisampleCount(scene), fxaa: state.effectsPlan?.fxaa ?? false, key: state.effectsKey };
   };
@@ -312,7 +313,7 @@ it("plans no FSR upscale and no anti-aliasing under Upscaling Pixelated, whateve
   allowSceneScreenShadows(scene, () => false);
   const fsr = { ...DEFAULT_RENDER_EFFECTS, upscaling: { enabled: true, renderScale: 0.67, sharpness: 0.2 } };
   const plan = (upscaling: "smooth" | "pixelated", antiAliasing: "msaa4" | "fxaa") => {
-    state.qualityOverrides = qualitySettingPatch("postprocessing", { antiAliasing });
+    requestSceneAntiAliasingMode(scene, antiAliasing);
     updateSceneRenderingSettings(scene, { effects: DEFAULT_RENDER_EFFECTS, customResolution: true, upscaling }, undefined, undefined, undefined,
       { upscaling: { enabled: true } });
     return { samples: sceneMultisampleCount(scene), fxaa: state.effectsPlan?.fxaa ?? false, upscale: state.effectsPlan?.upscale != null };
@@ -327,6 +328,55 @@ it("plans no FSR upscale and no anti-aliasing under Upscaling Pixelated, whateve
   expect(state.effectsPlan?.upscale).not.toBeNull();
   updateSceneRenderingSettings(scene, { effects: fsr, customResolution: true, upscaling: "pixelated" });
   expect(state.effectsPlan?.upscale ?? null).toBeNull();
+});
+
+it("draws the project's Anti-Aliasing Method at the device's quality, and plans again when either changes", () => {
+  const scene = fixture();
+  scene.getEngine().getCaps().maxMSAASamples = 4;
+  allowSceneScreenShadows(scene, () => false);
+  const state = sceneRenderingSettings(scene);
+  const draw = (method: "msaa" | "fxaa" | "off", antiAliasingQuality: "low" | "medium" | "high") => {
+    updateSceneRenderingSettings(scene, { antiAliasing: { method }, quality: normalizeRenderingQuality({ postprocessing: { antiAliasingQuality } }) });
+    return [sceneMultisampleCount(scene), state.effectsPlan?.fxaa ?? false];
+  };
+  const matrix = Object.fromEntries((["msaa", "fxaa", "off"] as const).map((method) =>
+    [method, (["low", "medium", "high"] as const).map((quality) => draw(method, quality))]));
+  expect(matrix).toEqual({
+    msaa: [[1, true], [2, false], [4, false]],
+    fxaa: [[1, true], [1, true], [1, true]],
+    off: [[1, false], [1, false], [1, false]],
+  });
+  // A change of either input is a new prepared graph; one that draws the same is not.
+  draw("msaa", "medium");
+  const msaa2 = state.effectsKey;
+  draw("msaa", "high");
+  expect(state.effectsKey).not.toBe(msaa2);
+  draw("fxaa", "high");
+  const fxaa = state.effectsKey;
+  draw("fxaa", "low");
+  expect(state.effectsKey).toBe(fxaa);
+  // The session's method (a project-owned override) wins over the project's.
+  state.runtimeOverrides = { antiAliasing: { method: "msaa" } };
+  draw("off", "high");
+  expect(sceneMultisampleCount(scene)).toBe(4);
+});
+
+it("takes Occlusion Culling and the shadow look from the project, under a Scene's and the session's overrides", () => {
+  const scene = fixture();
+  const state = sceneRenderingSettings(scene);
+  const project = normalizeRenderSettings({ occlusionCulling: false, shadows: { filter: "pcss", softness: 0.3, normalBias: 0.02 } });
+  updateSceneRenderingSettings(scene, project, undefined, {});
+  expect(state.occlusionCulling).toBe(false);
+  expect(state.shadows).toMatchObject({ filter: "pcss", softness: 0.3, normalBias: 0.02 });
+  // The Scene's override layers on the project's default, field by field.
+  updateSceneRenderingSettings(scene, undefined, undefined, { softness: 0.6 });
+  expect(state.shadows).toMatchObject({ filter: "pcss", softness: 0.6, normalBias: 0.02 });
+  // The session's (Set Shadow Appearance, Set Occlusion Culling) over both; a quality tier reaches neither.
+  state.runtimeOverrides = { occlusionCulling: true, shadows: { softness: 0.9, filter: "pcf" } };
+  state.qualityOverrides = qualityPresetPatch("ultra");
+  updateSceneRenderingSettings(scene);
+  expect(state.occlusionCulling).toBe(true);
+  expect(state.shadows).toMatchObject({ filter: "pcf", softness: 0.9, normalBias: 0.02, preset: "ultra" });
 });
 
 it("tells listeners of each render-mode change once, after the plan is current, and of nothing else", () => {

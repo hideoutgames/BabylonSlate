@@ -145,7 +145,7 @@ describe("Play quality changes", () => {
       }
       return peak;
     };
-    /** A console line as the Play console runs it: `quality …` through the session, `postprocessing` to the renderer. */
+    /** A console line as the Play console runs it: `quality …` and `antialiasing method` through the session, `postprocessing` to the renderer. */
     const run = (line: string) => {
       const [name, ...words] = line.split(" ");
       if (name === "postprocessing") {
@@ -154,6 +154,10 @@ describe("Play quality changes", () => {
       }
       if (name === "worlddebug") {
         play.applyCommand({ type: "setWorldDebug", part: words[0] as WorldDebugPart, enabled: words[1] === "on" });
+        return;
+      }
+      if (name === "antialiasing") {
+        expect(session.executeAntiAliasingMethod(words[1]).success, line).toBe(true);
         return;
       }
       const group = QUALITY_GROUPS.includes(words[0] as QualityGroup) ? words.shift() as QualityGroup : undefined;
@@ -276,13 +280,13 @@ describe("Play quality changes", () => {
     };
     // The Profile's order: each step, then `quality reset` and the step's own restore. A session quality change
     // retains the replaced graph until its replacement presents; a post-processing switch replaces it at once.
-    await step("MSAA off", ["quality postprocessing antialiasing off"]);
+    await step("MSAA off", ["antialiasing method off"]);
     await step("MSAA restore", ["quality reset"]);
     await step("post off", ["postprocessing off"]);
     await step("post restore", ["quality reset", "postprocessing on"]);
     await step("shadows medium", ["quality shadows medium"]);
     await step("shadows restore", ["quality reset"]);
-    await step("MSAA and post off", ["quality postprocessing antialiasing off", "postprocessing off"]);
+    await step("MSAA and post off", ["antialiasing method off", "postprocessing off"]);
     await step("MSAA and post restore", ["quality reset", "postprocessing on"]);
     // 23 at High: the 14 the view's graph allocates (multisampled scene colour and depth, geometry buffers, the spatial
     // stages' and bloom's targets, of which ambient occlusion's single-channel march and blur take a pair of their own

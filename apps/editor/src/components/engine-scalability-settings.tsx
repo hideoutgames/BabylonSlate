@@ -1,4 +1,4 @@
-import { normalizeShadowSettings, type ScalabilitySettings } from "@haptic/core";
+import { normalizeShadowScalabilitySettings, type AntiAliasingMethod, type ScalabilitySettings } from "@haptic/core";
 import { RenderQualityFields } from "./render-quality-fields";
 import { SettingsSection } from "./settings-section";
 import { ShadowSettingsFields } from "./shadow-settings-fields";
@@ -6,26 +6,30 @@ import { ShadowSettingsFields } from "./shadow-settings-fields";
 /**
  * Engine Settings → Scalability: this device's quality presets, every group's fields and its Shadows. The editor's
  * viewports and previews, Play and Preview Build use them, and packaging bakes them into the game as its starting
- * values. Edits save at once, as every Engine Setting does.
+ * values. Edits save at once, as every Engine Setting does. What the project decides (its Anti-Aliasing Method, shadow
+ * look and Occlusion Culling) is in Project Settings → Rendering.
  */
 export function EngineScalabilitySettings({
   scalability,
   onChange,
   pixelated = false,
+  antiAliasingMethod,
 }: {
   scalability: ScalabilitySettings;
   onChange: (scalability: ScalabilitySettings) => void;
-  /** The open project's Upscaling is Pixelated (its notes under Resolution Scale and Anti-Aliasing). */
+  /** The open project's Upscaling is Pixelated (its note under Resolution Scale). */
   pixelated?: boolean;
+  /** The open project's Anti-Aliasing Method, which decides whether Anti-Aliasing Quality has an effect. */
+  antiAliasingMethod?: AntiAliasingMethod;
 }) {
   return (
     <>
       <SettingsSection id="quality" title="Quality">
-        <RenderQualityFields hideTitle settings={scalability} pixelated={pixelated} onChange={onChange} />
+        <RenderQualityFields hideTitle settings={scalability} pixelated={pixelated} antiAliasingMethod={antiAliasingMethod} onChange={onChange} />
       </SettingsSection>
       <SettingsSection id="shadows" title="Shadows">
         <ShadowSettingsFields hideTitle device={scalability.shadows}
-          onChange={(shadows) => onChange({ ...scalability, shadows: normalizeShadowSettings(shadows) })} />
+          onChange={(shadows) => onChange({ ...scalability, shadows: normalizeShadowScalabilitySettings(shadows) })} />
       </SettingsSection>
     </>
   );

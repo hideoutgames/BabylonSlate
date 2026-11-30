@@ -46,7 +46,7 @@ async function drawStreet(engine: AbstractEngine, pooled: boolean) {
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     const occlusionSetting = (occlusionCulling: boolean) => setSceneRenderSettings(scene, {
-      quality: normalizeRenderingQuality({ geometry: { occlusionCulling } }), shadows: normalizeShadowSettings({}),
+      occlusionCulling, quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({}),
     });
     occlusionSetting(false);
     allowSceneOcclusionCulling(scene, "setting");

@@ -38,6 +38,26 @@ describe("scalability nodes", () => {
   });
 
   it.each([
+    ["scalability.setAntiAliasingQuality", { "default:quality": "low" },
+      { kind: "patch", render: { quality: { postprocessing: { antiAliasingQuality: "low" } } } }],
+    ["scalability.setAntiAliasingMethod", { "default:method": "off" }, { kind: "patch", render: { antiAliasing: { method: "off" } } }],
+    ["scalability.setOcclusionCulling", { "default:enabled": false }, { kind: "patch", render: { occlusionCulling: false } }],
+  ] as const)("%s requests its setting where the session keeps it", (typeId, properties, expected) => {
+    const requests: unknown[] = [];
+    runBeginPlay([["set", typeId, properties]], [["begin", "execOut", "set", "execIn"]],
+      { requestScalability: (request: unknown) => requests.push(request) });
+    expect(requests).toEqual([expected]);
+  });
+
+  it("Set Anti-Aliasing Quality and Method default to the highest quality and MSAA", () => {
+    const registry = createDefaultNodeRegistry();
+    const defaultOf = (typeId: string, pin: string) => registry.get(typeId)!.pins({}).find((entry) => entry.id === pin)?.defaultValue;
+    expect(defaultOf("scalability.setAntiAliasingQuality", "quality")).toBe("high");
+    expect(defaultOf("scalability.setAntiAliasingMethod", "method")).toBe("msaa");
+    expect(registry.get("scalability.setAntiAliasing")).toBeUndefined();
+  });
+
+  it.each([
     ["scalability.setVignetteColor", (request: { render: { effects: { vignette: { color: unknown } } } }) => request.render.effects.vignette.color],
     ["scalability.setCelOutlines", (request: { render: { cel: { outlineColor: unknown } } }) => request.render.cel.outlineColor],
   ] as const)("%s sends the RGB of one read of a changing Color", (typeId, colorOf) => {

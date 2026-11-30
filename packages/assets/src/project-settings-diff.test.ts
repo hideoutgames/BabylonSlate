@@ -95,13 +95,25 @@ describe("diffProjectVersions", () => {
     expect(groups.find((group) => group.id === "audio")?.status).toBe("unchanged");
   });
 
-  it("shows no Scalability or Shadows, which belong to the device, even in a file that still stores them", () => {
+  it("shows no Scalability or device Shadows, which belong to the device, even in a file that still stores them", () => {
     const stored = manifest({ settings: { render: { quality: { resolution: { scale: 0.5 } }, shadows: { enabled: false, distance: 12 } } } });
     const result = diff(manifest(), stored);
     expect(result.status).toBe("unchanged");
     expect(changes(result)).toEqual([]);
     const ids = PROJECT_SETTING_ROWS.map((spec) => (spec.kind === "value" ? spec.id : spec.key));
-    expect(ids.filter((id) => /^(quality\.|render\.quality|render\.shadows)/.test(id))).toEqual([]);
+    expect(ids.filter((id) => /^(quality\.|render\.quality)/.test(id))).toEqual([]);
+  });
+
+  it("shows the project's Anti-Aliasing Method, Occlusion Culling and shadow defaults as the dialog shows them", () => {
+    const result = diff(manifest(), manifest({ settings: { render: {
+      antiAliasing: { method: "fxaa" }, occlusionCulling: false, shadows: { filter: "pcss", fadeFraction: 0.2 },
+    } } }));
+    expect(changes(result)).toEqual([
+      ["rendering", "Anti-Aliasing Method", "MSAA", "FXAA"],
+      ["rendering", "Occlusion Culling", "On", "Off"],
+      ["rendering", "Shadow Filter", "PCF", "Contact Hardening (PCSS)"],
+      ["rendering", "Shadow Distance Fade", "0.1", "0.2"],
+    ]);
   });
 
   it("shows the project's name, version and appearance, an absent appearance as the default one", () => {

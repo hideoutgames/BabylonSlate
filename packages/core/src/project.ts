@@ -6,6 +6,8 @@ import { normalizeCelShadingSettings, type CelShadingSettings, type RenderMode }
 import { normalizeEnvironmentLightingSettings, type EnvironmentLightingSettings } from "./environment-lighting";
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffectsSettings } from "./render-effects";
 import { normalizeWaterProjectSettings, type WaterProjectSettings } from "./water-settings";
+import { DEFAULT_ANTI_ALIASING_METHOD, isAntiAliasingMethod, type AntiAliasingMethod } from "./render-quality";
+import { normalizeShadowProjectSettings, type ShadowProjectSettings } from "./shadows";
 import type { ProjectAppearance } from "./project-appearance";
 import { normalizeTagContainer, type TagContainer } from "./tags";
 import { normalizeTagRegistry, type TagRegistry } from "./tags";
@@ -148,6 +150,22 @@ export interface RenderProjectSettings {
    * option, so the project's Engine (editor, Play, Preview Build, exported player) is built with it. Off when missing.
    */
   largeWorldRendering?: boolean;
+  /**
+   * Anti-Aliasing Method: which technique smooths the world view's edges. A device's Scalability decides how much it
+   * may cost (its Anti-Aliasing Quality), and the two resolve to what draws in `resolveAntiAliasingMode`.
+   */
+  antiAliasing?: AntiAliasingProjectSettings;
+  /**
+   * The project's shadow defaults: filter, contact hardening, bias and distance fade (`SHADOW_PROJECT_FIELDS`). A
+   * device's Scalability holds every other shadow field; a Scene's Shadows overrides layer on both.
+   */
+  shadows?: ShadowProjectSettings;
+  /** Occlusion Culling: Play and the packaged game leave out meshes wholly hidden behind occluders. On when missing. */
+  occlusionCulling?: boolean;
+}
+
+export interface AntiAliasingProjectSettings {
+  method: AntiAliasingMethod;
 }
 
 export type RenderUpscaling = "smooth" | "pixelated";
@@ -168,6 +186,9 @@ export const DEFAULT_RENDER_PROJECT_SETTINGS: RenderProjectSettings = {
   blackBars: false,
   upscaling: "smooth",
   largeWorldRendering: false,
+  antiAliasing: { method: DEFAULT_ANTI_ALIASING_METHOD },
+  shadows: normalizeShadowProjectSettings(undefined),
+  occlusionCulling: true,
 };
 
 /** New projects start with 1920×1080 custom resolution and Black Bars off (fill). */
@@ -809,6 +830,11 @@ export function normalizeRenderProjectSettings(input: unknown): RenderProjectSet
     blackBars: value?.blackBars === true,
     upscaling: value?.upscaling === "pixelated" ? "pixelated" : "smooth",
     largeWorldRendering: value?.largeWorldRendering === true,
+    antiAliasing: {
+      method: isAntiAliasingMethod(value?.antiAliasing?.method) ? value.antiAliasing.method : DEFAULT_ANTI_ALIASING_METHOD,
+    },
+    shadows: normalizeShadowProjectSettings(value?.shadows),
+    occlusionCulling: value?.occlusionCulling !== false,
   };
 }
 
@@ -1032,7 +1058,9 @@ export const PIXEL_ART_DESIGN_SIZES = [
 /**
  * Create Project's Pixel Art Optimized: Pixel-Perfect Mode with Nearest Texture Filtering, Custom Resolution with
  * Upscaling Pixelated (Black Bars as chosen: off extends the view to fill the window), which draws without
- * Anti-Aliasing whatever the device's Scalability, so edges stay on the pixel grid. All stay ordinary settings.
+ * Anti-Aliasing whatever the project's Anti-Aliasing Method and the device's Scalability, so edges stay on the pixel
+ * grid. The method keeps its default, so switching Upscaling back to Smooth smooths edges again. All stay ordinary
+ * settings.
  */
 export function pixelArtProjectSettings(settings: ProjectSettings): ProjectSettings {
   const render: RenderProjectSettings = { ...settings.render, customResolution: true, upscaling: "pixelated" };

@@ -1,7 +1,7 @@
 import { normalizePlayFrameCap } from "./project";
 import { normalizeRenderSettings, type RenderSettings } from "./scalability-settings";
-import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALITY_GROUPS, isQualityLevel, WATER_REFLECTION_MODES, WATER_SHADING_DETAILS, type QualityGroup, type QualityOverrides } from "./render-quality";
-import { SHADOW_FIRST_CASCADE_SCALES, type ShadowOverrides } from "./shadows";
+import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALITY_GROUPS, isQualityLevel, WATER_REFLECTION_MODES, WATER_SHADING_DETAILS, ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, isAntiAliasingMethod, type QualityGroup, type QualityOverrides } from "./render-quality";
+import { SHADOW_FIRST_CASCADE_SCALES, splitShadowOverrides, type ShadowOverrides } from "./shadows";
 import { MIRROR_REFLECTS } from "./mirror";
 import { normalizeCelShadingOverrides, normalizeCelShadingSettings, type CelShadingOverrides } from "./cel-shading";
 import { normalizeEnvironmentLightingOverrides, type EnvironmentLightingOverrides } from "./environment-lighting";
@@ -49,6 +49,7 @@ const ENUMS: Record<string, readonly unknown[]> = {
   "shadows.localLightMode": ["auto", "manual"], "quality.lighting.localLightMode": ["auto", "manual"],
   "quality.water.shadingDetail": WATER_SHADING_DETAILS, "quality.water.reflections": WATER_REFLECTION_MODES,
   "quality.geometry.mirrorReflections": MIRROR_REFLECTS,
+  "antiAliasing.method": ANTI_ALIASING_METHODS, "quality.postprocessing.antiAliasingQuality": ANTI_ALIASING_QUALITIES,
   "effects.colorPipeline.mode": ["displaySpace", "sceneLinear"],
   "effects.toneMapping": ["none", "standard", "aces", "neutral"],
 };
@@ -59,7 +60,7 @@ const LIVE_FIELDS = new Set([
   "cel.outlineDistanceFadeEnabled", "cel.outlineFadeStart", "cel.outlineFadeEnd",
   "shadows.softness", "shadows.autoBias", "shadows.depthBias", "shadows.normalBias",
   "quality.textures.anisotropy", "quality.textures.byteBudget",
-  "quality.geometry.autoLod", "quality.geometry.lodDistanceScale", "quality.geometry.occlusionCulling",
+  "quality.geometry.autoLod", "quality.geometry.lodDistanceScale", "occlusionCulling",
   "quality.geometry.mirrorReflections",
   "environmentLighting.enabled", "environmentLighting.intensity", "environmentLighting.rotationYDegrees",
   "environmentLighting.celStrength",
@@ -143,9 +144,16 @@ export class ScalabilitySession {
     this.scene = structuredClone(scene);
     this.quality = new RenderingQualitySession(this.start.render, scene.shadowOverrides);
   }
+  /**
+   * The session's overrides. `shadows` holds both kinds: the project's shadow fields (`SHADOW_PROJECT_FIELDS`), kept
+   * with the other project-owned overrides, and the device's, kept with the quality groups; readers split them again
+   * with `splitShadowOverrides`.
+   */
   get overrides(): RenderSettingsPatch {
     const { shadows, ...quality } = this.quality.overrides;
-    return { ...structuredClone(this.visualOverrides), ...(shadows ? { shadows: structuredClone(shadows) } : {}),
+    const projectShadows = this.visualOverrides.shadows;
+    const allShadows = projectShadows || shadows ? { ...structuredClone(projectShadows), ...structuredClone(shadows) } : undefined;
+    return { ...structuredClone(this.visualOverrides), ...(allShadows ? { shadows: allShadows } : {}),
       ...(Object.keys(quality).length ? { quality: structuredClone(quality) } : {}) };
   }
   get requested(): RuntimeRenderingSettings {
@@ -156,7 +164,8 @@ export class ScalabilitySession {
       effects: normalizeRenderEffectsOverrides(this.scene.effectsOverrides),
     });
     const render = mergeRenderSettings(inherited, this.visualOverrides);
-    return { render: { ...render, cel: normalizeCelShadingSettings(render.cel), shadows, quality },
+    // A session value of a project shadow field wins over the Scene's, as the Scene's wins over the project's.
+    return { render: { ...render, cel: normalizeCelShadingSettings(render.cel), shadows: { ...shadows, ...this.visualOverrides.shadows }, quality },
       frameCap: this.frameCapOverride ?? this.start.frameCap };
   }
   snapshot(): ScalabilitySnapshot {
@@ -200,9 +209,13 @@ export class ScalabilitySession {
       const patch = request.render ?? {};
       const normalized = normalizeRenderSettings(mergeRenderSettings(before.render, patch));
       const selected = selectedFields(patch as Record<string, unknown>, normalized as unknown as Record<string, unknown>) as RenderSettingsPatch;
-      const { quality, shadows, ...visual } = selected;
-      this.visualOverrides = mergeRenderSettings(this.visualOverrides, visual);
-      const qualityPatch: QualityOverrides = { ...quality, ...(shadows ? { shadows } : {}) };
+      const { quality, shadows: allShadows, ...visual } = selected;
+      // The project's shadow fields are session overrides of the project's values, as Anti-Aliasing Method is: a
+      // quality preset or group reset leaves them, and they never mark the Shadows level Custom.
+      const { project: projectShadows, scalability: shadows } = splitShadowOverrides(allShadows as ShadowOverrides | undefined);
+      this.visualOverrides = mergeRenderSettings(this.visualOverrides,
+        Object.keys(projectShadows).length ? { ...visual, shadows: projectShadows } : visual);
+      const qualityPatch: QualityOverrides = { ...quality, ...(Object.keys(shadows).length ? { shadows } : {}) };
       for (const group of QUALITY_GROUPS) if (qualityPatch[group])
         Object.assign(this.quality.overrides, qualitySettingPatch(group, { ...this.quality.overrides[group], ...qualityPatch[group] }));
       if (request.frameCap !== undefined) this.frameCapOverride = request.frameCap;
@@ -211,13 +224,46 @@ export class ScalabilitySession {
     } else return this.rejected("unsupported", "Unknown scalability request.");
     return this.publish(before, "Waiting for the renderer.", previousOverrides);
   }
-  /** Console parsing stays here; graph nodes call request() directly. */
+  /**
+   * Console parsing stays here; graph nodes call request() directly. `quality geometry occlusion on|off` overrides the
+   * project's Occlusion Culling for the session; `quality reset` (and `quality geometry reset`) drops that override, and
+   * `quality reset` also the Anti-Aliasing Method's (`antialiasing method`), so a reset returns what the console set.
+   */
   executeQuality(group?: QualityGroup, choice?: string, value?: string): { success: boolean; output: string } {
     const before = this.requested;
     const previous = this.overrides;
+    if (group === "geometry" && choice === "occlusion") {
+      if (value !== "on" && value !== "off") return { success: false, output: "Invalid quality setting or value" };
+      this.visualOverrides = { ...this.visualOverrides, occlusionCulling: value === "on" };
+      this.publish(before, "Waiting for the renderer.", previous);
+      return { success: true, output: `quality geometry occlusion ${this.requested.render.occlusionCulling !== false ? "on" : "off"}` };
+    }
     const response = this.quality.execute(group, choice, value);
+    if (response.success && choice === "reset" && (group === undefined || group === "geometry")) {
+      const rest = { ...this.visualOverrides };
+      delete rest.occlusionCulling;
+      if (group === undefined) delete rest.antiAliasing;
+      this.visualOverrides = rest;
+    }
     if (response.success) this.publish(before, "Waiting for the renderer.", previous);
     return response;
+  }
+  /**
+   * `antialiasing method [msaa|fxaa|off|reset]`: the session's Anti-Aliasing Method, over the project's; `reset` returns
+   * to the project's. Bare, it prints the method the session requests.
+   */
+  executeAntiAliasingMethod(value?: string): { success: boolean; output: string } {
+    if (value !== undefined) {
+      const lower = value.toLowerCase();
+      if (lower !== "reset" && !isAntiAliasingMethod(lower)) return { success: false, output: "Anti-aliasing method must be msaa, fxaa, off or reset" };
+      const before = this.requested;
+      const previous = this.overrides;
+      const rest = { ...this.visualOverrides };
+      delete rest.antiAliasing;
+      this.visualOverrides = lower === "reset" ? rest : { ...rest, antiAliasing: { method: lower as typeof ANTI_ALIASING_METHODS[number] } };
+      this.publish(before, "Waiting for the renderer.", previous);
+    }
+    return { success: true, output: `antialiasing method ${this.requested.render.antiAliasing?.method ?? "msaa"}` };
   }
   /** Ignore stale asynchronous completions and duplicates; only ready frames advance effective values. */
   acknowledge(ack: ScalabilityAcknowledgement): boolean {

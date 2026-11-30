@@ -46,14 +46,31 @@ export interface ShadowSettings {
 export type ShadowOverrides = Partial<ShadowSettings>;
 export type ShadowFirstCascadeScale = 1 | 2;
 export const SHADOW_FIRST_CASCADE_SCALES: readonly ShadowFirstCascadeScale[] = [1, 2];
-const SHADOW_PROFILE_COMMON = {
-  enabled: true,
-  fadeFraction: 0.1,
+/**
+ * The shadow fields a project decides (Project Settings → Rendering → Shadows), never a device's Scalability: how
+ * shadows look and fit the project's content, whatever they cost. No quality level sets them. A Scene overrides them as
+ * it overrides the Scalability fields, so a Scene's value is its override, else the project's.
+ */
+export const SHADOW_PROJECT_FIELDS = ["filter", "softness", "autoBias", "depthBias", "normalBias", "fadeFraction"] as const;
+export type ShadowProjectField = (typeof SHADOW_PROJECT_FIELDS)[number];
+const SHADOW_PROJECT_FIELD_SET: ReadonlySet<string> = new Set(SHADOW_PROJECT_FIELDS);
+export function isShadowProjectField(key: string): key is ShadowProjectField {
+  return SHADOW_PROJECT_FIELD_SET.has(key);
+}
+/** The project's shadow defaults (`RenderProjectSettings.shadows`). */
+export type ShadowProjectSettings = Pick<ShadowSettings, ShadowProjectField>;
+/** A device's Shadows (`ScalabilitySettings.shadows`): every field but the project's. */
+export type ShadowScalabilitySettings = Omit<ShadowSettings, ShadowProjectField>;
+export const DEFAULT_SHADOW_PROJECT_SETTINGS: Readonly<ShadowProjectSettings> = {
   filter: "pcf",
   softness: 0.05,
   autoBias: true,
   depthBias: 0.0001,
   normalBias: 0.005,
+  fadeFraction: 0.1,
+};
+const SHADOW_PROFILE_COMMON = {
+  enabled: true,
   localLightMode: "auto",
   firstCascadeScale: 1,
 } as const;
@@ -104,10 +121,12 @@ export const SHADOW_PROFILES = {
   },
 } as const satisfies Record<
   ShadowProfile,
-  Omit<ShadowSettings, "profile" | "preset">
+  Omit<ShadowScalabilitySettings, "profile" | "preset">
 >;
+/** The Medium level with the project defaults: what shadows resolve to when nothing else is given. */
 export const DEFAULT_SHADOW_SETTINGS: Readonly<ShadowSettings> = {
   profile: "medium",
+  ...DEFAULT_SHADOW_PROJECT_SETTINGS,
   ...SHADOW_PROFILES.medium,
 };
 export const SHADOW_LIMITS = {
@@ -227,6 +246,28 @@ export function normalizeShadowSettings(value: unknown): ShadowSettings {
         ) ?? "custom");
   return settings;
 }
+/** The project's shadow defaults from a project's shadow block, or a whole one: a missing field takes its default. */
+export function normalizeShadowProjectSettings(value: unknown): ShadowProjectSettings {
+  return { ...DEFAULT_SHADOW_PROJECT_SETTINGS, ...splitShadowOverrides(normalizeShadowOverrides(value)).project };
+}
+
+/** The fields of `overrides` a project decides (`project`), and those a device's Scalability decides (`scalability`). */
+export function splitShadowOverrides(overrides: ShadowOverrides | undefined): {
+  project: Partial<ShadowProjectSettings>;
+  scalability: Partial<ShadowScalabilitySettings>;
+} {
+  const project: Record<string, unknown> = {};
+  const scalability: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(overrides ?? {}))
+    (isShadowProjectField(key) ? project : scalability)[key] = value;
+  return { project: project as Partial<ShadowProjectSettings>, scalability: scalability as Partial<ShadowScalabilitySettings> };
+}
+
+/** A device's Shadows: `normalizeShadowSettings` without the project's fields, which a device never stores. */
+export function normalizeShadowScalabilitySettings(value: unknown): ShadowScalabilitySettings {
+  return splitShadowOverrides(normalizeShadowSettings(value)).scalability as ShadowScalabilitySettings;
+}
+
 export function resolveShadowSettings(
   project?: ShadowOverrides,
   scene?: ShadowOverrides,

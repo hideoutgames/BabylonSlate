@@ -12,10 +12,12 @@ import {
   normalizeShadowSettings,
   normalizeRenderingQuality,
   normalizeFocusNavigationSettings,
+  normalizeRenderProjectSettings,
   normalizeRenderSettings,
   QUALITY_GROUPS,
   qualityGroupLabel,
   qualityPresetPatch,
+  resolveAntiAliasingMode,
   resolveRenderingQuality,
   resolveRenderSettings,
 } from "@haptic/core";
@@ -189,6 +191,23 @@ describe("exportGame", () => {
     delete bare.render.shadows;
     expect(parseGameManifest(JSON.stringify(bare)).render).toEqual(resolveRenderSettings(restored.render, defaultScalabilitySettings()));
   });
+  it("packages the project's Anti-Aliasing Method, shadow look and Occlusion Culling with the packaging device's quality", async () => {
+    const packager = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra"));
+    const project = normalizeRenderProjectSettings({
+      antiAliasing: { method: "fxaa" }, occlusionCulling: false,
+      shadows: { filter: "pcss", softness: 0.3, autoBias: false, depthBias: 0.002, normalBias: 0.04, fadeFraction: 0.25 },
+    });
+    const result = await exportGame({
+      platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1",
+      renderSettings: resolveRenderSettings(project, packager), scripts: [], assets: [], playerFiles: stubPlayer(),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const restored = parseGameManifest(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE))).render;
+    expect(restored).toMatchObject({ antiAliasing: { method: "fxaa" }, occlusionCulling: false, quality: { postprocessing: { antiAliasingQuality: "high" } } });
+    expect(restored.shadows).toMatchObject({ ...project.shadows, distance: 600, preset: "ultra" });
+    // What the game draws: the project's method at the packaging device's quality.
+    expect(resolveAntiAliasingMode(restored.antiAliasing!.method, restored.quality.postprocessing.antiAliasingQuality)).toBe("fxaa");
+  });
   it("writes the Garbage Collection Interval in seconds and reads an invalid one as the 1 s default", async () => {
     const result = await exportGame({
       platform: "web",
@@ -312,6 +331,8 @@ describe("exportGame", () => {
     expect(result.value.manifest.render).toEqual({
       mode: "cel",
       largeWorldRendering: false,
+      antiAliasing: { method: "msaa" },
+      occlusionCulling: true,
       environmentLighting: { enabled: false, intensity: 2, rotationYDegrees: 45, celStrength: 0.5 },
       cel,
       shadows,

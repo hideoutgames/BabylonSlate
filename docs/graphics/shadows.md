@@ -1,6 +1,6 @@
 # Shadows
 
-Real-time shadows come from lights with **Cast Shadows** on and fall on meshes that receive shadows. Their quality and cost are part of each device's [Scalability](../editor/settings.md#scalability); each scene can override them.
+Real-time shadows come from lights with **Cast Shadows** on and fall on meshes that receive shadows. How they look on your content (their filter, contact hardening, bias and fade) is the project's; their quality and cost are part of each device's [Scalability](../editor/settings.md#scalability). Each scene can override both.
 
 ## Turn on shadows
 
@@ -23,24 +23,36 @@ Shadows have a budget separate from the [light budget](lighting.md#light-budget)
 
 ## Shadow settings
 
-Open **Engine Settings > Scalability > Shadows**. These settings belong to this device: the editor, Play and Preview Build use them, and a game you package starts with the packaging device's values. The defaults below are the High level, which a device starts with.
+Shadow settings live in two places:
+
+- **Project Settings > Rendering > Shadows** holds how shadows look on your project's content. No quality level changes them, so every device draws them the same.
+- **Engine Settings > Scalability > Shadows** holds what shadows cost. These belong to this device: the editor, Play and Preview Build use them, and a game you package starts with the packaging device's values.
+
+### Project shadow settings
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| **Shadow Filter** | PCF | **PCF** softens edges. **Contact Hardening (PCSS)** adds a contact-hardening penumbra, in PBR only; flat ground under the sun stays free of its own shadow. |
+| **Contact Hardening Size** | 0.05 | PCSS light size. Larger values widen the penumbra. |
+| **Automatic Shadow Bias** | On | Scales directional bias per cascade, with Depth Bias as the minimum. Landscapes also get a normal offset scaled to the shadow resolution, so sculpted terrain does not shadow itself along its edges. |
+| **Shadow Depth Bias** | 0.0001 | Depth offset. High values detach shadows from surfaces. |
+| **Shadow Normal Bias** | 0.005 | Normal offset, in world units. |
+| **Shadow Distance Fade** | 0.1 | Fades the far edge over this fraction of the distance. 0 turns fading off. |
+
+### Device shadow settings
+
+The defaults below are the High level, which a device starts with.
 
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Shadows Enabled** | On | Lets eligible lights cast real-time shadows. |
 | **Shadow Distance** | 350 | Directional shadow coverage around the camera, in world units. |
-| **Shadow Distance Fade** | 0.1 | Fades the far edge over this fraction of the distance. 0 turns fading off. |
 | **Directional Map Size** | 2048 | Resolution per cascade, 256 to 8192. 8192 needs a 1 GiB shadow map; see [8192 directional maps](#8192-directional-maps). |
 | **First Cascade Detail** | Map Size | **Map Size** or **Twice Map Size**: the resolution of the cascade nearest the camera. See [First cascade detail](#first-cascade-detail). |
 | **Shadow Cascades** | 4 | Splits directional coverage, 1 to 4, to keep detail near the camera. |
-| **Shadow Filter** | PCF | **PCF** softens edges. **Contact Hardening (PCSS)** adds a contact-hardening penumbra, in PBR only; flat ground under the sun stays free of its own shadow. |
 | **Shadow Filter Quality** | High | Low, Medium or High. **Low** blends edges over about 3 shadow-map texels, the narrowest smooth edge. **Medium** blends them over about 5 and **High** over about 7, for softer, wider edges at a higher GPU cost. Edges keep the same softness in the world near and far, except where far shadows have too little detail for it. Water always takes Low's edge, without Contact Hardening: on its moving surface a wider edge barely shows, and it would cost up to four times the shadow reads over the whole surface. |
-| **Contact Hardening Size** | 0.05 | PCSS light size. Larger values widen the penumbra. |
 | **Screen-Space Shadows** | Medium | **Off**, **Low**, **Medium** or **High**. Adds the sun's small contact shadows the shadow map misses, near the camera. See [Screen-Space Shadows](#screen-space-shadows). |
 | **Reflection Shadows** | Off | Mirrors and planar water reflections show the directional light's shadow, at the cost of a directional shadow render for each reflection that draws. See [Shadows in reflections](#shadows-in-reflections). |
-| **Shadow Depth Bias** | 0.0001 | Depth offset. High values detach shadows from surfaces. |
-| **Automatic Shadow Bias** | On | Scales directional bias per cascade, with Depth Bias as the minimum. Landscapes also get a normal offset scaled to the shadow resolution, so sculpted terrain does not shadow itself along its edges. |
-| **Shadow Normal Bias** | 0.005 | Normal offset, in world units. |
 | **Local Shadow Budget Mode** | Auto | **Auto** follows the quality level. **Manual** sets an upper limit. |
 | **Local Shadow Light Budget** | 4 | Manual only. Point and spot lights that can cast shadows at once. |
 | **Local Shadow Map Size** | 2048 | Resolution of each local shadow map or cube face, 256 to 4096. |
@@ -128,10 +140,10 @@ The sun's shadow map has a limited number of texels, so small objects resting on
 ## Override shadows in a scene
 
 1. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
-2. Open **Shadows**. Each field shows this device's value from **Engine Settings > Scalability**.
-3. Choose **Override** on a field to change it for this scene only. **Reset To Device** follows this device's value again.
+2. Open **Shadows**. Each field shows the value the scene inherits: the project's for the project shadow settings (**Project Setting**), this device's from **Engine Settings > Scalability** for the rest (**Device Setting**).
+3. Choose **Override** on a field to change it for this scene only. **Reset To Project** or **Reset To Device** follows the inherited value again.
 
-A scene's overrides are saved with the scene, so they apply on every device, on top of that device's Shadows.
+A scene's overrides are saved with the scene, so they apply on every device, on top of the project's shadow settings and that device's Shadows.
 
 ## Fix common problems
 
@@ -146,4 +158,5 @@ A scene's overrides are saved with the scene, so they apply on every device, on 
 ## Control shadows from scripts
 
 - [Set Shadows Enabled](../scripting/class/set-shadows-enabled.md) turns shadows on or off for the session.
-- [Set Shadow Quality](../scripting/class/set-shadow-quality.md) changes shadow settings for the session.
+- [Set Shadow Quality](../scripting/class/set-shadow-quality.md) changes what shadows cost for the session.
+- [Set Shadow Appearance](../scripting/class/set-shadow-appearance.md) overrides the project's shadow settings for the session, over a scene's overrides.

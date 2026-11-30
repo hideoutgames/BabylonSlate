@@ -5,6 +5,7 @@ import {
   normalizeEnvironmentLightingSettings,
   normalizeRenderEffectsOverrides,
   normalizeRenderEffectsSettings,
+  normalizeShadowProjectSettings,
   normalizeWaterBlendDistance,
   pixelatedUpscaling,
   resolveRenderEffectsSettings,
@@ -23,7 +24,7 @@ import { RenderEffectsFields, RENDER_EFFECTS_SEARCH_TEXT } from "./render-effect
 import { projectEffectsScope, sceneEffectsScope } from "./render-effects-scope";
 import { SceneLayerPostProcessSettings } from "./scene-layer-post-process-settings";
 import { ShadowSettingsFields, SHADOW_SETTINGS_SEARCH_TEXT } from "./shadow-settings-fields";
-import { LargeWorldRenderingField, PlayFrameCapField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
+import { AntiAliasingMethodField, LargeWorldRenderingField, OcclusionCullingField, PlayFrameCapField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
 
 /** What a section edits in Project Settings → Rendering. */
 export interface RenderingProjectContext {
@@ -40,7 +41,7 @@ export interface RenderingProjectContext {
 export interface RenderingSceneContext {
   /**
    * What the overrides apply to: the project's render settings with this device's Scalability (`useRenderSettings`),
-   * so the Shadows rows show this device's values; absent before a project loads.
+   * so the Shadows rows show the project's shadow defaults and this device's Shadows; absent before a project loads.
    */
   render: RenderSettings | undefined;
   settings: SceneSettings;
@@ -58,7 +59,7 @@ export interface RenderingSettingsSection {
   title: string;
   /** False hides the section in Project Settings and the Scene Inspector alike. */
   available?: (render: Partial<RenderProjectSettings> | undefined) => boolean;
-  /** Absent for a section a Scene overrides but the project does not own (Shadows, which are this device's). */
+  /** Absent for a section a Scene overrides but the project does not own. */
   project?: (context: RenderingProjectContext) => ReactNode;
   /**
    * Present when a Scene can override the section. The Scene Inspector shows
@@ -73,8 +74,8 @@ const isCel = (render: Partial<RenderProjectSettings> | undefined) => render?.mo
 /**
  * Project Settings → Rendering, in order (the sections with `project`). The Scene Inspector's override
  * categories are the sections with `scene`, so a section's title, order,
- * availability and fields change in one place for both. Scalability and the Shadows values a Scene overrides are
- * this device's, in Engine Settings → Scalability.
+ * availability and fields change in one place for both. Scalability and the device's Shadows fields a Scene overrides
+ * are this device's, in Engine Settings → Scalability; the Shadows section here holds the project's shadow defaults.
  */
 export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = [
   {
@@ -83,6 +84,8 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     project: (context) => (
       <FieldGroup className="gap-2">
         <RenderModeField {...context} />
+        <AntiAliasingMethodField {...context} />
+        <OcclusionCullingField {...context} />
         <LargeWorldRenderingField {...context} />
       </FieldGroup>
     ),
@@ -90,6 +93,10 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
   {
     id: "shadows",
     title: "Shadows",
+    project: ({ render, setRender }) => (
+      <ShadowSettingsFields hideTitle project={normalizeShadowProjectSettings(render.shadows)}
+        onChange={(shadows) => setRender({ ...render, shadows: normalizeShadowProjectSettings(shadows) })} />
+    ),
     scene: {
       searchText: SHADOW_SETTINGS_SEARCH_TEXT,
       render: ({ render, settings, setSettings }) => (

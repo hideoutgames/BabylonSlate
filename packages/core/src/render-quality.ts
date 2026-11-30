@@ -1,4 +1,5 @@
 import {
+  isShadowProjectField,
   normalizeShadowSettings,
   normalizeShadowOverrides,
   SHADOW_PROFILES,
@@ -42,13 +43,11 @@ export interface TextureQuality extends QualitySelection {
   anisotropy: number;
   byteBudget: number;
 }
-/** Automatic Model LOD selection, generated levels chosen by screen coverage, and occlusion culling. */
+/** Automatic Model LOD selection and generated levels chosen by screen coverage. */
 export interface GeometryQuality extends QualitySelection {
   autoLod: boolean;
   /** Multiplies the distance at which each generated level takes over. */
   lodDistanceScale: number;
-  /** Play leaves out meshes wholly hidden behind occluders (on at every level). */
-  occlusionCulling: boolean;
   /**
    * The most a Mirror draws live at this level, whatever its own Reflects asks (`capMirrorReflects`): Everything leaves
    * each Mirror as authored.
@@ -151,8 +150,8 @@ function parseWaterQualitySetting(field: string, value: string): Partial<WaterQu
   }
 }
 /**
- * The world view's edge anti-aliasing, its only control: multisampling of the scene pass at 4 or 2 samples, FXAA (one
- * sample and the FXAA pass), or neither. MSAA never runs FXAA as well.
+ * What the world view's edge anti-aliasing does (`resolveAntiAliasingMode`): multisampling of the scene pass at 4 or 2
+ * samples, FXAA (one sample and the FXAA pass), or neither. MSAA never runs FXAA as well.
  */
 export const ANTI_ALIASING_MODES = ["msaa4", "msaa2", "fxaa", "off"] as const;
 export type AntiAliasingMode = (typeof ANTI_ALIASING_MODES)[number];
@@ -162,6 +161,30 @@ export function antiAliasingSamples(mode: AntiAliasingMode): 1 | 2 | 4 {
 }
 export function isAntiAliasingMode(value: unknown): value is AntiAliasingMode {
   return (ANTI_ALIASING_MODES as readonly unknown[]).includes(value);
+}
+/** The project's Anti-Aliasing Method (`RenderProjectSettings.antiAliasing.method`): which technique, whatever the device. */
+export const ANTI_ALIASING_METHODS = ["msaa", "fxaa", "off"] as const;
+export type AntiAliasingMethod = (typeof ANTI_ALIASING_METHODS)[number];
+export const DEFAULT_ANTI_ALIASING_METHOD: AntiAliasingMethod = "msaa";
+export function isAntiAliasingMethod(value: unknown): value is AntiAliasingMethod {
+  return (ANTI_ALIASING_METHODS as readonly unknown[]).includes(value);
+}
+/** A device's Anti-Aliasing Quality (Scalability → Post Processing): how much the project's method may cost. */
+export const ANTI_ALIASING_QUALITIES = ["low", "medium", "high"] as const;
+export type AntiAliasingQuality = (typeof ANTI_ALIASING_QUALITIES)[number];
+export function isAntiAliasingQuality(value: unknown): value is AntiAliasingQuality {
+  return (ANTI_ALIASING_QUALITIES as readonly unknown[]).includes(value);
+}
+/** The mode the MSAA method draws with at each quality: FXAA as the cheap fallback, then 2 and 4 samples. */
+const MSAA_QUALITY_MODES: Record<AntiAliasingQuality, AntiAliasingMode> = { low: "fxaa", medium: "msaa2", high: "msaa4" };
+/**
+ * The one rule for what anti-aliasing draws: the project's method at the device's quality. MSAA takes FXAA at Low, 2
+ * samples at Medium and 4 at High (the renderer clamps samples to the device's limit); FXAA and Off ignore the quality.
+ * Upscaling Pixelated keeps every edge on the pixel grid, so it always draws Off.
+ */
+export function resolveAntiAliasingMode(method: AntiAliasingMethod, quality: AntiAliasingQuality, pixelated = false): AntiAliasingMode {
+  if (pixelated || method === "off") return "off";
+  return method === "fxaa" ? "fxaa" : MSAA_QUALITY_MODES[quality];
 }
 /**
  * How much of an effect's authored work a tier runs: `full`, all of it; `reduced`, a lighter version of the same effect
@@ -177,7 +200,8 @@ export type PostProcessingDetailField = "ambientOcclusionDetail" | "volumetricDe
 export const POST_PROCESSING_DETAIL_FIELDS: readonly PostProcessingDetailField[] = ["ambientOcclusionDetail", "volumetricDetail"];
 export interface PostProcessingQuality extends QualitySelection {
   resolutionScale: number;
-  antiAliasing: AntiAliasingMode;
+  /** How much the project's Anti-Aliasing Method may cost (`resolveAntiAliasingMode`). */
+  antiAliasingQuality: AntiAliasingQuality;
   /**
    * Ambient Occlusion's work: `full` takes the project's Samples and two separable blur passes; `reduced` two thirds of
    * the Samples (rounded) and one 3 × 3 blur pass.
@@ -237,7 +261,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 6 },
     resolution: { scale: 0.75 },
     textures: { lodBias: 0, anisotropy: 4, byteBudget: 384 * MIB },
-    geometry: { autoLod: true, lodDistanceScale: 0.75, occlusionCulling: true, mirrorReflections: "everything" },
+    geometry: { autoLod: true, lodDistanceScale: 0.75, mirrorReflections: "everything" },
     // A budget phone draws water as a blended surface reflecting the sky: no scene copy, no mirror pass, the cheapest
     // shading and two small FFT cascades.
     water: {
@@ -246,7 +270,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
       planarScale: 0.25, fftSize: 64, fftCascades: 2,
     },
     postprocessing: {
-      resolutionScale: 0.75, antiAliasing: "fxaa", ambientOcclusion: false, reflections: false, volumetricLighting: false,
+      resolutionScale: 0.75, antiAliasingQuality: "low", ambientOcclusion: false, reflections: false, volumetricLighting: false,
       ambientOcclusionDetail: "reduced", volumetricDetail: "reduced",
     },
   },
@@ -254,7 +278,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 32 },
     resolution: { scale: 0.85 },
     textures: { lodBias: 0, anisotropy: 8, byteBudget: 768 * MIB },
-    geometry: { autoLod: true, lodDistanceScale: 1.25, occlusionCulling: true, mirrorReflections: "everything" },
+    geometry: { autoLod: true, lodDistanceScale: 1.25, mirrorReflections: "everything" },
     // The A16 keeps refraction and screen-space object reflections, with no planar re-render of the scene for flat
     // water, a half-resolution scene copy, and Low's mesh, FFT texels and contact cells (an iPad's sustained frame spent
     // about 2 ms on 0.75's mesh and 2 ms on 128's FFT texels), with a third cascade.
@@ -265,7 +289,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     },
     // Two samples: a tile-based GPU stores and reloads every sample of the multisampled scene targets.
     postprocessing: {
-      resolutionScale: 1, antiAliasing: "msaa2", ambientOcclusion: true, reflections: true, volumetricLighting: false,
+      resolutionScale: 1, antiAliasingQuality: "medium", ambientOcclusion: true, reflections: true, volumetricLighting: false,
       ambientOcclusionDetail: "reduced", volumetricDetail: "reduced",
     },
   },
@@ -273,7 +297,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 64 },
     resolution: { scale: 1 },
     textures: { lodBias: 0, anisotropy: 8, byteBudget: 1024 * MIB },
-    geometry: { autoLod: true, lodDistanceScale: 1.5, occlusionCulling: true, mirrorReflections: "everything" },
+    geometry: { autoLod: true, lodDistanceScale: 1.5, mirrorReflections: "everything" },
     water: {
       shadingDetail: "high", meshDensity: 1, contactResolution: 1024,
       refraction: true, refractionScale: 0.75, reflections: "planar", reflectionSteps: 16,
@@ -281,7 +305,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     },
     // Two samples and the reduced occlusion and fog: on screen they hardly differ from Ultra's full versions.
     postprocessing: {
-      resolutionScale: 1, antiAliasing: "msaa2", ambientOcclusion: true, reflections: true, volumetricLighting: true,
+      resolutionScale: 1, antiAliasingQuality: "medium", ambientOcclusion: true, reflections: true, volumetricLighting: true,
       ambientOcclusionDetail: "reduced", volumetricDetail: "reduced",
     },
   },
@@ -289,14 +313,14 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 256 },
     resolution: { scale: 1 },
     textures: { lodBias: 0, anisotropy: 16, byteBudget: 2048 * MIB },
-    geometry: { autoLod: true, lodDistanceScale: 2, occlusionCulling: true, mirrorReflections: "everything" },
+    geometry: { autoLod: true, lodDistanceScale: 2, mirrorReflections: "everything" },
     water: {
       shadingDetail: "ultra", meshDensity: 1.5, contactResolution: 1024,
       refraction: true, refractionScale: 1, reflections: "planar", reflectionSteps: 24,
       planarScale: 0.75, fftSize: 256, fftCascades: 3,
     },
     postprocessing: {
-      resolutionScale: 1, antiAliasing: "msaa4", ambientOcclusion: true, reflections: true, volumetricLighting: true,
+      resolutionScale: 1, antiAliasingQuality: "high", ambientOcclusion: true, reflections: true, volumetricLighting: true,
       ambientOcclusionDetail: "full", volumetricDetail: "full",
     },
   },
@@ -359,10 +383,6 @@ export function normalizeRenderingQuality(value: unknown): RenderingQuality {
         LOD_DISTANCE_SCALE_MIN,
         LOD_DISTANCE_SCALE_MAX,
       ),
-      occlusionCulling:
-        typeof geometry?.occlusionCulling === "boolean"
-          ? geometry.occlusionCulling
-          : defaults.geometry.occlusionCulling,
       mirrorReflections: MIRROR_REFLECTS.includes(geometry?.mirrorReflections as MirrorReflects)
         ? geometry!.mirrorReflections as MirrorReflects
         : defaults.geometry.mirrorReflections,
@@ -376,10 +396,10 @@ export function normalizeRenderingQuality(value: unknown): RenderingQuality {
         0.25,
         1,
       ),
-      antiAliasing: isAntiAliasingMode(source.postprocessing?.antiAliasing)
-        ? source.postprocessing.antiAliasing
+      antiAliasingQuality: isAntiAliasingQuality(source.postprocessing?.antiAliasingQuality)
+        ? source.postprocessing.antiAliasingQuality
         : RENDER_QUALITY_PROFILES[isQualityLevel(source.postprocessing?.profile) ? source.postprocessing.profile : "medium"]
-          .postprocessing.antiAliasing,
+          .postprocessing.antiAliasingQuality,
       ...postProcessingEffects(source.postprocessing),
       ...postProcessingDetails(source.postprocessing),
     },
@@ -469,8 +489,9 @@ function mergeQualityValues<T extends QualitySelection>(
   patch?: Partial<T>,
 ): T {
   const values: Partial<T> = patch ?? {};
+  // The project's shadow fields are no level's, so a Scene or session value of one leaves the level as it is.
   const edited = Object.keys(values).some(
-    (key) => key !== "preset" && key !== "profile",
+    (key) => key !== "preset" && key !== "profile" && !isShadowProjectField(key),
   );
   return {
     ...base,
@@ -655,10 +676,10 @@ export class RenderingQualitySession {
           ...this.overrides,
           water: { ...this.overrides.water, ...water },
         };
-      else if (group === "postprocessing" && choice === "antialiasing" && isAntiAliasingMode(value))
+      else if (group === "postprocessing" && choice === "antialiasing" && isAntiAliasingQuality(value))
         this.overrides = {
           ...this.overrides,
-          postprocessing: { ...this.overrides.postprocessing, antiAliasing: value },
+          postprocessing: { ...this.overrides.postprocessing, antiAliasingQuality: value },
         };
       else if (
         group === "postprocessing" &&
@@ -766,15 +787,6 @@ export class RenderingQualitySession {
           ...this.overrides,
           geometry: { ...this.overrides.geometry, autoLod: value === "on" },
         };
-      else if (
-        group === "geometry" &&
-        choice === "occlusion" &&
-        (value === "on" || value === "off")
-      )
-        this.overrides = {
-          ...this.overrides,
-          geometry: { ...this.overrides.geometry, occlusionCulling: value === "on" },
-        };
       else if (group === "geometry" && choice === "mirrors" && parseMirrorReflections(value))
         this.overrides = {
           ...this.overrides,
@@ -837,9 +849,14 @@ export function qualityValuesKey(settings: unknown): string {
 
 /**
  * The quality part of `RenderDiagnostics.settings`: every quality field a Feature Test Check Breakdown or Profile step changes,
- * as text, so a step's sample can say what it changed. `quality` carries the device-clamped water values.
+ * as text, so a step's sample can say what it changed. `quality` carries the device-clamped water values; `project` the
+ * project-owned values the session draws with: the Anti-Aliasing it resolves to (`resolveAntiAliasingMode`) and
+ * Occlusion Culling.
  */
-export function qualitySettingsFingerprint(quality: EffectiveRenderingQuality): Record<string, string> {
+export function qualitySettingsFingerprint(
+  quality: EffectiveRenderingQuality,
+  project: { antiAliasing: AntiAliasingMode; occlusionCulling: boolean },
+): Record<string, string> {
   const { shadows, water, postprocessing: post } = quality;
   return {
     shadows: shadows.enabled ? `${shadows.profile} ${shadows.mapSize}` : "off",
@@ -857,11 +874,12 @@ export function qualitySettingsFingerprint(quality: EffectiveRenderingQuality): 
     "post.ambientOcclusion": String(post.ambientOcclusion),
     "post.reflections": String(post.reflections),
     "post.volumetricLighting": String(post.volumetricLighting),
-    "post.antiAliasing": post.antiAliasing,
+    "post.antiAliasingQuality": post.antiAliasingQuality,
+    "post.antiAliasing": project.antiAliasing,
     "post.ambientOcclusionDetail": post.ambientOcclusionDetail,
     "post.volumetricDetail": post.volumetricDetail,
     "resolution.scale": String(quality.resolution.scale),
-    "geometry.occlusion": String(quality.geometry.occlusionCulling),
+    "geometry.occlusion": String(project.occlusionCulling),
     "geometry.mirrors": quality.geometry.mirrorReflections,
   };
 }

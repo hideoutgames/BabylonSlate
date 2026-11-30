@@ -7,6 +7,7 @@ function host(): ConsoleCommandHost {
   return {
     changeScene: () => {},
     quality: () => ({ success: true, output: "quality" }),
+    antiAliasingMethod: () => ({ success: true, output: "antialiasing method msaa" }),
     setFrameCap: () => {},
     setVolume: () => {},
     quit: () => {},
