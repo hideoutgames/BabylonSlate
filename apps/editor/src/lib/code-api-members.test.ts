@@ -374,7 +374,7 @@ describe("the engine member table", () => {
 describe("this. completion", () => {
   it("lists the base's engine members after the class's own and the base API, with signature and description", async () => {
     const state = EditorState.create({ doc: "this.getActorL" });
-    const source = codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "Actor" });
+    const source = codeCompletionSource(null, { members: [], ancestors: [], engineBase: "Actor" });
     const result = await source(new CompletionContext(state, state.doc.length, false));
     const location = result?.options.find((option) => option.label === "getActorLocation");
     expect(location).toMatchObject({ type: "method", detail: "() => Vector3" });
@@ -382,10 +382,10 @@ describe("this. completion", () => {
     // After the class's own members (boost 10) and the base API.
     expect(location?.boost).toBe(-1);
     expect(result?.options.some((option) => option.label === "self")).toBe(true);
-    const component = await codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "ActorComponent" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
+    const component = await codeCompletionSource(null, { members: [], ancestors: [], engineBase: "ActorComponent" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
     expect(component?.options.some((option) => option.label === "getActorLocation")).toBe(false);
     expect(component?.options.some((option) => option.label === "getComponentRelativeLocation")).toBe(true);
-    const instance = await codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "GameInstance" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
+    const instance = await codeCompletionSource(null, { members: [], ancestors: [], engineBase: "GameInstance" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
     expect(instance?.options.some((option) => option.label === "getDisplayName")).toBe(true);
     expect(instance?.options.some((option) => option.label === "setRenderTransformTranslation")).toBe(false);
   });
@@ -393,7 +393,7 @@ describe("this. completion", () => {
   it("puts the caret inside the parentheses only when the member takes arguments besides its object", async () => {
     const accept = async (label: string) => {
       let state = EditorState.create({ doc: "this." });
-      const result = await codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "Actor" })(new CompletionContext(state, 5, false));
+      const result = await codeCompletionSource(null, { members: [], ancestors: [], engineBase: "Actor" })(new CompletionContext(state, 5, false));
       const option = result!.options.find((entry) => entry.label === label)!;
       const view = { get state() { return state; }, dispatch: (spec: Parameters<typeof state.update>[0]) => { state = state.update(spec).state; } };
       (option.apply as (view: unknown, completion: unknown, from: number, to: number) => void)(view, option, result!.from, 5);

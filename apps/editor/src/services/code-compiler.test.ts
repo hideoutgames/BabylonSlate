@@ -607,6 +607,19 @@ describe("codeHeaderMeta", () => {
       { id: "code:shut", name: "Shut", pins: [] },
     ]);
   });
+
+  it("stamps a saved class's public fields by their source names, with their annotations, for a child's this. completion", async () => {
+    const { meta } = await codeHeaderForSave({ source: `export default class EnemyBase extends Actor {
+  health: number = 100;
+  target = null;
+  _armor = 2;
+  #shield = 1;
+  static count = 0;
+  takeDamage(amount: number): void {}
+}` }, "Actor", [], "EnemyBase");
+    expect(meta.codeFields).toEqual([{ name: "health", annotation: "number" }, { name: "target", annotation: "" }]);
+    expect(meta.codeMethods.map((method) => method.name)).toEqual(["takeDamage"]);
+  });
 });
 
 describe("the parent is what extends names", () => {

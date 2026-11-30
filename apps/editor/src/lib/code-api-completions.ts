@@ -7,7 +7,7 @@ import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, J
 const MEMBER = /^[\w$]*$/;
 
 /** Accepting a function writes `name()` with the caret between the parentheses when it takes arguments. */
-function applyCall(fn: Pick<NodeApiFunction, "name" | "params">) {
+export function applyCall(fn: { name: string; params: readonly unknown[] }) {
   return (view: EditorView, _completion: Completion, from: number, to: number) => {
     const insert = `${fn.name}()`;
     view.dispatch({

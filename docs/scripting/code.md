@@ -152,7 +152,7 @@ override async beginPlay() {
 }
 ```
 
-In a Code tab, typing `this.` suggests these members (and `tickEnabled` and `tickInterval` where the parent ticks) and the class's own; `this.ctx.` suggests the script API.
+In a Code tab, typing `this.` suggests the class's own fields and methods first, then the public fields and methods of the Code classes it extends (nearest first, each marked with the name of the class that declares it), then these members (and `tickEnabled` and `tickInterval` where the parent ticks), then the [members you inherit](#members-you-inherit) from the engine. A name your class or a nearer parent declares is listed once, as that one. Choosing a method writes its call, with the cursor between the parentheses when it takes parameters. Members whose names start with `_` or `#`, and static members, are not suggested. A parent's members come from its last save. `this.ctx.` suggests the script API.
 
 ## Override with auto-complete
 
@@ -168,7 +168,7 @@ override setActorLocation(location: HapticVector3): void {
 - Engine variables, such as a switcher's `initialIndex`, are not offered: a field of that name hides the engine's.
 - The engine members appear once the engine functions have loaded, a moment after you open the first Code asset; until then the list has the rest.
 
-Inside a method, typing `super.` lists the parents' methods.
+Inside a method, typing `super.` lists the parents' methods, including those of every Code class further up.
 
 ## Members you inherit
 
