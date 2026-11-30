@@ -34,17 +34,18 @@ Text fields keep the system's own selection, copy and paste menus.
 
 ## Graphs
 
-Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors share these gestures.
+Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors share these gestures. They describe the default **Pointer** tool; **Drag Select** and **Pan** on the graph's tool rail change what a drag on empty space does ([Graph toolbar](../scripting/index.md#graph-toolbar)).
 
 | Gesture | Result |
 | --- | --- |
-| One-finger drag on empty space or a wire | Pan. |
+| One-finger drag on empty space or a wire | Pan. With **Drag Select**, a drag on empty space draws a selection box. |
+| Two-finger drag | Pan, with any tool. |
 | Pinch, including over wires | Zoom between 10% and 150%. |
 | Double-tap empty space | Open **Add Node** at that spot. |
 | Double-tap a wire | Split it with a **Reroute** knot, in graphs that have them. |
 | Double-tap a node's title | Rename it in place, where the node can be renamed. |
 | Tap a wire, a pin or a Reroute knot with **Cut Links** on | Remove the wire, every wire on the pin, or the knot and its wires. |
-| Hold empty space, then drag | Draw a selection rectangle. With **Cut Links** on, cut every wire, pin and Reroute knot the drag crosses. |
+| Hold empty space, then drag | Draw a selection box; with **Pan**, pan. With **Cut Links** on, cut every wire, pin and Reroute knot the drag crosses. |
 | Tap a pin, then a pin on the other side | Connect them, when **Tap To Connect Pins** is on in **Engine Settings > Accessibility**. Either side can go first; tap the first pin again, or anything else, to cancel. Panning and zooming keep it. |
 | Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node. |
 | Tap empty space | Clear the selection. |

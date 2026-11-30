@@ -29,9 +29,9 @@ describe("graphToolbarOverflow", () => {
   });
 
   it("counts the host's extras, which always stay", () => {
-    // 174 + a 7px separator, a 2px gap and the 60px extras.
-    expect(graphToolbarOverflow(ALL, 243, 60)).toEqual([]);
-    expect(graphToolbarOverflow(ALL, 242, 60)).toEqual(["format", "breakLinks"]);
+    // 174 + a 7px separator and the 60px extras, with a 2px gap before each: 245.
+    expect(graphToolbarOverflow(ALL, 245, 60)).toEqual([]);
+    expect(graphToolbarOverflow(ALL, 244, 60)).toEqual(["format", "breakLinks"]);
   });
 
   it("collapses only the actions the host shows", () => {
