@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { ExternalChangeClassification } from "@haptic/assets";
 import { SelectableText } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -11,6 +12,38 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
+
+/**
+ * Changed files as a contained-scrolling list. A path wraps at its folder separators (and anywhere inside a name
+ * too long for one line), so the whole path, file name included, stays readable at any popup width.
+ */
+function ChangedFileList({ paths, testId }: { paths: string[]; testId: string }) {
+  return (
+    <ul
+      className="max-h-48 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm"
+      data-testid={testId}
+    >
+      {paths.map((path) => {
+        const folders = path.split("/");
+        const name = folders.pop() ?? path;
+        return (
+          <li key={path} className="px-3 py-1.5 wrap-anywhere">
+            <SelectableText>
+              {folders.length > 0 ? (
+                <span className="text-muted-foreground">
+                  {folders.map((folder, index) => (
+                    <Fragment key={index}>{folder}/<wbr /></Fragment>
+                  ))}
+                </span>
+              ) : null}
+              <span>{name}</span>
+            </SelectableText>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 export function ExternalChangeDialogs({
   prompt,
@@ -68,13 +101,7 @@ export function ExternalChangeDialogs({
               Unsaved edits will be lost if you reload from disk:
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <ul className="list-disc pl-5 text-sm">
-            {prompt.dirtyChangedPaths.map((path) => (
-              <li key={path}>
-                <SelectableText>{path}</SelectableText>
-              </li>
-            ))}
-          </ul>
+          <ChangedFileList paths={prompt.dirtyChangedPaths} testId="external-change-dirty-disk-files" />
           <AlertDialogFooter>
             <Button
               type="button"
@@ -107,13 +134,7 @@ export function ExternalChangeDialogs({
             These open files changed on disk:
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <ul className="list-disc pl-5 text-sm">
-          {prompt.cleanChangedPaths.map((path) => (
-            <li key={path}>
-              <SelectableText>{path}</SelectableText>
-            </li>
-          ))}
-        </ul>
+        <ChangedFileList paths={prompt.cleanChangedPaths} testId="external-change-reload-clean-files" />
         <AlertDialogFooter>
           <AlertDialogCancel
             className="min-h-[var(--touch-target,44px)]"
