@@ -570,7 +570,15 @@ export type GraphCompileCacheOptions = {
    * holding a body passes it; without it a body compiles as JavaScript. Part of the cache key.
    */
   transformScriptBody?: ScriptBodyTransform;
+  /**
+   * The Code classes the graphs run with (`codeGraphCompileClasses`): each one's parent and `async` methods, which a
+   * Call waits for as for a latent graph function. Only the answer per Call enters a cache key (`latentCallFingerprint`).
+   */
+  codeClasses?: readonly CodeGraphCompileClass[];
 };
+
+/** A Code class as graphs compile against it: its parent and the Title Case names of its `async` methods. */
+export type CodeGraphCompileClass = { classId: string; parentClassId: string; asyncFunctions: readonly string[] };
 
 function typeSchemasFingerprint(
   enums: GraphCompileCacheOptions["enums"],
@@ -830,12 +838,18 @@ function projectLatentFunctions(
     classId?: string;
     parentClassId?: string | null;
   }>,
+  codeClasses: readonly CodeGraphCompileClass[] = [],
 ): {
   latentFunctions: Set<string>;
   parentOf: (classId: string) => string | null;
 } {
   const parentByClass = new Map<string, string | null>();
   const sources: LatentFunctionSource[] = [];
+  // A Code class's `async` methods wait as a latent function does; its lineage decides which Calls reach them.
+  for (const code of codeClasses) {
+    parentByClass.set(code.classId, code.parentClassId);
+    for (const functionName of code.asyncFunctions) sources.push({ classId: code.classId, functionName, latent: true, nodes: [] });
+  }
   for (const doc of documents) {
     const classId = documentClassId(doc);
     parentByClass.set(classId, doc.parentClassId ?? null);
@@ -912,7 +926,7 @@ export function compileGraphDocuments(
     options.dataDefinitions,
   );
   const dataFingerprint = fnv1a(JSON.stringify(options.dataAssets ?? []));
-  const project = projectLatentFunctions(documents);
+  const project = projectLatentFunctions(documents, options.codeClasses);
   const otherClassGraphs = serializedGraphsByClassId(documents);
   const scripts: ScriptBundleEntry[] = [];
   for (const doc of documents) {

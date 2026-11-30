@@ -1,10 +1,12 @@
 import { rethrowStorageReadFailure, StorageReadCounter, validateStorageRange, validateStorageRangeResult } from "./storage-range";
-import { SourceRevisionChangedError, StorageNotFoundError } from "@haptic/core";
+import { SourceRevisionChangedError, StorageNotFoundError, StorageWriteConflictError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
   ProjectFolderHandle,
   ProjectStorage,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
 import {
   getElectronLibraryBridge,
@@ -21,14 +23,17 @@ const textDecoder = new TextDecoder();
 
 /**
  * Electron rejects an invoke with only `Error invoking remote method '<channel>':
- * <name>: <message>`, so restore the main process's not-found type by its name.
+ * <name>: <message>`, so restore the main process's not-found and write-conflict types by their names.
  */
 async function remote<T>(path: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
-    const match = /\bStorageNotFoundError: ([^]*)$/.exec(error instanceof Error ? error.message : "");
-    if (match) throw new StorageNotFoundError(path, { cause: error, message: match[1] });
+    const message = error instanceof Error ? error.message : "";
+    const missing = /\bStorageNotFoundError: ([^]*)$/.exec(message);
+    if (missing) throw new StorageNotFoundError(path, { cause: error, message: missing[1] });
+    const conflict = /\bStorageWriteConflictError: ([^]*)$/.exec(message);
+    if (conflict) throw Object.assign(new StorageWriteConflictError(path, conflict[1]), { cause: error });
     throw error;
   }
 }
@@ -121,16 +126,18 @@ export class ElectronStorageAdapter implements ProjectStorage {
     } catch (error) { rethrowStorageReadFailure(error, result.actualBytesRead); }
   }
 
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
-    await this.requireBridge().writeBinary(path, ipcArrayBuffer(data));
+  /** Main compares and writes (`NodeStorageAdapter.writeBinary`); a conflict arrives as `StorageWriteConflictError`. */
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
+    const bridge = this.requireBridge();
+    return remote(path, () => bridge.writeBinary(path, ipcArrayBuffer(data), options?.expectedRevision));
   }
 
   async readText(path: string): Promise<string> {
     return textDecoder.decode(await this.readBinary(path));
   }
 
-  async writeText(path: string, data: string): Promise<void> {
-    await this.writeBinary(path, textEncoder.encode(data));
+  writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
+    return this.writeBinary(path, textEncoder.encode(data), options);
   }
 
   async exists(path: string): Promise<boolean> {
@@ -184,7 +191,7 @@ function libraryProjectBridge(folder: LibraryFolder, library: ElectronLibraryBri
     releaseFolder: async () => {},
     readBinary: (path) => library.readBinary(folder, path),
     readBinaryRange: (path, offset, length, revision) => library.readBinaryRange(folder, path, offset, length, revision),
-    writeBinary: (path, data) => library.writeBinary(folder, path, data),
+    writeBinary: (path, data, expectedRevision) => library.writeBinary(folder, path, data, expectedRevision),
     exists: (path) => library.exists(folder, path),
     readdir: (path) => library.readdir(folder, path),
     // Libraries hold no blob folder a sweep reclaims.

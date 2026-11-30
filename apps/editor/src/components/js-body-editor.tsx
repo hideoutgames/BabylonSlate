@@ -3,10 +3,9 @@ import { Annotation, Compartment, EditorState, Prec, Text, type Extension } from
 import { useEditorReadOnly, useNonFocusingPress } from "@haptic/editor-kit";
 import { Decoration, EditorView, keymap, lineNumbers, tooltips, type Command, type DecorationSet, type KeyBinding } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { javascript } from "@codemirror/lang-javascript";
 import { syntaxHighlighting, bracketMatching } from "@codemirror/language";
 import { Button } from "@haptic/ui/components/button";
-import { codeHighlight, glslLanguage } from "./code-highlighting";
+import { codeHighlight, codeLanguage, glslLanguage, SEMANTIC_CLASS, semanticHighlighting } from "./code-highlighting";
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, startCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { codeCompletions } from "./code-completion";
 import { useKeybindings } from "../context/keybind-context";
@@ -35,6 +34,8 @@ export type JsBodyEditorProps = {
   completionSource?: (context: CompletionContext) => CompletionResult | null | Promise<CompletionResult | null>;
   /** Problems to underline: `length` characters from a 1-based line and column (a Code asset's diagnostics). */
   marks?: readonly CodeEditorMark[];
+  /** The source can call the engine API (a Code asset), so `Engine` and `Engine.<Namespace>` read as namespaces. */
+  engineApi?: boolean;
 };
 
 export type CodeEditorMark = { line: number; column: number; length: number; severity: "error" | "warning" };
@@ -123,7 +124,7 @@ const ACCESSORY = [
  * Touch-friendly code body editor (CodeMirror 6). Screens render it through
  * `LazyCodeBodyEditor`, so CodeMirror loads only when a code body is shown.
  */
-export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource, marks }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
+export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource, marks, engineApi = false }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const readOnlyRef = useRef(readOnly);
@@ -157,12 +158,14 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         tooltips({ parent: document.body }),
         lineNumbers(),
         history(),
-        language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }),
+        language === "glsl" ? glslLanguage : codeLanguage(language === "typescript"),
         syntaxHighlighting(codeHighlight),
+        // Above the grammar's colours (whose plugin is high precedence), so its marks are the inner spans and win.
+        language === "glsl" ? [] : Prec.highest(semanticHighlighting(engineApi)),
         bracketMatching(),
         // Its built-in keys would also take Ctrl-Space, Enter and Escape; the Keybinds ones replace them.
         autocompletion({ defaultKeymap: false }),
-        (language === "glsl" ? glslLanguage : javascript({ typescript: language === "typescript" }).language).data.of({ autocomplete: (context: CompletionContext) => completionSourceRef.current?.(context) ?? codeCompletions(context, language, namesRef.current) }),
+        (language === "glsl" ? glslLanguage : codeLanguage(language === "typescript").language).data.of({ autocomplete: (context: CompletionContext) => completionSourceRef.current?.(context) ?? codeCompletions(context, language, namesRef.current) }),
         EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : language === "typescript" ? "TypeScript Function Body" : "JavaScript Function Body") }),
         completionKeysCompartment.current.of(completionKeys(keybindsApplied.current)),
         marksCompartment.current.of(EditorView.decorations.of(problemDecorations(Text.of(value.split("\n")), marksRef.current ?? []))),
@@ -177,7 +180,8 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
             height: "100%",
             fontSize: "12px",
             backgroundColor: "var(--background)",
-            color: "var(--foreground)",
+            // Names, operators and punctuation keep the scheme's text colour; GLSL and plain text too.
+            color: "var(--code-text)",
           },
           ".cm-content": {
             caretColor: "var(--foreground)",
@@ -188,6 +192,12 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
           ".cm-tooltip": { backgroundColor: "var(--popover)", color: "var(--popover-foreground)", border: "1px solid var(--border)" },
           ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--accent)", color: "var(--accent-foreground)" },
           ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--accent)" },
+          [`.${SEMANTIC_CLASS.keyword}`]: { color: "var(--code-keyword)" },
+          [`.${SEMANTIC_CLASS.type}`]: { color: "var(--code-type)" },
+          [`.${SEMANTIC_CLASS.function}`]: { color: "var(--code-function)" },
+          // The bracket at the caret and its partner, on a tinted background; one with no partner reads as a problem.
+          "& .cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--code-bracket-match)" },
+          "& .cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket": { backgroundColor: "transparent", color: "var(--destructive)", outline: "1px solid var(--destructive)", borderRadius: "2px" },
           ".cm-haptic-problem": { textDecoration: "underline wavy", textUnderlineOffset: "3px", textDecorationSkipInk: "none" },
           ".cm-haptic-problem-error": { textDecorationColor: "var(--destructive)" },
           ".cm-haptic-problem-warning": { textDecorationColor: "var(--warning)" },

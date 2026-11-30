@@ -157,12 +157,12 @@ describe("Revert Asset", () => {
 });
 
 describe("Revert Project Settings", () => {
-  /** HEAD's Project Settings save automatically; the working copy's turned Auto-Save off. */
+  /** HEAD's Project Settings compile on save; the working copy's turned Compile On Save off. */
   async function editedSettings() {
-    const committed = integratedProjectJson({ autoSave: true });
+    const committed = integratedProjectJson({ compileOnSave: true });
     const sync = await integratedSync({ files: { [PROJECT_FILE]: committed } });
     state.sync = sync.service;
-    await sync.storage.writeText(PROJECT_FILE, integratedProjectJson({ autoSave: false }));
+    await sync.storage.writeText(PROJECT_FILE, integratedProjectJson({ compileOnSave: false }));
     await sync.service.refreshStatus();
     return { ...sync, committed };
   }
@@ -203,7 +203,7 @@ describe("Revert Project Settings", () => {
     await storage.writeText(PROJECT_FILE, integratedProjectJson({ sourceControl: { mode: "off" } }));
     await service.refreshStatus();
     await service.commit({ rowIds: new Set([PROJECT_FILE]), message: "Turn source control off", push: false });
-    await storage.writeText(PROJECT_FILE, integratedProjectJson({ autoSave: false }));
+    await storage.writeText(PROJECT_FILE, integratedProjectJson({ compileOnSave: false }));
     await service.refreshStatus();
     state.dirty = [dirtyForest];
     const before = await storage.readText(PROJECT_FILE);

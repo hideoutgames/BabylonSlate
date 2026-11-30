@@ -9,7 +9,7 @@ export const PROJECT_CATEGORIES: Array<CatalogCategory & { keywords: string }> =
     id: "general",
     label: "General",
     keywords:
-      "project version build compile autosave editor utility objects infinite loop detection loop count garbage collection interval",
+      "project version build compile editor utility objects infinite loop detection loop count garbage collection interval",
   },
   {
     id: "sourceControl",
@@ -99,8 +99,8 @@ export const ENGINE_CATEGORIES: Array<
   },
   {
     id: "undo",
-    label: "Undo",
-    keywords: "undo history length stack memory limit budget",
+    label: "Undo And Saving",
+    keywords: "undo history length stack memory limit budget saving autosave auto-save auto save interval minutes",
   },
   {
     id: "debugger",

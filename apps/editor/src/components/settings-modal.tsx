@@ -19,7 +19,6 @@ import {
   type AssetCreateOptions,
 } from "@haptic/editor-kit";
 import {
-  AUTO_SAVE_INTERVAL_MINUTES,
   GARBAGE_COLLECTION_INTERVAL_SECONDS,
   MAX_COLLISION_LAYERS,
   MAX_PHYSICS_STEPS_PER_FRAME,
@@ -426,41 +425,6 @@ export function SettingsModal({
         twoD &&
         activeCategoryId === "general" ? (
         <FieldGroup>
-          <SettingsSection id="project" title="Project">
-              <Field orientation="horizontal" className="settings-field">
-              <FieldLabel htmlFor="settings-autosave">
-                  Auto-Save
-              </FieldLabel>
-              <Switch
-                id="settings-autosave"
-                checked={projectDocument.settings.autoSave}
-                onCheckedChange={(checked) =>
-                  updateProjectSettings({ autoSave: checked === true })
-                }
-                data-testid="settings-autosave"
-              />
-            </Field>
-              <Field className="settings-field settings-field-dependent" data-disabled={!projectDocument.settings.autoSave || undefined}>
-              <FieldLabel htmlFor="settings-autosave-interval">
-                  Auto-Save Interval
-              </FieldLabel>
-              <NumberField
-                id="settings-autosave-interval"
-                min={AUTO_SAVE_INTERVAL_MINUTES.min}
-                max={AUTO_SAVE_INTERVAL_MINUTES.max}
-                integer
-                unit="min"
-                rejectOutOfRange
-                disabled={!projectDocument.settings.autoSave}
-                className="min-h-[var(--chrome-row,28px)]"
-                value={Math.round(projectDocument.settings.autoSaveIntervalMs / 60_000)}
-                onChange={(minutes) => {
-                  updateProjectSettings({ autoSaveIntervalMs: Math.round(minutes) * 60_000 });
-                }}
-                data-testid="settings-autosave-interval"
-              />
-            </Field>
-          </SettingsSection>
           <SettingsSection id="storage" title="Storage">
             <ProjectStorageCleanup sourceControlOn={(projectDocument.settings.sourceControl?.mode ?? "off") !== "off"} />
           </SettingsSection>

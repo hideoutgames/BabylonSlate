@@ -13,8 +13,8 @@ export type EngineFunction = {
   description: string;
   /** Written for code: no node has it. */
   handWritten?: boolean;
-  /** Code classes of this class (and its subclasses) also have it on `this`. */
-  thisOf?: string;
+  /** The engine bases a Code asset can extend whose Code classes also have it on `this`; absent when none. */
+  memberOf?: string[];
 };
 
 export type EngineFunctionManifest = { functions: EngineFunction[]; excluded: Array<{ id: string; reason: string }> };
@@ -100,11 +100,19 @@ export function engineFunctionsPage(manifest: EngineFunctionManifest, pages: Rea
       const signature = codeCell(parameterList(fn));
       const label = page ? `[\`${name}\`](${page.path})\`${signature}\`` : `\`${name}${signature}\``;
       // The node's tooltip, else the summary of its page.
-      const notes = [textCell(fn.description || page?.summary || ""), fn.async ? "Waits: use `await`." : "", fn.trust ? "Needs a trusted project." : "", fn.handWritten ? "Code only: no node." : "", fn.thisOf ? `Also \`this.${fn.call.split(".")[2]}()\` in Code classes of ${fn.thisOf}.` : ""].filter(Boolean).join(" ");
+      const notes = [textCell(fn.description || page?.summary || ""), fn.async ? "Waits: use `await`." : "", fn.trust ? "Needs a trusted project." : "", fn.handWritten ? "Code only: no node." : "", thisNote(fn)].filter(Boolean).join(" ");
       lines.push(`| ${label} | \`${codeCell(returns(fn))}\` | ${notes} |`.replace(/ {2,}\|$/, " |"));
     }
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** Which Code classes also have the function on `this`: the bases the manifest lists, nothing when it lists none. */
+function thisNote(fn: EngineFunction): string {
+  const classes = fn.memberOf ?? [];
+  if (classes.length === 0) return "";
+  const list = classes.length === 1 ? classes[0]! : `${classes.slice(0, -1).join(", ")} and ${classes.at(-1)!}`;
+  return `Also \`this.${fn.call.split(".")[2]}()\` in Code classes of ${list}.`;
 }
 
 type Token = { type: string; tag: string; content: string; children: Token[] | null };

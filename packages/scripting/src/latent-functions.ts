@@ -12,6 +12,8 @@ export function latentFunctionKey(
 export type LatentFunctionSource = {
   classId: string;
   functionName: string;
+  /** Latent whatever its nodes: a Code class's `async` method, which has no graph. */
+  latent?: boolean;
   nodes: ReadonlyArray<{
     typeId: string;
     properties: Record<string, unknown>;
@@ -97,7 +99,7 @@ function addLatentOwner(owners: LatentOwners, key: string): void {
   else owners.set(ident, [key.slice(0, split)]);
 }
 
-/** Fixpoint: Delay / async JS, then Calls to Functions already in the set. */
+/** Fixpoint: Delay / async JS / `async` Code methods, then Calls to Functions already in the set. */
 export function collectLatentFunctions(
   sources: readonly LatentFunctionSource[],
   registry: NodeRegistry,
@@ -117,6 +119,7 @@ export function collectLatentFunctions(
       const key = latentFunctionKey(source.classId, source.functionName);
       if (latent.has(key)) continue;
       if (
+        source.latent === true ||
         source.nodes.some((node) =>
           nodeIsLatentSource(node, registry, isLatentCall),
         )
@@ -150,6 +153,8 @@ export function latentSourcesFromSerializedGraph(
     sources.push({
       classId,
       functionName: member.name,
+      // A Code header's `async` method (`classGraphFromHeaderPayload`) waits without a graph.
+      ...(member.async === true ? { latent: true } : {}),
       nodes: (slice?.nodes ?? []).map((node) => ({
         typeId: serializedNodeTypeId(node),
         properties: { ...(node.data ?? {}) },

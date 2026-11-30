@@ -32,9 +32,9 @@ Clear the selection to show **Scene Settings** in the **Inspector**.
 | Fog | Turns on distance fog. Shows **Fog Mode** (**Linear**, **Exponential** or **Exponential Squared**) and **Fog Color**, then **Fog Start** and **Fog End** for Linear, or **Fog Density** for the others. |
 | Default Camera | The placed actor Play looks through when the Scene starts. **None** starts on the Layer Camera. |
 | Gravity | Default 0, −9.81, 0. |
-| Snap Step | Movement increment for the snap grid. Default 1. |
-| Tile Size | Spacing of the visible grid cells. Default 1. |
-| Tile Subdivisions | Minor lines per grid cell. Default 4. |
+| Grid Snap | Distance moved actors snap to while snapping is on. The same as **Grid Snap** in the viewport toolbar. Default 1. |
+| Grid Size | Distance between the major lines of the viewport grid. The same as **Grid Size** in the viewport toolbar. Default 1. |
+| Grid Subdivisions | How many minor cells each grid cell is split into; **1** hides the minor lines. Default 4. |
 | Layer Camera Location | Where the Scene's Layer Camera starts, and the centre of the orange outline drawn in 2D. Default 0, 0. |
 | Layer Camera Width, Layer Camera Height | The area the Layer Camera frames, and the size of the orange outline. Default 16 × 9. |
 

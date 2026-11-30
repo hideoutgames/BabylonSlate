@@ -4,9 +4,9 @@
  * New Asset and override completion write for it, and the member names of every other base, which validation
  * reports when a class defines one its own base never calls.
  */
-import { codeBaseMembersFor, type CodeBaseMember } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, codeBaseMembersFor, type CodeBaseMember } from "@haptic/object-model";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
+import type { CodeMethod } from "./code-source";
 
 type ParentOf = (classId: string) => string | null | undefined;
 
@@ -38,6 +38,19 @@ export function engineClassDisplayName(classId: string): string {
 export function codeMemberSignature(member: Pick<CodeBaseMember, "params" | "returns">): string {
   const params = member.params.map((param) => `${param.name}: ${param.type}`).join(", ");
   return `(${params})${member.returns ? `: ${member.returns}` : ""}`;
+}
+
+/** What a stub and a signature are written from: an engine base's member or a Code ancestor's method. */
+export type CodeStubMember = Pick<CodeBaseMember, "name" | "params" | "returns"> & { description?: string };
+
+/** A Code ancestor's method in the shape a stub is written from: its own parameters and return annotation. */
+export function codeAncestorStub(method: Pick<CodeMethod, "name" | "params" | "returnAnnotation">): CodeStubMember {
+  const returns = method.returnAnnotation.replace(/\s+/g, "");
+  return {
+    name: method.name,
+    params: method.params.map((param) => ({ name: param.name, type: param.annotation || "unknown", source: { kind: "arg" as const, key: param.name } })),
+    ...(returns && !/^(?:void|undefined|never)$/.test(returns) ? { returns: method.returnAnnotation } : {}),
+  };
 }
 
 /**

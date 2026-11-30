@@ -205,7 +205,9 @@ describe("packaged renderer boundary", () => {
     expect(() => validateIpcArguments("account-secrets:get", ["haptic-clerk-client:pk_test_example"])).not.toThrow();
     expect(() => validateIpcArguments("account-secrets:set", ["haptic-clerk-client:pk_test_example", "token"])).not.toThrow();
     expect(() => validateIpcArguments("account-secrets:delete", ["haptic-clerk-client:pk_test_example"])).not.toThrow();
-    expect(() => validateIpcArguments("project:writeBinary", ["assets/a.bin", new ArrayBuffer(4)])).not.toThrow();
+    for (const expected of [undefined, null, "1:2:3:4:5:6"]) {
+      expect(() => validateIpcArguments("project:writeBinary", ["assets/a.bin", new ArrayBuffer(4), expected])).not.toThrow();
+    }
     expect(() => validateIpcArguments("file:save", ["Haptic_Dark.haptic-theme.json", new ArrayBuffer(4)])).not.toThrow();
     expect(() => validateIpcArguments("project:delete", [{ id: "node:/data/projects/Game", name: "Game", tier: "documents" }]))
       .not.toThrow();
@@ -226,7 +228,8 @@ describe("packaged renderer boundary", () => {
       ["settings:write", [{}]], ["settings:write", ["not json"]],
       ["project:openDocuments", ["../outside"]], ["project:readBinary", ["../projects-other/key"]],
       ["project:remove", ["."]], ["project:readBinary", ["C:\\secret"]],
-      ["project:writeBinary", ["x", "bad"]], ["secrets:set", ["key", {}]],
+      ["project:writeBinary", ["x", "bad", undefined]], ["project:writeBinary", ["x", new ArrayBuffer(1)]],
+      ["project:writeBinary", ["x", new ArrayBuffer(1), 7]], ["secrets:set", ["key", {}]],
       ["account-secrets:set", ["key", {}]], ["account-secrets:get", [""]],
       ["account-secrets:delete", ["key", "extra"]],
       ["lfs:fetch", [{ url: "file:///secret" }]], ["unknown", []],

@@ -1,12 +1,14 @@
-import { checkStorageRevision, rethrowStorageReadFailure, StorageReadCounter, validateStorageRange } from "./storage-range";
-import { ProjectOpenElsewhereError, SourceRevisionChangedError, StorageNotFoundError } from "@haptic/core";
+import { checkStorageRevision, checkWriteRevision, rethrowStorageReadFailure, StorageReadCounter, validateStorageRange } from "./storage-range";
+import { isStorageNotFound, ProjectOpenElsewhereError, SourceRevisionChangedError, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
   ProjectFolderHandle,
   ProjectStorage,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
-import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, splitOpfsPath, type OpfsFileOps, type OpfsRangeRead } from "./opfs-file-ops";
+import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, opfsRevision, splitOpfsPath, type OpfsFileOps, type OpfsRangeRead } from "./opfs-file-ops";
 import { opfsWorkerSupported, sharedOpfsWorkerOps } from "./opfs-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "./test-mode";
 
@@ -376,9 +378,15 @@ export class OpfsStorageAdapter implements ProjectStorage {
     } catch (error) { rethrowStorageReadFailure(error, result.actualBytesRead); }
   }
 
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
+  /**
+   * A conditional write compares the file's revision just before it stages the bytes. The origin's
+   * files are private to it and a bound project is held by one tab (its session lock), so nothing
+   * but this adapter's own calls writes them between the compare and the write.
+   */
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     const key = this.revisionKey(this.assertFolder(), path);
-    await this.run(path, async (dirName) => {
+    return this.run(path, async (dirName) => {
+      if (options?.expectedRevision !== undefined) checkWriteRevision(path, await this.revisionNow(dirName, path, key), options);
       // Ranges read while the write is staged see a changed revision.
       const before = writeRevisions.get(key);
       const staged = ++writeSequence;
@@ -396,16 +404,31 @@ export class OpfsStorageAdapter implements ProjectStorage {
         }
         throw error;
       }
-      writeRevisions.set(key, ++writeSequence);
+      const written = ++writeSequence;
+      writeRevisions.set(key, written);
+      const file = await this.files.stat(dirName, path);
+      return { revision: opfsRevision(file.mtime ?? 0, file.size ?? 0, written) };
     });
+  }
+
+  /** The range revision of `path` now (as `readBinaryRange` composes it), or null when it is missing. */
+  private async revisionNow(dirName: string, path: string, key: string): Promise<string | null> {
+    try {
+      const file = await this.files.stat(dirName, path);
+      return file.isDir ? null : opfsRevision(file.mtime ?? 0, file.size ?? 0, writeRevisions.get(key) ?? 0);
+    } catch (error) {
+      if (error instanceof OpfsFailure && error.kind === "not-found") return null;
+      if (isStorageNotFound(error)) return null;
+      throw error;
+    }
   }
 
   async readText(path: string): Promise<string> {
     return new TextDecoder().decode(await this.readBinary(path));
   }
 
-  async writeText(path: string, data: string): Promise<void> {
-    await this.writeBinary(path, new TextEncoder().encode(data));
+  writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
+    return this.writeBinary(path, new TextEncoder().encode(data), options);
   }
 
   async exists(path: string): Promise<boolean> {

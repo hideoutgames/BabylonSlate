@@ -3,6 +3,7 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
 import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { CODE_API_MEMBER_COLLISIONS } from "./code-api-member-collisions";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { codeApiMembers, codeApiMembersOf, uncommittedMemberCollisions } from "./code-api-members";
 import { codeCompletionSource } from "./code-completions";
 import { loadCodeTools } from "./code-tools";
@@ -255,6 +256,78 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     }
   });
 
+  it("let an override call super for the engine's own, as the stub override completion writes", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "Shifted", parent: "Actor", source: `export default class Shifted extends Actor {
+  override getActorLocation(): { x: number; y: number; z: number } {
+    const at = super.getActorLocation();
+    return { x: at.x + 100, y: at.y, z: at.z };
+  }
+  override async tweenActorLocation(a?: unknown, b?: unknown, duration?: number): Promise<void> {
+    this.log("tween", duration);
+    await super.tweenActorLocation(a, b, duration);
+  }
+  override async beginPlay() {
+    this.setActorLocation({ x: 1, y: 2, z: 3 });
+    this.log(JSON.stringify(this.getActorLocation()), JSON.stringify(Engine.Transform.getActorLocation(this.self)));
+    await this.tweenActorLocation({ x: 1, y: 2, z: 3 }, { x: 5, y: 2, z: 3 }, 0.02);
+    this.log("moved", Engine.Transform.getActorLocation(this.self).x);
+  }
+}` }]);
+    // super.getActorLocation() is a parent's member, so no "Actor has no Get Actor Location".
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs, errors } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Shifted" });
+      await ticks(runtime, 5);
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(['{"x":101,"y":2,"z":3} {"x":1,"y":2,"z":3}', "tween 0.02", "moved 5"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("put the Scene Layer element's members on its classes only: not on a Game Instance or a world Actor", async () => {
+    const probe = "typeof this.setRenderTransformTranslation, typeof this.getLayoutSlot, typeof this.tweenRenderTransformScale, typeof this.getPostProcessEntry, typeof this.getDisplayName";
+    const { bundles, diagnostics } = await compile([
+      { name: "Badge", parent: "SceneLayerActor", source: `export default class Badge extends SceneLayerActor {
+  override beginPlay() {
+    this.setRenderTransformTranslation({ x: 3, y: 4 });
+    this.log("badge", ${probe}, JSON.stringify(this.getRenderTransform().translation), JSON.stringify(Engine.SceneLayer.getRenderTransform(this.self).translation));
+  }
+}` },
+      { name: "Match", parent: "GameInstance", source: `export default class Match extends GameInstance {
+  override init() {
+    this.log("instance", ${probe});
+  }
+}` },
+      { name: "Walker", parent: "Actor", source: `export default class Walker extends Actor {
+  override beginPlay() {
+    this.log("actor", ${probe});
+  }
+}` },
+    ]);
+    expect(diagnostics).toEqual([]);
+    const scene = { ...createDefaultScene() };
+    scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
+    const { runtime, logs, errors } = await session(bundles, {
+      gameInstanceClass: "Match",
+      playScene: scene,
+      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("badge", "Badge", { classId: "Badge" })] } },
+    });
+    try {
+      runtime.spawnScriptedActor({ classId: "Walker" });
+      runtime.tick();
+      expect(errors()).toEqual([]);
+      expect([...logs()].sort()).toEqual([
+        "actor undefined undefined undefined undefined function",
+        'badge function function function undefined function {"x":3,"y":4} {"x":3,"y":4}',
+        "instance undefined undefined undefined undefined function",
+      ]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("are the Engine functions' own code, so stripping and trust follow them, and no member is Development Only or trust-gated today", async () => {
     // Members call the module's node function constants, the same ones `Engine.*` uses, so a Development Only one would be
     // its stripped form in a release export and a trust-gated one would be recorded. No such node takes an object today.
@@ -283,6 +356,16 @@ describe("the engine member table", () => {
     expect(names("ActorComponent")).toEqual(expect.arrayContaining(["getComponentRelativeLocation", "setVisibility", "getDisplayName"]));
     expect(names("ActorComponent")).not.toContain("getActorLocation");
     expect(names("SceneLayerActorSwitcher")).toEqual(expect.arrayContaining(["initialIndex", "currentIndex", "switchSceneLayerActor", "getActorLocation"]));
+    // Render Transform, layout and their tweens act on Scene Layer elements, though their target pin takes any Object.
+    for (const name of ["setRenderTransformTranslation", "getLayoutSlot", "setSizeLimits", "tweenRenderTransformScale"]) {
+      expect(names("SceneLayerActor")).toContain(name);
+      expect(names("SceneLayerActorSwitcher")).toContain(name);
+      expect(names("ActorComponent")).toContain(name);
+      for (const base of ["GameInstance", "Actor", "Object", "BTTask", "CustomEasingCurve"]) expect(names(base), base).not.toContain(name);
+    }
+    // A Scene's or Scene Layer's post-processing: no Code class is one. Every object answers Get Display Name.
+    for (const base of ENGINE_BASE_CLASSES) expect(names(base)).not.toContain("getPostProcessEntry");
+    expect(names("GameInstance")).toContain("getDisplayName");
     expect(names("FunctionLibrary")).toEqual([]);
     expect(names("DebugCommand")).toEqual([]);
   });
@@ -291,7 +374,7 @@ describe("the engine member table", () => {
 describe("this. completion", () => {
   it("lists the base's engine members after the class's own and the base API, with signature and description", async () => {
     const state = EditorState.create({ doc: "this.getActorL" });
-    const source = codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "Actor" });
+    const source = codeCompletionSource(null, { members: [], ancestors: [], engineBase: "Actor" });
     const result = await source(new CompletionContext(state, state.doc.length, false));
     const location = result?.options.find((option) => option.label === "getActorLocation");
     expect(location).toMatchObject({ type: "method", detail: "() => Vector3" });
@@ -299,8 +382,25 @@ describe("this. completion", () => {
     // After the class's own members (boost 10) and the base API.
     expect(location?.boost).toBe(-1);
     expect(result?.options.some((option) => option.label === "self")).toBe(true);
-    const component = await codeCompletionSource(null, { members: [], ancestorMethods: [], engineBase: "ActorComponent" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
+    const component = await codeCompletionSource(null, { members: [], ancestors: [], engineBase: "ActorComponent" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
     expect(component?.options.some((option) => option.label === "getActorLocation")).toBe(false);
     expect(component?.options.some((option) => option.label === "getComponentRelativeLocation")).toBe(true);
+    const instance = await codeCompletionSource(null, { members: [], ancestors: [], engineBase: "GameInstance" })(new CompletionContext(EditorState.create({ doc: "this." }), 5, false));
+    expect(instance?.options.some((option) => option.label === "getDisplayName")).toBe(true);
+    expect(instance?.options.some((option) => option.label === "setRenderTransformTranslation")).toBe(false);
+  });
+
+  it("puts the caret inside the parentheses only when the member takes arguments besides its object", async () => {
+    const accept = async (label: string) => {
+      let state = EditorState.create({ doc: "this." });
+      const result = await codeCompletionSource(null, { members: [], ancestors: [], engineBase: "Actor" })(new CompletionContext(state, 5, false));
+      const option = result!.options.find((entry) => entry.label === label)!;
+      const view = { get state() { return state; }, dispatch: (spec: Parameters<typeof state.update>[0]) => { state = state.update(spec).state; } };
+      (option.apply as (view: unknown, completion: unknown, from: number, to: number) => void)(view, option, result!.from, 5);
+      const caret = state.selection.main.head;
+      return `${state.doc.sliceString(0, caret)}|${state.doc.sliceString(caret)}`;
+    };
+    expect(await accept("getActorLocation")).toBe("this.getActorLocation()|");
+    expect(await accept("setActorLocation")).toBe("this.setActorLocation(|)");
   });
 });

@@ -128,6 +128,8 @@ export const materialNodes: NodeDefinition[] = [
     title: "Get Post Process Entry",
     category: "material",
     pure: true,
+    // Its Owner is a Scene or a Scene Layer (a reference to one), which no Code class is: a member of no class.
+    targetClasses: [],
     pins: () => [
       subject(pin("owner", "Owner", "in", objectRef("Object"))),
       { ...pin("entryId", "Entry ID", "in", STRING), defaultValue: "" },

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleXIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
-import type { IDockviewPanelProps } from "dockview-react";
 import {
   CODE_ASSET_TYPE,
   codeSourceFileName,
   normalizeCodeAsset,
   type CodeAssetPayload,
 } from "@haptic/core";
-import { PanelFrame, commitOnFocusLeave, useTextDraft } from "@haptic/editor-kit";
+import { commitOnFocusLeave, useTextDraft } from "@haptic/editor-kit";
 import { IconActionButton } from "./icon-action-button";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
@@ -16,13 +15,11 @@ import { useDocumentActions, useOpenDocument, useRegistryState } from "../contex
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalValidation } from "../context/validation-context";
 import { asRecord } from "../lib/as-record";
-import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
 import { codeExternalEditorHost, openCodeSourceExternally } from "../lib/code-external-editor";
-import { codeEngineBaseOf, codeEngineMembersFor } from "../lib/code-members";
-import type { CodeAncestorMethod, CodeParentMembers } from "../lib/code-override-completions";
+import { codeParentMembers, headerCodeMethods } from "../lib/code-parent-members";
 import { codeTemplateSource } from "../lib/code-template";
 import type { CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
@@ -69,21 +66,6 @@ function useCodeDocument() {
 
 type RegistryAssets = ReturnType<typeof useCodeDocument>["assets"];
 
-/** The public methods a saved Code asset's header lists (`CodeHeaderMeta.codeMethods`). */
-function headerCodeMethods(asset: RegistryAssets[number] | undefined): CodeAncestorMethod[] {
-  const methods = (asset?.header.payload as { codeMethods?: unknown } | undefined)?.codeMethods;
-  return Array.isArray(methods) ? methods.filter((method): method is CodeAncestorMethod =>
-    typeof method === "object" && method !== null && typeof (method as CodeAncestorMethod).name === "string" && Array.isArray((method as CodeAncestorMethod).params)) : [];
-}
-
-/** The class's parents' members, as override and `super.` completion offer them: the engine base's, then its Code ancestors'. */
-function codeParentMembers(parentClass: string, assets: RegistryAssets): CodeParentMembers {
-  const parentOf = classParentLookup(assets);
-  const byClassId = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
-  const ancestorMethods = walkAncestry(parentClass, parentOf).flatMap((id) => headerCodeMethods(byClassId.get(id)));
-  return { members: codeEngineMembersFor(parentClass, parentOf), ancestorMethods, engineBase: codeEngineBaseOf(parentClass, parentOf) };
-}
-
 /** An event member's description: its node's tooltip. */
 function describeMember(member: { eventType?: string }): string | undefined {
   return member.eventType ? defaultNodeRegistry().get(member.eventType)?.description : undefined;
@@ -111,13 +93,13 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
 }
 
 /**
- * The Code window: the class's TypeScript in the code editor (with the touch key bar), kept above
- * the on-screen keyboard. Typing commits after a pause, when focus leaves the editor and on Save;
- * each commit is one Undo step. Problems in the source show in a strip under the editor, and a
- * tap on one moves the caret to its line.
+ * A Code tab's whole content: the class's TypeScript in the code editor (with the touch key bar), kept above
+ * the on-screen keyboard. There are no windows: the editor fills the tab. Typing commits after a pause, when
+ * focus leaves the editor, when the tab stops being active and on Save; each commit is one Undo step. Problems
+ * in the source show in a strip under the editor, and a tap on one moves the caret to its line. The tab
+ * becoming active again puts the keyboard back in the editor, caret where it was.
  */
-export function CodeSourcePanel(_props: IDockviewPanelProps) {
-  void _props;
+export function CodeAssetEditor({ active }: { active: boolean }) {
   const { documentId, code, path, parentClass, assets, commit } = useCodeDocument();
   const latest = useRef(code);
   latest.current = code;
@@ -140,7 +122,10 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
     setDiagnostics?.(diagnostics);
   }, [diagnostics, setDiagnostics]);
   const parents = useMemo(() => codeParentMembers(liveParent, assets), [assets, liveParent]);
-  const completions = useMemo(() => codeCompletionSource(analysis, parents, describeMember), [analysis, parents]);
+  // A bare `this.` does not parse, so completion reads the class's members from the last source that did.
+  const [parsed, setParsed] = useState<CodeSourceAnalysis | null>(null);
+  if (analysis && analysis !== parsed && !analysis.diagnostics.some((entry) => entry.code === "code.syntax")) setParsed(analysis);
+  const completions = useMemo(() => codeCompletionSource(parsed ?? analysis, parents, describeMember), [analysis, parents, parsed]);
   // Problems that name one token are underlined there too.
   const marks = useMemo(() => diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
     ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" as const : "error" as const }]
@@ -150,13 +135,28 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     if (focusLine) setJumpLine(focusLine);
   }, [focusLine]);
+  // A hidden tab may not fire blur, so leaving the tab commits; coming back focuses the editor.
+  const areaRef = useRef<HTMLDivElement>(null);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current && !active) flush();
+    wasActive.current = active;
+    if (!active) return;
+    const frame = requestAnimationFrame(() => areaRef.current?.querySelector<HTMLElement>(".cm-content")?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [active, flush]);
 
   if (code.sourceMissing) return <CodeSourceMissing documentId={documentId} path={path} parentClass={parentClass} assets={assets} />;
 
   return (
-    // Desktop only: elsewhere the window has no header row at all.
-    <PanelFrame data-testid="code-source-panel" toolbar={codeExternalEditorHost() && path ? <CodeOpenExternally path={path} /> : undefined}>
-      <KeyboardAwareEditorArea className="h-full bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
+    <div className="flex min-h-0 flex-1 flex-col bg-background" data-testid="code-asset-editor">
+      {/* Desktop only: elsewhere the tab has no toolbar row at all. */}
+      {codeExternalEditorHost() && path ? (
+        <div className="flex min-h-[var(--chrome-row,28px)] shrink-0 items-center justify-end gap-1 border-b bg-panel-header px-2" data-testid="code-toolbar">
+          <CodeOpenExternally path={path} />
+        </div>
+      ) : null}
+      <KeyboardAwareEditorArea ref={areaRef} className="min-h-0 flex-1 bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
         <LazyCodeBodyEditor
           language="typescript"
           ariaLabel="Code"
@@ -165,6 +165,8 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
           bodyLine={jumpLine}
           completionSource={completions}
           marks={marks}
+          engineApi
+          autoFocus={active}
         />
         {diagnostics.length > 0 ? (
           <div role="status" className="flex max-h-24 shrink-0 flex-col overflow-y-auto border-t bg-muted/40 py-0.5" data-testid="code-problems">
@@ -187,7 +189,7 @@ export function CodeSourcePanel(_props: IDockviewPanelProps) {
           </div>
         ) : null}
       </KeyboardAwareEditorArea>
-    </PanelFrame>
+    </div>
   );
 }
 
@@ -211,14 +213,14 @@ function CodeSourceMissing({ documentId, path, parentClass, assets }: {
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
   };
   return (
-    <PanelFrame data-testid="code-source-panel">
+    <div className="flex min-h-0 flex-1 flex-col bg-background" data-testid="code-asset-editor">
       <div role="status" className="flex flex-wrap items-center gap-2 p-2 text-xs" data-testid="code-source-missing">
         <CircleXIcon className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <span className="min-w-0">The source file {codeSourceFileName(path)} is missing.</span>
         <Button size="xs" variant="outline" onClick={create} data-testid="code-source-create">Create From Template</Button>
         {error ? <span role="alert" className="text-destructive">{error}</span> : null}
       </div>
-    </PanelFrame>
+    </div>
   );
 }
 

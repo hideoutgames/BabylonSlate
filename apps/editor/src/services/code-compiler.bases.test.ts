@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
-import { EngineObject } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, EngineObject } from "@haptic/object-model";
 import { createInProcessRuntime, ScriptHost, type ScriptHostServices } from "@haptic/runtime";
-import { ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
-import { codeConsoleCommand } from "../lib/code-compile";
 import { codeTemplateMembers, codeTemplateSource } from "../lib/code-template";
 import { loadCodeTools } from "../lib/code-tools";
 import { EDITOR_UTILITY_EVENTS, fireEditorUtilityEvent } from "../lib/editor-utility-scripts";
@@ -51,7 +49,6 @@ async function hostWith(bundles: ScriptBundleEntry[]) {
 async function play(bundles: ScriptBundleEntry[], options: {
   parent: string;
   drive?: (runtime: Awaited<ReturnType<typeof createInProcessRuntime>>) => void;
-  consoleCommands?: Parameters<typeof createInProcessRuntime>[0]["consoleCommands"];
 }): Promise<string[]> {
   const commands: CommandMessage[] = [];
   const base = options.parent;
@@ -65,7 +62,6 @@ async function play(bundles: ScriptBundleEntry[], options: {
     playSceneGuid: "code-scene", playScene: scene,
     ...(inLayer ? { sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("made", "Made", { classId: "Made" })] } } } : {}),
     ...(base === "GameInstance" ? { gameInstanceClass: "Made" } : {}),
-    ...(options.consoleCommands ? { consoleCommands: options.consoleCommands } : {}),
   });
   await runtime.loadScripts(bundles);
   await runtime.realizePlayWorld();
@@ -130,8 +126,8 @@ const runs: Record<string, { methods: string[]; run: Run; expected: string[]; re
     run: async ({ bundles }) => {
       const outputs: unknown[] = [];
       const logs = await play(bundles, {
+        // The compiled entry carries its console command, as a graph Debug Command's does.
         parent: "DebugCommand",
-        consoleCommands: [{ ...codeConsoleCommand("Made", { params: [] }), classId: "Made", assetGuid: "assets/Made.code.hasset" }],
         drive: (runtime) => { outputs.push(runtime.executeConsoleCommand("made")); },
       });
       return { logs, results: outputs };

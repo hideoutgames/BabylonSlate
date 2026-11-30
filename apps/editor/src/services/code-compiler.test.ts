@@ -3,12 +3,12 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
-import { FEATURE_TEST_CODE_SOURCES, featureTestCodeHopTree } from "../lib/feature-test/code";
+import { FEATURE_TEST_CODE_SOURCES, featureTestCodeCommandGraph, featureTestCodeHopTree } from "../lib/feature-test/code";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
-import { codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
-import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "./graph-validation";
-import { classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
+import { codeGraphCompileClasses, codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { createDefaultLogicGraphSerialized, defaultNodeRegistry, validateSerializedGraph } from "./graph-validation";
+import { GraphScriptCompileCache, classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
 
 type CodeDoc = { name: string; parent: string; source: string };
 
@@ -468,6 +468,34 @@ describe("the Feature Test's Code showcase", () => {
   });
 });
 
+describe("the Feature Test's Code commands", () => {
+  it("runs ft_code_echo from its static debugCommand, and ft_code waits for the Spinner's async Boost", async () => {
+    const code = await compile([
+      { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
+      { name: "FT_CodeEcho", parent: "DebugCommand", source: FEATURE_TEST_CODE_SOURCES.FT_CodeEcho },
+    ]);
+    expect(code.diagnostics).toEqual([]);
+    const graphs = compileGraphDocuments([{ path: "assets/FT_CodeCommand.class.hasset", content: featureTestCodeCommandGraph(), parentClassId: "DebugCommand" }],
+      { codeClasses: codeGraphCompileClasses(code.bundles) });
+    const { runtime } = await session([...code.bundles, ...graphs]);
+    try {
+      expect(runtime.executeConsoleCommand("ft_code_echo hello shout")).toEqual({ success: true, output: "HELLO" });
+      let result: unknown;
+      void runtime.executeConsoleCommandAsync("ft_code").then((value) => { result = value; });
+      await settle();
+      const spinner = () => runtime.getWorld().getActors().find((actor) => actor.classId === "FT_CodeSpinner");
+      for (let index = 0; index < 10 && !spinner(); index++) { runtime.tick(); await settle(); }
+      expect(spinner()!.getVariable("Degrees Per Second")).toBe(180);
+      // Boost waits half a second of game time before the command reports.
+      expect(result).toBeUndefined();
+      for (let index = 0; index < 40 && result === undefined; index++) { runtime.tick(); await settle(); }
+      expect(result).toEqual({ success: true, output: "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner" });
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 describe("the Feature Test's Code Behaviour Tree task", () => {
   it("rolls the actor its tree runs on for a second, then lets the tree's Wait run", async () => {
     const { bundles, diagnostics } = await compile([{ name: "FT_CodeHop", parent: "BTTask", source: FEATURE_TEST_CODE_SOURCES.FT_CodeHop }]);
@@ -579,6 +607,19 @@ describe("codeHeaderMeta", () => {
       { id: "code:shut", name: "Shut", pins: [] },
     ]);
   });
+
+  it("stamps a saved class's public fields by their source names, with their annotations, for a child's this. completion", async () => {
+    const { meta } = await codeHeaderForSave({ source: `export default class EnemyBase extends Actor {
+  health: number = 100;
+  target = null;
+  _armor = 2;
+  #shield = 1;
+  static count = 0;
+  takeDamage(amount: number): void {}
+}` }, "Actor", [], "EnemyBase");
+    expect(meta.codeFields).toEqual([{ name: "health", annotation: "number" }, { name: "target", annotation: "" }]);
+    expect(meta.codeMethods.map((method) => method.name)).toEqual(["takeDamage"]);
+  });
 });
 
 describe("the parent is what extends names", () => {
@@ -634,53 +675,212 @@ describe("the parent is what extends names", () => {
   });
 });
 
+describe("a Debug Command's console command", () => {
+  const HEAL = `export default class Heal extends DebugCommand {
+  static override debugCommand = { name: "heal player", description: "Restores full health.", category: "Cheats" };
+  override run(amount: number, mode: "add" | "set" = "set", loud?: boolean, label: string = "hp") {
+    return mode + " " + amount + " " + loud + " " + label;
+  }
+}`;
+
+  it("is what the same Event On Command Run compiles to in a graph Debug Command", async () => {
+    const code = await compile([{ name: "Heal", parent: "DebugCommand", source: HEAL }]);
+    expect(code.diagnostics).toEqual([]);
+    const graph = { nodes: [{ id: "run", type: "flow.event.commandRun", position: { x: 0, y: 0 }, data: {
+      commandName: "heal player", description: "Restores full health.", category: "Cheats", parameters: [
+        { name: "amount", type: "float" },
+        { name: "mode", type: "enum", enumValues: ["add", "set"], optional: true, defaultValue: "set" },
+        { name: "loud", type: "bool", optional: true },
+        { name: "label", type: "string", optional: true, defaultValue: "hp" },
+      ] } }], edges: [] };
+    const [graphEntry] = compileGraphDocuments([{ path: "assets/Heal.class.hasset", content: graph, parentClassId: "DebugCommand" }]);
+    expect(graphEntry!.command).toBeDefined();
+    expect(code.bundles[0]!.command).toEqual(graphEntry!.command);
+    // The header a save stamps registers the same command for a closed asset.
+    expect((await codeHeaderForSave({ source: HEAL }, "DebugCommand", [], "Heal")).consoleCommand).toEqual(graphEntry!.command);
+    // A static is no variable of the class.
+    expect(codeHeaderMeta((await loadCodeTools()).analyze(HEAL, "DebugCommand")).variables).toEqual([]);
+  });
+
+  it("runs from the console with its parsed arguments, defaults filled", async () => {
+    const code = await compile([{ name: "Heal", parent: "DebugCommand", source: HEAL }]);
+    const { runtime } = await session(code.bundles);
+    try {
+      expect(runtime.executeConsoleCommand("heal player 5 add true")).toEqual({ success: true, output: "add 5 true hp" });
+      expect(runtime.executeConsoleCommand("heal player 2")).toEqual({ success: true, output: "set 2 undefined hp" });
+      expect(runtime.executeConsoleCommand("heal player 2 swap")).toMatchObject({ success: false });
+      expect(runtime.listConsoleCommands().find((command) => command.name === "heal player")).toMatchObject({ description: "Restores full health.", category: "Cheats" });
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("is named after the class without debugCommand, and only a class with its own run registers one", async () => {
+    const code = await compile([
+      { name: "Base", parent: "DebugCommand", source: "export default class Base extends DebugCommand {\n  override run(count: number) { return String(count); }\n}" },
+      // Inherits run: like a graph child without its own Event On Command Run, no command of its own.
+      { name: "Inherits", parent: "Base", source: "export default class Inherits extends Base {}" },
+      { name: "Own", parent: "Base", source: `export default class Own extends Base {
+  static override debugCommand = { description: "Its own." };
+  override run(count: number) { return "own " + count; }
+}` },
+    ]);
+    expect(code.diagnostics).toEqual([]);
+    const command = (classId: string) => code.bundles.find((bundle) => bundle.classId === classId)!.command;
+    expect(command("Base")).toEqual({ name: "base", description: "", category: "game", parameters: [{ name: "count", type: "float" }] });
+    expect(command("Inherits")).toBeUndefined();
+    expect(command("Own")).toEqual({ name: "own", description: "Its own.", category: "game", parameters: [{ name: "count", type: "float" }] });
+  });
+
+  it("reports a debugCommand it cannot read, arguments the console cannot pass and an engine command's name", async () => {
+    const problems = async (source: string, parent = "DebugCommand") =>
+      (await compile([{ name: "Cmd", parent, source }])).diagnostics.map((entry) => [entry.severity, entry.code, entry.message, entry.bodyLine, entry.bodyColumn]);
+    const command = (statics: string, run = "override run() {}") => `export default class Cmd extends DebugCommand {\n  ${statics}\n  ${run}\n}`;
+    expect(await problems(command("static override debugCommand = commandFor(1);"))).toEqual([
+      ["error", "code.debug_command", 'Line 2: debugCommand must be an object literal: { name: "…", description: "…", category: "…" }.', 2, 34],
+    ]);
+    expect(await problems(command('static override debugCommand = { name: "x", alias: "y", description: `d ${1}` };'))).toEqual([
+      ["error", "code.debug_command", "Line 2: debugCommand has no alias; it takes name, description and category.", 2, 47],
+      ["error", "code.debug_command", "Line 2: debugCommand.description must be a string literal.", 2, 72],
+    ]);
+    expect(await problems(command('static override debugCommand = { name: "help" };'))).toEqual([
+      ["error", "code.debug_command_name", "Line 2: The command name help is reserved by the engine; give debugCommand another name.", 2, 19],
+    ]);
+    expect(await problems(command("", "override run(target: Actor, count) {}"))).toEqual([
+      ["error", "code.debug_command_param", "Line 3: target is Actor; a command argument is a string, number, boolean or a union of string literals.", 3, 12],
+      ["error", "code.debug_command_param", "Line 3: count has no type; a command argument is a string, number, boolean or a union of string literals.", 3, 12],
+    ]);
+    // TypeScript reads the static as an override of Debug Command's (haptic.d.ts), so it is marked as one.
+    expect(await problems(command('static debugCommand = { name: "x" };'))).toEqual([
+      ["warning", "code.override_keyword", "Line 2: debugCommand overrides Debug Command's debugCommand; mark it override.", 2, 10],
+    ]);
+    expect(await problems(command('static override debugCommand = { name: "x" };', ""))).toEqual([
+      ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: this class has no run of its own, so it registers no command.", 2, 19],
+    ]);
+    expect(await problems('export default class Cmd extends Actor {\n  static debugCommand = { name: "x" };\n}', "Actor")).toEqual([
+      ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: only a Debug Command registers a console command.", 2, 10],
+    ]);
+    expect(await problems('export default class Cmd extends Actor {\n  static override debugCommand = { name: "x" };\n}', "Actor")).toEqual([
+      ["error", "code.override_missing", "Line 2: Actor has no static Debug Command.", 2, 19],
+      ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: only a Debug Command registers a console command.", 2, 19],
+    ]);
+  });
+});
+
 describe("async methods called from graphs", () => {
-  it("have no Return Value, and the calling graph goes on without waiting", async () => {
-    const tools = await loadCodeTools();
-    const source = `export default class Loader extends Actor {
+  const LOADER = `export default class Loader extends Actor {
   async loadLater(seconds: number): Promise<number> {
     await this.ctx.delay(seconds);
     this.log("loaded");
     return 7;
   }
+  plain() {}
 }`;
-    expect(codeHeaderMeta(tools.analyze(source, "Actor")).functions).toEqual([
-      { id: "code:loadLater", name: "Load Later", pins: [{ name: "Seconds", typeId: "float", direction: "in" }] },
-    ]);
-    const code = await compile([{ name: "Loader", parent: "Actor", source }]);
-    expect(code.diagnostics).toEqual([expect.objectContaining({ severity: "warning", code: "code.async_return" })]);
+
+  /** GraphLoader extends Loader: Begin Play Calls Load Later, then sets After to its Return Value. */
+  function graphLoader() {
     const parentOf = (id: string) => (id === "Loader" ? "Actor" : id === "GraphLoader" ? "Loader" : null);
     const seeded = createDefaultLogicGraphSerialized(defaultNodeRegistry(), { parentClass: "Loader", parentOf });
     const callParent = seeded.nodes.find((node) => node.type === "flow.event.callParent" && node.data.eventType === "flow.event.beginPlay")!;
-    const graph = {
+    return {
       ...seeded,
       members: [{ id: "after", kind: "variable" as const, name: "After", typeId: "float", defaultValue: 0 }],
       nodes: [...seeded.nodes,
         { id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { functionName: "Load Later", classId: "Loader", implicitSelf: true,
-          pins: [{ name: "Seconds", typeId: "float", direction: "in" }], "default:Seconds": 0.03 } },
-        { id: "set", type: "variables.set", position: { x: 0, y: 0 }, data: { variableName: "After", typeId: "float", implicitSelf: true, "default:value": 1 } },
+          pins: [{ name: "Seconds", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }], "default:Seconds": 0.03 } },
+        { id: "set", type: "variables.set", position: { x: 0, y: 0 }, data: { variableName: "After", typeId: "float", implicitSelf: true } },
       ],
       edges: [
         ...seeded.edges.filter((edge) => edge.source !== callParent.id),
         { id: "e1", source: callParent.id, sourceHandle: "execOut", target: "call", targetHandle: "execIn" },
         { id: "e2", source: "call", sourceHandle: "execOut", target: "set", targetHandle: "execIn" },
+        { id: "e3", source: "call", sourceHandle: "Return Value", target: "set", targetHandle: "value" },
       ],
     };
-    const graphScripts = compileGraphDocuments([{ path: "assets/GraphLoader.class.hasset", content: graph, parentClassId: "Loader" }]);
-    const { runtime, logs } = await session([...code.bundles, ...graphScripts]);
+  }
+
+  it("list the awaited type as their Return Value and are marked async in the header", async () => {
+    const tools = await loadCodeTools();
+    expect(codeHeaderMeta(tools.analyze(LOADER, "Actor")).functions).toEqual([
+      { id: "code:loadLater", name: "Load Later", async: true, pins: [
+        { name: "Seconds", typeId: "float", direction: "in" },
+        { name: "Return Value", typeId: "float", direction: "out" },
+      ] },
+      { id: "code:plain", name: "Plain", pins: [] },
+    ]);
+    // A graph reads the value, so returning one from an async method is no longer worth a warning.
+    expect((await compile([{ name: "Loader", parent: "Actor", source: LOADER }])).diagnostics).toEqual([]);
+    // Without `async`, a method that returns a Promise is an ordinary one: its Return Value is the Promise's type
+    // unwrapped, but a Call does not wait.
+    const promised = codeHeaderMeta(tools.analyze(`export default class P extends Actor {
+  later(): Promise<number> { return Promise.resolve(1); }
+}`, "Actor")).functions;
+    expect(promised).toEqual([{ id: "code:later", name: "Later", pins: [{ name: "Return Value", typeId: "float", direction: "out" }] }]);
+  });
+
+  it("are waited for by the calling graph, which reads the settled value", async () => {
+    const code = await compile([{ name: "Loader", parent: "Actor", source: LOADER }]);
+    const codeClasses = codeGraphCompileClasses(code.bundles);
+    expect(codeClasses).toEqual([{ classId: "Loader", parentClassId: "Actor", asyncFunctions: ["Load Later"] }]);
+    const [graphScript] = compileGraphDocuments([{ path: "assets/GraphLoader.class.hasset", content: graphLoader(), parentClassId: "Loader" }], { codeClasses });
+    expect(graphScript!.source).toMatch(/\(yield ctx\.invokeFunction\(\w+, "Load_Later"/);
+    const { runtime, logs } = await session([...code.bundles, graphScript!]);
     try {
       const actor = runtime.spawnScriptedActor({ classId: "GraphLoader" })!;
-      // The node after the Call ran at once; the method finishes later on its own.
-      expect(actor.getVariable("After")).toBe(1);
-      expect(logs()).toEqual([]);
+      // The node after the Call waits for the method.
+      expect(actor.getVariable("After")).toBe(0);
       for (let index = 0; index < 4; index++) {
         runtime.tick();
         await settle();
       }
       expect(logs()).toEqual(["loaded"]);
+      expect(actor.getVariable("After")).toBe(7);
     } finally {
       runtime.stop();
     }
+  });
+
+  it("recompile the graphs that call them when a method becomes async, through the same cache", () => {
+    const cache = new GraphScriptCompileCache();
+    const compileWith = (asyncFunctions: string[]) => compileGraphDocuments(
+      [{ path: "assets/GraphLoader.class.hasset", content: graphLoader(), parentClassId: "Loader" }],
+      { cache, codeClasses: [{ classId: "Loader", parentClassId: "Actor", asyncFunctions }] },
+    )[0]!.source;
+    expect(compileWith([])).not.toMatch(/yield ctx\.invokeFunction/);
+    expect(compileWith(["Load Later"])).toMatch(/yield ctx\.invokeFunction/);
+    // The other Code method of the class turning async changes no Call of this graph.
+    expect(compileWith(["Load Later", "Plain"])).toMatch(/yield ctx\.invokeFunction/);
+  });
+
+  it("wait when only a Code child makes the method async, since the Call may reach the child's override", () => {
+    const [script] = compileGraphDocuments(
+      [{ path: "assets/GraphLoader.class.hasset", content: graphLoader(), parentClassId: "Loader" }],
+      { codeClasses: [
+        { classId: "Loader", parentClassId: "Actor", asyncFunctions: [] },
+        { classId: "SlowLoader", parentClassId: "Loader", asyncFunctions: ["Load Later"] },
+      ] },
+    );
+    expect(script!.source).toMatch(/yield ctx\.invokeFunction/);
+  });
+
+  it("cannot be called from a Pure function, as no latent node can", async () => {
+    const tools = await loadCodeTools();
+    const header = codeHeaderMeta(tools.analyze(LOADER, "Actor"));
+    const assets = [{ path: "assets/Loader.code.hasset", header: { type: "Code", name: "Loader", parentClass: "Actor", payload: header as unknown as Record<string, unknown> } }] as unknown as Parameters<typeof collectClassGraphsForPalette>[0]["assets"];
+    const otherClassGraphs = collectClassGraphsForPalette({ assets, openDocuments: [], classIdForPath: classIdForGraphPath });
+    const graph = {
+      nodes: [],
+      edges: [],
+      members: [{ id: "fn", kind: "function" as const, name: "Read", pure: true }],
+      functionGraphs: { fn: { nodes: [
+        { id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { functionName: "Load Later", classId: "Loader",
+          pins: [{ name: "Seconds", typeId: "float", direction: "in" }] } },
+      ], edges: [] } },
+    };
+    const parentOf = (id: string) => (id === "Loader" ? "Actor" : id === "Reader" ? "Loader" : null);
+    const diagnostics = validateSerializedGraph(graph, { assetGuid: "assets/Reader.class.hasset", graphId: "event-graph", classId: "Reader", parentOf, otherClassGraphs });
+    expect(diagnostics.filter((entry) => entry.code === "function.pure_latent").map((entry) => [entry.graphId, entry.nodeId, entry.message]))
+      .toEqual([["fn", "call", "Pure function \"Read\" cannot wait. Remove this latent node or turn off Pure."]]);
   });
 });
 

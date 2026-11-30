@@ -262,6 +262,15 @@ export function useDisableJoystickIn2D(): boolean {
   return useSettingSelector((settings) => settings.viewportDisableJoystickIn2D);
 }
 
+/**
+ * This device's Auto-Save Interval in milliseconds, or null while Auto-Save is
+ * off (Engine Settings, every project); re-renders only when it changes.
+ */
+export function useAutoSaveIntervalMs(): number | null {
+  const ms = useSettingSelector((settings) => (settings.autoSave ? settings.autoSaveIntervalMinutes * 60_000 : 0));
+  return ms > 0 ? ms : null;
+}
+
 /** Debug Mode Engine Setting; re-renders only when it changes. */
 export function useDebugMode(): boolean {
   return useSettingSelector((settings) => settings.debugMode);

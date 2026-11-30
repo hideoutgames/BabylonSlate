@@ -103,6 +103,8 @@ export type ClassHeaderFunction = {
   implementsInterface?: { assetGuid: string; methodName: string };
   overrides?: { classId: string; name: string };
   category?: string;
+  /** A Code class's `async` method, which a Call waits for (`GraphClassMember.async`). */
+  async?: true;
 };
 
 export type ClassHeaderVariable = {
@@ -273,6 +275,7 @@ export function classHeaderMeta(graph: {
     pure?: boolean;
     implementsInterface?: { assetGuid: string; methodName: string };
     overrides?: { classId: string; name: string };
+    async?: boolean;
     category?: string;
     loading?: "hard";
     unit?: string;
@@ -296,6 +299,7 @@ export function classHeaderMeta(graph: {
       };
       if (member.overridable === true) fn.overridable = true;
       if (member.pure === true) fn.pure = true;
+      if (member.async === true) fn.async = true;
       if (member.implementsInterface?.assetGuid && member.implementsInterface.methodName) {
         fn.implementsInterface = {
           assetGuid: member.implementsInterface.assetGuid,

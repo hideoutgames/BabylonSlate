@@ -699,7 +699,7 @@ describe("project round-trip", () => {
         name: "Cloned Game",
         repositoryUrl: REPOSITORY,
         branch: "develop",
-        clone: async (folder) => folder.writeText(PROJECT_FILE, manifest()),
+        clone: async (folder) => { await folder.writeText(PROJECT_FILE, manifest()); },
       });
       expect(storage.getCurrentFolder()).toBeNull();
       await storage.openKnownFolder(handle);
@@ -713,7 +713,7 @@ describe("project round-trip", () => {
       const text = manifest({ mode: "integrated", repositoryUrl: "git@github.com:team/game.git", branch: "main", lockOnEdit: "ask", releaseLocksAfterPush: true });
       // The branch in project.json is the team's default; the clone's own branch is its working copy's, so cloning another writes nothing.
       for (const branch of ["main", "art"]) {
-        const handle = await service.cloneProject({ name: `Same ${branch}`, repositoryUrl: REPOSITORY, branch, clone: async (folder) => folder.writeText(PROJECT_FILE, text) });
+        const handle = await service.cloneProject({ name: `Same ${branch}`, repositoryUrl: REPOSITORY, branch, clone: async (folder) => { await folder.writeText(PROJECT_FILE, text); } });
         await storage.openKnownFolder(handle);
         expect(await storage.readText(PROJECT_FILE)).toBe(text);
         await storage.releaseFolder();
@@ -727,7 +727,7 @@ describe("project round-trip", () => {
         name: "Empty",
         repositoryUrl: REPOSITORY,
         branch: "main",
-        clone: async (folder) => folder.writeText("README.md", "Not a game"),
+        clone: async (folder) => { await folder.writeText("README.md", "Not a game"); },
       })).rejects.toThrow("main has no Haptic project: project.json is missing.");
       expect((await storage.listProjects()).map((project) => project.name)).not.toContain("Empty");
     });

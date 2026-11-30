@@ -239,8 +239,14 @@ export function useExternalChanges({
         .getOpenDocumentsOrdered()
         .filter((doc) => isAssetDocumentKind(doc.ref.kind))
         .map((doc) => ({ path: doc.ref.path, dirty: doc.dirty }));
+      // A Code asset whose `.ts` is at the revision the editor last read or wrote changed by the editor's own
+      // save (the folder watch reporting it): no prompt, no reload.
+      const previousAssets = { ...previous.assets };
+      const touchedCode = Object.keys(nextAssets).filter((path) => isCodeAssetPath(path) && previousAssets[path] !== nextAssets[path] && path in previousAssets);
+      for (const path of await projectService.codeSourcesAtKnownRevision(touchedCode)) previousAssets[path] = nextAssets[path] ?? null;
+      if (projectService.guid !== guid || mtimeSnapshotRef.current !== next) return;
       const result = classifyExternalChanges({
-        previousAssets: previous.assets,
+        previousAssets,
         nextAssets,
         previousProjectJsonMtime: previous.projectJson,
         nextProjectJsonMtime: nextProject,

@@ -179,7 +179,7 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     // A persistent storage failure must not prevent attempts to restore the
     // other files. Retain both Class copies if its original cannot be restored.
     const failures: string[] = [];
-    const restore = async (path: string, write: () => Promise<void>) => {
+    const restore = async (path: string, write: () => Promise<unknown>) => {
       try { await write(); return true; }
       catch { failures.push(path); return false; }
     };

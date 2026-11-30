@@ -10,6 +10,7 @@ export {
   type NodeApiOptions,
   type NodeApiManifest,
   type NodeApiManifestFunction,
+  type NodeApiMemberBases,
   type NodeApiParam,
 } from "./node-api-build";
 export { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";

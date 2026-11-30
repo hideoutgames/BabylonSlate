@@ -1,10 +1,10 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { CodeBaseMember } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
-import { codeBaseTicks } from "./code-members";
-import type { CodeParentMembers } from "./code-override-completions";
+import { codeAncestorStub, codeBaseTicks, codeMemberSignature } from "./code-members";
+import type { CodeAncestor, CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
-import { codeApiCompletions, withEngineMembers } from "./code-api-completions";
+import { applyCall, codeApiCompletions, codeGlobalCompletions, withEngineMembers } from "./code-api-completions";
 
 /** What every Code class has from its base class (`CodeClassTable`'s root class). */
 export const CODE_BASE_MEMBERS: readonly Completion[] = [
@@ -46,18 +46,43 @@ export function scriptContextMemberNames(): readonly string[] {
   return contextMembers;
 }
 
+/** A Code ancestor's public fields and methods as `this.` lists them: after the class's own, marked with its name. */
+function ancestorCompletions(ancestor: CodeAncestor): Completion[] {
+  return [
+    ...ancestor.fields.map((field): Completion => ({
+      label: field.name,
+      type: "property",
+      detail: field.annotation ? `${ancestor.className}: ${field.annotation}` : ancestor.className,
+      boost: 5,
+    })),
+    ...ancestor.methods.map((method): Completion => ({
+      label: method.name,
+      type: "method",
+      detail: `${ancestor.className} ${codeMemberSignature(codeAncestorStub(method))}`,
+      boost: 5,
+      apply: applyCall(method),
+    })),
+  ];
+}
+
 /**
- * A Code tab's completions: after `this.ctx.` the script context's members, after `this.` the base
- * class's API and the class's own fields and methods; at member position the parents' members it can
- * override, and after `super.` the parents' methods (`codeOverrideCompletions`); null elsewhere, so the
+ * A Code tab's completions: after `this.ctx.` the script context's members, after `this.` the class's own
+ * fields and methods, its Code ancestors' (nearest first), the base class's API and its engine base's engine
+ * members; at member position the parents' members it can
+ * override, and after `super.` the parents' methods (`codeOverrideCompletions`); `Engine` and `Math` where a name is
+ * typed in an expression (`codeGlobalCompletions`); null elsewhere, so the
  * editor's default completions (the document's own declarations) apply. Authored code never runs to find them.
  */
 export function codeCompletionSource(
-  analysis: Pick<CodeSourceAnalysis, "fields" | "methods"> | null,
+  analysis: Pick<CodeSourceAnalysis, "fields" | "methods" | "members"> | null,
   parents?: CodeParentMembers,
   describe?: (member: CodeBaseMember) => string | undefined,
 ) {
-  const defined = new Set((analysis?.methods ?? []).map((method) => method.name));
+  // What the class declares, which override completion does not offer again: its methods, fields and accessors.
+  const defined = new Set([
+    ...(analysis?.methods ?? []).map((method) => method.name),
+    ...(analysis?.members ?? []).filter((member) => !member.static && member.kind !== "constructor").map((member) => member.name),
+  ]);
   return (context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
     const engineApi = codeApiCompletions(context);
     if (engineApi) return engineApi;
@@ -68,17 +93,24 @@ export function codeCompletionSource(
     }
     const ownMember = context.matchBefore(/this\.[\w$]*$/);
     if (!ownMember) {
-      if (!parents) return null;
+      // `Engine` and `Math` where an expression goes; elsewhere (member position) the parents' members.
+      const globals = codeGlobalCompletions(context);
+      if (globals || !parents) return globals;
       // Reads the syntax tree, so it loads with the code editor rather than with the Editor route.
       return import("./code-override-completions").then((module) =>
         context.aborted ? null : module.codeOverrideCompletions(context, parents, defined, describe));
     }
     const own: Completion[] = [
       ...(analysis?.fields ?? []).map((field): Completion => ({ label: field.name, type: "property", boost: 10 })),
-      ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10 })),
+      // Accepting a method writes the call, the caret inside the parentheses when it takes arguments.
+      ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10, apply: applyCall(method) })),
     ];
+    const inherited = (parents?.ancestors ?? []).flatMap(ancestorCompletions);
     const base = parents && codeBaseTicks(parents.members) ? [...CODE_BASE_MEMBERS, ...CODE_TICK_MEMBERS] : CODE_BASE_MEMBERS;
-    const options = [...new Map([...own, ...base].map((option) => [option.label, option])).values()];
+    // The first of a name wins: the class's own, then the nearest ancestor's, then the base API's.
+    const byLabel = new Map<string, Completion>();
+    for (const option of [...own, ...inherited, ...base]) if (!byLabel.has(option.label)) byLabel.set(option.label, option);
+    const options = [...byLabel.values()];
     const result = { from: ownMember.from + "this.".length, options, validFor: /^[\w$]*$/ };
     // Then the engine members the class's base gives `this` (`this.getActorLocation()`), after its own and the base API.
     return withEngineMembers(result, parents?.engineBase);

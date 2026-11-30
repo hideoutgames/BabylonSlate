@@ -194,8 +194,8 @@ describe("SourceControlDiffService", () => {
   });
 
   it("compares Project Settings as the editor reads them, opening on the first changed category; other plain files have no diff", async () => {
-    const { service, storage } = await integratedSync({ files: { [PROJECT_FILE]: integratedProjectJson({ autoSave: true }) } });
-    await storage.writeText(PROJECT_FILE, integratedProjectJson({ autoSave: false }, { updatedAt: "2026-06-06T00:00:00.000Z" }));
+    const { service, storage } = await integratedSync({ files: { [PROJECT_FILE]: integratedProjectJson({ compileOnSave: true }) } });
+    await storage.writeText(PROJECT_FILE, integratedProjectJson({ compileOnSave: false }, { updatedAt: "2026-06-06T00:00:00.000Z" }));
     await service.refreshStatus();
     const diff = new SourceControlDiffService(service);
     const detach = diff.attach();
@@ -206,7 +206,7 @@ describe("SourceControlDiffService", () => {
     expect(state.diff).toMatchObject({ status: "changed", type: "Project", header: [], chunks: [] });
     const view = state.diff!.view as PropertiesDiff;
     expect(view.groups.flatMap((group) => group.rows.filter((row) => row.changed).map((row) => [group.title, row.label, row.base, row.compare]))).toEqual([
-      ["General", "Auto-Save", "On", "Off"],
+      ["General", "Compile On Save", "On", "Off"],
     ]);
     expect(state.selection).toBe("group:general");
 
@@ -233,7 +233,7 @@ describe("SourceControlDiffService", () => {
     const state = await settled(diff);
     expect(state.diff?.status).toBe("added");
     const general = (state.diff!.view as PropertiesDiff).groups.find((group) => group.id === "general")!;
-    expect(general.rows.find((row) => row.label === "Auto-Save")).toMatchObject({ base: null, compare: "On", changed: true });
+    expect(general.rows.find((row) => row.label === "Compile On Save")).toMatchObject({ base: null, compare: "On", changed: true });
     detach();
   });
 });
@@ -279,7 +279,7 @@ describe("SourceControlSyncService.revert", () => {
   it("never writes Project Settings the project could not reopen with this repository, nor removes project.json", async () => {
     const { service, storage } = await integratedSync({ files: { [PROJECT_FILE]: integratedProjectJson({ sourceControl: { mode: "integrated", repositoryUrl: "https://github.com/team/other.git" } }) } });
     const head = service.getSnapshot().head!;
-    const working = integratedProjectJson({ autoSave: false });
+    const working = integratedProjectJson({ compileOnSave: false });
     await storage.writeText(PROJECT_FILE, working);
     await expect(service.revert(PROJECT_FILE, head)).rejects.toThrow("use another repository (https://github.com/team/other.git)");
     await expect(service.revert(PROJECT_FILE, null)).rejects.toThrow("has no Project Settings to revert to");

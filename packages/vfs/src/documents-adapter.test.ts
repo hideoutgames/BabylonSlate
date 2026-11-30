@@ -4,6 +4,7 @@ import { DocumentsStorageAdapter } from "./documents-adapter";
 import { DERIVED_STORAGE_ROOT, LIBRARY_FOLDERS } from "./library-folders";
 import { createMountedProjectStorage } from "./mounted-storage";
 import type { NativeBinaryBridge } from "./native-binary-bridge";
+import { expectConditionalWrites } from "./test-support/conditional-write-contract";
 import {
   createFakeDocumentsFs,
   type FakeDocumentsFs,
@@ -40,6 +41,12 @@ describe("DocumentsStorageAdapter", () => {
         tier: "documents",
       },
     ]);
+  });
+
+  it("returns each write's revision and replaces only the revision a conditional write names", async () => {
+    await storage.openDocumentsProject("Writes.hproject");
+    await storage.mkdir("assets/Code");
+    await expectConditionalWrites(storage);
   });
 
   it("reopens a known documents folder without prompting", async () => {
@@ -211,7 +218,8 @@ describe("DocumentsStorageAdapter", () => {
 
     it("sets nothing aside through the binary transport, whose native commit is one rename with no gap", async () => {
       const bridgeWrite = vi.fn(async () => true);
-      const bridged = new DocumentsStorageAdapter({ fs, bridge: { write: bridgeWrite } as unknown as NativeBinaryBridge });
+      const readRange = vi.fn(async () => ({ bytes: new Uint8Array(0), totalSize: 5, revision: "r1", actualBytesRead: 0 }));
+      const bridged = new DocumentsStorageAdapter({ fs, bridge: { write: bridgeWrite, readRange } as unknown as NativeBinaryBridge });
       await bridged.openDocumentsProject("Bridged");
       const rename = vi.spyOn(fs, "rename");
       const write = vi.spyOn(fs, "writeFile");

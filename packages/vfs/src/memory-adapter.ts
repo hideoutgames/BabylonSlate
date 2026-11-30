@@ -1,4 +1,4 @@
-import { checkStorageRevision, StorageReadCounter, validateStorageRange } from "./storage-range";
+import { checkStorageRevision, checkWriteRevision, StorageReadCounter, validateStorageRange } from "./storage-range";
 import { isStagedWrite } from "./staged-write";
 import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
 import type {
@@ -8,6 +8,8 @@ import type {
   ProjectStorage,
   StorageReadOptions,
   StorageTier,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
 
 interface MemoryNode {
@@ -175,29 +177,41 @@ export class MemoryStorageAdapter implements ProjectStorage {
     return { bytes, totalSize: node.data.byteLength, revision: node.revision, actualBytesRead: length };
   }
 
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
+  /** The compare and the replacement run in one synchronous step, so a conditional write is atomic here. */
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     const parts = this.split(path);
-    const { parent, name } = this.walk(parts, true);
-    if (!name) {
-      throw new Error(`Cannot write to root path`);
+    if (parts.length === 0) throw new Error(`Cannot write to root path`);
+    if (options?.expectedRevision !== undefined) {
+      // A conditional write creates no folder for a file that is not there.
+      let current: MemoryNode | MemoryDir | undefined;
+      try {
+        const { parent, name } = this.walk(parts, false);
+        current = parent.children.get(name!);
+      } catch (error) {
+        if (!isStorageNotFound(error)) throw error;
+      }
+      checkWriteRevision(path, current?.kind === "file" ? current.revision : null, options);
     }
+    const { parent, name } = this.walk(parts, true);
     // Like a real filesystem, a file write never replaces a directory and its contents.
-    if (parent.children.get(name)?.kind === "dir") throw new Error(`Is a directory: ${path}`);
-    parent.children.set(name, {
+    if (parent.children.get(name!)?.kind === "dir") throw new Error(`Is a directory: ${path}`);
+    const revision = String(++this.nextRevision);
+    parent.children.set(name!, {
       kind: "file",
       data: new Uint8Array(data),
-      revision: String(++this.nextRevision),
+      revision,
       mtime: now(),
     });
     parent.mtime = now();
+    return { revision };
   }
 
   async readText(path: string, options?: StorageReadOptions): Promise<string> {
     return textDecoder.decode(await this.readBinary(path, options));
   }
 
-  async writeText(path: string, data: string): Promise<void> {
-    await this.writeBinary(path, textEncoder.encode(data));
+  writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
+    return this.writeBinary(path, textEncoder.encode(data), options);
   }
 
   async exists(path: string): Promise<boolean> {

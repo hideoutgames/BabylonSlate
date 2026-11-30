@@ -89,12 +89,37 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 - Each method runs when the matching graph event or function would, with the same values as its parameters. A Code asset whose Parent is another Code asset gets the methods of the engine base at the root.
 - Where Haptic reads a result, the method returns it: a BT Task's `activate` or `tick` returns `"success"` or `"failure"` to finish the task (`"running"`, or nothing, keeps it running; an `async` method finishes it when it resolves), a BT Decorator's `evaluate` its condition, a Custom Easing Curve's `evaluate` the curve's value, a Rich Text Decorator's `decorate` the markup, and a Debug Command's `run` can return a string as the command's output.
 - `super.<method>(…)` runs the parent class's version, which is how a Code asset that extends another builds on it. For an engine Parent it does what the engine does when a Class does not override the method: nothing for events, `true` for a decorator, `"running"` for a task, Linear for a curve, an empty tag or no markup for a decorator.
-- A Debug Command is named after its class in lower case (`Heal` is `heal`), and `run`'s parameters are its arguments: `run(amount: number, target?: string)` takes a number and an optional text. `this.ctx.reportCommand(success, output)` reports a failure.
+- A Debug Command's `run` parameters are its arguments, and `this.ctx.reportCommand(success, output)` reports a failure. See [Debug Commands](#debug-commands).
 - A Function Library's methods are functions every graph can call, and its fields are shared by every call. An Editor Function Library and an Editor Utility Object run in the editor only, in a trusted project, as their graph versions do.
 - `tick` follows `this.tickEnabled` and `this.tickInterval` ([Tick](#tick)); with an interval, `deltaSeconds` is the time since the last tick. Behaviour Tree ticks follow the tree.
 - `physicsTick` runs before every physics step, as [**Event Physics Tick**](class/event-physics-tick.md) does, with the step's length as `deltaSeconds`; `this.tickEnabled` and `this.tickInterval` do not apply to it. Only a class that writes it runs it, marked `override` like any other.
 
 The constructor and methods are written only when the asset is created. Changing `extends` later changes nothing else.
+
+## Debug Commands
+
+A Code asset whose Parent is Debug Command is a console command, as a graph Class with **Event On Command Run** is. Its `run` method runs when you type the command, and its parameters are the command's arguments:
+
+```ts
+export default class Heal extends DebugCommand {
+  static override debugCommand: DebugCommandInfo = {
+    name: "heal player",
+    description: "Restores full health.",
+    category: "Cheats",
+  };
+
+  override run(amount: number, mode: "add" | "set" = "set"): string {
+    return `${mode} ${amount}`;
+  }
+}
+```
+
+- `static override debugCommand` sets the command's **Command Name**, **Description** and **Category**, as the event's settings do. Each is optional: without a name the command is the class's name in lower case (`Heal` is `heal`), and without a category it is **game**. Write each as text in quotes; anything else is reported as a problem, and so is the name of an engine command.
+- Each parameter of `run` is an argument by its name: `string` is text, `number` a number, `boolean` true or false, and a list of words in quotes (`"add" | "set"`) a choice of those words. A parameter with a default or `?` is optional, and its default is what the console shows. Any other type, or none, is reported as a problem.
+- `run` can return a string as the command's output.
+- Only a class that writes its own `run` is a command, as only a graph Class with its own **Event On Command Run** is. A Code asset that extends a Code Debug Command and writes `run` again is a command of its own, with its own `debugCommand`; one that does not is no command.
+- Annotate `debugCommand` with `DebugCommandInfo`, as above, when a Code asset extending it will name its own: an external editor then accepts the child's.
+- Debug Commands are included in every build, as graph Debug Commands are.
 
 ## After changing the Parent
 
@@ -127,13 +152,23 @@ override async beginPlay() {
 }
 ```
 
-In the **Code** window, typing `this.` suggests these members (and `tickEnabled` and `tickInterval` where the parent ticks) and the class's own; `this.ctx.` suggests the script API.
+In a Code tab, typing `this.` suggests the class's own fields and methods first, then the public fields and methods of the Code classes it extends (nearest first, each marked with the name of the class that declares it), then these members (and `tickEnabled` and `tickInterval` where the parent ticks), then the [members you inherit](#members-you-inherit) from the engine. A name your class or a nearer parent declares is listed once, as that one. Choosing a method writes its call, with the cursor between the parentheses when it takes parameters. Members whose names start with `_` or `#`, and static members, are not suggested. A parent's members come from its last save. `this.ctx.` suggests the script API.
 
 ## Override with auto-complete
 
-On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. Choosing one writes the whole method, marked `override`, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body.
+On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. After them come the methods you [inherit from the engine](#members-you-inherit), marked **Engine Member**, such as `getActorLocation`. Choosing one writes the whole method, marked `override`, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body:
 
-Inside a method, typing `super.` lists the parents' methods.
+```ts
+override setActorLocation(location: HapticVector3): void {
+  super.setActorLocation(location);
+}
+```
+
+- An engine member's method is written with the parameter and return types `haptic.d.ts` gives it, so an external editor accepts it. One that waits, such as a tween, is written `async` and awaits the engine's.
+- Engine variables, such as a switcher's `initialIndex`, are not offered: a field of that name hides the engine's.
+- The engine members appear once the engine functions have loaded, a moment after you open the first Code asset; until then the list has the rest.
+
+Inside a method, typing `super.` lists the parents' methods, including those of every Code class further up.
 
 ## Members you inherit
 
@@ -150,8 +185,9 @@ export default class Door extends Actor {
 ```
 
 - **Which:** every [engine function](engine-functions.md) that acts on an object of the Parent's kind (its **Target** shows **Self**, or is the object it reads, writes or moves), with that object as `this`: an Actor class has `this.getActorLocation()`, `this.setActorLocation(location)`, `this.teleport(…)` and the rest; an Actor Component class has `this.getComponentRelativeLocation()`, `this.setVisibility(…)` and the rest; every class with an object has `this.getDisplayName()`. Engine classes' own variables and functions come too, such as a Scene Layer Actor Switcher's `this.currentIndex` (read-only) and `this.initialIndex`. Classes with no object, such as a Function Library or a Debug Command, have none.
+- **Scene Layer elements:** the Render Transform and layout functions (`this.setRenderTransformTranslation(…)`, `this.getLayoutSlot()`, `this.setSizeLimits(…)` and the rest) and their tweens act on a Scene Layer actor or a component on one, so only Scene Layer Actor classes (a switcher included) and Actor Component classes have them. Other classes, such as the Game Instance or a world Actor, call them as `Engine.SceneLayer.<function>(target, …)` on an element they hold. **Get Post Process Entry** reads a Scene's or the Scene Layers' passes, which no Code class is, so it is on none.
 - **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
-- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is a warning. A field with an inherited member's name is also reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
+- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is a warning. In the method, `super.<name>(…)` runs the engine's, as for any parent's method ([auto-complete](#override-with-auto-complete) writes it). A field with an inherited member's name is also reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
 - They work in every method, after an `await` and in a Global Event handler, as the engine functions do. In a constructor there is no call in progress yet, so they throw.
 - They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind, so `other.getActorLocation()` also works on another class's Actor. Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
 
@@ -179,7 +215,7 @@ override async beginPlay() {
 - **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
 - Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
 
-Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing `Engine.` in the **Code** window lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
+Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing a name in a Code tab suggests `Engine`, and typing `Engine.` lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
 
 ### Using assets in code
 
@@ -196,7 +232,7 @@ override async beginPlay() {
 ```
 
 - `loadAsset` gives what an asset or class pin holds in a graph, so its result works wherever an engine function takes that asset. For a Class or Code asset it is the class, ready for spawning and creating objects.
-- The type in `<…>` is the asset type the code expects, such as `Texture`, `Audio`, `Material` or `Class` (for Class and Code assets). Haptic checks it when the code runs: an asset of another type stops the method with an error naming the class, the line, the type expected and the type found. A name that is no asset type is a problem in the **Code** window. In plain JavaScript, pass the type as text: `loadAsset(reference, "Texture")`. Without a type nothing is checked.
+- The type in `<…>` is the asset type the code expects, such as `Texture`, `Audio`, `Material` or `Class` (for Class and Code assets). Haptic checks it when the code runs: an asset of another type stops the method with an error naming the class, the line, the type expected and the type found. A name that is no asset type is a problem in the Code tab. In plain JavaScript, pass the type as text: `loadAsset(reference, "Texture")`. Without a type nothing is checked.
 - A reference written as text in the call is part of the class: the asset is loaded with it in Play and packed into exported games, it shows in **Show References**, and it keeps working after you rename or move the asset (the reference's ID finds it; the path in it is only a hint). A reference that does not exist is a warning.
 - A reference the code builds while it runs, such as from a field or by joining text, works in the editor when the asset is loaded, but Haptic cannot know it in advance, so the asset may be missing from an exported game: such a call is a warning.
 - `loadAsset` does not wait: it finds an asset that is already loaded. To load an asset later, as a graph does with **Load Asset (Async)**, use `await Engine.Assets.loadAssetAsync(asset)`.
@@ -220,7 +256,7 @@ addPoints(points: number) {
 - `call` runs the event as **Call Global** does: every receiver, graph or code, in the order they started listening, before the call returns.
 - `bind` makes the object whose method is running receive the event: the handler runs as a call on that object, so `this.ctx` and the engine functions work in it, also after an `await`. It returns a function that stops it. Binding the same handler again does nothing, and the binding ends when the object is destroyed or the code is reloaded. A class with no object, such as a Debug Command, cannot bind.
 - Graphs listen from the moment their object loads; code listens from when it binds, usually in `beginPlay` or `init`. Binding in a constructor is not possible: there is no call in progress yet.
-- The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the **Code** window already. A handler's own parameter types cannot be checked.
+- The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the Code tab already. A handler's own parameter types cannot be checked.
 - A reference written in the call is part of the class, as for `loadAsset`; one built while the code runs is a warning.
 
 ### Math
@@ -266,7 +302,25 @@ openBy(degrees: number): number {
 
 A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins; without one a pin is a Wildcard.
 
-A graph that calls an `async` method starts it and goes straight on to its next node without waiting, so the call has no **Return Value**; an `async` method that returns a value is reported as a warning. Let the method do the work itself, or have it set a field or call a function when it is done.
+### Async methods
+
+A graph waits for a method written with `async`, as it waits for **Delay**: the node after the call runs when the method finishes, and **Return Value** is what it returns (a method annotated `Promise<number>` has a number **Return Value**). The call shows the clock that other nodes that wait show.
+
+```ts
+async openSlowly(seconds: number): Promise<number> {
+  await Engine.Timers.delay(seconds);
+  this.openSpeed += 1;
+  return this.openSpeed;
+}
+```
+
+- Only `async` makes a call wait. A method that returns a Promise without `async` is an ordinary function: the graph goes straight on.
+- It can be called wherever other nodes that wait can, and not from a **Pure** function.
+- If the method throws, the error is reported with the Code asset and line, as any error in your code is, and the nodes after the call do not run.
+- If the object running the graph is destroyed while the method waits, the graph stops there, as it does at a **Delay**.
+- A child that overrides an `async` method with one that is not `async` still works: the graph goes on at once. One that makes an inherited method `async` is waited for too.
+- Engine methods such as `beginPlay` or `tick` can be `async` as well, but Haptic does not wait for them: it starts each one and goes on, so `tick` runs every frame even while an earlier one still waits. A BT Task's `activate` and `tick` are the exception: the task finishes when the method does.
+- Code calling Code is ordinary JavaScript: use `await` as usual.
 
 Graphs see the members of an open Code asset as you type them, as they do an open graph Class's; a closed Code asset's members are the ones it was last saved with.
 
@@ -280,11 +334,11 @@ Haptic removes the TypeScript types when it compiles the code and does not check
 
 ## Edit in an external editor
 
-The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the project folder, so any code editor can open it. In the desktop app, **Open in External Editor** (at the top right of the **Code** window, or in the asset's context menu in the **Content Browser**) opens it in your computer's default app for `.ts` files.
+The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the project folder, so any code editor can open it. In the desktop app, **Open in External Editor** (at the top right of the Code tab, or in the asset's context menu in the **Content Browser**) opens it in your computer's default app for `.ts` files.
 
-- Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open **Code** window without unsaved edits shows the new text, and the next **Play** uses it.
-- If the `.ts` file is gone, the **Code** window says so and **Create From Template** writes a new one at once.
-- If the **Code** window has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it.
+- Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
+- If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
+- If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
 - Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function, `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), and the Code classes of your project and its enabled plugins, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
