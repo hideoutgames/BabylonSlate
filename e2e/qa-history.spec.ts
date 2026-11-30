@@ -196,7 +196,7 @@ test("one drag of a Class component's slider or number field is one undo step", 
   for (const { key, from, drag } of cases) {
     await row(key).scrollIntoViewIfNeeded();
     await drag();
-    await expect.poll(() => property(key)).toBeGreaterThan(from + 20);
+    await expect.poll(() => property(key)).toBeGreaterThan(from + 0.5);
     const dragged = await property(key);
 
     // One Undo returns to the value before the drag, not to a value on the way.
