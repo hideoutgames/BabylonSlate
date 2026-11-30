@@ -9,6 +9,8 @@ import { DEFAULT_SCENE_ASSET_KINDS, type SceneAssetKind } from "./scene-assets";
 
 export type GraphSessionViewport = { x: number; y: number; zoom: number };
 
+const NO_PREVIEW_ENTRIES: ReadonlyMap<string, number> = new Map();
+
 /** Assets panel view choices, shared by every Scene and Scene Layer tab of the session. */
 export type AssetsPanelPreferences = {
   view: "cards" | "list";
@@ -29,7 +31,8 @@ export type AssetsPanelPreferences = {
  * persisted: it lives in memory only.
  * It is deliberately non-reactive: callers read it when they
  * mount or render and write it without notifying anyone, so saving a camera
- * pose or a pan never re-renders the editor. Closing a tab keeps its entries
+ * pose or a pan never re-renders the editor. The one exception is each
+ * Switcher's Preview Entry, which the viewport draws (`subscribePreviewEntries`). Closing a tab keeps its entries
  * (reopening a Scene restores its view); a new project session starts empty.
  */
 export class EditorSessionState {
@@ -167,6 +170,36 @@ export class EditorSessionState {
     surfaces.set(surface, viewport);
   }
 
+  /**
+   * The entry each Scene Layer Actor Switcher of a document previews instead of its Initial Index, by Switcher id
+   * (a Scene Layer's actor, or a Switcher Class's Prefab Root). Editor-only view state: never saved, never dirtying.
+   * Unlike the rest of this store it is reactive (`subscribePreviewEntries`), since the viewport draws it.
+   */
+  private readonly previewEntries = new Map<string, ReadonlyMap<string, number>>();
+  private readonly previewEntryListeners = new Set<() => void>();
+
+  loadPreviewEntries(documentId: string): ReadonlyMap<string, number> {
+    return this.previewEntries.get(documentId) ?? NO_PREVIEW_ENTRIES;
+  }
+
+  /** Preview `index` for the Switcher, or, with undefined, the entry Play starts with. */
+  savePreviewEntry(documentId: string, switcherId: string, index: number | undefined): void {
+    const id = this.writeId(documentId);
+    const current = this.previewEntries.get(id) ?? NO_PREVIEW_ENTRIES;
+    if (current.get(switcherId) === index) return;
+    const next = new Map(current);
+    if (index === undefined) next.delete(switcherId);
+    else next.set(switcherId, index);
+    if (next.size === 0) this.previewEntries.delete(id);
+    else this.previewEntries.set(id, next);
+    for (const listener of this.previewEntryListeners) listener();
+  }
+
+  subscribePreviewEntries(listener: () => void): () => void {
+    this.previewEntryListeners.add(listener);
+    return () => this.previewEntryListeners.delete(listener);
+  }
+
   loadClosedModules(documentId: string): ReadonlySet<ParticleModuleId> | null {
     return this.closedModules.get(documentId) ?? null;
   }
@@ -189,6 +222,10 @@ export class EditorSessionState {
     moveKeyedEntry(this.cameraPoses, oldId, newId);
     moveKeyedEntry(this.graphViewports, oldId, newId);
     moveKeyedEntry(this.closedModules, oldId, newId);
+    if (this.previewEntries.has(oldId) || this.previewEntries.has(newId)) {
+      moveKeyedEntry(this.previewEntries, oldId, newId);
+      for (const listener of this.previewEntryListeners) listener();
+    }
     this.forwards.delete(newId);
     for (const [from, to] of this.forwards) {
       if (to === oldId) this.forwards.set(from, newId);

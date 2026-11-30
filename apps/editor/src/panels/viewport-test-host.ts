@@ -2,7 +2,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { EngineStore } from "@babylonjs/core/Engines/engineStore";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { RefObject } from "react";
-import type { SerializedScene } from "@haptic/core";
+import { isSceneLayerPreviewActorId, type SerializedScene } from "@haptic/core";
 import {
   applyGizmoMultiSelectDrag,
   beginGizmoMultiSelectDrag,
@@ -27,6 +27,8 @@ export type ViewportTestHost = {
     commitMultiSelectGizmoNudge: () => Promise<boolean>;
     activeSceneMeshPosition: () => [number, number, number] | null;
     actorCanvasFraction: (actorId: string) => { x: number; y: number } | null;
+    /** The nested preview content the viewport draws (Switcher entries, list items): each generated actor, its texts and whether it has a mesh. */
+    nestedPreviewActors: () => Array<{ id: string; classId: string; parentId: string | null; texts: string[]; drawn: boolean }>;
     sceneTexturePixels: () => Promise<unknown>;
     sceneVisuals: () => Array<
       MaterialViewportTestSnapshot & {
@@ -372,6 +374,14 @@ export function installViewportTestHost({
         camera.getViewMatrix().multiply(camera.getProjectionMatrix()),
       );
       return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
+    },
+    nestedPreviewActors: () => {
+      const sync = engineRef.current?.editor?.sync;
+      return (sync?.serializedScene()?.actors ?? []).filter((actor) => isSceneLayerPreviewActorId(actor.id)).map((actor) => ({
+        id: actor.id, classId: actor.classId, parentId: actor.parentId,
+        texts: actor.components.flatMap((component) => typeof component.properties.text === "string" ? [component.properties.text] : []),
+        drawn: Boolean(sync?.meshForActor(actor.id)),
+      }));
     },
     hardwareScalingLevel: () => engineRef.current?.scaling.getLevel() ?? null,
     editorCameraZoom: () => {

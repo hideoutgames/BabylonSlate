@@ -57,6 +57,31 @@ describe("EditorSessionState", () => {
     expect(state.loadCameraPose("graph:a")).toEqual(topDown);
   });
 
+  it("keeps each document's Preview Entry choices apart, notifies only real changes and follows a rename", () => {
+    const state = new EditorSessionState();
+    let notified = 0;
+    const unsubscribe = state.subscribePreviewEntries(() => notified++);
+    state.savePreviewEntry("scene-layer:hud", "switcher", 1);
+    state.savePreviewEntry("scene-layer:hud", "switcher", 1);
+    state.savePreviewEntry("graph:Menu", "prefab-root", 0);
+    expect(notified).toBe(2);
+    expect([...state.loadPreviewEntries("scene-layer:hud")]).toEqual([["switcher", 1]]);
+    expect([...state.loadPreviewEntries("graph:Menu")]).toEqual([["prefab-root", 0]]);
+    // A read returns the same map until a write, so a subscriber's snapshot only moves on a change.
+    expect(state.loadPreviewEntries("scene-layer:hud")).toBe(state.loadPreviewEntries("scene-layer:hud"));
+
+    state.rekeyDocument("scene-layer:hud", "scene-layer:menu-hud");
+    expect(notified).toBe(3);
+    expect(state.loadPreviewEntries("scene-layer:hud").size).toBe(0);
+    expect([...state.loadPreviewEntries("scene-layer:menu-hud")]).toEqual([["switcher", 1]]);
+    // Back to the entry Play starts with: nothing is kept.
+    state.savePreviewEntry("scene-layer:menu-hud", "switcher", undefined);
+    expect(state.loadPreviewEntries("scene-layer:menu-hud").size).toBe(0);
+    unsubscribe();
+    state.savePreviewEntry("graph:Menu", "prefab-root", 1);
+    expect(notified).toBe(4);
+  });
+
   it("keeps copied Class members as a snapshot, apart from the Class they came from", () => {
     const state = new EditorSessionState();
     expect(state.hasCopiedClassMembers()).toBe(false);

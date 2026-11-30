@@ -200,6 +200,8 @@ export type PropertyRow =
       options: Array<{ value: string; label: string; disabled?: boolean }>;
       /** Show option labels exactly as given (names such as bones), not humanized. */
       verbatim?: boolean;
+      /** The asset an Open Asset control beside the list opens: the picked Class's, for a row choosing a Class. */
+      openGuid?: string | null;
       onChange: (value: string) => void;
     })
   | (PropertyRowBase & {
@@ -294,6 +296,8 @@ export type PropertyRow =
       assetTypes?: readonly string[];
       /** Whether the row takes this asset of an accepted type (a Material of the slot's domain); Paste refuses the rest. */
       acceptsAsset?: (guid: string) => boolean;
+      /** The asset the Open Asset control opens when `value` is no asset guid (a Class row's Class id); `value` otherwise. */
+      openGuid?: string | null;
       onPick: () => void;
       onChange: (value: string | null) => void;
     })
@@ -786,8 +790,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     case "text":
       return <TextRowControl row={row} />;
-    case "enum":
-      return (
+    case "enum": {
+      const select = (
         <Select
           value={row.value}
           disabled={row.disabled}
@@ -825,6 +829,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           </SelectContent>
         </Select>
       );
+      return row.openGuid !== undefined ? <AssetPickerControl value={row.openGuid}>{select}</AssetPickerControl> : select;
+    }
     case "alignment":
       return (
         <AlignmentControl
@@ -952,7 +958,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "asset": {
       const selected = Boolean(row.displayLabel ?? row.value);
       return (
-        <AssetPickerControl value={row.value}>
+        <AssetPickerControl value={row.openGuid !== undefined ? row.openGuid : row.value}>
           <Button
             id={`property-${row.id}`}
             variant="outline"
