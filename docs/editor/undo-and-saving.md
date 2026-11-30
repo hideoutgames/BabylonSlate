@@ -11,6 +11,8 @@ Each document keeps its own Undo history. Save All writes every change, new asse
 
 - Undo and Redo act on the active document only. Switching tabs switches history.
 - Dragging a gizmo, even across several selected actors, is one Undo step.
+- Dragging a slider or a number field's handle in the **Inspector** or an asset editor is one Undo step, from the value where the drag began to the value where it ended. A drag that ends where it began adds no step.
+- On a focused slider, each arrow key press is one Undo step, and holding a key down is one step.
 - Undo history is not saved with the project.
 - Edits brought back by [recovery](#recovery-after-a-crash) cannot be undone.
 

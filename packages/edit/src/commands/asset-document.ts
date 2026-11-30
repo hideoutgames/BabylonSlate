@@ -1,3 +1,4 @@
+import { sameSnapshot } from "../changed-paths";
 import type { EditCommand } from "../command";
 import { snapshotBytes } from "../snapshot-bytes";
 
@@ -50,6 +51,11 @@ export class SetAssetDocumentCommand implements EditCommand<Record<string, unkno
     merged.#fromBytes = this.#fromBytes;
     merged.#toBytes = next.#toBytes;
     return merged;
+  }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to);
   }
 }
 

@@ -67,6 +67,8 @@ export class DocumentEditStack<TDoc> {
   private mergeOpen = false;
   /** Merge key of the open gesture whose history was cleared for size. */
   private clearedMergeKey: string | undefined;
+  /** The Undo step the open gesture coalesced into, checked for a net no-op when the gesture ends. */
+  private coalescedEntry: BudgetedEntry<TDoc> | undefined;
 
   constructor(options: DocumentEditStackOptions) {
     this.maxEntries = Math.max(1, options.maxEntries);
@@ -139,11 +141,13 @@ export class DocumentEditStack<TDoc> {
       this.undoByteTotal += merged.bytes - top.bytes;
       Object.assign(top, merged);
       entry = top;
+      this.coalescedEntry = coalesced ? top : undefined;
     } else {
       // Inverting only here: a merged step never needs its own inverse.
       entry = { command, ...invertMeasured(command) };
       this.clearRedo();
       this.pushUndo(entry);
+      this.coalescedEntry = undefined;
     }
     this.clearedMergeKey = undefined;
     this.mergeOpen = true;
@@ -217,10 +221,26 @@ export class DocumentEditStack<TDoc> {
     this.clearRedo();
   }
 
-  /** Prevent the next edit from coalescing with a completed gesture. */
-  endGesture(): void {
+  /**
+   * Prevent the next edit from coalescing with a completed gesture. A gesture
+   * that coalesced back to where it began (`unchanged`) leaves no Undo step;
+   * returns true when that step was dropped.
+   */
+  endGesture(): boolean {
+    const coalesced = this.coalescedEntry;
+    this.coalescedEntry = undefined;
     this.mergeOpen = false;
     this.clearedMergeKey = undefined;
+    if (
+      !coalesced ||
+      this.undoStack[this.undoStack.length - 1] !== coalesced ||
+      coalesced.command.unchanged?.() !== true
+    ) {
+      return false;
+    }
+    this.undoStack.pop();
+    this.undoByteTotal -= coalesced.bytes;
+    return true;
   }
 
   private pushUndo(entry: BudgetedEntry<TDoc>): void {

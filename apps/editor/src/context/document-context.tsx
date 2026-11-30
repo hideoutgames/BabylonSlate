@@ -318,8 +318,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   } = useDocumentDockLayouts({ documentService, projectService, settingsStore, bump });
   useEffect(() => attachEditGestureBoundaries(() => {
     const id = documentService.getState().activeDocumentId;
-    if (id) editSessionRef.current.getStack(id).endGesture();
-  }), [documentService]);
+    // A gesture that ended where it began dropped its Undo step: refresh Undo.
+    if (id && editSessionRef.current.getStack(id).endGesture()) bump();
+  }), [bump, documentService]);
   // History kept from a closed tab resumes only on the content it was built
   // on; a reopen that loads anything else (external or source control
   // changes, repaired references) starts empty.

@@ -1,4 +1,5 @@
 import type { SerializedGraph } from "@haptic/core";
+import { changedPathsMergeKey } from "../changed-paths";
 import type { EditCommand } from "../command";
 import {
   AddEdgeCommand,
@@ -242,12 +243,16 @@ export function diffGraphCommands(
   }
 
   if (!membersEqual(before.members, after.members)) {
-    commands.push(new SetGraphMembersCommand(before.members, after.members));
+    commands.push(new SetGraphMembersCommand(before.members, after.members, changedPathsMergeKey("members", before.members, after.members)));
   }
 
   if (!componentsEqual(before.components, after.components)) {
     commands.push(
-      new SetGraphComponentsCommand(before.components, after.components),
+      new SetGraphComponentsCommand(
+        before.components,
+        after.components,
+        changedPathsMergeKey("components", before.components, after.components),
+      ),
     );
   }
 
@@ -263,19 +268,31 @@ export function diffGraphCommands(
 
   if (!actorDefaultsEqual(before.actorDefaults, after.actorDefaults)) {
     commands.push(
-      new SetGraphActorDefaultsCommand(before.actorDefaults, after.actorDefaults),
+      new SetGraphActorDefaultsCommand(
+        before.actorDefaults,
+        after.actorDefaults,
+        changedPathsMergeKey("actorDefaults", before.actorDefaults, after.actorDefaults),
+      ),
     );
   }
 
   if (JSON.stringify(before.gameInstanceDefaults ?? {}) !== JSON.stringify(after.gameInstanceDefaults ?? {})) {
     commands.push(
-      new SetGraphGameInstanceDefaultsCommand(before.gameInstanceDefaults, after.gameInstanceDefaults),
+      new SetGraphGameInstanceDefaultsCommand(
+        before.gameInstanceDefaults,
+        after.gameInstanceDefaults,
+        changedPathsMergeKey("gameInstanceDefaults", before.gameInstanceDefaults, after.gameInstanceDefaults),
+      ),
     );
   }
 
   if (JSON.stringify(before.overlayDesign ?? null) !== JSON.stringify(after.overlayDesign ?? null)) {
     commands.push(
-      new SetGraphOverlayDesignCommand(before.overlayDesign, after.overlayDesign),
+      new SetGraphOverlayDesignCommand(
+        before.overlayDesign,
+        after.overlayDesign,
+        changedPathsMergeKey("overlayDesign", before.overlayDesign, after.overlayDesign),
+      ),
     );
   }
 

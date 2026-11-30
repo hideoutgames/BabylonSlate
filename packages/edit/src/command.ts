@@ -17,6 +17,12 @@ export interface EditCommand<TDoc = unknown> {
    */
   coalesce?(next: EditCommand<TDoc>): EditCommand<TDoc> | undefined;
   /**
+   * Whether a coalesced command ends where it began (a slider dragged back to
+   * its start). Read once when its gesture ends, never per sample; true drops
+   * the Undo step.
+   */
+  unchanged?(): boolean;
+  /**
    * Serialized size of what the command retains, which Undo history charges
    * to its byte budget. Every command declares it, so none is free history.
    * Commands measure it lazily (only Undo history reads it), memoise it, and

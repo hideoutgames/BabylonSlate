@@ -27,6 +27,7 @@ import {
   ReorderTimelineClipCommand,
   SetTimelineClipCommand,
 } from "./scene-timeline";
+import { sameSnapshot } from "../changed-paths";
 import { retainedFieldBytes, snapshotBytes } from "../snapshot-bytes";
 import { replaceActor, replaceComponent } from "./scene-actor";
 
@@ -676,6 +677,11 @@ export class SetComponentPropertyCommand
       mergeComponentLinkage(this.linkage, next.linkage),
     );
   }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to) && sameSnapshot(this.linkage?.from, this.linkage?.to);
+  }
 }
 
 export class SetComponentTransformCommand
@@ -794,6 +800,11 @@ export class SetSceneSettingCommand implements EditCommand<SerializedScene> {
   coalesce(next: EditCommand<SerializedScene>): SetSceneSettingCommand | undefined {
     if (!(next instanceof SetSceneSettingCommand) || next.key !== this.key) return undefined;
     return new SetSceneSettingCommand(this.key, this.from, next.to);
+  }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to);
   }
 }
 

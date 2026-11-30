@@ -97,3 +97,50 @@ it("groups typing until an input commit or focus leaves the field", () => {
     input.remove();
   }
 });
+
+it("makes each key press on a focused slider one step and a held key one step", () => {
+  const stack = new DocumentEditStack<SerializedGraph>({
+    maxEntries: 10,
+    maxBytes: 10000,
+  });
+  const detach = attachEditGestureBoundaries(() => stack.endGesture());
+  const slider = document.createElement("input");
+  slider.type = "range";
+  document.body.append(slider);
+  let graph: SerializedGraph = {
+    nodes: [
+      {
+        id: "n",
+        type: "literal.makeFloat",
+        position: { x: 0, y: 0 },
+        data: { value: 0 },
+      },
+    ],
+    edges: [],
+  };
+  const press = (value: number, repeat = false) => {
+    slider.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", repeat, bubbles: true }),
+    );
+    graph = stack.apply(
+      graph,
+      new SetNodeDataCommand("n", graph.nodes[0]!.data, { value }),
+    ).doc;
+  };
+  try {
+    press(1);
+    press(2);
+    // Held: the first press, then auto-repeat.
+    press(3);
+    press(4, true);
+    press(5, true);
+    graph = stack.undo(graph)!.doc;
+    expect(graph.nodes[0]!.data.value).toBe(2);
+    graph = stack.undo(graph)!.doc;
+    expect(graph.nodes[0]!.data.value).toBe(1);
+    expect(stack.undo(graph)!.doc.nodes[0]!.data.value).toBe(0);
+  } finally {
+    detach();
+    slider.remove();
+  }
+});
