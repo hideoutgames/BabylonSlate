@@ -1,6 +1,5 @@
 import {
   NestedMenu,
-  NumberPromptDialog,
   ShortcutKeys,
   ariaKeyShortcuts,
   useContextMenuGesture,
@@ -45,7 +44,12 @@ import {
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useSceneEditing } from "../context/scene-editing-context";
-import { GridSettingsFields, GridSizeDialog, type SnapValues } from "./grid-size-dialog";
+import {
+  CameraSpeedFields,
+  GridSettingsFields,
+  ViewportSettingsPopup,
+  type SnapValues,
+} from "./viewport-settings-panels";
 import { anchorBelow } from "../lib/menu-anchor";
 import { IconActionButton } from "./icon-action-button";
 import { useKeybindings, useKeybindCommand } from "../context/keybind-context";
@@ -139,20 +143,24 @@ export function ViewportToolbar({
   const doc = useOpenDocument(documentId);
   const { flySpeed, gridSize, snapTranslate, snapRotateDeg, snapScale, showFps, joystickEnabled } =
     useEditorViewportPrefs();
-  const [numberPrompt, setNumberPrompt] = useState<null | "grid" | "camera">(
-    null,
-  );
-  // Grid Settings opens as a context popup under its caret, or under Snap Grid on hold or right-click.
-  const [gridAnchor, setGridAnchor] = useState<{ x: number; y: number } | null>(null);
-  const openGridSettings = (fromTestId: string) => {
+  // Grid Settings opens as a context popup under its caret, or under Snap Grid on hold or
+  // right-click; Camera Speed under Game Camera on hold or right-click.
+  const [popup, setPopup] = useState<null | "grid" | "camera">(null);
+  const [popupAnchor, setPopupAnchor] = useState<{ x: number; y: number } | null>(null);
+  const openPopup = (kind: "grid" | "camera", fromTestId: string) => {
     const from = toolbarRef.current?.querySelector(`[data-testid="${testIdPrefix}${fromTestId}"]`);
-    setGridAnchor(from ? anchorBelow(from) : null);
-    setNumberPrompt("grid");
+    setPopupAnchor(from ? anchorBelow(from) : null);
+    setPopup(kind);
   };
   const snapMenu = useContextMenuGesture({
     exclusive: true,
     suppressClickAfterHold: true,
-    onMenu: () => openGridSettings("gizmo-snap-toggle"),
+    onMenu: () => openPopup("grid", "gizmo-snap-toggle"),
+  });
+  const gameCameraMenu = useContextMenuGesture({
+    exclusive: true,
+    suppressClickAfterHold: true,
+    onMenu: () => openPopup("camera", "viewport-game-camera-toggle"),
   });
   const {
     gizmoTool,
@@ -472,6 +480,9 @@ export function ViewportToolbar({
       viewportSnapScale: value.snapScale,
     });
   };
+  const applyCameraSpeed = (value: number) => {
+    void patchEngineViewportPrefs({ viewportFlySpeed: value });
+  };
   const settingsItems: NestedMenuItem[] = [
     {
       type: "checkbox",
@@ -502,14 +513,16 @@ export function ViewportToolbar({
       content: <GridSettingsFields value={gridValue} onSubmit={applyGridSettings} />,
     },
     {
+      type: "panel",
       id: "camera-speed",
       label: "Camera Speed",
       testId: `${testIdPrefix}viewport-camera-speed`,
-      onSelect: () => setNumberPrompt("camera"),
+      contentTestId: `${testIdPrefix}viewport-camera-speed-panel`,
+      content: <CameraSpeedFields value={flySpeed} onSubmit={applyCameraSpeed} />,
     },
   ];
 
-  const gridSettingsOpen = numberPrompt === "grid";
+  const gridSettingsOpen = popup === "grid";
   const selectionTools = (dragSelect || drop) && inline;
 
   return (
@@ -646,8 +659,8 @@ export function ViewportToolbar({
                       aria-haspopup="dialog"
                       aria-expanded={gridSettingsOpen}
                       onClick={() => {
-                        if (gridSettingsOpen) setNumberPrompt(null);
-                        else openGridSettings("gizmo-grid-settings");
+                        if (gridSettingsOpen) setPopup(null);
+                        else openPopup("grid", "gizmo-grid-settings");
                       }}
                       data-testid={`${testIdPrefix}gizmo-grid-settings`}
                     />
@@ -790,6 +803,8 @@ export function ViewportToolbar({
                     size="sm"
                     aria-label="Game Camera"
                     aria-keyshortcuts={gameCameraChord ? ariaKeyShortcuts(gameCameraChord) : undefined}
+                    {...gameCameraMenu}
+                    aria-haspopup="dialog"
                     pressed={previewGameCamera}
                     onPressedChange={(pressed) => setPreviewGameCamera(pressed)}
                     data-testid={`${testIdPrefix}viewport-game-camera-toggle`}
@@ -799,7 +814,8 @@ export function ViewportToolbar({
                 }
               />
               <TooltipContent>
-                Look Through The Game Camera <ShortcutKeys chord={gameCameraChord} decorative />
+                Look Through The Game Camera. Hold Or Right-Click For Camera Speed.
+                <ShortcutKeys chord={gameCameraChord} decorative />
               </TooltipContent>
             </Tooltip>
           ) : null}
@@ -824,30 +840,30 @@ export function ViewportToolbar({
         </div>
         {fps}
       </div>
-      <GridSizeDialog
+      <ViewportSettingsPopup
         open={gridSettingsOpen}
-        anchor={gridAnchor}
+        anchor={popupAnchor}
         onOpenChange={(open) => {
-          if (!open) setNumberPrompt(null);
+          if (!open) setPopup(null);
         }}
-        initialValue={gridValue}
+        title="Grid Settings"
+        description="Grid Size sets the visible cell spacing. Grid Snap sets the movement increment when snapping is on. Both use world units."
         data-testid={`${testIdPrefix}viewport-grid-size-dialog`}
-        onSubmit={applyGridSettings}
-      />
-      <NumberPromptDialog
-        open={numberPrompt === "camera"}
+      >
+        <GridSettingsFields value={gridValue} onSubmit={applyGridSettings} />
+      </ViewportSettingsPopup>
+      <ViewportSettingsPopup
+        open={popup === "camera"}
+        anchor={popupAnchor}
         onOpenChange={(open) => {
-          if (!open) setNumberPrompt(null);
+          if (!open) setPopup(null);
         }}
         title="Camera Speed"
-        label="Camera Speed"
         description="How fast the editor camera flies in world units per second."
-        initialValue={flySpeed}
-        data-testid={`${testIdPrefix}viewport-camera-speed-dialog`}
-        onSubmit={(value) => {
-          void patchEngineViewportPrefs({ viewportFlySpeed: value });
-        }}
-      />
+        data-testid={`${testIdPrefix}viewport-camera-speed-popup`}
+      >
+        <CameraSpeedFields value={flySpeed} onSubmit={applyCameraSpeed} />
+      </ViewportSettingsPopup>
     </div>
   );
 }

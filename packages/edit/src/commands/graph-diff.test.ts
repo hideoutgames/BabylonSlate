@@ -255,6 +255,77 @@ describe("diffGraphCommands", () => {
     expect(graphEditMergeKey(diffGraphCommands(before, { ...withB(1), nodes: [node("add-1", 1, 50), node("add-2", 1), node("add-3", 0)] }))).toBeUndefined();
   });
 
+  describe("a Class component field drag", () => {
+    type Component = NonNullable<SerializedGraph["components"]>[number];
+    const text = (id: string, size: number, color = [1, 1, 1]): Component =>
+      ({ id, classId: "2DTextComponent", parentId: null, properties: { text: id, size, color } });
+    const withSizes = (graph: SerializedGraph, sizes: Record<string, number>): SerializedGraph => ({
+      ...graph,
+      // As the Inspector writes it: unchanged components keep their identity.
+      components: graph.components!.map((component) => component.id in sizes
+        ? { ...component, properties: { ...component.properties, size: sizes[component.id] } }
+        : component),
+    });
+    const before: SerializedGraph = { nodes: [], edges: [], components: [text("title", 32), text("subtitle", 16)] };
+    const drag = (session: EditSession, from: SerializedGraph, steps: Array<Record<string, number>>) =>
+      steps.reduce((doc, sizes) => session.applyBatch("graph", doc, diffGraphCommands(doc, withSizes(doc, sizes)))!.doc, from);
+    const sizes = (graph: SerializedGraph | undefined) => graph?.components?.map((component) => component.properties.size);
+
+    it("is one undo step from the size before the drag to the size it ended on", () => {
+      const session = new EditSession();
+      const doc = drag(session, before, [{ title: 33 }, { title: 40 }, { title: 51 }, { title: 64 }]);
+      expect(session.getStack("graph").undoDepth).toBe(1);
+      const undone = session.undo("graph", doc)!.doc;
+      expect(sizes(undone)).toEqual([32, 16]);
+      expect(session.canUndo("graph")).toBe(false);
+      expect(sizes(session.redo("graph", undone)!.doc)).toEqual([64, 16]);
+    });
+
+    it("is one undo step on a multi-selection, restoring each component's own size", () => {
+      const session = new EditSession();
+      const doc = drag(session, before, [{ title: 40, subtitle: 40 }, { title: 50, subtitle: 50 }]);
+      expect(session.getStack("graph").undoDepth).toBe(1);
+      expect(sizes(session.undo("graph", doc)!.doc)).toEqual([32, 16]);
+    });
+
+    it("keeps another field, another gesture and an added component as their own steps", () => {
+      const session = new EditSession();
+      let doc = drag(session, before, [{ title: 40 }, { title: 41 }]);
+      // Another field in the same gesture does not continue the size drag.
+      const colored = { ...doc, components: [{ ...doc.components![0]!, properties: { ...doc.components![0]!.properties, color: [1, 0, 0] } }, doc.components![1]!] };
+      doc = session.applyBatch("graph", doc, diffGraphCommands(doc, colored))!.doc;
+      expect(session.getStack("graph").undoDepth).toBe(2);
+      session.getStack("graph").endGesture();
+      doc = drag(session, doc, [{ title: 42 }]);
+      expect(session.getStack("graph").undoDepth).toBe(3);
+      // Adding a component is structural: never part of a drag, even in one gesture.
+      const added = [...doc.components!, text("footer", 12)];
+      doc = session.applyBatch("graph", doc, diffGraphCommands(doc, { ...doc, components: added }))!.doc;
+      session.applyBatch("graph", doc, diffGraphCommands(doc, { ...doc, components: [...added, text("note", 10)] }));
+      expect(session.getStack("graph").undoDepth).toBe(5);
+    });
+
+    it("leaves no undo step when the drag ends where it began, and keeps the step before it", () => {
+      const session = new EditSession();
+      let doc = drag(session, before, [{ title: 40 }]);
+      session.getStack("graph").endGesture();
+      doc = drag(session, doc, [{ subtitle: 20 }, { subtitle: 30 }, { subtitle: 16 }]);
+      expect(session.getStack("graph").undoDepth).toBe(2);
+      expect(session.getStack("graph").endGesture()).toBe(true);
+      expect(session.getStack("graph").undoDepth).toBe(1);
+      expect(sizes(session.undo("graph", doc)!.doc)).toEqual([32, 16]);
+    });
+
+    it("journals the drag's key so a recovered record folds like the live step", () => {
+      const [command] = diffGraphCommands(before, withSizes(before, { title: 40 })) as [SetGraphComponentsCommand];
+      const revived = reviveCommand(commandToJournalPayload(command)) as SetGraphComponentsCommand;
+      expect(revived).toBeInstanceOf(SetGraphComponentsCommand);
+      expect(command.mergeKey).toBeDefined();
+      expect(revived.mergeKey).toBe(command.mergeKey);
+      expect(revived.to).toEqual(command.to);
+    });
+  });
+
   it("compares function graphs by content and key order, not identity", () => {
     const fn = () => ({ nodes: [], edges: [] });
     const base = { ...oneNodeGraph(), functionGraphs: { jump: fn(), land: fn() } };

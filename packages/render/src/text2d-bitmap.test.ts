@@ -5,7 +5,9 @@ import { createTestEngine } from "./test-support/test-engine";
 import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
 import {
   bitmapGlyphKey,
+  bitmapGlyphRasterScale,
   forgetRasterizedGlyphs,
+  glyphCellIdentity,
   measureBitmapGlyph,
   planBitmapGlyphAtlas,
   rasterizeBitmapGlyph,
@@ -95,6 +97,7 @@ describe("rasterizeBitmapGlyph", () => {
             clearRect() {},
             fillText() {},
             strokeText() {},
+            setTransform() {},
             getImageData: (_x: number, _y: number, w: number, h: number) => ({
               data: getImageData(w, h),
             }),
@@ -272,6 +275,7 @@ describe("rasterized glyphs kept between builds", () => {
           clearRect() {},
           fillText() {},
           strokeText() {},
+          setTransform() {},
           getImageData: (_x: number, _y: number, w: number, h: number) => {
             counts.read += 1;
             const data = new Uint8ClampedArray(w * h * 4);
@@ -379,6 +383,130 @@ describe("rasterized glyphs kept between builds", () => {
     expect(draws("E")).toBe(5);
     expect(draws("A")).toBe(5);
     expect(draws("B")).toBe(6);
+  });
+});
+
+describe("bitmap glyph texels", () => {
+  const original = (globalThis as { document?: unknown }).document;
+  const originalRatio = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+  afterEach(() => {
+    if (original === undefined) Reflect.deleteProperty(globalThis, "document");
+    else (globalThis as { document: unknown }).document = original;
+    if (originalRatio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
+    else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = originalRatio;
+  });
+
+  /**
+   * A canvas measuring every glyph 20 × 24 px (a 16 + 4 px line box at 32 px) that reads back `paint`'s straight RGBA
+   * for the texels asked for, and records the transform the glyph was drawn under.
+   */
+  function canvas(paint: (data: Uint8ClampedArray, width: number, height: number) => void) {
+    const drawn: { transform: number[] } = { transform: [] };
+    (globalThis as { document: unknown }).document = {
+      createElement: () => ({
+        width: 1,
+        height: 1,
+        getContext: () => ({
+          font: "", textBaseline: "alphabetic", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
+          measureText(this: { font: string }) {
+            const scale = Number(/([\d.]+)px/.exec(this.font)?.[1] ?? 32) / 32;
+            return { width: 16 * scale, actualBoundingBoxAscent: 16 * scale, actualBoundingBoxDescent: 4 * scale,
+              fontBoundingBoxAscent: 16 * scale, fontBoundingBoxDescent: 4 * scale };
+          },
+          setTransform: (...values: number[]) => { drawn.transform.push(values[0]!); },
+          clearRect() {},
+          strokeText() {},
+          fillText() {},
+          getImageData: (_x: number, _y: number, width: number, height: number) => {
+            const data = new Uint8ClampedArray(width * height * 4);
+            paint(data, width, height);
+            return { data };
+          },
+        }),
+      }),
+    };
+    return drawn;
+  }
+
+  const texel = (cell: { width: number; pixels: Uint8ClampedArray }, x: number, y: number) =>
+    Array.from(cell.pixels.subarray((y * cell.width + x) * 4, (y * cell.width + x) * 4 + 4));
+
+  it("colour the transparent texels beside ink as the ink, weighted by its alpha, so filtering mixes in no black", () => {
+    // Straight RGBA as a canvas reads it back: opaque red ink in column 3 and a third-opaque blue edge in column 5,
+    // rows 6 to 17; every other texel transparent black.
+    canvas((data, width) => {
+      for (let y = 6; y < 18; y++) {
+        data.set([255, 0, 0, 255], (y * width + 3) * 4);
+        data.set([0, 0, 255, 85], (y * width + 5) * 4);
+      }
+    });
+    const cell = rasterizeBitmapGlyph("A", { ...STYLE, color: [1, 0, 0] });
+    expect([cell.width, cell.height]).toEqual([20, 24]);
+    // Beside the red ink only, and above it.
+    expect(texel(cell, 2, 10)).toEqual([255, 0, 0, 0]);
+    expect(texel(cell, 3, 5)).toEqual([255, 0, 0, 0]);
+    // Between the two: (255 × 255, 0, 255 × 85) / (255 + 85).
+    expect(texel(cell, 4, 10)).toEqual([191, 0, 64, 0]);
+    expect(texel(cell, 4, 5)).toEqual([191, 0, 64, 0]);
+    // Beside the blue edge only.
+    expect(texel(cell, 6, 10)).toEqual([0, 0, 255, 0]);
+    // Ink keeps its own texels, and texels away from ink stay transparent black.
+    expect(texel(cell, 3, 10)).toEqual([255, 0, 0, 255]);
+    expect(texel(cell, 5, 10)).toEqual([0, 0, 255, 85]);
+    expect(texel(cell, 8, 10)).toEqual([0, 0, 0, 0]);
+    expect(texel(cell, 3, 3)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("colour the transparent texels beside the bundled 5 × 7 face as it, with no canvas", () => {
+    (globalThis as { document?: unknown }).document = undefined;
+    const cell = rasterizeBitmapGlyph("I", { ...STYLE, color: [0, 1, 0] });
+    let inkBeside = 0;
+    for (let y = 0; y < cell.height; y++) {
+      for (let x = 0; x < cell.width; x++) {
+        const [r, g, b, a] = texel(cell, x, y);
+        if (a !== 0) continue;
+        // A transparent texel is black, or green beside the green ink.
+        expect([r, b]).toEqual([0, 0]);
+        if (g === 255) inkBeside += 1;
+        else expect(g).toBe(0);
+      }
+    }
+    expect(inkBeside).toBeGreaterThan(0);
+  });
+
+  it("are drawn `scale` to a text pixel, in a cell that many times larger whose ink bounds stay in text pixels", () => {
+    // Ink in the cell's rows a quarter and three quarters down: rows 6 to 17 of 24 text pixels.
+    const drawn = canvas((data, width, height) => {
+      for (let y = height / 4; y < (height * 3) / 4; y++) data.set([255, 255, 255, 255], (y * width + 3) * 4);
+    });
+    const single = rasterizeBitmapGlyph("A", STYLE);
+    const double = rasterizeBitmapGlyph("A", STYLE, undefined, undefined, undefined, undefined, 2);
+    expect([single.width, single.height]).toEqual([20, 24]);
+    expect([double.width, double.height]).toEqual([40, 48]);
+    // The glyph was drawn under a 2× transform, and the canvas set back to texels to read it.
+    expect(drawn.transform).toEqual([1, 1, 2, 1]);
+    expect(double.inkBounds).toEqual({ top: 6, bottom: -6 });
+    expect(single.inkBounds).toEqual({ top: 6, bottom: -6 });
+    // Its preflight budgets the texels it draws.
+    const measured = measureBitmapGlyph("A", STYLE, undefined, undefined, 2);
+    expect([measured.width, measured.height, measured.layoutWidth, measured.layoutHeight]).toEqual([40, 48, 20, 24]);
+    // The atlas keeps the two apart.
+    expect(glyphCellIdentity(double)).not.toBe(glyphCellIdentity(single));
+  });
+
+  it.each([
+    { ratio: undefined, scale: 1 },
+    { ratio: 1, scale: 1 },
+    { ratio: 1.25, scale: 1 },
+    { ratio: 1.5, scale: 2 },
+    { ratio: 2, scale: 2 },
+    { ratio: 3, scale: 3 },
+    { ratio: 4, scale: 3 },
+    { ratio: Number.NaN, scale: 1 },
+  ])("are drawn $scale to a text pixel at device pixel ratio $ratio", ({ ratio, scale }) => {
+    if (ratio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
+    else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = ratio;
+    expect(bitmapGlyphRasterScale()).toBe(scale);
   });
 });
 

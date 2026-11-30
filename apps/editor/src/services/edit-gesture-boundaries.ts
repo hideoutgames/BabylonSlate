@@ -1,4 +1,18 @@
-/** Keep continuous typing/dragging together, but separate completed UI edits. */
+/** Inputs whose key presses are discrete changes (a slider step), never typing. */
+const DISCRETE_INPUT_TYPES = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
+
+function isTyping(target: EventTarget | null): boolean {
+  const field = target instanceof Element
+    ? target.closest("input, textarea, [contenteditable='true']")
+    : null;
+  return field !== null && !(field instanceof HTMLInputElement && DISCRETE_INPUT_TYPES.has(field.type));
+}
+
+/**
+ * Keep continuous typing/dragging together, but separate completed UI edits.
+ * A key press outside a text field (a focused slider's arrow keys included)
+ * starts a new step; its auto-repeat continues it, so a held key is one step.
+ */
 export function attachEditGestureBoundaries(
   endGesture: () => void,
 ): () => void {
@@ -12,11 +26,8 @@ export function attachEditGestureBoundaries(
   };
   const keyDown = (event: KeyboardEvent) => {
     const target = event.target;
-    const editing =
-      target instanceof Element &&
-      target.closest("input, textarea, [contenteditable='true']");
     if (
-      (!editing && !event.repeat) ||
+      (!isTyping(target) && !event.repeat) ||
       (target instanceof HTMLInputElement && event.key === "Enter")
     )
       endGesture();

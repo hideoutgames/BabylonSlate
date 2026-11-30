@@ -15,7 +15,7 @@ Type the words in the **Text** field below the other settings. For more room, op
 | Font | The [Font](../assets/font.md) to use. Empty uses the default font. |
 | Text Material | A Material with the **Text** domain. Its [Text Output](../scripting/material/text-output.md) colour multiplies the letters' colour while the letter shapes stay intact. |
 | Material UV | How the Material's UVs map: Text Box spreads 0 to 1 across the whole text box (default). Each Glyph repeats 0 to 1 on every letter. |
-| Renderer | Bitmap (default) or MSDF. MSDF stays sharp at any scale but needs a Font with an MSDF atlas. The option is unavailable until the Font has one. |
+| Renderer | Bitmap (default) or MSDF. Bitmap draws each glyph once at its Size and the screen's pixel density, so its edges step when it is shown much larger (a zoomed view or a scaled text). MSDF stays sharp at any scale but needs a Font with an MSDF atlas. The option is unavailable until the Font has one. |
 | Size | Letter size in pixels, from 1 to 256. Default 32. |
 | Scale | With a [pixel font](../assets/font.md#pixel-fonts), shown instead of **Size** and **Renderer**: the whole multiple of the font's **Pixel Size** to draw at, from 1 to 64. The resolved size in pixels shows beside it. Default 1. |
 | Color | Colour of the letters. Default white. |

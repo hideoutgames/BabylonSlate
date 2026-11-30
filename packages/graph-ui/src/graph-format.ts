@@ -104,6 +104,14 @@ type GraphIndex = {
   /** The first exec wire from one node to another, by `pairKey`. */
   execBetween: Map<string, FormatEdge>;
   incomingExec: Set<string>;
+  /**
+   * Events bound through a delegate wire (`boundEvents`), by the exec node that binds them: a wire
+   * from an exec node's `delegate` output (a custom event's Output Delegate) into a delegate input.
+   * Such a wire is not a data input: the event leads its own chain, which the binder's chain formats.
+   */
+  boundEvents: Map<string, string[]>;
+  /** The nodes each bound event's delegate wires enter: its binder, or a knot or pure node feeding it. */
+  delegateTargets: Map<string, string[]>;
 };
 
 function nodeSize(node: FormatNode): { width: number; height: number } {
@@ -191,9 +199,12 @@ function indexGraph(
     execEdges: [],
     execBetween: new Map(),
     incomingExec: new Set(),
+    boundEvents: new Map(),
+    delegateTargets: new Map(),
   };
   const incomingData = new Map<string, Map<string, number>>();
   const pinOrder = new Map<FormatEdge, number>();
+  const delegateEdges: FormatEdge[] = [];
   for (const edge of edges) {
     const source = graph.byId.get(edge.source);
     const target = graph.byId.get(edge.target);
@@ -208,6 +219,12 @@ function indexGraph(
         ? "data"
         : undefined;
     if (kind !== "exec" && kind !== "data") continue;
+    if (kind === "data" && pin?.type.kind === "delegate" && hasExecPins(source)) {
+      // A delegate wire is routed like a data wire, but binds its event rather than feeding a value.
+      graph.dataEdges.push(edge);
+      delegateEdges.push(edge);
+      continue;
+    }
     const targets = graph.outgoing[kind].get(source.id) ?? [];
     if (!targets.includes(target.id)) targets.push(target.id);
     graph.outgoing[kind].set(source.id, targets);
@@ -250,23 +267,65 @@ function indexGraph(
       ),
     );
   }
+  indexBoundEvents(graph, delegateEdges);
   return graph;
 }
 
-function chainWalkKind(startId: string, graph: GraphIndex): ChainWalk {
-  const pins = graph.byId.get(startId)?.pins ?? [];
-  return pins.some((pin) => pin.kind === "exec") ? "exec" : "data";
+function hasExecPins(node: FormatNode | undefined): boolean {
+  return (node?.pins ?? []).some((pin) => pin.kind === "exec");
 }
 
 /**
- * What a selected node formats: an exec node its exec chain (forward), a node without exec pins
- * what feeds it (its upstream data, up to nodes with exec pins), which it owns as a sink.
+ * An event is bound to each exec node its delegate wire reaches: the node it enters, or, through a
+ * knot or pure node in between, each exec node that one feeds. Each binder lists its events in the
+ * order of the delegate inputs they enter, then top to bottom.
+ */
+function indexBoundEvents(graph: GraphIndex, delegateEdges: readonly FormatEdge[]): void {
+  const binders = new Map<string, Map<string, number>>();
+  for (const edge of delegateEdges) {
+    const targets = graph.delegateTargets.get(edge.source) ?? [];
+    if (!targets.includes(edge.target)) targets.push(edge.target);
+    graph.delegateTargets.set(edge.source, targets);
+    const visited = new Set<string>();
+    const stack = [{ id: edge.target, pin: edge.targetHandle }];
+    while (stack.length > 0) {
+      const { id, pin } = stack.pop()!;
+      if (visited.has(id) || id === edge.source) continue;
+      visited.add(id);
+      if (hasExecPins(graph.byId.get(id))) {
+        const pins = (graph.byId.get(id)!.pins ?? []).filter((entry) => entry.direction === "in" && entry.kind === "data");
+        const index = pins.findIndex((entry) => entry.id === pin);
+        const order = index < 0 ? Number.MAX_SAFE_INTEGER : index;
+        const events = binders.get(id) ?? new Map<string, number>();
+        events.set(edge.source, Math.min(events.get(edge.source) ?? order, order));
+        binders.set(id, events);
+        continue;
+      }
+      for (const out of graph.dataEdgesOut.get(id) ?? []) stack.push({ id: out.target, pin: out.targetHandle });
+    }
+  }
+  for (const [binder, events] of binders) {
+    graph.boundEvents.set(
+      binder,
+      [...events.keys()].sort((a, b) => events.get(a)! - events.get(b)! || compareNodes(graph, a, b)),
+    );
+  }
+}
+
+function chainWalkKind(startId: string, graph: GraphIndex): ChainWalk {
+  return hasExecPins(graph.byId.get(startId)) ? "exec" : "data";
+}
+
+/**
+ * What a selected node formats: an exec node its exec chain (forward), with the events its nodes
+ * bind through delegate wires and their chains; a node without exec pins what feeds it (its
+ * upstream data, up to nodes with exec pins), which it owns as a sink.
  */
 function collectChain(startId: string, graph: GraphIndex): string[] {
   if (!graph.byId.has(startId)) return [];
   const next =
     chainWalkKind(startId, graph) === "exec"
-      ? (id: string) => graph.outgoing.exec.get(id) ?? []
+      ? (id: string) => [...(graph.boundEvents.get(id) ?? []), ...(graph.outgoing.exec.get(id) ?? [])]
       : (id: string) => (graph.dataInputs.get(id) ?? []).filter((source) => chainWalkKind(source, graph) === "data");
   const order = [startId];
   const visited = new Set(order);
@@ -283,15 +342,25 @@ function collectChain(startId: string, graph: GraphIndex): string[] {
 type LayoutTree = {
   roots: string[];
   order: string[];
+  /** Tree children by successor links (exec), in visiting order. */
   children: Map<string, string[]>;
-  /** Every non-back link, tree and cross: the predecessors that set a node's column. */
+  /** Every non-back link, tree and cross, bound links included: they order the ranks. */
   forward: Map<string, string[]>;
   ranks: Map<string, number>;
+  /** The node whose delegate wire first reached each bound event: the event leads a row of its own. */
+  binder: Map<string, string>;
+  /** Bound links (`pairKey`), which order ranks but never set a column. */
+  boundLinks: Set<string>;
 };
 
+/**
+ * Depth-first tree from `startIds`. Each node's `bound` events come before its `successors`, so a
+ * bound event's rows follow its binder's row, ahead of the rows the binder's successors open.
+ */
 function layoutTree(
   startIds: readonly string[],
   successors: (id: string) => readonly string[],
+  bound: (id: string) => readonly string[] = () => [],
 ): LayoutTree {
   const roots: string[] = [];
   const order: string[] = [];
@@ -299,37 +368,50 @@ function layoutTree(
   const active = new Set<string>();
   const children = new Map<string, string[]>();
   const forward = new Map<string, string[]>();
+  const binder = new Map<string, string>();
+  const boundLinks = new Set<string>();
   const finished: string[] = [];
+  const targetsOf = (id: string) => [
+    ...bound(id).map((target) => ({ id: target, bound: true })),
+    ...successors(id).map((target) => ({ id: target, bound: false })),
+  ];
   for (const startId of startIds) {
     if (visited.has(startId)) continue;
     roots.push(startId);
     order.push(startId);
     visited.add(startId);
     active.add(startId);
-    const stack = [{ id: startId, targets: successors(startId), next: 0 }];
+    const stack = [{ id: startId, targets: targetsOf(startId), next: 0 }];
     while (stack.length > 0) {
       const frame = stack[stack.length - 1]!;
-      const target = frame.targets[frame.next++];
-      if (target === undefined) {
+      const link = frame.targets[frame.next++];
+      if (link === undefined) {
         active.delete(frame.id);
         finished.push(frame.id);
         stack.pop();
         continue;
       }
+      const target = link.id;
       // A loop's return wire must remain a return wire. Ignore only DFS back
       // edges when computing ranks; retain every other predecessor of a merge.
+      // (An event bound from inside its own chain is such a back edge.)
       if (active.has(target)) continue;
       const links = forward.get(frame.id) ?? [];
       links.push(target);
       forward.set(frame.id, links);
+      if (link.bound) boundLinks.add(pairKey(frame.id, target));
       if (visited.has(target)) continue;
-      const owned = children.get(frame.id) ?? [];
-      owned.push(target);
-      children.set(frame.id, owned);
+      if (link.bound) {
+        binder.set(target, frame.id);
+      } else {
+        const owned = children.get(frame.id) ?? [];
+        owned.push(target);
+        children.set(frame.id, owned);
+      }
       visited.add(target);
       active.add(target);
       order.push(target);
-      stack.push({ id: target, targets: successors(target), next: 0 });
+      stack.push({ id: target, targets: targetsOf(target), next: 0 });
     }
   }
   const ranks = new Map<string, number>(roots.map((id) => [id, 0]));
@@ -339,7 +421,7 @@ function layoutTree(
       ranks.set(target, Math.max(ranks.get(target) ?? 0, ranks.get(id)! + 1));
     }
   }
-  return { roots, order, children, forward, ranks };
+  return { roots, order, children, forward, ranks, binder, boundLinks };
 }
 
 function claimDataInputs(
@@ -755,18 +837,20 @@ function placeBlock(layout: Layout, owner: string, block: ParameterBlock): void 
   for (const id of block.order) placeMember(layout, owner, block, id, lowered, loweredFans, { by: 0 });
 }
 
+type ExecRow = { nodes: string[]; parent?: string };
+
 /**
- * Exec rows: a root, or an exec child that is not its parent's first, starts a row that runs on
- * through first children. Rows come in tree preorder, so a branch's rows follow the rows of the
- * branches that open after it.
+ * Exec rows: a root, a bound event, or an exec child that is not its parent's first, starts a row
+ * that runs on through first children. Rows come in tree preorder, so a branch's rows follow the
+ * rows of the branches that open after it, and a bound event's rows directly follow its binder's.
  */
-function execRows(tree: LayoutTree): { nodes: string[]; parent?: string }[] {
+function execRows(tree: LayoutTree): ExecRow[] {
   const parentOf = new Map<string, string>();
   for (const [id, children] of tree.children) {
     for (const child of children) parentOf.set(child, id);
   }
-  const rows: { nodes: string[]; parent?: string }[] = [];
-  const rowOf = new Map<string, { nodes: string[]; parent?: string }>();
+  const rows: ExecRow[] = [];
+  const rowOf = new Map<string, ExecRow>();
   for (const id of tree.order) {
     const parent = parentOf.get(id);
     if (parent !== undefined && tree.children.get(parent)![0] === id) {
@@ -812,13 +896,16 @@ function layoutChain(
     }
   }
   const order = (id: string, target: string) => outputOrder.get(`${id}\n${target}`) ?? 0;
-  const tree = layoutTree(startIds, (id) =>
-    [...(graph.outgoing[walk].get(id) ?? [])].sort(
-      (a, b) =>
-        Number(!placed.has(a)) - Number(!placed.has(b)) ||
-        order(id, a) - order(id, b) ||
-        compareNodes(graph, a, b, placed),
-    ),
+  const tree = layoutTree(
+    startIds,
+    (id) =>
+      [...(graph.outgoing[walk].get(id) ?? [])].sort(
+        (a, b) =>
+          Number(!placed.has(a)) - Number(!placed.has(b)) ||
+          order(id, a) - order(id, b) ||
+          compareNodes(graph, a, b, placed),
+      ),
+    (id) => graph.boundEvents.get(id) ?? [],
   );
   const owners = claimDataInputs(tree, graph, new Set(placed.keys()));
   const blocks = new Map<string, ParameterBlock>();
@@ -912,7 +999,9 @@ function layoutExecChain(
   }
   const predecessors = new Map<string, string[]>();
   for (const [id, targets] of tree.forward) {
-    for (const target of targets) predecessors.set(target, [...(predecessors.get(target) ?? []), id]);
+    for (const target of targets) {
+      if (!tree.boundLinks.has(pairKey(id, target))) predecessors.set(target, [...(predecessors.get(target) ?? []), id]);
+    }
   }
   // Each lower branch drops into its own knot lane beside the node, `WIRE_SPACING` apart.
   const lane = (id: string): number => {
@@ -955,6 +1044,18 @@ function layoutExecChain(
     const fixed = placed.get(id);
     if (fixed) {
       xs.set(id, fixed.x);
+      continue;
+    }
+    const binder = tree.binder.get(id);
+    if (binder !== undefined) {
+      // A bound event ends a column gap before the leftmost node its delegate wire enters (its
+      // binder, or a knot or pure node in its binder's block), so that wire runs left to right.
+      let enter = xs.get(binder)!;
+      for (const target of graph.delegateTargets.get(id) ?? []) {
+        if (target !== binder && ownerOf.get(target) !== binder) continue;
+        enter = Math.min(enter, xOf(target)!);
+      }
+      xs.set(id, enter - FORMAT_GAP_X - width(id));
       continue;
     }
     const parent = parentOf.get(id);

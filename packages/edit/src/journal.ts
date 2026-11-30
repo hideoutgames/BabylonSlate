@@ -242,6 +242,7 @@ export function commandToJournalPayload(
         type: members.type,
         from: members.from,
         to: members.to,
+        ...(members.mergeKey ? { mergeKey: members.mergeKey } : {}),
       };
     }
     case "graph.setComponents": {
@@ -250,6 +251,7 @@ export function commandToJournalPayload(
         type: components.type,
         from: components.from,
         to: components.to,
+        ...(components.mergeKey ? { mergeKey: components.mergeKey } : {}),
       };
     }
     case "graph.setFunctionGraphs": {
@@ -267,6 +269,7 @@ export function commandToJournalPayload(
         type: actorDefaults.type,
         from: actorDefaults.from,
         to: actorDefaults.to,
+        ...(actorDefaults.mergeKey ? { mergeKey: actorDefaults.mergeKey } : {}),
       };
     }
     case "graph.setGameInstanceDefaults": {
@@ -275,6 +278,7 @@ export function commandToJournalPayload(
         type: gameInstanceDefaults.type,
         from: gameInstanceDefaults.from,
         to: gameInstanceDefaults.to,
+        ...(gameInstanceDefaults.mergeKey ? { mergeKey: gameInstanceDefaults.mergeKey } : {}),
       };
     }
     case "graph.setOverlayDesign": {
@@ -283,6 +287,7 @@ export function commandToJournalPayload(
         type: overlayDesign.type,
         from: overlayDesign.from,
         to: overlayDesign.to,
+        ...(overlayDesign.mergeKey ? { mergeKey: overlayDesign.mergeKey } : {}),
       };
     }
     default: {
@@ -311,6 +316,11 @@ const SUPERSEDING_COMMAND_TYPES = new Set([
   "graph.moveNode",
   "graph.setNodeData",
   "graph.setFunctionGraphs",
+  "graph.setMembers",
+  "graph.setComponents",
+  "graph.setActorDefaults",
+  "graph.setGameInstanceDefaults",
+  "graph.setOverlayDesign",
   "scene.setActorTransform",
   "scene.setActorProperties",
   "scene.setComponentProperty",

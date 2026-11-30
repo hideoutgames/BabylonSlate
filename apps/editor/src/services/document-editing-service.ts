@@ -9,6 +9,7 @@ import {
 } from "@haptic/core";
 import { discardSealedJournal, readSealedJournalLines, unsealJournal } from "@haptic/assets";
 import {
+  changedPathsMergeKey,
   commandToJournalPayload,
   diffGraphCommands,
   diffTilemapDocument,
@@ -215,7 +216,11 @@ export class DocumentEditingService {
     return true;
   }
 
-  /** Replace an asset tab's payload; `mergeKey` folds a continuous gesture into one Undo step. */
+  /**
+   * Replace an asset tab's payload; `mergeKey` folds a continuous gesture into
+   * one Undo step. Without one, edits changing the same fields share a key, so a
+   * slider drag or scrub is one step on every asset editor.
+   */
   async applyAssetDocumentChange(
     id: string,
     next: Record<string, unknown>,
@@ -249,7 +254,7 @@ export class DocumentEditingService {
       if (!shouldApplyAssetDocumentChange(previous, next)) {
         return false;
       }
-      command = new SetAssetDocumentCommand(previous, next, mergeKey);
+      command = new SetAssetDocumentCommand(previous, next, mergeKey ?? changedPathsMergeKey("asset", previous, next));
     }
     const result = this.editSession.apply(id, previous, command);
     this.documents.updateAssetDocument(id, result.doc);

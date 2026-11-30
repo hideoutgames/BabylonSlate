@@ -159,6 +159,7 @@ describe("createText2DMesh", () => {
             clearRect() {},
             fillText() {},
             strokeText() {},
+            setTransform() {},
             getImageData: (_x: number, _y: number, w: number, h: number) => {
               const data = new Uint8ClampedArray(w * h * 4);
               const inset = 2;
@@ -624,6 +625,7 @@ describe("text2DRedraw", () => {
           clearRect() {},
           fillText() {},
           strokeText() {},
+          setTransform() {},
           getImageData: (_x: number, _y: number, width: number, height: number) => {
             rasterized += 1;
             return { data: new Uint8ClampedArray(width * height * 4).fill(255) };
@@ -764,6 +766,7 @@ describe("2D Texts in one Scene", () => {
           clearRect() {},
           fillText() {},
           strokeText() {},
+          setTransform() {},
           getImageData: (_x: number, _y: number, width: number, height: number) => {
             const data = new Uint8ClampedArray(width * height * 4);
             for (let y = 6; y < 18; y++) data[(y * width + stroke) * 4 + 3] = 255;
@@ -1117,5 +1120,73 @@ describe("2D text editor and Play wiring", () => {
     expect((play.metadata as { text2d?: boolean }).text2d).toBe(true);
     const withFont = createPlayMesh(handle.scene, 6, "2dtext", "font-1", binding);
     expect((withFont.metadata as { text2d?: boolean }).text2d).toBe(true);
+  });
+});
+
+describe("2D Text on a high-density display", () => {
+  const original = (globalThis as { document?: unknown }).document;
+  const originalRatio = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+  const handles: Array<{ engine: { dispose: () => void }; scene: { dispose: () => void } }> = [];
+  afterEach(() => {
+    if (original === undefined) Reflect.deleteProperty(globalThis, "document");
+    else (globalThis as { document: unknown }).document = original;
+    if (originalRatio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
+    else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = originalRatio;
+    while (handles.length > 0) {
+      const handle = handles.pop();
+      handle?.scene.dispose();
+      handle?.engine.dispose();
+    }
+  });
+
+  /** A text drawn at `ratio` on a canvas that measures every glyph alike and paints a stroke down its middle. */
+  function drawnAt(ratio: number | undefined) {
+    if (ratio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
+    else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = ratio;
+    (globalThis as { document: unknown }).document = {
+      createElement: () => ({
+        width: 1,
+        height: 1,
+        getContext: () => ({
+          font: "", textBaseline: "alphabetic", textAlign: "left", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
+          measureText(this: { font: string }) {
+            const scale = Number(/([\d.]+)px/.exec(this.font)?.[1] ?? 32) / 32;
+            return { width: 16 * scale, actualBoundingBoxAscent: 16 * scale, actualBoundingBoxDescent: 4 * scale,
+              fontBoundingBoxAscent: 16 * scale, fontBoundingBoxDescent: 4 * scale };
+          },
+          setTransform() {},
+          clearRect() {},
+          strokeText() {},
+          fillText() {},
+          getImageData: (_x: number, _y: number, width: number, height: number) => {
+            const data = new Uint8ClampedArray(width * height * 4);
+            for (let y = height / 4; y < (height * 3) / 4; y++) data.set([255, 255, 255, 255], (y * width + width / 2) * 4);
+            return { data };
+          },
+        }),
+      }),
+    };
+    const handle = createTestEngine();
+    handles.push(handle);
+    const root = createText2DMesh(handle.scene, "label", { text: "AB", size: 32 }, { pixelsPerUnit: 100 });
+    const drawn = drawnText(root);
+    return {
+      positions: drawn.batches.map((batch) => batch.positions),
+      layout: drawn.layout,
+      bytes: (root.metadata as { text2dBitmapBytes: number }).text2dBitmapBytes,
+      // Each quad's texels across and down, as `sampledTexels` reads them (the cell and a texel either side).
+      cells: drawn.batches.flatMap((batch) => batch.texels.map(([across, down]) => [across, down])),
+    };
+  }
+
+  it("draws its glyphs with a texel for each device pixel, on the quads it lays out at any density", () => {
+    const standard = drawnAt(undefined);
+    const dense = drawnAt(2);
+    expect(dense.positions).toEqual(standard.positions);
+    expect(dense.layout).toEqual(standard.layout);
+    // A 20 × 24 px cell, at 1 and at 2 texels to a pixel.
+    expect(standard.cells).toEqual([[22, 26], [22, 26]]);
+    expect(dense.cells).toEqual([[42, 50], [42, 50]]);
+    expect(dense.bytes).toBe(standard.bytes * 4);
   });
 });

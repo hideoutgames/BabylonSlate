@@ -1,5 +1,6 @@
 import type { SerializedGraph } from "@haptic/core";
 import type { EditCommand } from "../command";
+import { sameSnapshot } from "../changed-paths";
 import { retainedFieldBytes, snapshotBytes } from "../snapshot-bytes";
 
 export class MoveNodeCommand implements EditCommand<SerializedGraph> {
@@ -178,6 +179,11 @@ export class SetNodeDataCommand implements EditCommand<SerializedGraph> {
     merged.#toBytes = next.#toBytes;
     return merged;
   }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to);
+  }
 }
 
 export class AddNodeCommand implements EditCommand<SerializedGraph> {
@@ -252,67 +258,123 @@ export class RemoveNodeCommand implements EditCommand<SerializedGraph> {
   }
 }
 
-export class SetGraphMembersCommand implements EditCommand<SerializedGraph> {
-  readonly type = "graph.setMembers";
-  readonly from: SerializedGraph["members"];
-  readonly to: SerializedGraph["members"];
-  #byteSize?: number;
-  /** Retained snapshot cost, measured on first read and memoised. */
+/** A Class field each `SetGraphFieldCommand` replaces whole. */
+type GraphSnapshotField = "members" | "components" | "actorDefaults" | "gameInstanceDefaults" | "overlayDesign";
+
+/**
+ * Replaces one Class field whole. `mergeKey` (from `changedPathsMergeKey`: the
+ * leaves an edit changes) lets a slider drag or scrub on one Inspector field
+ * coalesce into one Undo step running from the first `from` to the last `to`.
+ */
+abstract class SetGraphFieldCommand<K extends GraphSnapshotField> implements EditCommand<SerializedGraph> {
+  abstract readonly type: string;
+  readonly from: SerializedGraph[K];
+  readonly to: SerializedGraph[K];
+  readonly mergeKey?: string;
+  #fromBytes?: number;
+  #toBytes?: number;
+  /**
+   * Retained snapshot cost. Each side is measured on first read and memoised,
+   * and inverting or coalescing carries the measured sides, so each sample of
+   * a scrub measures only its new `to`.
+   */
   get byteSize(): number {
-    return (this.#byteSize ??= snapshotBytes({ from: this.from, to: this.to }));
+    this.#fromBytes ??= snapshotBytes(this.from);
+    this.#toBytes ??= snapshotBytes(this.to);
+    return this.#fromBytes + this.#toBytes;
   }
 
-  constructor(
-    from: SerializedGraph["members"],
-    to: SerializedGraph["members"],
-  ) {
+  constructor(from: SerializedGraph[K], to: SerializedGraph[K], mergeKey?: string) {
     this.from = from;
     this.to = to;
+    // Own fields are what the journal records: no key, no field.
+    if (mergeKey) this.mergeKey = mergeKey;
   }
+
+  /** The field this command replaces (a getter, so it is not an own field). */
+  protected abstract get field(): K;
+
+  protected abstract create(from: SerializedGraph[K], to: SerializedGraph[K], mergeKey?: string): this;
 
   apply(doc: SerializedGraph): SerializedGraph {
     if (this.to === undefined) {
       const next = { ...doc };
-      delete next.members;
+      delete next[this.field];
       return next;
     }
-    return { ...doc, members: this.to };
+    return { ...doc, [this.field]: this.to };
   }
 
-  invert(): SetGraphMembersCommand {
-    return new SetGraphMembersCommand(this.to, this.from);
+  invert(): this {
+    const inverse = this.create(this.to, this.from, this.mergeKey);
+    inverse.#fromBytes = this.#toBytes;
+    inverse.#toBytes = this.#fromBytes;
+    return inverse;
+  }
+
+  /** A gesture keeps only its first `from` and its latest `to`. */
+  coalesce(next: EditCommand<SerializedGraph>): this | undefined {
+    if (
+      this.mergeKey === undefined ||
+      next.mergeKey !== this.mergeKey ||
+      next.constructor !== this.constructor
+    ) {
+      return undefined;
+    }
+    const later = next as this;
+    const merged = this.create(this.from, later.to, this.mergeKey);
+    merged.#fromBytes = this.#fromBytes;
+    merged.#toBytes = later.#toBytes;
+    return merged;
+  }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to);
   }
 }
 
-export class SetGraphComponentsCommand implements EditCommand<SerializedGraph> {
+export class SetGraphMembersCommand extends SetGraphFieldCommand<"members"> {
+  readonly type = "graph.setMembers";
+  protected get field() { return "members" as const; }
+  protected create(from: SerializedGraph["members"], to: SerializedGraph["members"], mergeKey?: string): this {
+    return new SetGraphMembersCommand(from, to, mergeKey) as this;
+  }
+}
+
+export class SetGraphComponentsCommand extends SetGraphFieldCommand<"components"> {
   readonly type = "graph.setComponents";
-  readonly from: SerializedGraph["components"];
-  readonly to: SerializedGraph["components"];
-  #byteSize?: number;
-  /** Retained snapshot cost, measured on first read and memoised. */
-  get byteSize(): number {
-    return (this.#byteSize ??= snapshotBytes({ from: this.from, to: this.to }));
+  protected get field() { return "components" as const; }
+  protected create(from: SerializedGraph["components"], to: SerializedGraph["components"], mergeKey?: string): this {
+    return new SetGraphComponentsCommand(from, to, mergeKey) as this;
   }
+}
 
-  constructor(
-    from: SerializedGraph["components"],
-    to: SerializedGraph["components"],
-  ) {
-    this.from = from;
-    this.to = to;
+export class SetGraphActorDefaultsCommand extends SetGraphFieldCommand<"actorDefaults"> {
+  readonly type = "graph.setActorDefaults";
+  protected get field() { return "actorDefaults" as const; }
+  protected create(from: SerializedGraph["actorDefaults"], to: SerializedGraph["actorDefaults"], mergeKey?: string): this {
+    return new SetGraphActorDefaultsCommand(from, to, mergeKey) as this;
   }
+}
 
-  apply(doc: SerializedGraph): SerializedGraph {
-    if (this.to === undefined) {
-      const next = { ...doc };
-      delete next.components;
-      return next;
-    }
-    return { ...doc, components: this.to };
+export class SetGraphGameInstanceDefaultsCommand extends SetGraphFieldCommand<"gameInstanceDefaults"> {
+  readonly type = "graph.setGameInstanceDefaults";
+  protected get field() { return "gameInstanceDefaults" as const; }
+  protected create(
+    from: SerializedGraph["gameInstanceDefaults"],
+    to: SerializedGraph["gameInstanceDefaults"],
+    mergeKey?: string,
+  ): this {
+    return new SetGraphGameInstanceDefaultsCommand(from, to, mergeKey) as this;
   }
+}
 
-  invert(): SetGraphComponentsCommand {
-    return new SetGraphComponentsCommand(this.to, this.from);
+export class SetGraphOverlayDesignCommand extends SetGraphFieldCommand<"overlayDesign"> {
+  readonly type = "graph.setOverlayDesign";
+  protected get field() { return "overlayDesign" as const; }
+  protected create(from: SerializedGraph["overlayDesign"], to: SerializedGraph["overlayDesign"], mergeKey?: string): this {
+    return new SetGraphOverlayDesignCommand(from, to, mergeKey) as this;
   }
 }
 
@@ -379,93 +441,6 @@ export class SetGraphFunctionGraphsCommand implements EditCommand<SerializedGrap
   }
 }
 
-export class SetGraphActorDefaultsCommand implements EditCommand<SerializedGraph> {
-  readonly type = "graph.setActorDefaults";
-  readonly from: SerializedGraph["actorDefaults"];
-  readonly to: SerializedGraph["actorDefaults"];
-  readonly byteSize: number;
-
-  constructor(
-    from: SerializedGraph["actorDefaults"],
-    to: SerializedGraph["actorDefaults"],
-  ) {
-    this.from = from;
-    this.to = to;
-    this.byteSize = snapshotBytes({ from, to });
-  }
-
-  apply(doc: SerializedGraph): SerializedGraph {
-    if (this.to === undefined) {
-      const next = { ...doc };
-      delete next.actorDefaults;
-      return next;
-    }
-    return { ...doc, actorDefaults: this.to };
-  }
-
-  invert(): SetGraphActorDefaultsCommand {
-    return new SetGraphActorDefaultsCommand(this.to, this.from);
-  }
-}
-
-export class SetGraphGameInstanceDefaultsCommand implements EditCommand<SerializedGraph> {
-  readonly type = "graph.setGameInstanceDefaults";
-  readonly from: SerializedGraph["gameInstanceDefaults"];
-  readonly to: SerializedGraph["gameInstanceDefaults"];
-  readonly byteSize: number;
-
-  constructor(
-    from: SerializedGraph["gameInstanceDefaults"],
-    to: SerializedGraph["gameInstanceDefaults"],
-  ) {
-    this.from = from;
-    this.to = to;
-    this.byteSize = snapshotBytes({ from, to });
-  }
-
-  apply(doc: SerializedGraph): SerializedGraph {
-    if (this.to === undefined) {
-      const next = { ...doc };
-      delete next.gameInstanceDefaults;
-      return next;
-    }
-    return { ...doc, gameInstanceDefaults: this.to };
-  }
-
-  invert(): SetGraphGameInstanceDefaultsCommand {
-    return new SetGraphGameInstanceDefaultsCommand(this.to, this.from);
-  }
-}
-
-export class SetGraphOverlayDesignCommand implements EditCommand<SerializedGraph> {
-  readonly type = "graph.setOverlayDesign";
-  readonly from: SerializedGraph["overlayDesign"];
-  readonly to: SerializedGraph["overlayDesign"];
-  readonly byteSize: number;
-
-  constructor(
-    from: SerializedGraph["overlayDesign"],
-    to: SerializedGraph["overlayDesign"],
-  ) {
-    this.from = from;
-    this.to = to;
-    this.byteSize = snapshotBytes({ from, to });
-  }
-
-  apply(doc: SerializedGraph): SerializedGraph {
-    if (this.to === undefined) {
-      const next = { ...doc };
-      delete next.overlayDesign;
-      return next;
-    }
-    return { ...doc, overlayDesign: this.to };
-  }
-
-  invert(): SetGraphOverlayDesignCommand {
-    return new SetGraphOverlayDesignCommand(this.to, this.from);
-  }
-}
-
 export function createMoveNodeCommandFromJson(
   payload: Record<string, unknown>,
 ): MoveNodeCommand {
@@ -527,6 +502,7 @@ export function createSetGraphMembersCommandFromJson(
   return new SetGraphMembersCommand(
     payload.from as SerializedGraph["members"],
     payload.to as SerializedGraph["members"],
+    payload.mergeKey ? String(payload.mergeKey) : undefined,
   );
 }
 
@@ -536,6 +512,7 @@ export function createSetGraphComponentsCommandFromJson(
   return new SetGraphComponentsCommand(
     payload.from as SerializedGraph["components"],
     payload.to as SerializedGraph["components"],
+    payload.mergeKey ? String(payload.mergeKey) : undefined,
   );
 }
 
@@ -555,6 +532,7 @@ export function createSetGraphActorDefaultsCommandFromJson(
   return new SetGraphActorDefaultsCommand(
     payload.from as SerializedGraph["actorDefaults"],
     payload.to as SerializedGraph["actorDefaults"],
+    payload.mergeKey ? String(payload.mergeKey) : undefined,
   );
 }
 
@@ -564,6 +542,7 @@ export function createSetGraphGameInstanceDefaultsCommandFromJson(
   return new SetGraphGameInstanceDefaultsCommand(
     payload.from as SerializedGraph["gameInstanceDefaults"],
     payload.to as SerializedGraph["gameInstanceDefaults"],
+    payload.mergeKey ? String(payload.mergeKey) : undefined,
   );
 }
 
@@ -573,5 +552,6 @@ export function createSetGraphOverlayDesignCommandFromJson(
   return new SetGraphOverlayDesignCommand(
     payload.from as SerializedGraph["overlayDesign"],
     payload.to as SerializedGraph["overlayDesign"],
+    payload.mergeKey ? String(payload.mergeKey) : undefined,
   );
 }

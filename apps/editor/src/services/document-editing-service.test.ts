@@ -191,6 +191,54 @@ describe("DocumentEditingService", () => {
     expect(documents.getDocument(id)!.content).toEqual(saved);
   });
 
+  it("keeps a Class component slider drag as one Undo step from its start to its end value", async () => {
+    const { documents, editSession, editing, open } = createEditing();
+    const text = (id: string, size: number): SerializedComponent =>
+      ({ id, classId: "2DTextComponent", parentId: null, properties: { text: id, size } });
+    const id = await open({ kind: "graph", path: "assets/Hud.class.hasset", label: "Hud" },
+      { nodes: [], edges: [], components: [text("title", 32), text("subtitle", 16)] });
+    const sizes = () => (documents.getDocument(id)!.content as SerializedGraph).components!.map((c) => c.properties.size);
+    // The Inspector's update: the dragged component changes, the others keep their identity.
+    const setSizes = (next: Record<string, number>) => {
+      const graph = documents.getDocument(id)!.content as SerializedGraph;
+      return editing.applyGraphChange(id, {
+        ...graph,
+        components: graph.components!.map((c) => c.id in next ? { ...c, properties: { ...c.properties, size: next[c.id] } } : c),
+      });
+    };
+
+    for (const size of [33, 41, 50, 64]) expect(await setSizes({ title: size })).toBe(true);
+    expect(editSession.getStack(id).undoDepth).toBe(1);
+    editing.stepHistory("undo", id);
+    expect(sizes()).toEqual([32, 16]);
+    editing.stepHistory("redo", id);
+    expect(sizes()).toEqual([64, 16]);
+
+    // A multi-selection drag is one step that restores each component's own size.
+    editSession.getStack(id).endGesture();
+    for (const size of [70, 80]) expect(await setSizes({ title: size, subtitle: size })).toBe(true);
+    expect(editSession.getStack(id).undoDepth).toBe(2);
+    editing.stepHistory("undo", id);
+    expect(sizes()).toEqual([64, 16]);
+  });
+
+  it("keeps an asset field drag as one Undo step without a host merge key, and another field apart", async () => {
+    const { documents, editSession, editing, open } = createEditing();
+    const id = await open({ kind: "material", path: "assets/Rock.material.hasset", label: "Rock" },
+      { name: "Rock", roughness: 0.5, metallic: 0 });
+    const content = () => documents.getDocument(id)!.content as Record<string, unknown>;
+
+    for (const roughness of [0.55, 0.7, 0.9]) {
+      expect(await editing.applyAssetDocumentChange(id, { ...content(), roughness })).toBe(true);
+    }
+    expect(editSession.getStack(id).undoDepth).toBe(1);
+    expect(await editing.applyAssetDocumentChange(id, { ...content(), metallic: 1 })).toBe(true);
+    expect(editSession.getStack(id).undoDepth).toBe(2);
+    editing.stepHistory("undo", id);
+    editing.stepHistory("undo", id);
+    expect(content()).toEqual({ name: "Rock", roughness: 0.5, metallic: 0 });
+  });
+
   it("makes a Reroute knot inserted on a wire one Undo step that brings the original wire back", async () => {
     const { documents, editSession, editing, open } = createEditing();
     const node = (id: string, type: string, x: number, data: Record<string, unknown> = {}) =>

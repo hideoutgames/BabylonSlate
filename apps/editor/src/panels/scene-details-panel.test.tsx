@@ -1352,6 +1352,20 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByTestId("details-component-search-empty")).toBeTruthy();
   });
 
+  it("keeps the Inspector searches and Add Component as compact as the Outliner header in the tablet touch layout", () => {
+    harness.selectedActorIds = ["actor-1"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    // The Outliner's Search actors field and Add actor button: 28px, a hit area rather than a 44px control.
+    for (const search of [screen.getByRole("textbox", { name: "Filter Properties" }), screen.getByTestId("details-component-search")]) {
+      expect(search.className).toContain("h-7");
+      expect(search.className).not.toMatch(/\bh-(8|11)\b|pointer-coarse:h-/);
+    }
+    const add = screen.getByTestId("details-add-component");
+    expect(add.className).toContain("size-7");
+    expect(add.className).toContain("pointer-coarse:after:absolute");
+    expect(add.className).not.toMatch(/size-11|touch-target/);
+  });
+
   it("adds a distinct component when a deleted middle row left an id gap, without changing the remaining component", () => {
     const actor = createActor("actor-1", "Actor", { components: [
       createMeshComponent("actor-1-component-1", "box"),

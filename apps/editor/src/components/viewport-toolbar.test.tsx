@@ -338,6 +338,81 @@ describe("ViewportToolbar", () => {
     );
   });
 
+  it("edits Camera Speed in a flyout beside the Settings menu, with no dialog, and never saves an invalid draft", async () => {
+    renderToolbar();
+    fireEvent.click(screen.getByTestId("viewport-settings"));
+    fireEvent.click(await screen.findByTestId("viewport-camera-speed"));
+    const panel = await screen.findByTestId("viewport-camera-speed-panel");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Camera Speed" })).toBeNull();
+    expect(within(panel).queryByRole("button")).toBeNull();
+    const speed = within(panel).getByLabelText("Camera Speed") as HTMLInputElement;
+    expect(speed.value).toBe("8");
+    fireEvent.change(speed, { target: { value: "abc" } });
+    fireEvent.keyDown(speed, { key: "Enter" });
+    expect(harness.patchPrefs).not.toHaveBeenCalled();
+    fireEvent.change(speed, { target: { value: "12.5" } });
+    expect(harness.patchPrefs).not.toHaveBeenCalled();
+    fireEvent.keyDown(speed, { key: "Enter" });
+    expect(harness.patchPrefs).toHaveBeenCalledExactlyOnceWith({ viewportFlySpeed: 12.5 });
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("opens Camera Speed under Game Camera on right-click without toggling it, and a press outside applies the edit", async () => {
+    renderToolbar();
+    const gameCamera = screen.getByTestId("viewport-game-camera-toggle");
+    fireEvent.contextMenu(gameCamera);
+    const popup = screen.getByRole("dialog", { name: "Camera Speed" });
+    const speed = within(popup).getByLabelText("Camera Speed") as HTMLInputElement;
+    expect(speed.value).toBe("8");
+    // Unchanged, it closes without writing.
+    fireEvent.pointerDown(document.body);
+    expect(harness.patchPrefs).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Camera Speed" })).toBeNull());
+    fireEvent.contextMenu(gameCamera);
+    fireEvent.change(
+      within(screen.getByRole("dialog", { name: "Camera Speed" })).getByLabelText("Camera Speed"),
+      { target: { value: "20" } },
+    );
+    fireEvent.pointerDown(document.body);
+    expect(harness.patchPrefs).toHaveBeenCalledExactlyOnceWith({ viewportFlySpeed: 20 });
+    expect(harness.setPreviewGameCamera).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Camera Speed" })).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "Grid Settings" })).toBeNull();
+  });
+
+  it("opens Camera Speed on a stationary touch hold on Game Camera and consumes its release click", () => {
+    vi.useFakeTimers();
+    renderToolbar();
+    const gameCamera = screen.getByTestId("viewport-game-camera-toggle");
+    fireEvent.pointerDown(gameCamera, {
+      pointerType: "touch",
+      pointerId: 5,
+      clientX: 20,
+      clientY: 20,
+    });
+    act(() => vi.advanceTimersByTime(499));
+    expect(screen.queryByRole("dialog", { name: "Camera Speed" })).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByRole("dialog", { name: "Camera Speed" })).toBeTruthy();
+    fireEvent.pointerUp(gameCamera, { pointerType: "touch", pointerId: 5 });
+    fireEvent.click(gameCamera, { detail: 1 });
+    expect(harness.setPreviewGameCamera).not.toHaveBeenCalled();
+  });
+
+  it("toggles Game Camera on a quick tap and opens nothing", () => {
+    vi.useFakeTimers();
+    renderToolbar();
+    const gameCamera = screen.getByTestId("viewport-game-camera-toggle");
+    fireEvent.pointerDown(gameCamera, { pointerType: "touch", pointerId: 6, clientX: 20, clientY: 20 });
+    act(() => vi.advanceTimersByTime(100));
+    fireEvent.pointerUp(gameCamera, { pointerType: "touch", pointerId: 6 });
+    fireEvent.click(gameCamera, { detail: 1 });
+    act(() => vi.advanceTimersByTime(600));
+    expect(harness.setPreviewGameCamera).toHaveBeenCalledExactlyOnceWith(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("opens on a stationary touch hold and consumes its release click", () => {
     vi.useFakeTimers();
     renderToolbar();
