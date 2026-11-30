@@ -66,6 +66,7 @@ import { useRenderSettings } from "../lib/device-render-settings";
 import { formatSceneLoadReport } from "../lib/scene-load-report";
 import { useViewportNavmesh } from "./use-viewport-navmesh";
 import { useViewportEngine } from "./use-viewport-engine";
+import { useRenderingUpdatesHeld } from "../lib/rendering-update-holds";
 import {
   useViewportSceneLoad,
   type ViewportDropReady,
@@ -310,10 +311,14 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     () => (JSON.parse(renderSettingsKey) as { mode: "pbr" | "cel" }).mode,
     [renderSettingsKey],
   );
+  // An open settings window holds the update (rendering-update-holds.ts): its
+  // blocking dialog would otherwise open over the modal that made the change.
+  const renderingUpdatesHeld = useRenderingUpdatesHeld();
   useEffect(() => {
+    if (renderingUpdatesHeld) return;
     const timer = window.setTimeout(() => setRenderSettingsKey(requestedRenderSettingsKey), 150);
     return () => window.clearTimeout(timer);
-  }, [requestedRenderSettingsKey]);
+  }, [requestedRenderSettingsKey, renderingUpdatesHeld]);
 
   useEffect(() => {
     if (requestedRenderSettingsKey !== renderSettingsKey || appliedRenderSettingsRef.current !== renderSettingsKey) return;
