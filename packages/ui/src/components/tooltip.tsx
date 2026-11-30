@@ -1,5 +1,6 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 
+import { markTooltipEscape } from "#lib/tooltip-escape"
 import { cn } from "#lib/utils"
 
 function TooltipProvider({
@@ -15,8 +16,21 @@ function TooltipProvider({
   )
 }
 
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      onOpenChange={(open, details) => {
+        // The press goes on up the page, marked so listeners can tell the tooltip took nothing.
+        if (!open && details.reason === "escape-key") {
+          details.allowPropagation()
+          markTooltipEscape(details.event)
+        }
+        onOpenChange?.(open, details)
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {

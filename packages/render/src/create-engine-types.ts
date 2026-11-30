@@ -353,6 +353,12 @@ export interface CreateEngineOptions {
   /** When true, use Play scene performance settings. */
   playMode?: boolean;
   /**
+   * Editor Play: Escape belongs to the host, which stops Play. SceneLayer UI still takes it while it
+   * has something open to close (an expanded Dropdown); otherwise it passes the canvas untouched.
+   * The exported player leaves this off, so its focused controls keep Escape.
+   */
+  hostOwnsEscape?: boolean;
+  /**
    * A Play view decodes Draco meshes and transcodes KTX2 on the main thread by default: the packed player and the
    * Preview Build iframe cannot load the decoders' wasm from a blob Worker. A Play view in a page whose workers load
    * them (the editor's) passes true to keep decoding off the main thread.

@@ -44,6 +44,15 @@ With a keyboard attached, editor commands have shortcuts. You can change any of 
 
 The breakpoint shortcuts act on every selected node in a graph. **Edit Breakpoint** needs exactly one selected node with a breakpoint.
 
+While the game runs in the editor, these keys also work. They cannot be rebound:
+
+| Command | Shortcut |
+| --- | --- |
+| Stop Play or Simulation | <kbd>Esc</kbd> |
+| Switch a Simulation from **Game** to **Edit** | <kbd>Tab</kbd>, while the game has the keyboard |
+
+<kbd>Esc</kbd> first closes an open menu, dialog or the console, and stays with a text field you are typing in; the next press stops. See [Stop with Esc](../debugging/index.md#stop-with-esc).
+
 ### Viewport
 
 | Command | Shortcut |
@@ -150,7 +159,7 @@ These act in a code editor, such as an [Execute Script](../scripting/typescript.
 
 ## When shortcuts work
 
-- Shortcuts are off while Play runs and while a dialog is open.
+- Shortcuts are off while Play runs and while a dialog is open. <kbd>Esc</kbd> still stops Play.
 - In a text field, only Save All, Search Project, Engine Settings and Search Panel work; other keys, the Tilemap Paint tool keys included, type as usual.
 - Holding a key repeats only Undo and Redo, and the arrow keys in Tilemap **Paint**.
 - Commands whose button is hidden or unavailable do nothing.

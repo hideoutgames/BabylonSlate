@@ -17,6 +17,18 @@ While the game runs, the toolbar at the top right of the game view has these but
 | **Recording** | Shows while a performance recording runs. **Stop Recording** stops it and shows its **Summary**. |
 | **Stop** | Ends Play and returns to the editor, which loads its open Scenes again: Play releases them while it runs to leave the device's graphics memory to the game. |
 
+## Stop with Esc
+
+Press <kbd>Esc</kbd> to stop **Play** or a Simulation. It does what **Stop** does, whether the keyboard is in the game or elsewhere in the editor, and while the game runs, is paused or is stopped at a breakpoint.
+
+When something open uses <kbd>Esc</kbd>, it takes the press, and the next press stops:
+
+- An open menu, list, dialog or window closes. (A tooltip closes too, but the same press still stops.) In the [console](console.md), <kbd>Esc</kbd> closes the console.
+- A text field you are typing in keeps <kbd>Esc</kbd>, for example to cancel a rename. This includes a game's [Text Input](../components/2d-text-input.md) and [Numeric Input](../components/2d-numeric-input.md).
+- An open [Dropdown](../components/2d-dropdown.md) list in the game closes.
+
+<kbd>Esc</kbd> is reserved by the editor while you play there: the game does not receive it, so an <kbd>Esc</kbd> binding in an [Input Action](../assets/input-action.md) or a key event for it does nothing in **Play** or **Simulate**. Packaged games and [Preview Build](../publishing/preview-build.md), which runs the packaged game, give <kbd>Esc</kbd> to the game like any other key; stop a preview with its **Stop** button.
+
 ## Choose the tools before you play
 
 The **Debug** menu next to **Play** decides which controls appear. Set it before pressing Play: the menu is out of reach while the game covers the editor.
@@ -41,7 +53,7 @@ While a Simulation runs, its controls sit in the toolbar where **Simulate** was:
 | --- | --- |
 | **Pause** / **Resume** | Freezes gameplay so you can inspect values that would otherwise keep changing. |
 | **Stop** (red) | Ends the Simulation. Its tooltip says whether your changes are kept or discarded. |
-| **Game** / **Edit** | One button showing the current input; tap it to switch. **Game** sends keys, touch and the mouse to the game. **Edit** lets you select, inspect and move runtime objects with the **Move**, **Rotate** and **Scale** tools in the viewport. Clicking outside the game, or pressing Esc or Tab, also switches to **Edit**. |
+| **Game** / **Edit** | One button showing the current input; tap it to switch. **Game** sends keys, touch and the mouse to the game. **Edit** lets you select, inspect and move runtime objects with the **Move**, **Rotate** and **Scale** tools in the viewport. Only this button switches with the mouse or touch: clicking the viewport sends the click to the game, and **Stats**, **Console** and the rest of the editor keep the current input. While the game has the keyboard (after you click it), pressing <kbd>Tab</kbd> also switches to **Edit**; in the console, <kbd>Tab</kbd> stays with the console. <kbd>Esc</kbd> stops the Simulation ([Stop with Esc](#stop-with-esc)). |
 | **Return To Scene** | Appears when another tab is open, and brings the simulated scene back. |
 | **Debug Instance** | Appears while a Class, Behaviour Tree or Animation Graph is open. Picks which object's graph run you watch ([Watch a graph run](#watch-a-graph-run)). |
 

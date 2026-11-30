@@ -69,7 +69,7 @@ describe("attachInputCapture", () => {
 describe.each([
   ["Editor Play", attachInputCapture],
   ["Packaged Player", attachPlayerInputCapture],
-] as const)("H21/M33 focus ownership: %s", (_name, attach) => {
+] as const)("H21/M33 focus ownership: %s", (name, attach) => {
   const handles: Array<{ dispose(): void }> = [];
   afterEach(() => { for (const handle of handles.splice(0)) handle.dispose(); });
 
@@ -431,6 +431,19 @@ describe.each([
     const done = resolver.resolve(handle.ring.drain());
     expect(done.actions.Fire.held).toBe(false);
     expect(done.actions.Aim).toMatchObject({ pressed: true, held: false });
+  });
+
+  it(name === "Editor Play" ? "keeps Escape from the game, since it stops Play" : "gives Escape to the game like any key", () => {
+    const { canvas, handle } = fixture();
+    const down = key("keydown", "Escape");
+    canvas.dispatchEvent(down);
+    canvas.dispatchEvent(key("keyup", "Escape"));
+    // Neither host claims Escape's default: the editor's Stop reads it after the game input.
+    expect(down.defaultPrevented).toBe(false);
+    expect(handle.ring.drain()).toEqual(name === "Editor Play" ? [] : [
+      { kind: "key", tick: 7, code: "Escape", phase: "down" },
+      { kind: "key", tick: 7, code: "Escape", phase: "up" },
+    ]);
   });
 
   it("removes the old listeners when a session restarts", () => {

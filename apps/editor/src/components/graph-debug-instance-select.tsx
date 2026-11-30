@@ -4,12 +4,10 @@ import {
   Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue,
 } from "@haptic/ui/components/select";
 import { useGraphDebugSnapshot, useGraphDebugStore } from "../context/graph-debug-context";
-import { SIMULATION_CONTROL_ATTRIBUTE } from "../context/simulation-controls-context";
 import { debugInstanceNames } from "../lib/graph-debug-target";
 import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
 
 const NONE = "__none__";
-const controlProps = { [SIMULATION_CONTROL_ATTRIBUTE]: "" };
 
 /**
  * Which live instance the focused Class graph shows while a Simulation runs: the objects of
@@ -59,11 +57,10 @@ export function GraphDebugInstanceSelect() {
         aria-label="Debug Instance"
         data-testid="graph-debug-instance-select"
         className="chrome-action-button max-w-48 aria-expanded:bg-accent aria-expanded:text-accent-foreground"
-        {...controlProps}
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent {...controlProps}>
+      <SelectContent>
         <SelectGroup>
           {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
         </SelectGroup>

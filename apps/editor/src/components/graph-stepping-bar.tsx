@@ -1,10 +1,7 @@
 import { StepBackIcon, StepForwardIcon } from "lucide-react";
 import { Badge } from "@haptic/ui/components/badge";
-import { SIMULATION_CONTROL_ATTRIBUTE } from "../context/simulation-controls-context";
 import type { GraphStepping, SteppingControls } from "../lib/use-graph-stepping";
 import { IconActionButton } from "./icon-action-button";
-
-const controlProps = { [SIMULATION_CONTROL_ATTRIBUTE]: "" };
 
 /**
  * The stepping control in the global toolbar's debugging island while the game is paused: Step Back, the
@@ -24,7 +21,6 @@ export function GraphSteppingBar({ stepping, controls }: {
         disabled={!canStepBack}
         onClick={stepping.stepBack}
         data-testid="graph-step-back"
-        {...controlProps}
       >
         <StepBackIcon />
       </IconActionButton>
@@ -38,7 +34,6 @@ export function GraphSteppingBar({ stepping, controls }: {
         disabled={controls.stepPending}
         onClick={stepping.stepForward}
         data-testid="graph-step-forward"
-        {...controlProps}
       >
         <StepForwardIcon />
       </IconActionButton>

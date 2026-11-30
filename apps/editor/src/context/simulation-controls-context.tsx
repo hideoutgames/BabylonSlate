@@ -85,6 +85,3 @@ export function usePublishSimulationControls(controls: SimulationControls | null
   }, [store, controls]);
   useLayoutEffect(() => () => store?.publish(null), [store]);
 }
-
-/** Marks toolbar controls that act on the Simulation without releasing game input first. */
-export const SIMULATION_CONTROL_ATTRIBUTE = "data-simulation-control";
