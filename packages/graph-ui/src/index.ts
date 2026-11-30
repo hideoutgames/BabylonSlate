@@ -64,6 +64,7 @@ export {
   type GraphCommand,
   type GraphKeybinds,
 } from "./graph-keybinds";
+export { graphToolMode, setGraphToolMode, useGraphToolMode, type GraphToolMode } from "./graph-tool-mode";
 
 export { PinDefaultEditorContext, type PinDefaultEditorRequest, type PinDefaultEditorRenderer } from "./pin-default-editor-context";
 export type { PinDefaultPreview } from "./pin-default-preview";

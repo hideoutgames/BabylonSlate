@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type RefObject } from "react";
 import { CatalogMenu } from "@haptic/editor-kit";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { cn } from "@haptic/ui/lib/utils";
@@ -36,8 +36,9 @@ export interface NodePaletteProps {
    * Node button). Without one the menu is centered.
    */
   anchor?: { x: number; y: number } | null;
-  /** `modal` fills the viewport like other large catalogs and ignores `anchor`. */
-  presentation?: "popup" | "modal";
+  /** `panel` fills `container` (the graph area beside its tool column) and ignores `anchor`. */
+  presentation?: "popup" | "panel";
+  container?: RefObject<HTMLElement | null>;
 }
 
 function paletteVisualInput(node: PaletteNode): NodeKindInput {
@@ -94,6 +95,7 @@ export function NodePalette({
   rankPinSuggestions,
   anchor,
   presentation = "popup",
+  container,
 }: NodePaletteProps) {
   const [contextSensitive, setContextSensitive] = useState(true);
   const pinFiltered = Boolean(filterPin && contextSensitive);
@@ -155,6 +157,7 @@ export function NodePalette({
       // A wire from an input pin runs right of the release point, so the menu opens to its left.
       anchorAlign={filterPin?.direction === "in" ? "end" : "start"}
       presentation={presentation}
+      container={container}
       filterItems={filterItems}
       rankedSearch
       flat={pinFiltered}

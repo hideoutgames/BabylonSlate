@@ -24,12 +24,31 @@ The pages in this section cover Class graphs.
 - **Node icons:** the icon left of a node's title shows what kind of node it is: **E** for events, **ƒ** in a square for functions, a plain **ƒ** for pure nodes, a clock for latent nodes, a gamepad for input events, a plug for interface functions, a radio tower for Event Dispatcher and Call Custom Event nodes, an upward arrow for Call Parent, a fork for flow control, a looping arrow for loops and **(x)** for variables. **Add Node** shows the same icon on each row, in the node's title bar colour. Material, Particle, Animation Graph and Behaviour Tree nodes have icons of their own, such as a sphere for **Material Output** and a flame for **Emitter Output**.
 - **Tooltips:** hover a node's title for a second to see what it does, or a pin name with a dotted underline to see what the pin is for. On touch, tap it. Class graphs and Particle Graphs show them where the node or pin has a description.
 
+## Graph toolbar
+
+Every graph has the same controls over its canvas. Hover or long-press a button to see its name.
+
+- **Add Node** (**+**) sits alone at the top left. It opens the full **Add Node** menu over the graph area; the tabs, the **Inspector** and other panels stay in view. While the menu is open the button shows **×** (**Close Add Node**) and closes it.
+- Below it, the tool rail chooses what a drag on empty canvas does:
+
+  | Tool | Drag on empty canvas | Hold, then drag |
+  | --- | --- | --- |
+  | **Pointer** (default) | Pans | Draws a selection box |
+  | **Drag Select** | Draws a selection box | Draws a selection box |
+  | **Pan** | Pans | Pans |
+
+  In every tool, dragging a node moves it, dragging from a pin draws a wire, the mouse wheel and pinching zoom, and two fingers or the middle mouse button pan. The tool you pick applies to every graph until you close the editor. **Cut Links** sits under the tools; see [Cut Links](#cut-links). The rail is dimmed while the **Add Node** menu is open.
+- At the top right: **Copy**, **Paste**, **Delete**, **Break Links** (removes the wires of the selected nodes) and **Format** (lays out the selected chains, see [Format](#format)). Some graphs add buttons of their own after **Format**. In a narrow graph, the buttons that do not fit move into **More** (**…**); **Copy** and **Paste** are the last to move.
+- At the bottom left: **Zoom In**, **Zoom Out** and **Size Graph To Fit**. **Reset Graph Zoom**, <kbd>Shift</kbd>+<kbd>0</kbd> by default, returns the graph you last tapped or focused to 100% ([Keyboard shortcuts](../start/shortcuts.md)).
+
+A read-only graph, such as one shown while a Simulation runs, keeps only the zoom controls.
+
 ## Add a node
 
 Open **Add Node** in any of these ways:
 
-- Double-tap or right-click (long-press on touch) empty canvas, even while nodes are selected; the selection stays as it is.
-- Tap **Add Node** (**+**) in the graph toolbar. The node appears in the middle of the canvas, or in the nearest free spot when something is already there.
+- Double-tap or right-click (long-press on touch) empty canvas, even while nodes are selected; the selection stays as it is. The menu opens where you tapped.
+- Tap **Add Node** (**+**) in the graph toolbar. The menu fills the graph area, and the node appears in the middle of the canvas, or in the nearest free spot when something is already there.
 - Drag a wire from a pin and release it on empty canvas. The wire stays in place while **Add Node** is open, and the new node connects to that pin; closing the menu removes the wire. From an output the menu opens to the right of where you release; from an input it opens to the left, so it never covers the wire.
 
 Type in **Search Nodes** or browse the categories. Search words can be in any order and spaces are optional, so **Int to String** finds **To String (Int)** and **BeginPlay** finds **Event Begin Play**. The best match comes first: node names before aliases (such as **label** for **Set Text**), and those before descriptions. Categories are listed by their best match, and the highlighted first row is the one **Enter** adds. **Context Sensitive** is on by default. Without a dragged pin, it hides nodes that need a target object from another class. When you drag from a pin, it shows only nodes that connect to it, and a node whose **Target** you must connect (one that does not use Self when left empty) only when you drag from an object that fits that Target: dragging a Material does not offer a Cable's **Set Material**, and dragging an exec wire does not offer **Set Light Intensity**. Dragging from an object lists that object's own variables and functions first, then those it inherits; a reference to your own Class or one it inherits from offers its variables too. Dragging from an object or a class lists **Cast To** only for its own class, the classes it inherits from and the classes that inherit from it, never a sibling: a **2D Joystick** component offers **Cast To ActorComponent** but not **Cast To 2DAnchorComponent**. **Cast To Object** is never offered, since every object already is one. Turn Context Sensitive off to see every node the graph allows.
@@ -49,8 +68,6 @@ In Class, Material and Particle graphs, Add Node learns from the nodes you add f
 - Shake a node back and forth in place while dragging it to disconnect all its wires. You can keep dragging it to connect it somewhere else.
 - Drag a node with an execution input and output onto an execution wire, with both pins near the wire, to insert it there: the preview shows the two wires through the node and dims the old wire, and letting go wires it in.
 - With a mouse, a pin's half of its row (its pin, name and inline value) is highlighted while the pointer is over it. Right-click a pin or its name (hold it on touch) for the pin's own menu, which every pin has, also in a read-only graph. Its header names the pin's type, such as **Float**, **Object Reference (Door)**, **Class Reference (Door)**, **Asset Reference (Texture)**, **Structure (Hit Result)**, **Enum (Team)** or **Array of Object Reference (Actor)**; a wildcard pin shows the type its wires gave it, or **Wildcard** while it has none. Below it, **Break Links** removes every wire on that pin, and some nodes add actions for the pin: **Convert Pin** changes the type of a math operand, and **Add Pin** and **Remove Pin** grow or shrink the inputs of **Make Array** and **Make Map** and the outputs of **Sequence**. In Class graphs, **Watch Pin** comes last on a pin you can watch, also while a Simulation runs: check it to watch that pin, uncheck it to stop ([Debugging](../debugging/index.md)). The pin stays highlighted while its menu is open.
-
-The graph toolbar also has icon buttons for **Copy**, **Paste**, **Delete**, **Break Links** (removes the wires of the selected nodes), **Cut Links** (see [Cut Links](#cut-links)) and **Format** (lays out the selected chains, see [Format](#format)); hover or long-press one to see its name. The zoom controls at the bottom left show the zoom level; tap it to return to 100%.
 
 Where a node can be renamed, such as a custom event or an Animation Graph state, double-click its title (double-tap on touch) to edit the name in place; press Enter to keep it or Esc to cancel.
 
@@ -83,12 +100,12 @@ Select one or more nodes and press **Format** in the graph toolbar to lay out wh
 
 ## Cut Links
 
-**Cut Links** in the graph toolbar turns on a tool for removing wires; the pointer becomes a blade. While it is on:
+**Cut Links**, under the tools on the graph's tool rail, turns on a tool for removing wires; the pointer becomes a blade. It works with whichever of **Pointer**, **Drag Select** and **Pan** is chosen. While it is on:
 
 - Click or tap a wire to remove it.
 - Click or tap a pin to remove every wire on it.
 - Click or tap a Reroute knot to delete it with its wires.
-- Hold empty space, then drag across wires, pins and Reroute knots to cut everything the drag crosses when you release. This replaces the selection rectangle while the tool is on. The drag draws a dashed red line, and one **Undo** restores everything it cut.
+- Hold empty space, then drag across wires, pins and Reroute knots to cut everything the drag crosses when you release (with **Drag Select**, drag at once). This replaces the selection box while the tool is on. The drag draws a dashed red line, and one **Undo** restores everything it cut.
 
 What a click would remove turns red as you hover it, and so does everything a drag has crossed. Other nodes and the canvas work as usual, so you can still select, move and pan. Press **Cut Links** again, or <kbd>Esc</kbd>, to turn the tool off; its shortcut is <kbd>Alt</kbd>+<kbd>X</kbd>. To have it turn off after each cut, set **Cut Links Tool** to **One Use** in **Engine Settings > Graph**.
 

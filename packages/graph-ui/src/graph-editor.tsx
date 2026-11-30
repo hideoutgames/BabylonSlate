@@ -44,12 +44,11 @@ import {
 import { editMathExpressionFormula, pinDefaultPropertyKey } from "@haptic/scripting";
 import { PinDefaultEditorContext } from "./pin-default-editor-context";
 import { inlinePinDefaultStorageValue } from "./pin-default-value";
-import { ClipboardPasteIcon, CopyIcon, PlusIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } from "lucide-react";
-import { IconBlade, IconBladeFilled } from "@tabler/icons-react";
+import { ClipboardPasteIcon, CopyIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
-import { Button } from "@haptic/ui/components/button";
-import { Separator } from "@haptic/ui/components/separator";
-import { IslandIconButton } from "./island-icon-button";
+import { GRAPH_ISLAND_INSET, GRAPH_TOOL_COLUMN_EDGE, GraphActionsIsland, GraphToolColumn, type GraphToolbarActionButton } from "./graph-toolbar";
+import { graphToolbarOverflow } from "./graph-toolbar-layout";
+import { setGraphToolMode, useGraphToolMode } from "./graph-tool-mode";
 import {
   AssetOpenProvider,
   doubleTapWindowMs,
@@ -164,6 +163,7 @@ import {
 } from "./graph-virtualize";
 import {
   attachGraphPaneMarquee,
+  type PaneMarqueeArming,
   flowRectFromPoints,
   nodesIntersectingMarquee,
 } from "./graph-marquee";
@@ -173,7 +173,7 @@ import {
   type GraphCanvasDropApi,
 } from "./graph-canvas-api";
 import {
-  BREAKPOINT_GRAPH_COMMANDS,
+  READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
   graphCommandForEvent,
   type GraphCommand,
@@ -1306,7 +1306,7 @@ function GraphEditorCanvas({
     position: { x: number; y: number };
   } | null>(null);
   const [paletteAnchor, setPaletteAnchor] = useState<{ x: number; y: number } | null>(null);
-  const [paletteModal, setPaletteModal] = useState(false);
+  const [paletteFull, setPaletteFull] = useState(false);
   // True from opening a pin's menu until the next press (`claimPinMenuGesture`).
   const pinMenuGestureRef = useRef(false);
   const connectDragRef = useRef<{
@@ -1344,7 +1344,7 @@ function GraphEditorCanvas({
     membersRef.current = initialGraph.members;
     componentsRef.current = initialGraph.components;
   });
-  const { screenToFlowPosition, setViewport } = useReactFlow();
+  const { screenToFlowPosition, setViewport, zoomTo } = useReactFlow();
   const storeApi = useStoreApi();
   const graphStateRef = useRef({ nodes, edges });
   useLayoutEffect(() => {
@@ -1541,6 +1541,38 @@ function GraphEditorCanvas({
     onEdgeDoubleClickRef.current = onEdgeDoubleClick;
   });
   const toggleCutTool = useCallback(() => setCutToolOn((on) => !on), []);
+
+  // Pointer, Drag Select or Pan: one choice for the whole editor session (`graph-tool-mode.ts`), read at
+  // each press on empty canvas. A read-only canvas shows no tool rail, so it keeps the Pointer gestures.
+  // Pan leaves the held drag to Cut Links' blade while that is on.
+  const sessionToolMode = useGraphToolMode();
+  const toolMode = readOnly ? "pointer" : sessionToolMode;
+  const marqueeArming: PaneMarqueeArming =
+    toolMode === "dragSelect" ? "immediate" : toolMode === "pan" && !cutTool ? "off" : "hold";
+  const marqueeArmingRef = useRef(marqueeArming);
+  useLayoutEffect(() => {
+    marqueeArmingRef.current = marqueeArming;
+  });
+
+  // The canvas width and the host's toolbar extras, so a narrow graph moves actions into More.
+  // Zero until measured (no ResizeObserver), which collapses nothing.
+  const [toolbarRoom, setToolbarRoom] = useState({ width: 0, extra: 0 });
+  const toolbarExtraRef = useRef<HTMLDivElement | null>(null);
+  const paletteHostRef = useRef<HTMLDivElement | null>(null);
+  const hasToolbarExtra = Boolean(toolbarExtra);
+  useEffect(() => {
+    const root = wrapperRef.current;
+    if (!root || readOnly || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const next = { width: root.clientWidth, extra: toolbarExtraRef.current?.offsetWidth ?? 0 };
+      setToolbarRoom((current) => current.width === next.width && current.extra === next.extra ? current : next);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    if (toolbarExtraRef.current) observer.observe(toolbarExtraRef.current);
+    measure();
+    return () => observer.disconnect();
+  }, [readOnly, hasToolbarExtra]);
 
   // Title double-click / double-tap → host rename. A mouse's two clicks fire it, so the native
   // double-click that follows is taken (no `onNodeDoubleClick`) without firing again.
@@ -2757,7 +2789,7 @@ function GraphEditorCanvas({
         const position = screenToFlowPosition(point);
         setPendingConnect({ pin, nodeId: fromNode.id, position });
         setPaletteAnchor(point);
-        setPaletteModal(false);
+        setPaletteFull(false);
         setPaletteOpenState(true);
         finishGesture();
         return;
@@ -3623,9 +3655,13 @@ function GraphEditorCanvas({
           if (formatUnavailable) return false;
           formatNodes([]);
           return true;
+        case "resetZoom":
+          // 100% about the view's centre; the zoom island has no button for it.
+          void zoomTo(1);
+          return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, toggleCutTool],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, toggleCutTool, zoomTo],
   );
   const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
   useLayoutEffect(() => {
@@ -3656,8 +3692,8 @@ function GraphEditorCanvas({
         return;
       }
       const command = graphCommandForEvent(event, bindings);
-      // Breakpoints are not graph data, so a read-only canvas still sets them.
-      if (!command || (locked && !BREAKPOINT_GRAPH_COMMANDS.has(command))) return;
+      // Breakpoints and the view are not graph data, so a read-only canvas still takes their keys.
+      if (!command || (locked && !READ_ONLY_GRAPH_COMMANDS.has(command))) return;
       if (event.target instanceof Element) {
         if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
         const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
@@ -3906,7 +3942,7 @@ function GraphEditorCanvas({
         const point = event ? { x: event.clientX, y: event.clientY } : null;
         setPendingConnect(point ? { position: screenToFlowPosition(point) } : null);
         setPaletteAnchor(point);
-        setPaletteModal(false);
+        setPaletteFull(false);
         setPaletteOpenState(true);
       }
       lastPaneTapRef.current = now;
@@ -3939,7 +3975,7 @@ function GraphEditorCanvas({
         const point = { x: event.clientX, y: event.clientY };
         setPendingConnect({ position: screenToFlowPosition(point) });
         setPaletteAnchor(point);
-        setPaletteModal(false);
+        setPaletteFull(false);
         setPaletteOpenState(true);
       }
     },
@@ -4037,6 +4073,7 @@ function GraphEditorCanvas({
       trail?.closest("div")?.removeAttribute("hidden");
     };
     const handle = attachGraphPaneMarquee(wrapper, {
+      arming: () => marqueeArmingRef.current,
       onArmedChange: setMarqueeArmed,
       onMarqueePoint: (point, startClient) => {
         if (!swipe) {
@@ -4471,6 +4508,70 @@ function GraphEditorCanvas({
     ],
   );
 
+  const fullMenuOpen = paletteOpen && paletteFull && !readOnly;
+  const toggleFullMenu = () => {
+    if (fullMenuOpen) {
+      setPaletteOpenState(false);
+      setPendingConnect(null);
+      return;
+    }
+    setPendingConnect(null);
+    setPaletteAnchor(null);
+    setPaletteFull(true);
+    setPaletteOpenState(true);
+  };
+  const toolbarActions: GraphToolbarActionButton[] = [
+    {
+      id: "copy" as const,
+      label: "Copy",
+      icon: <CopyIcon />,
+      disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
+      onClick: copySelection,
+      testId: "graph-copy",
+    },
+    {
+      id: "paste" as const,
+      label: "Paste",
+      icon: <ClipboardPasteIcon />,
+      disabled: !hasClipboard,
+      onClick: pasteClipboard,
+      testId: "graph-paste",
+    },
+    {
+      id: "delete" as const,
+      label: "Delete",
+      icon: <Trash2Icon />,
+      disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
+      onClick: deleteSelection,
+      testId: "graph-delete",
+    },
+    {
+      id: "breakLinks" as const,
+      label: "Break Links",
+      hint: "Break Links On The Selected Nodes Or Blend Rule",
+      icon: <UnlinkIcon />,
+      disabled: !hasBreakableLinks,
+      onClick: breakSelectionLinks,
+      testId: "graph-break-links",
+    },
+    {
+      id: "format" as const,
+      label: "Format",
+      hint: formatLayout
+        ? "Format: Lays Out The Selection, Or The Whole Graph When Nothing Is Selected"
+        : "Format Selection Or Whole Graph: Exec Runs Left To Right, Inputs Flow In From The Left",
+      icon: <WaypointsIcon />,
+      disabled: formatUnavailable,
+      onClick: formatSelection,
+      testId: "graph-format",
+    },
+  ].filter((action) => !hiddenToolbar.has(action.id));
+  const toolbarOverflow = graphToolbarOverflow(
+    toolbarActions.map((action) => action.id),
+    toolbarRoom.width - GRAPH_TOOL_COLUMN_EDGE - GRAPH_ISLAND_INSET,
+    toolbarExtra ? toolbarRoom.extra : 0,
+  );
+
   return (
     <GraphEditorProvider value={contextValue}>
     <GraphNodeBodyContext.Provider value={renderNodeBody}>
@@ -4488,105 +4589,25 @@ function GraphEditorCanvas({
         data-readonly={readOnly ? "true" : undefined}
         data-nodes-draggable={nodesDraggable ? "true" : "false"}
         data-graph-tool={cutTool ? "cut" : undefined}
+        data-graph-mode={readOnly ? undefined : toolMode}
       >
         {readOnly ? null : (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center p-2">
-          <div
-            className="pointer-events-auto toolbar-island flex-wrap"
-            data-graph-overlay=""
-            data-testid="graph-toolbar"
-          >
-            {paletteNodes && paletteNodes.length > 0 ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setPendingConnect(null);
-                setPaletteAnchor(null);
-                setPaletteModal(true);
-                setPaletteOpenState(true);
-              }}
-              data-testid="graph-add-node"
-            >
-              <PlusIcon data-icon="inline-start" />
-              Add Node
-            </Button>
-            ) : null}
-            {hiddenToolbar.has("copy") && hiddenToolbar.has("paste") ? null : <Separator orientation="vertical" />}
-            {hiddenToolbar.has("copy") ? null : (
-            <IslandIconButton
-              label="Copy"
-              disabled={selectedNodes.length === 0 || selectionIsOnlyProtected}
-              onClick={copySelection}
-              data-testid="graph-copy"
-            >
-              <CopyIcon />
-            </IslandIconButton>
-            )}
-            {hiddenToolbar.has("paste") ? null : (
-            <IslandIconButton
-              label="Paste"
-              disabled={!hasClipboard}
-              onClick={pasteClipboard}
-              data-testid="graph-paste"
-            >
-              <ClipboardPasteIcon />
-            </IslandIconButton>
-            )}
-            {hiddenToolbar.has("delete") && hiddenToolbar.has("breakLinks") && hiddenToolbar.has("cutLinks") ? null : <Separator orientation="vertical" />}
-            {hiddenToolbar.has("delete") ? null : (
-            <IslandIconButton
-              label="Delete"
-              disabled={selectedNodes.length === 0 || selectionIsOnlyProtected}
-              onClick={deleteSelection}
-              data-testid="graph-delete"
-            >
-              <Trash2Icon />
-            </IslandIconButton>
-            )}
-            {hiddenToolbar.has("breakLinks") ? null : (
-            <IslandIconButton
-              label="Break Links"
-              hint="Break Links On The Selected Nodes Or Blend Rule"
-              disabled={!hasBreakableLinks}
-              onClick={breakSelectionLinks}
-              data-testid="graph-break-links"
-            >
-              <UnlinkIcon />
-            </IslandIconButton>
-            )}
-            {hiddenToolbar.has("cutLinks") ? null : (
-            <IslandIconButton
-              label="Cut Links"
-              aria-pressed={cutTool}
-              onClick={toggleCutTool}
-              data-testid="graph-cut-links"
-            >
-              {cutTool ? <IconBladeFilled /> : <IconBlade />}
-            </IslandIconButton>
-            )}
-            {hiddenToolbar.has("format") ? null : (
-            <>
-            <Separator orientation="vertical" />
-            <IslandIconButton
-              label="Format"
-              hint={
-                formatLayout
-                  ? "Format: Lays Out The Selection, Or The Whole Graph When Nothing Is Selected"
-                  : "Format Selection Or Whole Graph: Exec Runs Left To Right, Inputs Flow In From The Left"
-              }
-              disabled={formatUnavailable}
-              onClick={formatSelection}
-              data-testid="graph-format"
-            >
-              <WaypointsIcon />
-            </IslandIconButton>
-            </>
-            )}
-            {toolbarExtra}
-          </div>
-        </div>
+          <GraphToolColumn
+            addNode={Boolean(paletteNodes && paletteNodes.length > 0)}
+            menuOpen={fullMenuOpen}
+            onToggleMenu={toggleFullMenu}
+            mode={toolMode}
+            onModeChange={setGraphToolMode}
+            cutLinks={hiddenToolbar.has("cutLinks") ? null : { on: cutTool, onToggle: toggleCutTool }}
+          />
+        )}
+        {readOnly ? null : (
+          <GraphActionsIsland
+            actions={toolbarActions}
+            overflow={toolbarOverflow}
+            extra={toolbarExtra}
+            extraRef={toolbarExtraRef}
+          />
         )}
         <ReactFlow
           className="graph-editor-canvas isolate z-0"
@@ -4681,10 +4702,11 @@ function GraphEditorCanvas({
             fitViewOptions={graphViewport.focusedFitViewOptions}
           />
         </ReactFlow>
-        <GraphViewportControls onFitGraph={fitGraph} />
+        <GraphViewportControls onFitGraph={fitGraph} inactive={fullMenuOpen} />
         {runTrace ? <GraphRunOverlay root={wrapperRef} trace={runTrace} graph={runGraph} /> : null}
         {notice === null ? null : (
-          <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex justify-center">
+          // Clear of the zoom island in the bottom-left corner, and centred.
+          <div className="pointer-events-none absolute inset-x-14 bottom-2.5 z-20 flex justify-center">
             <Alert
               role="status"
               className="w-auto max-w-sm shadow-md"
@@ -4731,6 +4753,15 @@ function GraphEditorCanvas({
           </div>
         ) : null}
         {readOnly ? null : (
+          // The full Add Node menu fills the graph beside the tool column, never the window.
+          <div
+            ref={paletteHostRef}
+            className="pointer-events-none absolute z-40"
+            style={{ top: GRAPH_ISLAND_INSET, right: GRAPH_ISLAND_INSET, bottom: GRAPH_ISLAND_INSET, left: GRAPH_TOOL_COLUMN_EDGE }}
+            data-testid="graph-add-node-menu-area"
+          />
+        )}
+        {readOnly ? null : (
         <NodePalette
           open={paletteOpen}
           onOpenChange={(next) => {
@@ -4755,7 +4786,8 @@ function GraphEditorCanvas({
           rankPinSuggestions={rankPinSuggestions}
           onAddNode={handleAddPaletteNode}
           anchor={paletteAnchor}
-          presentation={paletteModal ? "modal" : "popup"}
+          presentation={paletteFull ? "panel" : "popup"}
+          container={paletteHostRef}
         />
         )}
       </div>

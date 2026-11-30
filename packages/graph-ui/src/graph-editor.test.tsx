@@ -23,6 +23,7 @@ import { basicParticleStageRole } from "@haptic/ui/lib/data-types";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import { getAddNodeHistory } from "./add-node-history";
 import { useGraphEditorContext } from "./graph-editor-context";
+import { setGraphToolMode } from "./graph-tool-mode";
 
 /** The read-only pin defaults preference, provided as the editor's app settings provide it. */
 /** Tap-to-connect is an opt-in Accessibility setting; tests that tap pins turn it on. */
@@ -47,6 +48,8 @@ function PinDefaultsPreference({ readOnly = true, children }: { readOnly?: boole
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  // The tool rail's mode lasts the editor session; each test starts in Pointer.
+  setGraphToolMode("pointer");
 });
 
 /** Gives the graph host a screen rectangle; jsdom has no layout. */
@@ -3883,24 +3886,62 @@ describe("GraphEditor", () => {
     expect(background?.style.getPropertyValue("--xy-background-color-props")).toBe("var(--graph-canvas)");
   });
 
-  it("renders an Add node toolbar button", () => {
-    const { getByRole, getByTestId } = render(
+  it("opens the full Add Node menu inside the graph, beside the tool column, from a lone + that becomes an X", async () => {
+    const { getByRole, getByTestId, queryByTestId } = render(
       <GraphEditor
         initialGraph={{ nodes: [], edges: [] }}
         paletteNodes={[{ id: "debug.log", title: "Log", category: "Debug" }]}
       />,
     );
-    expect(getByRole("button", { name: "Add Node" })).toBeTruthy();
-    expect(getByTestId("graph-add-node")).toBeTruthy();
-    expect(getByTestId("graph-toolbar")).toBeTruthy();
+    const add = getByRole("button", { name: "Add Node" });
+    expect(add.textContent).toBe("");
+    expect(getByTestId("graph-add-node-island").contains(add)).toBe(true);
+    expect(getByTestId("graph-toolbar").contains(add)).toBe(false);
     expect(getByTestId("graph-format")).toHaveProperty("disabled", true);
     expect(getByTestId("graph-break-links")).toHaveProperty("disabled", true);
-    fireEvent.click(getByTestId("graph-add-node"));
+    fireEvent.click(add);
     expect(getByTestId("node-palette-body")).toBeTruthy();
     const palette = getByTestId("node-palette");
-    expect(palette.classList.contains("editor-dialog-large")).toBe(true);
-    expect([palette.style.left, palette.style.top]).toEqual(["", ""]);
-    expect(getByRole("button", { name: "Close" })).toBeTruthy();
+    // Mounted in the graph's own menu area, not over the whole window.
+    expect(getByTestId("graph-add-node-menu-area").contains(palette)).toBe(true);
+    expect(palette.getAttribute("data-presentation")).toBe("panel");
+    expect(palette.classList.contains("editor-dialog-large")).toBe(false);
+    const close = getByTestId("graph-add-node");
+    expect(close.getAttribute("aria-label")).toBe("Close Add Node");
+    expect(close.getAttribute("aria-pressed")).toBe("true");
+    // The rail and the zoom island stay, dimmed and inactive.
+    for (const id of ["graph-tool-pointer", "graph-tool-drag-select", "graph-tool-pan", "graph-cut-links"]) {
+      expect(getByTestId(id)).toHaveProperty("disabled", true);
+    }
+    expect(getByTestId("graph-tool-rail").getAttribute("data-inactive")).toBe("true");
+    const zoom = getByTestId("graph-viewport-controls");
+    expect(zoom.getAttribute("data-inactive")).toBe("true");
+    expect([...zoom.querySelectorAll("button")].every((button) => button.disabled)).toBe(true);
+    // The X's press counts as inside the menu, so only its click closes it, once.
+    fireEvent.pointerDown(close);
+    fireEvent.click(close);
+    await waitFor(() => expect(queryByTestId("node-palette")).toBeNull());
+    expect(getByTestId("graph-add-node").getAttribute("aria-label")).toBe("Add Node");
+    expect(getByTestId("graph-add-node").getAttribute("aria-pressed")).toBe("false");
+    expect(getByTestId("graph-tool-pan")).toHaveProperty("disabled", false);
+    expect([...zoom.querySelectorAll("button")].some((button) => button.disabled)).toBe(false);
+  });
+
+  it("lays the toolbar out as a tool rail, top-right actions and a zoom island without the percentage", () => {
+    const { getByTestId, queryByTestId, queryByText } = render(
+      <GraphEditor
+        initialGraph={{ nodes: [], edges: [] }}
+        paletteNodes={[{ id: "debug.log", title: "Log", category: "Debug" }]}
+      />,
+    );
+    const labels = (root: HTMLElement) =>
+      [...root.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+    expect(labels(getByTestId("graph-tool-rail"))).toEqual(["Pointer", "Drag Select", "Pan", "Cut Links"]);
+    expect(labels(getByTestId("graph-toolbar"))).toEqual(["Copy", "Paste", "Delete", "Break Links", "Format"]);
+    expect(labels(getByTestId("graph-viewport-controls"))).toEqual(["Zoom In", "Zoom Out", "Size Graph To Fit"]);
+    expect(queryByTestId("graph-zoom-level")).toBeNull();
+    expect(queryByText(/\d+%/)).toBeNull();
+    expect(getByTestId("graph-tool-pointer").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("notifies the host when Add Node opens and closes", () => {
@@ -4783,6 +4824,90 @@ describe("GraphEditor", () => {
     expect(paneTouch).not.toHaveBeenCalled();
   });
 
+  describe("tool rail modes", () => {
+    it("shares the chosen mode with every graph editor for the session", () => {
+      const first = render(<GraphEditor initialGraph={graphWithPins()} />);
+      const second = render(<GraphEditor initialGraph={graphWithPins()} />);
+      const inView = (view: typeof first, id: string) =>
+        view.container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+      const pressed = (view: typeof first, id: string) => inView(view, id).getAttribute("aria-pressed");
+      fireEvent.click(inView(first, "graph-tool-pan"));
+      expect(pressed(second, "graph-tool-pan")).toBe("true");
+      expect(pressed(second, "graph-tool-pointer")).toBe("false");
+      expect(inView(second, "graph-editor").getAttribute("data-graph-mode")).toBe("pan");
+      first.unmount();
+      second.unmount();
+      // A graph opened later (another tab) starts in the same mode.
+      const later = render(<GraphEditor initialGraph={graphWithPins()} />);
+      expect(pressed(later, "graph-tool-pan")).toBe("true");
+      fireEvent.click(inView(later, "graph-tool-drag-select"));
+      expect(pressed(later, "graph-tool-drag-select")).toBe("true");
+      expect(pressed(later, "graph-tool-pan")).toBe("false");
+    });
+
+    it("keeps Pointer's plain drag a pan, with no selection box", () => {
+      const { container, queryByTestId } = render(<GraphEditor initialGraph={graphWithPins()} />);
+      const pane = container.querySelector(".react-flow__pane")!;
+      vi.useFakeTimers();
+      act(() => {
+        dispatchPointerEvent(pane, "pointerdown", { clientX: 20, clientY: 20 });
+        dispatchPointerEvent(pane, "pointermove", { clientX: 140, clientY: 110 });
+      });
+      expect(queryByTestId("graph-marquee")).toBeNull();
+    });
+
+    it("draws the selection box from a plain drag in Drag Select and selects what it covers", () => {
+      const onSelectionChange = vi.fn();
+      const { container, getByTestId } = render(
+        <GraphEditor initialGraph={graphWithPins()} onSelectionChange={onSelectionChange} />,
+      );
+      fireEvent.click(getByTestId("graph-tool-drag-select"));
+      const pane = container.querySelector(".react-flow__pane")!;
+      vi.useFakeTimers();
+      act(() => {
+        dispatchPointerEvent(pane, "pointerdown", { clientX: 20, clientY: 20 });
+        dispatchPointerEvent(pane, "pointermove", { clientX: 140, clientY: 110 });
+      });
+      const box = getByTestId("graph-marquee").firstElementChild as HTMLElement;
+      expect([box.style.left, box.style.top, box.style.width, box.style.height]).toEqual(["20px", "20px", "120px", "90px"]);
+      act(() => {
+        dispatchPointerEvent(pane, "pointerup", { clientX: 140, clientY: 110 });
+      });
+      expect(onSelectionChange).toHaveBeenCalledWith(["log-a"]);
+    });
+
+    it("pans a held drag in Pan instead of drawing the selection box, unless Cut Links is on", () => {
+      const { container, getByTestId, queryByTestId } = render(<GraphEditor initialGraph={graphWithPins()} />);
+      fireEvent.click(getByTestId("graph-tool-pan"));
+      const pane = container.querySelector(".react-flow__pane")!;
+      const paneMoves = vi.fn();
+      pane.addEventListener("touchmove", paneMoves);
+      vi.useFakeTimers();
+      act(() => {
+        dispatchPointerEvent(pane, "pointerdown", { clientX: 20, clientY: 20 });
+        vi.advanceTimersByTime(DRAG_ARM_MS * 2);
+      });
+      act(() => {
+        pane.dispatchEvent(new MouseEvent("touchmove", { bubbles: true, cancelable: true, clientX: 140, clientY: 110 }));
+        dispatchPointerEvent(pane, "pointermove", { clientX: 140, clientY: 110 });
+        dispatchPointerEvent(pane, "pointerup", { clientX: 140, clientY: 110 });
+      });
+      expect(queryByTestId("graph-marquee")).toBeNull();
+      expect(paneMoves).toHaveBeenCalled();
+      // Cut Links stays its own toggle: its held-drag blade works in Pan too.
+      fireEvent.click(getByTestId("graph-cut-links"));
+      act(() => {
+        dispatchPointerEvent(pane, "pointerdown", { clientX: 20, clientY: 20 });
+        vi.advanceTimersByTime(DRAG_ARM_MS);
+      });
+      act(() => {
+        dispatchPointerEvent(pane, "pointermove", { clientX: 140, clientY: 110 });
+      });
+      expect(getByTestId("graph-cut-trail").hidden).toBe(false);
+      expect(getByTestId("graph-tool-pan").getAttribute("aria-pressed")).toBe("true");
+    });
+  });
+
   it("titles event nodes Event … when data.title is missing", () => {
     const { getByText } = render(
       <GraphEditor
@@ -4898,6 +5023,9 @@ describe("GraphEditor", () => {
     );
     expect(queryByTestId("graph-toolbar")).toBeNull();
     expect(queryByTestId("graph-delete")).toBeNull();
+    expect(queryByTestId("graph-tool-rail")).toBeNull();
+    expect(queryByTestId("graph-add-node")).toBeNull();
+    expect(getByTestId("graph-viewport-controls")).toBeTruthy();
     expect(getByTestId("graph-editor").getAttribute("data-readonly")).toBe(
       "true",
     );
@@ -5161,14 +5289,21 @@ describe("GraphEditor", () => {
     );
   });
 
-  it("renders toolbarExtra next to Format", () => {
+  it("renders toolbarExtra after Format, behind a separator, in the top-right island", () => {
     const { getByTestId } = render(
       <GraphEditor
         initialGraph={graphWithPins()}
         toolbarExtra={<button type="button" data-testid="graph-relayout">Re-layout</button>}
       />,
     );
-    expect(getByTestId("graph-relayout")).toBeTruthy();
+    const island = getByTestId("graph-toolbar");
+    const extra = getByTestId("graph-relayout");
+    expect(island.contains(extra)).toBe(true);
+    const items = [...island.children];
+    const holder = items.findIndex((item) => item.contains(extra));
+    expect(holder).toBe(items.length - 1);
+    expect(items[holder - 1]?.getAttribute("data-slot")).toBe("separator");
+    expect(items[holder - 2]?.getAttribute("data-testid")).toBe("graph-format");
   });
 
   it("renders behaviour-tree attached decorator rows", async () => {
