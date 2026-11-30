@@ -65,7 +65,7 @@ test.describe("P4 Play overlay and session report", () => {
     await openTestProject(page);
     await openMainScene(page);
     await showOverlayButtons(page, ["console"]);
-    const tick = () => page.evaluate(() => (globalThis as { __hapticPlayTest: { tickIndex(): number } }).__hapticPlayTest.tickIndex());
+    const tick = () => page.evaluate(() => (globalThis as unknown as { __hapticPlayTest: { tickIndex(): number } }).__hapticPlayTest.tickIndex());
     const startPlay = async () => {
       await clickPlayAndWaitForOverlay(page);
       await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });

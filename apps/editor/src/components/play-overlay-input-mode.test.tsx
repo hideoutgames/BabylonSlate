@@ -11,6 +11,7 @@ import { SimulationControlsProvider, useSimulationControls, type SimulationContr
 import { BreakpointStore } from "../services/breakpoint-store";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@haptic/ui/components/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 
 vi.mock("../services/play-session", () => ({ startPlaySession: vi.fn() }));
 vi.mock("../context/play-context", () => ({
@@ -114,6 +115,19 @@ it("lets an open menu and an open dialog take Escape first; the next Escape stop
   expect(dialog.ownerStop).not.toHaveBeenCalled();
   await act(async () => { fireEvent.keyDown(dialog.canvas, { key: "Escape" }); });
   expect(dialog.ownerStop).toHaveBeenCalledTimes(1);
+});
+
+it("stops Play on an Escape that also closes a tooltip, which claims nothing", async () => {
+  const { ownerStop } = await startOverlay("play", <Tooltip defaultOpen>
+    <TooltipTrigger data-testid="hinted">Hinted</TooltipTrigger>
+    <TooltipContent>Hint</TooltipContent>
+  </Tooltip>);
+  await screen.findByText("Hint");
+  const trigger = screen.getByTestId("hinted");
+  trigger.focus();
+  await act(async () => { fireEvent.keyDown(trigger, { key: "Escape" }); });
+  await waitFor(() => expect(screen.queryByText("Hint")).toBeNull());
+  expect(ownerStop).toHaveBeenCalledTimes(1);
 });
 
 it("keeps Tab releasing Simulation game input after a failed release, without stopping", async () => {

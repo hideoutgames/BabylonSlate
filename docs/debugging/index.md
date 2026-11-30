@@ -23,7 +23,7 @@ Press <kbd>Esc</kbd> to stop **Play** or a Simulation. It does what **Stop** doe
 
 When something open uses <kbd>Esc</kbd>, it takes the press, and the next press stops:
 
-- An open menu, list, dialog, window or tooltip closes. In the [console](console.md), <kbd>Esc</kbd> closes the console.
+- An open menu, list, dialog or window closes. (A tooltip closes too, but the same press still stops.) In the [console](console.md), <kbd>Esc</kbd> closes the console.
 - A text field you are typing in keeps <kbd>Esc</kbd>, for example to cancel a rename. This includes a game's [Text Input](../components/2d-text-input.md) and [Numeric Input](../components/2d-numeric-input.md).
 - An open [Dropdown](../components/2d-dropdown.md) list in the game closes.
 
