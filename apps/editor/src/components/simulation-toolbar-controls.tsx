@@ -15,15 +15,11 @@ import {
 } from "lucide-react";
 import { breakpointStopText, type BreakpointStop } from "../lib/breakpoint-stop";
 import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
-import {
-  SIMULATION_CONTROL_ATTRIBUTE,
-  type SimulationControls,
-} from "../context/simulation-controls-context";
+import type { SimulationControls } from "../context/simulation-controls-context";
 import type { GraphDebugStepPosition, GraphDebugStore } from "../services/graph-debug-store";
 import { useGraphStepping } from "../lib/use-graph-stepping";
 import { GraphSteppingBar } from "./graph-stepping-bar";
 
-const controlProps = { [SIMULATION_CONTROL_ATTRIBUTE]: "" };
 
 /**
  * The debugging island left of the session controls while the game is paused: the asset a breakpoint
@@ -64,7 +60,6 @@ export function DebugStepToolbarControls({
               disabled={stepDisabled}
               onClick={() => controls.step()}
               data-testid="simulation-step"
-              {...controlProps}
             />
           }
         >
@@ -100,7 +95,6 @@ function BreakpointStopButton({ stop, onOpenStop }: { stop: BreakpointStop; onOp
               aria-label={where}
               onClick={() => onOpenStop?.()}
               data-testid="simulation-breakpoint-stop"
-              {...controlProps}
             />
           }
         >
@@ -166,7 +160,6 @@ export function PlayBreakToolbarControls({
               disabled={controls.pausePending || stopping}
               onClick={() => controls.togglePause()}
               data-testid="play-break-resume"
-              {...controlProps}
             />
           }
         >
@@ -186,7 +179,6 @@ export function PlayBreakToolbarControls({
               disabled={stopping}
               onClick={onStop}
               data-testid="play-break-stop"
-              {...controlProps}
             />
           }
         >
@@ -238,7 +230,6 @@ export function SimulationToolbarControls({
               disabled={!controls || controls.pausePending || stopping}
               onClick={() => controls?.togglePause()}
               data-testid="simulation-pause"
-              {...controlProps}
             />
           }
         >
@@ -257,7 +248,6 @@ export function SimulationToolbarControls({
               disabled={stopping}
               onClick={onStop}
               data-testid="simulation-session-stop"
-              {...controlProps}
             />
           }
         >
@@ -278,7 +268,6 @@ export function SimulationToolbarControls({
               disabled={!controls || controls.inputPending || stopping}
               onClick={() => controls?.setInputMode(inputMode === "game" ? "edit" : "game")}
               data-testid="simulation-input-mode"
-              {...controlProps}
             />
           }
         >
@@ -310,7 +299,6 @@ export function SimulationToolbarControls({
                 aria-label="Return To Scene"
                 onClick={onReturnToScene}
                 data-testid="simulation-return-to-scene"
-                {...controlProps}
               />
             }
           >

@@ -6,10 +6,7 @@ import { SimulationTransformToolbar } from "./simulation-transform-toolbar";
 import type { GizmoTool, RuntimeTransformTools } from "@haptic/render";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { useGraphDebugStore } from "../context/graph-debug-context";
-import {
-  SIMULATION_CONTROL_ATTRIBUTE,
-  usePublishSimulationControls,
-} from "../context/simulation-controls-context";
+import { usePublishSimulationControls } from "../context/simulation-controls-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { scaleGizmoLinked, scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
@@ -738,33 +735,21 @@ function PlayOverlayView({
     };
   }, [graphDebug, graphDebugSession, graphDebugging, simulating]);
 
+  // Only the toolbar's Game / Edit toggle and Escape or Tab from the game switch Simulation input.
+  // Pointer presses never do: the viewport's are game input, and the debug toolbar, the console
+  // and editor chrome keep the mode (the game reads keys only while its canvas has focus).
   useEffect(() => {
     if (!simulating) return;
-    const releaseOutsideGame = (event: Event) => {
-      if (inputModeRef.current !== "game") return;
-      const target = event.target;
-      // Chrome owns this gesture; it cannot also become a game or camera gesture.
-      if (target instanceof Node && !canvasRef.current?.contains(target) &&
-        !(target instanceof Element && target.closest(`[${SIMULATION_CONTROL_ATTRIBUTE}]`))) {
-        changeInputModeRef.current("edit");
-      }
-    };
-    // Escape or Tab into the chrome releases game input. Focus events are not
-    // gestures: dialogs restoring focus as the session starts must not release it.
+    // Escape or Tab while the game holds the keyboard releases it to Edit. Keys in the console or
+    // any other field are theirs. Focus events are not gestures: dialogs restoring focus as the
+    // session starts must not release it.
     const escape = (event: KeyboardEvent) => {
-      if (inputModeRef.current === "game" && (event.key === "Escape" || event.key === "Tab")) changeInputModeRef.current("edit");
+      if (inputModeRef.current === "game" && (event.key === "Escape" || event.key === "Tab") &&
+        event.target === canvasRef.current) changeInputModeRef.current("edit");
     };
-    document.addEventListener("pointerdown", releaseOutsideGame, true);
     document.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", releaseOutsideGame, true);
-      document.removeEventListener("keydown", escape, true);
-    };
+    return () => document.removeEventListener("keydown", escape, true);
   }, [simulating]);
-
-  useEffect(() => {
-    if (simulating && (consoleOpen || inspectorOpen || treeOpen)) changeInputModeRef.current("edit");
-  }, [simulating, consoleOpen, inspectorOpen, treeOpen]);
 
   const scriptsRef = useRef(scripts);
   scriptsRef.current = scripts;

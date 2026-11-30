@@ -54,12 +54,77 @@ it("keeps Escape releasing Simulation game input after a failed release", async 
   act(() => vi.mocked(startPlaySession).mock.lastCall![0].onSceneLoading?.(null));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  await act(async () => { fireEvent.keyDown(document, { key: "Escape" }); });
+  const canvas = screen.getByTestId("play-canvas");
+  await act(async () => { fireEvent.keyDown(canvas, { key: "Escape" }); });
   expect(screen.getByRole("alert").textContent).toContain("Game input could not be reset");
   // The session is still in Game Input, so Escape must retry the release.
-  await act(async () => { fireEvent.keyDown(document, { key: "Escape" }); });
+  await act(async () => { fireEvent.keyDown(canvas, { key: "Escape" }); });
   expect(setInputMode.mock.calls).toEqual([["edit"], ["edit"]]);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps Simulation input through viewport presses, the debug toolbar and the console; only the toggle switches it", async () => {
+  const result: PlaySessionResult = {
+    diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
+    released: Promise.resolve({ textureCountAfter: 0, textureLeak: false, quarantined: false }),
+    runtimeMode: "worker", lastTrace: null,
+  };
+  const setInputMode = vi.fn<PlaySession["setInputMode"]>().mockResolvedValue(undefined);
+  vi.mocked(startPlaySession).mockReturnValue({
+    handle: { resize() {}, setSize() {}, scheduler: { setResizing() {} } },
+    executeConsoleCommand: () => Promise.resolve({ success: true, output: "" }),
+    setInputMode,
+    requestPausedRedraw() {},
+    stop: () => result,
+  } as unknown as PlaySession);
+  let controls: SimulationControls | null = null;
+  function Toolbar() {
+    controls = useSimulationControls();
+    return null;
+  }
+  const owner = new GameSessionOwner<PlaySessionResult>();
+  const ticket = owner.begin("simulate")!;
+  render(
+    <SimulationControlsProvider>
+      <PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket} onClose={() => {}} />
+      <Toolbar />
+    </SimulationControlsProvider>,
+  );
+  await act(async () => {});
+  act(() => vi.mocked(startPlaySession).mock.lastCall![0].onSceneLoading?.(null));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const press = async (target: Element) => {
+    await act(async () => {
+      fireEvent.pointerDown(target);
+      fireEvent.pointerUp(target);
+      fireEvent.click(target);
+    });
+  };
+
+  // The game view, the overlay around it, and editor chrome outside the viewport.
+  await press(screen.getByTestId("play-canvas"));
+  await press(screen.getByTestId("play-overlay"));
+  await press(document.body);
+  // The debug toolbar does what its buttons say.
+  await press(screen.getByTestId("play-stats-toggle"));
+  expect(screen.getByTestId("play-stats-toggle").getAttribute("aria-pressed")).toBe("true");
+  await press(screen.getByTestId("play-console-open"));
+  const consoleInput = await screen.findByTestId("debug-console-input");
+  // Tab completes and Escape closes in the console; neither is the game's keyboard.
+  await act(async () => { fireEvent.keyDown(consoleInput, { key: "Tab" }); });
+  await act(async () => { fireEvent.keyDown(consoleInput, { key: "Escape" }); });
+  await waitFor(() => expect(screen.queryByTestId("debug-console")).toBeNull());
+  expect(setInputMode).not.toHaveBeenCalled();
+  expect(controls!.inputMode).toBe("game");
+
+  await act(async () => { controls!.setInputMode("edit"); });
+  expect(controls!.inputMode).toBe("edit");
+  await press(screen.getByTestId("play-stats-toggle"));
+  await press(screen.getByTestId("play-console-open"));
+  await press(screen.getByTestId("play-canvas"));
+  await act(async () => { controls!.setInputMode("game"); });
+  expect(setInputMode.mock.calls).toEqual([["edit"], ["game"]]);
+  expect(controls!.inputMode).toBe("game");
 });
 
 it("takes a Simulation's pause on an error as the user's pause and opens the error's source", async () => {
