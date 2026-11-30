@@ -125,6 +125,8 @@ describe("Playwright iPad project filter", () => {
       "a touch traces into the Scene where it lands on the Play view (lag camera)",
       "a touch traces into the Scene where it lands on the Play view (plain camera)",
       "a viewport tap selects the actor under it, not the one at the view centre",
+      "in Cut Links, a one-finger drag from empty canvas cuts the wire it crosses",
+      "in Pan, a one-finger drag that starts on a node or a pin pans the canvas and leaves the graph alone",
       "on touch, a double-tap on a wire adds a knot and a double-tap on a Custom Event's title renames it",
       "tall overlays › dialog and sheet keep Close visible and usable after scrolling",
     ]);
