@@ -502,6 +502,17 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       alignment: "left",
     }),
   ], { position: [-7.32, 3.78], folderId }));
+  // The same Onest label twice: Bitmap glyphs, then MSDF from the Font's attached atlas, which stays sharp at any zoom.
+  const rendererPair = [["bitmap", "Bitmap Text", 5.94], ["msdf", "MSDF Text", 7.86]] as const;
+  for (const [renderer, label, x] of rendererPair) {
+    add(layerActor(`ft-ui-${renderer}-text`, label, [
+      ui(`ft-ui-${renderer}-text-label`, "2DTextComponent", text(refs, label, 19.2, [180, 26.4], {
+        renderer,
+        alignment: "center",
+        color: [0.92, 0.95, 1],
+      })),
+    ], { position: [x, 3.78], folderId }));
+  }
   // No Font of its own: the label draws with the project Default Font (Onest).
   add(layerActor("ft-ui-safe-area-label", "Safe Area Label", [
     ui("ft-ui-safe-area-label-text", "2DTextComponent", text(refs, "Safe Area", 14.4, [132, 19.2], { color: [0.7, 0.9, 1], fontAssetGuid: null })),
