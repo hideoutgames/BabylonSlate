@@ -301,7 +301,7 @@ describe("diffGraphCommands", () => {
       // Adding a component is structural: never part of a drag, even in one gesture.
       const added = [...doc.components!, text("footer", 12)];
       doc = session.applyBatch("graph", doc, diffGraphCommands(doc, { ...doc, components: added }))!.doc;
-      doc = session.applyBatch("graph", doc, diffGraphCommands(doc, { ...doc, components: [...added, text("note", 10)] }))!.doc;
+      session.applyBatch("graph", doc, diffGraphCommands(doc, { ...doc, components: [...added, text("note", 10)] }));
       expect(session.getStack("graph").undoDepth).toBe(5);
     });
 
