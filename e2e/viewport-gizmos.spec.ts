@@ -107,3 +107,48 @@ test("selected objects show Move, Rotate, and Scale handles and a pointer drag i
   }
   await testInfo.attach("prefab-handles", { body: await prefab.screenshot(), contentType: "image/png" });
 });
+
+test("Camera Speed opens as a Viewport Settings sub-menu and from a right-click on Game Camera", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openTestProject(page);
+  await openMainScene(page);
+  const gameCamera = page.getByTestId("viewport-game-camera-toggle");
+  await expect(gameCamera).toHaveAttribute("aria-pressed", "false");
+
+  // From Viewport Settings it opens beside the menu like Grid Settings, not as a dialog.
+  await page.getByTestId("viewport-settings").click();
+  await page.getByTestId("viewport-camera-speed").click();
+  const panel = page.getByTestId("viewport-camera-speed-panel");
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  const panelSpeed = panel.getByTestId("camera-speed-input");
+  await expect(panelSpeed).toHaveValue("8");
+  await panelSpeed.fill("12");
+  await panelSpeed.press("Enter");
+  const canvasBox = (await page.getByTestId("viewport-canvas").boundingBox())!;
+  const outside = { x: canvasBox.x + canvasBox.width / 2, y: canvasBox.y + canvasBox.height - 40 };
+  await page.mouse.click(outside.x, outside.y);
+  await expect(page.getByTestId("viewport-settings-menu")).toHaveCount(0);
+
+  // Right-click on Game Camera opens the same row in a popup under it, without toggling it.
+  await gameCamera.click({ button: "right" });
+  const popup = page.getByTestId("viewport-camera-speed-popup");
+  await expect(popup).toBeVisible();
+  await expect(gameCamera).toHaveAttribute("aria-pressed", "false");
+  const popupBox = (await popup.boundingBox())!;
+  const buttonBox = (await gameCamera.boundingBox())!;
+  expect(popupBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height - 1);
+  const popupSpeed = popup.getByTestId("camera-speed-input");
+  await expect(popupSpeed).toHaveValue("12");
+  await popupSpeed.fill("20");
+  // A press outside closes the popup and applies the edit.
+  await page.mouse.click(outside.x, outside.y);
+  await expect(popup).toHaveCount(0);
+  await expect(gameCamera).toHaveAttribute("aria-pressed", "false");
+
+  // Both places edit the Engine Setting the editor camera flies with.
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("engine-settings").click();
+  await page.getByTestId("engine-settings-modal-category-viewport").click();
+  await expect(page.getByTestId("setting-fly-speed")).toHaveValue("20");
+});
