@@ -8,6 +8,7 @@ export {
   type HistoryOutcome,
 } from "./stack";
 export { EditSession, DEFAULT_EDIT_BYTE_BUDGET } from "./session";
+export { changedPathsMergeKey } from "./changed-paths";
 export {
   SetNodeDataCommand,
 } from "./commands/graph";

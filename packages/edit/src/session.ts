@@ -146,6 +146,16 @@ export class CommandBatch<TDoc> implements EditCommand<TDoc> {
     merged.#measuredLength = this.#measuredLength;
     return merged;
   }
+
+  /** Every part ended where it began (a multi-selection dragged back to its start). */
+  unchanged(): boolean {
+    if (this.#forward || this.#length === 0) return false;
+    const items = this.#parts.items;
+    for (let index = 0; index < this.#length; index++) {
+      if (items[index]!.unchanged?.() !== true) return false;
+    }
+    return true;
+  }
 }
 
 /** History kept for a closed document, waiting for a reopen. */
