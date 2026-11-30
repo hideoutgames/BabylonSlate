@@ -32,6 +32,7 @@ import {
   bitmapGlyphKey,
   canvasText2DFontSource,
   DEFAULT_BITMAP_WORKING_BYTES,
+  bitmapGlyphRasterScale,
   measureBitmapGlyph,
   planBitmapGlyphAtlas,
   measurePixelGlyph,
@@ -527,6 +528,8 @@ function draftText2D(
   const requests = new Map<string, { ch: string; style: RichTextStyle }>();
   // One canvas serves every unique glyph of this build (Play redraws on text edits).
   const canvasScratch: BitmapCanvasScratch = {};
+  // Every bitmap glyph of a build has one texel density: measured for the limits as it is drawn.
+  const rasterScale = bitmapGlyphRasterScale();
   const pixelMeasured = new Map<string, NonNullable<ReturnType<typeof measurePixelGlyph>>>();
   /** Note a bitmap glyph for the atlas (its cell measured for the limits) and answer its rasterized ink bounds, once it has them. */
   const measure = (ch: string, style: RichTextStyle) => {
@@ -535,7 +538,7 @@ function draftText2D(
     if (!cell) {
       const native = pixel ? measurePixelGlyph(ch, style, fontStack, pixelSize, canvasScratch) : null;
       if (native) pixelMeasured.set(key, native);
-      cell = native ?? measureBitmapGlyph(ch, style, fontStack, canvasScratch);
+      cell = native ?? measureBitmapGlyph(ch, style, fontStack, canvasScratch, rasterScale);
       measured.set(key, cell);
       requests.set(key, { ch, style });
     }
@@ -575,7 +578,7 @@ function draftText2D(
   const finish = (): Text2DPlan => {
     for (const [key, request] of requests) {
       const native = pixelMeasured.has(key) ? rasterizePixelGlyph(request.ch, request.style, fontStack, pixelSize, limits, canvasScratch) : null;
-      bitmapCells.set(key, native ?? rasterizeBitmapGlyph(request.ch, request.style, fontStack, limits, measured.get(key), canvasScratch));
+      bitmapCells.set(key, native ?? rasterizeBitmapGlyph(request.ch, request.style, fontStack, limits, measured.get(key), canvasScratch, rasterScale));
     }
     // The rasterized cells' ink bounds place inline images; sizes are the measured ones.
     if (!options.metrics) layout = layOut();

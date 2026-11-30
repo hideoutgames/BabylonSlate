@@ -79,6 +79,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/pooled-lod-proof").then(({ runPooledLodProof }) => Object.assign(window, { __pooledLodProof: runPooledLodProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("sceneLayerBatchingProof")) {
   void import("./testing/scene-layer-batching-proof").then(({ runSceneLayerBatchingProof }) => Object.assign(window, { __sceneLayerBatchingProof: runSceneLayerBatchingProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("textEdgeProof")) {
+  void import("./testing/text-edge-proof").then(({ runTextEdgeProof }) => Object.assign(window, { __textEdgeProof: runTextEdgeProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("worldSpriteBatchingProof")) {
   void import("./testing/world-sprite-batching-proof").then(({ runWorldSpriteBatchingProof }) => Object.assign(window, { __worldSpriteBatchingProof: runWorldSpriteBatchingProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("instancingParityProof")) {

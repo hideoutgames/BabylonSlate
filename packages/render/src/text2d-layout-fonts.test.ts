@@ -24,7 +24,7 @@ function installCanvas(): void {
           return { width, actualBoundingBoxAscent: size * 0.7, actualBoundingBoxDescent: size * 0.2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width,
             fontBoundingBoxAscent: size * 0.8, fontBoundingBoxDescent: size * 0.2 };
         },
-        clearRect() {}, strokeText() {},
+        clearRect() {}, strokeText() {}, setTransform() {},
         fillText(this: { font: string; textBaseline: string; ink: [number, number] }, _text: string, _x: number, y: number) {
           const size = px(this.font), baseline = this.textBaseline === "alphabetic" ? y : y + size * 0.8;
           this.ink = [Math.round(baseline - size * 0.7), Math.round(baseline)];

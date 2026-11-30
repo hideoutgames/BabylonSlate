@@ -224,8 +224,23 @@ function rememberedGlyph<T>(key: string, make: () => T, bytesOf?: (value: NonNul
  * Everything a bitmap glyph's measurement and pixels depend on: its atlas key, and the exact size and outline that
  * key rounds.
  */
-function glyphDrawingKey(ch: string, style: RichTextStyle, stack: string): string {
-  return `${bitmapGlyphKey(ch, style, stack)}|${style.size}|${style.outline}`;
+function glyphDrawingKey(ch: string, style: RichTextStyle, stack: string, scale: number): string {
+  return `${bitmapGlyphKey(ch, style, stack)}|${style.size}|${style.outline}|x${scale}`;
+}
+
+/** The most texels a bitmap glyph draws per text pixel. */
+const MAX_BITMAP_RASTER_SCALE = 3;
+
+/**
+ * Texels per text pixel for the bitmap glyphs a text builds now: the device pixel ratio, rounded, from 1 to 3. A text
+ * pixel covers about that many device pixels or more wherever a view draws at device pixels (Scene Layer views and
+ * Play do), so a glyph drawn at its own size was magnified at least that much and its alpha-tested edge cut across
+ * texels that large. The quads stay the laid-out size; only the cell has more texels.
+ */
+export function bitmapGlyphRasterScale(): number {
+  const ratio = (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
+  if (typeof ratio !== "number" || !Number.isFinite(ratio)) return 1;
+  return Math.min(MAX_BITMAP_RASTER_SCALE, Math.max(1, Math.round(ratio)));
 }
 
 function cssFontForText2D(style: Pick<RichTextStyle, "bold" | "italic" | "size">, stack: string): string {
@@ -397,14 +412,18 @@ export function measureBitmapGlyph(
   style: RichTextStyle,
   stack = DEFAULT_TEXT2D_FONT_STACK,
   scratch?: BitmapCanvasScratch,
+  scale = 1,
 ): BitmapGlyphMeasurement {
-  return rememberedGlyph(`measure|${glyphDrawingKey(ch, style, stack)}`, () => {
+  return rememberedGlyph(`measure|${glyphDrawingKey(ch, style, stack, scale)}`, () => {
     const software = softwareGlyphSize(style);
-    const layout: { width: number; height: number } = glyphCanvas(scratch)?.ctx ? canvasGlyphSize(ch, style, stack, scratch) : software;
+    const canvas = Boolean(glyphCanvas(scratch)?.ctx);
+    const layout: { width: number; height: number } = canvas ? canvasGlyphSize(ch, style, stack, scratch) : software;
+    // The cell a glyph may need: its canvas cell at `scale` texels per pixel, or the bundled face's.
+    const texels = canvas ? scale : 1;
     return {
       key: bitmapGlyphKey(ch, style, stack),
-      width: Math.max(layout.width, software.width),
-      height: Math.max(layout.height, software.height),
+      width: Math.max(layout.width * texels, software.width),
+      height: Math.max(layout.height * texels, software.height),
       layoutWidth: layout.width,
       layoutHeight: layout.height,
     };
@@ -435,6 +454,39 @@ function dilateSquare(mask: Uint8Array, width: number, height: number, radius: n
     }
   }
   return dilated;
+}
+
+/**
+ * Gives every transparent texel beside a drawn one the colour of its drawn neighbours, weighted by their alpha, and
+ * leaves every alpha as it is. A cell is straight (unpremultiplied) RGBA, as a canvas reads back, so a transparent
+ * texel is black. Its atlas samples bilinearly: a lookup between an edge texel and a transparent one mixed that black
+ * into the glyph's colour, and the alpha-tested edge, cut where the alpha passes 0.4, drew in that darker mix (a grey
+ * band along a white glyph's edges wherever the edge ran beside a transparent texel). Bilinear filtering reads only the
+ * texels next to a lookup, so the texels next to ink are all that need a colour.
+ */
+export function bleedGlyphColour(pixels: Uint8ClampedArray, width: number, height: number): void {
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      if (pixels[at + 3] !== 0) continue;
+      let r = 0, g = 0, b = 0, weight = 0;
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+          const near = (ny * width + nx) * 4;
+          const alpha = pixels[near + 3]!;
+          if (alpha === 0) continue;
+          r += pixels[near]! * alpha;
+          g += pixels[near + 1]! * alpha;
+          b += pixels[near + 2]! * alpha;
+          weight += alpha;
+        }
+      }
+      if (weight === 0) continue;
+      pixels[at] = Math.round(r / weight);
+      pixels[at + 1] = Math.round(g / weight);
+      pixels[at + 2] = Math.round(b / weight);
+    }
+  }
 }
 
 function rasterizeSoftwareBitmapGlyph(
@@ -476,6 +528,7 @@ function rasterizeSoftwareBitmapGlyph(
     for (let i = 0; i < ink.length; i++) if (outline[i] && !ink[i]) write(i, style.outlineColor);
   }
   for (let i = 0; i < ink.length; i++) if (ink[i]) write(i, style.color);
+  bleedGlyphColour(pixels, width, height);
   return { key, width, height, pixels, inkBounds: letterShapedBounds(pixels, width, height) ?? undefined };
 }
 
@@ -486,20 +539,25 @@ function tryCanvasRasterize(
   key: string,
   limits: BitmapAllocationLimits,
   expected: BitmapGlyphMeasurement,
+  scale: number,
   scratch?: BitmapCanvasScratch,
 ): BitmapGlyphCell | null {
   const target = glyphCanvas(scratch);
   if (!target) return null;
   const { canvas, ctx } = target;
   const font = cssFontForText2D(style, stack);
-  const { width, height, pad, baseline } = canvasGlyphSize(ch, style, stack, scratch);
+  const cell = canvasGlyphSize(ch, style, stack, scratch);
+  // The glyph is drawn at its size in text pixels, `scale` texels to each.
+  const { pad, baseline } = cell;
+  const width = cell.width * scale, height = cell.height * scale;
   checkedCellBytes(width, height, limits);
   if (width > expected.width || height > expected.height) {
     throw new BitmapAllocationLimitError("font metrics changed after allocation preflight.");
   }
   canvas.width = width;
   canvas.height = height;
-  ctx.clearRect(0, 0, width, height);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, cell.width, cell.height);
   ctx.font = font;
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
@@ -514,9 +572,13 @@ function tryCanvasRasterize(
   }
   ctx.fillStyle = cssRgb(style.color);
   ctx.fillText(ch, x, y);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   const image = ctx.getImageData(0, 0, width, height);
-  const inkBounds = letterShapedBounds(image.data, width, height, pad);
-  if (!inkBounds) return null;
+  const texelBounds = letterShapedBounds(image.data, width, height, pad * scale);
+  if (!texelBounds) return null;
+  bleedGlyphColour(image.data, width, height);
+  // Ink bounds stay in text pixels, as layout places by them.
+  const inkBounds = { top: texelBounds.top / scale, bottom: texelBounds.bottom / scale };
   return { key, width, height, pixels: image.data, inkBounds };
 }
 
@@ -528,20 +590,21 @@ export function rasterizeBitmapGlyph(
   limits: BitmapAllocationLimits = defaultLimits,
   measurement?: BitmapGlyphMeasurement,
   scratch?: BitmapCanvasScratch,
+  scale = 1,
 ): BitmapGlyphCell {
-  const measured = measurement ?? measureBitmapGlyph(ch, style, stack, scratch);
+  const measured = measurement ?? measureBitmapGlyph(ch, style, stack, scratch, scale);
   // The limits are the caller's, so a cached glyph passes them again.
   planBitmapGlyphAtlas([measured], limits);
   const key = bitmapGlyphKey(ch, style, stack);
   const cell = rememberedGlyph(
-    `cell|${glyphDrawingKey(ch, style, stack)}`,
-    () => tryCanvasRasterize(ch, style, stack, key, limits, measured, scratch) ?? rasterizeSoftwareBitmapGlyph(ch, style, key),
+    `cell|${glyphDrawingKey(ch, style, stack, scale)}`,
+    () => tryCanvasRasterize(ch, style, stack, key, limits, measured, scale, scratch) ?? rasterizeSoftwareBitmapGlyph(ch, style, key),
     (drawn) => drawn.pixels.byteLength,
   );
   if (cell.width > measured.width || cell.height > measured.height) {
     throw new BitmapAllocationLimitError("font metrics changed after allocation preflight.");
   }
-  if (!cellIdentities.has(cell)) cellIdentities.set(cell, `${glyphGeneration}|${glyphDrawingKey(ch, style, stack)}`);
+  if (!cellIdentities.has(cell)) cellIdentities.set(cell, `${glyphGeneration}|${glyphDrawingKey(ch, style, stack, scale)}`);
   return cell;
 }
 
