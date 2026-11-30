@@ -392,4 +392,70 @@ describe("attachGraphPaneMarquee", () => {
     expect(rects.filter((rect) => rect !== null)).toEqual([]);
     handle.dispose();
   });
+
+  it("draws the box from a plain drag when arming is immediate (Drag Select)", () => {
+    const { wrapper, pane } = mountEmptyPane();
+    const paneMoves = vi.fn();
+    pane.addEventListener("mousemove", paneMoves);
+    const ends: Array<{ start: { x: number; y: number }; end: { x: number; y: number } }> = [];
+    const rects: Array<ScreenRect | null> = [];
+    const handle = attachGraphPaneMarquee(wrapper, {
+      onMarqueeRect: (rect) => rects.push(rect),
+      onMarqueeEnd: (start, end) => ends.push({ start, end }),
+      arming: () => "immediate",
+    });
+
+    vi.useFakeTimers();
+    dispatchPointer(pane, "pointerdown", 20, 20);
+    // No hold: the first move already draws, and React Flow never sees it to pan.
+    const move = dispatchBubbling(pane, "mousemove", 140, 110);
+    expect(paneMoves).not.toHaveBeenCalled();
+    expect(move.defaultPrevented).toBe(true);
+    expect(rects.at(-1)).toEqual({ x: 20, y: 20, width: 120, height: 90 });
+    dispatchPointer(pane, "pointerup", 140, 110);
+    expect(ends).toEqual([{ start: { x: 20, y: 20 }, end: { x: 140, y: 110 } }]);
+    handle.dispose();
+  });
+
+  it("keeps a middle-button drag a pan when arming is immediate", () => {
+    const { wrapper, pane } = mountEmptyPane();
+    const handle = attachGraphPaneMarquee(wrapper, {
+      onMarqueeRect: () => {},
+      onMarqueeEnd: () => {
+        throw new Error("should not end a marquee");
+      },
+      arming: () => "immediate",
+    });
+
+    vi.useFakeTimers();
+    const down = new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 1 });
+    Object.defineProperty(down, "pointerId", { value: 1 });
+    pane.dispatchEvent(down);
+    const move = dispatchBubbling(pane, "mousemove", 140, 110);
+    expect(move.defaultPrevented).toBe(false);
+    dispatchPointer(pane, "pointerup", 140, 110);
+    handle.dispose();
+  });
+
+  it("never arms when arming is off (Pan), so a held drag still pans", () => {
+    const { wrapper, pane } = mountEmptyPane();
+    const armed: boolean[] = [];
+    const handle = attachGraphPaneMarquee(wrapper, {
+      onMarqueeRect: () => {},
+      onMarqueeEnd: () => {
+        throw new Error("should not end a marquee");
+      },
+      onArmedChange: (next) => armed.push(next),
+      arming: () => "off",
+    });
+
+    vi.useFakeTimers();
+    dispatchPointer(pane, "pointerdown", 20, 20);
+    vi.advanceTimersByTime(DRAG_ARM_MS * 4);
+    const move = dispatchBubbling(pane, "touchmove", 140, 110);
+    expect(move.defaultPrevented).toBe(false);
+    dispatchPointer(pane, "pointerup", 140, 110);
+    expect(armed).toEqual([]);
+    handle.dispose();
+  });
 });

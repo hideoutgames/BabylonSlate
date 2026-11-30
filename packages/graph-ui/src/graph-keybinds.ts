@@ -16,7 +16,8 @@ export type GraphCommand =
   | "toggleBreakpoint"
   | "toggleBreakpointEnabled"
   | "editBreakpoint"
-  | "format";
+  | "format"
+  | "resetZoom";
 
 /** Chords per graph command, in the canonical form `chordFromEvent` produces. */
 export type GraphKeybinds = Readonly<Record<GraphCommand, readonly KeyChord[]>>;
@@ -33,6 +34,8 @@ export const DEFAULT_GRAPH_KEYBINDS: GraphKeybinds = {
   toggleBreakpointEnabled: ["Mod+F9"],
   editBreakpoint: ["Shift+F9"],
   format: ["Alt+Shift+F"],
+  // Mod+0 stays the browser's and the desktop app's own Actual Size.
+  resetZoom: ["Shift+0"],
 };
 
 /**
@@ -43,11 +46,15 @@ export const GraphKeybindsContext = createContext<GraphKeybinds>(DEFAULT_GRAPH_K
 
 const GRAPH_COMMANDS = Object.keys(DEFAULT_GRAPH_KEYBINDS) as GraphCommand[];
 
-/** Commands that change breakpoints, not the graph, so a read-only canvas (a running Simulation) still takes them. */
-export const BREAKPOINT_GRAPH_COMMANDS: ReadonlySet<GraphCommand> = new Set([
+/**
+ * Commands that change breakpoints or the view, not the graph, so a read-only canvas (a running
+ * Simulation) still takes them.
+ */
+export const READ_ONLY_GRAPH_COMMANDS: ReadonlySet<GraphCommand> = new Set([
   "toggleBreakpoint",
   "toggleBreakpointEnabled",
   "editBreakpoint",
+  "resetZoom",
 ]);
 
 /** The graph command bound to a key press, or null. */

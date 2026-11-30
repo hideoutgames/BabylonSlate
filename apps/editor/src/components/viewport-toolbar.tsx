@@ -25,9 +25,11 @@ import {
   ArrowDownToLineIcon,
   BoxIcon,
   ChevronDownIcon,
+  EllipsisIcon,
   EyeIcon,
   GlobeIcon,
   MagnetIcon,
+  MousePointer2Icon,
   MoveIcon,
   RotateCwIcon,
   ScalingIcon,
@@ -35,7 +37,7 @@ import {
   SquareDashedMousePointerIcon,
   VideoIcon,
 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   useDocumentActions,
   useProjectState,
@@ -52,27 +54,57 @@ import {
   patchEngineViewportPrefs,
   useEditorViewportPrefs,
 } from "../lib/viewport-engine-prefs";
+import { viewportToolbarCollapseLevel } from "../lib/viewport-toolbar-layout";
+import { BrushIslandControls, BrushRailTools, type ViewportBrush } from "./viewport-brush-controls";
 
 const TOOLS: Array<{
   id: GizmoTool;
+  /** The `gizmo-tool-<key>` test id. */
+  key: string;
   label: string;
   icon: typeof MoveIcon;
   command: EditorCommandId;
 }> = [
-  { id: "translate", label: "Move", icon: MoveIcon, command: "viewport.translate" },
-  { id: "rotate", label: "Rotate", icon: RotateCwIcon, command: "viewport.rotate" },
-  { id: "scale", label: "Scale", icon: ScalingIcon, command: "viewport.scale" },
+  // Select shows no transform gizmo; a click still selects.
+  { id: "none", key: "select", label: "Select", icon: MousePointer2Icon, command: "viewport.select" },
+  { id: "translate", key: "translate", label: "Move", icon: MoveIcon, command: "viewport.translate" },
+  { id: "rotate", key: "rotate", label: "Rotate", icon: RotateCwIcon, command: "viewport.rotate" },
+  { id: "scale", key: "scale", label: "Scale", icon: ScalingIcon, command: "viewport.scale" },
 ];
+const TRANSFORM_TOOLS = TOOLS.filter((tool) => tool.id !== "none");
 
 function ToolbarSeparator() {
-  return (
-    <Separator
-      orientation="vertical"
-      className="mx-0.5 data-vertical:h-5 data-vertical:self-center"
-    />
-  );
+  return <Separator orientation="vertical" />;
 }
 
+/** The element's laid-out width, kept current by a `ResizeObserver`; 0 until measured. */
+function useElementWidth(): [(element: HTMLElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!element) {
+      setWidth(0);
+      return;
+    }
+    const update = () => setWidth(element.getBoundingClientRect().width);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [setElement, width];
+}
+
+/**
+ * The viewport toolbar: three islands that keep their place in every viewport. A tool rail at
+ * the top-left edge (Select / Move / Rotate / Scale, or the Landscape and Foliage brush tools),
+ * the top-left island beside it (gizmo space, snapping, Drag Select and Drop, or the brush target
+ * and fields), and the view island at the top-right (host controls, 2D / 3D, View, Game Camera,
+ * Viewport Settings) with the FPS readout under it. Narrow panels drop labels, then move
+ * secondary controls into menus (`viewportToolbarCollapseLevel`). Render it inside the
+ * viewport's `relative` frame.
+ */
 export function ViewportToolbar({
   testIdPrefix = "",
   showDragSelect = true,
@@ -82,17 +114,24 @@ export function ViewportToolbar({
   onDrop,
   dropDisabled = true,
   extra,
+  brush,
+  fps,
 }: {
   testIdPrefix?: string;
   showDragSelect?: boolean;
+  /** World viewports: the 2D / 3D switch and the View menu's shading choice. */
   showViewportModeToggle?: boolean;
   showGizmoTools?: boolean;
   /** SceneLayers draw over the game; they have no game camera to look through. */
   showGameCamera?: boolean;
   onDrop?: () => void;
   dropDisabled?: boolean;
-  /** Host-specific controls after a separator at the end of the island. */
+  /** Host-specific controls at the start of the view island, before a separator. */
   extra?: ReactNode;
+  /** Landscape or Foliage mode: brush tools replace the gizmo tools, snapping and selection controls. */
+  brush?: ViewportBrush | null;
+  /** The FPS readout, right-aligned under the view island. */
+  fps?: ReactNode;
 }) {
   const { documentId } = useDocumentWorkspace();
   const { applySceneChange } = useDocumentActions();
@@ -103,7 +142,7 @@ export function ViewportToolbar({
   const [numberPrompt, setNumberPrompt] = useState<null | "grid" | "camera">(
     null,
   );
-  // Hold or right-click on Snap Grid opens Grid Settings as a context popup under it.
+  // Grid Settings opens as a context popup under its caret, or under Snap Grid on hold or right-click.
   const [gridAnchor, setGridAnchor] = useState<{ x: number; y: number } | null>(null);
   const openGridSettings = (fromTestId: string) => {
     const from = toolbarRef.current?.querySelector(`[data-testid="${testIdPrefix}${fromTestId}"]`);
@@ -140,20 +179,48 @@ export function ViewportToolbar({
     setViewportShadingMode,
   } = useSceneEditing();
 
-  const toolbarRef = useRef<HTMLDivElement>(null);
+  const brushMode = brush?.mode ?? null;
+  // Brush modes keep only the view island's View menu and Viewport Settings.
+  const gizmoTools = showGizmoTools && !brushMode;
+  const snapTools = !brushMode;
+  const dragSelect = showDragSelect && !brushMode;
+  const drop = onDrop && !brushMode ? onDrop : undefined;
+  const modeSwitch = showViewportModeToggle && !brushMode;
+  const gameCamera = showGameCamera && !brushMode;
+  const rail = gizmoTools || brushMode !== null;
+
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [measureToolbar, toolbarWidth] = useElementWidth();
+  const [measureExtra, extraWidth] = useElementWidth();
+  const collapse = viewportToolbarCollapseLevel(toolbarWidth, {
+    rail,
+    brush: brushMode,
+    gizmoSpace: gizmoTools,
+    dragSelect,
+    drop: Boolean(drop),
+    extraPx: extra ? extraWidth : 0,
+    modeSwitch,
+    gameCamera,
+    shadingLabel: showViewportModeToggle,
+  });
+  const labels = collapse === 0;
+  const inline = collapse < 2;
+
   const bindings = useKeybindings();
   const snapChord = bindings.get("viewport.toggleSnap")?.[0];
   const dragSelectChord = bindings.get("viewport.toggleDragSelect")?.[0];
+  const dropChord = bindings.get("viewport.drop")?.[0];
   const modeChord = bindings.get("viewport.toggleMode")?.[0];
   const gameCameraChord = bindings.get("viewport.toggleGameCamera")?.[0];
-  const gizmoKeys = { enabled: showGizmoTools, scopeRef: toolbarRef };
+  const gizmoKeys = { enabled: gizmoTools, scopeRef: toolbarRef };
+  useKeybindCommand("viewport.select", () => setGizmoTool("none"), gizmoKeys);
   useKeybindCommand("viewport.translate", () => setGizmoTool("translate"), gizmoKeys);
   useKeybindCommand("viewport.rotate", () => setGizmoTool("rotate"), gizmoKeys);
   useKeybindCommand("viewport.scale", () => setGizmoTool("scale"), gizmoKeys);
-  // Move → Rotate → Scale → Move; any other tool starts the cycle at Move.
+  // Move → Rotate → Scale → Move; any other tool (Select) starts the cycle at Move.
   useKeybindCommand("viewport.cycleTool", () => {
-    const at = TOOLS.findIndex((tool) => tool.id === gizmoTool);
-    setGizmoTool(TOOLS[(at + 1) % TOOLS.length]!.id);
+    const at = TRANSFORM_TOOLS.findIndex((tool) => tool.id === gizmoTool);
+    setGizmoTool(TRANSFORM_TOOLS[(at + 1) % TRANSFORM_TOOLS.length]!.id);
   }, gizmoKeys);
 
   const scene = isSceneWorkspaceKind(doc?.ref.kind)
@@ -165,6 +232,8 @@ export function ViewportToolbar({
       : gizmoTool === "scale"
         ? (scene?.settings.grid.snapScale ?? snapScale)
         : (scene?.settings.grid.snapTranslate ?? snapTranslate);
+  // Select moves nothing; snapping then names the Move step a later drag uses.
+  const snapToolLabel = TOOLS.find((tool) => tool.id === (gizmoTool === "none" ? "translate" : gizmoTool))?.label;
 
   const setMode = (next: "2d" | "3d") => {
     setViewportMode(next);
@@ -214,22 +283,26 @@ export function ViewportToolbar({
     }
   };
 
+  const toggleSpace = () => setGizmoSpace(gizmoSpace === "world" ? "local" : "world");
+
   const viewportKeys = { scopeRef: toolbarRef };
-  useKeybindCommand("viewport.toggleSnap", () => toggleSnap(!snapEnabled), viewportKeys);
+  useKeybindCommand("viewport.toggleSnap", () => toggleSnap(!snapEnabled), {
+    ...viewportKeys, enabled: snapTools,
+  });
   useKeybindCommand("viewport.toggleGrid", () => toggleGrid(!gridVisible), viewportKeys);
   useKeybindCommand("viewport.toggleCollisions", () => setCollisionsVisible(!collisionsVisible), viewportKeys);
   useKeybindCommand("viewport.toggleNavmesh", () => toggleNavmesh(!navmeshVisible), viewportKeys);
   useKeybindCommand("viewport.toggleGameCamera", () => setPreviewGameCamera(!previewGameCamera), {
-    ...viewportKeys, enabled: showGameCamera,
+    ...viewportKeys, enabled: gameCamera,
   });
   useKeybindCommand("viewport.toggleDragSelect", () => setDragSelectActive(!dragSelectActive), {
-    ...viewportKeys, enabled: showDragSelect,
+    ...viewportKeys, enabled: dragSelect,
   });
   useKeybindCommand("viewport.toggleMode", () => setMode(viewportMode === "3d" ? "2d" : "3d"), {
-    ...viewportKeys, enabled: showViewportModeToggle,
+    ...viewportKeys, enabled: modeSwitch,
   });
-  useKeybindCommand("viewport.drop", () => onDrop?.(), {
-    ...viewportKeys, enabled: Boolean(onDrop) && !dropDisabled,
+  useKeybindCommand("viewport.drop", () => drop?.(), {
+    ...viewportKeys, enabled: Boolean(drop) && !dropDisabled,
   });
 
   const litLabel = projectDocument?.settings.render.mode === "cel" ? "CEL" : "PBR";
@@ -239,10 +312,41 @@ export function ViewportToolbar({
       : viewportShadingMode === "unlit"
         ? "Unlit"
         : litLabel;
+  const spaceLabel = gizmoSpace === "world" ? "World" : "Local";
+  // A collapsed view island moves the 2D / 3D switch and Game Camera to the top of the View menu.
+  const collapsedViewItems: NestedMenuItem[] = [
+    ...(modeSwitch
+      ? ([{
+          type: "checkbox",
+          id: "viewport-mode",
+          label: "3D Viewport",
+          shortcut: modeChord,
+          checked: viewportMode === "3d",
+          closeOnClick: false,
+          testId: `${testIdPrefix}viewport-mode-toggle`,
+          onCheckedChange: (checked: boolean) => setMode(checked ? "3d" : "2d"),
+        }] satisfies NestedMenuItem[])
+      : []),
+    ...(gameCamera
+      ? ([{
+          type: "checkbox",
+          id: "game-camera",
+          label: "Game Camera",
+          shortcut: gameCameraChord,
+          checked: previewGameCamera,
+          closeOnClick: false,
+          testId: `${testIdPrefix}viewport-game-camera-toggle`,
+          onCheckedChange: setPreviewGameCamera,
+        }] satisfies NestedMenuItem[])
+      : []),
+  ];
   // One View menu: how the scene draws, then which editor overlays draw on it.
   // SceneLayer and overlay-prefab viewports (no 3D / 2D toggle) are HUD
   // overlays that always draw Unlit, so they offer no shading choice.
   const viewItems: NestedMenuItem[] = [
+    ...(!inline && collapsedViewItems.length
+      ? [...collapsedViewItems, { type: "separator", id: "collapsed-separator" } satisfies NestedMenuItem]
+      : []),
     ...(showViewportModeToggle
       ? ([
           {
@@ -301,6 +405,41 @@ export function ViewportToolbar({
       testId: `${testIdPrefix}viewport-show-fps-toggle`,
       onCheckedChange: (enabled: boolean) => void patchEngineViewportPrefs({ viewportShowFps: enabled }),
     },
+  ];
+  // A collapsed top-left island keeps Snap and Grid Settings; the rest goes in More.
+  const moreItems: NestedMenuItem[] = [
+    ...(gizmoTools
+      ? ([{
+          type: "checkbox",
+          id: "local-space",
+          label: "Local Space",
+          checked: gizmoSpace === "local",
+          closeOnClick: false,
+          testId: `${testIdPrefix}gizmo-space-toggle`,
+          onCheckedChange: (local: boolean) => setGizmoSpace(local ? "local" : "world"),
+        }] satisfies NestedMenuItem[])
+      : []),
+    ...(dragSelect
+      ? ([{
+          type: "checkbox",
+          id: "drag-select",
+          label: "Drag Select",
+          shortcut: dragSelectChord,
+          checked: dragSelectActive,
+          testId: `${testIdPrefix}viewport-drag-select`,
+          onCheckedChange: setDragSelectActive,
+        }] satisfies NestedMenuItem[])
+      : []),
+    ...(drop
+      ? ([{
+          id: "drop",
+          label: "Drop",
+          shortcut: dropChord,
+          disabled: dropDisabled,
+          testId: `${testIdPrefix}viewport-drop`,
+          onSelect: drop,
+        }] satisfies NestedMenuItem[])
+      : []),
   ];
   const gridValue: SnapValues = {
     gridSize: scene?.settings.grid.tileSize ?? gridSize,
@@ -370,236 +509,323 @@ export function ViewportToolbar({
     },
   ];
 
+  const gridSettingsOpen = numberPrompt === "grid";
+  const selectionTools = (dragSelect || drop) && inline;
+
   return (
     <div
-      ref={toolbarRef}
-      className="flex flex-wrap items-center gap-0.5"
+      ref={(element) => {
+        toolbarRef.current = element;
+        measureToolbar(element);
+      }}
+      className="pointer-events-none absolute inset-x-0 top-0 z-10"
       data-testid={`${testIdPrefix}viewport-toolbar`}
+      data-collapse={collapse}
     >
-      {showGizmoTools ? (
-        <ToggleGroup
-          variant="outline"
-          size="sm"
-          spacing={0}
-          value={[gizmoTool]}
-          onValueChange={(value) => {
-            const next = value[0] as GizmoTool | undefined;
-            if (next) setGizmoTool(next);
-          }}
-          aria-label="Gizmo tool"
+      <div className="absolute top-2 left-2 flex items-start gap-1.5">
+        {rail ? (
+          <div
+            role="toolbar"
+            aria-orientation="vertical"
+            aria-label={brushMode === "landscape" ? "Landscape Tools" : brushMode === "foliage" ? "Foliage Tools" : "Gizmo Tools"}
+            className="pointer-events-auto toolbar-island toolbar-rail"
+            data-testid={`${testIdPrefix}viewport-tool-rail`}
+          >
+            {brush ? <BrushRailTools brush={brush} /> : (
+              <ToggleGroup
+                variant="outline"
+                size="sm"
+                spacing={0}
+                orientation="vertical"
+                value={[gizmoTool]}
+                onValueChange={(value) => {
+                  const next = value[0] as GizmoTool | undefined;
+                  if (next) setGizmoTool(next);
+                }}
+                aria-label="Gizmo tool"
+              >
+                {TOOLS.map((tool) => {
+                  const Icon = tool.icon;
+                  const chord = bindings.get(tool.command)?.[0];
+                  return (
+                    <Tooltip key={tool.id}>
+                      <TooltipTrigger
+                        render={
+                          <ToggleGroupItem
+                            value={tool.id}
+                            aria-label={tool.label}
+                            aria-keyshortcuts={chord ? ariaKeyShortcuts(chord) : undefined}
+                            data-testid={`${testIdPrefix}gizmo-tool-${tool.key}`}
+                          >
+                            <Icon />
+                          </ToggleGroupItem>
+                        }
+                      />
+                      <TooltipContent side="right">
+                        {tool.label}
+                        <ShortcutKeys chord={chord} decorative />
+                      </TooltipContent>
+                    </Tooltip>
+                  );
+                })}
+              </ToggleGroup>
+            )}
+          </div>
+        ) : null}
+        <div
+          role="toolbar"
+          aria-label={brushMode ? "Brush Settings" : "Snapping And Selection"}
+          className="pointer-events-auto toolbar-island"
+          data-testid={`${testIdPrefix}viewport-toolbar-start`}
         >
-          {TOOLS.map((tool) => {
-            const Icon = tool.icon;
-            const chord = bindings.get(tool.command)?.[0];
-            return (
-              <Tooltip key={tool.id}>
+          {brush ? <BrushIslandControls brush={brush} collapse={collapse} /> : null}
+          {gizmoTools && inline ? (
+            <>
+              <Tooltip>
                 <TooltipTrigger
                   render={
-                    <ToggleGroupItem
-                      value={tool.id}
-                      aria-label={tool.label}
-                      aria-keyshortcuts={chord ? ariaKeyShortcuts(chord) : undefined}
-                      data-testid={`${testIdPrefix}gizmo-tool-${tool.id}`}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={toggleSpace}
+                      aria-label={
+                        gizmoSpace === "world"
+                          ? "World Space; Switch To Local Space"
+                          : "Local Space; Switch To World Space"
+                      }
+                      data-testid={`${testIdPrefix}gizmo-space-toggle`}
+                    />
+                  }
+                >
+                  {gizmoSpace === "world" ? <GlobeIcon /> : <BoxIcon />}
+                  {labels ? <span>{spaceLabel}</span> : null}
+                </TooltipTrigger>
+                <TooltipContent>
+                  {spaceLabel} Space. Click To Switch To {gizmoSpace === "world" ? "Local" : "World"} Space.
+                </TooltipContent>
+              </Tooltip>
+              <ToolbarSeparator />
+            </>
+          ) : null}
+          {snapTools ? (
+            <>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Toggle
+                      variant="outline"
+                      size="sm"
+                      aria-label="Snap Grid"
+                      aria-keyshortcuts={snapChord ? ariaKeyShortcuts(snapChord) : undefined}
+                      {...snapMenu}
+                      aria-haspopup="dialog"
+                      pressed={snapEnabled}
+                      onPressedChange={toggleSnap}
+                      data-testid={`${testIdPrefix}gizmo-snap-toggle`}
                     >
-                      <Icon />
-                    </ToggleGroupItem>
+                      <MagnetIcon />
+                      {labels ? <span className="tabular-nums">{snapIncrement}</span> : null}
+                    </Toggle>
                   }
                 />
                 <TooltipContent>
-                  {tool.label}
-                  <ShortcutKeys chord={chord} decorative />
+                  Snap {snapToolLabel} To {snapIncrement}. Hold Or Right-Click For Grid Settings.
+                  <ShortcutKeys chord={snapChord} decorative />
                 </TooltipContent>
               </Tooltip>
-            );
-          })}
-        </ToggleGroup>
-      ) : null}
-      {showGizmoTools ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="toolbar-island-caret-button"
+                      aria-label="Grid Settings"
+                      aria-haspopup="dialog"
+                      aria-expanded={gridSettingsOpen}
+                      onClick={() => {
+                        if (gridSettingsOpen) setNumberPrompt(null);
+                        else openGridSettings("gizmo-grid-settings");
+                      }}
+                      data-testid={`${testIdPrefix}gizmo-grid-settings`}
+                    />
+                  }
+                >
+                  <ChevronDownIcon className="toolbar-island-caret" />
+                </TooltipTrigger>
+                <TooltipContent>Grid Settings</TooltipContent>
+              </Tooltip>
+            </>
+          ) : null}
+          {selectionTools ? <ToolbarSeparator /> : null}
+          {dragSelect && inline ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toggle
+                    variant="outline"
+                    size="sm"
+                    aria-label="Drag Select"
+                    aria-keyshortcuts={dragSelectChord ? ariaKeyShortcuts(dragSelectChord) : undefined}
+                    pressed={dragSelectActive}
+                    onPressedChange={(pressed) => setDragSelectActive(pressed)}
+                    data-testid={`${testIdPrefix}viewport-drag-select`}
+                  >
+                    <SquareDashedMousePointerIcon />
+                  </Toggle>
+                }
+              />
+              <TooltipContent>Drag Select <ShortcutKeys chord={dragSelectChord} decorative /></TooltipContent>
+            </Tooltip>
+          ) : null}
+          {drop && inline ? (
+            <IconActionButton
+              type="button"
+              size="sm"
+              label="Drop"
+              shortcut={dropChord}
+              disabled={dropDisabled}
+              onClick={drop}
+              data-testid={`${testIdPrefix}viewport-drop`}
+            >
+              <ArrowDownToLineIcon />
+            </IconActionButton>
+          ) : null}
+          {!inline && moreItems.length ? (
+            <>
+              <ToolbarSeparator />
+              <NestedMenu
+                items={moreItems}
+                size="chrome"
+                align="start"
+                contentTestId={`${testIdPrefix}viewport-more-menu`}
+                contentClassName="w-max min-w-44 whitespace-nowrap"
+                trigger={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label={`More: ${moreItems.map((item) => ("label" in item ? item.label : "")).join(", ")}`}
+                    data-testid={`${testIdPrefix}viewport-more`}
+                  />
+                }
+              >
+                <EllipsisIcon />
+              </NestedMenu>
+            </>
+          ) : null}
+        </div>
+      </div>
+      <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
+        <div
+          role="toolbar"
+          aria-label="View"
+          className="pointer-events-auto toolbar-island"
+          data-testid={`${testIdPrefix}viewport-toolbar-view`}
+        >
+          {extra ? (
+            <>
+              <div ref={measureExtra} className="flex items-center gap-0.5">{extra}</div>
+              <ToolbarSeparator />
+            </>
+          ) : null}
+          {modeSwitch && inline ? (
+            <>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    // One switch: a press anywhere on the track flips the dimension.
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      role="switch"
+                      aria-checked={viewportMode === "3d"}
+                      aria-label="3D Viewport"
+                      onClick={() => setMode(viewportMode === "3d" ? "2d" : "3d")}
+                      className="toolbar-island-segmented"
+                      aria-keyshortcuts={modeChord ? ariaKeyShortcuts(modeChord) : undefined}
+                      data-testid={`${testIdPrefix}viewport-mode-toggle`}
+                    />
+                  }
+                >
+                  <span data-active={viewportMode === "2d"} data-testid={`${testIdPrefix}viewport-mode-2d`}>2D</span>
+                  <span data-active={viewportMode === "3d"} data-testid={`${testIdPrefix}viewport-mode-3d`}>3D</span>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Switch 2D / 3D <ShortcutKeys chord={modeChord} decorative />
+                </TooltipContent>
+              </Tooltip>
+              <ToolbarSeparator />
+            </>
+          ) : null}
+          <NestedMenu
+            items={viewItems}
+            size="chrome"
+            align="end"
+            contentTestId={`${testIdPrefix}viewport-view-menu`}
+            contentClassName="w-max min-w-56 whitespace-nowrap"
+            trigger={
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
-                onClick={() =>
-                  setGizmoSpace(gizmoSpace === "world" ? "local" : "world")
+                variant="outline"
+                aria-label={showViewportModeToggle ? `View: ${shadingLabel}` : "View"}
+                data-testid={`${testIdPrefix}viewport-view`}
+              />
+            }
+          >
+            <EyeIcon />
+            {showViewportModeToggle && labels ? <span>{shadingLabel}</span> : null}
+            <ChevronDownIcon className="toolbar-island-caret" />
+          </NestedMenu>
+          {gameCamera && inline ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toggle
+                    variant="outline"
+                    size="sm"
+                    aria-label="Game Camera"
+                    aria-keyshortcuts={gameCameraChord ? ariaKeyShortcuts(gameCameraChord) : undefined}
+                    pressed={previewGameCamera}
+                    onPressedChange={(pressed) => setPreviewGameCamera(pressed)}
+                    data-testid={`${testIdPrefix}viewport-game-camera-toggle`}
+                  >
+                    <VideoIcon />
+                  </Toggle>
                 }
-                aria-label={
-                  gizmoSpace === "world"
-                    ? "World Space; Switch To Local Space"
-                    : "Local Space; Switch To World Space"
-                }
-                data-testid={`${testIdPrefix}gizmo-space-toggle`}
-              >
-                {gizmoSpace === "world" ? <GlobeIcon /> : <BoxIcon />}
-              </Button>
-            }
-          />
-          <TooltipContent>
-            {gizmoSpace === "world" ? "World Space" : "Local Space"}. Click To
-            Switch To {gizmoSpace === "world" ? "Local" : "World"} Space.
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
-      {showGizmoTools ? <ToolbarSeparator /> : null}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Toggle
-              variant="outline"
-              size="sm"
-              aria-label="Snap Grid"
-              aria-keyshortcuts={snapChord ? ariaKeyShortcuts(snapChord) : undefined}
-              {...snapMenu}
-              aria-haspopup="dialog"
-              pressed={snapEnabled}
-              onPressedChange={toggleSnap}
-              data-testid={`${testIdPrefix}gizmo-snap-toggle`}
-            >
-              <MagnetIcon />
-              <span className="tabular-nums">{snapIncrement}</span>
-            </Toggle>
-          }
-        />
-        <TooltipContent>
-          Snap {TOOLS.find((tool) => tool.id === gizmoTool)?.label} To{" "}
-          {snapIncrement}. Hold Or Right-Click For Grid Settings.
-          <ShortcutKeys chord={snapChord} decorative />
-        </TooltipContent>
-      </Tooltip>
-      {showDragSelect ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                variant="outline"
+              />
+              <TooltipContent>
+                Look Through The Game Camera <ShortcutKeys chord={gameCameraChord} decorative />
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+          <NestedMenu
+            items={settingsItems}
+            size="chrome"
+            align="end"
+            contentTestId={`${testIdPrefix}viewport-settings-menu`}
+            contentClassName="w-max min-w-56 whitespace-nowrap"
+            trigger={
+              <Button
+                type="button"
                 size="sm"
-                aria-label="Drag Select"
-                aria-keyshortcuts={dragSelectChord ? ariaKeyShortcuts(dragSelectChord) : undefined}
-                pressed={dragSelectActive}
-                onPressedChange={(pressed) => setDragSelectActive(pressed)}
-                data-testid={`${testIdPrefix}viewport-drag-select`}
-              >
-                <SquareDashedMousePointerIcon />
-              </Toggle>
-            }
-          />
-          <TooltipContent>Drag Select <ShortcutKeys chord={dragSelectChord} decorative /></TooltipContent>
-        </Tooltip>
-      ) : null}
-      {onDrop ? (
-        <IconActionButton
-          type="button"
-          size="sm"
-          label="Drop"
-          shortcut={bindings.get("viewport.drop")?.[0]}
-          disabled={dropDisabled}
-          onClick={onDrop}
-          data-testid={`${testIdPrefix}viewport-drop`}
-        >
-          <ArrowDownToLineIcon />
-        </IconActionButton>
-      ) : null}
-      <ToolbarSeparator />
-      <NestedMenu
-        items={viewItems}
-        size="chrome"
-        align="end"
-        contentTestId={`${testIdPrefix}viewport-view-menu`}
-        contentClassName="w-max min-w-56 whitespace-nowrap"
-        trigger={
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label={showViewportModeToggle ? `View: ${shadingLabel}` : "View"}
-            data-testid={`${testIdPrefix}viewport-view`}
-          />
-        }
-      >
-        <EyeIcon />
-        {showViewportModeToggle ? <span>{shadingLabel}</span> : null}
-        <ChevronDownIcon className="toolbar-island-caret" />
-      </NestedMenu>
-      {showGameCamera ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
                 variant="outline"
-                size="sm"
-                aria-label="Game Camera"
-                aria-keyshortcuts={gameCameraChord ? ariaKeyShortcuts(gameCameraChord) : undefined}
-                pressed={previewGameCamera}
-                onPressedChange={(pressed) => setPreviewGameCamera(pressed)}
-                data-testid={`${testIdPrefix}viewport-game-camera-toggle`}
-              >
-                <VideoIcon />
-              </Toggle>
+                aria-label="Viewport Settings"
+                data-testid={`${testIdPrefix}viewport-settings`}
+              />
             }
-          />
-          <TooltipContent>
-            Look Through The Game Camera <ShortcutKeys chord={gameCameraChord} decorative />
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
-      <NestedMenu
-        items={settingsItems}
-        size="chrome"
-        align="end"
-        contentTestId={`${testIdPrefix}viewport-settings-menu`}
-        contentClassName="w-max min-w-56 whitespace-nowrap"
-        trigger={
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label="Viewport Settings"
-            data-testid={`${testIdPrefix}viewport-settings`}
-          />
-        }
-      >
-        <Settings2Icon />
-      </NestedMenu>
-      {showViewportModeToggle ? (
-        <>
-          <ToolbarSeparator />
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                // One switch: a press anywhere on the track flips the dimension.
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  role="switch"
-                  aria-checked={viewportMode === "3d"}
-                  aria-label="3D Viewport"
-                  onClick={() => setMode(viewportMode === "3d" ? "2d" : "3d")}
-                  className="toolbar-island-segmented"
-                  aria-keyshortcuts={modeChord ? ariaKeyShortcuts(modeChord) : undefined}
-                  data-testid={`${testIdPrefix}viewport-mode-toggle`}
-                />
-              }
-            >
-              <span data-active={viewportMode === "2d"} data-testid={`${testIdPrefix}viewport-mode-2d`}>2D</span>
-              <span data-active={viewportMode === "3d"} data-testid={`${testIdPrefix}viewport-mode-3d`}>3D</span>
-            </TooltipTrigger>
-            <TooltipContent>
-              Switch 2D / 3D <ShortcutKeys chord={modeChord} decorative />
-            </TooltipContent>
-          </Tooltip>
-        </>
-      ) : null}
-      {extra ? (
-        <>
-          <ToolbarSeparator />
-          {extra}
-        </>
-      ) : null}
+          >
+            <Settings2Icon />
+          </NestedMenu>
+        </div>
+        {fps}
+      </div>
       <GridSizeDialog
-        open={numberPrompt === "grid"}
+        open={gridSettingsOpen}
         anchor={gridAnchor}
         onOpenChange={(open) => {
           if (!open) setNumberPrompt(null);

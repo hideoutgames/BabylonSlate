@@ -98,7 +98,7 @@ test.describe("P6 first-playable scene editing", () => {
     await openTestProject(page);
     await openMainScene(page);
 
-    await expect(page.getByTestId("viewport-toolbar")).toBeVisible();
+    await expect(page.getByTestId("viewport-toolbar-view")).toBeVisible();
     await expect(page.getByTestId("scene-outliner-panel")).toBeVisible();
     await expect(page.getByTestId("scene-details-panel")).toBeVisible();
 

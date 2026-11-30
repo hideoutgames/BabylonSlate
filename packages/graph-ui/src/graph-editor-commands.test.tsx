@@ -80,6 +80,35 @@ function engage() {
   fireEvent.pointerDown(screen.getByTestId("graph-editor"));
 }
 
+describe("Reset Graph Zoom key", () => {
+  const resetKey = { key: ")", code: "Digit0", shiftKey: true };
+  const viewportScale = (container: HTMLElement) =>
+    (container.querySelector(".react-flow__viewport") as HTMLElement).style.transform.match(/scale\(([^)]+)\)/)?.[1];
+
+  it("returns the engaged graph to 100%, read-only too, and follows a rebound key", () => {
+    const view = render(<GraphEditor initialGraph={wiredGraph()} sessionViewport={{ x: 0, y: 0, zoom: 0.5 }} readOnly />);
+    expect(viewportScale(view.container)).toBe("0.5");
+    // Nothing engaged: the key belongs to no graph.
+    expect(browserKeepsKey(resetKey)).toBe(true);
+    expect(viewportScale(view.container)).toBe("0.5");
+    engage();
+    expect(browserKeepsKey(resetKey)).toBe(false);
+    expect(viewportScale(view.container)).toBe("1");
+    view.unmount();
+
+    const rebound = render(
+      <GraphKeybindsContext.Provider value={{ ...DEFAULT_GRAPH_KEYBINDS, resetZoom: ["Alt+0"] }}>
+        <GraphEditor initialGraph={wiredGraph()} sessionViewport={{ x: 0, y: 0, zoom: 1.25 }} />
+      </GraphKeybindsContext.Provider>,
+    );
+    engage();
+    expect(browserKeepsKey(resetKey)).toBe(true);
+    expect(viewportScale(rebound.container)).toBe("1.25");
+    expect(browserKeepsKey({ key: "º", code: "Digit0", altKey: true })).toBe(false);
+    expect(viewportScale(rebound.container)).toBe("1");
+  });
+});
+
 describe("graph keyboard shortcuts", () => {
   it("deletes the selected nodes and wires with Delete, like Backspace", () => {
     for (const name of ["Delete", "Backspace"]) {

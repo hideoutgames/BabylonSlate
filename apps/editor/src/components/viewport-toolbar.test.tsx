@@ -8,9 +8,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { createDefaultScene, type SerializedScene } from "@haptic/core";
+import { createDefaultScene, identitySerializedTransform, type SerializedScene } from "@haptic/core";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { ViewportToolbar } from "./viewport-toolbar";
+import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
+import type { ViewportBrush } from "./viewport-brush-controls";
 import { KeybindProvider } from "../context/keybind-context";
 import { AppSettingsProvider } from "../context/app-settings-context";
 import { defaultEngineSettings } from "@haptic/vfs";
@@ -34,7 +36,7 @@ if (
 }
 
 const harness = vi.hoisted(() => ({
-  gizmoTool: "translate" as "translate" | "rotate" | "scale",
+  gizmoTool: "translate" as "none" | "translate" | "rotate" | "scale",
   setGizmoTool: vi.fn(),
   gizmoSpace: "world" as "world" | "local",
   setGizmoSpace: vi.fn(),
@@ -57,6 +59,7 @@ const harness = vi.hoisted(() => ({
   setPivotAroundCenter: vi.fn(),
   viewportShadingMode: "pbr" as "pbr" | "unlit" | "wireframe",
   setViewportShadingMode: vi.fn(),
+  selectActor: vi.fn(),
   scene: null as SerializedScene | null,
   documentKind: "scene" as "scene" | "scene-layer" | "graph",
   gridSize: 1,
@@ -113,6 +116,7 @@ vi.mock("../context/scene-editing-context", () => ({
     setPivotAroundCenter: harness.setPivotAroundCenter,
     viewportShadingMode: harness.viewportShadingMode,
     setViewportShadingMode: harness.setViewportShadingMode,
+    selectActor: harness.selectActor,
   }),
 }));
 
@@ -164,6 +168,7 @@ beforeEach(() => {
   harness.setPivotAroundCenter.mockClear();
   harness.setViewportShadingMode.mockClear();
   harness.applySceneChange.mockClear();
+  harness.selectActor.mockClear();
 });
 
 afterEach(() => {
@@ -189,6 +194,7 @@ function renderToolbar(
 }
 
 const GIZMO_LABELS = [
+  { id: "none", label: "Select" },
   { id: "translate", label: "Move" },
   { id: "rotate", label: "Rotate" },
   { id: "scale", label: "Scale" },
@@ -761,5 +767,221 @@ describe("ViewportToolbar", () => {
     renderToolbar();
     fireEvent.click(screen.getByTestId("viewport-game-camera-toggle"));
     expect(harness.setPreviewGameCamera).toHaveBeenCalledWith(true);
+  });
+
+  it("cycles from Select to Move on Space", () => {
+    harness.gizmoTool = "none";
+    render(<KeybindProvider><TooltipProvider><ViewportToolbar /></TooltipProvider></KeybindProvider>);
+    fireEvent.keyDown(document.body, { key: " ", code: "Space" });
+    expect(harness.setGizmoTool).toHaveBeenCalledExactlyOnceWith("translate");
+  });
+
+  it("stacks Select, Move, Rotate and Scale in the rail, with Select pressed while it is the tool", () => {
+    harness.gizmoTool = "none";
+    renderToolbar();
+    const rail = screen.getByRole("toolbar", { name: "Gizmo Tools" });
+    expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Select", "Move", "Rotate", "Scale"]);
+    expect(within(rail).getByRole("button", { name: "Select" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(rail).getByRole("button", { name: "Move" }).getAttribute("aria-pressed")).toBe("false");
+    // Snapping and selection controls sit in the island beside the rail, not in it.
+    expect(within(rail).queryByRole("button", { name: "Snap Grid" })).toBeNull();
+    expect(within(screen.getByTestId("viewport-toolbar-start")).getByRole("button", { name: "Snap Grid" })).toBeTruthy();
+  });
+
+  it("has no rail where gizmo tools are hidden, and keeps snapping at the edge", () => {
+    renderToolbar({ showGizmoTools: false });
+    expect(screen.queryByTestId("viewport-tool-rail")).toBeNull();
+    expect(screen.queryByTestId("gizmo-space-toggle")).toBeNull();
+    const start = screen.getByTestId("viewport-toolbar-start");
+    expect(within(start).getByRole("button", { name: "Snap Grid" })).toBeTruthy();
+    expect(within(start).getByRole("button", { name: "Drag Select" })).toBeTruthy();
+  });
+
+  it("opens Grid Settings from the caret after Snap without toggling snapping", () => {
+    harness.scene!.settings.grid.snapRotateDeg = 45;
+    renderToolbar();
+    fireEvent.click(screen.getByRole("button", { name: "Grid Settings" }));
+    expect(screen.getByRole("dialog", { name: "Grid Settings" })).toBeTruthy();
+    expect(screen.getByLabelText("Rotation Snap")).toHaveProperty("value", "45°");
+    expect(harness.setSnapEnabled).not.toHaveBeenCalled();
+  });
+
+  it("labels gizmo space, snap and shading at full width", () => {
+    harness.gizmoSpace = "local";
+    harness.scene!.settings.grid.snapTranslate = 0.5;
+    renderToolbar();
+    expect(screen.getByTestId("gizmo-space-toggle").textContent).toBe("Local");
+    expect(screen.getByTestId("gizmo-snap-toggle").textContent).toBe("0.5");
+    expect(screen.getByTestId("viewport-view").textContent).toBe("PBR");
+  });
+
+  it("renders the FPS readout under the view island", () => {
+    render(<TooltipProvider><ViewportToolbar fps={<span data-testid="fps-probe">60 FPS</span>} /></TooltipProvider>);
+    expect(screen.getByTestId("viewport-toolbar-view").nextElementSibling).toBe(screen.getByTestId("fps-probe"));
+  });
+});
+
+describe("ViewportToolbar in a narrow panel", () => {
+  let restore: () => void = () => {};
+  /** Layout stand-in: the toolbar row reports `width`; jsdom lays nothing out. */
+  function panelWidth(width: number) {
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const rect = original.call(this);
+      return this.dataset.testid?.endsWith("viewport-toolbar") ? new DOMRect(0, 0, width, 0) : rect;
+    };
+    restore = () => {
+      HTMLElement.prototype.getBoundingClientRect = original;
+    };
+  }
+  afterEach(() => restore());
+
+  it("drops the labels first and keeps every control inline", () => {
+    panelWidth(520);
+    renderToolbar({ onDrop: vi.fn(), dropDisabled: false });
+    expect(screen.getByTestId("viewport-toolbar").dataset.collapse).toBe("1");
+    expect(screen.getByTestId("gizmo-space-toggle").textContent).toBe("");
+    expect(screen.getByRole("button", { name: "World Space; Switch To Local Space" })).toBeTruthy();
+    expect(screen.getByTestId("gizmo-snap-toggle").textContent).toBe("");
+    expect(screen.getByTestId("viewport-view").textContent).toBe("");
+    expect(screen.getByRole("button", { name: "View: PBR" })).toBeTruthy();
+    expect(screen.getByTestId("viewport-drag-select")).toBeTruthy();
+    expect(screen.getByTestId("viewport-game-camera-toggle")).toBeTruthy();
+    expect(screen.queryByTestId("viewport-more")).toBeNull();
+  });
+
+  it("moves gizmo space, Drag Select and Drop into More, and 2D / 3D and Game Camera into View", () => {
+    panelWidth(360);
+    const drop = vi.fn();
+    renderToolbar({ onDrop: drop, dropDisabled: false });
+    expect(screen.getByTestId("viewport-toolbar").dataset.collapse).toBe("2");
+    const start = screen.getByTestId("viewport-toolbar-start");
+    expect(within(start).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(
+      ["Snap Grid", "Grid Settings", "More: Local Space, Drag Select, Drop"],
+    );
+    expect(screen.queryByRole("switch", { name: "3D Viewport" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Game Camera" })).toBeNull();
+    // The rail never collapses.
+    expect(within(screen.getByTestId("viewport-tool-rail")).getAllByRole("button")).toHaveLength(4);
+
+    fireEvent.click(screen.getByTestId("viewport-more"));
+    fireEvent.click(screen.getByTestId("gizmo-space-toggle"));
+    expect(harness.setGizmoSpace).toHaveBeenLastCalledWith("local");
+    fireEvent.click(screen.getByTestId("viewport-drag-select"));
+    expect(harness.setDragSelectActive).toHaveBeenLastCalledWith(true);
+    if (!screen.queryByTestId("viewport-drop")) fireEvent.click(screen.getByTestId("viewport-more"));
+    fireEvent.click(screen.getByTestId("viewport-drop"));
+    expect(drop).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    const mode = screen.getByTestId("viewport-mode-toggle");
+    expect(mode.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(mode);
+    expect(harness.setViewportMode).toHaveBeenLastCalledWith("2d");
+    fireEvent.click(screen.getByTestId("viewport-game-camera-toggle"));
+    expect(harness.setPreviewGameCamera).toHaveBeenLastCalledWith(true);
+  });
+
+  it("keeps only Radius inline in a narrow Landscape viewport, with the rest behind the caret", () => {
+    panelWidth(360);
+    renderBrush({ mode: "landscape", scene: harness.scene });
+    expect(screen.getByTestId("scene-brush-radius")).toBeTruthy();
+    expect(screen.queryByTestId("scene-brush-strength")).toBeNull();
+    expect(screen.getByTestId("scene-brush-target").textContent).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "More Brush Settings: Strength, Falloff" }));
+    expect(within(screen.getByTestId("scene-brush-settings-popup")).getByText("Strength")).toBeTruthy();
+  });
+});
+
+function landscapeScene(): SerializedScene {
+  const scene = createDefaultScene();
+  const base = scene.actors[0]!;
+  return { ...scene, actors: [...scene.actors, {
+    ...base, id: "land", name: "Terrain", parentId: null,
+    components: [{ id: "ls", classId: "LandscapeComponent", transform: identitySerializedTransform(), properties: {} }],
+  }] };
+}
+
+function BrushProbe() {
+  const tools = useSceneTools();
+  return <output data-testid="brush-probe">{`${tools.landscapeTool} ${tools.landscapeBrush.radius} ${tools.foliageBrush.density} ${tools.landscapeSelection}`}</output>;
+}
+
+function renderBrush(brush: ViewportBrush) {
+  return render(
+    <SceneToolsProvider>
+      <TooltipProvider>
+        <ViewportToolbar onDrop={vi.fn()} brush={brush} />
+        <BrushProbe />
+      </TooltipProvider>
+    </SceneToolsProvider>,
+  );
+}
+
+describe("ViewportToolbar in brush modes", () => {
+  it("puts the Landscape tools in the rail and keeps only View and Viewport Settings on the right", () => {
+    renderBrush({ mode: "landscape", scene: harness.scene });
+    const rail = screen.getByRole("toolbar", { name: "Landscape Tools" });
+    expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(
+      ["Navigate", "Raise", "Lower", "Smooth", "Flatten", "Paint Layer"],
+    );
+    for (const gone of ["gizmo-tool-translate", "gizmo-space-toggle", "gizmo-snap-toggle", "gizmo-grid-settings", "viewport-drag-select", "viewport-drop", "viewport-mode-toggle", "viewport-game-camera-toggle"]) {
+      expect(screen.queryByTestId(gone)).toBeNull();
+    }
+    const view = screen.getByTestId("viewport-toolbar-view");
+    expect(within(view).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["View: PBR", "Viewport Settings"]);
+  });
+
+  it("ignores the Game Camera, 2D / 3D, Snap, Drag Select and gizmo keys while a brush is active", () => {
+    render(<KeybindProvider><SceneToolsProvider><TooltipProvider>
+      <ViewportToolbar brush={{ mode: "foliage", scene: harness.scene }} />
+    </TooltipProvider></SceneToolsProvider></KeybindProvider>);
+    fireEvent.keyDown(document.body, { key: "C", code: "KeyC", shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "v", code: "KeyV", altKey: true });
+    fireEvent.keyDown(document.body, { key: "g", code: "KeyG" });
+    fireEvent.keyDown(document.body, { key: "q", code: "KeyQ" });
+    fireEvent.keyDown(document.body, { key: "1", code: "Digit1" });
+    expect(harness.setPreviewGameCamera).not.toHaveBeenCalled();
+    expect(harness.setViewportMode).not.toHaveBeenCalled();
+    expect(harness.setSnapEnabled).not.toHaveBeenCalled();
+    expect(harness.setDragSelectActive).not.toHaveBeenCalled();
+    expect(harness.setGizmoTool).not.toHaveBeenCalled();
+  });
+
+  it("picks a Landscape tool and edits the shared brush from the inline fields", () => {
+    renderBrush({ mode: "landscape", scene: harness.scene });
+    fireEvent.click(screen.getByRole("button", { name: "Raise" }));
+    const radius = screen.getByTestId("scene-brush-radius");
+    fireEvent.change(radius, { target: { value: "12" } });
+    fireEvent.blur(radius);
+    expect(screen.getByTestId("brush-probe").textContent).toBe("raise 12 0.25 null");
+    expect(screen.getByTestId("scene-brush-strength")).toBeTruthy();
+    expect(screen.getByTestId("scene-brush-falloff")).toBeTruthy();
+  });
+
+  it("names the landscape target and switches it from the target menu", () => {
+    harness.scene = landscapeScene();
+    renderBrush({ mode: "landscape", scene: harness.scene });
+    const target = screen.getByTestId("scene-brush-target");
+    expect(target.getAttribute("aria-label")).toBe("Landscape: No Landscape");
+    fireEvent.click(target);
+    fireEvent.click(screen.getByTestId("scene-brush-target-land/ls"));
+    expect(harness.selectActor).toHaveBeenCalledWith("land");
+    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 4 0.25 land/ls");
+    expect(screen.getByTestId("scene-brush-target").textContent).toBe("Terrain");
+  });
+
+  it("keeps Foliage Radius and Density inline and the placement settings behind the caret", () => {
+    renderBrush({ mode: "foliage", scene: harness.scene });
+    const rail = screen.getByRole("toolbar", { name: "Foliage Tools" });
+    expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Navigate", "Paint Foliage", "Erase Foliage"]);
+    const density = screen.getByTestId("scene-brush-density");
+    fireEvent.change(density, { target: { value: "2" } });
+    fireEvent.blur(density);
+    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 4 2 null");
+    fireEvent.click(screen.getByRole("button", { name: "More Brush Settings: Minimum Spacing, Maximum Slope, Align To Surface, Random Rotation" }));
+    const popup = screen.getByTestId("scene-brush-settings-popup");
+    for (const label of ["Minimum Spacing", "Maximum Slope", "Align To Surface", "Random Rotation"]) expect(within(popup).getByText(label)).toBeTruthy();
+    expect(screen.queryByTestId("viewport-game-camera-toggle")).toBeNull();
   });
 });

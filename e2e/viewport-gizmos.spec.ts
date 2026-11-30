@@ -53,6 +53,16 @@ test("selected objects show Move, Rotate, and Scale handles and a pointer drag i
       if (mode === "3d") await expect.poll(async () => Math.min(...(await handles(canvas)).colors)).toBeGreaterThan(5);
     }
   }
+  // Select shows no handles, and a click on the canvas still picks.
+  await page.getByTestId("gizmo-tool-select").click();
+  await expect(page.getByTestId("gizmo-tool-select")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => { const [, green, blue] = (await handles(canvas)).colors; return green! + blue!; }).toBeLessThan(5);
+  const row = page.getByTestId("tree-row-actor:gizmo-box");
+  const area = (await canvas.boundingBox())!;
+  await page.mouse.click(area.x + area.width - 40, area.y + area.height - 40);
+  await expect(row).toHaveAttribute("aria-selected", "false");
+  await page.mouse.click(area.x + area.width / 2, area.y + area.height / 2);
+  await expect(row).toHaveAttribute("aria-selected", "true");
   await page.getByTestId("gizmo-tool-translate").click();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect.poll(async () => (await handles(canvas)).colors[0]).toBeGreaterThan(10);

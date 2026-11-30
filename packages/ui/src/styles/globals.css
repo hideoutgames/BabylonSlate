@@ -464,6 +464,18 @@
   flex-direction: column;
 }
 
+/* A vertical tool rail at a viewport's top-left edge: square tool buttons
+ * stacked, groups set off by horizontal separators. */
+.toolbar-island.toolbar-rail {
+  flex-direction: column;
+}
+
+.toolbar-rail button {
+  width: 28px;
+  min-width: 28px;
+  padding-inline: 0;
+}
+
 .toolbar-island button {
   border-color: transparent;
   background: transparent;
@@ -499,6 +511,16 @@
   opacity: 0.6;
 }
 
+/* A caret-only menu button after the control it belongs to (Grid Settings after Snap). */
+.toolbar-island button.toolbar-island-caret-button {
+  min-width: 18px;
+  padding-inline: 4px;
+}
+
+.toolbar-island button.toolbar-island-caret-button .toolbar-island-caret {
+  margin-inline-start: 0;
+}
+
 .toolbar-island [data-slot="toggle-group"] {
   gap: 2px;
   border: 0;
@@ -516,6 +538,7 @@
   width: 16px;
   margin-block: 3px;
   align-self: center;
+  background: color-mix(in oklch, var(--foreground) 16%, transparent);
 }
 
 /* A two-way mode switch inside an island: one button, a flat track with a

@@ -49,6 +49,8 @@ const COMMAND_LIST = [
   { id: "graph.toggleBreakpoint", label: "Toggle Breakpoint", category: "Play", defaultChords: ["F9"] },
   { id: "graph.toggleBreakpointEnabled", label: "Enable Or Disable Breakpoint", category: "Play", defaultChords: ["Mod+F9"] },
   { id: "graph.editBreakpoint", label: "Edit Breakpoint", category: "Play", defaultChords: ["Shift+F9"] },
+  // Q, the usual Select key, already toggles Drag Select.
+  { id: "viewport.select", label: "Select Tool", category: "Viewport", defaultChords: [] },
   { id: "viewport.translate", label: "Move Tool", category: "Viewport", defaultChords: ["1"] },
   { id: "viewport.rotate", label: "Rotate Tool", category: "Viewport", defaultChords: ["2"] },
   { id: "viewport.scale", label: "Scale Tool", category: "Viewport", defaultChords: ["3"] },
@@ -79,6 +81,8 @@ const COMMAND_LIST = [
   { id: "graph.cutLinks", label: "Cut Links", category: "Editing", defaultChords: ["Alt+X"] },
   // Matched by physical key, so Option+Shift+F on macOS formats instead of typing a character.
   { id: "graph.format", label: "Format Graph", category: "Editing", defaultChords: ["Alt+Shift+F"] },
+  // Mod+0 is the browser's and the desktop app's Actual Size, which a page cannot reliably take.
+  { id: "graph.resetZoom", label: "Reset Graph Zoom", category: "Editing", defaultChords: ["Shift+0"] },
   { id: "edit.find", label: "Search Panel", category: "Editing", defaultChords: ["Mod+F"], allowInTextInput: true },
   { id: "edit.newFolder", label: "New Folder", category: "Editing", defaultChords: ["Alt+Shift+N"] },
   { id: "scene.placeActor", label: "Place Actors", category: "Editing", defaultChords: ["Alt+A"] },

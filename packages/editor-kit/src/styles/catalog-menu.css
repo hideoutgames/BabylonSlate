@@ -17,7 +17,7 @@
   background: oklch(0 0 0 / 0.14);
 }
 
-.catalog-menu-modal .catalog-menu-category {
+.catalog-menu-panel .catalog-menu-category {
   background: color-mix(in oklch, var(--popover-foreground) 8%, var(--popover));
   font-weight: 600;
 }
@@ -53,7 +53,7 @@
 }
 
 /* Menus close instantly: Base UI unmounts once no exit animation runs. */
-[data-slot="dialog-content"][data-closed]:is(.catalog-menu-popup, .catalog-menu-modal),
+[data-slot="dialog-content"][data-closed]:is(.catalog-menu-popup, .catalog-menu-panel),
 .catalog-menu-overlay[data-closed] {
   animation: none;
   transition: none;
