@@ -854,13 +854,14 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Clear Scene Layer](clear-scene-layer.md) | Removes every Scene Layer and all of their actors. |
 | [Create Scene Layer](create-scene-layer.md) | Creates a Scene Layer from an asset and waits until it is ready. |
-| [Get Layout Container](get-layout-container.md) | Returns the padding a Scene Layer actor or 2D component keeps around its children and whether it sizes itself to them. |
+| [Get Layout Container](get-layout-container.md) | Returns the padding a Scene Layer actor or 2D component keeps around its children, whether it sizes itself to them and how it clips them. |
 | [Get Layout Slot](get-layout-slot.md) | Returns the slot that places a Scene Layer actor or 2D component in its parent. |
 | [Get Owning Scene Layer](get-owning-scene-layer.md) | Returns the Scene Layer an actor belongs to. |
 | [Get Render Transform](get-render-transform.md) | Returns the render transform of a Scene Layer actor or component. |
 | [Get Size Limits](get-size-limits.md) | Returns the smallest and largest size a Scene Layer actor or 2D component may take. |
 | [Register Scene Layer Post-Processing](register-scene-layer-post-processing.md) | Adds a post-process Material to the passes every Scene Layer shares and returns the new pass's Material Object. |
 | [Remove Scene Layer](remove-scene-layer.md) | Removes a Scene Layer and all of its actors. |
+| [Set Clipping](set-clipping.md) | Sets whether a Scene Layer container draws its children outside its rectangle. |
 | [Set Container Padding](set-container-padding.md) | Sets the space a Scene Layer actor or 2D component keeps between its edges and its children. |
 | [Set Render Transform](set-render-transform.md) | Sets every value of the render transform of a Scene Layer actor or component. |
 | [Set Render Transform Pivot](set-render-transform-pivot.md) | Sets the render pivot of a Scene Layer actor or component, keeping its other render transform values. |
