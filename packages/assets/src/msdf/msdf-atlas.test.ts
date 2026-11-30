@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_MSDF_ATLAS_OPTIONS, MsdfAtlasError, msdfCharsetCodePoints, type MsdfAtlasRequest } from "./msdf-atlas-options";
 import { generateMsdfAtlas, glyphShape, openMsdfFont } from "./msdf-atlas";
 import { Contour, EdgeSegment, Shape, edgeColoringInkTrap, median } from "./msdfgen-shape";
 import { generateGlyphMsdf, trueDistance, type MsdfBitmap, type MsdfTransform } from "./msdfgen-generate";
+
+// Generating a whole atlas takes seconds, and several times longer under coverage instrumentation.
+vi.setConfig({ testTimeout: 120_000 });
 
 const ONEST = new Uint8Array(readFileSync(new URL("../../../../engine-content/fonts/Onest/Onest-Latin-Variable.woff2", import.meta.url)));
 

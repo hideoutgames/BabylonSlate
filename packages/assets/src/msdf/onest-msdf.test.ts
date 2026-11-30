@@ -1,7 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_MSDF_ATLAS_OPTIONS } from "./msdf-atlas-options";
 import { generateMsdfAtlas } from "./msdf-atlas";
+
+// Generating a whole atlas takes seconds, and several times longer under coverage instrumentation.
+vi.setConfig({ testTimeout: 120_000 });
 
 const folder = new URL("../../../../engine-content/fonts/Onest/", import.meta.url);
 

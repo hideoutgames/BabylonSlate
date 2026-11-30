@@ -6,6 +6,7 @@ describe("packedFontCssStacks", () => {
     expect(
       packedFontCssStacks(new Map([["font-1", "Display Face"]]), "serif"),
     ).toEqual({
+      fontDefaultGuid: null,
       fontCssStack: "serif",
       fontCssStackByGuid: new Map([["font-1", '"Display Face", serif']]),
       fontPixelSize: 0,
