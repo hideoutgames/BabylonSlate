@@ -286,8 +286,9 @@ const playerNoReactNoCapacitor = babylonBoundary(
       group: [
         "@haptic/assets/hasset", "@haptic/navigation/bake", "@haptic/render/convert-obj-to-glb", "@haptic/render/convert-stl-to-glb",
         "@recast-navigation/generators", "@babylonjs/serializers", "@babylonjs/serializers/**", "zod", "@noble/hashes", "@noble/hashes/**",
+        "@haptic/assets/msdf-atlas", "@haptic/assets/msdf-atlas-client", "fontkit", "fontkit/**",
       ],
-      message: "Editor-only code (asset files, navmesh baking, model conversion) must stay out of exported games.",
+      message: "Editor-only code (asset files, navmesh baking, model conversion, MSDF atlas generation) must stay out of exported games.",
     },
   ],
 );

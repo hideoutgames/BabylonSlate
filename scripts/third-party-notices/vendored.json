@@ -69,6 +69,22 @@
     "files": ["../../engine-content/fonts/ArkPixel/OFL.txt"]
   },
   {
+    "name": "Onest",
+    "version": "5.3.1",
+    "license": "OFL-1.1",
+    "source": "https://github.com/simpals/onest",
+    "scopes": ["editor", "game"],
+    "files": ["../../engine-content/fonts/Onest/OFL.txt"]
+  },
+  {
+    "name": "msdfgen (TypeScript port of its distance field generator)",
+    "version": "1.13",
+    "license": "MIT",
+    "source": "https://github.com/Chlumsky/msdfgen",
+    "scopes": ["editor"],
+    "files": ["msdfgen-license.txt"]
+  },
+  {
     "name": "Gradle Wrapper",
     "version": "8.14.3",
     "license": "Apache-2.0",
