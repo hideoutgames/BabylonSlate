@@ -168,6 +168,14 @@ export function overlayTextSize(properties: Record<string, unknown>, classId: st
  * pose is its cell's position under its parent's rotation, and its world scale is its own size (a scale-sized visual)
  * or 1 (text, controls and boxes are resized instead), so it never inherits its parent's scale and never shears.
  */
+/**
+ * The component that lends an actor its rectangle and places its child actors (its proxy): its first root layout box
+ * but a Mask. An actor without one places its child actors in one cell of its own rectangle when it is a slot parent
+ * (`isOverlaySlotParent`), else leaves them free. A Switcher's entry and a list's items are such child actors.
+ */
+export function overlayActorLayoutProxy<C extends { id: string; classId: string; parentId?: string | null }>(components: readonly C[]): C | undefined {
+  return components.find(c => !c.parentId && isOverlayLayoutClass(c.classId) && c.classId !== "2DMaskComponent");
+}
 /** The editor's generated items by actor id (`serializedVirtualizedItem`); undefined when no actor is one. */
 function serializedVirtualItems(source: readonly SerializedActor[]): Record<string, VirtualizedItem> | undefined {
   let items: Record<string, VirtualizedItem> | undefined;
@@ -229,7 +237,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       node.parent = node.actualParent = parent ?? actorNodes.get(node.actor.id)!;
     } else {
       node.parent = node.actualParent = spatialParent(node.actor);
-      node.proxy = node.actor.components.map(c => nodes.get(overlayLayoutKey(node.actor.id, c.id))!).find(c => !c.component?.parentId && isOverlayLayoutClass(c.classId) && c.classId !== "2DMaskComponent");
+      const proxy = overlayActorLayoutProxy(node.actor.components);
+      node.proxy = proxy ? nodes.get(overlayLayoutKey(node.actor.id, proxy.id)) : undefined;
       if (node.proxy) node.props = node.proxy.props;
     }
   }

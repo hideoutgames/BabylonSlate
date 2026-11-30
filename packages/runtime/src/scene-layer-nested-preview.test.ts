@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  createActor, createDefaultScene, createDefaultSceneLayer, expandSceneLayerNestedPreview, resolveOverlayLayout, SCENE_LAYER_SPAWN_DEPTH_LIMIT,
+  createActor, createDefaultScene, createDefaultSceneLayer, expandSceneLayerNestedPreview, resolveOverlayLayout, SCENE_LAYER_PREVIEW_ACTOR_LIMIT, SCENE_LAYER_SPAWN_DEPTH_LIMIT,
   type SceneLayerPreviewClass, type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
@@ -140,6 +140,23 @@ describe("Scene Layer nested content preview", () => {
       expect([...previewed.keys()]).toEqual(["menu"]);
       expectSamePicture(played, previewed);
     }
+  });
+
+  it("bounds a list of self-referencing Switchers by the preview's actor limit, in one layout pass", () => {
+    // Each of the 50 rows is a Switcher whose entry is its own Class: Play nests 32 deep in each, 1,650 actors in all.
+    const list = createActor("list", "List", { classId: "SceneLayerActor", components: [
+      { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 4, height: 100, itemClassId: "Deep", itemCount: 500, itemHeight: 1, overscan: 0 } },
+    ] });
+    const preview = expandSceneLayerNestedPreview([list], {
+      classOf: (classId) => classId === "Deep" ? { components: [material("step", [0.5, 0.5])], properties: { sceneLayerActors: ["Deep"] }, switcher: true, name: "Deep" } : null,
+    });
+    expect(preview.generated).toHaveLength(SCENE_LAYER_PREVIEW_ACTOR_LIMIT);
+    const rows = preview.generated.filter((actor) => actor.parentId === "list");
+    expect(rows.length).toBeLessThanOrEqual(50);
+    // Rows realize in order, each with its whole chain, until the limit stops one.
+    expect(preview.generated.filter((actor) => actor.parentId === rows[0]!.id)).toHaveLength(1);
+    // One layout finds the list's window; no realized Class holds a list, so none follows.
+    expect(preview.layoutPasses).toBe(1);
   });
 
   it("previews only the visible items, without the overscan, up to the item limit", () => {

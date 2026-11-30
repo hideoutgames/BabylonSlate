@@ -1,6 +1,6 @@
 import { isVirtualizedOverlayClass, overlayVirtualizedItemsRealize, parseOverlayContainerProperties, serializedVirtualizedItem } from "./overlay-containers";
-import { overlayLayoutKey, resolveOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
-import { normalizeOverlayLayoutBlocks } from "./overlay-slot";
+import { overlayActorLayoutProxy, overlayLayoutKey, resolveOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
+import { isOverlaySlotParent, normalizeOverlayLayoutBlocks } from "./overlay-slot";
 import { normalizeRenderTransform } from "./render-transform";
 import { identitySerializedTransform, type SerializedActor, type SerializedComponent } from "./scene";
 import { SCENE_LAYER_SPAWN_DEPTH_LIMIT, sceneLayerActorSwitcherEntryAt, sceneLayerActorSwitcherStartIndex } from "./scene-layer-actor-switcher";
@@ -30,8 +30,13 @@ export type SceneLayerPreviewRoot = {
   /** What the Switcher's entry is owned by (picks select it) and keyed by (`previewEntry`). */
   id: string;
   classId: string;
-  /** The actor the entry hangs from in the previewed list (null: the origin). */
-  parentId: string | null;
+  /**
+   * The Class's components, each previewed as a stand-in actor of its id at the origin's frame (`previewSceneFor`).
+   * The entry is laid out as in a placed instance, whose actor holds them all: in their root layout box
+   * (`overlayActorLayoutProxy`), else, when they make the actor a slot parent, in one cell of the actor's rectangle
+   * (a generated frame of that size at the origin stands for it), else free at the origin.
+   */
+  components: readonly SerializedComponent[];
   /** Properties over the Class's, as an instance's override its Class's. */
   properties?: Readonly<Record<string, unknown>>;
   locked?: boolean;
@@ -58,6 +63,8 @@ export type SceneLayerNestedPreview = {
   generated: readonly SerializedActor[];
   /** Each generated actor's owner: the listed actor (or root) whose Switcher or list made it, at any depth. */
   owners: ReadonlyMap<string, string>;
+  /** How many times the expansion laid the content out to find lists' windows: one per level of lists nested in realized items. */
+  layoutPasses: number;
 };
 
 /** The most items one Virtualized List or Grid previews: those its viewport shows at its scroll, up to this many. */
@@ -140,21 +147,43 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
     });
     showEntry(shown.id, shown.classId, shown.properties, shown.id, placements.get(shown.id)!);
   };
+  /** Where a root's entry hangs: as a placed instance of the Class, whose one actor holds all its components, lays it out. */
+  const rootEntryParent = (root: SceneLayerPreviewRoot, placement: Placement): string | null => {
+    const proxy = overlayActorLayoutProxy(root.components);
+    if (proxy) return proxy.id;
+    if (!isOverlaySlotParent({ id: root.id, parentId: null, components: root.components })) return null;
+    // The instance actor's own rectangle, which its components alone make (a slotted child actor takes no part in it):
+    // a generated frame of that size at the origin gives the entry the same cell.
+    const instance: SerializedActor = { id: `${root.id}${PREVIEW_MARKER}instance`, name: root.classId, classId: root.classId, parentId: null,
+      transform: identitySerializedTransform(), visible: true, locked: false, folderId: null, components: root.components as SerializedComponent[] };
+    const [width, height] = resolveOverlayLayout([instance], { ...options.layout, includeUnmanagedBounds: true }).sizes.get(instance.id) ?? [0, 0];
+    const frame: SerializedActor = { id: `${root.id}${PREVIEW_MARKER}frame`, name: "Frame", classId: "SceneLayerActor", parentId: null,
+      transform: identitySerializedTransform(), visible: true, locked: placement.locked, folderId: null,
+      components: [{ id: "frame", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width, height } }] };
+    generated.push(frame);
+    owners.set(frame.id, placement.owner);
+    placements.set(frame.id, placement);
+    byId.set(frame.id, frame);
+    return frame.id;
+  };
   for (const actor of source) showEntry(actor.id, actor.classId, actor.properties, actor.id, placementOf(actor));
   for (const root of options.roots ?? []) {
-    showEntry(root.id, root.classId, root.properties, root.parentId,
-      { owner: root.id, locked: root.locked === true, chain: 0, virtualDepth: 0, classes: new Set([...base, root.classId]) });
+    const placement = { owner: root.id, locked: root.locked === true, chain: 0, virtualDepth: 0, classes: new Set([...base, root.classId]) };
+    if (!classOf(root.classId)?.switcher) continue;
+    showEntry(root.id, root.classId, root.properties, rootEntryParent(root, placement), placement);
   }
 
   // Lists realize what layout shows, so each pass lays the content out and realizes the lists it has not yet: those in
   // the items it realized last pass, as Play realizes a list inside an item once that item is laid out.
   const listed = new Set<string>();
+  let layoutPasses = 0;
   for (;;) {
     const current: readonly SerializedActor[] = generated.length > 0 ? [...source, ...generated] : source;
     const pending = current.filter((actor) => actor.components.some((component) => isVirtualizedOverlayClass(component.classId) &&
       !listed.has(overlayLayoutKey(actor.id, component.id))));
     if (pending.length === 0 || generated.length >= actorLimit) break;
     const layout = resolveOverlayLayout(current, options.layout);
+    layoutPasses++;
     for (const owner of pending) {
       const placement = placementOf(owner);
       for (const component of owner.components) {
@@ -176,5 +205,5 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
       }
     }
   }
-  return generated.length > 0 ? { actors: [...source, ...generated], generated, owners } : { actors: source, generated, owners: EMPTY };
+  return generated.length > 0 ? { actors: [...source, ...generated], generated, owners, layoutPasses } : { actors: source, generated, owners: EMPTY, layoutPasses };
 }
