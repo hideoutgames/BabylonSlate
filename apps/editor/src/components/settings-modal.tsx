@@ -78,6 +78,7 @@ import {
   ProjectSourceControlSettings,
 } from "./project-source-control-settings";
 import { useProjectExport } from "./use-project-export";
+import { useHoldRenderingUpdates } from "../lib/rendering-update-holds";
 import { ProjectTrustField } from "./project-trust-field";
 import {
   SettingsCategoryHeader,
@@ -194,6 +195,9 @@ export function SettingsModal({
       setDraft(null);
     }
   }, [open, scope, projectGuid, commitRendering]);
+  // A Scalability change saves at once; views apply it, with their blocking
+  // Updating Rendering dialog, once this window closes.
+  useHoldRenderingUpdates(open);
   const [search, setSearch] = useState("");
   const settingsBodyRef = useRef<HTMLDivElement>(null);
   const [pendingFocus, setPendingFocus] = useState<{ targetId?: string } | null>(null);

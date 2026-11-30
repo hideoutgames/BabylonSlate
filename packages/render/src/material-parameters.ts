@@ -54,6 +54,14 @@ export function materialParameterRevision(material: Material): number | undefine
   return parameterRevisions.get(material as NodeMaterial);
 }
 
+/** The white 1×1 textures an unassigned Texture Parameter samples: written once when made, never again. */
+const placeholderTextures = new WeakSet<Texture>();
+
+/** Whether `texture` is the white placeholder an unassigned Texture Parameter samples. */
+export function isParameterPlaceholderTexture(texture: unknown): boolean {
+  return placeholderTextures.has(texture as Texture);
+}
+
 /** Bind authored parameter names to uniforms and to every sample of a Texture Parameter. */
 export function createMaterialParameterBindings(
   plan: MaterialBuildPlan,
@@ -105,7 +113,8 @@ export function createMaterialParameterBindings(
   let disposed = false;
 
   const whiteTexture = (): RawTexture => {
-    emptyTexture ??= RawTexture.CreateRGBATexture(
+    if (emptyTexture) return emptyTexture;
+    emptyTexture = RawTexture.CreateRGBATexture(
       new Uint8Array([255, 255, 255, 255]),
       1,
       1,
@@ -114,6 +123,7 @@ export function createMaterialParameterBindings(
       false,
       Texture.NEAREST_SAMPLINGMODE,
     );
+    placeholderTextures.add(emptyTexture);
     return emptyTexture;
   };
 

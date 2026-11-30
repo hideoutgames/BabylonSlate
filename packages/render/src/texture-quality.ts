@@ -32,6 +32,13 @@ export class QualityTextureBlock extends TextureBlock {
   override get texture(): Texture | null {
     return this.qualityLease?.resource ?? super.texture;
   }
+  /**
+   * The texture the block was given (or its connected image source's), before the binding swaps in this Scene's
+   * anisotropy variant of it, which samples the same texels (`texture` returns that variant once bound).
+   */
+  get sourceTexture(): Texture | null {
+    return super.texture;
+  }
   override set texture(texture: Texture | null) {
     if (super.texture !== texture) {
       this.qualityLease?.release();

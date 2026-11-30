@@ -5,6 +5,7 @@ import { createDefaultPluginSettings, createExtensionSettings, normalizeExtensio
 import { createEmptyProject, defaultExportPreset, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
+import { renderingUpdatesHeld } from "../lib/rendering-update-holds";
 import { ENGINE_CATEGORIES, PROJECT_CATEGORIES } from "../lib/settings-catalog";
 import { ENGINE_SETTING_FIELDS, PROJECT_SETTING_FIELDS } from "../lib/settings-search";
 import { FakeGitHost, MemorySecrets } from "@haptic/source-control/fake-host";
@@ -325,6 +326,13 @@ it("hides unrelated settings when search has no matching section", () => {
   });
   fireEvent.click(screen.getByRole("button", { name: /Compile On Save/ }));
   expect(screen.getByTestId("settings-compile-on-save")).toBeTruthy();
+});
+
+it.each(["project", "engine"] as const)("holds rendering updates only while %s settings are open", (scope) => {
+  const view = render(<SettingsModal open onOpenChange={() => {}} scope={scope} />);
+  expect(renderingUpdatesHeld()).toBe(true);
+  view.rerender(<SettingsModal open={false} onOpenChange={() => {}} scope={scope} />);
+  expect(renderingUpdatesHeld()).toBe(false);
 });
 
 describe("Auto-Save in Engine Settings", () => {

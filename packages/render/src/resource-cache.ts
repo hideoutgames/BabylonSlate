@@ -278,6 +278,14 @@ const textureRequests = new WeakMap<BaseTexture, {
   cache: ResourceCache; assetGuid: string; engine: AbstractEngine; bytes: Uint8Array | Blob; options: TextureSamplingOptions;
 }>();
 
+/**
+ * Whether a ResourceCache made `texture` from an asset's bytes: its texels never change while it lives (a re-encoded
+ * or replaced asset is another texture), only its sampling state can (`setNearestTextures`, anisotropy variants).
+ */
+export function isAssetCacheTexture(texture: BaseTexture): boolean {
+  return textureRequests.has(texture);
+}
+
 /** Lazily isolate wrapper sampling state while sharing a compatible native upload. */
 export function acquireTextureVariant(texture: Texture, options: TextureSamplingOptions): ResourceLease<Texture> | null {
   const request = textureRequests.get(texture);
