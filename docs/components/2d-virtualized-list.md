@@ -32,6 +32,7 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 - The editor viewport shows the items in view, up to 50, with the Item Class's own settings. Clicking one selects the list. Use the open button beside **Item Class** to edit the Class ([Nested Classes in the editor](../scenes/scene-layers.md#nested-classes-in-the-editor)).
 - Limits: 2,048 live items per list and 8,192 per Scene Layer. To prevent endless nesting, a list does not create items of its own actor's Class or of the Class of any actor above it.
 - Resize the window with [Tween Layout Size](../scripting/class/tween-layout-size.md), or scroll with [Tween Scroll Offset](../scripting/class/tween-scroll-offset.md).
+- It always clips, so it has no **Clipping** row, and a panel or box set to **Inherit** inside it clips its own children too ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

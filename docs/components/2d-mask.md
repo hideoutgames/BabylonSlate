@@ -23,6 +23,7 @@ Put it on the actor whose visuals you want to clip. Or add it to an empty child 
 - Masks combine with other clips, such as those of a scroll box, and only the overlap shows.
 - Hidden masks do nothing.
 - To arrange children and clip them in one step, use a [2D Mask Panel](2d-mask-panel.md).
+- A panel or box set to **Inherit** for [Clipping](../scenes/scene-layers.md#clipping) inside the actor it masks clips its own children.
 
 ## Related
 

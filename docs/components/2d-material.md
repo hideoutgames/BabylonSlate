@@ -21,6 +21,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Mat
 - The square is one element: [User Interface Input](../scripting/material/user-interface-input.md) gives its size in pixels on screen, and UV 0 to 1 across it.
 - The component has **Opacity** and **Tint** variables for graphs, which multiply the Material's colour and opacity. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Add a [2D Button](2d-button.md) to the same actor to make the square clickable.
+- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

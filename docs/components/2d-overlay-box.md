@@ -15,6 +15,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the largest child. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 4. |
 | Padding | Space between the box edge and its children, in layer units. |
+| Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Clip cuts them off at the box's rectangle. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 
 ## Notes
 
