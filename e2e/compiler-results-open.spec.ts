@@ -61,7 +61,7 @@ test.describe("Compiler Results", () => {
     await expect(branch).toBeVisible();
 
     // Selecting nothing ends the focus; a double-tap or double-click opens the row again.
-    await graph.locator(".react-flow__pane").click({ position: { x: 24, y: 24 } });
+    await graph.locator(".react-flow__pane").click({ position: { x: 120, y: 24 } });
     await expect(branch).toHaveCount(0);
     await coverGraph();
     if (hasTouch) {

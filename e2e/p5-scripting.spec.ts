@@ -261,7 +261,7 @@ test.describe("P5 visual scripting acceptance", () => {
     expect(baseline).toBeGreaterThan(0);
 
     const pane = graph.locator(".react-flow__pane");
-    await pane.dblclick({ position: { x: 24, y: 24 } });
+    await pane.dblclick({ position: { x: 120, y: 24 } });
     await expect(page.getByTestId("node-palette")).toBeVisible();
     await page.getByTestId("node-palette-search").fill("Log");
     await page.getByTestId("node-palette-item-debug.log").click();
