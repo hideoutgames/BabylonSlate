@@ -476,6 +476,8 @@ export interface CreateEngineOptions {
   fontMsdfJson?: ReadonlyMap<string, Uint8Array>;
   /** MSDF atlas PNG keyed by Font asset guid, raw or already installed (`installTextureBytes`). */
   fontMsdfPng?: ReadonlyMap<string, Uint8Array | Blob>;
+  /** The project's Default Font, which a 2D Text without a Font draws with (`MeshAssetContext.fontDefaultGuid`). */
+  fontDefaultGuid?: string | null;
   /** CSS font stack when no Font is picked. */
   fontCssStack?: string;
   /** Per-Font compiled CSS stacks for Bitmap 2D Text. */

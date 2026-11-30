@@ -64,6 +64,7 @@ export interface PlayContent {
   fontMsdfJson: Map<string, Uint8Array>;
   fontMsdfPng: Map<string, Uint8Array>;
   fontFaceEntries: FontAssetEntry[];
+  fontDefaultGuid: string | null;
   fontCssStack: string;
   fontCssStackByGuid: Map<string, string>;
   fontPixelSize: number;
@@ -134,6 +135,7 @@ function emptyPlayContent(fontCssStack = "sans-serif"): PlayContent {
     fontMsdfJson: new Map(),
     fontMsdfPng: new Map(),
     fontFaceEntries: [],
+    fontDefaultGuid: null,
     fontCssStack,
     fontCssStackByGuid: new Map(),
     fontPixelSize: 0,
@@ -208,6 +210,7 @@ export function preparedPlayContent(
     fontMsdfJson: game.fontMsdfJson,
     fontMsdfPng: game.fontMsdfPng,
     fontFaceEntries: [...(sources.fonts ?? [])],
+    fontDefaultGuid: sources.assets?.fontDefaultGuid ?? null,
     fontCssStack: sources.assets?.fontCssStack ?? "sans-serif",
     fontCssStackByGuid: new Map(sources.assets?.fontCssStackByGuid ?? []),
     fontPixelSize: sources.assets?.fontPixelSize ?? 0,

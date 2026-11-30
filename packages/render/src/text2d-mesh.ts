@@ -22,7 +22,7 @@ import {
   type Text2DProperties,
   type Text2DRenderer,
   type Text2DRevealTimeline,
-  parseText2DMsdfAtlas,
+  text2DEffectiveFontGuid,
   text2DGlyphMetrics,
   text2DPixelScaleOf,
   type Text2DMsdfAtlas,
@@ -46,7 +46,8 @@ import {
 import { VisualBundle } from "./visual-bundle";
 import { materialRestore, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { bindTextMaterialGlyph } from "./text-material-block";
-import { glyphBatchVertexData, writeGlyphBatchPositions, type GlyphBatchQuad } from "./text2d-glyph-batch";
+import { glyphBatchVertexData, glyphPlanePositions, writeGlyphBatchPositions, type GlyphBatchQuad } from "./text2d-glyph-batch";
+import { parsedText2DMsdfAtlas, text2DMsdfPairJson } from "./text2d-layout-fonts";
 import { sceneGlyphAtlas, type AtlasGlyph, type GlyphAtlasPage } from "./text2d-glyph-atlas";
 import { applyOverlayVisualStyle, setOverlayLetterTint } from "./overlay-visual-style";
 import {
@@ -91,6 +92,7 @@ type Text2DBuild = {
   materialGuid: string | null;
   renderer: Text2DRenderer;
   fontGuid: string | null;
+  atlasGuid: string | null;
   fontStack: string;
   /** The font's Pixel Size while it draws as a pixel font, else 0. */
   pixelSize: number;
@@ -147,8 +149,49 @@ export function text2DBitmapBytes(root: Mesh | undefined): number {
 
 export type MsdfAtlas = Text2DMsdfAtlas;
 
-const MSDF_ITALIC_SHEAR = -0.2;
+/** Italic MSDF glyphs lean by a quarter of their height about their baseline, as a canvas obliques a face it lacks the italic of. */
+export const MSDF_ITALIC_SHEAR = 0.25;
+/**
+ * How far bold MSDF glyphs grow past their edge on every side, in em: the field's edge moves out by this much, as a
+ * canvas emboldens a face it lacks the bold of. Stems thicken and advances stay the atlas's.
+ */
+export const MSDF_BOLD_EM = 0.02;
 const loggedMsdfFallback = new Set<string>();
+const loggedMsdfOutlineLimit = new Set<string>();
+
+/** What an MSDF glyph's binding draws its field with: distance range in atlas texels, and outline and weight in field units. */
+export type MsdfField = { distanceRange: number; stroke: number; weight: number };
+
+/**
+ * An MSDF style's outline and bold weight in the atlas's field units, from text pixels: the field holds the distance to
+ * the edge over `distanceRange` atlas texels (half on either side), so a pixel at the size Bitmap draws is
+ * 1 / (range x pixels per texel) of it, and an outline `outline` pixels wide matches Bitmap's, which strokes that far
+ * past the glyph at every size and scale. The field reaches only half its range past the edge: weight and outline
+ * together are held half a pixel inside that (`text2DMsdfOutlineLimit`), and a wider outline draws at the limit with a
+ * one-time warning per Font.
+ */
+export function msdfFieldOf(atlas: MsdfAtlas, style: Pick<RichTextStyle, "size" | "outline" | "bold">, fontGuid?: string | null): MsdfField {
+  const size = Math.max(1, Math.round(style.size)), texel = size / atlas.size;
+  const perPixel = 1 / (atlas.distanceRange * texel);
+  const reach = text2DMsdfOutlineLimit(atlas, size);
+  const weightPx = style.bold ? Math.min(MSDF_BOLD_EM * size, reach) : 0;
+  const wanted = Math.max(0, style.outline);
+  const outlinePx = Math.min(wanted, Math.max(0, reach - weightPx));
+  if (wanted > outlinePx + 1e-6) warnMsdfOutlineLimit(fontGuid ?? null, wanted, outlinePx, size);
+  return { distanceRange: atlas.distanceRange, stroke: outlinePx * perPixel, weight: weightPx * perPixel };
+}
+
+/** The widest outline and bold together, in text pixels, an MSDF atlas draws at `size` px: half its distance range less half a pixel for the antialiased edge. */
+export function text2DMsdfOutlineLimit(atlas: Pick<MsdfAtlas, "distanceRange" | "size">, size: number): number {
+  return Math.max(0, atlas.distanceRange * (Math.max(1, Math.round(size)) / atlas.size) / 2 - 0.5);
+}
+
+function warnMsdfOutlineLimit(fontGuid: string | null, wanted: number, drawn: number, size: number): void {
+  const key = fontGuid ?? "";
+  if (loggedMsdfOutlineLimit.has(key)) return;
+  loggedMsdfOutlineLimit.add(key);
+  console.warn(`[render] 2D text MSDF outline ${wanted}px is wider than the Font's atlas can draw at ${size}px; drawn at ${Math.round(drawn * 100) / 100}px. Use Bitmap, or an atlas with a larger distance range.`);
+}
 
 /**
  * Glyph metrics as layout computes them (`text2DGlyphMetrics`, the same numbers the editor's and Play's layout read),
@@ -191,10 +234,13 @@ const TEXT_SOLID: UnlitMaterialKey = { textured: false, backFaceCulling: false, 
 const TEXT_MSDF: UnlitMaterialKey = { textured: true, msdf: true, backFaceCulling: false, fog: false, role: "world", imageProcessing: "atlas" };
 
 /** An MSDF glyph style: its fill and outline over the atlas's distance field; coverage below 0.01 is discarded. */
-function msdfGlyphBinding(atlas: BaseTexture, style: RichTextStyle): UnlitBinding {
+function msdfGlyphBinding(atlas: BaseTexture, style: RichTextStyle, field: MsdfField): UnlitBinding {
   return {
     texture: atlas, color: [style.color[0], style.color[1], style.color[2]], alpha: 1, cutoff: 0.01, blend: true, textureAlpha: false,
-    twoSided: false, msdf: { strokeColor: [style.outlineColor[0], style.outlineColor[1], style.outlineColor[2]], strokeWidth: Math.max(0, style.outline) * 0.08 },
+    twoSided: false, msdf: {
+      strokeColor: [style.outlineColor[0], style.outlineColor[1], style.outlineColor[2]], strokeWidth: field.stroke,
+      distanceRange: field.distanceRange, weight: field.weight,
+    },
   };
 }
 
@@ -414,7 +460,8 @@ function attachEffects(
       // A paused glyph holds its last sample once it has one.
       if (!paused || !entry.sampled) {
         context.index = item.index;
-        context.fontSize = item.height;
+        // The glyph's line box, the same in both renderers (an MSDF quad is its atlas cell).
+        context.fontSize = item.lineHeight;
         context.hoverPhase = item.hoverPhase;
         context.rotatePhase = item.rotatePhase;
         combineText2DEffects(item.effects, context, sample);
@@ -455,7 +502,11 @@ type Text2DSetup = {
   hitTest: SceneLayerHitTest;
   ppu: number;
   fontGuid: string | null;
+  /** The Font whose MSDF atlas it draws: its own, else the Default Font (`text2DEffectiveFontGuid`). */
+  atlasGuid: string | null;
   png: Uint8Array | Blob | undefined;
+  /** The parsed atlas while it draws MSDF. */
+  msdf: MsdfAtlas | null;
   fontStack: string;
   /** Whether the font draws its own bitmap glyphs at `pixelSize`. */
   pixel: boolean;
@@ -485,18 +536,6 @@ type Text2DPlan = Text2DSetup & {
   wrapH: number;
 };
 
-const parsedMsdfAtlases = new WeakMap<Uint8Array, MsdfAtlas | null>();
-
-/** An installed font's parsed atlas: a text reads it at every build, and a script may rewrite a text every tick. */
-function msdfAtlasOf(json: Uint8Array): MsdfAtlas | null {
-  let atlas = parsedMsdfAtlases.get(json);
-  if (atlas === undefined) {
-    atlas = parseText2DMsdfAtlas(json);
-    parsedMsdfAtlases.set(json, atlas);
-  }
-  return atlas;
-}
-
 /**
  * Measures the text, lays it out and checks its bitmap glyphs against the allocation limits, as an atlas of its own
  * would need them; `finish` then rasterizes them and takes their places in the Scene's atlas.
@@ -513,10 +552,12 @@ function draftText2D(
   const hitTest = parseSceneLayerHitTest(parsed.hitTest, "ignore");
   const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
   const fontGuid = parsed.fontAssetGuid;
-  const json = fontGuid ? assets?.fontMsdfJson?.get(fontGuid) : undefined;
-  const png = fontGuid ? assets?.fontMsdfPng?.get(fontGuid) : undefined;
-  const hasPair = Boolean(json && png && json.byteLength > 0 && (png instanceof Blob ? png.size : png.byteLength) > 0);
-  if (parsed.renderer === "msdf" && !hasPair) warnMsdfFallback(fontGuid);
+  // A text without a Font draws the Default Font: its stack (`resolveText2DFont`) and, as MSDF, its atlas.
+  const atlasGuid = text2DEffectiveFontGuid(fontGuid, assets?.fontDefaultGuid);
+  const json = text2DMsdfPairJson(assets, atlasGuid);
+  const png = json && atlasGuid ? assets?.fontMsdfPng?.get(atlasGuid) : undefined;
+  const hasPair = Boolean(json && png);
+  if (parsed.renderer === "msdf" && !hasPair) warnMsdfFallback(atlasGuid);
   const { stack: fontStack, pixelSize } = resolveText2DFont(fontGuid, assets);
   // A pixel font draws its own bitmap glyphs: a distance field would round them.
   const pixel = pixelSize > 0 && !options.metrics;
@@ -547,7 +588,7 @@ function draftText2D(
     const unit = (pixelMeasured.has(key) ? text2DPixelScaleOf(style, pixelSize) : 1) / ppu;
     return { top: bounds.top * unit, bottom: bounds.bottom * unit };
   };
-  const atlas = renderer === "msdf" && json ? msdfAtlasOf(json) : null;
+  const atlas = renderer === "msdf" && json ? parsedText2DMsdfAtlas(json) : null;
   const metrics = options.metrics ?? inkedMetrics(text2DGlyphMetrics({ stack: fontStack, pixelSize: pixel ? pixelSize : 0, msdf: atlas }, ppu, canvasText2DFontSource), measure);
   const layoutOptions = { rich, pixelsPerUnit: ppu, metrics };
   // A pixel font's base size is its Pixel Size times the text's whole-number Scale.
@@ -572,7 +613,7 @@ function draftText2D(
   // refused, they refuse.
   const hasBitmapGlyphs = planBitmapGlyphAtlas([...measured.values()], limits) !== null;
   const setup: Text2DSetup = {
-    parsed, rich, fade, hitTest, ppu, fontGuid, png, fontStack, pixel, pixelSize, renderer, glyphKey, layout,
+    parsed, rich, fade, hitTest, ppu, fontGuid, atlasGuid, png, msdf: atlas, fontStack, pixel, pixelSize, renderer, glyphKey, layout,
     bitmap: hasBitmapGlyphs,
   };
   const finish = (): Text2DPlan => {
@@ -622,12 +663,18 @@ const drawsLayoutItem = (item: Text2DLayoutItem): boolean => item.kind !== "glyp
 
 const drawsMsdf = (text: Text2DSetup, item: Text2DLayoutItem): boolean => item.source === "msdf" && text.renderer === "msdf";
 
+/** An MSDF glyph's field values (`msdfFieldOf`), or null while its text draws no atlas. */
+const msdfFieldFor = (text: Text2DSetup, item: Text2DLayoutItem): MsdfField | null =>
+  text.msdf ? msdfFieldOf(text.msdf, item.style, text.atlasGuid) : null;
+
 /**
- * An MSDF glyph's binding depends only on these style fields; bold and italic are mesh transforms, so glyphs of one
- * style share a binding (and a batch).
+ * An MSDF glyph's binding depends only on its colours and its field values (outline and bold weight, from its size);
+ * italic is a shear of its quad, so glyphs of one style share a binding (and a batch).
  */
-const msdfStyleKey = (item: Text2DLayoutItem): string =>
-  `${item.style.color.join()}|${item.style.outline}|${item.style.outlineColor.join()}`;
+const msdfStyleKey = (text: Text2DSetup, item: Text2DLayoutItem): string => {
+  const field = msdfFieldFor(text, item);
+  return `${item.style.color.join()}|${item.style.outlineColor.join()}|${field ? `${field.stroke}|${field.weight}` : ""}`;
+};
 
 /** The atlas glyph a bitmap item draws, once the text's glyphs are placed. */
 const bitmapGlyphOf = (plan: Text2DPlan, item: Text2DLayoutItem): AtlasGlyph | undefined =>
@@ -644,7 +691,7 @@ function glyphBatchKey(text: Text2DSetup & { glyphs?: Text2DPlan["glyphs"] }, it
   const { parsed, rich } = text;
   if (parsed.materialGuid || (rich && parsed.appearModes.length > 0)) return null;
   if (item.kind !== "glyph" || hasLetterEffects(item)) return null;
-  if (drawsMsdf(text, item)) return `msdf:${msdfStyleKey(item)}`;
+  if (drawsMsdf(text, item)) return `msdf:${msdfStyleKey(text, item)}`;
   if (!item.ch || !text.bitmap) return null;
   if (!text.glyphs) return "bitmap";
   const glyph = text.glyphs.get(text.glyphKey(item.ch, item.style));
@@ -681,15 +728,15 @@ function glyphBatches(
 
 function glyphBatchQuad(plan: Text2DPlan, item: Text2DLayoutItem): GlyphBatchQuad {
   const msdf = drawsMsdf(plan, item);
-  const scale = item.style.bold && msdf ? 1.08 : 1;
   return {
     x: item.x,
     y: item.y,
     width: Math.max(item.width, 0.001),
     height: Math.max(item.height, 0.001),
-    rotation: item.style.italic && msdf ? MSDF_ITALIC_SHEAR : 0,
-    scaleX: scale,
-    scaleY: scale,
+    shear: item.style.italic && msdf ? MSDF_ITALIC_SHEAR : 0,
+    shearPivot: item.baseline ?? 0,
+    scaleX: 1,
+    scaleY: 1,
     uvs: msdf ? item.uvs : bitmapGlyphOf(plan, item)?.uvs,
   };
 }
@@ -719,7 +766,7 @@ export function createText2DMesh(
   options: Text2DMeshOptions = {},
 ): Mesh {
   const plan = draftText2D(scene, properties, assets, options).finish();
-  const { parsed, rich, fade, hitTest, ppu, fontGuid, png, fontStack, pixel, pixelSize, renderer, layout, wrapW, wrapH } = plan;
+  const { parsed, rich, fade, hitTest, ppu, fontGuid, atlasGuid, png, fontStack, pixel, pixelSize, renderer, layout, wrapW, wrapH } = plan;
   const bundle = new VisualBundle();
   // The text holds its atlas glyphs until it is redrawn or disposed.
   const held = { release: plan.release };
@@ -743,8 +790,8 @@ export function createText2DMesh(
     };
 
     const atlasLease =
-      renderer === "msdf" && fontGuid && png
-        ? msdfAtlasTexture(scene, fontGuid, png, assets)
+      renderer === "msdf" && atlasGuid && png
+        ? msdfAtlasTexture(scene, atlasGuid, png, assets)
         : null;
     const atlasTexture = atlasLease?.resource ?? null;
     bundle.releaseWith(() => atlasLease?.release());
@@ -761,11 +808,12 @@ export function createText2DMesh(
     // Glyphs of one MSDF style share a binding. Without its atlas a glyph draws its solid colour.
     const msdfBindings = new Map<string, { key: UnlitMaterialKey; binding: UnlitBinding }>();
     const msdfBindingFor = (item: Text2DLayoutItem): { key: UnlitMaterialKey; binding: UnlitBinding } => {
-      const styleKey = msdfStyleKey(item);
+      const styleKey = msdfStyleKey(plan, item);
       let style = msdfBindings.get(styleKey);
       if (!style) {
-        style = atlasTexture
-          ? { key: TEXT_MSDF, binding: msdfGlyphBinding(atlasTexture, item.style) }
+        const field = msdfFieldFor(plan, item);
+        style = atlasTexture && field
+          ? { key: TEXT_MSDF, binding: msdfGlyphBinding(atlasTexture, item.style, field) }
           : { key: TEXT_SOLID, binding: solidGlyphBinding(item.style.color, fade) };
         msdfBindings.set(styleKey, style);
       }
@@ -776,7 +824,7 @@ export function createText2DMesh(
     layout.items.forEach((item, index) => {
       if (!drawsLayoutItem(item)) return;
       const msdf = drawsMsdf(plan, item);
-      const restRotation = item.style.italic && msdf ? MSDF_ITALIC_SHEAR : 0;
+      const restRotation = 0;
       const batchKey = glyphBatchKey(plan, item);
       if (batchKey) {
         let batch = batches.get(batchKey);
@@ -804,7 +852,9 @@ export function createText2DMesh(
       child.position.x = item.x;
       child.position.y = item.y;
       child.isPickable = false;
-      child.rotation.z = restRotation;
+      if (item.style.italic && msdf) {
+        child.setVerticesData(VertexBuffer.PositionKind, glyphPlanePositions(Math.max(item.width, 0.001), Math.max(item.height, 0.001), MSDF_ITALIC_SHEAR, item.baseline ?? 0));
+      }
       const bitmapGlyph = !msdf && item.kind === "glyph" ? bitmapGlyphOf(plan, item) : undefined;
       if (msdf) {
         const style = msdfBindingFor(item);
@@ -821,10 +871,6 @@ export function createText2DMesh(
       } else {
         setUnlitMaterial(child, TEXT_SOLID, solidGlyphBinding(item.style.color, fade));
       }
-      if (item.style.bold && msdf) {
-        child.scaling.x = 1.08;
-        child.scaling.y = 1.08;
-      }
       child.metadata = {
         ...(child.metadata ?? {}),
         text2dGlyph: true,
@@ -833,12 +879,15 @@ export function createText2DMesh(
       if (item.kind !== "image") {
         const atlasUv = msdf ? item.uvs : item.ch ? bitmapGlyphOf(plan, item)?.uvs : undefined;
         const glyphAtlas = msdf ? atlasTexture : bitmapGlyph?.page.texture ?? null;
+        const field = msdf ? msdfFieldFor(plan, item) : null;
         bindTextMaterialGlyph(child, {
           atlas: glyphAtlas,
           mode: msdf && atlasTexture ? "msdf" : glyphAtlas ? "bitmap" : "solid",
           color: item.style.color,
           outlineColor: item.style.outlineColor,
-          outline: item.style.outline,
+          stroke: field?.stroke ?? 0,
+          distanceRange: field?.distanceRange ?? 0,
+          weight: field?.weight ?? 0,
           atlasRect: atlasUv ? [atlasUv.u0, atlasUv.v0, Math.max(1e-8, atlasUv.u1 - atlasUv.u0), Math.max(1e-8, atlasUv.v1 - atlasUv.v0)] : [0, 0, 1, 1],
           materialRect: parsed.materialUv === "glyph" ? [0, 0, 1, 1] : [
             (item.x - item.width / 2) / wrapW + 0.5,
@@ -889,7 +938,7 @@ export function createText2DMesh(
     applyOverlayVisualStyle(parent, properties);
     textLayouts.set(parent, layout);
     text2DBuilds.set(parent, {
-      name, rich, materialGuid: parsed.materialGuid, renderer, fontGuid, fontStack, pixelSize: pixel ? pixelSize : 0, hitTest,
+      name, rich, materialGuid: parsed.materialGuid, renderer, fontGuid, atlasGuid, fontStack, pixelSize: pixel ? pixelSize : 0, hitTest,
       held, batches: [...batches.values()], planes: glyphMeshes.length, wrapW, wrapH,
     });
     parent.onDisposeObservable.addOnce(() => {
@@ -937,7 +986,7 @@ export function text2DRedraw(
   const built = text2DBuilds.get(root);
   if (!built || root.isDisposed() || built.rich || options.rich === true || built.materialGuid || built.planes > 0) return null;
   const draft = draftText2D(root.getScene(), properties, assets, options);
-  if (draft.parsed.materialGuid || draft.renderer !== built.renderer || draft.fontGuid !== built.fontGuid ||
+  if (draft.parsed.materialGuid || draft.renderer !== built.renderer || draft.fontGuid !== built.fontGuid || draft.atlasGuid !== built.atlasGuid ||
     draft.fontStack !== built.fontStack || (draft.pixel ? draft.pixelSize : 0) !== built.pixelSize || draft.hitTest !== built.hitTest ||
     !glyphBatches(draft)) return null;
   const plan = draft.finish();

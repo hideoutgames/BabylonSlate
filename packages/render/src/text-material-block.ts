@@ -14,6 +14,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { DRAW_BATCH_TEXT_KINDS, drawBatchValue } from "./draw-batch-world-block";
 import { noteRenderChange } from "./render-change-journal";
+import { msdfCoverage } from "./unlit-material-blocks";
 
 /** Read-only: a glyph's values change through `bindTextMaterialGlyph`, which tells the render change journal. */
 export type TextMaterialBinding = Readonly<{
@@ -21,7 +22,10 @@ export type TextMaterialBinding = Readonly<{
   mode: "solid" | "bitmap" | "msdf";
   color: readonly [number, number, number];
   outlineColor: readonly [number, number, number];
-  outline: number;
+  /** An MSDF glyph's outline width and bold weight in field units, and its atlas's distance range in texels (`msdfFieldOf`); 0 otherwise. */
+  stroke: number;
+  weight: number;
+  distanceRange: number;
   /** Lower-left and size, independent of the atlas packing. */
   atlasRect: readonly [number, number, number, number];
   materialRect: readonly [number, number, number, number];
@@ -67,7 +71,8 @@ export class TextMaterialBlock extends NodeMaterialBlock {
   override bind(effect: Effect, _material: NodeMaterial, mesh?: Mesh): void {
     const binding = mesh ? bindings.get(mesh) : undefined;
     effect.setTexture(this.sampler, binding?.atlas ?? this.fallback);
-    effect.setFloat2(this.parameters, binding?.mode === "msdf" ? 2 : binding?.mode === "bitmap" ? 1 : 0, Math.max(0, binding?.outline ?? 0) * 0.08);
+    effect.setFloat4(this.parameters, binding?.mode === "msdf" ? 2 : binding?.mode === "bitmap" ? 1 : 0, Math.max(0, binding?.stroke ?? 0),
+      Math.max(1e-3, binding?.distanceRange || 1), Math.max(0, binding?.weight ?? 0));
     effect.setFloat3(this.tint, ...(binding?.color ?? [1, 1, 1] as const));
     effect.setFloat3(this.stroke, ...(binding?.outlineColor ?? [0, 0, 0] as const));
     effect.setFloat4(this.atlasRect, ...(binding?.atlasRect ?? [0, 0, 1, 1] as const));
@@ -93,7 +98,7 @@ export class TextMaterialBlock extends NodeMaterialBlock {
     state.sharedData.forcedBindableBlocks.push(this);
     state.sharedData.blockingBlocks.push(this);
     state._emit2DSampler(this.sampler);
-    state._emitUniformFromString(this.parameters, Types.Vector2);
+    state._emitUniformFromString(this.parameters, Types.Vector4);
     state._emitUniformFromString(this.tint, Types.Vector3);
     state._emitUniformFromString(this.stroke, Types.Vector3);
     state._emitUniformFromString(this.atlasRect, Types.Vector4);
@@ -108,10 +113,6 @@ export class TextMaterialBlock extends NodeMaterialBlock {
     const tinted = drawBatchValue(state, tintKind, `${vec4}(${this.tint}, ${this.opacity})`);
     const tint = `${tinted}.rgb`;
     const sampled = state._getFreeVariableName("textGlyphSample");
-    const distance = state._getFreeVariableName("textGlyphDistance");
-    const pixel = state._getFreeVariableName("textGlyphPixel");
-    const fill = state._getFreeVariableName("textGlyphFill");
-    const outline = state._getFreeVariableName("textGlyphOutline");
     const uv = this.glyphUV.associatedVariableName;
     const sample = `texture2D(${this.sampler}, ${uv})`;
     state._emitExtension("derivatives", "#extension GL_OES_standard_derivatives : enable");
@@ -119,12 +120,9 @@ export class TextMaterialBlock extends NodeMaterialBlock {
     state.compilationString += `${state._declareLocalVar(sampled, Types.Vector4)} = ${sample};\n`;
     state.compilationString += `${state._declareOutput(this.color)} = ${vec4}(${tint}, 1.0);\n`;
     state.compilationString += `if (${params}.x > 0.5) { ${this.color.associatedVariableName} = ${sampled}; }\n`;
-    // The derivative is evaluated for every glyph, outside the per-glyph mode branch.
-    state.compilationString += `${state._declareLocalVar(distance, Types.Float)} = max(min(${sampled}.r, ${sampled}.g), min(max(${sampled}.r, ${sampled}.g), ${sampled}.b));\n`;
-    state.compilationString += `${state._declareLocalVar(pixel, Types.Float)} = max(fwidth(${distance}) * 0.5, 0.0001);\n`;
-    state.compilationString += `${state._declareLocalVar(fill, Types.Float)} = clamp((${distance} - 0.5) / ${pixel} + 0.5, 0.0, 1.0);\n`;
-    state.compilationString += `${state._declareLocalVar(outline, Types.Float)} = clamp((${distance} - 0.5 + ${params}.y) / ${pixel} + 0.5, 0.0, 1.0);\n`;
-    state.compilationString += `if (${params}.x > 1.5) { ${this.color.associatedVariableName} = ${vec4}(mix(${stroke}, ${tint}, ${fill}), max(${fill}, ${outline})); }\n`;
+    // The coverage (its derivative) is evaluated for every glyph, outside the per-glyph mode branch.
+    const coverage = msdfCoverage(state, sampled, uv, this.sampler, `${params}.z`, `${params}.w`, `${params}.y`);
+    state.compilationString += `if (${params}.x > 1.5) { ${this.color.associatedVariableName} = ${vec4}(mix(${stroke}, ${tint}, ${coverage.fillShare}), ${coverage.alpha}); }\n`;
     state.compilationString += `${this.color.associatedVariableName}.a *= ${tinted}.a;\n`;
     return this;
   }

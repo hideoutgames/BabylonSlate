@@ -93,6 +93,7 @@ interface PrefabDetailsSharedProps {
   fontHasMsdfJson?: (guid: string | null | undefined) => boolean;
   fontHasMsdfPng?: (guid: string | null | undefined) => boolean;
   fontPixelSize?: (guid: string | null | undefined) => number;
+  defaultFontGuid?: string | null;
   /** Inherited rows as the parent Classes give them: Reset on an overridden field restores the parent's value. */
   inheritedComponents?: ReadonlyMap<string, SerializedComponent>;
 }
@@ -105,7 +106,7 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
 } {
   const {
     actorClassId, components, sceneLayerClasses, sortingLayers, collisionLayers, collisionPresets, physicsWorld,
-    parentOf, assetLabel, assetType, fontHasFacetype, fontHasMsdfJson, fontHasMsdfPng, fontPixelSize,
+    parentOf, assetLabel, assetType, fontHasFacetype, fontHasMsdfJson, fontHasMsdfPng, fontPixelSize, defaultFontGuid,
   } = props;
   const { assetRegistry, registryEpoch } = useRegistryState();
   const areaEmissionStatus = useAreaEmissionStatus();
@@ -150,6 +151,7 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
       fontHasMsdfJson,
       fontHasMsdfPng,
       fontPixelSize,
+      defaultFontGuid,
       physicsWorld,
       areaEmissionStatus,
       actorComponents: (targetId) => targetId === PREFAB_ROOT_ID ? components : [],

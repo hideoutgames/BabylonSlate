@@ -465,7 +465,8 @@ function sameBinding(entryA: Entry, entryB: Entry): boolean {
   if (sampled(entryA) !== sampled(entryB) || a.cutoff !== b.cutoff || a.blend !== b.blend || a.textureAlpha !== b.textureAlpha || a.twoSided !== b.twoSided)
     return false;
   if (!a.msdf || !b.msdf) return !a.msdf && !b.msdf;
-  return sameColor(a.msdf.strokeColor, b.msdf.strokeColor) && a.msdf.strokeWidth === b.msdf.strokeWidth;
+  return sameColor(a.msdf.strokeColor, b.msdf.strokeColor) && a.msdf.strokeWidth === b.msdf.strokeWidth &&
+    a.msdf.distanceRange === b.msdf.distanceRange && a.msdf.weight === b.msdf.weight;
 }
 
 /** `binding` with `page` for its texture, in the slot's own object. */
@@ -496,9 +497,10 @@ function sameDraw(a: Entry, b: Entry): boolean {
   if (a.material !== b.material || !sameClip(a.clip, b.clip) || a.layout !== b.layout) return false;
   const meshA = a.mesh!, meshB = b.mesh!;
   if (meshA.sideOrientation !== meshB.sideOrientation) return false;
-  // A glyph's visibility goes with its vertices; what its text binds once for a draw is its atlas, mode and outline.
+  // A glyph's visibility goes with its vertices; what its text binds once for a draw is its atlas, mode and field.
   if (a.text && b.text) {
-    if (a.text.atlas !== b.text.atlas || a.text.mode !== b.text.mode || a.text.outline !== b.text.outline ||
+    if (a.text.atlas !== b.text.atlas || a.text.mode !== b.text.mode || a.text.stroke !== b.text.stroke ||
+      a.text.weight !== b.text.weight || a.text.distanceRange !== b.text.distanceRange ||
       !sameColor(a.text.outlineColor, b.text.outlineColor)) return false;
   } else if (meshA.visibility !== meshB.visibility) return false;
   // What else a draw binds per mesh: the unlit binding, or an authored Material's lighting term, Receive Shadows.
@@ -584,7 +586,7 @@ function stampDraw(entry: Entry): boolean {
     const text = entry.text;
     stamp.put(text !== null);
     if (text) {
-      stamp.put(text.atlas); stamp.put(text.mode); stamp.put(text.outline);
+      stamp.put(text.atlas); stamp.put(text.mode); stamp.put(text.stroke); stamp.put(text.weight); stamp.put(text.distanceRange);
       stamp.put(text.outlineColor[0]); stamp.put(text.outlineColor[1]); stamp.put(text.outlineColor[2]);
     } else {
       stamp.put(mesh.visibility);
@@ -595,7 +597,10 @@ function stampDraw(entry: Entry): boolean {
       stamp.put(sampled(entry)); stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(binding.twoSided);
       const msdf = binding.msdf;
       stamp.put(!!msdf);
-      if (msdf) { stamp.put(msdf.strokeColor[0]); stamp.put(msdf.strokeColor[1]); stamp.put(msdf.strokeColor[2]); stamp.put(msdf.strokeWidth); }
+      if (msdf) {
+        stamp.put(msdf.strokeColor[0]); stamp.put(msdf.strokeColor[1]); stamp.put(msdf.strokeColor[2]); stamp.put(msdf.strokeWidth);
+        stamp.put(msdf.distanceRange); stamp.put(msdf.weight);
+      }
     } else {
       stamp.put(mesh.receiveShadows);
     }

@@ -1,5 +1,5 @@
 import { text2DFormattedText } from "./text2d-appear";
-import { parseText2DProperties, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
+import { parseText2DProperties, text2DEffectiveFontGuid, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
 import type { RichTextEffects, RichTextStyle } from "./rich-text";
 
 export type GlyphSource = "bitmap" | "msdf";
@@ -14,6 +14,10 @@ export type GlyphMetrics = {
   /** Visible glyph bounds relative to the quad center, in world-space Y. */
   inkBounds?: { top: number; bottom: number };
   uvs?: { u0: number; v0: number; u1: number; v1: number };
+  /** The glyph's line box height when its quad is not that box (an MSDF glyph's quad is its atlas cell); `height` otherwise. */
+  lineHeight?: number;
+  /** The baseline's height above the quad's centre (negative below it), where italic shears about; absent for a bitmap cell. */
+  baseline?: number;
 };
 
 export type GlyphMetricsProvider = {
@@ -40,6 +44,10 @@ export type Text2DLayoutItem = {
   line: number;
   /** A glyph's or image's pen position after it, from its line's start; 0 for an underline. */
   advanceEnd: number;
+  /** The glyph's line box height (`GlyphMetrics.lineHeight`): the same for a glyph in either renderer, so effects scale by it. */
+  lineHeight: number;
+  /** The baseline's height above the quad's centre, for an MSDF glyph (`GlyphMetrics.baseline`). */
+  baseline?: number;
 };
 
 export type Text2DLayoutLine = { width: number; height: number };
@@ -96,6 +104,8 @@ type Pending = {
   source: GlyphSource;
   inkBounds?: GlyphMetrics["inkBounds"];
   uvs?: GlyphMetrics["uvs"];
+  lineHeight?: number;
+  baseline?: number;
   index: number;
 };
 
@@ -161,7 +171,7 @@ function flushLine(
     return { width: 0, height: 0 };
   }
   const lineWidth = line.reduce((sum, entry) => sum + entry.advance, 0);
-  const lineHeight = Math.max(...line.map((entry) => entry.height), 0);
+  const lineHeight = Math.max(...line.map((entry) => entry.lineHeight ?? entry.height), 0);
   let inkTop = -Infinity;
   let inkBottom = Infinity;
   for (const entry of line) {
@@ -194,6 +204,8 @@ function flushLine(
       line: lineIndex,
       // Summed as `lineWidth` is, so the last item's end is the line's width exactly.
       advanceEnd: pen += entry.advance,
+      lineHeight: entry.lineHeight ?? entry.height,
+      ...(entry.baseline !== undefined ? { baseline: entry.baseline } : {}),
     });
     cursorX += entry.advance;
   }
@@ -219,6 +231,7 @@ function flushLine(
       rotatePhase: 0,
       line: lineIndex,
       advanceEnd: 0,
+      lineHeight: underlineThickness,
     });
     runStart = null;
   };
@@ -315,6 +328,8 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
       source: metrics.source,
       inkBounds: metrics.inkBounds,
       uvs: metrics.uvs,
+      lineHeight: metrics.lineHeight,
+      baseline: metrics.baseline,
       index: span.index,
     });
   }
@@ -435,7 +450,26 @@ export interface Text2DFontSource {
 
 /** An MSDF atlas's glyph metrics (`msdf-bmfont` JSON): everything layout and drawing read from it. */
 export type Text2DMsdfGlyph = { x: number; y: number; width: number; height: number; xoffset: number; yoffset: number; xadvance: number };
-export type Text2DMsdfAtlas = { size: number; scaleW: number; scaleH: number; chars: Map<number, Text2DMsdfGlyph> };
+export type Text2DMsdfAtlas = {
+  /** The em size the atlas was generated at, in atlas texels (`info.size`). */
+  size: number;
+  scaleW: number;
+  scaleH: number;
+  /** The field's full range in atlas texels (`distanceField.distanceRange`): the field reaches half of it either side of an edge. */
+  distanceRange: number;
+  /** The face's line box (`common.lineHeight`) and its baseline from the top (`common.base`), in atlas texels; 0 when the atlas omits them. */
+  lineHeight: number;
+  base: number;
+  chars: Map<number, Text2DMsdfGlyph>;
+};
+
+/** The distance range an atlas without `distanceField.distanceRange` is drawn with: msdf-bmfont's default. */
+export const TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE = 4;
+
+const positive = (value: unknown, fallback: number): number => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : fallback;
+};
 
 function decodeJson(bytes: Uint8Array): unknown {
   try {
@@ -447,7 +481,10 @@ function decodeJson(bytes: Uint8Array): unknown {
 
 /** Parse an msdf-bmfont JSON atlas; null when it holds no glyph list. */
 export function parseText2DMsdfAtlas(bytes: Uint8Array): Text2DMsdfAtlas | null {
-  const parsed = decodeJson(bytes) as { info?: { size?: number }; common?: { scaleW?: number; scaleH?: number }; chars?: Array<Record<string, unknown>> } | null;
+  const parsed = decodeJson(bytes) as {
+    info?: { size?: number }; common?: { scaleW?: number; scaleH?: number; lineHeight?: number; base?: number };
+    distanceField?: { distanceRange?: number }; chars?: Array<Record<string, unknown>>;
+  } | null;
   if (!parsed || !Array.isArray(parsed.chars)) return null;
   const chars = new Map<number, Text2DMsdfGlyph>();
   for (const entry of parsed.chars) {
@@ -458,10 +495,16 @@ export function parseText2DMsdfAtlas(bytes: Uint8Array): Text2DMsdfAtlas | null 
       xoffset: Number(entry.xoffset) || 0, yoffset: Number(entry.yoffset) || 0, xadvance: Number(entry.xadvance) || 0,
     });
   }
+  // A line box needs both numbers, its baseline inside it; otherwise the glyphs take a bitmap face's estimate.
+  const lineHeight = positive(parsed.common?.lineHeight, 0), base = positive(parsed.common?.base, 0);
+  const lineBox = base > 0 && lineHeight > base;
   return {
-    size: parsed.info?.size && parsed.info.size > 0 ? parsed.info.size : 32,
-    scaleW: parsed.common?.scaleW && parsed.common.scaleW > 0 ? parsed.common.scaleW : 1,
-    scaleH: parsed.common?.scaleH && parsed.common.scaleH > 0 ? parsed.common.scaleH : 1,
+    size: positive(parsed.info?.size, 32),
+    scaleW: positive(parsed.common?.scaleW, 1),
+    scaleH: positive(parsed.common?.scaleH, 1),
+    distanceRange: positive(parsed.distanceField?.distanceRange, TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE),
+    lineHeight: lineBox ? lineHeight : 0,
+    base: lineBox ? base : 0,
     chars,
   };
 }
@@ -482,7 +525,7 @@ export function text2DSoftwareGlyphCell(style: Pick<RichTextStyle, "size" | "bol
 export const text2DBitmapGlyphPad = (outline: number): number => Math.max(2, Math.ceil(outline) + 1);
 
 /** A bitmap glyph's cell in pixels at `style`'s size, scaled from its raw reference measure; `baseline` is its baseline row from the top. */
-export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number; baseline: number } {
+export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number; baseline: number; ascent: number } {
   const size = Math.max(1, Math.round(style.size)), scale = size / TEXT2D_REFERENCE_SIZE, pad = text2DBitmapGlyphPad(style.outline);
   const ascent = raw.ascent > 0 ? raw.ascent * scale : style.size * 0.8;
   const descent = raw.descent > 0 ? raw.descent * scale : style.size * 0.25;
@@ -493,6 +536,34 @@ export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextS
     pad,
     // The ink box sits centred in the cell, so the rounding up shares out evenly above and below.
     baseline: (height - ascent - descent) / 2 + ascent,
+    ascent,
+  };
+}
+
+/**
+ * An MSDF glyph laid out as Bitmap lays the same glyph out, in pixels: the glyph's Bitmap cell (`text2DBitmapGlyphCell`)
+ * from the atlas's own advance and line box (`common.lineHeight`, `common.base`; a bitmap face's estimate without them),
+ * at the size Bitmap draws (whole pixels), and the atlas cell's quad placed in it where Bitmap draws the glyph: the pen at
+ * the cell's padding, on the cell's baseline. A text therefore breaks, spaces and sizes the same in both renderers.
+ * `centerX`/`centerY` place the quad's centre from the cell's left edge and up from the cell's centre; `baseline` is the
+ * baseline's height above the quad's centre.
+ */
+export function text2DMsdfGlyphCell(atlas: Text2DMsdfAtlas, glyph: Text2DMsdfGlyph, style: Pick<RichTextStyle, "size" | "outline">): {
+  advance: number; lineHeight: number; width: number; height: number; centerX: number; centerY: number; baseline: number; texel: number;
+} {
+  const em = TEXT2D_REFERENCE_SIZE / atlas.size;
+  const cell = text2DBitmapGlyphCell({
+    width: glyph.xadvance * em, ascent: atlas.base * em, descent: (atlas.lineHeight - atlas.base) * em,
+  }, style);
+  // Pixels per atlas texel at the size Bitmap draws the glyph.
+  const texel = Math.max(1, Math.round(style.size)) / atlas.size;
+  const base = atlas.base > 0 ? atlas.base : cell.ascent / texel;
+  const width = glyph.width * texel, height = glyph.height * texel;
+  const baselineUp = cell.height / 2 - cell.baseline;
+  const centerY = baselineUp + (base - glyph.yoffset) * texel - height / 2;
+  return {
+    advance: cell.width, lineHeight: cell.height, width, height,
+    centerX: cell.pad + glyph.xoffset * texel + width / 2, centerY, baseline: baselineUp - centerY, texel,
   };
 }
 
@@ -551,10 +622,14 @@ export function text2DGlyphMetrics(face: Text2DFontFace, pixelsPerUnit: number, 
     measureGlyph(ch, style) {
       const glyph = atlas.chars.get(ch.codePointAt(0) ?? -1);
       if (!glyph || glyph.width <= 0) return bitmap.measureGlyph(ch, style);
-      const scale = style.size / atlas.size / ppu;
+      const cell = text2DMsdfGlyphCell(atlas, glyph, style);
+      const width = cell.width / ppu, height = cell.height / ppu;
+      // The field's margin around the ink: half the distance range on each side.
+      const margin = Math.min(height / 2, atlas.distanceRange / 2 * cell.texel / ppu);
       return {
-        width: glyph.width * scale, height: glyph.height * scale, bearingX: glyph.xoffset * scale, bearingY: -glyph.yoffset * scale,
-        advance: glyph.xadvance * scale, source: "msdf",
+        width, height, bearingX: cell.centerX / ppu - width / 2, bearingY: cell.centerY / ppu,
+        advance: cell.advance / ppu, lineHeight: cell.lineHeight / ppu, baseline: cell.baseline / ppu, source: "msdf",
+        inkBounds: { top: height / 2 - margin, bottom: margin - height / 2 },
         uvs: { u0: glyph.x / atlas.scaleW, v0: 1 - (glyph.y + glyph.height) / atlas.scaleH, u1: (glyph.x + glyph.width) / atlas.scaleW, v1: 1 - glyph.y / atlas.scaleH },
       };
     },
@@ -564,6 +639,8 @@ export function text2DGlyphMetrics(face: Text2DFontFace, pixelsPerUnit: number, 
 
 /** The fonts a host's texts resolve their faces from: CSS stacks and Pixel Sizes by Font guid, and the MSDF atlases of Fonts with both MSDF parts. */
 export type Text2DFontCatalog = {
+  /** The project's Default Font, which a text without a Font draws with (`text2DEffectiveFontGuid`). */
+  defaultFontGuid?: string | null;
   fontCssStack?: string;
   fontCssStackByGuid?: ReadonlyMap<string, string>;
   fontPixelSize?: number;
@@ -581,8 +658,10 @@ export function resolveText2DFontFace(parsed: Pick<Text2DProperties, "fontAssetG
   const stack = named?.trim() ? named : catalog?.fontCssStack?.trim() || DEFAULT_TEXT2D_FONT_STACK;
   const size = named?.trim() ? catalog?.fontPixelSizeByGuid?.get(guid!) ?? 0 : catalog?.fontPixelSize ?? 0;
   const pixelSize = Number.isInteger(size) && size > 0 ? size : 0;
-  // A pixel font draws its own bitmap glyphs: a distance field would round them.
-  const msdf = !pixelSize && parsed.renderer === "msdf" && guid ? catalog?.msdfAtlas?.(guid) ?? null : null;
+  // A pixel font draws its own bitmap glyphs: a distance field would round them. A text without a Font draws the
+  // Default Font's atlas, as it draws the Default Font's stack.
+  const atlasGuid = text2DEffectiveFontGuid(guid, catalog?.defaultFontGuid);
+  const msdf = !pixelSize && parsed.renderer === "msdf" && atlasGuid ? catalog?.msdfAtlas?.(atlasGuid) ?? null : null;
   return { stack, pixelSize, msdf };
 }
 
@@ -737,7 +816,7 @@ export function text2DGlyphRequests(faces: Iterable<{ stack: string; pixelSize: 
 }
 
 /** An MSDF atlas's glyphs as plain numbers: per glyph `id, x, y, width, height, xoffset, yoffset, xadvance`. */
-export type Text2DPackedMsdfAtlas = { size: number; scaleW: number; scaleH: number; glyphs: number[] };
+export type Text2DPackedMsdfAtlas = Omit<Text2DMsdfAtlas, "chars"> & { glyphs: number[] };
 
 /**
  * What Play's game worker lays 2D Text out with, measured by the host that draws it at load: the Fonts' CSS stacks and
@@ -745,6 +824,8 @@ export type Text2DPackedMsdfAtlas = { size: number; scaleW: number; scaleH: numb
  * measurements of every face (`Text2DFontMetricsTable`). Plain data: it crosses to the worker in a control.
  */
 export type Text2DLayoutFonts = {
+  /** The project's Default Font (`Text2DFontCatalog.defaultFontGuid`); null without one. */
+  fontDefaultGuid: string | null;
   fontCssStack: string;
   fontCssStackByGuid: Record<string, string>;
   fontPixelSize: number;
@@ -756,7 +837,8 @@ export type Text2DLayoutFonts = {
 export function packText2DMsdfAtlas(atlas: Text2DMsdfAtlas): Text2DPackedMsdfAtlas {
   const glyphs: number[] = [];
   for (const [id, glyph] of atlas.chars) glyphs.push(id, glyph.x, glyph.y, glyph.width, glyph.height, glyph.xoffset, glyph.yoffset, glyph.xadvance);
-  return { size: atlas.size, scaleW: atlas.scaleW, scaleH: atlas.scaleH, glyphs };
+  const { size, scaleW, scaleH, distanceRange, lineHeight, base } = atlas;
+  return { size, scaleW, scaleH, distanceRange, lineHeight, base, glyphs };
 }
 
 export function unpackText2DMsdfAtlas(packed: Text2DPackedMsdfAtlas): Text2DMsdfAtlas {
@@ -765,13 +847,15 @@ export function unpackText2DMsdfAtlas(packed: Text2DPackedMsdfAtlas): Text2DMsdf
     const [id, x, y, width, height, xoffset, yoffset, xadvance] = packed.glyphs.slice(at, at + 8) as [number, number, number, number, number, number, number, number];
     chars.set(id, { x, y, width, height, xoffset, yoffset, xadvance });
   }
-  return { size: packed.size, scaleW: packed.scaleW, scaleH: packed.scaleH, chars };
+  const { size, scaleW, scaleH, distanceRange, lineHeight, base } = packed;
+  return { size, scaleW, scaleH, distanceRange, lineHeight, base, chars };
 }
 
 /** A font catalog answering from measured layout fonts (MSDF atlases unpacked once). */
 export function text2DLayoutFontCatalog(fonts: Text2DLayoutFonts): Text2DFontCatalog {
   const atlases = new Map<string, Text2DMsdfAtlas>();
   return {
+    defaultFontGuid: fonts.fontDefaultGuid,
     fontCssStack: fonts.fontCssStack,
     fontCssStackByGuid: new Map(Object.entries(fonts.fontCssStackByGuid)),
     fontPixelSize: fonts.fontPixelSize,
@@ -788,6 +872,7 @@ export function text2DLayoutFontCatalog(fonts: Text2DLayoutFonts): Text2DFontCat
 
 /** `into` with `addition`'s Fonts and glyphs added (a later load's stacks win); `into` is changed in place and returned. */
 export function mergeText2DLayoutFonts(into: Text2DLayoutFonts, addition: Text2DLayoutFonts): Text2DLayoutFonts {
+  into.fontDefaultGuid = addition.fontDefaultGuid;
   into.fontCssStack = addition.fontCssStack || into.fontCssStack;
   into.fontPixelSize = addition.fontPixelSize;
   Object.assign(into.fontCssStackByGuid, addition.fontCssStackByGuid);
