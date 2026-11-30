@@ -12,7 +12,7 @@ describe("stripEditorOnlyFields", () => {
       version: 3,
       script: { nodes: [{ id: "n" }] },
       folders: [{ id: "f", name: "Props" }],
-      settings: { gravity: [0, -9.8, 0], grid: { tileSize: 1 }, editorJoystickEnabled: true, showNavmesh: false, foliageGroups: [{ id: "g", models: [] }] },
+      settings: { gravity: [0, -9.8, 0], grid: { tileSize: 1 }, showNavmesh: false, foliageGroups: [{ id: "g", models: [] }] },
       actors: [{
         id: "a", folderId: "f", prefabGuid: "p", locked: true, suppressedComponentSourceIds: ["s"],
         components: [{ id: "c", classId: "MeshComponent", sourceId: "s2", overrideKeys: ["meshKind"], properties: { assetGuid: "m" } }],

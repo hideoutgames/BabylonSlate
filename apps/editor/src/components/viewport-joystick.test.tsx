@@ -2,8 +2,9 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ViewportMode } from "@haptic/core";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
-import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
+import { receiveActiveAppSettingsUpdate, updateAppSettings } from "../context/app-settings-context";
 import { SceneEditingProvider, useSceneEditing } from "../context/scene-editing-context";
+import { patchEngineViewportPrefs } from "../lib/viewport-engine-prefs";
 import { ViewportJoystickOverlay } from "./viewport-joystick";
 
 let controls: ReturnType<typeof useSceneEditing>;
@@ -28,9 +29,12 @@ describe("ViewportJoystickOverlay", () => {
     // jsdom has no pointer capture.
     HTMLElement.prototype.setPointerCapture = () => {};
   });
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
-    receiveActiveAppSettingsUpdate({ viewportDisableJoystickIn2D: true });
+    await updateAppSettings((settings) => {
+      settings.viewportJoystickEnabled = true;
+      settings.viewportDisableJoystickIn2D = true;
+    });
   });
 
   it("hides the stick in 2D and shows it in 3D while Disable Joystick In 2D Views is on", () => {
@@ -52,16 +56,26 @@ describe("ViewportJoystickOverlay", () => {
     expect(stick()).toBeNull();
   });
 
-  it("shows no stick in 2D or 3D while the viewport's Joystick is off", () => {
-    receiveActiveAppSettingsUpdate({ viewportDisableJoystickIn2D: false });
-    renderOverlay("3d");
-    act(() => controls.setJoystickEnabled(false));
-    expect(stick()).toBeNull();
-    act(() => controls.setViewportMode("2d"));
-    expect(stick()).toBeNull();
+  it("follows the Joystick Engine Setting in every open viewport, in 2D and 3D", async () => {
+    await updateAppSettings((settings) => {
+      settings.viewportDisableJoystickIn2D = false;
+    });
+    render(<>
+      <SceneEditingProvider initialViewportMode="3d"><ViewportJoystickOverlay onFly={() => {}} /></SceneEditingProvider>
+      <SceneEditingProvider initialViewportMode="2d"><ViewportJoystickOverlay onFly={() => {}} /></SceneEditingProvider>
+    </>);
+    expect(screen.queryAllByTestId("viewport-joystick")).toHaveLength(2);
+    // The toolbar's Viewport Settings > Joystick writes the setting this way.
+    await act(() => patchEngineViewportPrefs({ viewportJoystickEnabled: false }));
+    expect(screen.queryAllByTestId("viewport-joystick")).toHaveLength(0);
+    await act(() => patchEngineViewportPrefs({ viewportJoystickEnabled: true }));
+    expect(screen.queryAllByTestId("viewport-joystick")).toHaveLength(2);
   });
 
-  it("ends a held drag when the viewport switches to 2D", () => {
+  it.each([
+    ["the viewport switches to 2D", () => controls.setViewportMode("2d")],
+    ["the Joystick is turned off", () => receiveActiveAppSettingsUpdate({ viewportJoystickEnabled: false })],
+  ])("ends a held drag when %s", (_case, hide) => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     try {
       const onFly = vi.fn();
@@ -71,7 +85,7 @@ describe("ViewportJoystickOverlay", () => {
       expect(onActiveChange).toHaveBeenLastCalledWith(true);
       act(() => vi.advanceTimersByTime(100));
       expect(onFly).toHaveBeenCalled();
-      act(() => controls.setViewportMode("2d"));
+      act(hide);
       expect(stick()).toBeNull();
       expect(onActiveChange).toHaveBeenLastCalledWith(false);
       onFly.mockClear();

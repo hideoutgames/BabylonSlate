@@ -41,7 +41,6 @@ const harness = vi.hoisted(() => ({
   snapEnabled: false,
   setSnapEnabled: vi.fn(),
   joystickEnabled: false,
-  setJoystickEnabled: vi.fn(),
   gridVisible: true,
   setGridVisible: vi.fn(),
   navmeshVisible: false,
@@ -86,6 +85,7 @@ vi.mock("../lib/viewport-engine-prefs", async (importOriginal) => ({
     editorTextureLodEnabled: true,
     editorTextureLodQuality: 1,
     showFps: false,
+    joystickEnabled: harness.joystickEnabled,
   }),
 }));
 
@@ -97,8 +97,6 @@ vi.mock("../context/scene-editing-context", () => ({
     setGizmoSpace: harness.setGizmoSpace,
     snapEnabled: harness.snapEnabled,
     setSnapEnabled: harness.setSnapEnabled,
-    joystickEnabled: harness.joystickEnabled,
-    setJoystickEnabled: harness.setJoystickEnabled,
     gridVisible: harness.gridVisible,
     setGridVisible: harness.setGridVisible,
     navmeshVisible: harness.navmeshVisible,
@@ -157,7 +155,6 @@ beforeEach(() => {
   harness.patchPrefs.mockClear();
   harness.setGizmoTool.mockClear();
   harness.setSnapEnabled.mockClear();
-  harness.setJoystickEnabled.mockClear();
   harness.setGridVisible.mockClear();
   harness.setNavmeshVisible.mockClear();
   harness.setCollisionsVisible.mockClear();
@@ -673,6 +670,17 @@ describe("ViewportToolbar", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(toggle);
     expect(harness.patchPrefs).toHaveBeenCalledWith({ viewportShowFps: true });
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("shows and writes the Joystick Engine Setting, never the scene document", () => {
+    harness.joystickEnabled = true;
+    renderToolbar();
+    fireEvent.click(screen.getByTestId("viewport-settings"));
+    const toggle = screen.getByTestId("gizmo-joystick-toggle");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(harness.patchPrefs).toHaveBeenCalledWith({ viewportJoystickEnabled: false });
     expect(harness.applySceneChange).not.toHaveBeenCalled();
   });
 

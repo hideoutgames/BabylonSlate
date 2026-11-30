@@ -16,6 +16,7 @@ export function useEditorViewportPrefs(): {
   editorTextureLodEnabled: boolean;
   editorTextureLodQuality: number;
   showFps: boolean;
+  joystickEnabled: boolean;
 } {
   const { settings } = useAppSettings();
 
@@ -32,6 +33,7 @@ export function useEditorViewportPrefs(): {
     editorTextureLodEnabled: settings.editorTextureLodEnabled,
     editorTextureLodQuality: settings.editorTextureLodQuality,
     showFps: settings.viewportShowFps,
+    joystickEnabled: settings.viewportJoystickEnabled,
   };
 }
 
@@ -42,6 +44,7 @@ export async function patchEngineViewportPrefs(patch: {
   viewportSnapRotateDeg?: number;
   viewportSnapScale?: number;
   viewportShowFps?: boolean;
+  viewportJoystickEnabled?: boolean;
 }): Promise<void> {
   await updateActiveViewportPrefs(patch);
 }

@@ -286,15 +286,21 @@ describe("EngineSettingsForm viewport", () => {
     );
     expect((view.getByLabelText("Placement Trace Distance") as HTMLInputElement).disabled).toBe(true);
   });
-  it("lists Disable Joystick In 2D Views on by default under Camera Speed and writes the choice", () => {
+  it("lists Joystick and then Disable Joystick In 2D Views, both on, the latter editable only while Joystick is on", () => {
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="viewport" />);
-    const toggle = view.getByRole("switch", { name: "Disable Joystick In 2D Views" });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    const joystick = view.getByRole("switch", { name: "Joystick" });
+    const in2D = view.getByRole("switch", { name: "Disable Joystick In 2D Views" });
+    expect([joystick.getAttribute("aria-checked"), in2D.getAttribute("aria-checked")]).toEqual(["true", "true"]);
     const rows = Array.from(view.container.querySelectorAll("[data-testid^='setting-']"), (row) => row.getAttribute("data-testid"));
-    expect(rows.indexOf("setting-disable-joystick-2d")).toBe(rows.indexOf("setting-fly-speed") + 1);
-    fireEvent.click(toggle);
+    const at = rows.indexOf("setting-viewport-joystick");
+    expect(rows.slice(at - 1, at + 2)).toEqual(["setting-fly-speed", "setting-viewport-joystick", "setting-disable-joystick-2d"]);
+    fireEvent.click(in2D);
     expect(onChange).toHaveBeenCalledWith({ viewportDisableJoystickIn2D: false });
+    fireEvent.click(joystick);
+    expect(onChange).toHaveBeenCalledWith({ viewportJoystickEnabled: false });
+    view.rerender(<EngineSettingsForm settings={{ ...defaultEngineSettings(), viewportJoystickEnabled: false }} onChange={onChange} categoryId="viewport" />);
+    expect(view.getByRole("switch", { name: "Disable Joystick In 2D Views" }).hasAttribute("data-disabled")).toBe(true);
   });
   it("stacks new 2D actors nowhere by default and writes the chosen hosts", async () => {
     const onChange = vi.fn();

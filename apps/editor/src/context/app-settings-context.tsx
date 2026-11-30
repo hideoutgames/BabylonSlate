@@ -136,6 +136,7 @@ export function updateActiveViewportPrefs(
     | "viewportSnapRotateDeg"
     | "viewportSnapScale"
     | "viewportShowFps"
+    | "viewportJoystickEnabled"
   >,
 ): Promise<void> {
   return activeOwner.update((settings) => Object.assign(settings, patch));
@@ -249,6 +250,11 @@ export function useCompactMode(): boolean {
 /** Accessibility **Viewport Zoom Buttons**; re-renders only when it changes. */
 export function useViewportZoomButtons(): boolean {
   return useSettingSelector((settings) => settings.viewportZoomButtons);
+}
+
+/** Viewport **Joystick** (Engine Settings and every viewport's Viewport Settings menu); re-renders only when it changes. */
+export function useViewportJoystickEnabled(): boolean {
+  return useSettingSelector((settings) => settings.viewportJoystickEnabled);
 }
 
 /** Viewport **Disable Joystick In 2D Views**; re-renders only when it changes. */

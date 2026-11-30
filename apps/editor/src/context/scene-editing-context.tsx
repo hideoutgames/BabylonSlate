@@ -58,8 +58,6 @@ export interface SceneEditingContextValue {
   setGizmoSpace: (space: GizmoSpace) => void;
   snapEnabled: boolean;
   setSnapEnabled: (enabled: boolean) => void;
-  joystickEnabled: boolean;
-  setJoystickEnabled: (enabled: boolean) => void;
   gridVisible: boolean;
   setGridVisible: (visible: boolean) => void;
   /** Live viewport navmesh overlay; persisted via `settings.showNavmesh`. */
@@ -132,7 +130,6 @@ export function SceneEditingProvider({
   initialViewportShadingMode = "pbr",
   documentViewportMode,
   documentSnapEnabled,
-  documentJoystickEnabled,
   documentGridVisible,
   documentNavmeshVisible,
   initialOverlayLayoutOptions = null,
@@ -151,8 +148,6 @@ export function SceneEditingProvider({
   documentViewportMode?: ViewportMode;
   /** When the scene document's grid.snapEnabled changes, sync the toolbar toggle. */
   documentSnapEnabled?: boolean;
-  /** When the scene document's editorJoystickEnabled changes, sync the toolbar. */
-  documentJoystickEnabled?: boolean;
   /** When the scene document's grid.showGrid changes, sync the toolbar toggle. */
   documentGridVisible?: boolean;
   /** When the scene document's showNavmesh changes, sync the toolbar toggle. */
@@ -164,9 +159,6 @@ export function SceneEditingProvider({
   const [gizmoSpace, setGizmoSpace] = useState<GizmoSpace>("world");
   const [snapEnabled, setSnapEnabled] = useState(
     documentSnapEnabled ?? false,
-  );
-  const [joystickEnabled, setJoystickEnabled] = useState(
-    documentJoystickEnabled ?? true,
   );
   const [gridVisible, setGridVisible] = useState(
     documentGridVisible ?? true,
@@ -200,11 +192,6 @@ export function SceneEditingProvider({
     if (documentSnapEnabled === undefined) return;
     setSnapEnabled(documentSnapEnabled);
   }, [documentSnapEnabled]);
-
-  useEffect(() => {
-    if (documentJoystickEnabled === undefined) return;
-    setJoystickEnabled(documentJoystickEnabled);
-  }, [documentJoystickEnabled]);
 
   useEffect(() => {
     if (documentGridVisible === undefined) return;
@@ -292,8 +279,6 @@ export function SceneEditingProvider({
       setGizmoSpace,
       snapEnabled,
       setSnapEnabled,
-      joystickEnabled,
-      setJoystickEnabled,
       gridVisible,
       setGridVisible,
       navmeshVisible,
@@ -326,7 +311,6 @@ export function SceneEditingProvider({
       gizmoSpace,
       gizmoTool,
       gridVisible,
-      joystickEnabled,
       loadEditorCameraPose,
       navmeshVisible,
       collisionsVisible,

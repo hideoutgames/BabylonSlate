@@ -258,7 +258,6 @@ vi.mock("../context/scene-editing-context", () => ({
     gizmoSpace: viewportState.space,
     snapEnabled: false,
     viewportMode: viewportState.mode,
-    joystickEnabled: false,
     gridVisible: true,
     saveEditorCameraPose: vi.fn(),
     loadEditorCameraPose: vi.fn(() => null),

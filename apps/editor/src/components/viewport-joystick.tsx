@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_FLY_SPEED } from "@haptic/render";
 import { cn } from "@haptic/ui/lib/utils";
-import { useDisableJoystickIn2D } from "../context/app-settings-context";
+import { useDisableJoystickIn2D, useViewportJoystickEnabled } from "../context/app-settings-context";
 import { useSceneEditing } from "../context/scene-editing-context";
 import {
   joystickValueFromPointer,
@@ -18,14 +18,15 @@ export interface ViewportJoystickProps {
 }
 
 /**
- * The editor camera stick in its viewport corner, while the viewport's
- * Joystick is on and, with **Disable Joystick In 2D Views**, the viewport
+ * The editor camera stick in its viewport corner, while the Joystick Engine
+ * Setting is on and, with **Disable Joystick In 2D Views**, the viewport
  * shows 3D (Scene Layer viewports are always 2D). Hiding it unmounts the
  * stick, which ends a held drag: the fly loop stops and `onActiveChange(false)`
  * releases the render lease.
  */
 export function ViewportJoystickOverlay(props: ViewportJoystickProps) {
-  const { joystickEnabled, viewportMode } = useSceneEditing();
+  const { viewportMode } = useSceneEditing();
+  const joystickEnabled = useViewportJoystickEnabled();
   const disableIn2D = useDisableJoystickIn2D();
   if (!joystickEnabled || (disableIn2D && viewportMode === "2d")) return null;
   return (

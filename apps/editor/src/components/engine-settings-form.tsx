@@ -521,12 +521,24 @@ export function EngineSettingsForm({
             />
           </Field>
           <Field orientation="horizontal" className="settings-field">
-            <LabelHint hint="Viewports with Joystick on hide it while they show 2D, including Scene Layers, and show it again in 3D.">
+            <LabelHint hint="An on-screen stick in every editor viewport that flies the camera. Each viewport's Viewport Settings menu turns it on and off too.">
+              <FieldLabel htmlFor="setting-viewport-joystick">Joystick</FieldLabel>
+            </LabelHint>
+            <Switch
+              id="setting-viewport-joystick"
+              data-testid="setting-viewport-joystick"
+              checked={settings.viewportJoystickEnabled}
+              onCheckedChange={(viewportJoystickEnabled) => void onChange({ viewportJoystickEnabled })}
+            />
+          </Field>
+          <Field orientation="horizontal" className="settings-field settings-field-dependent">
+            <LabelHint hint="Hides the Joystick while a viewport shows 2D, including Scene Layers, and shows it again in 3D.">
               <FieldLabel htmlFor="setting-disable-joystick-2d">Disable Joystick In 2D Views</FieldLabel>
             </LabelHint>
             <Switch
               id="setting-disable-joystick-2d"
               data-testid="setting-disable-joystick-2d"
+              disabled={!settings.viewportJoystickEnabled}
               checked={settings.viewportDisableJoystickIn2D}
               onCheckedChange={(viewportDisableJoystickIn2D) => void onChange({ viewportDisableJoystickIn2D })}
             />

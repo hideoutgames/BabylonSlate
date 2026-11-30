@@ -31,8 +31,7 @@ import { pixelMatchedDesignFrame } from "./pixel-matched-camera";
  * Z looking toward +Z because Babylon is left-handed.
  *
  * v3 adds `settings.physicsWorld` (`"3d"` | `"2d"`). Older documents default
- * from `viewportMode` on normalize. `editorJoystickEnabled` is additive on v3
- * (missing keys normalize to true). `grid.showGrid` is additive (missing keys
+ * from `viewportMode` on normalize. `grid.showGrid` is additive (missing keys
  * normalize to true so older scenes keep the editor grid). `showNavmesh` is
  * additive (missing keys normalize to false). Fog color/start/end,
  * `environmentTextureGuid` and `environmentSource` are additive on v3 (missing
@@ -210,8 +209,6 @@ export interface SceneSettings {
   cameraBounds2D: SceneCameraBounds2D;
   /** Where the Layer Camera starts: the XY centre of its view and of the orange outline. */
   cameraLocation2D: [number, number];
-  /** Editor viewport on-screen stick for flying/panning the camera. */
-  editorJoystickEnabled: boolean;
   /** Editor viewport navmesh debug overlay. Missing keys normalize to false. */
   showNavmesh: boolean;
   /**
@@ -336,7 +333,6 @@ export function createDefaultSceneSettings(
     },
     cameraBounds2D: { width: 16, height: 9 },
     cameraLocation2D: [0, 0],
-    editorJoystickEnabled: true,
     showNavmesh: false,
     postProcessStack: [],
     sceneLayers: [],
@@ -786,7 +782,6 @@ export function normalizeSceneSettings(
           : defaults.cameraBounds2D.height,
     },
     cameraLocation2D: normalizeCameraLocation2D(source.cameraLocation2D),
-    editorJoystickEnabled: source.editorJoystickEnabled !== false,
     showNavmesh: source.showNavmesh === true,
     postProcessStack: normalizeScenePostProcessStack(source.postProcessStack),
     sceneLayers: normalizeSceneLayerSpawnList(source.sceneLayers),

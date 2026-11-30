@@ -84,7 +84,6 @@ describe("scene schema", () => {
     expect(scene.settings.grid.tileSubdivisions).toBe(4);
     expect(scene.settings.grid.showGrid).toBe(true);
     expect(scene.settings.cameraBounds2D).toEqual({ width: 16, height: 9 });
-    expect(scene.settings.editorJoystickEnabled).toBe(true);
     expect(scene.settings.showNavmesh).toBe(false);
     expect(scene.settings.sceneLayers).toEqual([]);
   });
@@ -301,20 +300,9 @@ describe("scene schema", () => {
     ).toBe(true);
   });
 
-  it("normalizes editorJoystickEnabled to true unless explicitly false", () => {
-    expect(normalizeScene({}).settings.editorJoystickEnabled).toBe(true);
-    expect(
-      normalizeScene({ settings: { editorJoystickEnabled: true } }).settings
-        .editorJoystickEnabled,
-    ).toBe(true);
-    expect(
-      normalizeScene({ settings: { editorJoystickEnabled: "yes" } }).settings
-        .editorJoystickEnabled,
-    ).toBe(true);
-    expect(
-      normalizeScene({ settings: { editorJoystickEnabled: false } }).settings
-        .editorJoystickEnabled,
-    ).toBe(false);
+  it("keeps no editor Joystick choice in scene settings: it is an Engine Setting", () => {
+    expect(createDefaultScene().settings).not.toHaveProperty("editorJoystickEnabled");
+    expect(normalizeScene({ settings: { editorJoystickEnabled: false } }).settings).not.toHaveProperty("editorJoystickEnabled");
   });
 
   it("keeps the navmesh overlay off unless showNavmesh is explicitly true", () => {
