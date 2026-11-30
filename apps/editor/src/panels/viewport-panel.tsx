@@ -44,7 +44,7 @@ import { usePlay } from "../context/play-context";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
 import { useExtensionMenuItems } from "../components/use-extension-menu-items";
-import { ViewportJoystick } from "../components/viewport-joystick";
+import { ViewportJoystickOverlay } from "../components/viewport-joystick";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLoadingDialog } from "../components/scene-loading-dialog";
 import { isTestModeEnabled } from "@haptic/vfs";
@@ -103,7 +103,6 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const activeDocumentId = useActiveDocumentId();
   const {
     selectedActorIds,
-    joystickEnabled,
     setFrameActorHandler,
     setViewportDropApi,
     setOverlayLayoutOptions,
@@ -750,30 +749,24 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
           className="pointer-events-none h-[180px] w-[320px] shrink-0 rounded-md border border-border bg-black object-contain"
         />
       </div>
-      {joystickEnabled ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-start p-4">
-          <div className="pointer-events-auto">
-            <ViewportJoystick
-              speed={flySpeed}
-              onFly={(forward, right) => {
-                const navigation = engineRef.current?.editor?.navigation;
-                if (navigation) applyViewportJoystickSteer(navigation, forward, right);
-              }}
-              onActiveChange={(active) => {
-                const scheduler = engineRef.current?.scheduler;
-                if (!scheduler) return;
-                if (active) {
-                  joystickLeaseRef.current ??=
-                    scheduler.acquireContinuous("viewport-joystick");
-                } else {
-                  joystickLeaseRef.current?.();
-                  joystickLeaseRef.current = null;
-                }
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
+      <ViewportJoystickOverlay
+        speed={flySpeed}
+        onFly={(forward, right) => {
+          const navigation = engineRef.current?.editor?.navigation;
+          if (navigation) applyViewportJoystickSteer(navigation, forward, right);
+        }}
+        onActiveChange={(active) => {
+          const scheduler = engineRef.current?.scheduler;
+          if (!scheduler) return;
+          if (active) {
+            joystickLeaseRef.current ??=
+              scheduler.acquireContinuous("viewport-joystick");
+          } else {
+            joystickLeaseRef.current?.();
+            joystickLeaseRef.current = null;
+          }
+        }}
+      />
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
       <SceneLoadingDialog
         open={sceneLoad.open}

@@ -25,7 +25,7 @@ import {
 import { isTestModeEnabled } from "@haptic/vfs";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
-import { ViewportJoystick } from "../components/viewport-joystick";
+import { ViewportJoystickOverlay } from "../components/viewport-joystick";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLayerActorFrameControls } from "../components/scene-layer-actor-frame-controls";
 import { usePrefabEditing } from "../context/prefab-editing-context";
@@ -227,7 +227,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     gizmoSpace,
     snapEnabled,
     viewportMode,
-    joystickEnabled,
     gridVisible,
     saveEditorCameraPose,
     loadEditorCameraPose,
@@ -829,30 +828,24 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           className="pointer-events-none h-[180px] w-[320px] shrink-0 rounded-md border border-border bg-black object-contain"
         />
       </div>
-      {joystickEnabled ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-start p-4">
-          <div className="pointer-events-auto">
-            <ViewportJoystick
-              speed={flySpeed}
-              onFly={(forward, right) => {
-                const camera = engineRef.current?.editor?.camera;
-                if (camera) applyViewportJoystickSteer(camera, forward, right);
-              }}
-              onActiveChange={(active) => {
-                const scheduler = engineRef.current?.scheduler;
-                if (!scheduler) return;
-                if (active) {
-                  joystickLeaseRef.current ??=
-                    scheduler.acquireContinuous("viewport-joystick");
-                } else {
-                  joystickLeaseRef.current?.();
-                  joystickLeaseRef.current = null;
-                }
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
+      <ViewportJoystickOverlay
+        speed={flySpeed}
+        onFly={(forward, right) => {
+          const camera = engineRef.current?.editor?.camera;
+          if (camera) applyViewportJoystickSteer(camera, forward, right);
+        }}
+        onActiveChange={(active) => {
+          const scheduler = engineRef.current?.scheduler;
+          if (!scheduler) return;
+          if (active) {
+            joystickLeaseRef.current ??=
+              scheduler.acquireContinuous("viewport-joystick");
+          } else {
+            joystickLeaseRef.current?.();
+            joystickLeaseRef.current = null;
+          }
+        }}
+      />
     </div>
   );
 }

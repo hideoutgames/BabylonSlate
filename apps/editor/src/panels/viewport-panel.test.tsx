@@ -226,7 +226,7 @@ vi.mock("../components/viewport-toolbar", () => ({
 }));
 
 vi.mock("../components/viewport-joystick", () => ({
-  ViewportJoystick: () => null,
+  ViewportJoystickOverlay: () => null,
 }));
 
 vi.mock("../lib/viewport-render-gate", () => ({

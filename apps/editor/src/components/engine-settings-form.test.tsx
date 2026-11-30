@@ -286,6 +286,16 @@ describe("EngineSettingsForm viewport", () => {
     );
     expect((view.getByLabelText("Placement Trace Distance") as HTMLInputElement).disabled).toBe(true);
   });
+  it("lists Disable Joystick In 2D Views on by default under Camera Speed and writes the choice", () => {
+    const onChange = vi.fn();
+    const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="viewport" />);
+    const toggle = view.getByRole("switch", { name: "Disable Joystick In 2D Views" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    const rows = Array.from(view.container.querySelectorAll("[data-testid^='setting-']"), (row) => row.getAttribute("data-testid"));
+    expect(rows.indexOf("setting-disable-joystick-2d")).toBe(rows.indexOf("setting-fly-speed") + 1);
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith({ viewportDisableJoystickIn2D: false });
+  });
   it("stacks new 2D actors nowhere by default and writes the chosen hosts", async () => {
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="viewport" />);

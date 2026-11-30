@@ -251,6 +251,11 @@ export function useViewportZoomButtons(): boolean {
   return useSettingSelector((settings) => settings.viewportZoomButtons);
 }
 
+/** Viewport **Disable Joystick In 2D Views**; re-renders only when it changes. */
+export function useDisableJoystickIn2D(): boolean {
+  return useSettingSelector((settings) => settings.viewportDisableJoystickIn2D);
+}
+
 /** Debug Mode Engine Setting; re-renders only when it changes. */
 export function useDebugMode(): boolean {
   return useSettingSelector((settings) => settings.debugMode);
