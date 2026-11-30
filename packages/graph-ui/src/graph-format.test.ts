@@ -2066,3 +2066,242 @@ describe("formatGraphNodes on a loop with branches sharing inputs", () => {
     expect(again.nodes).toEqual(knotted.nodes);
   });
 });
+
+// A delegate wire runs from a custom event's Output Delegate (a `delegate` data pin in its title bar)
+// into a delegate input: Bind Event To <Dispatcher>'s Event, as `flow.dispatcher.bind` declares it.
+const beginPlay = (id: string, x: number, y: number) => editorCard(id, x, y, [[null, "execOut"]], { exec: ["execOut"] });
+function bindEvent(id: string, x: number, y: number): FormatNode {
+  const card = editorCard(id, x, y, [["execIn", "execOut"], ["target", null], ["event", null]], { exec: ["execIn", "execOut"] });
+  return {
+    ...card,
+    pins: card.pins!.map((entry) =>
+      entry.id === "target"
+        ? { ...entry, type: { kind: "objectRef", classId: "Actor" } }
+        : entry.id === "event"
+          ? { ...entry, type: { kind: "delegate", inputs: [] } }
+          : entry,
+    ),
+  };
+}
+const eventAt = (id: string, x: number, y: number): FormatNode => ({ ...customEvent(id), position: { x, y } });
+const bind = (event: string, binder: string) => link(event, "OutputDelegate", binder, "event");
+
+describe("formatGraphNodes on an event bound through a delegate", () => {
+  // Event Begin Play → Bind Event To On Damaged (Event ← On Hit's Output Delegate). On Hit → Print
+  // String → Print String. Every node starts scattered.
+  const nodes: FormatNode[] = [
+    beginPlay("begin", 0, 0),
+    bindEvent("bind", 900, 700),
+    eventAt("onHit", 1500, -400),
+    printString("print1", -600, 900),
+    printString("print2", 2200, 1600),
+  ];
+  const edges: FormatEdge[] = [
+    link("begin", "execOut", "bind", "execIn"),
+    bind("onHit", "bind"),
+    link("onHit", "execOut", "print1", "execIn"),
+    link("print1", "execOut", "print2", "execIn"),
+  ];
+
+  it("lays the bound event's chain out as its own row directly below its binder's row", () => {
+    const next = layout(nodes, edges, ["begin"]);
+    // Bind continues Begin Play's row; On Hit ends a column gap before Bind, so the delegate wire runs
+    // left to right into Event, one row gap below Bind (52 + 3 × 44 = 184 high).
+    expect(pos(next, "bind")).toEqual({ x: 320 + FORMAT_GAP_X, y: 0 });
+    expect(pos(next, "onHit")).toEqual({ x: 440 - FORMAT_GAP_X - 328, y: 184 + ROW_GAP });
+    // Its chain runs on along that row, each exec input level with On Hit's Then (75 below its top).
+    expect(pos(next, "print1")).toEqual({ x: -8 + 328 + FORMAT_GAP_X, y: 280 + 75 - 69 });
+    expect(pos(next, "print2")).toEqual({ x: 440 + 320 + FORMAT_GAP_X, y: 286 });
+    expectNoBoxOverlaps(next);
+  });
+
+  it("formats the same with nothing selected, and again changes nothing", () => {
+    const selected = formatGraphNodes(nodes, edges, ["begin"], { insertKnots: true });
+    const whole = formatGraphNodes(nodes, edges, [], { insertKnots: true });
+    expect(whole).toEqual(selected);
+    const knotted = withKnots(selected, edges);
+    expectWiresClear(knotted.nodes, knotted.edges);
+    expectNoBoxOverlaps(knotted.nodes);
+    const again = formatGraphNodes(knotted.nodes, knotted.edges, [], { insertKnots: true });
+    expect(again.knots).toEqual([]);
+    expect(again.nodes).toEqual(knotted.nodes);
+  });
+
+  it("leaves the bound chain where it is when the binder is not part of what is formatted", () => {
+    // Bind → After → Tail: selecting After formats only After's chain.
+    const withAfter = [...nodes, printString("after", 3000, 3000), printString("tail", 100, 3200)];
+    const wires = [...edges, link("bind", "execOut", "after", "execIn"), link("after", "execOut", "tail", "execIn")];
+    const next = layout(withAfter, wires, ["after"]);
+    for (const id of ["begin", "bind", "onHit", "print1", "print2"]) expect(pos(next, id)).toEqual(pos(withAfter, id));
+    expect(pos(next, "tail")).toEqual({ x: 3000 + 320 + FORMAT_GAP_X, y: 3000 });
+  });
+
+  it("formats the event alone from the event, without moving its binder", () => {
+    const next = layout(nodes, edges, ["onHit"]);
+    expect(pos(next, "onHit")).toEqual({ x: 1500, y: -400 });
+    expect(pos(next, "print1")).toEqual({ x: 1500 + 328 + FORMAT_GAP_X, y: -400 + 75 - 69 });
+    for (const id of ["begin", "bind"]) expect(pos(next, id)).toEqual(pos(nodes, id));
+  });
+
+  it("reads a Reroute knot on the delegate wire as the direct wire and moves it onto the new route", () => {
+    const knotted = [...nodes, { id: "knot", position: { x: 4000, y: 4000 }, pins: knotPins, reroute: true }];
+    const wires = [
+      ...edges.filter((edge) => edge.targetHandle !== "event"),
+      link("onHit", "OutputDelegate", "knot", "in"),
+      link("knot", "out", "bind", "event"),
+    ];
+    const next = formatGraphNodes(knotted, wires, ["begin"], { insertKnots: true }).nodes;
+    const direct = layout(nodes, edges, ["begin"]);
+    for (const id of ["begin", "bind", "onHit", "print1", "print2"]) expect(pos(next, id)).toEqual(pos(direct, id));
+    // The knot leaves its far spot for the wire's new route, between On Hit and Bind.
+    const knot = pos(next, "knot");
+    expect(knot.x).toBeGreaterThanOrEqual(pos(next, "onHit").x + 328);
+    expect(knot.x + REROUTE_KNOT_SIZE.width).toBeLessThanOrEqual(pos(next, "bind").x);
+  });
+
+  it("formats every bound event of a chain, each chain directly below what it binds, recursively", () => {
+    // Begin Play → Bind A (← On Hit) → Bind B (← On Death). On Hit → Print → Bind C (← On Land) →
+    // Print. On Death → Print. On Land → Print.
+    const graph: FormatNode[] = [
+      beginPlay("begin", 0, 0),
+      bindEvent("bindA", 700, 900),
+      bindEvent("bindB", 1400, -300),
+      eventAt("onHit", 2000, 2000),
+      printString("hitPrint", -800, 400),
+      bindEvent("bindC", 300, 2600),
+      printString("hitTail", 1800, 1800),
+      eventAt("onDeath", -500, -900),
+      printString("deathPrint", 2500, 0),
+      eventAt("onLand", 3000, 3000),
+      printString("landPrint", 100, 100),
+    ];
+    const wires: FormatEdge[] = [
+      link("begin", "execOut", "bindA", "execIn"),
+      link("bindA", "execOut", "bindB", "execIn"),
+      bind("onHit", "bindA"),
+      bind("onDeath", "bindB"),
+      link("onHit", "execOut", "hitPrint", "execIn"),
+      link("hitPrint", "execOut", "bindC", "execIn"),
+      bind("onLand", "bindC"),
+      link("bindC", "execOut", "hitTail", "execIn"),
+      link("onDeath", "execOut", "deathPrint", "execIn"),
+      link("onLand", "execOut", "landPrint", "execIn"),
+    ];
+    const result = formatGraphNodes(graph, wires, [], { insertKnots: true });
+    const next = result.nodes;
+    const at = (id: string) => pos(next, id);
+    // Each event ends a column gap before its binder, below it, and its chain runs right of it.
+    for (const [event, binder, first] of [["onHit", "bindA", "hitPrint"], ["onDeath", "bindB", "deathPrint"], ["onLand", "bindC", "landPrint"]] as const) {
+      expect(at(event).x + 328 + FORMAT_GAP_X, event).toBe(at(binder).x);
+      expect(at(event).y, event).toBeGreaterThan(at(binder).y + 184);
+      expect(at(first), first).toEqual({ x: at(event).x + 328 + FORMAT_GAP_X, y: at(event).y + 75 - 69 });
+    }
+    // On Hit's row comes first, right below Begin Play's; On Land's (bound in it) and On Death's
+    // (bound later in Begin Play's row) follow.
+    expect(at("onHit").y).toBe(184 + ROW_GAP);
+    expect(at("onLand").y).toBeGreaterThan(at("onHit").y);
+    expect(at("onDeath").y).toBeGreaterThan(at("onHit").y);
+    const knotted = withKnots(result, wires);
+    expectNoBoxOverlaps(knotted.nodes);
+    expectWiresClear(knotted.nodes, knotted.edges);
+    const again = formatGraphNodes(knotted.nodes, knotted.edges, [], { insertKnots: true });
+    expect(again.knots).toEqual([]);
+    expect(again.nodes).toEqual(knotted.nodes);
+  });
+
+  it("formats an event bound from two places once, below the first binder", () => {
+    const graph: FormatNode[] = [
+      beginPlay("begin", 0, 0),
+      bindEvent("bindA", 700, 900),
+      bindEvent("bindB", 1400, -300),
+      eventAt("onHit", 2000, 2000),
+      printString("hitPrint", -800, 400),
+    ];
+    const wires: FormatEdge[] = [
+      link("begin", "execOut", "bindA", "execIn"),
+      link("bindA", "execOut", "bindB", "execIn"),
+      bind("onHit", "bindA"),
+      bind("onHit", "bindB"),
+      link("onHit", "execOut", "hitPrint", "execIn"),
+    ];
+    const next = layout(graph, wires, []);
+    expect(pos(next, "onHit")).toEqual({ x: pos(next, "bindA").x - FORMAT_GAP_X - 328, y: 184 + ROW_GAP });
+    expect(pos(next, "hitPrint")).toEqual({ x: pos(next, "onHit").x + 328 + FORMAT_GAP_X, y: pos(next, "onHit").y + 6 });
+    expectNoBoxOverlaps(next);
+  });
+
+  it("formats an event that binds itself once, and stops", () => {
+    // On Hit → Print → Rebind (← On Hit): the delegate wire runs back into its own chain.
+    const graph: FormatNode[] = [
+      beginPlay("begin", 0, 0),
+      bindEvent("bind", 900, 700),
+      eventAt("onHit", 1500, -400),
+      printString("print1", -600, 900),
+      bindEvent("rebind", 50, 50),
+    ];
+    const wires: FormatEdge[] = [
+      link("begin", "execOut", "bind", "execIn"),
+      bind("onHit", "bind"),
+      link("onHit", "execOut", "print1", "execIn"),
+      link("print1", "execOut", "rebind", "execIn"),
+      bind("onHit", "rebind"),
+    ];
+    const next = layout(graph, wires, ["begin"]);
+    expect(pos(next, "onHit")).toEqual({ x: -8, y: 280 });
+    expect(pos(next, "rebind")).toEqual({ x: 880, y: 286 });
+    expectNoBoxOverlaps(next);
+    // From the event alone: its own Rebind binds it back, and it stays where it is.
+    const alone = layout(graph, wires, ["onHit"]);
+    expect(pos(alone, "onHit")).toEqual({ x: 1500, y: -400 });
+    expect(pos(alone, "rebind")).toEqual({ x: 1500 + 328 + FORMAT_GAP_X + 320 + FORMAT_GAP_X, y: -394 });
+  });
+
+  it("keeps a pure Create Event's delegate a parameter input, since it leads no chain", () => {
+    // Create Event (`flow.delegate.create`): Object in, a `delegate` Event out, no exec pins.
+    const card = editorCard("create", 2000, 2000, [["object", "event"]]);
+    const create = { ...card, pins: card.pins!.map((entry) => (entry.id === "event" ? { ...entry, type: { kind: "delegate", inputs: [] } } : entry)) };
+    const graph = [beginPlay("begin", 0, 0), bindEvent("bind", 900, 700), create];
+    const next = layout(graph, [link("begin", "execOut", "bind", "execIn"), link("create", "event", "bind", "event")], ["begin"]);
+    // Bind reserves its one-column block: Create Event sits in it, a column gap before Bind.
+    expect(pos(next, "bind").x).toBe(320 + FORMAT_GAP_X + 320 + FORMAT_GAP_X);
+    expect(pos(next, "create").x + 320 + FORMAT_GAP_X).toBe(pos(next, "bind").x);
+  });
+
+  it("binds through a knot that feeds two binders, the event a column gap before the knot", () => {
+    // On Hit → knot → Bind A's Event and Bind B's Event: the knot is Bind A's parameter.
+    const graph: FormatNode[] = [
+      beginPlay("begin", 0, 0),
+      bindEvent("bindA", 700, 900),
+      bindEvent("bindB", 1400, -300),
+      eventAt("onHit", 2000, 2000),
+      printString("hitPrint", -800, 400),
+      { id: "knot", position: { x: 4000, y: 4000 }, pins: knotPins, reroute: true },
+    ];
+    const wires: FormatEdge[] = [
+      link("begin", "execOut", "bindA", "execIn"),
+      link("bindA", "execOut", "bindB", "execIn"),
+      link("onHit", "OutputDelegate", "knot", "in"),
+      link("knot", "out", "bindA", "event"),
+      link("knot", "out", "bindB", "event"),
+      link("onHit", "execOut", "hitPrint", "execIn"),
+    ];
+    const next = layout(graph, wires, ["begin"]);
+    const knot = pos(next, "knot");
+    expect(knot.x).toBeLessThan(pos(next, "bindA").x);
+    expect(pos(next, "onHit").x + 328 + FORMAT_GAP_X).toBe(knot.x);
+    expect(pos(next, "onHit").y).toBeGreaterThan(knot.y);
+    expect(pos(next, "hitPrint")).toEqual({ x: pos(next, "onHit").x + 328 + FORMAT_GAP_X, y: pos(next, "onHit").y + 6 });
+    expectNoBoxOverlaps(next);
+  });
+
+  it("puts the bound row below its binder's parameter block too", () => {
+    // Bind's Target ← Get Player Pawn.
+    const graph = [...nodes, getter("pawn", 3000, -2000, null, "out")];
+    const wires = [...edges, link("pawn", "out", "bind", "target")];
+    const next = layout(graph, wires, ["begin"]);
+    const pawn = byIdOf(next, "pawn");
+    expect(pos(next, "onHit").y).toBeGreaterThanOrEqual(pawn.position.y + sizeOf(pawn).height + ROW_GAP);
+    expect(pos(next, "onHit").x + 328 + FORMAT_GAP_X).toBe(pos(next, "bind").x);
+    expectNoBoxOverlaps(next);
+  });
+});
