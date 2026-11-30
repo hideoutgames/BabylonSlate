@@ -714,7 +714,12 @@ function LinkAxesToggle({
         render={
           <Toggle
             size="sm"
-            className="mr-auto size-6 min-w-6 px-0 text-muted-foreground pointer-coarse:size-[var(--touch-target)]"
+            // 24px on desktop; the tablet touch layout matches the panel header
+            // actions (28px button, 16px icon) and reaches 4px left, 8px right
+            // and 4px up into free row space, 2px down to the axis fields.
+            // Phone layouts grow it to the touch target (globals.css).
+            className="relative mr-auto size-6 min-w-6 px-0 text-muted-foreground pointer-coarse:size-7 pointer-coarse:min-w-7 pointer-coarse:after:absolute pointer-coarse:after:-top-1 pointer-coarse:after:-right-2 pointer-coarse:after:-bottom-0.5 pointer-coarse:after:-left-1 pointer-coarse:after:content-[''] pointer-coarse:[&_svg:not([class*='size-'])]:size-4"
+            data-link-axes=""
             pressed={linked}
             disabled={row.disabled}
             aria-label={name}

@@ -4,7 +4,6 @@ import {
   ContextMenuOverlay,
   NestedMenu,
   PanelFrame,
-  SearchInput,
   TreeView,
   TypeVisualIcon,
   engineParentOf,
@@ -29,7 +28,7 @@ import {
 } from "../lib/prefab-preview";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { applyPrefabTreeSelect } from "../lib/prefab-tree-select";
-import { IconActionButton } from "../components/icon-action-button";
+import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { AddComponentMenu } from "../components/add-component-menu";
 import { anchorBelow } from "../lib/menu-anchor";
 import { QUIET_ROW_ACTION } from "../lib/row-action-classes";
@@ -358,22 +357,20 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="actor-prefab-panel">
       <div ref={panelRef} className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center gap-1 border-b border-border/60 bg-panel-header px-1 py-1">
-          <SearchInput
-            className={touchSizing ? "h-11" : "h-7"}
+          <PanelHeaderSearch
             placeholder="Search components"
             aria-label="Search components"
             value={search}
             onChange={setSearch}
             data-testid="prefab-component-search"
           />
-          <IconActionButton
+          <PanelHeaderAction
             label={addTitle}
-            size={actionSize}
             onClick={(event) => setAddAnchor(anchorBelow(event.currentTarget))}
             data-testid="prefab-add-component"
           >
             <PlusIcon />
-          </IconActionButton>
+          </PanelHeaderAction>
         </div>
         <div className="min-h-0 flex-1">
           <TreeView

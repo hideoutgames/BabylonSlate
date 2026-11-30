@@ -412,7 +412,7 @@
     font-size: 1rem;
   }
 
-  :where(.touch-ui) .phone-dockview [data-slot="property-grid"] [data-slot="button"] {
+  :where(.touch-ui) .phone-dockview [data-slot="property-grid"] :is([data-slot="button"], [data-link-axes]) {
     min-height: var(--touch-target);
     min-width: var(--touch-target);
   }

@@ -197,6 +197,13 @@ describe("PropertyGrid", () => {
         />,
       );
       expect(link().getAttribute("aria-pressed")).toBe("false");
+      // The touch layout keeps the panel header actions' 28px button (16px icon) and gets a
+      // hit area instead of growing to the touch target; only phones grow it (data-link-axes).
+      expect(link().className).toContain("pointer-coarse:size-7");
+      expect(link().className).toContain("pointer-coarse:[&_svg:not([class*='size-'])]:size-4");
+      expect(link().className).toContain("pointer-coarse:after:absolute");
+      expect(link().className).not.toContain("touch-target");
+      expect(link().hasAttribute("data-link-axes")).toBe(true);
       fireEvent.change(axis("X"), { target: { value: "1" } });
       expect(onChange).toHaveBeenLastCalledWith([1, 4, 1]);
       fireEvent.click(link());

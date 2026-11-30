@@ -18,7 +18,6 @@ import {
   NamePromptDialog,
   NestedMenu,
   PanelFrame,
-  SearchInput,
   TreeView,
   type NestedMenuItem,
   type TreeDropPlacement,
@@ -86,6 +85,7 @@ import {
   selectionAfterLockChange,
 } from "../context/scene-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
+import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { useExtensionMenuItems } from "../components/use-extension-menu-items";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { QUIET_ROW_ACTION } from "../lib/row-action-classes";
@@ -1088,36 +1088,33 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="scene-outliner-panel">
       <div ref={outlinerRef} className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center gap-1 border-b border-border/60 bg-panel-header px-1 py-1">
-          <SearchInput
+          <PanelHeaderSearch
             ref={searchRef}
-            className={touchSizing ? "h-11" : "h-7"}
             placeholder="Search actors"
             aria-label="Search actors"
             value={search}
             onChange={setSearch}
             data-testid="outliner-search"
           />
-          <IconActionButton
+          <PanelHeaderAction
             label="New Folder"
             shortcut={keybinds.get("edit.newFolder")?.[0]}
-            size={actionSize}
             onClick={addFolder}
             disabled={!scene}
             data-testid="outliner-add-folder"
           >
             <FolderPlusIcon />
-          </IconActionButton>
-          <IconActionButton
+          </PanelHeaderAction>
+          <PanelHeaderAction
             label="Add actor"
             shortcut={keybinds.get("scene.placeActor")?.[0]}
-            size={actionSize}
             ref={addActorButtonRef}
             onClick={openPlaceActors}
             disabled={!scene}
             data-testid="outliner-add-actor"
           >
             <PlusIcon />
-          </IconActionButton>
+          </PanelHeaderAction>
         </div>
         <div className="min-h-0 flex-1">
           {tree}
