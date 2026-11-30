@@ -48,6 +48,7 @@ function withPixelCanvas(coverage: (x: number, y: number) => number, run: () => 
           clearRect() {},
           fillText() {},
           strokeText() {},
+          setTransform() {},
           getImageData: (_x: number, _y: number, w: number, h: number) => {
             const data = new Uint8ClampedArray(w * h * 4);
             for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[(y * w + x) * 4 + 3] = coverage(x, y);
