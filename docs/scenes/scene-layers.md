@@ -59,6 +59,16 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 
 The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
 
+## Nested Classes in the editor
+
+The Scene Layer viewport and a Scene Layer Actor's **Prefab** draw what Play shows inside a Switcher or a list when the game starts, laid out exactly as Play lays it out:
+
+- A Switcher shows the entry its **Initial Index** picks. To look at another entry, choose it in the Switcher's **Preview Entry** row in the **Inspector**. Preview Entry only changes the editor view: it is not saved, does not mark the layer as changed, and Play still starts with **Initial Index**.
+- A 2D Virtualized List or Grid shows the items its window holds at its **Scroll X** and **Scroll Y**, up to 50, each with its **Item Class**'s own settings, since item data only exists in Play.
+- Content nested deeper (a list inside a Switcher entry, a Switcher inside a list item) shows too, with the same limits Play has.
+
+This content belongs to its Class. It is not listed in the **Outliner** and is never saved into the layer. Clicking it selects the Switcher or list that shows it, and a drag selection leaves it out. To change it, open the Class with the open button beside the entry's Class row or the **Item Class** row. Edits to the Class, its parent Classes and the assets it uses show in every layer as you make them.
+
 ## Elements inside elements
 
 An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
