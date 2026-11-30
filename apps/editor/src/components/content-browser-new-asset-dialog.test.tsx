@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { ContentBrowserNewAssetDialog, ContentBrowserNewAssetMenu } from "./content-browser-new-asset-dialog";
 import { CONTENT_BROWSER_FOLDER_COLOR } from "./content-browser-folder-tile";
 import type { CreatableAssetType } from "../lib/content-browser-helpers";
-import { ENGINE_BASE_CLASSES } from "../lib/class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { createExtensionSettings, normalizeExtensionContributions } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
 

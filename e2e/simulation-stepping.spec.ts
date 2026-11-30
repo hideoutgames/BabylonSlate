@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createActor,
   createDefaultScene,
-  createMeshComponent,
   identitySerializedTransform,
   type SerializedGraph,
 } from "../packages/core/src/index";
+import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
@@ -25,6 +25,8 @@ const COUNTER_GRAPH = {
     node("count", "flow.doN", { "default:n": 100_000 }, 320, 0),
   ],
   edges: [{ id: "tick.execOut>count.execIn", source: "tick", sourceHandle: "execOut", target: "count", targetHandle: "execIn" }],
+  // Main keeps its own box mesh, as editing its graph in the editor does.
+  components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
 const graphPanel = (page: Page) => page.getByTestId("graph-panel");
@@ -41,7 +43,7 @@ test("the stepping control walks a paused Simulation's visits both ways, and For
   const scene = createDefaultScene();
   scene.actors = [
     ...scene.actors.filter((actor) => actor.classId !== "main"),
-    createActor("hero", "Hero", { classId: "main", transform: identitySerializedTransform(), components: [createMeshComponent("hero-mesh", "box")] }),
+    createActor("hero", "Hero", { classId: "main", transform: identitySerializedTransform(), components: placedInstanceRows(COUNTER_GRAPH.components!) }),
   ];
   await setPreviewScene(page, scene);
 

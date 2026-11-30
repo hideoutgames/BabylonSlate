@@ -1,4 +1,4 @@
-import { componentPaddingPropertyRows, componentSizeLimitPropertyRows, componentSlotPropertyRows } from "./overlay-slot-property-rows";
+import { componentPaddingPropertyRows, componentSizeLimitPropertyRows, componentSlotPropertyRows, withComponentLayoutAxes } from "./overlay-slot-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
@@ -192,7 +192,8 @@ export function componentPropertyRows(
   const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
   return [
     ...componentSlotPropertyRows(actorId, component, family, update),
-    ...builderFor(component.classId)(actorId, component, update, context),
+    // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
+    ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
     ...componentSizeLimitPropertyRows(actorId, component, family, update),
     ...componentPaddingPropertyRows(actorId, component, update),
   ];

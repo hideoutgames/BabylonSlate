@@ -14,7 +14,7 @@ import { findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry,
 import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
 import type { GlobalEventField } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
-import { codeApiMemberNames, codeApiMembers, codeApiMembersOf } from "./code-api-members";
+import { codeApiMemberNames, codeApiMemberOwner, codeApiMembers, codeApiMembersOf } from "./code-api-members";
 import { engineClassDisplayName } from "./code-members";
 import type { CodeCompileResult } from "./code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
@@ -196,7 +196,7 @@ function memberWarnings(refs: CodeApiReferences, fields: readonly { name: string
     if (member) {
       warnings.push({
         code: "code.engine_member_hidden", severity: "warning",
-        message: `${field.name} hides ${engineClassDisplayName(member.ownerClass)}'s ${field.name}.`,
+        message: `${field.name} hides ${engineClassDisplayName(codeApiMemberOwner(member, base))}'s ${field.name}.`,
         line: field.line, column: field.column,
       });
     }

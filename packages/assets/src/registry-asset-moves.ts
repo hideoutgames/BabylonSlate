@@ -1,11 +1,12 @@
-import { SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_TYPE, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
 import { stampDocumentChunkName } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { joinRootPath, parentPath, renamedAssetPath } from "./registry-paths";
 import type { IndexedAsset, RegistryHost } from "./registry-types";
 import { moveStorageFile } from "./storage-move";
-import { assertCompanionFree, moveCompanion } from "./registry-companions";
+import { codeHeaderWithSourceReferences } from "./code-asset-references";
+import { assertCompanionFree, companionSource, moveCompanion, readCompanion, syncStoredCodeReferences, withStoredCodeReferences } from "./registry-companions";
 
 export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId: string, newRelativePath: string): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
@@ -23,9 +24,17 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
       await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
     }
     // The companion (a Code asset's `.ts`) moves first, so the moved asset finds its source.
-    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath });
+    const companion = await readCompanion(storage, asset.path);
+    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);
     if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, bytes);
     else await moveStorageFile(storage, asset.path, newPath, bytes);
+    host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
+    if (asset.header.type === CODE_ASSET_TYPE) {
+      // A Code asset's dependencies are its `.ts`'s as moved, edits made outside the editor included, in the index and the stored copy.
+      const source = companionSource(companion);
+      const stored = await syncStoredCodeReferences(storage, host.blobsOf(root), newPath, bytes, source);
+      return host.indexHeader(rootId, newPath, codeHeaderWithSourceReferences(stored, source), false, await host.statMtime(storage, newPath));
+    }
     // Keep inbound refs: guid identity is unchanged, only the storage path moves.
     if (host.byPath.get(asset.path) === asset) {
       host.byPath.delete(asset.path);
@@ -34,7 +43,6 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
     const moved: IndexedAsset = { ...asset, path: newPath, locator: undefined };
     host.byGuid.set(guid, moved);
     host.byPath.set(newPath, moved);
-    host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
     host.changed();
     return moved;
   });
@@ -71,8 +79,9 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     if (dir) await targetStorage.mkdir(dir, true);
     const sourcePending = host.pendingOf(source);
     const targetPending = host.pendingOf(target);
+    const companion = await readCompanion(sourceStorage, asset.path);
     await moveCompanion(host, { storage: sourceStorage, pending: sourcePending, assetPath: asset.path },
-      { storage: targetStorage, pending: targetPending, assetPath: newPath });
+      { storage: targetStorage, pending: targetPending, assetPath: newPath }, companion);
     if (sourcePending?.isPending(asset.path) && targetPending) {
       // An unsaved asset stays unsaved; a target on other storage gets it written.
       targetPending.stage(newPath, bytes);
@@ -80,7 +89,9 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     // If removal fails, the complete copy remains for recovery.
     await sourceStorage.remove(asset.path);
     host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
-    return host.indexHeader(target.id, newPath, header, false, await host.statMtime(targetStorage, newPath));
+    const text = companionSource(companion);
+    const stored = header.type === CODE_ASSET_TYPE ? await syncStoredCodeReferences(targetStorage, host.blobsOf(target), newPath, bytes, text) : header;
+    return host.indexHeader(target.id, newPath, codeHeaderWithSourceReferences(stored, text), false, await host.statMtime(targetStorage, newPath));
   });
 }
 
@@ -117,8 +128,11 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
   const { chunks, ...headerRest } = decoded.header;
   void chunks;
   stampDocumentChunkName(chunksById, safe);
+  // A Code asset's `.ts`, read once: what moves with it and what its dependencies come from.
+  const companion = await readCompanion(storage, asset.path);
+  const source = companionSource(companion);
   const encoded = await encodeHasset({
-    header: { ...headerRest, name: safe },
+    header: withStoredCodeReferences({ ...headerRest, name: safe }, source),
     chunks: [...chunksById.values()],
     writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
   });
@@ -129,14 +143,14 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     if (newPath.toLowerCase() !== asset.path.toLowerCase()) {
       await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
     }
-    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath });
+    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);
     if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);
     else await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
     host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
-    return host.indexHeader(asset.rootId, newPath, readHassetHeader(encoded), false, await host.statMtime(storage, newPath));
+    return host.indexHeader(asset.rootId, newPath, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, newPath));
   }
   await storage.writeBinary(asset.path, encoded);
-  return host.indexHeader(asset.rootId, asset.path, readHassetHeader(encoded), false, await host.statMtime(storage, asset.path));
+  return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, asset.path));
 }
 
 /** An unsaved asset moves in memory: nothing is written, and the old path stops existing. */

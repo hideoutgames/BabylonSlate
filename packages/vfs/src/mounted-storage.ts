@@ -1,4 +1,4 @@
-import type { DirEntry, FileStat, ProjectFolderHandle, ProjectStorage, StorageReadOptions } from "@haptic/core";
+import type { DirEntry, FileStat, ProjectFolderHandle, ProjectStorage, StorageReadOptions, StorageWriteResult } from "@haptic/core";
 import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
 import { projectRelativePath } from "./project-path";
 import { StorageReadCounter, validateStorageRange } from "./storage-range";
@@ -67,8 +67,8 @@ class MountedProjectStorage implements ProjectStorage {
   }
   async pickProjectFolder(): Promise<ProjectFolderHandle> { throw new Error("Storage is read-only"); }
   async openDocumentsProject(): Promise<ProjectFolderHandle> { throw new Error("Storage is read-only"); }
-  async writeText(): Promise<void> { throw new Error("Storage is read-only"); }
-  async writeBinary(): Promise<void> { throw new Error("Storage is read-only"); }
+  async writeText(): Promise<StorageWriteResult> { throw new Error("Storage is read-only"); }
+  async writeBinary(): Promise<StorageWriteResult> { throw new Error("Storage is read-only"); }
   async mkdir(): Promise<void> { throw new Error("Storage is read-only"); }
   async remove(): Promise<void> { throw new Error("Storage is read-only"); }
 

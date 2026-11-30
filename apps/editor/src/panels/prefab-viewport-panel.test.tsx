@@ -197,6 +197,8 @@ vi.mock("../context/play-context", () => ({
 
 const pickSelection = vi.hoisted(() => ({
   setSelectedId: vi.fn(),
+  // Stable like the provider's state setter, so the asset load effect does not rerun every render.
+  setOverlayLayoutOptions: vi.fn(),
   setSelectedMemberId: vi.fn(),
   setSelectedNodeIds: vi.fn(),
 }));
@@ -263,6 +265,7 @@ vi.mock("../context/scene-editing-context", () => ({
     pivotAroundCenter: viewportState.pivotAroundCenter,
     viewportShadingMode: viewportState.shading,
     collisionsVisible: false,
+    setOverlayLayoutOptions: pickSelection.setOverlayLayoutOptions,
     setFrameActorHandler: vi.fn(),
   }),
 }));

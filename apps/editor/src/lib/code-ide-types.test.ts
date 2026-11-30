@@ -13,9 +13,11 @@ import {
   type CodeIdeTypesInput,
 } from "./code-ide-types";
 import { scriptContextMemberNames } from "./code-completions";
+import { codeNodeApi } from "./code-api";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
+import { codeEngineMemberStub, codeEngineMemberStubs } from "./code-override-completions";
 import { codeTemplateSource } from "./code-template";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 
 const FIXTURE: CodeIdeTypesInput = {
   engineVersion: "1.2.3",
@@ -238,9 +240,42 @@ describe("an IDE reads Code assets without errors", () => {
     // A Code child overrides its Code parent's method as well as the engine's.
     sources["assets/Code/Walker.ts"] = codeTemplateSource("Walker", "Mover", parentOf)
       .replace(/\n}\n$/, "\n\n  override move(speed: number): number {\n    return super.move(speed) * 2;\n  }\n}\n");
+    // A Debug Command names its console command with the static its base declares, and a Code child its own.
+    const heal = [
+      "export default class Heal extends DebugCommand {",
+      // Annotated, so a child may name only what it changes.
+      "  static override debugCommand: DebugCommandInfo = { name: \"heal player\", description: \"Restores full health.\" };",
+      "  override run(amount: number, mode: \"add\" | \"set\" = \"set\"): string {",
+      "    return mode + amount;",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    sources["assets/Code/Heal.ts"] = heal;
+    sources["assets/Code/HealAll.ts"] = "export default class HealAll extends Heal {\n  static override debugCommand = { category: \"Cheats\" };\n}\n";
+    sources["assets/Code/Plain.ts"] = "export default class Plain extends DebugCommand {\n  static override debugCommand = { name: \"plain\" };\n  override run() {}\n}\n";
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("Engine.Transform.getActorLocation()");
     expect(await typeCheck(sources)).toBe("");
+  }, 60_000);
+
+  it("type-checks override completion's stub of every engine member method, and has no member a base does not give", async () => {
+    codeNodeApi();
+    // One class per base overriding each of its engine member methods with the stub completion inserts.
+    const bases = ["Actor", "SceneLayerActor", "SceneLayerActorSwitcher", "ActorComponent", "GameInstance"];
+    const sources: Record<string, string> = {};
+    for (const base of bases) {
+      const stubs = codeEngineMemberStubs(base);
+      expect(stubs.length, base).toBeGreaterThan(0);
+      sources[`assets/Stubs/${base}Stubs.ts`] = `export default class ${base}Stubs extends ${base} {\n${stubs.map((stub) => codeEngineMemberStub(stub)).join("\n\n")}\n}\n`;
+    }
+    expect(sources["assets/Stubs/ActorStubs.ts"]).toContain("  override async tweenActorLocation(");
+    expect(sources["assets/Stubs/SceneLayerActorStubs.ts"]).toContain("  override setRenderTransformTranslation(");
+    sources["assets/Bad/Instance.ts"] = "export default class Instance extends GameInstance {\n  override init(): void {\n    this.setRenderTransformTranslation({ x: 1, y: 2 });\n  }\n}\n";
+    const output = await typeCheck(sources);
+    // The Scene Layer element's members are not a Game Instance's.
+    expect(output).toMatch(/Instance\.ts\(3,10\): error TS2339: Property 'setRenderTransformTranslation' does not exist/);
+    expect(output.split("\n").filter((line) => line.includes("error")).length).toBe(1);
   }, 60_000);
 
   it("reports a missing override and an override of nothing, as noImplicitOverride does, engine members on this included", async () => {
@@ -250,7 +285,11 @@ describe("an IDE reads Code assets without errors", () => {
       // The engine member getActorLocation, as the editor reads it: an override.
       "assets/Bad/Inherited.ts": "export default class Inherited extends Actor {\n  getActorLocation() { return { x: 0, y: 0, z: 0 }; }\n}\n",
       "assets/Bad/Marked.ts": "export default class Marked extends Actor {\n  override getActorLocation() { return { x: 0, y: 0, z: 0 }; }\n}\n",
+      "assets/Bad/UnmarkedCommand.ts": "export default class UnmarkedCommand extends DebugCommand {\n  static debugCommand = { name: \"x\" };\n}\n",
+      "assets/Bad/WrongCommand.ts": "export default class WrongCommand extends DebugCommand {\n  static override debugCommand = { title: \"x\" };\n}\n",
     });
+    expect(output).toMatch(/UnmarkedCommand\.ts\(2,10\): error TS4114:/);
+    expect(output).toMatch(/WrongCommand\.ts\(1,22\): error TS2417:/);
     expect(output).toMatch(/Unmarked\.ts\(2,3\): error TS4114:/);
     expect(output).toMatch(/Nothing\.ts\(2,12\): error TS4113:/);
     expect(output).toMatch(/Inherited\.ts\(2,3\): error TS4114:/);

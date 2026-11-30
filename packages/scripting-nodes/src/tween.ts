@@ -4,7 +4,7 @@ import {
   ENGINE_EASING_CURVE_ENUM_ID, ENGINE_TWEEN_SPACE_ENUM_ID,
   type NodeDefinition, type PinType,
 } from "@haptic/scripting";
-import { selfActorPin, selfPin } from "./self-pin";
+import { SCENE_LAYER_ELEMENT_CLASSES, selfActorPin, selfPin } from "./self-pin";
 
 const curve = enumRef(ENGINE_EASING_CURVE_ENUM_ID);
 const space = enumRef(ENGINE_TWEEN_SPACE_ENUM_ID);
@@ -26,6 +26,7 @@ function tweenNode(
 ): NodeDefinition {
   return {
     id: `tween.${id}`, title: `Tween ${title}`, category: "tween", latent: true,
+    ...(target === renderTarget ? { targetClasses: SCENE_LAYER_ELEMENT_CLASSES } : {}),
     description: target
       ? "Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B."
       : "Connect a writable variable Get to Target. Writes A to B over Duration seconds; Completed runs only after reaching B.",

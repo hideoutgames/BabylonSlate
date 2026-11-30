@@ -241,6 +241,18 @@ it("edits a Water Removal Volume with only the sizes its shape uses", () => {
 });
 
 describe("componentPropertyRows", () => {
+  it("edits a 2D Anchor's point on the nine-point grid, row by row from the top-left", () => {
+    const { rows, update } = rowsFor({ id: "pin", classId: "2DAnchorComponent", properties: { anchor: "bottomCenter" } });
+    const anchor = rows.find((row) => row.label === "Anchor");
+    if (anchor?.kind !== "anchor-grid") throw new Error("expected an anchor grid");
+    expect(anchor.value).toBe("bottomCenter");
+    expect(anchor.options.map((option) => option.label)).toEqual([
+      "Top Left", "Top Center", "Top Right", "Center Left", "Center", "Center Right", "Bottom Left", "Bottom Center", "Bottom Right",
+    ]);
+    anchor.onChange("topRight");
+    expect(update).toHaveBeenCalledWith("anchor", "topRight");
+  });
+
   it("authors cable endpoints and bounded work while collision stays opt-in", () => {
     const properties = defaultPropertiesFor("CableComponent");
     const cable = { id: "cable", classId: "CableComponent", properties };

@@ -179,7 +179,7 @@ export {
   NumericDragField,
   type NumericDragFieldProps,
 } from "./numeric-drag-field";
-export { MIXED_VALUES_LABEL } from "./numeric-expression";
+export { MIXED_VALUES_LABEL, MIXED_VALUES_MARK } from "./numeric-expression";
 export { mergePropertyRows, type MergePropertyRowsOptions } from "./merge-property-rows";
 export { NumberField, type NumberFieldProps } from "./number-field";
 export {
@@ -227,6 +227,9 @@ export {
 export { RangeField, type RangeFieldProps } from "./range-field";
 export {
   AlignmentControl,
+  AnchorGridControl,
+  type AnchorGridControlProps,
+  type AnchorGridOption,
   type AlignmentAxis,
   type AlignmentControlProps,
   type AlignmentGlyph,
@@ -234,11 +237,14 @@ export {
 } from "./alignment-control";
 export { MarginField, type MarginFieldProps } from "./margin-field";
 export {
+  applyMarginEntry,
   clampMargin,
   formatMarginValue,
+  MARGIN_MIXED_SIDE,
   MARGIN_SIDES,
   parseMarginInput,
   withMarginSide,
+  type MarginEntry,
   type MarginValue,
 } from "./margin-values";
 export {

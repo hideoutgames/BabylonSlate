@@ -1,4 +1,4 @@
-import { CODE_REFERENCES_META, codeAssetReferences } from "./code-asset-references";
+import { CODE_REFERENCES_META, codeAssetReferences, codeHeaderWithSourceReferences } from "./code-asset-references";
 import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
 import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
@@ -53,8 +53,6 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
   const storedPayload = body
     ? JSON.parse(textDecoder.decode(body.data)) as Record<string, unknown>
     : result.payload;
-  // A Code asset's references are in its source, which its `.ts` holds.
-  const dependencyPayload = code?.source !== undefined ? { ...storedPayload, source: code.source } : storedPayload;
   const classes: AssetDependencyClass[] = host.list()
     .filter((asset) => isClassAssetType(asset.header.type))
     .map((asset) => ({
@@ -65,7 +63,9 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
       requiredVariableNames: asset.header.requiredVariableNames,
       members: Array.isArray(asset.header.payload.members) ? asset.header.payload.members as AssetDependencyClass["members"] : undefined,
     }));
-  const dependencies = collectAssetDependencyMetadata(result.type, dependencyPayload, {
+  // A Code asset's stored payload holds no source, so its stored dependencies leave out the source's references:
+  // those are indexed from its `.ts` (`codeHeaderWithSourceReferences`).
+  const dependencies = collectAssetDependencyMetadata(result.type, storedPayload, {
     dependencies: result.dependencies, parentClass: result.parentClass, classes,
   });
   if (result.dependencyMetadataVersion === dependencies.dependencyMetadataVersion && result.requiredVariableNames) {
@@ -91,7 +91,7 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
       parentClass: result.parentClass ?? null,
       payload: {
         ...(split ? split.header : result.payload),
-        // What the registry compares the `.ts` with when it changes outside the editor (`withCodeSourceReferences`).
+        // What stands in for the `.ts` while it is missing (`CODE_REFERENCES_META`).
         ...(code?.source !== undefined ? { [CODE_REFERENCES_META]: codeAssetReferences(code.source) } : {}),
       },
     },
@@ -106,7 +106,8 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
   }
   if (pending) pending.stage(path, bytes);
   else await storage.writeBinary(path, bytes);
-  const header = readHassetHeader(bytes);
+  // Indexed from the source just written as its `.ts`.
+  const header = codeHeaderWithSourceReferences(readHassetHeader(bytes), code?.source ?? null);
   const mtime = await host.statMtime(storage, path);
   return host.indexCreatedHeader(root.id, path, header, mtime);
 }

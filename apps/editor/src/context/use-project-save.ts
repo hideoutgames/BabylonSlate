@@ -14,6 +14,7 @@ import { journalDiscardLine } from "@haptic/edit";
 import type { FileLock } from "@haptic/source-control";
 import type { JournalBuffer } from "../lib/journal-buffer";
 import { editorQuiet, subscribeEditorQuiet } from "../lib/editor-quiet";
+import { useAutoSaveIntervalMs } from "./app-settings-context";
 import { withEditorViewportFramesHeld } from "../lib/editor-frame-hold";
 import { flushAudioReverbForSave } from "../lib/audio-reverb-bake";
 import {
@@ -100,6 +101,10 @@ export function useProjectSave({
   onCodeSourceConflict,
 }: ProjectSaveDeps) {
   const saveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** This device's Auto-Save Interval (Engine Settings), or null while Auto-Save is off. */
+  const autoSaveIntervalMs = useAutoSaveIntervalMs();
+  const autoSaveIntervalRef = useRef(autoSaveIntervalMs);
+  autoSaveIntervalRef.current = autoSaveIntervalMs;
   /** The Auto-Save Interval the pending auto-save was started with. */
   const armedIntervalRef = useRef(0);
   /** Drops the pending auto-save; the next edit or resume starts a new interval. */
@@ -236,12 +241,7 @@ export function useProjectSave({
             doc.ref.kind !== "trace" &&
             doc.content
           ) {
-            // A Code document whose `.ts` changed on disk stays unsaved: the external-change prompt decides.
-            if (doc.ref.kind === "code" && await projectService.codeSourceChangedOnDisk(doc.ref.path, doc.content)) {
-              codeConflicts.push(doc.ref.path);
-              continue;
-            }
-            await writer.saveDocument(
+            const written = await writer.saveDocumentUnlessSourceChanged(
               doc.ref.kind,
               doc.ref.path,
               persistableDocumentContent(doc.ref.kind, doc.content) as
@@ -250,6 +250,12 @@ export function useProjectSave({
                 | SerializedGraph
                 | Record<string, unknown>,
             );
+            // A Code document whose `.ts` changed on disk, before or during its write, stays unsaved and
+            // nothing of it is written; the other documents save, and the external-change prompt decides.
+            if (!written) {
+              codeConflicts.push(doc.ref.path);
+              continue;
+            }
           }
           // Settled as soon as its file is written, so a later document's failure
           // never leaves this one dirty with journal records that a crash would
@@ -402,18 +408,17 @@ export function useProjectSave({
 
   const scheduleDebouncedSave = useCallback(() => {
     // Auto-Save off: nothing saves on its own, and an interval already waiting
-    // is dropped (turning it off is itself a settings change that lands here).
-    // Turning it on again lands here too and starts a new interval.
-    const autoSaveOff = () => projectDocumentRef.current?.settings.autoSave === false;
-    if (autoSaveOff()) {
+    // is dropped (turning it off in Engine Settings lands here). Turning it on
+    // again lands here too and starts a new interval.
+    const autoSaveOff = () => autoSaveIntervalRef.current === null;
+    const interval = autoSaveIntervalRef.current;
+    if (interval === null) {
       cancelDebouncedSave();
       return;
     }
     if (autoSavePausedRef.current) return;
-    const interval =
-      projectDocumentRef.current?.settings.autoSaveIntervalMs ?? 120_000;
     // Later edits keep the running interval; a changed Auto-Save Interval
-    // (itself a settings change that lands here) starts a new one.
+    // (which lands here too) starts a new one.
     if (saveDebounceRef.current) {
       if (armedIntervalRef.current === interval) return;
       cancelDebouncedSave();
@@ -421,7 +426,7 @@ export function useProjectSave({
     armedIntervalRef.current = interval;
     saveDebounceRef.current = setTimeout(() => {
       saveDebounceRef.current = null;
-      // Turned off another way meanwhile (a reloaded project.json).
+      // Turned off meanwhile, before its change reached this hook.
       if (autoSaveOff()) return;
       // A game covers the editor: the save waits for it, then a fresh interval.
       if (editorQuiet()) {
@@ -460,8 +465,16 @@ export function useProjectSave({
         },
       );
     }, interval);
-  }, [cancelDebouncedSave, projectService, saveProject, projectDocumentRef, recoveryPendingRef]);
+  }, [cancelDebouncedSave, projectService, saveProject, recoveryPendingRef]);
   scheduleDebouncedSaveRef.current = scheduleDebouncedSave;
+
+  // An Auto-Save change in Engine Settings applies to the open project at once:
+  // off drops the waiting interval, and on or a new interval starts one while
+  // anything is unsaved. Nothing starts with no project open.
+  useEffect(() => {
+    if (autoSaveIntervalMs === null) cancelDebouncedSave();
+    else if (projectService.guid && hasUnsavedWork()) scheduleDebouncedSave();
+  }, [autoSaveIntervalMs, cancelDebouncedSave, hasUnsavedWork, projectService, scheduleDebouncedSave]);
 
   // A new asset held unsaved starts the interval as an edit does. Notices
   // during a save (its own flush) are left to the save's end.

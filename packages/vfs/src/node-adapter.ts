@@ -1,5 +1,5 @@
-import { checkStorageRevision, StorageReadCounter, validateStorageRange } from "./storage-range";
-import type { Dirent, Stats } from "node:fs";
+import { checkStorageRevision, checkWriteRevision, StorageReadCounter, validateStorageRange } from "./storage-range";
+import type { BigIntStats, Dirent, Stats } from "node:fs";
 import { lstat, open, mkdir, readdir, readFile, readlink, realpath, rename, rm, stat, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { projectFolderName, projectRelativePath } from "./project-path";
@@ -10,6 +10,8 @@ import type {
   FileStat,
   ProjectFolderHandle,
   ProjectStorage,
+  StorageWriteOptions,
+  StorageWriteResult,
 } from "@haptic/core";
 
 const textEncoder = new TextEncoder();
@@ -24,6 +26,11 @@ const nodeWriteRevisions = new Map<string, number>();
 let nodeWriteSequence = 0;
 
 /** Staged writes are renamed over their file; listings hide one a crash left behind. */
+
+/** A file's range revision: its identity and times, and this process's write generation of it. */
+function nodeRevision(value: BigIntStats, gen: number): string {
+  return `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}:${gen}`;
+}
 
 function errorCode(error: unknown): unknown {
   return (error as { code?: unknown } | null)?.code;
@@ -229,7 +236,7 @@ export class NodeStorageAdapter implements ProjectStorage {
       const beforeGen = nodeWriteRevisions.get(target) ?? 0;
       const before = await handle.stat({ bigint: true });
       if (!before.isFile()) throw new Error(`Not a file: ${path}`);
-      const revisionOf = (value: typeof before, gen: number) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}:${gen}`;
+      const revisionOf = nodeRevision;
       const revision = revisionOf(before, beforeGen);
       checkStorageRevision(path, revision, expectedRevision);
       const totalSize = Number(before.size);
@@ -259,11 +266,19 @@ export class NodeStorageAdapter implements ProjectStorage {
   /**
    * Stage the bytes beside the file, flush them, then rename over it, so a
    * crash leaves either the previous or the new file, never a truncated one.
+   * A conditional write compares the file's revision after staging, right
+   * before the rename: POSIX has no compare-and-rename, so another program
+   * replacing the file inside that window (microseconds) is not caught. The
+   * returned revision is read from the staged file's own descriptor after the
+   * rename, so a write landing just after this one never passes for it.
    */
-  async writeBinary(path: string, data: Uint8Array): Promise<void> {
+  async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
     const { full } = await this.resolvePath(path);
     // A link inside the project keeps pointing at its (checked) target.
     const target = await realpath(full).catch(() => full);
+    const conditional = options?.expectedRevision !== undefined;
+    // A conditional write creates no folder for a file that is not there.
+    if (conditional) checkWriteRevision(path, await this.currentRevision(path, target), options);
     await mkdir(dirname(target), { recursive: true });
     const staged = join(dirname(target), stagedWriteName());
     try {
@@ -271,13 +286,29 @@ export class NodeStorageAdapter implements ProjectStorage {
       try {
         await file.writeFile(data);
         await file.sync();
+        if (conditional) checkWriteRevision(path, await this.currentRevision(path, target), options);
+        await rename(staged, target);
+        const gen = ++nodeWriteSequence;
+        nodeWriteRevisions.set(target, gen);
+        return { revision: nodeRevision(await file.stat({ bigint: true }), gen) };
       } finally {
         await file.close();
       }
-      await rename(staged, target);
-      nodeWriteRevisions.set(target, ++nodeWriteSequence);
     } catch (error) {
       await unlink(staged).catch(() => {});
+      throw error;
+    }
+  }
+
+  /** The range revision of the resolved file `target` now, or null when it is missing. */
+  private async currentRevision(path: string, target: string): Promise<string | null> {
+    try {
+      const info = await stat(target, { bigint: true });
+      if (!info.isFile()) throw new Error(`Not a file: ${path}`);
+      return nodeRevision(info, nodeWriteRevisions.get(target) ?? 0);
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === "ENOENT" || code === "ENOTDIR") return null;
       throw error;
     }
   }
@@ -286,8 +317,8 @@ export class NodeStorageAdapter implements ProjectStorage {
     return textDecoder.decode(await this.readBinary(path));
   }
 
-  async writeText(path: string, data: string): Promise<void> {
-    await this.writeBinary(path, textEncoder.encode(data));
+  writeText(path: string, data: string, options?: StorageWriteOptions): Promise<StorageWriteResult> {
+    return this.writeBinary(path, textEncoder.encode(data), options);
   }
 
   async exists(path: string): Promise<boolean> {

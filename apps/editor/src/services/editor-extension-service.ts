@@ -463,7 +463,7 @@ export class EditorExtensionService {
             else await this.storage.writeText(full, source);
           });
         }
-        await restore(EXTENSION_MANIFEST_FILE, () => this.storage.writeBinary(entry.settingsPath, previousManifest));
+        await restore(EXTENSION_MANIFEST_FILE, async () => { await this.storage.writeBinary(entry.settingsPath, previousManifest); });
         if (restoreFailures.length === 0) throw cause;
         const message = cause instanceof Error ? cause.message : String(cause);
         throw new Error(`${message} Some files could not be restored: ${restoreFailures.join("; ")}`, { cause });

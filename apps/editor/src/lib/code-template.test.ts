@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_BASE_CLASSES } from "./class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { codeConstructorStub, codeTemplateMembers, codeTemplateSource } from "./code-template";
 
 describe("codeTemplateSource", () => {

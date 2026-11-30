@@ -176,6 +176,61 @@ describe("Code documents and their .ts file", () => {
     expect(codeDirty()).toBe(false);
   });
 
+  it("never overwrites a .ts an external editor saves while the editor writes it, and saves the other documents", async () => {
+    const actions = await openCodeProject();
+    await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Code", name: "Walker", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.saveAll());
+    const walkerRef: DocumentRef = { kind: "code", path: "assets/Walker.code.hasset", label: "Walker" };
+    await act(() => actions.openDocument(walkerRef));
+    const walker = () => documents().openDocuments.find((entry) => entry.id === documentId(walkerRef))!;
+    const mine = `${openCode().source}// mine\n`;
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: mine }));
+    await act(() => actions.applyAssetDocumentChange(documentId(walkerRef), { source: `${normalizeCodeAsset(walker().content).source}// walks\n` }));
+
+    // The IDE saves Mover.ts after the editor checked the file and before its write reaches the disk.
+    const write = OpfsStorageAdapter.prototype.writeBinary;
+    let raced = false;
+    const spy = vi.spyOn(OpfsStorageAdapter.prototype, "writeBinary").mockImplementation(async function (this: OpfsStorageAdapter, path, data, options) {
+      if (path === SOURCE && !raced) {
+        raced = true;
+        await editOutside("export default class Mover extends Actor {} // theirs\n");
+      }
+      return write.call(this, path, data, options);
+    });
+    try {
+      await act(() => actions.saveAll());
+    } finally {
+      spy.mockRestore();
+    }
+    expect(raced).toBe(true);
+    expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {} // theirs\n");
+    expect(codeDirty()).toBe(true);
+    expect(openCode().source).toBe(mine);
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
+    // The other Code document saved.
+    expect(walker().dirty).toBe(false);
+    expect((await (await outside()).readText("assets/Walker.ts")).endsWith("// walks\n")).toBe(true);
+  });
+
+  it("takes a rescan's report of its own write for no change: no prompt, no reload", async () => {
+    const actions = await openCodeProject();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await (await outside()).remove(SOURCE);
+    await foreground();
+    await waitFor(() => expect(openCode().sourceMissing).toBe(true));
+    // Create From Template writes the file at once, as a save does, without a Save All to retake the change snapshot.
+    await act(() => actions.restoreCodeSource(CODE_ID, "export default class Mover extends Actor {}\n"));
+    const mine = "export default class Mover extends Actor {} // mine\n";
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: mine }));
+
+    // What the desktop folder watch starts when it sees the write.
+    await foreground();
+    expect(documents().externalChangePrompt).toBeNull();
+    expect(openCode().source).toBe(mine);
+    expect(codeDirty()).toBe(true);
+  });
+
   it("Reload From Disk takes the file's text over unsaved edits", async () => {
     const actions = await openCodeProject();
     await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));

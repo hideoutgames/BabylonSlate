@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryStorageAdapter } from "./memory-adapter";
+import { expectConditionalWrites } from "./test-support/conditional-write-contract";
 
 describe("memory storage adapter", () => {
   afterEach(async () => {
@@ -39,6 +40,12 @@ describe("memory storage adapter", () => {
     await expect(storage.readBinaryRange("asset", 1, 2, selected.revision)).rejects.toThrow(/revision/i);
     await expect(storage.readBinaryRange("asset", Number.MAX_SAFE_INTEGER, 1)).rejects.toThrow(/range/i);
     expect(storage.getReadMetrics()).toMatchObject({ actualBytesRead: 4, fullReads: 0 });
+  });
+
+  it("returns each write's revision and replaces only the revision a conditional write names", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.openDocumentsProject("Writes");
+    await expectConditionalWrites(storage);
   });
 
   it("refuses to replace a directory with a file or to leave the project", async () => {

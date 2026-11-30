@@ -1,4 +1,6 @@
-import { classIdForAssetPath, isClassAssetType } from "@haptic/core";
+import { classIdForAssetPath, CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
+import { readCodeSource } from "./code-asset-files";
+import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
 import { stableStringify } from "./bytes";
 import { replaceClassAssetReferences, type ClassAssetReplacement } from "./class-asset-refs";
@@ -11,7 +13,7 @@ import { isWithinFolder, joinRelative, joinRootPath, sanitizeFileName } from "./
 import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, nextCopyName, stripAssetFileSuffix } from "./unique-names";
-import { companionPathFor, copyCompanion } from "./registry-companions";
+import { companionPathFor, companionSource, copyCompanion, readCompanion, withStoredCodeReferences } from "./registry-companions";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -96,8 +98,11 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
     const { chunks, ...headerRest } = decoded.header;
     void chunks;
     stampDocumentChunkName(chunksById, uniqueName);
+    // A Code asset's `.ts`, read once: what the copy gets and what its dependencies come from.
+    const companion = await readCompanion(sourceStorage, asset.path);
+    const source = companionSource(companion);
     const encoded = await encodeHasset({
-      header: { ...headerRest, guid: newGuid, name: uniqueName },
+      header: withStoredCodeReferences({ ...headerRest, guid: newGuid, name: uniqueName }, source),
       chunks: [...chunksById.values()],
       writeBlob: (sha256, data) => destBlobs.writeBlob(sha256, data),
     });
@@ -111,11 +116,10 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
     const destPending = host.pendingOf(root);
     const unsaved = !!destPending && !!sourceRoot && host.pendingOf(sourceRoot)?.isPending(asset.path) === true;
     // The copy's source first, as a create writes it.
-    await copyCompanion(host, { storage: sourceStorage, assetPath: asset.path },
-      { storage: destStorage, pending: unsaved ? destPending : null, assetPath: candidate });
+    await copyCompanion(host, { storage: destStorage, pending: unsaved ? destPending : null, assetPath: candidate }, companion);
     if (unsaved) destPending!.stage(candidate, encoded);
     else await destStorage.writeBinary(candidate, encoded);
-    return host.indexCreatedHeader(rootId, candidate, readHassetHeader(encoded), await host.statMtime(destStorage, candidate));
+    return host.indexCreatedHeader(rootId, candidate, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), await host.statMtime(destStorage, candidate));
   } finally {
     release();
   }
@@ -299,7 +303,9 @@ async function rewriteCopiedReferences(
   const replaceClasses = <T>(value: T): T =>
     classes.length > 0 ? replaceClassAssetReferences(value, classes, definitionFields).value : value;
   const classIdsOf = (entries: readonly string[] | undefined) => entries?.map((entry) => classIds.get(entry) ?? entry);
-  const next: Omit<HassetHeader, "chunks"> = {
+  // A Code copy's `.ts` is not rewritten: its references, stored and indexed, stay the ones its text names.
+  const source = header.type === CODE_ASSET_TYPE ? (await readCodeSource(storage, asset.path))?.source ?? null : null;
+  const remapped: Omit<HassetHeader, "chunks"> = {
     ...header,
     dependencies: result.dependencies,
     ...(result.requiredDependencies ? { requiredDependencies: result.requiredDependencies } : {}),
@@ -308,6 +314,7 @@ async function rewriteCopiedReferences(
     ...(header.parentClass != null ? { parentClass: replaceClasses({ parentClass: header.parentClass }).parentClass } : {}),
     payload: replaceClasses(result.payload),
   };
+  const next = withStoredCodeReferences(remapped, source);
   let changed = stableStringify(next) !== stableStringify(header);
   const nextChunks = result.chunks.map((chunk, index) => {
     if (chunk.id !== DOCUMENT_CHUNK_ID) return chunk;
@@ -326,5 +333,5 @@ async function rewriteCopiedReferences(
     writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
   });
   await storage.writeBinary(asset.path, encoded);
-  return host.indexHeader(asset.rootId, asset.path, readHassetHeader(encoded), false, await host.statMtime(storage, asset.path));
+  return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, asset.path));
 }

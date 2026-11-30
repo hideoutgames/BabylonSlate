@@ -583,9 +583,9 @@ describe("Source Control diff windows", () => {
   });
 
   it("shows Project Settings by the dialog's categories, with no asset summary, and opens Project Settings on the chosen category", async () => {
-    const sync = await integratedSync({ files: { [PROJECT_FILE]: integratedProjectJson({ autoSave: true }) } });
+    const sync = await integratedSync({ files: { [PROJECT_FILE]: integratedProjectJson({ compileOnSave: true }) } });
     state.sync = sync.service;
-    await sync.storage.writeText(PROJECT_FILE, integratedProjectJson({ autoSave: false, audio: { reverbWetScale: 1.5 } }));
+    await sync.storage.writeText(PROJECT_FILE, integratedProjectJson({ compileOnSave: false, audio: { reverbWetScale: 1.5 } }));
     await sync.service.refreshStatus();
     const openSettings = vi.fn();
     function SettingsOwner() {
@@ -611,9 +611,9 @@ describe("Source Control diff windows", () => {
     expect(screen.queryByTestId("tree-row-asset")).toBeNull();
     expect(screen.queryByTestId("diff-group-asset")).toBeNull();
     expect(screen.getByTestId("diff-item-name").textContent).toBe("Project Settings");
-    expect(screen.getByTestId("diff-row-autoSave").textContent).toBe("Auto-SaveOnOff");
+    expect(screen.getByTestId("diff-row-compileOnSave").textContent).toBe("Compile On SaveOnOff");
     expect(screen.getByTestId("diff-row-audio.reverbWetScale").textContent).toBe("Reverb Wet Scale11.5");
-    expect(screen.getByTestId("diff-row-autoSave").dataset.changed).toBe("true");
+    expect(screen.getByTestId("diff-row-compileOnSave").dataset.changed).toBe("true");
 
     // Open Project Settings in place of Open Asset: on the first changed category, then on the one chosen.
     expect(screen.queryByTestId("diff-open-asset")).toBeNull();
@@ -625,9 +625,9 @@ describe("Source Control diff windows", () => {
   });
 
   it("offers Revert Project Settings unless the base is the working copy, and confirms that the project reloads", async () => {
-    const sync = await integratedSync({ files: { [PROJECT_FILE]: integratedProjectJson({ autoSave: true }) } });
+    const sync = await integratedSync({ files: { [PROJECT_FILE]: integratedProjectJson({ compileOnSave: true }) } });
     state.sync = sync.service;
-    await sync.storage.writeText(PROJECT_FILE, integratedProjectJson({ autoSave: false }));
+    await sync.storage.writeText(PROJECT_FILE, integratedProjectJson({ compileOnSave: false }));
     await sync.service.refreshStatus();
     renderTab();
     act(() => diffService!.open({ path: PROJECT_FILE, name: "Project Settings", type: "Project" }));
@@ -642,7 +642,7 @@ describe("Source Control diff windows", () => {
     await waitFor(() => expect(screen.queryByTestId("source-control-revert-confirm")).toBeNull());
 
     act(() => diffService!.setRefs({ base: { kind: "working" }, compare: { kind: "head" } }));
-    await waitFor(() => expect(screen.getByTestId("diff-row-autoSave").textContent).toBe("Auto-SaveOffOn"));
+    await waitFor(() => expect(screen.getByTestId("diff-row-compileOnSave").textContent).toBe("Compile On SaveOffOn"));
     expect((screen.getByTestId("diff-revert") as HTMLButtonElement).disabled).toBe(true);
   });
 

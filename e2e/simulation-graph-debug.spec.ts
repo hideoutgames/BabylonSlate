@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createActor,
   createDefaultScene,
-  createMeshComponent,
   identitySerializedTransform,
   type SerializedGraph,
 } from "../packages/core/src/index";
+import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, startSimulation } from "./play";
@@ -50,6 +50,8 @@ const CLASS_GRAPH = {
     wire("addA", "out", "printA", "value"),
     wire("loc", "out", "printB", "value"),
   ],
+  // Main keeps its own box mesh, as editing its graph in the editor does.
+  components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
 const select = (page: Page) => page.getByTestId("graph-debug-instance-select");
@@ -156,7 +158,7 @@ test("a Simulation lights up what a Class graph runs for the chosen instance and
     ...(["Alpha", "Beta"] as const).map((name, index) => createActor(name.toLowerCase(), name, {
       classId: "main",
       transform: { ...identitySerializedTransform(), position: [index * 10 - 5, 0, 0] },
-      components: [createMeshComponent(`${name.toLowerCase()}-mesh`, "box")],
+      components: placedInstanceRows(CLASS_GRAPH.components!),
     })),
   ];
   await setPreviewScene(page, scene);

@@ -9,7 +9,7 @@
  *   class's base, so the engine never calls it.
  * - `code.override_params` (warning, at the method): an override with more required parameters than the engine passes.
  * - `code.override_missing` (error, at the member): `override` on a member no parent has. A static member never
- *   overrides one: no parent declares static members.
+ *   overrides one, except a Debug Command's `debugCommand`, which its base declares.
  * - `code.override_keyword` (warning, at the member): a member that overrides a parent's without `override`. Plain
  *   JavaScript without the keyword still compiles and runs; the keyword is TypeScript's and the strip removes it.
  * - `code.override_constructor` (error): `override` on the constructor, which never overrides.
@@ -22,7 +22,7 @@
 import { humanizePropertyLabel } from "@haptic/core";
 import type { CodeBaseMember } from "@haptic/object-model";
 import { engineMembersByName } from "./code-members";
-import { CODE_RESERVED_MEMBERS, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
+import { CODE_DEBUG_COMMAND_STATIC, CODE_RESERVED_MEMBERS, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 
 export interface CodeMemberContext {
   /** The engine members of the class's root engine base. */
@@ -34,7 +34,8 @@ export interface CodeMemberContext {
   ancestorMethods: readonly string[];
   /**
    * The engine members its base gives `this` (`this.getActorLocation()`, `code-api-members.ts`). A method of that
-   * name replaces the engine's for this class's code, so it is an override as TypeScript reads it.
+   * name replaces the engine's for this class's code, so it is an override as TypeScript reads it, and
+   * `super.<name>(…)` reaches the engine's.
    */
   inheritedMembers?: ReadonlySet<string>;
 }
@@ -83,6 +84,7 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
   }
   const engineMembers = context.inheritedMembers ?? new Set<string>();
   const overridable = new Set([...own.keys(), ...inherited, ...engineMembers]);
+  const commandBase = context.members.some((member) => member.eventType === "flow.event.commandRun");
   for (const member of analysis.members) {
     if (member.private) continue;
     const at = { line: member.line, column: member.column, length: member.name.length };
@@ -90,7 +92,8 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
       if (member.override) diagnostics.push({ code: CODE_OVERRIDE_CONSTRUCTOR, message: "A constructor never overrides its parent's; remove override.", ...at });
       continue;
     }
-    const overrides = !member.static && overridable.has(member.name);
+    // The one static a parent declares: a Debug Command's `debugCommand` (haptic.d.ts declares it on Debug Command).
+    const overrides = member.static ? member.name === CODE_DEBUG_COMMAND_STATIC && commandBase : overridable.has(member.name);
     if (member.override && !overrides) {
       // A method named after another base's member already says it will never run.
       if (member.kind === "method" && foreignReported.has(member.name)) continue;
@@ -105,7 +108,8 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
       });
     }
   }
-  const callable = new Set([...own.keys(), ...inherited, ...CODE_RESERVED_MEMBERS]);
+  // An engine member's super call runs the engine's, as an override of it does with `super.<name>(…)`.
+  const callable = new Set([...own.keys(), ...inherited, ...engineMembers, ...CODE_RESERVED_MEMBERS]);
   for (const call of analysis.superCalls) {
     if (callable.has(call.name) || call.name.startsWith("_")) continue;
     const title = everyBase.get(call.name)?.[0]?.title ?? humanizePropertyLabel(call.name);

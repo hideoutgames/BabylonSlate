@@ -19,6 +19,8 @@ export type SceneLayerLayoutText = { layout: OverlayLayoutText; inputs: SceneLay
  * world scale, so every panel component of an actor slices for its own size.
  */
 export const overlayPanelLayoutDest = new WeakMap<ActorComponent, { destWidth: number; destHeight: number }>();
+/** A layout box's laid-out size in its local units (`layoutResolvedWidth`/`layoutResolvedHeight`): its render transform's rectangle. */
+export const overlayBoxLayoutSize = new WeakMap<ActorComponent, [number, number]>();
 const serialize = (t: Transform): SerializedTransform => ({ position: [t.position.x, t.position.y, t.position.z], rotation: [t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w], scale: [t.scale.x, t.scale.y, t.scale.z] });
 const live = (t: SerializedTransform): Transform => ({ position: { x: t.position[0], y: t.position[1], z: t.position[2] }, rotation: { x: t.rotation[0], y: t.rotation[1], z: t.rotation[2], w: t.rotation[3] }, scale: { x: t.scale[0], y: t.scale[1], z: t.scale[2] } });
 
@@ -142,6 +144,8 @@ export class SceneLayerLayout {
         const component = components.get(c.id); if (!component) continue;
         if (c.transform) apply(component, c.transform);
         if (FILL_CLASSES.has(c.classId) && this.applySize(component, authoredProperties.get(c.id) ?? {}, c.properties)) resized = true;
+        const boxWidth = c.properties.layoutResolvedWidth, boxHeight = c.properties.layoutResolvedHeight;
+        if (typeof boxWidth === "number" && typeof boxHeight === "number") overlayBoxLayoutSize.set(component, [boxWidth, boxHeight]);
         if (c.classId === "2DPanelComponent") {
           const before = overlayPanelLayoutDest.get(component);
           const width = c.properties.layoutDestWidth, height = c.properties.layoutDestHeight;

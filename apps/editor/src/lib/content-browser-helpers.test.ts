@@ -64,7 +64,8 @@ import {
   type ContentBrowserTreeRow,
 } from "./content-browser-helpers";
 import { assetHeaderDependencies, assetHeaderDependencyMetadata } from "./asset-header-dependencies";
-import { ENGINE_BASE_CLASSES, registryClassParentLookup } from "./class-asset-lookup";
+import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { registryClassParentLookup } from "./class-asset-lookup";
 import { contentBrowserMoveFromDrop, isValidMoveDestination } from "./content-browser-moves";
 import { exclusiveSelectAsset, exclusiveSelectFolder } from "./content-browser-selection";
 import { collectFolderGuids, flattenContentBrowserTree, listChildFolders } from "./content-browser-tree";

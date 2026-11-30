@@ -209,6 +209,18 @@
     --pin-particle: oklch(0.40 0.07 175);
     --pin-pose: oklch(0.32 0.03 85);
     --pin-frame: oklch(0.36 0.04 300);
+    /* Code editor syntax colours: JetBrains Rider's Rider Light scheme, the string, function and property
+       colours darkened just enough for 4.5:1 on --background (`code-highlighting.ts`, `editor-themes.ts`). */
+    --code-keyword: #0f54d6;
+    --code-string: #84663d;
+    --code-escape: #ab2f6b;
+    --code-number: #ab2f6b;
+    --code-comment: #248700;
+    --code-type: #6b2fba;
+    --code-function: #007a57;
+    --code-property: #007782;
+    --code-text: #202020;
+    --code-bracket-match: #d5f2e5;
     --node-event: oklch(0.48 0.16 25);
     --node-call-parent: oklch(0.42 0.09 55);
     --node-function: oklch(0.42 0.15 266);
@@ -341,6 +353,17 @@
     --pin-particle: oklch(0.90 0.14 170);
     --pin-pose: oklch(0.96 0.02 95);
     --pin-frame: oklch(0.92 0.04 300);
+    /* Code editor syntax colours: JetBrains Rider's Rider Dark scheme (`code-highlighting.ts`). */
+    --code-keyword: #6c95eb;
+    --code-string: #c9a26d;
+    --code-escape: #d688d4;
+    --code-number: #ed94c0;
+    --code-comment: #85c46c;
+    --code-type: #c191ff;
+    --code-function: #39cc9b;
+    --code-property: #66c3cc;
+    --code-text: #bdbdbd;
+    --code-bracket-match: #3b514d;
     --node-event: oklch(0.48 0.16 25);
     --node-call-parent: oklch(0.42 0.09 55);
     --node-function: oklch(0.42 0.15 266);

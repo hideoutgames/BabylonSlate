@@ -29,10 +29,6 @@ function category(categoryId: string, sections: readonly SearchSection[]): Setti
 // Section ids and titles match the `SettingsSection`s that render the controls.
 export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ...category("general", [
-    ["project", "Project", [
-      ["Auto-Save", "settings-autosave"],
-      ["Auto-Save Interval", "settings-autosave-interval"],
-    ]],
     ["storage", "Storage", [["Clean Unused Project Storage", "clean-unused-project-storage"]]],
     ["scripting", "Scripting", [
       ["Compile On Save", "settings-compile-on-save"],
@@ -246,6 +242,10 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ["history", "History", [
       ["Undo History Length", "setting-undo-length"],
       ["Undo Memory Limit (MB)", "setting-undo-memory-mb"],
+    ]],
+    ["saving", "Saving", [
+      ["Auto-Save", "setting-autosave"],
+      ["Auto-Save Interval", "setting-autosave-interval"],
     ]],
   ]),
   ...category("debugger", [

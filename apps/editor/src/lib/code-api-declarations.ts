@@ -102,17 +102,20 @@ function translate(type: string, assetTypes: ReadonlySet<string>): string {
   return result;
 }
 
-function signature(fn: NodeApiFunction, assetTypes: ReadonlySet<string>): string {
-  if (fn.declaration) return fn.declaration;
-  // An optional parameter before a required one (Self Target, then the value) takes `undefined` instead.
-  const params = fn.params.map((param, index) => {
+/** The parameters as declared: an optional parameter before a required one (Self Target, then the value) takes `undefined` instead. */
+function parameterDeclarations(params: NodeApiFunction["params"], assetTypes: ReadonlySet<string>): string[] {
+  return params.map((param, index) => {
     const type = translate(param.type, assetTypes);
     if (!param.optional) return `${param.name}: ${type}`;
-    return fn.params.slice(index + 1).every((next) => next.optional) ? `${param.name}?: ${type}` : `${param.name}: ${type} | undefined`;
-  }).join(", ");
+    return params.slice(index + 1).every((next) => next.optional) ? `${param.name}?: ${type}` : `${param.name}: ${type} | undefined`;
+  });
+}
+
+function signature(fn: NodeApiFunction, assetTypes: ReadonlySet<string>): string {
+  if (fn.declaration) return fn.declaration;
   const generic = fn.returns === "T" ? "<T = unknown>" : "";
   const result = translate(fn.returns, assetTypes);
-  return `${fn.name}${generic}(${params}): ${fn.async ? `Promise<${result}>` : result};`;
+  return `${fn.name}${generic}(${parameterDeclarations(fn.params, assetTypes).join(", ")}): ${fn.async ? `Promise<${result}>` : result};`;
 }
 
 /**
@@ -166,6 +169,37 @@ export interface EngineMemberDeclaration {
   container?: string;
 }
 
+/** An engine member method as `engineMemberDeclarations` declares it: its parameters, their names and its result type. */
+export interface EngineMemberMethod {
+  /** `location: HapticVector3`, `scale?: HapticVector2`, `...args: any[]`. */
+  params: string[];
+  /** What a call passes them on as: `location`, `...args`. */
+  args: string[];
+  /** `void`, `HapticVector3`, `Promise<void>`. */
+  returns: string;
+  async: boolean;
+}
+
+/**
+ * The declaration of method member `member` (a node function's without its Self parameter, a catalog function's
+ * untyped), from the same text `haptic.d.ts` declares, so a method written from it overrides it under
+ * `noImplicitOverride`. Undefined for a property, and for a hand-written or generic function, whose declaration is text.
+ */
+export function engineMemberMethod(member: Pick<EngineMemberDeclaration, "kind" | "async" | "fn">, assetTypes: ReadonlySet<string>): EngineMemberMethod | undefined {
+  if (member.kind !== "method") return undefined;
+  const fn = member.fn;
+  if (!fn) return { params: ["...args: any[]"], args: ["...args"], returns: member.async ? "Promise<any>" : "any", async: member.async };
+  if (fn.declaration || fn.returns === "T") return undefined;
+  const params = fn.params.filter((_, index) => index !== fn.selfParam?.index);
+  const result = translate(fn.returns, assetTypes);
+  return {
+    params: parameterDeclarations(params, assetTypes),
+    args: params.map((param) => param.name),
+    returns: fn.async ? `Promise<${result}>` : result,
+    async: fn.async,
+  };
+}
+
 /**
  * One interface per engine base, `<Base>EngineMembers`, declaring the engine members its Code classes have on `this`
  * (`this.getActorLocation()`): the base class declarations merge it (`interface Actor extends ActorEngineMembers {}`).
@@ -188,7 +222,8 @@ export function engineMemberDeclarations(
         const type = member.container === "array" ? `Array<${single}>` : member.container === "map" ? `Map<any, ${single}>` : single;
         lines.push(`  ${member.readOnly ? "readonly " : ""}${member.name}: ${type};`);
       } else {
-        lines.push(`  ${member.name}(...args: any[]): ${member.async ? "Promise<any>" : "any"};`);
+        const method = engineMemberMethod(member, types)!;
+        lines.push(`  ${member.name}(${method.params.join(", ")}): ${method.returns};`);
       }
     }
     lines.push("}");

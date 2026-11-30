@@ -13,7 +13,7 @@ import {
   assetRef,
   objectRef,
 } from "@haptic/scripting";
-import { selfActorPin, selfPin, subject } from "./self-pin";
+import { SCENE_LAYER_ELEMENT_CLASSES, selfActorPin, selfPin, subject } from "./self-pin";
 import { pinDefaultSceneLayerClassId } from "./selector-typed-output";
 
 const LAYER = objectRef("SceneLayer");
@@ -40,6 +40,7 @@ const renderTransformNodes: NodeDefinition[] = [
     title: "Get Render Transform",
     category: "scene-layer",
     pure: true,
+    targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
     pins: () => [renderTarget(), ...RENDER_TRANSFORM_VALUES.map((entry) => pin(entry.channel, entry.title, "out", entry.type))],
     codegen: (ctx) => Object.fromEntries(RENDER_TRANSFORM_VALUES.map((entry) =>
       [entry.channel, `ctx.getRenderTransform(${ctx.input("target")}).${entry.channel}`])),
@@ -48,6 +49,7 @@ const renderTransformNodes: NodeDefinition[] = [
     id: "scene-layer.setRenderTransform",
     title: "Set Render Transform",
     category: "scene-layer",
+    targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
@@ -62,6 +64,7 @@ const renderTransformNodes: NodeDefinition[] = [
     id: `scene-layer.setRenderTransform${entry.id}`,
     title: `Set Render Transform ${entry.title}`,
     category: "scene-layer",
+    targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
@@ -179,7 +182,7 @@ export const sceneLayerNodes: NodeDefinition[] = [
  */
 function layoutNodes(): NodeDefinition[] {
   const setter = (id: string, title: string, blockName: string, inputs: Array<[string, string, PinType]>, fields: string[]): NodeDefinition => ({
-    id: `scene-layer.${id}`, title, category: "scene-layer",
+    id: `scene-layer.${id}`, title, category: "scene-layer", targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
     pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), elementPin(),
       ...inputs.map(([pinId, name, type]) => pin(pinId, name, "in", type))],
     codegen: (ctx) => {
@@ -188,7 +191,7 @@ function layoutNodes(): NodeDefinition[] {
   });
   return [
     {
-      id: "scene-layer.getLayoutSlot", title: "Get Layout Slot", category: "scene-layer", pure: true,
+      id: "scene-layer.getLayoutSlot", title: "Get Layout Slot", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("horizontalAlignment", "Horizontal Alignment", "out", STRING), pin("verticalAlignment", "Vertical Alignment", "out", STRING),
         pin("margin", "Margin", "out", VEC4), pin("size", "Size", "out", STRING), pin("fillWeight", "Fill Weight", "out", FLOAT)],
       codegen: (ctx) => ({
@@ -200,14 +203,14 @@ function layoutNodes(): NodeDefinition[] {
     setter("setSlotMargin", "Set Slot Margin", "slot", [["margin", "Margin", VEC4]], ["margin"]),
     setter("setSlotSize", "Set Slot Size", "slot", [["size", "Size", STRING], ["fillWeight", "Fill Weight", FLOAT]], ["size", "fillWeight"]),
     {
-      id: "scene-layer.getLayoutContainer", title: "Get Layout Container", category: "scene-layer", pure: true,
+      id: "scene-layer.getLayoutContainer", title: "Get Layout Container", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("padding", "Padding", "out", VEC4), pin("sizeToContent", "Size To Content", "out", BOOL)],
       codegen: (ctx) => ({ padding: `${block(ctx, "container")}.padding`, sizeToContent: `${block(ctx, "container")}.sizeToContent` }),
     },
     setter("setContainerPadding", "Set Container Padding", "container", [["padding", "Padding", VEC4]], ["padding"]),
     setter("setSizeToContent", "Set Size To Content", "container", [["sizeToContent", "Size To Content", BOOL]], ["sizeToContent"]),
     {
-      id: "scene-layer.getSizeLimits", title: "Get Size Limits", category: "scene-layer", pure: true,
+      id: "scene-layer.getSizeLimits", title: "Get Size Limits", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("minWidth", "Min Width", "out", FLOAT), pin("maxWidth", "Max Width", "out", FLOAT),
         pin("minHeight", "Min Height", "out", FLOAT), pin("maxHeight", "Max Height", "out", FLOAT)],
       codegen: (ctx) => ({

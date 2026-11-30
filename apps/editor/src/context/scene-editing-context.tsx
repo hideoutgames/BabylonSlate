@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { ViewportMode } from "@haptic/core";
+import type { OverlayLayoutOptions, ViewportMode } from "@haptic/core";
 import type {
   EditorCameraSessionState,
   GizmoSpace,
@@ -94,6 +94,13 @@ export interface SceneEditingContextValue {
    */
   saveEditorCameraPose: (state: EditorCameraSessionState) => void;
   loadEditorCameraPose: () => EditorCameraSessionState | null;
+  /**
+   * The asset inputs (fonts, Texture pixel sizes, Pixels Per Unit) the viewport lays this Scene Layer or SceneLayerActor
+   * Prefab out with (`editorOverlayLayoutOptions`), set once its fonts are registered; null until then. The Inspector
+   * lays the current document out with them, so its laid-out sizes never wait for the viewport.
+   */
+  overlayLayoutOptions: OverlayLayoutOptions | null;
+  setOverlayLayoutOptions: (options: OverlayLayoutOptions | null) => void;
 }
 
 const SceneEditingContext = createContext<SceneEditingContextValue | null>(null);
@@ -128,8 +135,11 @@ export function SceneEditingProvider({
   documentJoystickEnabled,
   documentGridVisible,
   documentNavmeshVisible,
+  initialOverlayLayoutOptions = null,
 }: {
   children: ReactNode;
+  /** Layout inputs before a viewport sets them (tests and previews without a viewport). */
+  initialOverlayLayoutOptions?: OverlayLayoutOptions | null;
   /**
    * When set, the camera pose is kept in the project session store for this
    * document; without it the pose lives only as long as this provider.
@@ -173,6 +183,7 @@ export function SceneEditingProvider({
   const [pivotAroundCenter, setPivotAroundCenter] = useState(false);
   const [viewportShadingMode, setViewportShadingMode] =
     useState<ViewportShadingMode>(initialViewportShadingMode);
+  const [overlayLayoutOptions, setOverlayLayoutOptions] = useState<OverlayLayoutOptions | null>(initialOverlayLayoutOptions);
   const frameActorHandlerRef = useRef<((actorId: string) => void) | null>(
     null,
   );
@@ -305,8 +316,11 @@ export function SceneEditingProvider({
       setViewportDropApi,
       saveEditorCameraPose,
       loadEditorCameraPose,
+      overlayLayoutOptions,
+      setOverlayLayoutOptions,
     }),
     [
+      overlayLayoutOptions,
       dragSelectActive,
       frameActor,
       gizmoSpace,

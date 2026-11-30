@@ -114,11 +114,12 @@ describe("EngineExtensionLibrary", () => {
     const writeText = saved.writeText.bind(saved);
     let failed = false;
     const failingWrite = vi.spyOn(saved, "writeText").mockImplementation(async (path, value) => {
-      await writeText(path, value);
+      const written = await writeText(path, value);
       if (!failed && path === "defaults.json") {
         failed = true;
         throw new Error("Defaults write failed");
       }
+      return written;
     });
 
     await expect(store.import(incoming, replace ? { replaceGuid: "original-guid" } : {})).rejects.toThrow("Defaults write failed");
