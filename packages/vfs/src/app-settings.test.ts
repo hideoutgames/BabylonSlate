@@ -208,13 +208,16 @@ describe("app settings", () => {
     expect(engineSettingsSchema.parse({ viewportStackNewActors2D: "layers" }).viewportStackNewActors2D).toBe("disabled");
   });
 
-  it("disables the Joystick in 2D views by default and keeps a saved choice", async () => {
+  it("shows the Joystick and disables it in 2D views by default, and keeps saved choices", async () => {
+    expect(defaultEngineSettings().viewportJoystickEnabled).toBe(true);
     expect(defaultEngineSettings().viewportDisableJoystickIn2D).toBe(true);
     localStorage.clear();
     await new WebAppSettingsStore().update((settings) => {
+      settings.viewportJoystickEnabled = false;
       settings.viewportDisableJoystickIn2D = false;
     });
-    expect((await new WebAppSettingsStore().load()).viewportDisableJoystickIn2D).toBe(false);
+    const loaded = await new WebAppSettingsStore().load();
+    expect([loaded.viewportJoystickEnabled, loaded.viewportDisableJoystickIn2D]).toEqual([false, false]);
   });
 
   it("clamps audio PCM ceiling and max voices", () => {

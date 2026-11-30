@@ -244,9 +244,6 @@ function SceneWorkspaceEditing({
         overlayWorkspace ? "2d" : sceneContent?.viewportMode
       }
       documentSnapEnabled={sceneContent?.settings?.grid?.snapEnabled}
-      documentJoystickEnabled={
-        sceneContent?.settings?.editorJoystickEnabled
-      }
       documentGridVisible={sceneContent?.settings?.grid?.showGrid}
       documentNavmeshVisible={sceneContent?.settings?.showNavmesh}
     >

@@ -202,7 +202,6 @@ vi.mock("../context/scene-editing-context", () => ({
     gizmoSpace: "world",
     snapEnabled: false,
     viewportMode: selection.mode,
-    joystickEnabled: false,
     gridVisible: true,
     navmeshVisible: false,
     dragSelectActive: false,

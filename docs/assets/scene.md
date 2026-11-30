@@ -31,7 +31,6 @@ Clear the selection to show **Scene Settings** in the **Inspector**.
 | Environment | Background colour. |
 | Fog | Turns on distance fog. Shows **Fog Mode** (**Linear**, **Exponential** or **Exponential Squared**) and **Fog Color**, then **Fog Start** and **Fog End** for Linear, or **Fog Density** for the others. |
 | Default Camera | The placed actor Play looks through when the Scene starts. **None** starts on the Layer Camera. |
-| Joystick | Shows the on-screen joystick for the editor camera. |
 | Gravity | Default 0, −9.81, 0. |
 | Snap Step | Movement increment for the snap grid. Default 1. |
 | Tile Size | Spacing of the visible grid cells. Default 1. |
