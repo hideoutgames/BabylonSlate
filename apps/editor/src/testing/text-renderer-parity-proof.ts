@@ -14,6 +14,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import { SceneLayerCompositor } from "@haptic/render/editor-proofs";
+import { TEXT2D_REFERENCE_SIZE } from "@haptic/core";
 import { createText2DMesh, ResourceCache, text2DMeshLayout } from "@haptic/render";
 
 const BACKGROUND = new Color4(90 / 255, 90 / 255, 90 / 255, 1);
@@ -95,8 +96,14 @@ function distanceTo(width: number, height: number, inside: (index: number) => bo
 async function onestAtlas(): Promise<{ json: Uint8Array; png: Uint8Array }> {
   const measure = document.createElement("canvas").getContext("2d")!;
   measure.font = `${ATLAS_EM}px "${FAMILY}"`;
-  const line = measure.measureText("Hg");
-  const base = line.fontBoundingBoxAscent, lineHeight = line.fontBoundingBoxAscent + line.fontBoundingBoxDescent;
+  // Measure line box and advances at Bitmap's reference size and scale to the atlas em: Linux canvas rounds
+  // measureText to whole pixels at the queried size, which at 48 px quantizes xadvance enough to shift cell widths.
+  const reference = document.createElement("canvas").getContext("2d")!;
+  reference.font = `normal 400 ${TEXT2D_REFERENCE_SIZE}px "${FAMILY}"`;
+  const toAtlas = ATLAS_EM / TEXT2D_REFERENCE_SIZE;
+  const line = reference.measureText("Hg");
+  const base = line.fontBoundingBoxAscent * toAtlas;
+  const lineHeight = (line.fontBoundingBoxAscent + line.fontBoundingBoxDescent) * toAtlas;
   const page = 512, pixels = new Uint8ClampedArray(page * page * 4);
   const chars: Array<Record<string, number>> = [];
   let penX = 1, penY = 1, row = 0;
@@ -135,7 +142,7 @@ async function onestAtlas(): Promise<{ json: Uint8Array; png: Uint8Array }> {
     }
     chars.push({
       id: ch.codePointAt(0)!, x: penX, y: penY, width, height,
-      xoffset: -(half + left), yoffset: base - (half + ascent), xadvance: metrics.width,
+      xoffset: -(half + left), yoffset: base - (half + ascent), xadvance: reference.measureText(ch).width * toAtlas,
     });
     penX += width + 1;
     row = Math.max(row, height);

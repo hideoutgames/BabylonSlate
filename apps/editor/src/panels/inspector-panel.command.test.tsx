@@ -30,42 +30,46 @@ vi.mock("../context/document-workspace-context", () => ({
   }),
 }));
 
-vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  openDocuments: [
-    {
-      id: "graph:assets/Heal.class.hasset",
-      ref: {
-        kind: "graph",
-        path: "assets/Heal.class.hasset",
-        label: "Heal Class",
-      },
-      content: {
-        nodes: [
-          {
-            id: "cmd-1",
-            type: "flow.event.commandRun",
-            position: { x: 80, y: 80 },
-            data: {
-              title: "Event On Command Run",
-              commandName: "pause",
-              description: "Heal",
-              category: "game",
-              parameters: [],
-              __nodeType: "flow.event.commandRun",
+vi.mock("../context/document-context", async () => {
+  const { createEmptyProject } = await import("@haptic/core");
+  const projectDocument = createEmptyProject("Test");
+  return (await import("../testing/document-context-mock")).documentContextMock(() => ({
+    openDocuments: [
+      {
+        id: "graph:assets/Heal.class.hasset",
+        ref: {
+          kind: "graph",
+          path: "assets/Heal.class.hasset",
+          label: "Heal Class",
+        },
+        content: {
+          nodes: [
+            {
+              id: "cmd-1",
+              type: "flow.event.commandRun",
+              position: { x: 80, y: 80 },
+              data: {
+                title: "Event On Command Run",
+                commandName: "pause",
+                description: "Heal",
+                category: "game",
+                parameters: [],
+                __nodeType: "flow.event.commandRun",
+              },
             },
-          },
-        ],
-        edges: [],
-        members: [],
+          ],
+          edges: [],
+          members: [],
+        },
+        layout: null,
+        dirty: false,
       },
-      layout: null,
-      dirty: false,
-    },
-  ],
-  applyGraphChange,
-  projectDocument: { settings: {} },
-  assetRegistry: { list: () => [], getByPath: () => undefined },
-})));
+    ],
+    applyGraphChange,
+    projectDocument,
+    assetRegistry: { list: () => [], getByPath: () => undefined },
+  }));
+});
 
 vi.mock("../context/validation-context", () => ({
   useValidation: () => ({
