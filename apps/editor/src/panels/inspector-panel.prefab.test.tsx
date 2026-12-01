@@ -39,7 +39,17 @@ vi.mock("../context/document-workspace-context", () => ({
   }),
 }));
 
-vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+vi.mock("../context/document-context", async () => {
+  const { createEmptyProject } = await import("@haptic/core");
+  const baseProject = createEmptyProject("Test");
+  const projectDocument = {
+    ...baseProject,
+    settings: {
+      ...baseProject.settings,
+      twoD: { ...baseProject.settings.twoD, sortingLayers: ["Default"] },
+    },
+  };
+  return (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: [
     {
       id: "graph:assets/Hero.class.hasset",
@@ -109,13 +119,10 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     ];
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
   })(),
-  projectDocument: {
-    settings: {
-      twoD: { sortingLayers: ["Default"] },
-    },
-  },
+  projectDocument,
   reparentClassDocument: vi.fn(async () => null),
-})));
+}));
+});
 
 vi.mock("../context/scene-editing-context", () => ({
   useOptionalSceneEditing: () => ({ viewportMode: sceneEditing.viewportMode, overlayLayoutOptions: sceneEditing.overlayLayoutOptions }),

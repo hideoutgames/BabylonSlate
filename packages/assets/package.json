@@ -7,7 +7,8 @@
     "./src/area-emission-worker.ts",
     "./src/asset-diff-worker.ts",
     "./src/audio-reverb-worker.ts",
-    "./src/import-worker.ts"
+    "./src/import-worker.ts",
+    "./src/msdf/msdf-atlas-worker.ts"
   ],
   "exports": {
     ".": "./src/index.ts",
@@ -17,6 +18,9 @@
     "./asset-diff-client": "./src/asset-diff-client.ts",
     "./project-settings-diff": "./src/project-settings-diff.ts",
     "./import-worker-client": "./src/import-worker-client.ts",
+    "./msdf-atlas": "./src/msdf/msdf-atlas.ts",
+    "./msdf-atlas-client": "./src/msdf/msdf-atlas-client.ts",
+    "./msdf-atlas-options": "./src/msdf/msdf-atlas-options.ts",
     "./test-support/*": "./src/test-support/*.ts",
     "./audio-reverb-worker": "./src/audio-reverb-worker.ts",
     "./gltf-geometry-decoders": "./src/gltf-geometry-decoders.ts"
@@ -32,6 +36,7 @@
     "@haptic/particle-graph": "workspace:*",
     "@haptic/shader-graph": "workspace:*",
     "fflate": "^0.8.3",
+    "fontkit": "3.0.0",
     "meshoptimizer": "1.1.1",
     "zod": "^4.0.0"
   },

@@ -92,6 +92,15 @@ export function normalizeFontPayload(
   });
 }
 
+/** The payload with no MSDF atlas: both MSDF flags cleared, every other field as it was. */
+export function withoutFontMsdfAtlas(payload: Record<string, unknown>, familyFallback: string): Record<string, unknown> {
+  const current = normalizeFontPayload(payload, familyFallback);
+  return {
+    ...payload,
+    representations: { ...current.representations, msdfJson: false, msdfPng: false, msdf: false },
+  };
+}
+
 /** OR representation flags so attaching MSDF does not clear `source`. */
 export function mergeFontAttachPayload(
   existing: unknown,

@@ -1,4 +1,4 @@
-import { isThumbnailableAssetType } from "@haptic/assets";
+import { isThumbnailableAssetType, normalizeFontPayload } from "@haptic/assets";
 import { isClassAssetType } from "@haptic/core";
 import { useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { FolderPlusIcon, Grid2x2Icon, PlusIcon, UploadIcon } from "lucide-react";
@@ -99,6 +99,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     onNewFolder,
     handleImport,
     sourceControlMenu,
+    requestMsdfGeneration,
   } = deps;
   const tileContextItems = useMemo(
     () => contentBrowserTileMenuItems({
@@ -132,10 +133,12 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       requestDeleteSnapshot,
       classParentOf,
       getOpenDocuments,
+      requestMsdfGeneration,
     }),
     [
       classParentOf,
       getOpenDocuments,
+      requestMsdfGeneration,
       assetRegistry,
       busy,
       projectGuid,
@@ -262,6 +265,12 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
           canCreateChildClass: (() => {
             const asset = guids.length === 1 ? assetRegistry?.getByGuid(guids[0]!) : undefined;
             return isClassAssetType(asset?.header.type) && isNewClassParentAllowed(classIdFromClassAsset(asset!), assetRegistry?.list() ?? []);
+          })(),
+          canGenerateMsdfAtlas: (() => {
+            const asset = guids.length === 1 && folders.length === 0 ? assetRegistry?.getByGuid(guids[0]!) : undefined;
+            if (asset?.header.type !== "Font") return false;
+            const font = normalizeFontPayload(asset.header.payload, asset.header.name);
+            return font.pixelSize === 0 && font.representations.source;
           })(),
           canAssignSkeleton: (() => {
             const asset = guids.length === 1 && folders.length === 0 ? assetRegistry?.getByGuid(guids[0]!) : undefined;

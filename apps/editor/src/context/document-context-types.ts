@@ -582,6 +582,7 @@ export interface DocumentContextValue {
   >;
   /** Compiled CSS stacks for Bitmap overlay 2D Text. */
   collectPlayFontCssStacks: () => {
+    fontDefaultGuid: string | null;
     fontCssStack: string;
     fontCssStackByGuid: Map<string, string>;
     fontPixelSize: number;

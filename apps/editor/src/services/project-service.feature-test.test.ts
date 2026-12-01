@@ -12,6 +12,7 @@ import {
   resolveOverlayLayout,
   resolvedOverlayActorSlot,
   overlaySlotParent,
+  parseText2DMsdfAtlas,
   PLAY_FRAME_CAP_DISPLAY,
   type ProjectDocument,
   type SerializedComponent,
@@ -29,7 +30,10 @@ import {
 } from "@haptic/anim-graph";
 import {
   decodeTileGid,
+  FONT_MSDF_CHUNK_ID,
+  FONT_MSDF_PNG_CHUNK_ID,
   normalizeAnimationPayload,
+  normalizeFontPayload,
   normalizeAudioPayload,
   normalizeModelPayload,
   normalizeTilemapPayload,
@@ -309,6 +313,34 @@ describe("FeatureTest starter", () => {
     }
     expect({ direct: [...shown.direct].sort(), targeted: [...shown.targeted].sort(), overEarlier: shown.overEarlier })
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
+  });
+
+  it("draws 2D Text as MSDF from its Font's attached atlas beside Bitmap twins in every style, and from the Default Font's", async () => {
+    const texts = (await sceneDocuments()).flatMap((scene) => scene.actors.flatMap((actor) => actor.components))
+      .filter((component) => component.classId === "2DTextComponent");
+    const msdf = texts.filter((component) => component.properties.renderer === "msdf");
+    const style = (component: SerializedComponent) => ({
+      bold: component.properties.bold === true, italic: component.properties.italic === true, outline: Number(component.properties.outline ?? 0) > 0,
+    });
+    // Plain, bold, italic and outlined MSDF text, and one with no Font of its own.
+    expect(new Set(msdf.map((component) => JSON.stringify(style(component)))).size).toBe(4);
+    const defaultFont = msdf.filter((component) => !component.properties.fontAssetGuid);
+    expect(defaultFont).toHaveLength(1);
+    expect(document.settings.fonts.defaultFontGuid).toBeTruthy();
+    for (const component of msdf) {
+      const guid = String(component.properties.fontAssetGuid || document.settings.fonts.defaultFontGuid);
+      const font = reopened.registry!.getByGuid(guid)!;
+      expect(normalizeFontPayload(font.header.payload, font.header.name).representations).toMatchObject({ source: true, msdf: true });
+      // The atlas holds the text's glyphs, and its page is a PNG.
+      const atlas = parseText2DMsdfAtlas(await reopened.registry!.readChunk(guid, FONT_MSDF_CHUNK_ID))!;
+      for (const ch of String(component.properties.text).replace(/\s/g, "")) expect(atlas.chars.get(ch.codePointAt(0)!)?.width).toBeGreaterThan(0);
+      expect([...(await reopened.registry!.readChunk(guid, FONT_MSDF_PNG_CHUNK_ID)).subarray(1, 4)]).toEqual([0x50, 0x4e, 0x47]);
+      // A Font's MSDF text has a Bitmap twin: the same Font and style, "Bitmap" for "MSDF".
+      if (!component.properties.fontAssetGuid) continue;
+      expect(texts.some((other) => other.properties.renderer !== "msdf" && other.properties.fontAssetGuid === guid &&
+        other.properties.text === String(component.properties.text).replace("MSDF", "Bitmap") &&
+        JSON.stringify(style(other)) === JSON.stringify(style(component)))).toBe(true);
+    }
   });
 
   it("lays slotted children out by every slot kind: alignments, Fill, weighted stack Fill, Size To Content and size limits", async () => {

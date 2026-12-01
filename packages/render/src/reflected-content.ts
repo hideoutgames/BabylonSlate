@@ -513,6 +513,8 @@ export class ReflectedContent {
     const stroke = binding.msdf;
     state.value(stroke?.strokeColor[0]); state.value(stroke?.strokeColor[1]); state.value(stroke?.strokeColor[2]);
     state.value(stroke?.strokeWidth);
+    state.value(stroke?.distanceRange);
+    state.value(stroke?.weight);
     state.value(mesh.hasVertexAlpha);
     state.value(mesh.useVertexColors);
     return !!binding.texture && this.textureState(binding.texture);

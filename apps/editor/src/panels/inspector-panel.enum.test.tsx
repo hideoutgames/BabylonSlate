@@ -8,11 +8,15 @@ import { PrefabEditingProvider } from "../context/prefab-editing-context";
 
 const state = vi.hoisted(() => ({ graph: { nodes: [], edges: [] } as SerializedGraph }));
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: "graph:assets/Test.class.hasset" }) }));
-vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  openDocuments: [{ id: "graph:assets/Test.class.hasset", ref: { kind: "graph", path: "assets/Test.class.hasset", label: "Test" }, content: state.graph, layout: null, dirty: false }],
-  projectDocument: { settings: {} },
-  assetRegistry: { list: () => [], getByPath: () => undefined },
-})));
+vi.mock("../context/document-context", async () => {
+  const { createEmptyProject } = await import("@haptic/core");
+  const projectDocument = createEmptyProject("Test");
+  return (await import("../testing/document-context-mock")).documentContextMock(() => ({
+    openDocuments: [{ id: "graph:assets/Test.class.hasset", ref: { kind: "graph", path: "assets/Test.class.hasset", label: "Test" }, content: state.graph, layout: null, dirty: false }],
+    projectDocument,
+    assetRegistry: { list: () => [], getByPath: () => undefined },
+  }));
+});
 vi.mock("../context/validation-context", () => ({ useValidation: () => ({ focusDiagnostic: null, setFocusDiagnostic: vi.fn() }) }));
 vi.mock("../context/play-context", () => ({ usePlay: () => ({ focusedNodeId: null }),
   usePlayFocusedNodeId: () => null,

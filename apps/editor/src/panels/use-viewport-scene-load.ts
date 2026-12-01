@@ -541,6 +541,7 @@ export function useViewportSceneLoad({
           areaEmissions,
           fontMsdfJson: msdf.json,
           fontMsdfPng: msdf.png,
+          fontDefaultGuid: fontCss.fontDefaultGuid,
           fontCssStack: fontCss.fontCssStack,
           fontCssStackByGuid: fontCss.fontCssStackByGuid,
           fontPixelSize: fontCss.fontPixelSize,

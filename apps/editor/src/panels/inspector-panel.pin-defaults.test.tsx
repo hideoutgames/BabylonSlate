@@ -33,7 +33,10 @@ vi.mock("../context/document-workspace-context", () => ({
   }),
 }));
 
-vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+vi.mock("../context/document-context", async () => {
+  const { createEmptyProject } = await import("@haptic/core");
+  const projectDocument = createEmptyProject("Test");
+  return (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: [
     {
       id: "graph:assets/Hero.class.hasset",
@@ -71,7 +74,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     },
   ],
   applyGraphChange,
-  projectDocument: { settings: {} },
+  projectDocument,
   assetRegistry: (() => {
     const assets = () => [
       {
@@ -86,7 +89,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     ];
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
   })(),
-})));
+}));
+});
 
 vi.mock("../context/validation-context", () => ({
   useValidation: () => ({

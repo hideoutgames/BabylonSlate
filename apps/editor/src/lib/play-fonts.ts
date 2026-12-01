@@ -8,7 +8,7 @@ import {
 import type { FontAssetEntry } from "@haptic/render";
 import { mapBounded } from "@haptic/assets";
 import { COLLECTOR_READS } from "./play-content";
-import { parseText2DProperties, type SerializedScene } from "@haptic/core";
+import { parseText2DProperties, text2DEffectiveFontGuid, type SerializedScene } from "@haptic/core";
 
 export interface FontAssetSource {
   guid: string;
@@ -17,7 +17,11 @@ export interface FontAssetSource {
   payload?: unknown;
 }
 
-/** Select the consumer's representation before any source/atlas/glyph bytes load. */
+/**
+ * Select the consumer's representation before any source/atlas/glyph bytes load. A 2D Text without a Font asks for the
+ * project's Default Font (`text2DEffectiveFontGuid`). MSDF text asks for its Font's source as well as its atlas: a glyph
+ * the atlas lacks draws as Bitmap in the Font's own face, never in the next family of the stack.
+ */
 export function fontGuidsForSceneRepresentation(
   scenes: readonly (SerializedScene | null | undefined)[],
   assets: readonly FontAssetSource[],
@@ -31,8 +35,8 @@ export function fontGuidsForSceneRepresentation(
       if (typeof guid === "string" && guid) wanted.add(guid);
     } else if (component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent") {
       const text = parseText2DProperties(component.properties);
-      if ((text.renderer === "msdf" ? "msdf" : "source") !== representation) continue;
-      const guid = text.fontAssetGuid ?? defaultFontGuid;
+      if (representation === "facetype" || (representation === "msdf" && text.renderer !== "msdf")) continue;
+      const guid = text2DEffectiveFontGuid(text.fontAssetGuid, defaultFontGuid);
       if (guid) wanted.add(guid);
     }
   }
@@ -71,7 +75,7 @@ export async function collectFontAssetEntries(
 export function collectFontCssStacks(
   assets: readonly FontAssetSource[],
   settings?: { defaultFontGuid?: string | null; globalFallback?: string },
-): { fontCssStack: string; fontCssStackByGuid: Map<string, string>; fontPixelSize: number; fontPixelSizeByGuid: Map<string, number> } {
+): { fontDefaultGuid: string | null; fontCssStack: string; fontCssStackByGuid: Map<string, string>; fontPixelSize: number; fontPixelSizeByGuid: Map<string, number> } {
   const compiled = compileText2DFontStacks({
     fonts: assets
       .filter((asset) => asset.type === "Font")
@@ -88,6 +92,7 @@ export function collectFontCssStacks(
     globalFallback: settings?.globalFallback,
   });
   return {
+    fontDefaultGuid: settings?.defaultFontGuid ?? null,
     fontCssStack: compiled.defaultStack,
     fontCssStackByGuid: compiled.byGuid,
     fontPixelSize: compiled.defaultPixelSize,

@@ -21,6 +21,7 @@ import { DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, dra
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { noteRenderChange } from "./render-change-journal";
+import { TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE as MSDF_DEFAULT_RANGE } from "@haptic/core";
 
 /**
  * What one mesh draws with the unlit Material (`unlit-material.ts`). Bound per draw, so meshes with different textures,
@@ -41,8 +42,11 @@ export type UnlitBinding = Readonly<{
   textureAlpha: boolean;
   /** Back faces flip the geometry pass's normal (Standard's `twoSidedLighting`). */
   twoSided: boolean;
-  /** An MSDF glyph's outline (`UnlitMaterialKey.msdf`): its colour, and its width in distance-field units (0: none). */
-  msdf?: Readonly<{ strokeColor: readonly [number, number, number]; strokeWidth: number }>;
+  /**
+   * An MSDF glyph's field (`UnlitMaterialKey.msdf`, `msdfFieldOf`): its outline colour and width, the atlas's distance
+   * range in texels, and the bold weight that moves its edge out. Width and weight are in field units (0: none).
+   */
+  msdf?: Readonly<{ strokeColor: readonly [number, number, number]; strokeWidth: number; distanceRange: number; weight: number }>;
 }>;
 
 const bindings = new WeakMap<AbstractMesh, UnlitBinding>();
@@ -130,6 +134,7 @@ const U = {
   tint: "unlitTint",
   geometry: "unlitGeometry",
   msdf: "unlitMsdf",
+  msdfField: "unlitMsdfField",
   texel: "unlitTexel",
 } as const;
 
@@ -181,6 +186,7 @@ function bindUnlitUniforms(effect: Effect, material: NodeMaterial, mesh: Abstrac
   if (msdf) {
     const stroke = binding.msdf;
     effect.setFloat4(U.msdf, stroke?.strokeColor[0] ?? 0, stroke?.strokeColor[1] ?? 0, stroke?.strokeColor[2] ?? 0, Math.max(0, stroke?.strokeWidth ?? 0));
+    effect.setFloat4(U.msdfField, Math.max(1e-3, stroke?.distanceRange ?? MSDF_DEFAULT_RANGE), Math.max(0, stroke?.weight ?? 0), 0, 0);
   }
   const keepAlpha = material.needAlphaBlendingForMesh(mesh);
   effect.setFloat4(U.alpha, binding.cutoff, keepAlpha ? 1 : 0, textured && binding.textureAlpha && binding.texture?.hasAlpha ? 1 : 0, vertexAlpha(mesh) ? 1 : 0);
@@ -189,6 +195,31 @@ function bindUnlitUniforms(effect: Effect, material: NodeMaterial, mesh: Abstrac
   effect.setFloat4(U.tint, tint[0], tint[1], tint[2], tint[3] * opacity);
   const scene = mesh.getScene();
   effect.setFloat4(U.geometry, binding.cutoff > 0 && !binding.blend ? 1 : 0, scene._mirroredCameraPosition ? -1 : 1, binding.twoSided ? 1 : 0, 0);
+}
+
+/**
+ * Emits an MSDF glyph's coverage from its atlas `sample` at `uv` (Text2D's unlit glyph and the Text Material block share
+ * it): the median distance, moved out by `weight` (bold), antialiased over one screen pixel. The field changes by 1 over
+ * `range` atlas texels, so one screen pixel spans `range` / (atlas texels per screen pixel) of it, the UV's derivatives
+ * giving the texels; that span is held at 1 or more, so a glyph drawn smaller than its field keeps a soft, legible edge
+ * instead of thinning to nothing. `alpha` is the outline's coverage (the fill's without one, `stroke` 0) and `fillShare`
+ * the fill's part of it, so the colour mixes outline into fill as straight colour: an edge never darkens towards the
+ * outline colour where nothing but the fill draws. The derivative sits outside any branch.
+ */
+export function msdfCoverage(
+  state: NodeMaterialBuildState, sample: string, uv: string, sampler: string, range: string, weight: string, stroke: string,
+): { alpha: string; fillShare: string } {
+  const distance = state._getFreeVariableName("msdfDistance"), texels = state._getFreeVariableName("msdfTexels");
+  const screen = state._getFreeVariableName("msdfScreenRange"), fill = state._getFreeVariableName("msdfFill");
+  const outline = state._getFreeVariableName("msdfOutline"), share = state._getFreeVariableName("msdfFillShare");
+  const vec2 = state._getShaderType(Types.Vector2);
+  state.compilationString += `${state._declareLocalVar(distance, Types.Float)} = max(min(${sample}.r, ${sample}.g), min(max(${sample}.r, ${sample}.g), ${sample}.b)) + ${weight};\n`
+    + `${state._declareLocalVar(texels, Types.Vector2)} = max(fwidth(${uv}) * ${vec2}(textureSize(${sampler}, 0)), ${vec2}(1e-6));\n`
+    + `${state._declareLocalVar(screen, Types.Float)} = max(0.5 * ${range} * (1.0 / ${texels}.x + 1.0 / ${texels}.y), 1.0);\n`
+    + `${state._declareLocalVar(fill, Types.Float)} = clamp(${screen} * (${distance} - 0.5) + 0.5, 0.0, 1.0);\n`
+    + `${state._declareLocalVar(outline, Types.Float)} = max(${fill}, clamp(${screen} * (${distance} - 0.5 + ${stroke}) + 0.5, 0.0, 1.0));\n`
+    + `${state._declareLocalVar(share, Types.Float)} = ${outline} > 0.0 ? ${fill} / ${outline} : 1.0;\n`;
+  return { alpha: outline, fillShare: share };
 }
 
 /** Vertex: the bound texture's UV transform, as Standard's `diffuseMatrix` (an identity is exact). */
@@ -292,6 +323,7 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
     if (this.textured && this.uv.isConnected) interpolateAtCentroid(state, this.uv);
     const vec2 = state._getShaderType(Types.Vector2);
     let uv = this.uv.isConnected ? this.uv.associatedVariableName : `${vec2}(0.0)`;
+    const meshUv = uv;
     if (this.textured) {
       // A texture sampled nearest: the texel the UV falls in, found here, and its centre sampled (`unlitTexelGrid`).
       // The grid is the mesh's own, bound or a draw batch's per vertex. Its first two values say how each axis leaves
@@ -324,20 +356,12 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
       : `${vec4}(1.0)`};\n`;
     const rgb = this.rgb.associatedVariableName, a = this.a.associatedVariableName;
     if (this.msdf) {
-      // Text2D's MSDF glyph: the median distance, antialiased over a screen pixel, fills in the colour and strokes the
-      // outline (a wider coverage) in the outline colour. The derivative sits outside any branch.
+      // Text2D's MSDF glyph (`msdfCoverage`): the fill in the colour, over the outline in the outline colour.
       state._emitUniformFromString(U.msdf, Types.Vector4);
-      const float = state._getShaderType(Types.Float);
-      const distance = state._getFreeVariableName("msdfDistance"), pixel = state._getFreeVariableName("msdfPixel");
-      const fill = state._getFreeVariableName("msdfFill"), outline = state._getFreeVariableName("msdfOutline");
-      const declare = (name: string) => `${float} ${name}`;
-      state.compilationString += `${declare(distance)} = max(min(${sample}.r, ${sample}.g), min(max(${sample}.r, ${sample}.g), ${sample}.b));\n`;
-      state.compilationString += `${declare(pixel)} = max(fwidth(${distance}) * 0.5, 0.0001);\n`;
-      state.compilationString += `${declare(fill)} = clamp((${distance} - 0.5) / ${pixel} + 0.5, 0.0, 1.0);\n`;
-      state.compilationString += `${declare(outline)} = ${fill};\n`;
-      state.compilationString += `if (${U.msdf}.w > 0.0) { ${outline} = clamp((${distance} - 0.5 + ${U.msdf}.w) / ${pixel} + 0.5, 0.0, 1.0); }\n`;
-      state.compilationString += `${state._declareOutput(this.rgb)} = mix(${U.msdf}.rgb, ${meshColor}.rgb, ${fill});\n`;
-      state.compilationString += `${state._declareOutput(this.a)} = ${meshColor}.a * max(${fill}, ${outline});\n`;
+      state._emitUniformFromString(U.msdfField, Types.Vector4);
+      const coverage = msdfCoverage(state, sample, meshUv, U.sampler, `${U.msdfField}.x`, `${U.msdfField}.y`, `${U.msdf}.w`);
+      state.compilationString += `${state._declareOutput(this.rgb)} = mix(${U.msdf}.rgb, ${meshColor}.rgb, ${coverage.fillShare});\n`;
+      state.compilationString += `${state._declareOutput(this.a)} = ${meshColor}.a * ${coverage.alpha};\n`;
     } else {
       state.compilationString += `${state._declareOutput(this.rgb)} = ${meshColor}.rgb * ${sample}.rgb;\n`;
       state.compilationString += `${state._declareOutput(this.a)} = ${meshColor}.a * mix(1.0, ${sample}.a, ${U.alpha}.z);\n`;

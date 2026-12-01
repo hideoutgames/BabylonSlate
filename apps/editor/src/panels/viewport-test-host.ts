@@ -46,6 +46,8 @@ export type ViewportTestHost = {
     renderingBaseline: () => Record<string, unknown> | null;
     /** Babylon Engines alive in the page; answers while Play or Preview Build has released this viewport. */
     engineCount: () => number;
+    /** Every 2D Text the page's Engines draw: its mesh name, renderer (`bitmap` or `msdf`), CSS stack and laid-out width in pixels. */
+    text2dRenderers: () => Array<{ name: string; renderer: string; fontStack: string; width: number }>;
     shadowDiagnostics: () => ReturnType<typeof captureShadowDiagnostics> | null;
     mirrorDiagnostics: () => ReturnType<typeof mirrorDiagnostics> | null;
     /** Whether Mirror passes cull to their surface's footprint (on by default): a proof compares both. */
@@ -277,6 +279,12 @@ export function installViewportTestHost({
     setRenderSettings: (settings) => engineRef.current?.setRenderSettings(settings),
     setDirectViewPresentation: (enabled) => setDirectViewPresentationEnabled(enabled),
     engineCount: () => EngineStore.Instances.length,
+    text2dRenderers: () => EngineStore.Instances.flatMap((engine) => engine.scenes).flatMap((scene) => scene.meshes).flatMap((mesh) => {
+      const metadata = mesh.metadata as { text2d?: boolean; text2dRenderer?: string; text2dFontStack?: string; text2dLayoutWidth?: number } | null;
+      return metadata?.text2d === true && !mesh.isDisposed()
+        ? [{ name: mesh.name, renderer: metadata.text2dRenderer ?? "", fontStack: metadata.text2dFontStack ?? "", width: metadata.text2dLayoutWidth ?? 0 }]
+        : [];
+    }),
     setShadowCaptureView: (position, target, fov) => {
       const handle = engineRef.current;
       const camera = handle?.editor?.camera.camera;

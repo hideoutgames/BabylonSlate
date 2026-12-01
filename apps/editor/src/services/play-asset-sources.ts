@@ -1,6 +1,6 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  normalizePrefab, parseText2DProperties, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
+  normalizePrefab, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
 import {
@@ -379,6 +379,12 @@ export function requiredProjectAssets(registry: AssetRegistry, project: ProjectD
   return [...new Set(roots.filter((guid): guid is string => Boolean(guid)))];
 }
 
+/**
+ * What an MSDF 2D Text loads of its Font: the atlas pair, and the Font's source, so a glyph the atlas lacks draws as
+ * Bitmap in the Font's own face (and the whole text does, without a complete pair).
+ */
+const MSDF_TEXT_FONT_CHUNKS = [FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID, "source"];
+
 function selectedChunks(asset: IndexedAsset, payload: Record<string, unknown>, fonts: ReadonlyMap<string, ReadonlySet<string>>, emissions: ReadonlySet<string>): string[] {
   const { header } = asset;
   if (header.type === "Texture") {
@@ -394,7 +400,8 @@ function selectedChunks(asset: IndexedAsset, payload: Record<string, unknown>, f
   if (header.type === "Audio") {
     return normalizeAudioPayload(payload).clips.map((clip) => clip.chunkId);
   }
-  if (header.type === "Font") return [...(fonts.get(header.guid) ?? [])];
+  // Only chunks the Font has: an MSDF text asks for the Font's source too, which a Font made from an atlas alone lacks.
+  if (header.type === "Font") return [...(fonts.get(header.guid) ?? [])].filter((id) => header.chunks.some((entry) => entry.id === id));
   if (header.type === "Scene") return header.chunks.filter((entry) => entry.id === "navmesh" || entry.id === "audioReverb" || isLandscapeChunkId(entry.id) || isFoliageChunkId(entry.id)).map((entry) => entry.id);
   return [];
 }
@@ -633,15 +640,15 @@ async function acquirePlayAssetSourcesAttempt(
           if (typeof font === "string") await requireFont(font, [FONT_FACETYPE_CHUNK_ID], guid);
         } else if (component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent") {
           const text = parseText2DProperties(component.properties);
-          await requireFont(text.fontAssetGuid ?? project.settings.fonts.defaultFontGuid,
-            text.renderer === "msdf" ? [FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID] : ["source"], guid);
+          await requireFont(text2DEffectiveFontGuid(text.fontAssetGuid, project.settings.fonts.defaultFontGuid),
+            text.renderer === "msdf" ? MSDF_TEXT_FONT_CHUNKS : ["source"], guid);
         }
       }
     };
     for (const [guid, modes] of options.fontModes ?? []) {
       const chunks = [...modes].flatMap(mode => mode === "facetype" ? [FONT_FACETYPE_CHUNK_ID]
-        : mode === "msdf" ? [FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID] : ["source"]);
-      await requireFont(guid || project.settings.fonts.defaultFontGuid, chunks);
+        : mode === "msdf" ? MSDF_TEXT_FONT_CHUNKS : ["source"]);
+      await requireFont(text2DEffectiveFontGuid(guid, project.settings.fonts.defaultFontGuid), chunks);
     }
     // Documents of the next few required assets are requested while the current one is
     // examined (the loader caps how many read at once). They are consumed in `order`, so
@@ -1036,6 +1043,7 @@ function installCachedModelBlobs(bytes: ReadonlyMap<string, Uint8Array>): Map<st
 }
 
 type CompiledFontStacksResult = {
+  fontDefaultGuid: string | null;
   fontCssStack: string;
   fontCssStackByGuid: ReadonlyMap<string, string>;
   fontPixelSize: number;
@@ -1082,6 +1090,7 @@ function computePlayText2DFontStacks(host: PlayAssetSourceHost, preparedFamilies
     fonts, defaultFontGuid: host.project.settings.fonts.defaultFontGuid, globalFallback: host.project.settings.fonts.globalFallback,
   });
   return {
+    fontDefaultGuid: host.project.settings.fonts.defaultFontGuid ?? null,
     fontCssStack: compiled.defaultStack, fontCssStackByGuid: compiled.byGuid,
     fontPixelSize: compiled.defaultPixelSize, fontPixelSizeByGuid: compiled.pixelSizeByGuid,
   };

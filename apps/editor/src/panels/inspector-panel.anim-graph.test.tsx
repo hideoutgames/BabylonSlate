@@ -58,6 +58,8 @@ vi.mock("../context/document-workspace-context", () => ({
 
 vi.mock("../context/document-context", async () => {
   const { useSyncExternalStore } = await import("react");
+  const { createEmptyProject } = await import("@haptic/core");
+  const projectDocument = createEmptyProject("Test");
   return (await import("../testing/document-context-mock")).documentContextMock(() => {
     useSyncExternalStore(store.subscribe, store.getSnapshot);
     return {
@@ -68,7 +70,7 @@ vi.mock("../context/document-context", async () => {
       }],
       activeDocumentId: DOC_ID,
       applyAssetDocumentChange: store.applyAssetDocumentChange,
-      projectDocument: { settings: {} },
+      projectDocument,
       assetRegistry: registry,
     };
   });

@@ -320,6 +320,47 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
 }
 
 /**
+ * Removes chunks an import attached (a Font's MSDF pair) and rewrites the payload with `updatePayload`, in the header
+ * and in a saved `document` chunk alike, as attaching merges into both. Chunks the asset lacks are ignored.
+ */
+export async function detachFromExistingAsset(
+  host: RegistryHost,
+  guid: string,
+  chunkIds: readonly string[],
+  updatePayload: (payload: Record<string, unknown>, familyFallback: string) => Record<string, unknown>,
+): Promise<void> {
+  return host.withAssetWrite(guid, async () => {
+    const asset = host.byGuid.get(guid);
+    if (!asset || asset.placeholder) throw new Error(`Cannot detach representation: no asset for guid ${guid}`);
+    host.assertWritable(host.getRootOrThrow(asset.rootId));
+    const storage = host.storageForAsset(asset);
+    const blobs = host.blobsForAsset(asset);
+    const decoded = await decodeHasset(await storage.readBinary(asset.path), (sha256) => blobs.readBlob(sha256));
+    const removed = new Set(chunkIds);
+    const chunksById = new Map<string, ChunkInput>();
+    for (const entry of decoded.header.chunks) {
+      const data = decoded.chunks.get(entry.id);
+      if (data && !removed.has(entry.id)) chunksById.set(entry.id, { id: entry.id, kind: entry.kind, mime: entry.mime, data });
+    }
+    const { chunks, ...headerRest } = decoded.header;
+    void chunks;
+    const documentChunk = chunksById.get(DOCUMENT_CHUNK_ID);
+    const current = documentChunk
+      ? JSON.parse(textDecoder.decode(documentChunk.data)) as Record<string, unknown>
+      : headerRest.payload;
+    const updated = updatePayload(current, asset.header.name);
+    if (documentChunk) chunksById.set(DOCUMENT_CHUNK_ID, { ...documentChunk, data: textEncoder.encode(stableStringify(updated)) });
+    const bytes = await encodeHasset({
+      header: { ...headerRest, payload: { ...headerRest.payload, ...updated } },
+      chunks: [...chunksById.values()],
+      writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
+    });
+    await storage.writeBinary(asset.path, bytes);
+    host.indexHeader(asset.rootId, asset.path, readHassetHeader(bytes), false, await host.statMtime(storage, asset.path));
+  });
+}
+
+/**
  * The header summary and document chunk of an imported asset whose full payload is too heavy to hold in every
  * scanned header, or null for a type that keeps its payload in the header.
  */

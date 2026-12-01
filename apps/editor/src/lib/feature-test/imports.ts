@@ -15,6 +15,8 @@ import {
   FEATURE_TEST_HOLIDAY_MODELS,
   FEATURE_TEST_OPTIONAL_SLOTS,
   ONEST_FONT_PATH,
+  ONEST_MSDF_JSON_PATH,
+  ONEST_MSDF_PNG_PATH,
   HOLIDAY_COLORMAP_PATH,
   KAYKIT_FILES,
   PLATFORMER_TILESHEET_PATH,
@@ -165,6 +167,11 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     await ctx.importFile(FONTS, "FT_Onest.woff2", await host.loadBytes(ONEST_FONT_PATH)),
     "Font",
   ).header.guid;
+  // Its committed MSDF atlas attaches as an imported pair does, so MSDF 2D Text draws Onest's distance field.
+  await ctx.importFile(FONTS, "Onest-msdf.json", await host.loadBytes(ONEST_MSDF_JSON_PATH), {
+    sidecars: { "Onest-msdf.png": await host.loadBytes(ONEST_MSDF_PNG_PATH) },
+    attachToGuid: assets.fonts.onest,
+  });
   // A pixel Font: an imported source Font given its Pixel Size, as Pixel Art Optimized projects set it.
   const ark = ARK_PIXEL_FONTS[0];
   const arkFont = single(await ctx.importFile(FONTS, "FT_ArkPixel.woff2", await host.loadBytes(ark.path)), "Font");

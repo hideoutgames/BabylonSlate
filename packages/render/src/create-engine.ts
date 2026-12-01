@@ -1095,6 +1095,7 @@ function initializeEngine(
     endClaimedTextureHandover = sharedCache.claimHandover([binding.textureBytes, binding.fontMsdfPng]);
   };
   if (options.textureBytes) claimTextureHandover();
+  binding.fontDefaultGuid = options.fontDefaultGuid;
   binding.fontCssStack = options.fontCssStack;
   binding.fontCssStackByGuid = options.fontCssStackByGuid;
   binding.fontPixelSize = options.fontPixelSize;
@@ -1810,6 +1811,7 @@ function initializeEngine(
       binding.fontFacetypeBytes = assets.fontFacetypeBytes;
       binding.fontMsdfJson = assets.fontMsdfJson;
       binding.fontMsdfPng = installTextureBytes(assets.fontMsdfPng);
+      binding.fontDefaultGuid = assets.fontDefaultGuid;
       binding.fontCssStack = assets.fontCssStack;
       binding.fontCssStackByGuid = assets.fontCssStackByGuid;
       binding.fontPixelSize = assets.fontPixelSize;

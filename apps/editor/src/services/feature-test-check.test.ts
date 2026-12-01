@@ -1217,9 +1217,9 @@ describe("frame pacing", () => {
   });
 });
 
-// A Profile test runs the whole Profile (about ten minutes on the fake clock): seconds of work, more than
-// Vitest's default timeout allows on a busy runner.
-describe("Profile", { timeout: 30_000 }, () => {
+// A Profile test runs the whole Profile (about ten minutes on the fake clock): about ten seconds of work
+// unloaded, and three times that under coverage on a busy runner, where 30 s has been exceeded.
+describe("Profile", { timeout: 120_000 }, () => {
   const SESSION: FeatureTestProfileState = { postProcessing: true, captures: true, layers: true };
 
   it("measures each step twice at fixed camera views, each between two baselines of that view, revisits the control view, and keeps to about twelve minutes", () => {

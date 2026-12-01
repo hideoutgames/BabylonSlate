@@ -4,4 +4,14 @@ Onest-Latin-Variable.woff2 = files/onest-latin-wght-normal.woff2 from the
 @fontsource-variable/onest 5.3.1 npm package (the editor UI font dependency of
 packages/ui), copied unmodified. OFL.txt is that package's LICENSE file.
 
-Projects and exports that ship this font must keep OFL.txt with it.
+Onest-msdf.json + Onest-msdf.png are the font's MSDF atlas (msdf-bmfont JSON
+and its RGB page), made from Onest-Latin-Variable.woff2 by Haptic's own MSDF
+atlas generator (packages/assets/src/msdf: fontkit 3.0.0 and a TypeScript port
+of msdfgen), deterministically, with no other input. Settings: the generator's
+defaults, which are the Font editor's Generate MSDF Atlas defaults:
+Characters Latin Extended, Glyph Size 42 px, Distance Range 8 px, Padding 2 px,
+Maximum Atlas Size 2048, weight axis instanced at 400 (the Font's weight).
+To regenerate after a generator change, run its reproducibility test with
+HAPTIC_WRITE_ONEST_MSDF=1 (packages/assets/src/msdf/onest-msdf.test.ts).
+
+Projects and exports that ship this font or its atlas must keep OFL.txt with it.

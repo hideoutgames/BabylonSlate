@@ -108,11 +108,23 @@ export type Text2DMsdfStatus =
   | "json-only"
   | "png-only";
 
+/**
+ * The Font a 2D Text or Rich Text draws with: its own, else the project's Default Font (Project Settings > Fonts);
+ * null when neither is set. Every host resolves a text's CSS stack, Pixel Size and MSDF atlas from this one guid.
+ */
+export function text2DEffectiveFontGuid(
+  fontAssetGuid: string | null | undefined,
+  defaultFontGuid: string | null | undefined,
+): string | null {
+  return fontAssetGuid?.trim() || defaultFontGuid?.trim() || null;
+}
+
+/** Whether MSDF can draw a text whose effective Font (`text2DEffectiveFontGuid`) is `fontGuid` and has these MSDF parts. */
 export function text2dMsdfStatus(
-  fontAssetGuid: string | null,
+  fontGuid: string | null,
   flags: { json?: boolean; png?: boolean } | undefined,
 ): Text2DMsdfStatus {
-  if (!fontAssetGuid) return "no-font";
+  if (!fontGuid) return "no-font";
   const json = flags?.json === true;
   const png = flags?.png === true;
   if (json && png) return "ready";
@@ -121,18 +133,22 @@ export function text2dMsdfStatus(
   return "none";
 }
 
-export function text2dMsdfDescription(status: Text2DMsdfStatus): string {
+/** Why MSDF is or is not available; `viaDefault` when the text has no Font of its own and follows the project's Default Font. */
+export function text2dMsdfDescription(status: Text2DMsdfStatus, viaDefault = false): string {
+  const font = viaDefault ? "The Default Font" : "This Font";
   switch (status) {
     case "ready":
-      return "MSDF stays crisp at any scale. This atlas is one weight/style.";
+      return viaDefault
+        ? "MSDF stays crisp at any scale. It draws with the Default Font's atlas, one weight and style."
+        : "MSDF stays crisp at any scale. This atlas is one weight and style.";
     case "no-font":
-      return "Pick a Font that has an MSDF atlas (JSON + PNG).";
+      return "Pick a Font, or set a Default Font in Project Settings, that has an MSDF atlas (JSON + PNG).";
     case "json-only":
-      return "This Font has MSDF JSON but no atlas PNG. Import the matching PNG.";
+      return `${font} has MSDF JSON but no atlas PNG. Import the matching PNG.`;
     case "png-only":
-      return "This Font has an atlas PNG but no MSDF JSON. Import the matching JSON.";
+      return `${font} has an atlas PNG but no MSDF JSON. Import the matching JSON.`;
     default:
-      return "This Font has no MSDF atlas. Open it and use Import MSDF Atlas, or Import a JSON + PNG pair.";
+      return `${font} has no MSDF atlas. Open it and use Import MSDF Atlas, or Import a JSON + PNG pair.`;
   }
 }
 

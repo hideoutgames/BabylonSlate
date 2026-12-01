@@ -72,6 +72,8 @@ const store = vi.hoisted(() => {
 
 vi.mock("../context/document-context", async () => {
   const { useSyncExternalStore } = await import("react");
+  const { createEmptyProject } = await import("@haptic/core");
+  const projectDocument = createEmptyProject("Test");
   return (await import("../testing/document-context-mock")).documentContextMock(() => {
     const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
     return {
@@ -84,7 +86,7 @@ vi.mock("../context/document-context", async () => {
       ],
       applyAssetDocumentChange: store.applyAssetDocumentChange,
       applyGraphChange: vi.fn(),
-      projectDocument: { settings: {} },
+      projectDocument,
       activeDocumentId: DOC_ID,
       animEditorMode: "stateMachine",
       assetRegistry: {

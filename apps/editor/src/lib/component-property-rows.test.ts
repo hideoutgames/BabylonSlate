@@ -1673,6 +1673,38 @@ describe("applyPrefabPropertyDefaults", () => {
     ]);
   });
 
+  it("offers MSDF to a text without a Font when the Default Font has an atlas pair, and says why not otherwise", () => {
+    const fonts = {
+      fontHasMsdfJson: (guid: string | null | undefined) => guid === "atlas" || guid === "json-only",
+      fontHasMsdfPng: (guid: string | null | undefined) => guid === "atlas",
+    };
+    const renderer = (defaultFontGuid: string | null, properties: Record<string, unknown> = {}) => {
+      const text = rowsFor({ id: "label", classId: "2DTextComponent", properties: { renderer: "msdf", ...properties } }, { ...fonts, defaultFontGuid });
+      const row = text.rows.find((entry) => entry.id.endsWith("-renderer"));
+      if (row?.kind !== "enum") throw new Error("Missing Renderer row");
+      return { row, msdf: row.options.find((option) => option.value === "msdf"), font: text.rows.find((entry) => entry.id.endsWith("-fontAssetGuid")), update: text.update };
+    };
+    const ready = renderer("atlas");
+    expect(ready.row).toMatchObject({ value: "msdf", status: undefined });
+    expect(ready.msdf?.disabled).toBe(false);
+    expect(ready.row.description).toContain("Default Font's atlas");
+    ready.row.onChange("msdf");
+    expect(ready.update).toHaveBeenLastCalledWith("renderer", "msdf");
+    // The Default Font without a full pair: Bitmap, with the reason naming the Default Font.
+    const partial = renderer("json-only");
+    expect(partial.row).toMatchObject({ value: "bitmap", status: "The Default Font has MSDF JSON but no atlas PNG. Import the matching PNG." });
+    expect(partial.msdf?.disabled).toBe(true);
+    expect(renderer("plain").row.status).toBe("The Default Font has no MSDF atlas. Open it and use Import MSDF Atlas, or Import a JSON + PNG pair.");
+    expect(renderer(null).row.status).toBe("Pick a Font, or set a Default Font in Project Settings, that has an MSDF atlas (JSON + PNG).");
+    // A Font of its own decides alone, whatever the Default Font has.
+    expect(renderer("atlas", { fontAssetGuid: "plain" }).row).toMatchObject({ value: "bitmap", status: "This Font has no MSDF atlas. Open it and use Import MSDF Atlas, or Import a JSON + PNG pair." });
+    // Clearing the Font keeps MSDF when the Default Font can draw it.
+    const own = renderer("atlas", { fontAssetGuid: "plain" });
+    if (own.font?.kind !== "asset") throw new Error("Missing Font row");
+    own.font.onChange(null);
+    expect(own.update).toHaveBeenLastCalledWith("fontAssetGuid", null, undefined);
+  });
+
   it("swaps Size and Renderer for a whole-number Scale when the Font, or the project default, is a pixel font", () => {
     const fontPixelSize = (guid: string | null | undefined) => (guid ?? "default-ark") === "default-ark" ? 12 : guid === "ark-10" ? 10 : 0;
     const labels = (properties: Record<string, unknown>) =>

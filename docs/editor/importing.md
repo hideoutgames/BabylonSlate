@@ -78,7 +78,9 @@ Images, sounds and fonts must be what their names say: a PNG, JPEG, WebP or GIF 
 | MSDF atlas (JSON with its PNG) | [Font](../assets/font.md) |
 | Haptic asset files (`.hasset`) | The same asset, copied from another project |
 
-To add an MSDF atlas to an existing Font, hold the Font and choose **Import MSDF Atlas…**.
+Each imported font file also gets an MSDF atlas, made with the default options, so its text can draw with the **MSDF** renderer. An MSDF atlas imported in the same batch for the same font is kept instead. Turn **Generate MSDF Atlas For Fonts** off in **Engine Settings > Assets** to import fonts without one. If an atlas cannot be made, the font still imports and the reason is listed with the import's errors. See [Font](../assets/font.md#msdf-atlas).
+
+To add an MSDF atlas to an existing Font, hold the Font and choose **Generate MSDF Atlas…**, or **Import MSDF Atlas…** for one made with another tool.
 
 ## Textures
 

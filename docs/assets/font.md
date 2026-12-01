@@ -6,14 +6,14 @@ A typeface for 2D Text, 2D Rich Text and 3D Text, imported from a font file.
 
 Fonts are imported, not created from **New Asset**. In the **Content Browser**, choose **Import** and pick a TTF, OTF, WOFF or WOFF2 file. An MSDF atlas (a JSON glyph map with its PNG) also becomes a Font. See [Importing](../editor/importing.md).
 
-To add an MSDF atlas to an existing Font, hold the Font in the **Content Browser** and choose **Import MSDF Atlas…**.
+Haptic makes an [MSDF atlas](#msdf-atlas) for each imported font file unless you turn **Generate MSDF Atlas For Fonts** off in **Engine Settings > Assets**. To make or replace one later, use **Generate MSDF Atlas** in the Font's Inspector, or hold the Font in the **Content Browser** and choose **Generate MSDF Atlas…**. To attach an atlas made with another tool, choose **Import MSDF Atlas…** instead.
 
 ## Editor
 
 Double-tap a Font to open it. The window has **Preview** and an **Inspector**.
 
 - **Preview**: type in the sample field and set **Size** to see the font. Below the sample, a waterfall shows it from 12 to 48 pixels, and **Glyphs** shows letters, digits and common symbols. The toolbar lists any sample characters that fall back to another font. For a [pixel font](#pixel-fonts), **Scale** replaces **Size**, with the resulting size in pixels beside it, and the sample, a waterfall at Scales 1 to 4 and the glyphs draw as 2D Text draws them: every font pixel a sharp square of whole screen pixels.
-- **Inspector**: **Family**; **Pixel Size**, which makes the Font a pixel font; **Fallbacks**, other Fonts tried in order for characters this font does not cover; and **Representations**, which shows whether the Font has a **Source Font**, **Typeface**, **MSDF JSON** and **MSDF Atlas** (**Present** or **Missing**). **Import MSDF Atlas** sits on the Representations header.
+- **Inspector**: **Family**; **Pixel Size**, which makes the Font a pixel font; **Fallbacks**, other Fonts tried in order for characters this font does not cover; and **Representations**, which shows whether the Font has a **Source Font**, **Typeface**, **MSDF JSON** and **MSDF Atlas** (**Present** or **Missing**). Below the list are **Generate MSDF Atlas** (**Regenerate MSDF Atlas** once the Font has one), **Import MSDF Atlas** and, when the Font has an atlas, **Remove MSDF Atlas**.
 
 ## Settings
 
@@ -23,9 +23,27 @@ Double-tap a Font to open it. The window has **Preview** and an **Inspector**.
 | Pixel Size | For a pixel font: the height in pixels it was drawn for, from 1 to 128. 0 (default) is an ordinary font. See [Pixel fonts](#pixel-fonts). |
 | Sample text and Size | The preview's text and size only; not saved. A pixel font's preview has **Scale**, from 1 to 16, instead of Size. |
 | Fallbacks | Other Fonts to try, in order, for characters this font lacks. **Add Fallback** picks a Font. |
-| MSDF Atlas | **Import MSDF Atlas** attaches a JSON and PNG pair to this Font. Pick one JSON and the PNG it names. A JSON that names no atlas page pairs only with a PNG of the same name that contains `msdf`, such as `Ui-msdf.png` for `Ui-msdf.json`. A second JSON or any other PNG in the pick is refused. |
+| MSDF Atlas | **Generate MSDF Atlas** makes the atlas from the Font's source font file (see [MSDF atlas](#msdf-atlas)). **Import MSDF Atlas** attaches a JSON and PNG pair made with another tool: pick one JSON and the PNG it names. A JSON that names no atlas page pairs only with a PNG of the same name that contains `msdf`, such as `Ui-msdf.png` for `Ui-msdf.json`. A second JSON or any other PNG in the pick is refused. **Remove MSDF Atlas** deletes the atlas after you confirm; text set to MSDF then draws as Bitmap. |
 
 In **Project Settings > Fonts**, **Default Font** is used when a requested font is unavailable, and **Global Fallback** picks the generic family (such as sans-serif) used last.
+
+## MSDF atlas
+
+An MSDF (multi-channel signed distance field) atlas stores each glyph's outline as distances in a texture, so 2D Text with **Renderer** set to **MSDF** keeps sharp edges and corners at any size or zoom. Haptic makes the atlas itself, from the Font's source file, on your device: nothing is downloaded and no other tool is needed. Variable fonts are drawn at the Font's weight.
+
+**Generate MSDF Atlas** opens these options:
+
+| Option | Description |
+| --- | --- |
+| Characters | **Basic Latin** (letters, digits and punctuation of English), **Latin Extended** (default: the letters of European languages written in Latin script, with common punctuation, currency and maths symbols), **All Glyphs In Font**, or **Custom** with the characters you type. Characters the font lacks are skipped and listed when the atlas is done. |
+| Glyph Size | Pixels per em the glyphs are drawn at, 8 to 256. Default 42. Larger keeps finer detail and needs more atlas space. |
+| Distance Range | How far, in atlas pixels, the field reaches past each edge, 1 to 32. Default 8. An **Outline** on MSDF text can be at most half the range wide on screen, scaled from the Glyph Size to the text's Size (about 3 pixels for 32-pixel text at the defaults); a wider range allows wider outlines but makes each glyph's cell, and so the atlas, larger. |
+| Padding | Empty pixels between glyphs, 0 to 16. Default 2. |
+| Maximum Atlas Size | 512, 1024, 2048 (default) or 4096 pixels square. |
+
+The atlas is a single page. When the characters do not fit at the Glyph Size, generation stops with a message: choose fewer characters, a smaller Glyph Size or a larger Maximum Atlas Size. A progress dialog shows the glyphs as they are made; **Cancel** leaves the Font as it was. Generating again replaces the atlas. A pixel font never has an MSDF atlas.
+
+The same font and options always give the same atlas. The atlas is saved with the Font and goes into exported games with it.
 
 ## Pixel fonts
 
@@ -47,7 +65,9 @@ A character that a Font does not cover is drawn with its **Fallbacks**, then the
 
 ## Notes
 
-- 2D Text and 2D Rich Text draw with **Renderer** set to **Bitmap** or **MSDF**. **MSDF** is available only when the Font has both the MSDF JSON and the MSDF Atlas. A pixel font always draws as Bitmap.
+- 2D Text and 2D Rich Text draw with **Renderer** set to **Bitmap** or **MSDF**. **MSDF** is available only when the Font has both the MSDF JSON and the MSDF Atlas; a text with no Font uses the **Default Font**'s atlas. Characters the atlas lacks are drawn as Bitmap in the Font's own face. A pixel font always draws as Bitmap. What matches and what differs between the two: [2D Text renderer](../components/2d-text.md#renderer).
+- An MSDF atlas's JSON should carry the face's line box (`common.lineHeight` and `common.base`) and its distance range (`distanceField.distanceRange`). Without a line box, line height is estimated; without a distance range, 4 is assumed. A larger distance range allows wider outlines.
+- Haptic includes the Onest font (SIL Open Font License) with an MSDF atlas made by Haptic. The **Feature Test** project uses it. Its license is listed in **Application Settings > Third-Party Notices** and in the notices every exported game includes.
 - 3D Text uses the Font's typeface data. Without it, the text uses a built-in typeface with basic ASCII characters.
 - Play, Preview Build and exported games load each Font before they draw the text that uses it, and 2D Text with no Font uses the **Default Font**. If a Font cannot be loaded, for example because its file is damaged, loading stops with an error that names the Font instead of drawing the text in another font.
 

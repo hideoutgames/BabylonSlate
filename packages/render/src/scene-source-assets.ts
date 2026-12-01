@@ -27,6 +27,7 @@ const assetMaps = ["renderTargets", "renderTargetTextures", "waters", "textureBy
 export function captureMeshSourceAssets(source: MeshAssetContext): MeshAssetContext {
   const assets: MeshAssetContext = {
     resourceCache: source.resourceCache, pixelsPerUnit: source.pixelsPerUnit, sortingLayers: source.sortingLayers,
+    fontDefaultGuid: source.fontDefaultGuid,
     fontCssStack: source.fontCssStack,
     fontPixelSize: source.fontPixelSize,
   };
@@ -195,6 +196,7 @@ export function isSceneSourceAssetsSubset(incoming: SceneSourceAssets, installed
     if (incAssets.resourceCache !== undefined && incAssets.resourceCache !== instAssets.resourceCache) return false;
     if (typeof incAssets.pixelsPerUnit === "number" && incAssets.pixelsPerUnit !== instAssets.pixelsPerUnit) return false;
     if (incAssets.sortingLayers !== undefined && !sameSourceValue(incAssets.sortingLayers, instAssets.sortingLayers)) return false;
+    if (incAssets.fontDefaultGuid !== undefined && incAssets.fontDefaultGuid !== instAssets.fontDefaultGuid) return false;
     if (incAssets.fontCssStack !== undefined && incAssets.fontCssStack !== instAssets.fontCssStack) return false;
     if (incAssets.fontPixelSize !== undefined && incAssets.fontPixelSize !== instAssets.fontPixelSize) return false;
     for (const key of assetMaps) {
