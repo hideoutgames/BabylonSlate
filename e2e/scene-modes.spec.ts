@@ -202,6 +202,51 @@ test.describe("Scene modes", () => {
     });
     expect(probe).toEqual({ samePanel: true, sameLoad: true, dialogs: 0 });
   });
+  test("shows a frame drawn at the Viewport's new size soon after a mode change resizes it", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openMinimalTestProject(page, await minimalProjectFiles()); await openMainScene(page);
+    // A selection gives the view its outline pass, whose graph a resize replaces.
+    await page.getByRole("treeitem", { name: /Actor/ }).first().click();
+    type Sizes = { box: { width: number; height: number }; scaling: number; buffer: { width: number; height: number } | null; presented: { width: number; height: number } };
+    const shown = () => page.evaluate(() => (globalThis as unknown as { __hapticViewportTest: { presentationSizes: () => Sizes | null } })
+      .__hapticViewportTest.presentationSizes());
+    const current = (sizes: Sizes | null) => !!sizes?.buffer && sizes.box.width > 0 &&
+      sizes.buffer.width === Math.floor(sizes.box.width / sizes.scaling) && sizes.buffer.height === Math.floor(sizes.box.height / sizes.scaling) &&
+      sizes.presented.width === sizes.buffer.width && sizes.presented.height === sizes.buffer.height;
+    await expect.poll(async () => current(await shown()), { timeout: 30_000 }).toBe(true);
+    // Every animation frame from the click on: when the box last changed, and the first frame after that showing an image
+    // drawn at its size. Until then the view shows its last frame scaled to the new box.
+    await page.evaluate(() => {
+      const host = globalThis as unknown as { __hapticViewportTest: { presentationSizes: () => Sizes | null }; __resizeProbe?: { boxAt: number; shownAt: number } };
+      const probe = { boxAt: -1, shownAt: -1 };
+      host.__resizeProbe = probe;
+      let box = "";
+      const tick = () => {
+        const sizes = host.__hapticViewportTest.presentationSizes();
+        const now = performance.now();
+        const key = sizes ? `${sizes.box.width}x${sizes.box.height}` : "";
+        if (box && key !== box) { probe.boxAt = now; probe.shownAt = -1; }
+        box = key;
+        const matches = !!sizes?.buffer && sizes.presented.width === sizes.buffer.width && sizes.presented.height === sizes.buffer.height &&
+          sizes.buffer.width === Math.floor(sizes.box.width / sizes.scaling) && sizes.buffer.height === Math.floor(sizes.box.height / sizes.scaling);
+        if (probe.boxAt >= 0 && probe.shownAt < 0 && matches) probe.shownAt = now;
+        if (probe.shownAt < 0 || now - probe.boxAt < 2000) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.getByTestId("scene-mode-select").click();
+    await page.getByRole("option", { name: "Timeline", exact: true }).click();
+    await expect(page.getByTestId("scene-mode-select")).toContainText("Timeline");
+    const probe = () => page.evaluate(() => (globalThis as unknown as { __resizeProbe: { boxAt: number; shownAt: number } }).__resizeProbe);
+    await expect.poll(async () => (await probe()).shownAt >= 0, { timeout: 30_000 }).toBe(true);
+    const { boxAt, shownAt } = await probe();
+    expect(boxAt).toBeGreaterThanOrEqual(0);
+    // The view presents after the 80 ms resize hold and its graph's preparation, a frame or two on this scene (about
+    // 90 ms on software GL). A replacement that built its outline masks again held the scaled frame for seconds in a
+    // scene of many authored Materials; the unit tests in `scene-render-coordinator.test.ts` hold the reuse itself.
+    // The bound leaves CI's software renderer room for the preparation.
+    expect(shownAt - boxAt).toBeLessThan(1_000);
+  });
   test("creates, renames and keeps a Timeline Clip in Timeline mode, with the Clips and Timeline windows", async ({ page }) => {
     test.setTimeout(120_000);
     await openMinimalTestProject(page, await minimalProjectFiles()); await openMainScene(page);
