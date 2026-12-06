@@ -1,8 +1,8 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { SceneLoadProgress } from "./scene-load-readiness";
 
-/** The loading state a game host publishes: before the first Scene token a host may report its own phase, without an id. */
-export type GameSceneLoadingState = Pick<SceneLoadProgress, "phase" | "progress"> & { sceneLoadId?: number };
+/** The loading state a game host publishes: a load's progress, or before the first Scene token the host's own phase, without an identity. */
+export type GameSceneLoadingState = Omit<SceneLoadProgress, "sceneAssetGuid" | "sceneLoadId"> & Partial<Pick<SceneLoadProgress, "sceneAssetGuid" | "sceneLoadId">>;
 
 /**
  * Game hosts (editor Play and Simulate, Preview Build, exported players) own no loading chrome: authored Scene Layers

@@ -24,7 +24,7 @@ import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
 import { nextStatGroups, type StatGroup } from "@haptic/debugger";
-import type { GameSceneLoadingState, SceneLoadProgress, SpawnableLight } from "@haptic/render";
+import type { GameSceneLoadingState, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
@@ -577,7 +577,7 @@ function PlayOverlayView({
   // Play shows no loading popup: authored Scene Layers present loading through Game Instance events, as in Preview
   // Build and exported players. The load is published as data on the overlay root for tests, probes and Copy Details.
   // The Worker can take time to initialize before its first scene token arrives.
-  const [sceneLoading, setSceneLoading] = useState<(GameSceneLoadingState & Pick<SceneLoadProgress, "count">) | null>({
+  const [sceneLoading, setSceneLoading] = useState<GameSceneLoadingState | null>({
     phase: "Preparing Scene",
     progress: 0,
   });
