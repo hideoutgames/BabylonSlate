@@ -145,7 +145,7 @@ test("FeatureTest heap route", async ({ page }, testInfo) => {
     await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 600_000 });
     const stopMs = Date.now() - stopStarted;
     await expect(page.getByTestId("preview-session-report")).toHaveCount(0);
-    // The next scene opens over the editor's reloaded view.
+    // The next scene opens over the editor's view, kept under Play or rebuilt after it.
     const panel = page.getByTestId("viewport-panel");
     await expect(panel).toHaveAttribute("data-scene-ready", "true", { timeout: 300_000 });
     await expect(panel).toHaveAttribute("aria-busy", "false", { timeout: 300_000 });

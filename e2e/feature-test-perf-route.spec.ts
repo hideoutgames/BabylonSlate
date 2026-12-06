@@ -109,6 +109,18 @@ import {
  * and every `uniform*` call together), counted outside the timed windows.
  */
 const ENABLED = process.env.HAPTIC_PERF_FEATURE_TEST === "1";
+
+type EditorLoadHost = { __hapticEditorLoadTimings?: unknown; __perfMarkedEditorLoad?: unknown };
+/** Marks the editor's last Scene viewport load before a Play. */
+const markEditorLoad = (page: Page) => page.evaluate(() => {
+  const host = globalThis as unknown as EditorLoadHost;
+  host.__perfMarkedEditorLoad = host.__hapticEditorLoadTimings;
+});
+/** The load that rebuilt the editor's view after Stop, or null where Play kept the view and nothing reloaded. */
+const editorReloadTimings = (page: Page) => page.evaluate(() => {
+  const host = globalThis as unknown as EditorLoadHost;
+  return host.__hapticEditorLoadTimings !== host.__perfMarkedEditorLoad ? host.__hapticEditorLoadTimings ?? null : null;
+});
 const number = (name: string, fallback: number, min = 0) => {
   const value = Number(process.env[name]);
   return process.env[name] !== undefined && Number.isFinite(value) && value >= min ? value : fallback;
@@ -993,21 +1005,22 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
           const restoreStarted = Date.now();
           await waitForSceneView(page);
           editorRestoreMs.push(Date.now() - restoreStarted);
-          editorRestoreTimings.push(await page.evaluate(() => (globalThis as unknown as { __hapticEditorLoadTimings?: unknown }).__hapticEditorLoadTimings ?? null));
+          editorRestoreTimings.push(await editorReloadTimings(page));
           await mark(page, "editor: view ready after Play", true);
           await page.waitForTimeout(SETTLE_MS);
         }
         step = `Play ${index + 1}`;
+        await markEditorLoad(page);
         plays.push(await measurePlay(page, cdp, scene));
         // What was measured survives a later step's failure.
         if (process.env.HAPTIC_PERF_OUT) writeFileSync(`${process.env.HAPTIC_PERF_OUT}.partial.json`, JSON.stringify({ scenes, [scene]: { plays, editorRestoreMs, editorRestoreTimings } }, null, 2));
       }
-      // The next scene opens over the editor's reloaded view.
+      // The next scene opens over the editor's view, kept under Play or rebuilt after it.
       step = "the editor's reload after the last Play";
       const restoreStarted = Date.now();
       await waitForSceneView(page);
       editorRestoreMs.push(Date.now() - restoreStarted);
-      editorRestoreTimings.push(await page.evaluate(() => (globalThis as unknown as { __hapticEditorLoadTimings?: unknown }).__hapticEditorLoadTimings ?? null));
+      editorRestoreTimings.push(await editorReloadTimings(page));
       await mark(page, "editor: view ready after Play", true);
       if (MEMORY) {
         await page.waitForTimeout(SETTLE_MS);

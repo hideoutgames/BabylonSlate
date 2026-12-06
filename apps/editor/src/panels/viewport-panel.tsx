@@ -694,7 +694,10 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       />
       <canvas
         ref={canvasRef}
+        // A view paused for a session (kept under Play, shown again when Play stops at a breakpoint) takes no pointer
+        // input: a pick or gizmo drag would change what it shows while it draws nothing and the documents are locked.
         className="h-full min-h-0 min-w-0 w-full flex-1 touch-none"
+        style={editorViewsPaused ? { pointerEvents: "none" } : undefined}
         data-testid="viewport-canvas"
       />
       {sceneLoad.failed && !sceneLoad.open ? (

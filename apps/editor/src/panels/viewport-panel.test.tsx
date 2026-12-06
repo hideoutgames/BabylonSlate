@@ -1180,9 +1180,12 @@ describe("ViewportPanel engine", () => {
       play.editorViewsPaused = true;
       rerenderPanel();
       expect(syncEditorPlayState).toHaveBeenLastCalledWith(handle, true);
+      // Paused, it takes no picks or gizmo drags: it would change what it shows while drawing nothing.
+      expect(getComputedStyle(screen.getByTestId("viewport-canvas")).pointerEvents).toBe("none");
       play.editorViewsPaused = false;
       rerenderPanel();
       expect(syncEditorPlayState).toHaveBeenLastCalledWith(handle, false);
+      expect(getComputedStyle(screen.getByTestId("viewport-canvas")).pointerEvents).not.toBe("none");
       // Kept, not released: the same Engine view and Scene, ready throughout.
       expect(handle.dispose).not.toHaveBeenCalled();
       expect(createEngineMock).toHaveBeenCalledOnce();
