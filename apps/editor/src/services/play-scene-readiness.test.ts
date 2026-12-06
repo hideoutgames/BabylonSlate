@@ -63,7 +63,7 @@ function playReadiness() {
   const hostDiagnostics = { push: vi.fn() };
   const readiness = createPlaySceneReadiness({
     handle,
-    options: { sceneAssetGuid: "world", scene: createDefaultScene(), onSceneLoading: (state) => { loading.push(state); } } as unknown as PlaySessionOptions,
+    options: { sceneAssetGuid: "world", scene: createDefaultScene(), onSceneLoading: (state: SceneLoadProgress | null) => { loading.push(state); } } as unknown as PlaySessionOptions,
     sources: { sessionSourcesReady: Promise.resolve(), preparedScenes: new Map(), preparedSceneReverbs: new Map() } as unknown as PlaySourceTracker,
     hostDiagnostics: hostDiagnostics as unknown as SessionDiagnosticAggregator,
     worker: () => ({ postControl: (control: ControlMessage) => controls.push(control) }) as unknown as GameWorkerHost,
