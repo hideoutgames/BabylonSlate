@@ -1120,6 +1120,14 @@ describe("content-browser-helpers", () => {
     expect(visual.icon).not.toBe(resolveTypeVisual({ classId: "Object" }).icon);
   });
 
+  it("names an extension asset tile's kind by its type's title, never by its header type", () => {
+    const guide = asset({ type: "extension.dialogue.speaker", name: "Guide", guid: "g1", path: "assets/Guide.hasset" });
+    const speaker = { type: "extension.dialogue.speaker", title: "Speaker" } as Parameters<typeof visualForIndexedAsset>[2][number];
+    expect(visualForIndexedAsset(guide, classParentLookup([]), [speaker]).classKind).toBe("Speaker");
+    // The extension is off: its type is unknown.
+    expect(visualForIndexedAsset(guide, classParentLookup([])).classKind).toBe("Extension Asset");
+  });
+
   it("parents Scene:{guid} types under engine Scene", () => {
     const parentOf = classParentLookup([]);
     expect(parentOf("Scene:scene-1")).toBe("Scene");
