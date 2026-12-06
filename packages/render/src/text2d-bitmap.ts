@@ -389,14 +389,35 @@ export type BitmapCanvasScratch = {
  * The canvas of measures and rasters that bring no scratch of their own: one per document, since creating a 2D context
  * costs far more than a measure (each cached-glyph miss used to make its own).
  */
-let sharedScratch: BitmapCanvasScratch = {};
+let sharedScratch: BitmapCanvasScratch & { madeWith?: unknown } = {};
+
+/**
+ * The shared canvas for one more caller: a new one when it belongs to another document, when canvases now make their
+ * contexts another way than when it was made (a replaced `getContext`, as tests mock it), or when it has no context
+ * (a later one may), and otherwise its context reset to its defaults (font, alignment, baseline, transform, filters),
+ * so no caller sees state another left behind.
+ */
+function sharedGlyphScratch(): BitmapCanvasScratch {
+  const { canvas, ctx, madeWith } = sharedScratch;
+  if (!canvas || !ctx || canvas.ownerDocument !== document || canvas.getContext !== madeWith) {
+    sharedScratch = {};
+    return sharedScratch;
+  }
+  const resettable = ctx as CanvasRenderingContext2D & { reset?: () => void };
+  if (typeof resettable.reset === "function") resettable.reset();
+  else {
+    // Setting a canvas's size, even to the same size, resets its context's state.
+    const width = canvas.width;
+    canvas.width = width;
+  }
+  return sharedScratch;
+}
 
 function glyphCanvas(given?: BitmapCanvasScratch): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === "undefined" || typeof document.createElement !== "function") {
     return null;
   }
-  if (!given && sharedScratch.canvas && sharedScratch.canvas.ownerDocument !== document) sharedScratch = {};
-  const scratch = given ?? sharedScratch;
+  const scratch = given ?? sharedGlyphScratch();
   if (scratch.canvas && scratch.ctx !== undefined) {
     return scratch.ctx ? { canvas: scratch.canvas, ctx: scratch.ctx } : null;
   }
@@ -409,6 +430,7 @@ function glyphCanvas(given?: BitmapCanvasScratch): { canvas: HTMLCanvasElement; 
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   scratch.canvas = canvas;
   scratch.ctx = ctx;
+  if (scratch === sharedScratch) sharedScratch.madeWith = canvas.getContext;
   return ctx ? { canvas, ctx } : null;
 }
 
