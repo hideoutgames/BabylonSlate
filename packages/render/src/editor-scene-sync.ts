@@ -81,6 +81,8 @@ export type EditorSceneSyncOptions = {
   preparationPriority?: NativePreparationPriority;
   /** Fired after meshes/materials are bound so overlays can re-apply. */
   onAfterApply?: () => void;
+  /** Editor views: a Layer Component's preview of its source (`EditorLayerPreviews.texture`). */
+  layerPreviewTexture?: MeshAssetContext["layerPreviewTexture"];
 };
 
 /** The Materials a refresh covers: the actors using these guids, or every actor (`null`). */
@@ -169,6 +171,7 @@ export class EditorSceneSync {
   /** The live actors of the last apply, in document order: the order their visuals were built in. */
   private liveOrder: readonly string[] = [];
   private assets: MeshAssetContext | undefined;
+  private readonly layerPreviewTexture: MeshAssetContext["layerPreviewTexture"];
   private lastAssetFingerprint: string | null = null;
   /** Remembers the serialized Tilemap, Tileset and Water payloads by revision, across installs. */
   private readonly payloadFingerprints = new PayloadFingerprints();
@@ -215,6 +218,12 @@ export class EditorSceneSync {
     this.validateMaterialParameter = options?.validateMaterialParameter;
     this.onAfterApply = options?.onAfterApply;
     this.preparationPriority = options?.preparationPriority;
+    this.layerPreviewTexture = options?.layerPreviewTexture;
+  }
+
+  /** The assets this sync realizes with (installed by its last load), for views that draw the same content elsewhere. */
+  meshAssets(): MeshAssetContext | undefined {
+    return this.assets;
   }
 
   /** Ordered sorting layers from project settings, back to front. */
@@ -1353,6 +1362,7 @@ export class EditorSceneSync {
         null,
       releaseMaterialInstance: this.releaseMaterialInstance ?? this.assets?.releaseMaterialInstance,
       validateMaterialParameter: this.validateMaterialParameter ?? this.assets?.validateMaterialParameter,
+      layerPreviewTexture: this.layerPreviewTexture,
     };
   }
 

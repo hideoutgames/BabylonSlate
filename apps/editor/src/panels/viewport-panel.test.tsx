@@ -25,6 +25,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
     },
     scene: {},
     editor: {
+      setLayerPreviews: vi.fn(),
       camera: {
         importSessionState: vi.fn(),
         exportSessionState: vi.fn(() => ({})),

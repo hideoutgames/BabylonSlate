@@ -107,6 +107,7 @@ import {
   textFontPixelSize,
 } from "../lib/play-fonts";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
   mergedPrefabComponentsForClass,
   prefabAssetTemplate,
@@ -445,6 +446,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   );
   const particleParameters = useParticleSystemParameters(selectedParticleGuids);
   const classSaveGraphs = useClassGraphs();
+  const layerRows = useMemo(() => {
+    void registryEpoch;
+    return layerComponentRowContext(assetRegistry?.list() ?? [], classSaveGraphs);
+  }, [assetRegistry, classSaveGraphs, registryEpoch]);
   const selectedClassIds = useMemo(
     () => selectedComponentOwners.map((entry) => entry.classId),
     [selectedComponentOwners],
@@ -646,6 +651,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       actorVariableNames: () => saveGameVariableNames(owner.classId, classSaveGraphs, parentOf),
       componentVariableNames: (classId) => saveGameVariableNames(classId, classSaveGraphs, parentOf),
       sceneLayerClasses,
+      ...layerRows,
       classAssetGuid,
       focusTargets,
       customEasingCurves,
@@ -810,6 +816,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     classSaveGraphs,
     parentOf,
     sceneLayerClasses,
+    layerRows,
     classAssetGuid,
     focusTargets,
     customEasingCurves,

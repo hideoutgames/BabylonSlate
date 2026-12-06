@@ -72,7 +72,11 @@ export class UIControls2DInput {
     const size = this.size();
     const matrix = target.visual.mesh.computeWorldMatrix(true);
     if (Math.abs(matrix.determinant()) < 1e-12) return null;
-    const point = sceneLayerCanvasToLayer(x, y, size.width, size.height, target.layer.viewBounds, target.layer.cameraState);
+    // A World Layer Component's layer maps the pointer through its quad in the world.
+    const point = target.layer.canvasToLayer
+      ? target.layer.canvasToLayer(x, y, size.width, size.height)
+      : sceneLayerCanvasToLayer(x, y, size.width, size.height, target.layer.viewBounds, target.layer.cameraState);
+    if (!point) return null;
     const world = new Vector3(point.x, point.y, matrix.getTranslation().z);
     return Vector3.TransformCoordinates(world, Matrix.Invert(matrix));
   }

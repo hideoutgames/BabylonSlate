@@ -933,7 +933,7 @@ describe("SceneLayerCompositor", () => {
       const { compositor, layer, plane } = busyLayer();
       plane("button", 0, 0, { overlayHitTest: "block", overlayActorGuid: "button", overlayHasButton: true });
       plane("panel", 3, 3, { overlayHitTest: "block", overlayActorGuid: "panel" });
-      vi.spyOn(layer.scene, "pick").mockReturnValue(new PickingInfo());
+      vi.spyOn(layer.scene, "pickWithRay").mockReturnValue(new PickingInfo());
       expect(compositor.pickHits(148, 128, floor).map((hit) => hit.actorGuid)).toEqual(["button"]);
     });
   });

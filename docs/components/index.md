@@ -36,6 +36,7 @@ A component gives an actor one ability: drawing a mesh, simulating a body, casti
 | [Deformer](deformer.md) | Bends and squashes a Mesh with a lattice of control points. |
 | [Skybox](skybox.md) | A cubemap sky that surrounds the scene. |
 | [3D Text](text-3d.md) | Flat, unlit text drawn in the world. |
+| [Layer Component](layer-component.md) | Shows a Scene Layer Actor or a Scene Layer on a panel in the world or on screen at the actor. |
 | [Particle](particle.md) | Plays a Particle System from an actor. |
 
 ## Water
