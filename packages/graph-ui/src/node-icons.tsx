@@ -1,12 +1,10 @@
 import type { ReactElement } from "react";
 import { FunctionIcon } from "@phosphor-icons/react/dist/csr/Function";
-import { UserFocusIcon } from "@phosphor-icons/react/dist/csr/UserFocus";
 import { IconRun, IconSphere, IconSquareLetterE, IconVariable } from "@tabler/icons-react";
 import {
   ArrowUpFromLineIcon,
   BlendIcon,
   BoneIcon,
-  CircleDotIcon,
   CirclePlusIcon,
   ClockIcon,
   CodeXmlIcon,
@@ -33,7 +31,6 @@ import {
   SquareFunctionIcon,
   type LucideIcon,
 } from "lucide-react";
-import ImageGlyph from "react-bootstrap-icons/dist/icons/image";
 import { cn } from "@haptic/ui/lib/utils";
 import type { NodeKind } from "./node-theme";
 
@@ -51,12 +48,6 @@ const tabler = (Icon: typeof IconRun): Glyph =>
 
 /** Phosphor's bold weight matches Lucide's 2px stroke at 24px. */
 const PureGlyph: Glyph = ({ className }) => <FunctionIcon className={className} weight="bold" aria-hidden="true" />;
-
-/** The Pose pin glyph, as published (regular weight). */
-const PoseGlyph: Glyph = ({ className }) => <UserFocusIcon className={className} weight="regular" aria-hidden="true" />;
-
-/** The Frame pin glyph. Bootstrap fills its whole box, so it is drawn smaller to sit with padded icons. */
-const FrameGlyph: Glyph = ({ className }) => <ImageGlyph className={cn(className, "scale-[0.85]")} aria-hidden="true" />;
 
 /**
  * The icon and accessible name for each `NodeKind`. Icons come from the
@@ -93,9 +84,6 @@ const NODE_KIND_ICON: Record<NodeKind, { Icon: Glyph; label: string }> = {
   "rest-pose": { Icon: lucide(PersonStandingIcon), label: "Rest Pose" },
   flip: { Icon: lucide(FlipHorizontal2Icon), label: "Flip" },
   "skeletal-control": { Icon: lucide(BoneIcon), label: "Skeletal Control" },
-  "output-pose": { Icon: PoseGlyph, label: "Output Pose" },
-  "output-frame": { Icon: FrameGlyph, label: "Output Frame" },
-  state: { Icon: lucide(CircleDotIcon), label: "State" },
   "state-alias": { Icon: lucide(LinkIcon), label: "State Alias" },
   "bt-selector": { Icon: lucide(SplitIcon), label: "Selector" },
   "bt-sequence": { Icon: lucide(ListOrderedIcon), label: "Sequence" },

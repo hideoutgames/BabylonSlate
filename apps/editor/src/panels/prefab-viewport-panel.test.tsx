@@ -692,6 +692,17 @@ describe("PrefabViewportPanel engine", () => {
     });
   });
 
+  it("registers only the Fonts its texts draw with, not every Font in the project", async () => {
+    const font = (guid: string, name: string) => ({ path: `assets/Fonts/${name}.hasset`, header: { guid, type: "Font", name, payload: { family: name } } });
+    prefabDocs.assetRegistry = { list: () => [font("font-used", "Used"), font("font-unused", "Unused")] } as never;
+    prefabState.components = [
+      { id: "label", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: "font-used" } },
+    ] as never;
+    render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
+    await waitFor(() => expect(collectPlayFontFaceEntries).toHaveBeenCalled());
+    expect(collectPlayFontFaceEntries).toHaveBeenLastCalledWith(new Set(["font-used"]));
+  });
+
   it("does not log a cancelled asset load as a failure but still reports real ones", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
     try {

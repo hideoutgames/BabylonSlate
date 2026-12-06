@@ -1173,6 +1173,29 @@ function createDefaultCameraActor(viewportMode: ViewportMode, orthographicSize =
   });
 }
 
+/**
+ * A scene with no actors, folders, sky or Default Camera, on a black background: a new Scene asset and the Blank
+ * template. `framing` (`projectSceneCameraFraming`) replaces the Layer Camera bounds, as in `createDefaultScene`.
+ */
+export function createEmptyScene(
+  viewportMode: ViewportMode = "3d",
+  framing?: SceneCameraFraming | null,
+): SerializedScene {
+  return {
+    name: "Main",
+    viewportMode,
+    settings: {
+      ...createDefaultSceneSettings(viewportMode),
+      ...(framing ? { cameraBounds2D: { ...framing.cameraBounds2D } } : {}),
+      environmentColor: [0, 0, 0],
+      environmentSource: "none",
+      defaultCameraActorId: null,
+    },
+    folders: [],
+    actors: [],
+  };
+}
+
 /** Horizon blue so a deleted skybox does not flash near-black in 3D. */
 const DEFAULT_3D_ENVIRONMENT_COLOR: [number, number, number] = [
   0.45, 0.62, 0.85,

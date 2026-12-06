@@ -133,6 +133,43 @@ export function applyPlaySessionStep(target: PlaySessionStepTarget): boolean {
   return false;
 }
 
+/**
+ * `PlaySession.afterNextTick`: callers wait for the runtime to finish a game tick after the one it last
+ * reported. The session reports the runtime's frame id (one per tick) once each frame's commands have been
+ * delivered, so a pause the tick raised reaches the caller before its wait settles.
+ */
+export type PlayTickWaiters = {
+  /** True once a tick completes after this call; false if the session ends first. */
+  wait: () => Promise<boolean>;
+  /** A frame finished with the runtime at this frame id (unchanged when the frame ran no tick). */
+  completed: (frameId: number) => void;
+  /** The session ended: every wait settles false, and later ones at once. */
+  dispose: () => void;
+};
+
+export function createPlayTickWaiters(currentFrameId: () => number): PlayTickWaiters {
+  let waiters: Array<{ after: number; resolve: (ticked: boolean) => void }> = [];
+  let disposed = false;
+  return {
+    wait: () => disposed
+      ? Promise.resolve(false)
+      : new Promise((resolve) => { waiters.push({ after: currentFrameId(), resolve }); }),
+    completed: (frameId) => {
+      if (waiters.length === 0) return;
+      const waiting = waiters;
+      waiters = [];
+      for (const waiter of waiting) {
+        if (frameId > waiter.after) waiter.resolve(true);
+        else waiters.push(waiter);
+      }
+    },
+    dispose: () => {
+      disposed = true;
+      for (const waiter of waiters.splice(0)) waiter.resolve(false);
+    },
+  };
+}
+
 export type PlaySessionGraphDebugTarget = {
   worker?: { postControl: (message: ControlMessage) => void } | null;
   runtime?: { applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null): void } | null;

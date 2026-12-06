@@ -122,6 +122,12 @@ export interface PlaySession {
    * session boundary after the tick's commands, so the paused view can redraw the result.
    */
   stepPaused: () => Promise<import("@haptic/bridge").SessionBoundaryResult>;
+  /**
+   * Settles true once the runtime completes a game tick after this call, with that tick's commands (a
+   * `sessionPaused` it raised included) already delivered; false if the session stops first. A frame
+   * that runs no tick (paused, held for loading or shaders) does not count.
+   */
+  afterNextTick: () => Promise<boolean>;
   lastTrace: () => TracePayload | null;
   accountedBytes: () => number;
   liveObjectCounts: () => { meshes: number; textures: number };

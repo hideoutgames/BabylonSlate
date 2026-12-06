@@ -15,6 +15,7 @@ import {
 import { stableStringify } from "./bytes";
 import { newAssetGuid } from "./guid";
 import { isZipArchive } from "./importers/zip-import";
+import { BUILT_IN_PLUGIN_GUIDS, isBuiltInPlugin } from "./engine-content";
 import { applyImportGuidRemap } from "./importers/guid-remap";
 import type { ImportResult } from "./importers/types";
 import { copyStorageTree } from "./storage-move";
@@ -253,7 +254,8 @@ export function planPluginImport(options: {
   createGuid?: () => string;
 }): PluginImportPlan {
   const guid = options.incoming.settings.pluginGuid;
-  const existing = options.existingPlugins.find(
+  // A built-in plugin's guid is never replaced or updated: an archive claiming it installs under a new guid.
+  const existing = BUILT_IN_PLUGIN_GUIDS.has(guid) ? undefined : options.existingPlugins.find(
     (plugin) => plugin.pluginGuid === guid,
   );
   if (existing) {
@@ -275,7 +277,7 @@ export function planPluginImport(options: {
     options.incoming.settings.displayName,
     options.existingFolderNames,
   );
-  const occupiedGuids = new Set(options.existingPlugins.map((plugin) => plugin.pluginGuid));
+  const occupiedGuids = new Set([...BUILT_IN_PLUGIN_GUIDS, ...options.existingPlugins.map((plugin) => plugin.pluginGuid)]);
   for (const asset of options.indexedAssets) {
     if (!asset.placeholder) occupiedGuids.add(asset.header.guid);
   }
@@ -490,7 +492,8 @@ export async function installEnginePluginDefaults(
   const folderNames = existing.map((plugin) => plugin.folderName);
   const installed: PluginDescriptor[] = [];
   for (const plugin of await discoverEnginePlugins(engineStorage)) {
-    if (existingGuids.has(plugin.pluginGuid)) continue;
+    // Built-in plugins are mounted from the app's bundle in every project and never copied into one.
+    if (isBuiltInPlugin(plugin) || existingGuids.has(plugin.pluginGuid)) continue;
     const folderName = uniquePluginFolderName(plugin.folderName, folderNames);
     folderNames.push(folderName);
     const files = await readProjectTree(engineStorage, plugin.folderPath);

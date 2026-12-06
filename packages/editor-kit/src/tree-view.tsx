@@ -993,7 +993,7 @@ export function TreeView({
                   </span>
                 )}
                 {node.labelSuffix && renamingId !== node.id ? (
-                  <span id={`${rowId(node.id)}-suffix`} className="-ml-0.5 shrink-0">
+                  <span id={`${rowId(node.id)}-suffix`} className="-ml-1 shrink-0">
                     {node.labelSuffix}
                   </span>
                 ) : null}

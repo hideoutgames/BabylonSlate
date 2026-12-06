@@ -72,6 +72,7 @@ export { STORAGE_MOVE_BACKUP_PREFIX } from "./storage-move";
 export * from "./plugin-host";
 export * from "./plugin-package";
 export * from "./plugin-settings";
+export * from "./engine-content";
 export * from "./extension-fields";
 export * from "./extension-settings";
 export * from "./extension-host";

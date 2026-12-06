@@ -169,6 +169,7 @@ import {
   nodesIntersectingMarquee,
 } from "./graph-marquee";
 import { attachGraphPanDrag } from "./graph-pan-drag";
+import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
   createGraphCanvasDropApi,
   freeCanvasViewPosition,
@@ -1320,6 +1321,15 @@ function GraphEditorCanvas({
     connectEndHandled: boolean;
     connectCommitted: boolean;
   } | null>(null);
+  // A node drag from its start to its stop: where the dragged nodes began, and whether a pinch
+  // (`attachGraphTouchPinch`) cancelled it, with the auto-pan setting it turned off meanwhile.
+  const nodeDragRef = useRef<{
+    origin: Map<string, { x: number; y: number }>;
+    cancelled: boolean;
+    autoPan: boolean;
+  } | null>(null);
+  // True while two fingers pinch the canvas.
+  const touchPinchRef = useRef(false);
   const [marqueeScreen, setMarqueeScreen] = useState<{
     x: number;
     y: number;
@@ -1606,7 +1616,13 @@ function GraphEditorCanvas({
   const addPinEnabled = Boolean(onAddPin) && !readOnly;
 
   const handleNodesChange = useCallback(
-    (changes: NodeChange<CanvasNode>[]) => {
+    (reported: NodeChange<CanvasNode>[]) => {
+      // A drag a pinch cancelled moves nothing more: its nodes are back where they began.
+      const cancelledDrag = nodeDragRef.current?.cancelled ? nodeDragRef.current.origin : null;
+      const changes = cancelledDrag
+        ? reported.filter((change) => change.type !== "position" || !cancelledDrag.has(change.id))
+        : reported;
+      if (changes.length === 0) return;
       // Snapped Nodes: a drag moves freely; its release lands on the grid.
       const released = nodeSnapGrid > 0
         ? changes.map((change) =>
@@ -2360,6 +2376,12 @@ function GraphEditorCanvas({
 
   const handleNodeDragStop: OnNodeDrag<CanvasNode> = useCallback(
     (_event, node, dragged) => {
+      const drag = nodeDragRef.current;
+      nodeDragRef.current = null;
+      if (drag?.cancelled) {
+        storeApi.setState({ autoPanOnNodeDrag: drag.autoPan });
+        return;
+      }
       // XYFlow reports where the drag left the nodes; with Snapped Nodes they land on the grid.
       const moving = (dragged.length ? dragged : [node]).map((entry) =>
         nodeSnapGrid > 0 ? { ...entry, position: snapPositionToGrid(entry.position, nodeSnapGrid) } : entry,
@@ -2446,6 +2468,7 @@ function GraphEditorCanvas({
       readOnly,
       isDirectConnection,
       singleExecOutputOnConnect,
+      storeApi,
       uniqueDirectedPairOnConnect,
     ],
   );
@@ -2528,7 +2551,8 @@ function GraphEditorCanvas({
     const onPointerUp = (event: PointerEvent) => {
       const start = press;
       press = null;
-      if (!start || start.pointerId !== event.pointerId) return;
+      // A pinch keeps the chosen pin, even when one finger stayed still.
+      if (!start || start.pointerId !== event.pointerId || touchPinchRef.current) return;
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= CHOSEN_PIN_TAP_SLOP_PX) dropChosenPin();
     };
     const onPointerCancel = () => { press = null; };
@@ -4151,6 +4175,61 @@ function GraphEditorCanvas({
     return () => handle.dispose();
   }, [storeApi]);
 
+  // Two fingers pinch and pan wherever they land, nodes, pins and wires included. The second
+  // finger cancels what the first began: a wire ends with no action, and a node drag puts its
+  // nodes back where they began and saves nothing.
+  const startTouchPinch = useCallback(() => {
+    touchPinchRef.current = true;
+    const session = connectDragRef.current;
+    if (session && !session.connectEndHandled) endConnectSession(session);
+    cancelProximityConnections();
+    const drag = nodeDragRef.current;
+    if (!drag || drag.cancelled) return;
+    drag.cancelled = true;
+    // XYFlow's drag would keep auto-panning toward the edge its finger was near.
+    drag.autoPan = storeApi.getState().autoPanOnNodeDrag;
+    storeApi.setState({ autoPanOnNodeDrag: false });
+    setNodes((current) =>
+      current.map((node) => {
+        const origin = drag.origin.get(node.id);
+        return origin ? { ...node, position: origin, dragging: false } : node;
+      }),
+    );
+  }, [cancelProximityConnections, endConnectSession, storeApi]);
+  const endTouchPinch = useCallback(() => {
+    touchPinchRef.current = false;
+    // XYFlow ends the drag on the release this pinch let through; one it never ends is dropped here.
+    const drag = nodeDragRef.current;
+    if (!drag?.cancelled) return;
+    setTimeout(() => {
+      if (nodeDragRef.current !== drag) return;
+      nodeDragRef.current = null;
+      storeApi.setState({ autoPanOnNodeDrag: drag.autoPan });
+    }, 0);
+  }, [storeApi]);
+  const touchPinchCallbacksRef = useRef({ start: startTouchPinch, end: endTouchPinch });
+  useLayoutEffect(() => {
+    touchPinchCallbacksRef.current = { start: startTouchPinch, end: endTouchPinch };
+  });
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+    const handle = attachGraphTouchPinch(wrapper, {
+      getViewport: () => {
+        const [x, y, zoom] = storeApi.getState().transform;
+        return { x, y, zoom };
+      },
+      setViewport: (viewport) => void setViewport(viewport),
+      limits: () => {
+        const { minZoom, maxZoom } = storeApi.getState();
+        return { minZoom, maxZoom };
+      },
+      onStart: () => touchPinchCallbacksRef.current.start(),
+      onEnd: () => touchPinchCallbacksRef.current.end(),
+    });
+    return () => handle.dispose();
+  }, [setViewport, storeApi]);
+
   useEffect(() => {
     const onMove = (event: Event) => {
       const session = connectDragRef.current;
@@ -4653,7 +4732,7 @@ function GraphEditorCanvas({
           edgesReconnectable={false}
           onlyRenderVisibleElements={false}
           onNodesChange={handleNodesChange}
-          onNodeDragStart={(_event, node) => { dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; shakenPairsRef.current.clear(); const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
+          onNodeDragStart={(_event, node, dragged) => { nodeDragRef.current = { origin: new Map((dragged.length ? dragged : [node]).map((entry) => [entry.id, { ...entry.position }])), cancelled: false, autoPan: true }; dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; shakenPairsRef.current.clear(); const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           onEdgesChange={handleEdgesChange}

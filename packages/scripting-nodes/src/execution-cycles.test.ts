@@ -128,7 +128,7 @@ describe("execution cycles", () => {
 
   it("Break exits its structured loop even when reached inside an execution cycle", () => {
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
-      node("entry", "flow.entry"), node("loop", "flow.forLoopWithBreak", { "default:firstIndex": 0, "default:lastIndex": 9 }),
+      node("entry", "flow.entry"), node("loop", "flow.forLoop", { "default:firstIndex": 0, "default:lastIndex": 9 }),
       node("step", "debug.executeScript", {
         outputs: [{ name: "again", type: BOOL }], body: "ctx.count++; again = ctx.count < 3;",
       }),

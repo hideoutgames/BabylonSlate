@@ -554,6 +554,9 @@ describe("AnimGraphEditor", () => {
     const { container } = renderAnimGraph(doc);
     await waitFor(() => expect(screen.getByTestId("anim-alias-node-struck")).toBeTruthy());
     expect(screen.getByTestId("anim-alias-node-covers-struck").textContent).toBe("1 State");
+    // The alias's kind icon tells it from a state, whose card shows its name alone.
+    expect(screen.getByTestId("anim-alias-node-struck").querySelector('[data-node-title] [role="img"]')?.getAttribute("aria-label")).toBe("State Alias");
+    expect(screen.getByTestId("anim-state-node-idle").querySelector('[data-node-title] [role="img"]')).toBeNull();
     fireEvent.click(container.querySelector('.react-flow__node[data-id="struck"]')!);
     await waitFor(() => expect(screen.getByTestId("anim-graph-alias")).toBeTruthy());
     // Cover Run too.
@@ -946,6 +949,10 @@ describe("AnimStateGraphPanel", () => {
       expect(container.querySelector('[data-testid="anim-pose-graph"] .react-flow__node[data-id="output"] .anim-pose-output-node')).not.toBeNull();
       expect(container.querySelector('[data-testid="anim-pose-graph"] .react-flow__node[data-id="player"]')).not.toBeNull();
     });
+    // The title has no kind icon: its input pin's Pose glyph already shows it.
+    const output = container.querySelector('.react-flow__node[data-id="output"] .anim-pose-output-node')!;
+    expect(output.querySelector(".anim-state-node-title")?.textContent).toBe("Output Pose");
+    expect(output.querySelector('.anim-state-node-title [role="img"]')).toBeNull();
     // Details shows the state graph's node details, not the State Machine's.
     expect(screen.getByTestId("inspector-panel")).toBeTruthy();
     expect(screen.queryByTestId("anim-graph-details")).toBeNull();
