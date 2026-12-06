@@ -2,9 +2,7 @@ import { isClassAssetType } from "@haptic/core";
 import { remapScenePropertyReferences } from "@haptic/core";
 import {
   createActor,
-  UI_CONTROL_2D_CLASS_IDS,
-  OVERLAY_LAYOUT_CLASSES,
-  type UIControl2DClassId,
+  createDefaultScene,
   createMeshComponent,
   createSkyboxComponent,
   createSceneStreamingActor,
@@ -18,7 +16,6 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import {
-  humanizePropertyLabel,
   resolveActorTypeVisual,
   resolveTypeVisual,
   walkAncestry,
@@ -33,6 +30,7 @@ import {
 import { classIdFromClassAsset, classParentLookup } from "./content-browser-helpers";
 import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
 import { duplicateBaseName, uniqueSceneActorName } from "./scene-actor-names";
+import { SCENE_LAYER_SWITCHER_KEY, UI_ELEMENTS, uiElement, uiGroupLabel, type UIElement } from "./ui-palette";
 
 export type PlaceActorKind =
   | { type: "shape"; meshKind: string }
@@ -61,23 +59,8 @@ export type PlaceActorKind =
   | { type: "scene-layer-switcher" }
   | {
       type: "overlay-2d";
-      classId: UIControl2DClassId | (typeof OVERLAY_LAYOUT_CLASSES)[number]
-        | "2DAnchorComponent"
-        | "2DScrollBoxComponent"
-        | "2DVerticalBoxComponent"
-        | "2DHorizontalBoxComponent"
-        | "2DOverlayBoxComponent"
-        | "2DSpacerComponent"
-        | "2DJoystickComponent"
-        | "2DPainterComponent"
-        | "2DTextureComponent"
-        | "2DMaterialComponent"
-        | "2DButtonComponent"
-        | "2DFocusTargetComponent"
-        | "2DPanelComponent"
-        | "2DPostProcessingPanelComponent"
-        | "2DTextComponent"
-        | "2DRichTextComponent";
+      /** A 2D engine component class (`UI_ELEMENTS`). */
+      classId: string;
     }
   | {
       type: "asset";
@@ -234,61 +217,30 @@ export const ENGINE_PLACE_ACTORS: PlaceActorItem[] = [
   },
 ];
 
-const OVERLAY_PLACE_ACTORS: PlaceActorItem[] = [
-  ...[...OVERLAY_LAYOUT_CLASSES, ...UI_CONTROL_2D_CLASS_IDS].map(classId => ({ id: `2d-${classId.slice(2).replace(/Component$/, "").toLowerCase()}`, title: humanizePropertyLabel(classId.replace(/Component$/, "")), category: "Overlay", kind: { type: "overlay-2d" as const, classId } })),
-  { id: "scene-layer-switcher", title: "2D Scene Layer Actor Switcher", category: "Overlay", kind: { type: "scene-layer-switcher" } },
-  { id: "2d-joystick", title: "2D Joystick", category: "Overlay", kind: { type: "overlay-2d", classId: "2DJoystickComponent" } },
-  { id: "2d-painter", title: "2D Painter", category: "Overlay", kind: { type: "overlay-2d", classId: "2DPainterComponent" } },
-  {
-    id: "2d-anchor",
-    title: "2D Anchor",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DAnchorComponent" },
-  },
-  {
-    id: "2d-texture",
-    title: "2D Texture",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DTextureComponent" },
-  },
-  {
-    id: "2d-material",
-    title: "2D Material",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DMaterialComponent" },
-  },
-  {
-    id: "2d-button",
-    title: "2D Button",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DButtonComponent" },
-  },
-  { id: "2d-focus-target", title: "2D Focus Target", category: "Overlay", kind: { type: "overlay-2d", classId: "2DFocusTargetComponent" } },
-  {
-    id: "2d-panel",
-    title: "2D Panel",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DPanelComponent" },
-  },
-  {
-    id: "post-processing-panel",
-    title: "Post Processing Panel",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DPostProcessingPanelComponent" },
-  },
-  {
-    id: "2d-text",
-    title: "2D Text",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DTextComponent" },
-  },
-  {
-    id: "2d-rich-text",
-    title: "2D Rich Text",
-    category: "Overlay",
-    kind: { type: "overlay-2d", classId: "2DRichTextComponent" },
-  },
-];
+/** `2DVerticalBoxComponent` → `2d-vertical-box`. */
+function overlayPlaceId(classId: string): string {
+  if (classId === "2DPostProcessingPanelComponent") return "post-processing-panel";
+  const name = classId.slice(2).replace(/Component$/, "").replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  return `2d-${name}`;
+}
+
+/** A Scene Layer's built-in 2D elements, in taxonomy order, each in its home group. */
+const OVERLAY_PLACE_ACTORS: PlaceActorItem[] = UI_ELEMENTS.map((entry) =>
+  entry.key === SCENE_LAYER_SWITCHER_KEY
+    ? { id: "scene-layer-switcher", title: entry.title, category: uiGroupLabel(entry.group), kind: { type: "scene-layer-switcher" as const } }
+    : { id: overlayPlaceId(entry.key), title: entry.title, category: uiGroupLabel(entry.group), kind: { type: "overlay-2d" as const, classId: entry.key } },
+);
+
+/** The 2D element a place item makes, or undefined for any other item. */
+export function uiElementForPlaceItem(item: PlaceActorItem): UIElement | undefined {
+  if (item.kind.type === "scene-layer-switcher") return uiElement(SCENE_LAYER_SWITCHER_KEY);
+  return item.kind.type === "overlay-2d" ? uiElement(item.kind.classId) : undefined;
+}
+
+/** A Scene Layer's built-in 2D element items, in taxonomy order. */
+export function overlayPlaceActors(): readonly PlaceActorItem[] {
+  return OVERLAY_PLACE_ACTORS;
+}
 
 const EMPTY_ACTOR_NAME = "Empty";
 const SWITCHER_ACTOR_NAME = "Scene Layer Actor Switcher";
@@ -302,28 +254,28 @@ export function placedActorBaseNames(): string[] {
   return [...ENGINE_PLACE_ACTORS, ...OVERLAY_PLACE_ACTORS].map((item) => item.title).concat(EMPTY_ACTOR_NAME, SWITCHER_ACTOR_NAME);
 }
 
-export function placeActorsForHost(options: { overlay: boolean }): PlaceActorItem[] {
-  if (!options.overlay) return ENGINE_PLACE_ACTORS;
-  return [
-    ...ENGINE_PLACE_ACTORS.filter(
-      (item) =>
-        item.kind.type !== "light" &&
-        item.kind.type !== "hemispheric-fill" &&
-        item.kind.type !== "light-2d" &&
-        item.kind.type !== "camera" &&
-        item.kind.type !== "skybox" && item.kind.type !== "water" &&
-        item.kind.type !== "cable" &&
-        item.kind.type !== "scene-streaming" &&
-        item.kind.type !== "fog-volume" &&
-        item.kind.type !== "decal" &&
-        item.kind.type !== "reflection-probe" &&
-        item.kind.type !== "render-target-capture",
-    ),
-    ...OVERLAY_PLACE_ACTORS,
-  ];
+let layerEngineItems: PlaceActorItem[] | null = null;
+
+/**
+ * Engine items that still make something in a Scene Layer: placing one there strips the components a layer denies
+ * (`applyOverlayPlace`), so an item whose own component is denied (lights, cameras, water, a Mirror) would leave an
+ * empty actor and is not offered. The Empty Actor stays.
+ */
+function engineItemsForLayers(): PlaceActorItem[] {
+  if (layerEngineItems) return layerEngineItems;
+  const probe = createDefaultScene("2d");
+  layerEngineItems = ENGINE_PLACE_ACTORS.filter((item) =>
+    item.kind.type === "empty" || spawnPlacedActor(probe, item, "probe", [0, 0, 0], { overlay: true }).components.length > 0);
+  return layerEngineItems;
 }
 
-/** Place Actors' default page, in display order; ids absent from the host are skipped. */
+/** A Scene's engine items; a Scene Layer's built-in 2D elements first, then the engine items that work on a layer. */
+export function placeActorsForHost(options: { overlay: boolean }): PlaceActorItem[] {
+  if (!options.overlay) return ENGINE_PLACE_ACTORS;
+  return [...OVERLAY_PLACE_ACTORS, ...engineItemsForLayers()];
+}
+
+/** Place Actors' default page in a Scene, in display order; ids absent from the host are skipped. */
 const FEATURED_PLACE_ACTOR_IDS: readonly string[] = [
   "empty",
   "shape-box",
@@ -339,43 +291,10 @@ const FEATURED_PLACE_ACTOR_IDS: readonly string[] = [
   "water-lake",
   "audio",
   "particle",
-  "2d-text",
-  "2d-button",
-  "2d-panel",
-  "2d-texture",
 ];
 
-/** The core Scene Layer building blocks, shown first in a Scene Layer's Featured. */
-const FEATURED_OVERLAY_FIRST: readonly string[] = [
-  "2d-panel",
-  "2d-text",
-  "2d-rich-text",
-  "2d-button",
-  "2d-texture",
-  "2d-material",
-];
-
-/**
- * Featured cards for a host. A Scene Layer features only its own 2D engine
- * types: never world actors, shapes or project assets.
- */
-export function featuredPlaceActors(
-  items: readonly PlaceActorItem[],
-  options: { overlay: boolean },
-): PlaceActorItem[] {
-  if (options.overlay) {
-    const overlayItems = items.filter((item) =>
-      OVERLAY_PLACE_ACTORS.some((overlayItem) => overlayItem.id === item.id),
-    );
-    const rank = (item: PlaceActorItem) => {
-      const index = FEATURED_OVERLAY_FIRST.indexOf(item.id);
-      return index < 0 ? FEATURED_OVERLAY_FIRST.length : index;
-    };
-    return overlayItems
-      .map((item, order) => ({ item, order }))
-      .sort((a, b) => rank(a.item) - rank(b.item) || a.order - b.order)
-      .map(({ item }) => item);
-  }
+/** A Scene's Featured cards. */
+export function featuredPlaceActors(items: readonly PlaceActorItem[]): PlaceActorItem[] {
   const byId = new Map(items.map((item) => [item.id, item]));
   return FEATURED_PLACE_ACTOR_IDS.flatMap((id) => {
     const item = byId.get(id);

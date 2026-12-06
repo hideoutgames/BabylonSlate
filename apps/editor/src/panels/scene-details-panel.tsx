@@ -67,6 +67,7 @@ import {
 import { useOptionalNavBake } from "../context/nav-bake-context";
 import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { AddComponentMenu } from "../components/add-component-menu";
+import { addedComponentPlacement } from "../lib/add-into-container";
 import { anchorBelow } from "../lib/menu-anchor";
 import {
   defaultPropertiesFor,
@@ -1216,6 +1217,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             const usedIds = new Set(entry.components.map((component) => component.id));
             let suffix = entry.components.length + 1;
             while (usedIds.has(`${entry.id}-component-${suffix}`)) suffix += 1;
+            // In a Scene Layer, a 2D element added to one actor goes into its root container.
+            const placement = overlay && !multiSelection
+              ? addedComponentPlacement(entry.components, selection.classId, selection.ancestry)
+              : null;
             return {
               ...entry,
               components: [
@@ -1223,6 +1228,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                 {
                   id: `${entry.id}-component-${suffix}`,
                   classId: selection.classId,
+                  ...(placement ? { parentId: placement.parentId } : {}),
                   properties: {
                     ...defaultPropertiesFor(
                       selection.classId,
@@ -1231,6 +1237,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                       entry.components,
                     ),
                     ...selection.properties,
+                    ...(placement?.layoutSlot ? { layoutSlot: placement.layoutSlot } : {}),
                   },
                 },
               ],

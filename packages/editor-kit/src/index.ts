@@ -17,6 +17,8 @@ export { POPUP_PICKER_ATTRIBUTE, usePopupOutsideDismiss } from "./use-popup-outs
 export {
   CatalogCard,
   CatalogCardGrid,
+  CatalogSection,
+  CatalogSectionHeading,
   type CatalogCardProps,
 } from "./catalog-card";
 export { CatalogResultRow, type CatalogResultRowProps } from "./catalog-result-row";
