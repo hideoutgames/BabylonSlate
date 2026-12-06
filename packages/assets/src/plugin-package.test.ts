@@ -22,7 +22,10 @@ import {
   installEnginePluginDefaults,
 } from "./plugin-package";
 import { unpackEnginePluginZip } from "./test-support/engine-plugins";
+import { engineContentStorage } from "./test-support/engine-content-node";
+import { ENGINE_CONTENT_PLUGIN_GUID } from "./engine-content";
 import {
+  discoverEnginePlugins,
   discoverProjectPlugins,
   writeProjectPlugin,
 } from "./plugin-host";
@@ -320,6 +323,22 @@ describe("importPluginZip", () => {
     });
   });
 
+  it("installs an archive claiming the built-in Engine Content guid under a new guid", async () => {
+    const storage = await projectStorage();
+    const settings = createDefaultPluginSettings({ pluginGuid: ENGINE_CONTENT_PLUGIN_GUID, displayName: "Engine Content" });
+    const descriptor = await writeProjectPlugin(storage, "fake", settings);
+    const inspected = await inspectHplugin(await exportPluginZip(storage, descriptor));
+    const builtIn = (await discoverEnginePlugins(await engineContentStorage()))[0]!;
+    const plan = planPluginImport({
+      incoming: inspected,
+      existingPlugins: [builtIn],
+      indexedAssets: [],
+      existingFolderNames: [builtIn.folderName],
+      createGuid: () => "fresh-guid",
+    });
+    expect(plan).toMatchObject({ kind: "remap-plugin", previousGuid: ENGINE_CONTENT_PLUGIN_GUID, nextGuid: "fresh-guid" });
+  });
+
   it("treats the same guid at a new version as an in-place update", async () => {
     const storage = await projectStorage();
     const settings = createDefaultPluginSettings({
@@ -554,6 +573,15 @@ describe("installEnginePluginDefaults", () => {
         ),
       ).guid,
     ).toBe(STARTER_ACTOR_GUID);
+  });
+
+  it("never copies built-in Engine Content into the project", async () => {
+    const engine = await engineContentStorage();
+    await unpackEnginePluginZip(engine, await vitePackedStarterContent(), "starter-content");
+    const project = await projectStorage();
+    const installed = await installEnginePluginDefaults(project, engine);
+    expect(installed.map((plugin) => plugin.pluginGuid)).toEqual([STARTER_CONTENT_PLUGIN_GUID]);
+    expect(await project.exists("plugins/engine-content")).toBe(false);
   });
 
   it("skips a guid the project already has", async () => {

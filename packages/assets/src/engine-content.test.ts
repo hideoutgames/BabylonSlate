@@ -3,7 +3,6 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { MemoryStorageAdapter } from "@haptic/vfs";
 import { AssetRegistry } from "./registry";
 import { AccountedPayloadLoader, readAssetCatalog } from "./payload-loader";
 import { createVfsBlobStore } from "./blob-store";
@@ -11,6 +10,7 @@ import { bytesEqual } from "./test-support/bytes";
 import { discoverEnginePlugins } from "./plugin-host";
 import { normalizeFontPayload } from "./font-payload";
 import { buildEngineContentFiles } from "./test-support/engine-content";
+import { engineContentStorage } from "./test-support/engine-content-node";
 import { ENGINE_CONTENT_PLUGIN_GUID, isBuiltInPlugin } from "./engine-content";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -29,16 +29,7 @@ const EXPECTED = [
   { guid: "c0ffee00-0002-4000-8000-000000000105", name: "Ark Pixel 10px Monospaced", pixelSize: 10, msdf: false, source: "engine-content/fonts/ArkPixel/ark-pixel-10px-monospaced-latin.woff2" },
 ];
 
-async function engineStorage() {
-  const storage = new MemoryStorageAdapter("opfs");
-  await storage.openDocumentsProject("engine-plugins");
-  for (const file of await buildEngineContentFiles(readRepoFile)) {
-    const path = `engine-content/${file.path}`;
-    await storage.mkdir(path.slice(0, path.lastIndexOf("/")), true);
-    await storage.writeBinary(path, file.data);
-  }
-  return storage;
-}
+const engineStorage = engineContentStorage;
 
 describe("buildEngineContentFiles", () => {
   it("is a built-in engine plugin whose Fonts index from a read-only root with their families and Pixel Sizes", async () => {

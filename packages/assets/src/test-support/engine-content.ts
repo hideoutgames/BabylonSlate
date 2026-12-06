@@ -1,8 +1,9 @@
-import { ENGINE_VERSION } from "@haptic/core";
+import { ENGINE_VERSION, type ProjectStorage } from "@haptic/core";
 import { collectAssetDependencyMetadata } from "../asset-dependencies";
 import {
   ENGINE_BUILT_IN_FONTS,
   ENGINE_CONTENT_DISPLAY_NAME,
+  ENGINE_CONTENT_FOLDER,
   ENGINE_CONTENT_PLUGIN_GUID,
   type EngineBuiltInFont,
 } from "../engine-content";
@@ -73,4 +74,13 @@ export async function buildEngineContentFiles(read: RepoFileReader): Promise<Pro
   }
   for (const [sha256, data] of blobs) files.push({ path: `${BLOBS_FOLDER}/${sha256}`, data });
   return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** Writes Engine Content into engine storage at `engine-content/`, as the bundled catalog serves it. */
+export async function writeEngineContent(storage: ProjectStorage, files: readonly ProjectTreeFile[]): Promise<void> {
+  for (const file of files) {
+    const path = `${ENGINE_CONTENT_FOLDER}/${file.path}`;
+    await storage.mkdir(path.slice(0, path.lastIndexOf("/")), true);
+    await storage.writeBinary(path, file.data);
+  }
 }

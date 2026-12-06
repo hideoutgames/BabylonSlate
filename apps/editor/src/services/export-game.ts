@@ -45,11 +45,12 @@ import {
 import {
   normalizeFontPayload,
   resolveAssetCatalogDependencies,
-  resolvePluginEnabled,
+  resolveDescriptorEnabled,
   resolvePluginGraph,
   sceneLayerPostProcessAssetGuids,
   type IndexedAsset,
   type PluginGraphInput,
+  type PluginSource,
 } from "@haptic/assets";
 import {
   missingPackedMaterialTextureGuids,
@@ -109,7 +110,8 @@ export function exportRootSettings(settings: {
   };
 }
 
-export type ExportPluginDescriptor = PluginGraphInput;
+/** A plugin as export resolves it; `source` tells a bundled built-in plugin (always on) from the rest. */
+export type ExportPluginDescriptor = PluginGraphInput & { source?: PluginSource };
 
 export type CollectExportGameParams = {
   projectId?: string;
@@ -193,8 +195,8 @@ export function resolveExportPluginGraph(
   preset: ExportPreset,
 ): ReturnType<typeof resolvePluginGraph> {
   const enabled = plugins.filter((plugin) =>
-    resolvePluginEnabled(
-      plugin.settings.enabledByDefault,
+    resolveDescriptorEnabled(
+      { ...plugin, source: plugin.source ?? "project" },
       projectOverrides[plugin.pluginGuid]?.enabled,
       preset.pluginOverrides[plugin.pluginGuid]?.enabled,
     ),

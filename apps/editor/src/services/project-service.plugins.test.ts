@@ -15,6 +15,8 @@ import {
   STARTER_CONTENT_PLUGIN_GUID,
 } from "@haptic/assets/test-support/starter-content";
 import { encodeHasset } from "@haptic/assets/hasset";
+import { ENGINE_CONTENT_PLUGIN_GUID } from "@haptic/assets";
+import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
 import { unpackEnginePluginZip } from "@haptic/assets/test-support/engine-plugins";
 import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-files";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -625,4 +627,46 @@ describe("ProjectService plugin roots", () => {
       expect(await destination.exists("plugins/global-pack/global-pack.plugin.hasset")).toBe(true);
     },
   );
+});
+
+describe("ProjectService built-in Engine Content", () => {
+  const FONT_NAMES = ["Ark Pixel 10px Monospaced", "Ark Pixel 10px Proportional", "Ark Pixel 12px Monospaced", "Ark Pixel 12px Proportional", "Onest"];
+  const fontNames = (service: ProjectService) =>
+    (service.registry?.list({ type: "Font" }) ?? []).map((asset) => asset.header.name).sort();
+  const builtInRoot = `plugin:${ENGINE_CONTENT_PLUGIN_GUID}`;
+
+  it.each(["empty", "template", "library"] as const)(
+    "lists the built-in Fonts from the bundled read-only root in a new %s project without copying them",
+    async (kind) => {
+      const engine = await engineContentStorage();
+      const destination = new MemoryStorageAdapter("documents");
+      const service = new ProjectService(destination);
+      if (kind === "library") {
+        const saved = new MemoryStorageAdapter("opfs");
+        await saved.openDocumentsProject("library");
+        service.setEnginePluginStorage(await new EnginePluginLibrary(engine, saved).createStorageSnapshot({ forNewProject: true }));
+      } else {
+        service.setEnginePluginStorage(engine);
+      }
+      if (kind === "template") {
+        await service.createFromTemplate({ name: "FromTemplate", templateFiles: createEmptyProjectFiles({ guid: "template", name: "Template" }) });
+      } else {
+        await service.createEmptyProject("Fonts");
+      }
+      expect(fontNames(service)).toEqual(FONT_NAMES);
+      expect(service.registry?.getRoot(builtInRoot)?.readOnly).toBe(true);
+      expect(await destination.exists("plugins/engine-content")).toBe(false);
+    },
+  );
+
+  it("keeps the built-in Fonts in an existing project and through a project override that tries to disable them", async () => {
+    const { service } = await scaffolded();
+    service.setEnginePluginStorage(await engineContentStorage());
+    await service.loadCurrentProject();
+    expect(fontNames(service)).toEqual(FONT_NAMES);
+    await service.applyPluginOverrides({ [ENGINE_CONTENT_PLUGIN_GUID]: { enabled: false } });
+    expect(service.registry?.getRoot(builtInRoot)).toBeTruthy();
+    expect(fontNames(service)).toEqual(FONT_NAMES);
+    await expect(service.exportPlugin(ENGINE_CONTENT_PLUGIN_GUID)).rejects.toThrow(/built into Haptic/);
+  });
 });

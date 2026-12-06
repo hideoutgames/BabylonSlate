@@ -13,7 +13,8 @@ import {
   installEnginePluginDefaults,
   mountEnabledPlugins,
   planPluginImport,
-  resolvePluginEnabled,
+  isBuiltInPlugin,
+  resolveDescriptorEnabled,
   resolvePluginGraph,
   shadowEnginePlugins,
   uniquePluginFolderName,
@@ -153,8 +154,8 @@ export class ProjectPlugins {
     const enabledGuids = new Set(
       this.pluginDescriptors
         .filter((plugin) =>
-          resolvePluginEnabled(
-            plugin.settings.enabledByDefault,
+          resolveDescriptorEnabled(
+            plugin,
             this.pluginOverrides[plugin.pluginGuid]?.enabled,
           ),
         )
@@ -242,6 +243,9 @@ export class ProjectPlugins {
     );
     if (!plugin) {
       throw new Error(`Unknown plugin ${guid}`);
+    }
+    if (isBuiltInPlugin(plugin)) {
+      throw new Error(`${plugin.settings.displayName} is built into Haptic and cannot be exported.`);
     }
     const storage =
       plugin.source === "engine"

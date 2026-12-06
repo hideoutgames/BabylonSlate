@@ -1,4 +1,4 @@
-import { extensionContentRootId, pluginFolderSlug, resolvePluginEnabled } from "@haptic/assets";
+import { BUILT_IN_PLUGIN_GUIDS, extensionContentRootId, pluginFolderSlug, resolvePluginEnabled } from "@haptic/assets";
 
 export function pluginDownloadFileName(displayName: string): string {
   return `${pluginFolderSlug(displayName)}.hplugin`;
@@ -220,6 +220,8 @@ export function contentRootMoveWarnings(input: {
   /** Whether content of root `from` may use content of root `to` without a new outside reference. */
   const reaches = (from: string, to: string) => {
     if (from === to) return true;
+    // Built-in Engine Content is in every project, so using it is never an outside reference.
+    if (BUILT_IN_PLUGIN_GUIDS.has(plugins.get(to)?.pluginGuid ?? "")) return true;
     const plugin = plugins.get(from);
     if (!plugin) return true;
     const dependency = plugins.get(to);
@@ -258,7 +260,7 @@ export function contentRootMoveWarnings(input: {
   if (targetPlugin && leaving.length > 0) {
     const sources = new Set(leaving.map((asset) => asset.rootId));
     const presets = (input.exportPresets ?? []).filter((preset) => {
-      const enabled = (plugin: ContentRootMovePlugin) => resolvePluginEnabled(
+      const enabled = (plugin: ContentRootMovePlugin) => BUILT_IN_PLUGIN_GUIDS.has(plugin.pluginGuid) || resolvePluginEnabled(
         plugin.enabledByDefault,
         input.projectPluginOverrides?.[plugin.pluginGuid]?.enabled,
         preset.pluginOverrides[plugin.pluginGuid]?.enabled,
