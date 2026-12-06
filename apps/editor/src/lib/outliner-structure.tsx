@@ -1,11 +1,13 @@
-import type { SerializedActor, SerializedOutlinerFolder, SerializedScene } from "@haptic/core";
+import type { SerializedActor, SerializedComponent, SerializedOutlinerFolder, SerializedScene } from "@haptic/core";
 import { engineParentOf, type TreeViewNode } from "@haptic/editor-kit";
 import { FolderIcon } from "lucide-react";
 import { OutlinerActorIcon } from "./outliner-actor-icon";
 import { actorRowId, folderRowId } from "./outliner-drop";
-import { sceneActorDisplayNames } from "./scene-actor-names";
+import { componentAssetGuid } from "../panels/add-component-catalog";
+import { sceneActorLabels, type ActorLabelNames } from "./scene-actor-labels";
 
 const defaultParentOf = (id: string): string | null => engineParentOf(id) ?? null;
+const NO_ASSET_NAMES: ActorLabelNames = { classAssetName: () => undefined, assetName: () => undefined };
 
 /**
  * The parent a row is listed under. A parent that is not in the scene, or a
@@ -31,7 +33,9 @@ function listedParent(
  * Depth-first walk so children follow their parent in the flattened list.
  * Folders come first at each level, then the actors they hold. Transform
  * children stay under their parent actor regardless of folder, because
- * `parentId` is attachment and `folderId` is only organization.
+ * `parentId` is attachment and `folderId` is only organization. An actor's
+ * label follows a custom name with its type (`sceneActorLabels`); renaming
+ * edits only the name, with the type shown after the field.
  */
 export function flattenOutliner(
   scene: SerializedScene,
@@ -39,6 +43,8 @@ export function flattenOutliner(
     collapsed: ReadonlySet<string>;
     search: string;
     parentOf?: (id: string) => string | null;
+    /** The asset names actor labels read; without them, labels use engine type names only. */
+    names?: ActorLabelNames;
   },
 ): TreeViewNode[] {
   const parentOf = options.parentOf ?? defaultParentOf;
@@ -54,7 +60,17 @@ export function flattenOutliner(
     <FolderIcon data-testid={`outliner-folder-icon-${folder.id}`} />
   );
 
-  const names = sceneActorDisplayNames(scene);
+  const labels = sceneActorLabels(scene, options.names ?? NO_ASSET_NAMES);
+  /** An actor row's label and rename fields. */
+  const actorLabel = (actor: SerializedActor) => {
+    const parts = labels.get(actor.id)!;
+    return {
+      label: parts.label,
+      renamable: true,
+      renameValue: actor.name,
+      ...(parts.detail ? { renameSuffix: parts.detail } : {}),
+    };
+  };
   const needle = options.search.trim().toLowerCase();
   const actorParentById = new Map(
     scene.actors.map((actor) => [actor.id, actor.parentId]),
@@ -111,13 +127,14 @@ export function flattenOutliner(
       });
     }
     for (const actor of scene.actors) {
-      if (!actor.name.toLowerCase().includes(needle)) continue;
+      const row = actorLabel(actor);
+      // The name, or the type a custom name shows after it.
+      if (!`${actor.name} ${row.renameSuffix ?? ""}`.toLowerCase().includes(needle)) continue;
       const path = folderPath(actor.folderId);
       rows.push({
         id: actorRowId(actor.id),
-        label: path ? `${path} / ${names.get(actor.id)!}` : names.get(actor.id)!,
-        renamable: true,
-        renameValue: actor.name,
+        ...row,
+        label: path ? `${path} / ${row.label}` : row.label,
         depth: 0,
         hasChildren: false,
         expanded: false,
@@ -137,9 +154,7 @@ export function flattenOutliner(
       const expanded = !options.collapsed.has(rowId);
       rows.push({
         id: rowId,
-        label: names.get(actor.id)!,
-        renamable: true,
-        renameValue: actor.name,
+        ...actorLabel(actor),
         depth,
         hasChildren: children.length > 0,
         expanded,
@@ -190,9 +205,7 @@ export function flattenOutliner(
         const actorExpanded = !options.collapsed.has(actorRow);
         rows.push({
           id: actorRow,
-          label: names.get(actor.id)!,
-        renamable: true,
-        renameValue: actor.name,
+          ...actorLabel(actor),
           depth: depth + 1,
           hasChildren: children.length > 0,
           expanded: actorExpanded,
@@ -211,9 +224,7 @@ export function flattenOutliner(
     const expanded = !options.collapsed.has(rowId);
     rows.push({
       id: rowId,
-      label: names.get(actor.id)!,
-      renamable: true,
-      renameValue: actor.name,
+      ...actorLabel(actor),
       depth: 0,
       hasChildren: children.length > 0,
       expanded,
@@ -225,11 +236,21 @@ export function flattenOutliner(
   return rows;
 }
 
+/** The component fields an actor label reads: its class, the asset it shows and a streamed Scene's name. */
+function sameComponentLabelInputs(a: SerializedComponent, b: SerializedComponent): boolean {
+  return a.classId === b.classId &&
+    (a.properties === b.properties || (
+      componentAssetGuid(a.properties) === componentAssetGuid(b.properties) &&
+      a.properties.sceneName === b.properties.sceneName
+    ));
+}
+
 /**
  * Whether two Scenes list the same Outliner rows: every field
  * `flattenOutliner` and the lock toggles read (actor names, hierarchy,
- * folders, visibility, locks, classes and component classes) is unchanged.
- * Property and transform edits keep all of them.
+ * folders, visibility, locks, classes, Prefab links, component classes and
+ * the assets their labels name) is unchanged. Other property edits and
+ * transform edits keep all of them.
  */
 export function sameOutlinerStructure(a: SerializedScene, b: SerializedScene): boolean {
   if (a.actors.length !== b.actors.length || a.folders.length !== b.folders.length) return false;
@@ -243,9 +264,10 @@ export function sameOutlinerStructure(a: SerializedScene, b: SerializedScene): b
       actor.visible === other.visible &&
       actor.locked === other.locked &&
       actor.classId === other.classId &&
+      actor.prefabGuid === other.prefabGuid &&
       (actor.components === other.components || (
         actor.components.length === other.components.length &&
-        actor.components.every((component, at) => component.classId === other.components[at]!.classId)
+        actor.components.every((component, at) => sameComponentLabelInputs(component, other.components[at]!))
       ))
     );
   });

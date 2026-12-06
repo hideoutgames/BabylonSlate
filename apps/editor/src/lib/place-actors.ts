@@ -290,6 +290,18 @@ const OVERLAY_PLACE_ACTORS: PlaceActorItem[] = [
   },
 ];
 
+const EMPTY_ACTOR_NAME = "Empty";
+const SWITCHER_ACTOR_NAME = "Scene Layer Actor Switcher";
+
+/**
+ * Every name Place Actors gives an engine actor before `uniqueSceneActorName` numbers it: the catalog titles of
+ * Scenes and Scene Layers, plus the few kinds named otherwise. A Shape takes its lowercase mesh kind, which matches
+ * its title ignoring case; asset-made actors take the asset's name.
+ */
+export function placedActorBaseNames(): string[] {
+  return [...ENGINE_PLACE_ACTORS, ...OVERLAY_PLACE_ACTORS].map((item) => item.title).concat(EMPTY_ACTOR_NAME, SWITCHER_ACTOR_NAME);
+}
+
 export function placeActorsForHost(options: { overlay: boolean }): PlaceActorItem[] {
   if (!options.overlay) return ENGINE_PLACE_ACTORS;
   return [
@@ -623,7 +635,7 @@ export function spawnPlacedActor(
   const transform = placedTransform(position);
   const finish = (actor: SerializedActor): SerializedActor =>
     applyOverlayPlace({ ...actor, name: uniqueSceneActorName(scene, actor.name) }, options?.overlay === true);
-  if (kind.type === "scene-layer-switcher") return finish(createActor(id, "Scene Layer Actor Switcher", { classId: "SceneLayerActorSwitcher", transform, properties: { sceneLayerActors: [], initialIndex: 0 } }));
+  if (kind.type === "scene-layer-switcher") return finish(createActor(id, SWITCHER_ACTOR_NAME, { classId: "SceneLayerActorSwitcher", transform, properties: { sceneLayerActors: [], initialIndex: 0 } }));
   if (kind.type === "shape") {
     // A 3D Ground is a floor: keep the view-center X/Z but sit it at y = 0
     // rather than wherever the view ray happened to land.
@@ -926,7 +938,7 @@ export function spawnPlacedActor(
     component.properties.assetGuid = kind.guid;
     return finish(createActor(id, kind.name, { transform, components: [component] }));
   }
-  return finish(createActor(id, "Empty", { transform }));
+  return finish(createActor(id, EMPTY_ACTOR_NAME, { transform }));
 }
 
 function applyOverlayPlace(
