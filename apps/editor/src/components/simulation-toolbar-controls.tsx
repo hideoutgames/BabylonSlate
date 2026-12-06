@@ -1,10 +1,9 @@
-import { ToolbarOverflowItem } from "@haptic/editor-kit";
+import { ToolbarOverflowItem, TablerPointer2Icon } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import {
   GamepadIcon,
   LocateFixedIcon,
-  MousePointer2Icon,
   OctagonPauseIcon,
   PauseIcon,
   PlayIcon,
@@ -271,7 +270,7 @@ export function SimulationToolbarControls({
             />
           }
         >
-          {inputMode === "game" ? <GamepadIcon data-icon={phone ? undefined : "inline-start"} /> : <MousePointer2Icon data-icon={phone ? undefined : "inline-start"} />}
+          {inputMode === "game" ? <GamepadIcon data-icon={phone ? undefined : "inline-start"} /> : <TablerPointer2Icon data-icon={phone ? undefined : "inline-start"} />}
           {phone ? null : inputMode === "game" ? "Game" : "Edit"}
         </TooltipTrigger>
         <TooltipContent>

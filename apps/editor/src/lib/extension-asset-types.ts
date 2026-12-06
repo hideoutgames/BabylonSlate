@@ -1,11 +1,10 @@
-import { PuzzleIcon } from "lucide-react";
 import { EXTENSION_GRAPH_PAYLOAD_KEY, extensionAssetType, isExtensionAssetType, isExtensionJsonValue, type ExtensionJsonValue } from "@haptic/core";
 import {
   emptyExtensionGraphDocument, extensionFieldAssetReferences, extensionGraphAssetReferences, extensionSectionFields,
   normalizeExtensionGraphDocument, resolveExtensionFieldValues,
   type ExtensionDescriptor, type ExtensionField, type ExtensionFieldValues, type ExtensionGraphDocument, type ExtensionSettingsSection,
 } from "@haptic/assets";
-import { resolveTypeVisual, type TypeVisual } from "@haptic/editor-kit";
+import { resolveTypeVisual, type TypeVisual, PhosphorPuzzlePieceIcon } from "@haptic/editor-kit";
 import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "./extension-graph-types";
 import { resolvePluginIcon } from "./plugin-icons";
 
@@ -112,5 +111,5 @@ function graphPayload(document: ExtensionGraphDocument): ExtensionJsonValue {
 /** The Content Browser and tab visual of an extension asset; without its type (extension off) a plain one. */
 export function extensionAssetTypeVisual(type: ExtensionAssetTypeDescriptor | undefined): TypeVisual {
   const icon = resolvePluginIcon(type?.iconKey);
-  return { ...resolveTypeVisual({ family: "struct" }), icon: icon ?? PuzzleIcon, iconKey: icon ? type!.iconKey! : "Puzzle" };
+  return { ...resolveTypeVisual({ family: "struct" }), icon: icon ?? PhosphorPuzzlePieceIcon, iconKey: icon ? type!.iconKey! : "Puzzle" };
 }

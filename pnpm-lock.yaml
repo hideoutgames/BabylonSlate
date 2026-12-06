@@ -635,6 +635,9 @@ importers:
       lucide-react:
         specifier: ^0.552.0
         version: 0.552.0(react@19.2.8)
+      react-bootstrap-icons:
+        specifier: ^1.11.6
+        version: 1.11.6(react@19.2.8)
     devDependencies:
       '@testing-library/react':
         specifier: ^16.3.0
@@ -721,9 +724,6 @@ importers:
       lucide-react:
         specifier: ^0.552.0
         version: 0.552.0(react@19.2.8)
-      react-bootstrap-icons:
-        specifier: ^1.11.6
-        version: 1.11.6(react@19.2.8)
     devDependencies:
       '@testing-library/react':
         specifier: ^16.3.0

@@ -25,6 +25,8 @@ import {
   type TreeDropPlacement,
   type TreeSelectOptions,
   type TreeViewNode,
+  TablerMovieIcon,
+  TablerClickIcon,
 } from "@haptic/editor-kit";
 import {
   actorSubtree,
@@ -56,11 +58,9 @@ import {
   DiamondIcon,
   EyeIcon,
   EyeOffIcon,
-  FilmIcon,
   FocusIcon,
   FolderPlusIcon,
   LockIcon,
-  MousePointerClickIcon,
   MoreHorizontalIcon,
   PencilIcon,
   SquareArrowOutUpRightIcon,
@@ -833,7 +833,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       {
         id: "select-actor",
         label: selectedActorIdSet.has(actorId) ? "Deselect" : "Select",
-        icon: <MousePointerClickIcon />,
+        icon: <TablerClickIcon />,
         testId: `outliner-select-${actorId}`,
         onSelect: () => selectActor(actorId, true),
       },
@@ -848,7 +848,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       ...(timelineClip ? [{
         id: "add-to-timeline-clip",
         label: "Add to Timeline Clip",
-        icon: <FilmIcon />,
+        icon: <TablerMovieIcon />,
         testId: `outliner-add-to-timeline-${actorId}`,
         disabled: (selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId]).every((id) => timelineActorIds.has(id)),
         onSelect: () => addToTimelineClip(selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId]),

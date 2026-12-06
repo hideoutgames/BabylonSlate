@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode, type Ref } from "react";
-import { EllipsisIcon, HandIcon, MousePointer2Icon, PlusIcon, SquareDashedMousePointerIcon, XIcon } from "lucide-react";
+import { EllipsisIcon, PlusIcon, SquareDashedMousePointerIcon, XIcon } from "lucide-react";
+import { TablerHandStopIcon, TablerPointer2Icon } from "@haptic/editor-kit";
 import { IconBlade, IconBladeFilled } from "@tabler/icons-react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -36,9 +37,9 @@ const TOOL_MODES: readonly {
   activeIcon?: ReactNode;
   testId: string;
 }[] = [
-  { mode: "pointer", label: "Pointer", icon: <MousePointer2Icon />, testId: "graph-tool-pointer" },
+  { mode: "pointer", label: "Pointer", icon: <TablerPointer2Icon />, testId: "graph-tool-pointer" },
   { mode: "dragSelect", label: "Drag Select", icon: <SquareDashedMousePointerIcon />, testId: "graph-tool-drag-select" },
-  { mode: "pan", label: "Pan", icon: <HandIcon />, testId: "graph-tool-pan" },
+  { mode: "pan", label: "Pan", icon: <TablerHandStopIcon />, testId: "graph-tool-pan" },
   // The active icon is filled; the canvas cursor copies it (`graph-editor.tsx`).
   { mode: "cutLinks", label: "Cut Links", icon: <IconBlade />, activeIcon: <IconBladeFilled />, testId: "graph-cut-links" },
 ];

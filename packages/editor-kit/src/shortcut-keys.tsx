@@ -6,11 +6,11 @@ import {
   ArrowRightIcon,
   ArrowUpIcon,
   ChevronUpIcon,
-  CommandIcon,
   CornerDownLeftIcon,
   DeleteIcon,
   OptionIcon,
 } from "lucide-react";
+import { TablerCommandIcon } from "./library-icons";
 import { Kbd, KbdGroup } from "@haptic/ui/components/kbd";
 import { cn } from "@haptic/ui/lib/utils";
 import {
@@ -38,7 +38,7 @@ const KEY_GLYPHS: Record<string, Glyph> = {
 function modifierGlyph(modifier: ChordModifier, apple: boolean): Glyph | null {
   if (modifier === "Shift") return ArrowBigUpIcon;
   if (!apple) return null;
-  if (modifier === "Mod") return CommandIcon;
+  if (modifier === "Mod") return TablerCommandIcon;
   if (modifier === "Alt") return OptionIcon;
   return ChevronUpIcon;
 }

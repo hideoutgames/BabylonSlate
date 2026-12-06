@@ -1,3 +1,4 @@
+import { IconLayoutGrid, IconLayoutGridFilled, IconLayoutList, IconLayoutListFilled } from "@tabler/icons-react";
 import { cn } from "@haptic/ui/lib/utils";
 
 /** `reference` is a by-reference pin: a diamond like an exec pin's, drawn smaller. */
@@ -13,8 +14,6 @@ export function squareShade(color: string | undefined): string {
   return `color-mix(in oklch, ${color ?? "currentColor"} 50%, black)`;
 }
 
-const LIST_ROWS = [3, 9, 15] as const;
-
 export function pinShapeForContainer(
   container?: string | null,
 ): PinShape {
@@ -23,7 +22,10 @@ export function pinShapeForContainer(
   return "circle";
 }
 
-/** Shared Array list-bars / Map key-value glyph used on pins and variable type chrome. */
+/**
+ * The glyph for a pin or variable type. Array and Map draw Tabler's layout list and layout grid as published: the
+ * outline unplugged, the filled icon once `connected`.
+ */
 export function PinShapeGlyph({
   shape,
   connected = false,
@@ -36,7 +38,7 @@ export function PinShapeGlyph({
 }: {
   shape: PinShape;
   connected?: boolean;
-  /** A filled glyph keeps its outline in its own colour, so it stays the size of the hollow one; list chrome turns it off for plain marks. */
+  /** A filled circle keeps its outline in its own colour, so it stays the size of the hollow one; list chrome turns it off for plain marks. */
   outlined?: boolean;
   color?: string;
   size?: string | number;
@@ -48,38 +50,17 @@ export function PinShapeGlyph({
   const styleSize = typeof dimension === "number" ? `${dimension}px` : dimension;
 
   if (shape === "list" || shape === "map") {
-    const bars =
-      shape === "list"
-        ? LIST_ROWS.map((y) => ({ x: 2, y, width: 18 }))
-        : LIST_ROWS.flatMap((y) => [
-            { x: 2, y, width: 8 },
-            { x: 12, y, width: 8 },
-          ]);
+    const Icon = shape === "list" ? (connected ? IconLayoutListFilled : IconLayoutList) : connected ? IconLayoutGridFilled : IconLayoutGrid;
     return (
-      <svg
+      <Icon
         className={cn("block", className)}
         data-pin-shape={shape}
         data-pin-connected={connected ? "true" : "false"}
         data-testid={testId}
         data-icon={dataIcon}
-        viewBox="0 0 22 22"
         aria-hidden="true"
         style={{ width: styleSize, height: styleSize, color }}
-      >
-        {bars.map((bar) => (
-          <rect
-            key={`${bar.x}-${bar.y}`}
-            x={bar.x}
-            y={bar.y}
-            width={bar.width}
-            height={4}
-            rx={1}
-            fill={connected ? "currentColor" : "transparent"}
-            stroke={connected && !outlined ? "none" : "currentColor"}
-            strokeWidth={2}
-          />
-        ))}
-      </svg>
+      />
     );
   }
 

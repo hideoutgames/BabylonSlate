@@ -1,4 +1,4 @@
-import { ActivityIcon, CameraIcon, GaugeIcon, SquareIcon, TerminalIcon } from "lucide-react";
+import { ActivityIcon, CameraIcon, SquareIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   DebugBehaviourTree,
@@ -33,7 +33,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@haptic/ui/components/alert";
-import { SelectableText } from "@haptic/editor-kit";
+import { SelectableText, TablerGaugeIcon, TablerTerminalIcon } from "@haptic/editor-kit";
 import { useDiagnosticResultsStore } from "../context/diagnostic-results-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { profileDefaultsFromSettings } from "../lib/play-debugger-defaults";
@@ -370,13 +370,13 @@ export function PreviewBuildOverlay({
           ) : null}
           {showConsole ? (
             <PlayChromeTool label="Console" data-testid="preview-build-console-open" disabled={stopping} onClick={() => setConsoleOpen(true)}>
-              <TerminalIcon />
+              <TablerTerminalIcon />
             </PlayChromeTool>
           ) : null}
           {showProfiler && diagnosticResults ? <>
             {showStats || showConsole ? <Separator orientation="vertical" /> : null}
             <PlayChromeTool label="Profiler" data-testid="preview-build-profiler-open" disabled={stopping || !!error} onClick={() => diagnosticResults.open("summary")}>
-              <GaugeIcon />
+              <TablerGaugeIcon />
             </PlayChromeTool>
             <PlayChromeTool label="Capture Frame" data-testid="preview-build-capture-frame" disabled={stopping || !!error} onClick={() => void diagnosticResults.captureFrame()}>
               <CameraIcon />

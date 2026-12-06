@@ -4,6 +4,7 @@ import {
   ariaKeyShortcuts,
   useContextMenuGesture,
   type NestedMenuItem,
+  TablerPointer2Icon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Separator } from "@haptic/ui/components/separator";
@@ -28,7 +29,6 @@ import {
   EyeIcon,
   GlobeIcon,
   MagnetIcon,
-  MousePointer2Icon,
   MoveIcon,
   RotateCwIcon,
   ScalingIcon,
@@ -70,7 +70,7 @@ const TOOLS: Array<{
   command: EditorCommandId;
 }> = [
   // Select shows no transform gizmo; a click still selects.
-  { id: "none", key: "select", label: "Select", icon: MousePointer2Icon, command: "viewport.select" },
+  { id: "none", key: "select", label: "Select", icon: TablerPointer2Icon, command: "viewport.select" },
   { id: "translate", key: "translate", label: "Move", icon: MoveIcon, command: "viewport.translate" },
   { id: "rotate", key: "rotate", label: "Rotate", icon: RotateCwIcon, command: "viewport.rotate" },
   { id: "scale", key: "scale", label: "Scale", icon: ScalingIcon, command: "viewport.scale" },

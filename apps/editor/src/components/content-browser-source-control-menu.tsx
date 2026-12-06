@@ -1,4 +1,5 @@
-import { GitCommitHorizontalIcon, GitCompareIcon, HistoryIcon, LockIcon, LockKeyholeOpenIcon, LockOpenIcon, Undo2Icon } from "lucide-react";
+import { GitCommitHorizontalIcon, GitCompareIcon, HistoryIcon, LockIcon, LockOpenIcon, Undo2Icon } from "lucide-react";
+import { TablerLockOpen2Icon } from "@haptic/editor-kit";
 import type { ContextMenuItem } from "@haptic/editor-kit";
 import type { FileLock } from "@haptic/source-control";
 import type { ChangeRow } from "../lib/source-control-changes";
@@ -75,7 +76,7 @@ export function contentBrowserSourceControlMenu(
     items.push({
       id: "source-control-force-unlock",
       label: "Force Unlock…",
-      icon: <LockKeyholeOpenIcon />,
+      icon: <TablerLockOpen2Icon />,
       variant: "destructive",
       disabled: !live,
       onSelect: () => state.forceUnlock(singleLock),

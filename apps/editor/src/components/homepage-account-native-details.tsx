@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CircleUserRoundIcon, LogOutIcon } from "lucide-react";
+import { CircleUserRoundIcon } from "lucide-react";
+import { TablerLogoutIcon } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Button } from "@haptic/ui/components/button";
 import type { NativeHomepageAccount } from "./homepage-account-context";
@@ -41,7 +42,7 @@ export function NativeAccountDetails({
           });
         }}
       >
-        <LogOutIcon data-icon="inline-start" />
+        <TablerLogoutIcon data-icon="inline-start" />
         {busy ? "Signing Out…" : "Sign Out"}
       </Button>
     </div>

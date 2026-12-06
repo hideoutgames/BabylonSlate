@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
-import { BookOpenIcon } from "lucide-react";
+import { BookOpenTextIcon } from "lucide-react";
 import type { KeybindEvent } from "./keybinds";
 import type { NestedMenuItem } from "./nested-menu";
 
@@ -162,7 +162,7 @@ export function documentationMenuItem(
   return {
     id: "open-documentation",
     label: OPEN_DOCUMENTATION_LABEL,
-    icon: <BookOpenIcon />,
+    icon: <BookOpenTextIcon />,
     testId: "open-documentation",
     onSelect: () => host.open(target),
   };
