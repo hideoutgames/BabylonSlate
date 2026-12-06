@@ -20,6 +20,7 @@ import {
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
 import { focusPropertyRows } from "./focus-property-rows";
+import { OVERLAY_VISUAL_STYLE_KEYS, overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
 
 export function anchor2DPropertyRows(
   actorId: string,
@@ -69,6 +70,7 @@ export function joystick2DPropertyRows(
     assetRow(actorId, component, "joystickMaterialGuid", "Joystick Material", ["Material", "MaterialInstance"], update, context, "Pick Joystick Material", "None", "ui"),
     numeric("radius", "Background Radius", 0.01),
     numeric("joystickRadius", "Joystick Radius", 0.01, joystick.radius * 0.95),
+    ...overlayVisualStylePropertyRows(actorId, component, update),
     numeric("deadZone", "Dead Zone", 0, 0.99),
     axis("horizontalControl", "Horizontal Axis"), axis("verticalControl", "Vertical Axis"),
   ];
@@ -111,6 +113,7 @@ export function visual2DPropertyRows(
     : [];
   return [
     ...assetRows,
+    ...overlayVisualStylePropertyRows(actorId, component, update),
     ...(component.classId === "2DButtonComponent" ? focusPropertyRows(actorId, component, update, context.focusTargets) : []),
     {
       kind: "enum",
@@ -129,6 +132,7 @@ export function visual2DPropertyRows(
       update,
       new Set([
         "hitTest",
+        ...OVERLAY_VISUAL_STYLE_KEYS,
         ...(assetProperty ? [assetProperty] : []),
         ...(component.classId === "2DButtonComponent" ? ["focusEnabled", "focusInitial", "focusUp", "focusDown", "focusLeft", "focusRight", "focused"] : []),
       ]),
@@ -207,6 +211,7 @@ export function panel2DPropertyRows(
       update,
       { min: 0, max: 1, defaultValue: [0, 0, 0, 0] },
     ),
+    ...overlayVisualStylePropertyRows(actorId, component, update),
     {
       kind: "enum",
       id: rowId(actorId, component.id, "hitTest"),
@@ -231,6 +236,7 @@ export function panel2DPropertyRows(
         "marginTop",
         "marginBottom",
         "hitTest",
+        ...OVERLAY_VISUAL_STYLE_KEYS,
       ]),
     ),
   ];
