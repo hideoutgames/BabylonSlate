@@ -196,6 +196,8 @@ export function layerComponentRayHit(
   ray: CursorRay,
   pose: LayerComponentPose,
   properties: Pick<LayerComponentProperties, "drawSize" | "pivot" | "pixelsPerUnit" | "twoSided">,
+  /** False keeps a point outside the quad (on its plane), for a drag that left it. */
+  bounded = true,
 ): LayerComponentQuadHit | null {
   const inverse = { x: -pose.rotation.x, y: -pose.rotation.y, z: -pose.rotation.z, w: pose.rotation.w };
   const sx = pose.scale.x || 1e-9, sy = pose.scale.y || 1e-9, sz = pose.scale.z || 1e-9;
@@ -213,7 +215,7 @@ export function layerComponentRayHit(
   const top = quad.offsetY + quad.height / 2;
   const u = (point.x - left) / quad.width;
   const v = (top - point.y) / quad.height;
-  if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return null;
+  if (bounded && !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return null;
   // Local -Z faces the viewer when the ray travels along +Z locally.
   const front = direction.z > 0;
   if (!front && !properties.twoSided) return null;

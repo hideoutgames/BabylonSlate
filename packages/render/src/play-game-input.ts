@@ -71,7 +71,11 @@ export function createPlayGameInput({
     const blockingLayer = sceneLayerCompositor?.pickHits(mapped.x, mapped.y).find(hit => hit.hitTest === "block")?.layerId;
     for (const layer of [...(sceneLayerCompositor?.sortedLayers() ?? [])].reverse()) {
       if (layerLoads.get(layer.layerId)?.ready === false) continue;
-      const point = sceneLayerCanvasToLayer(x, y, size.width, size.height, layer.viewBounds, layer.cameraState);
+      // A World Layer Component's layer maps the pointer through its quad.
+      const point = layer.canvasToLayer
+        ? layer.canvasToLayer(x, y, size.width, size.height)
+        : sceneLayerCanvasToLayer(x, y, size.width, size.height, layer.viewBounds, layer.cameraState);
+      if (!point) continue;
       const target = overlayLayouts.scrollAt(layer.layerId, point.x, point.y);
       // Wheel steps: layer units per screen pixel at the camera's zoom, along the box's own axes.
       const zoom = layer.cameraState.zoom;
@@ -150,8 +154,12 @@ export function createPlayGameInput({
         const { target, layer } = scrollDrag.target;
         // The drag in layer units through the layer camera, so it follows a moved, turned or zoomed view.
         const size = pointerCanvas();
-        const from = sceneLayerCanvasToLayer(scrollDrag.x, scrollDrag.y, size.width, size.height, layer.viewBounds, layer.cameraState);
-        const to = sceneLayerCanvasToLayer(x, y, size.width, size.height, layer.viewBounds, layer.cameraState);
+        const map = (px: number, py: number) => layer.canvasToLayer
+          ? layer.canvasToLayer(px, py, size.width, size.height)
+          : sceneLayerCanvasToLayer(px, py, size.width, size.height, layer.viewBounds, layer.cameraState);
+        const from = map(scrollDrag.x, scrollDrag.y);
+        const to = map(x, y);
+        if (!from || !to) return;
         options.onSceneLayerScroll?.({ layerId: layer.layerId, actorId: target.actorId, componentId: target.componentId!,
           deltaX: (from.x - to.x) / (target.scroll?.scaleX || 1), deltaY: (to.y - from.y) / (target.scroll?.scaleY || 1) });
         scrollDrag.x = x; scrollDrag.y = y;

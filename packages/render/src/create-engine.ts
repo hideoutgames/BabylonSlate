@@ -1495,6 +1495,10 @@ function initializeEngine(
         onLayerView: (layerId, view) => options.onSceneLayerView?.(layerId, view),
         // Post Processing Panels draw the meshes of their content actors' slots.
         slotRoot: (slotId) => binding.meshes.get(slotId),
+        // Layer Components show from their component's node in the world, through the camera the world draws with.
+        worldScene: scene,
+        worldCamera: () => scene.frameGraph?.findMainCamera() ?? scene.activeCamera,
+        hostNode: (slotId, componentId) => isSceneStreamSlotPending(scene, slotId) ? null : meshForPlayComponent(binding, slotId, componentId),
         postProcessingEnabled: () => postProcessingEnabled,
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
@@ -2866,7 +2870,8 @@ function initializeEngine(
       if (sceneLayerCompositor && !layersHidden) {
         enterDrawPass(engine, "layers", true);
         try {
-          sceneLayerCompositor.beforeWorld(presentingLayers);
+          // World Layer Components draw their targets here, each its own loading owner.
+          sceneLayerCompositor.beforeWorld(presentingLayers, (layerId, draw, fallback) => drawOwner(`layer:${layerId}`, draw, fallback));
         } finally {
           leaveDrawPass(engine);
         }
@@ -3656,6 +3661,14 @@ function initializeEngine(
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
+      if (command.type === "sceneLayerHost") {
+        sceneLayerCompositor?.setHost(command.layerId, command.host);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "layerComponentRedraw") {
+        sceneLayerCompositor?.requestRedraw(command.layerId);
+        scheduler.invalidate("snapshot");
+      }
       if (command.type === "sceneLayerRemove") {
         overlayLayouts.remove(command.layerId);
         particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) === command.layerId);
@@ -3666,12 +3679,17 @@ function initializeEngine(
         scheduler.invalidate("snapshot");
       }
       if (command.type === "sceneLayerClear") {
-        overlayLayouts.dispose();
-        particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) != null);
-        for (const layerId of layerLoads.keys()) cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
-        layerLoads.clear();
-        pendingOverlayAssign.clear();
-        sceneLayerCompositor?.clear();
+        // Clear Scene Layers leaves the Layer Components' hosted layers to their components.
+        const hosted = (layerId: string | null | undefined) => !!layerId && sceneLayerCompositor?.isHosted(layerId) === true;
+        for (const layerId of [...layerLoads.keys()]) {
+          if (hosted(layerId)) continue;
+          overlayLayouts.remove(layerId);
+          cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
+          layerLoads.delete(layerId);
+        }
+        particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
+        for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
+        sceneLayerCompositor?.clear(true);
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
