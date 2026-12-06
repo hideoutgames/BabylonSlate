@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { IDockviewPanelProps } from "dockview-react";
+import {
+  createExtensionSettings, normalizeExtensionContributions,
+  type ExtensionDescriptor, type ExtensionGraphDocument,
+} from "@haptic/assets";
+import { extensionAssetTypes } from "../lib/extension-asset-types";
+import type { ExtensionNodeBody } from "../lib/editor-extension-host";
+import { ExtensionGraphEditingProvider, useExtensionGraphEditing } from "../context/extension-graph-editing-context";
+import {
+  ExtensionGraphCanvasPanel, ExtensionGraphCompilerResultsPanel, ExtensionGraphDetailsPanel,
+} from "./extension-graph-panels";
+
+const DOC_ID = "extension-graph:assets/Intro.hasset";
+const dialogue: ExtensionDescriptor = {
+  extensionGuid: "dialogue", folderName: "dialogue", folderPath: "extensions/dialogue", settingsPath: "extensions/dialogue/extension.json",
+  contentPath: "extensions/dialogue/assets", source: "project", readOnly: false,
+  settings: { ...createExtensionSettings("Dialogue", "dialogue"), contributes: normalizeExtensionContributions({
+    assetTypes: [{
+      id: "conversation", title: "Conversation", graph: "dialogue",
+      sections: [{ id: "playback", title: "Playback", fields: [{ id: "autoplay", label: "Autoplay", type: "toggle" }] }],
+    }],
+    graphTypes: [{
+      id: "dialogue", displayName: "Dialogue",
+      nodes: [
+        { id: "start", displayName: "Start", entry: true },
+        {
+          id: "say", displayName: "Say", call: "say", color: "#2563eb", body: "say", titleField: "speaker",
+          fields: [{ id: "speaker", label: "Speaker", type: "text" }, { id: "skippable", label: "Skippable", type: "toggle" }],
+        },
+      ],
+    }],
+  }) },
+};
+const graph: ExtensionGraphDocument = {
+  nodes: [
+    { id: "n1", type: "start", position: { x: 0, y: 0 }, fields: {}, inputs: {} },
+    { id: "n2", type: "say", position: { x: 300, y: 0 }, fields: { speaker: "Ada", skippable: false }, inputs: {} },
+  ],
+  edges: [{ id: "e1", sourceNodeId: "n1", sourcePinId: "then", targetNodeId: "n2", targetPinId: "execIn" }],
+};
+
+const harness = vi.hoisted(() => ({
+  content: {} as Record<string, unknown>,
+  applyAssetDocumentChange: vi.fn(async () => true),
+  snapshot: { entries: [], commands: [], assetTypes: [] as unknown[], graphTypes: [], uiRevision: 0, diagnostics: [] },
+  nodeBody: vi.fn((): unknown => undefined),
+}));
+
+vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+  openDocuments: [{ id: "extension-graph:assets/Intro.hasset", ref: { kind: "extension-graph", path: "assets/Intro.hasset" }, content: harness.content }],
+  applyAssetDocumentChange: harness.applyAssetDocumentChange,
+  assetRegistry: { getByPath: () => ({ header: { guid: "intro-guid", name: "Intro", type: "extension.dialogue.conversation.graph" } }) } as never,
+  extensionService: { subscribe: () => () => {}, getSnapshot: () => harness.snapshot, nodeBody: harness.nodeBody } as never,
+})));
+
+const panel = {} as IDockviewPanelProps;
+
+function SelectNode({ nodeId }: { nodeId: string }) {
+  const { setSelectedNodeIds } = useExtensionGraphEditing();
+  return <button type="button" onClick={() => setSelectedNodeIds([nodeId])}>{`Select ${nodeId}`}</button>;
+}
+
+function renderPanels(...panels: Array<"canvas" | "details" | "results">) {
+  return render(
+    <ExtensionGraphEditingProvider documentId={DOC_ID}>
+      <SelectNode nodeId="n2" />
+      {panels.includes("canvas") ? <ExtensionGraphCanvasPanel {...panel} /> : null}
+      {panels.includes("details") ? <ExtensionGraphDetailsPanel {...panel} /> : null}
+      {panels.includes("results") ? <ExtensionGraphCompilerResultsPanel {...panel} /> : null}
+    </ExtensionGraphEditingProvider>,
+  );
+}
+
+const lastCall = () => harness.applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, unknown>, string | undefined];
+
+// Base UI checkboxes dispatch PointerEvent, which jsdom lacks.
+beforeEach(() => {
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  harness.content = { autoplay: true, graph };
+  harness.snapshot = { ...harness.snapshot, assetTypes: extensionAssetTypes([dialogue]), uiRevision: 0 };
+  harness.nodeBody.mockReset();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  harness.applyAssetDocumentChange.mockClear();
+  vi.restoreAllMocks();
+});
+
+describe("Extension graph Inspector", () => {
+  it("edits the selected node's field as one undo entry per node field, keeping the asset's own fields", () => {
+    renderPanels("details");
+    fireEvent.click(screen.getByRole("button", { name: "Select n2" }));
+    const details = screen.getByTestId("extension-graph-node-details");
+    expect(within(details).getByRole("heading").textContent).toBe("Ada");
+    fireEvent.click(within(details).getByRole("checkbox", { name: "Skippable" }));
+
+    const [documentId, payload, mergeKey] = lastCall();
+    expect(documentId).toBe(DOC_ID);
+    expect(mergeKey).toBe("extension-graph-node:n2:skippable");
+    expect(payload.autoplay).toBe(true);
+    expect((payload.graph as ExtensionGraphDocument).nodes[1]!.fields).toEqual({ speaker: "Ada", skippable: true });
+    expect((payload.graph as ExtensionGraphDocument).edges).toEqual(graph.edges);
+  });
+
+  it("edits the asset's own fields with no node selected, keeping the graph", () => {
+    renderPanels("details");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Autoplay" }));
+    expect(harness.applyAssetDocumentChange).toHaveBeenCalledExactlyOnceWith(DOC_ID, { autoplay: false, graph }, "extension-asset:autoplay");
+  });
+});
+
+describe("Extension graph canvas", () => {
+  it("renders the node body the extension registered, with the node's fields", () => {
+    const body = vi.fn(({ nodeId, type, fields }: Parameters<ExtensionNodeBody>[0]) =>
+      <p>{`${nodeId} ${type} says ${String(fields.speaker)}`}</p>);
+    harness.nodeBody.mockImplementation(() => body);
+    renderPanels("canvas");
+
+    expect(harness.nodeBody).toHaveBeenCalledWith("dialogue", "say");
+    expect(screen.getByTestId("extension-graph-node-body-n2").textContent).toBe("n2 say says Ada");
+    // Start declares no body.
+    expect(screen.queryByTestId("extension-graph-node-body-n1")).toBeNull();
+  });
+
+  it("shows an error in the node, not a broken canvas, when the body throws", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    harness.nodeBody.mockImplementation(() => function Broken(): never {
+      throw new Error("boom");
+    });
+    renderPanels("canvas");
+
+    expect(screen.getByTestId("extension-graph-node-body-n2").textContent).toBe("Node body say is not available.");
+    expect(screen.getByTestId("extension-graph-editor").querySelectorAll(".react-flow__node")).toHaveLength(2);
+  });
+});
+
+describe("Extension graph Compiler Results", () => {
+  it("lists the graph's problems and focuses a row's node in the Inspector", () => {
+    harness.content = { autoplay: true, graph: { ...graph, edges: [] } };
+    renderPanels("details", "results");
+
+    fireEvent.click(screen.getByTestId("extension-graph-diagnostic-graph.unreachable"));
+    expect(within(screen.getByTestId("extension-graph-node-details")).getByRole("heading").textContent).toBe("Ada");
+  });
+
+  it("shows No Issues for a graph that compiles", () => {
+    renderPanels("results");
+    expect(screen.getByTestId("extension-graph-compiler-results-panel").textContent).toContain("No Issues");
+    expect(screen.queryByTestId(/^extension-graph-diagnostic-/)).toBeNull();
+  });
+});
+
+describe("Extension graph without its extension", () => {
+  it("shows Extension Unavailable in every window and leaves the asset untouched", () => {
+    harness.snapshot = { ...harness.snapshot, assetTypes: [] };
+    renderPanels("canvas", "details", "results");
+
+    expect(screen.getAllByTestId("extension-graph-unavailable").map((state) => state.textContent))
+      .toEqual(Array(3).fill(expect.stringContaining("Extension Unavailable")));
+    expect(screen.queryByTestId("extension-graph-editor")).toBeNull();
+    expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+  });
+});
