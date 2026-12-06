@@ -682,7 +682,10 @@ const GI_OBJECT_CLASS = varMember("ft-game-var-object-class", "ObjectClass", "cl
 });
 /** Counted by `FT_ScriptTicker`'s Tick, so the Object Probe can see a collected object stop ticking. */
 const GI_OBJECT_TICKS = varMember("ft-game-var-object-ticks", "ObjectTicks", "float", 0);
-const DATA_OBJECT_NOTE = varMember("ft-script-var-note", "Note", "string", "FeatureTest Object");
+/** Exposed on spawn: the Object Probe's Create Object sets it, and its On Init would already see that value. */
+const DATA_OBJECT_NOTE = varMember("ft-script-var-note", "Note", "string", "FeatureTest Object", { exposeOnSpawn: true });
+/** What the Object Probe's Create Object passes for Note. */
+const KEPT_OBJECT_NOTE = "Made By Create Object";
 /** Pure with exec pins: its graph runs from Input to Output, and its Calls have no exec pins. */
 const DATA_OBJECT_DESCRIBE = fnMember("ft-script-fn-describe-object", "DescribeObject", [
   { name: "Text", typeId: "string", direction: "out" },
@@ -1461,7 +1464,11 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
       delay("settle", 220, 0, 1),
-      gNode("make-kept", "object.create", 440, 0, { "default:class": CLASS.dataObject }),
+      gNode("make-kept", "object.create", 440, 0, {
+        "default:class": CLASS.dataObject,
+        // The Expose On Spawn input of Note, by its member id.
+        [`default:${DATA_OBJECT_NOTE.id}`]: KEPT_OBJECT_NOTE,
+      }),
       setVar("set-kept", kept, 680, 0),
       callEvent("call-make-ticker", 920, 0, makeTicker, {}),
       delay("ticking", 1160, 0, 0.5),
@@ -1480,8 +1487,8 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
       gNode("assert-kept", "debug.assertIsValid", 3080, 0, { "default:message": "A referenced object was collected" }),
       callOn("describe-kept", 3080, 240, CLASS.dataObject, DATA_OBJECT_DESCRIBE, { pure: true }),
       gNode("assert-described", "debug.assertEqual", 3320, 0, {
-        "default:expected": DATA_OBJECT_NOTE.defaultValue,
-        "default:message": "A Pure Call of DescribeObject did not return the kept object's Note",
+        "default:expected": KEPT_OBJECT_NOTE,
+        "default:message": "Create Object did not set the kept object's Note, or a Pure Call of DescribeObject did not return it",
       }),
       format("report-text", 3320, 240, "Objects: kept {note}, {ticks} ticks before Collect Garbage"),
       printText("report", 3560, 0, "ft-script-objects", undefined, 8),

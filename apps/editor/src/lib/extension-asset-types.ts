@@ -111,5 +111,9 @@ function graphPayload(document: ExtensionGraphDocument): ExtensionJsonValue {
 /** The Content Browser and tab visual of an extension asset; without its type (extension off) a plain one. */
 export function extensionAssetTypeVisual(type: ExtensionAssetTypeDescriptor | undefined): TypeVisual {
   const icon = resolvePluginIcon(type?.iconKey);
-  return { ...resolveTypeVisual({ family: "struct" }), icon: icon ?? PhosphorPuzzlePieceIcon, iconKey: icon ? type!.iconKey! : "Puzzle" };
+  return {
+    ...resolveTypeVisual({ family: "struct" }), icon: icon ?? PhosphorPuzzlePieceIcon, iconKey: icon ? type!.iconKey! : "Puzzle",
+    // Tiles name the type by its title, never by its `extension.<guid>.<id>` header type.
+    classKind: type?.title ?? "Extension Asset",
+  };
 }

@@ -89,6 +89,8 @@ export type ClassHeaderPin = {
   typeId?: string;
   direction?: "in" | "out";
   typeClassId?: string;
+  /** An Array or Map pin; missing is a single value. */
+  container?: "single" | "array" | "map";
   unit?: string;
   /** Delegate pins: the signature's input types. */
   signature?: DelegateSignatureType[];
@@ -122,6 +124,8 @@ export type ClassHeaderVariable = {
   signature?: DelegateSignatureType[];
   /** Expose On Spawn (`GraphClassMember.exposeOnSpawn`): a closed Class's spawn nodes still show the input. */
   exposeOnSpawn?: true;
+  /** Expose On Spawn variables only: the input must be set (`GraphClassMember.required`). */
+  required?: true;
   /** Expose On Spawn variables only: the default, which the spawn node's input shows. */
   defaultValue?: unknown;
 };
@@ -137,6 +141,8 @@ export type ClassHeaderDispatcher = {
   name: string;
   pins: ClassHeaderPin[];
   category?: string;
+  /** Game code fires it, so graphs never Call it (`GraphClassMember.external`). */
+  external?: true;
 };
 
 /**
@@ -255,6 +261,7 @@ function headerPinsFromMember(
       direction: pin.direction,
     };
     if (pin.typeClassId) next.typeClassId = pin.typeClassId;
+    if (pin.container === "array" || pin.container === "map") next.container = pin.container;
     const unit = declaredValueUnit(pin.typeId, pin.unit);
     if (unit) next.unit = unit;
     if (pin.typeId === "delegate") next.signature = copySignature(pin.signature);
@@ -285,6 +292,8 @@ export function classHeaderMeta(graph: {
     unit?: string;
     signature?: DelegateSignatureType[];
     exposeOnSpawn?: boolean;
+    required?: boolean;
+    external?: boolean;
     defaultValue?: unknown;
   }>;
   components?: Array<Partial<ClassHeaderComponent>>;
@@ -344,6 +353,7 @@ export function classHeaderMeta(graph: {
       if (member.typeId === "delegate") variable.signature = copySignature(member.signature);
       if (member.exposeOnSpawn === true) {
         variable.exposeOnSpawn = true;
+        if (member.required === true) variable.required = true;
         if (member.defaultValue !== undefined) variable.defaultValue = member.defaultValue;
       }
       variables.push(variable);
@@ -357,6 +367,7 @@ export function classHeaderMeta(graph: {
       };
       const dispatcherCategory = normalizeClassMemberCategory(member.category);
       if (dispatcherCategory) dispatcher.category = dispatcherCategory;
+      if (member.external === true) dispatcher.external = true;
       dispatchers.push(dispatcher);
       continue;
     }

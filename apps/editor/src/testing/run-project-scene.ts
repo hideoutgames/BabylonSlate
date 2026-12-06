@@ -1,6 +1,6 @@
 import { buildParticleParameterCatalog } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
-import { createSessionSaveStorage, type ProjectDocument, type SaveGameStorage } from "@haptic/core";
+import { createSessionSaveStorage, type ExtensionGameLibrary, type ProjectDocument, type SaveGameStorage } from "@haptic/core";
 import { applyRuntimeSourceControl, createPlayBootCoordinator, createRuntimeFromLoad, type RuntimeDriver } from "@haptic/runtime";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
 import { playRegistryViews } from "../lib/play-registry-views";
@@ -19,6 +19,8 @@ import { projectTypeSchemas, requireSaveGameDefinition } from "../lib/save-game-
  * once (nothing draws here): loading screens and models count as shown, Scene Layers and streamed
  * scenes as ready, and preloads and streamed scenes get their sources from the same preparation.
  * Havok loads its packaged wasm instead of the editor's URL, and save data stays in memory.
+ * With `extensions`, the enabled gameplay extensions link for web Play and Workspace Trust is the
+ * project's own, as in editor Play; without it, a trust-gated node refuses.
  */
 
 /** Save storage with nothing saved; a session overlay keeps the run's writes in memory. */
@@ -44,6 +46,8 @@ export async function runProjectScene(options: {
   document: ProjectDocument;
   scenePath: string;
   ticks: number;
+  /** Link the enabled gameplay extensions, and check Workspace Trust, through the project's extension service. */
+  extensions?: boolean;
 }): Promise<ProjectSceneRun> {
   const { project, document } = options;
   const registry = project.registry!;
@@ -60,7 +64,11 @@ export async function runProjectScene(options: {
     createScope: (owner) => project.createAssetLoadScope(owner),
     traceExecution: true,
     compile: (required, storedDocuments) => playContent.collectPlayPreviewScripts(required, undefined, document, { traceExecution: true, storedDocuments }),
+    ...(options.extensions ? { assertTrustGatedNodesAllowed: (findings) => project.extensions.assertTrustGatedNodesAllowed(findings) } : {}),
   };
+  const extensionLibraries: ExtensionGameLibrary[] = options.extensions
+    ? await project.extensions.gameLibraries({ platform: "web", editor: true })
+    : [];
   const sceneGuid = registry.list().find((asset) => asset.path === options.scenePath)?.header.guid;
   if (!sceneGuid) throw new Error(`No scene at ${options.scenePath}`);
   const lifetime = new AbortController();
@@ -116,6 +124,7 @@ export async function runProjectScene(options: {
     load.sceneCatalog = views.sceneCatalog;
     load.classAssetGuids = views.classAssetGuids;
     load.consoleCommands = views.consoleCommands;
+    if (extensionLibraries.length > 0) load.extensionLibraries = extensionLibraries;
 
     // Sources prepared later join the first ones, and the runtime takes the merged controls, as in Play.
     // As Play's sources do (`markSourceReady`), prepared assets read Loaded, so a Soft reference loaded first is ready.

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultMigrationRegistry, encodeAssetDocument, projectContentRoot } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 import { createDefaultWaterDefinition, createSceneStreamingActor, type SerializedScene } from "@haptic/core";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { createDefaultMaterialDocument, createWaterMaterialDocument } from "@haptic/shader-graph";
@@ -1118,6 +1119,14 @@ describe("content-browser-helpers", () => {
     expect(visual.colorVar).toBe("var(--asset-animation)");
     expect(visual.icon).toBe(resolveTypeVisual({ classId: "Actor" }).icon);
     expect(visual.icon).not.toBe(resolveTypeVisual({ classId: "Object" }).icon);
+  });
+
+  it("names an extension asset tile's kind by its type's title, never by its header type", () => {
+    const guide = asset({ type: "extension.dialogue.speaker", name: "Guide", guid: "g1", path: "assets/Guide.hasset" });
+    const speaker = { type: "extension.dialogue.speaker", title: "Speaker" } as ExtensionAssetTypeDescriptor;
+    expect(visualForIndexedAsset(guide, classParentLookup([]), [speaker]).classKind).toBe("Speaker");
+    // The extension is off: its type is unknown.
+    expect(visualForIndexedAsset(guide, classParentLookup([])).classKind).toBe("Extension Asset");
   });
 
   it("parents Scene:{guid} types under engine Scene", () => {

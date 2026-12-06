@@ -173,7 +173,10 @@ export type TypeVisual = {
   colorVar: string;
   icon: TypeVisualGlyph;
   iconKey: string;
-  /** What a Class asset reads as in the Content Browser (Actor, Object, Subsystem, ...); other types have none. */
+  /**
+   * What the Content Browser names the asset's kind when its stored type is not that name: a Class's (Actor, Object,
+   * Subsystem, ...) or an extension asset type's title. Other types have none and show their type.
+   */
   classKind?: string;
 };
 

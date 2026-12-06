@@ -15,9 +15,11 @@ import {
 } from "../lib/content-browser-helpers";
 import {
   createPickerAsset,
+  createPickerExtensionAsset,
   isNewClassParentAllowed,
   isPickerCreatableAssetType,
 } from "../lib/create-project-asset";
+import { findExtensionAssetType } from "../lib/extension-asset-types";
 
 /**
  * Supplies AssetPicker / ClassPicker "Create New" rows. New assets go next to
@@ -30,7 +32,7 @@ export function AssetCreateDocumentsProvider({
   children: ReactNode;
 }) {
   const { noteAssetsCreated, getOpenDocuments } = useDocumentActions();
-  const { assetRegistry } = useRegistryState();
+  const { assetRegistry, extensionService } = useRegistryState();
   const activeDocumentId = useActiveDocumentId();
   // Read at create time so tab switches do not re-render every picker; open
   // documents come from the live getter.
@@ -40,6 +42,7 @@ export function AssetCreateDocumentsProvider({
   });
 
   const value = useMemo<AssetCreateApi>(() => {
+    const extensionTypeFor = (type: string) => findExtensionAssetType(extensionService.getSnapshot().assetTypes, type);
     const create = async (request: {
       type: string;
       name?: string;
@@ -51,17 +54,24 @@ export function AssetCreateDocumentsProvider({
       ownerPath?: string | null;
     }) => {
       if (!assetRegistry) throw new Error("Open a project to create assets.");
+      const { activeDocumentId: activeId } = latest.current;
+      const docs = latest.current.getOpenDocuments();
+      const ownerPath = request.ownerPath !== undefined
+        ? request.ownerPath
+        : docs.find((doc) => doc.id === activeId)?.ref.path;
+      // An enabled extension's asset type (Create New Dialogue), read when the row is chosen.
+      const extensionType = extensionTypeFor(request.type);
+      if (extensionType) {
+        const created = await createPickerExtensionAsset({ registry: assetRegistry, ownerPath, type: extensionType, name: request.name });
+        latest.current.noteAssetsCreated();
+        return created;
+      }
       if (!isPickerCreatableAssetType(request.type)) {
         throw new Error(`${request.type} assets cannot be created here.`);
       }
-      const { activeDocumentId: activeId } = latest.current;
-      const docs = latest.current.getOpenDocuments();
       const created = await createPickerAsset({
         registry: assetRegistry,
-        ownerPath:
-          request.ownerPath !== undefined
-            ? request.ownerPath
-            : docs.find((doc) => doc.id === activeId)?.ref.path,
+        ownerPath,
         openDocuments: docs,
         type: request.type,
         name: request.name,
@@ -77,9 +87,9 @@ export function AssetCreateDocumentsProvider({
       return created;
     };
     return {
-      canCreate: (type) => Boolean(assetRegistry) && isPickerCreatableAssetType(type),
+      canCreate: (type) => Boolean(assetRegistry) && (isPickerCreatableAssetType(type) || extensionTypeFor(type) !== undefined),
       typeLabel: (type) =>
-        isPickerCreatableAssetType(type) ? creatableAssetTypeLabel(type) : type,
+        isPickerCreatableAssetType(type) ? creatableAssetTypeLabel(type) : extensionTypeFor(type)?.title ?? type,
       createAsset: async (request) => (await create(request)).header.guid,
       createClass: async ({ parentClass, name, ownerPath }) =>
         classIdFromClassAsset(
@@ -90,7 +100,7 @@ export function AssetCreateDocumentsProvider({
           ? isNewClassParentAllowed(parentClass, assetRegistry.list())
           : false,
     };
-  }, [assetRegistry]);
+  }, [assetRegistry, extensionService]);
 
   return <AssetCreateProvider value={value}>{children}</AssetCreateProvider>;
 }

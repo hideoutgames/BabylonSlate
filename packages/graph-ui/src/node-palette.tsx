@@ -68,6 +68,7 @@ function paletteVisualInput(node: PaletteNode): NodeKindInput {
     particleRole: typeof data?.__particleRole === "string" ? data.__particleRole : undefined,
     btKind: typeof data?.kind === "string" ? data.kind : undefined,
     reroute: data?.__reroute === true,
+    role: data?.__role,
   };
 }
 

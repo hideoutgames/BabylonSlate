@@ -1,4 +1,4 @@
-import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
 import {
   interfaceHandlerKey,
   isCreatableObjectChain,
@@ -6,8 +6,8 @@ import {
   SUBSYSTEM_CLASS_ID,
   Actor,
   SceneSubsystem,
+  EngineObject,
   type ActorComponent,
-  type EngineObject,
   type LifecycleHooks,
   type TickContext,
 } from "@haptic/object-model";
@@ -307,9 +307,44 @@ export class ScriptHost {
    * can call them; a library that fails is reported and left out.
    */
   private extensions: ExtensionLibraries | null = null;
+  /** Ends the `ExtensionObjectRuntime` the loaded libraries hold, so their later `objects.fire` does nothing. */
+  private endExtensionObjects: (() => void) | null = null;
   private extensionLibraries(): ExtensionLibraries {
-    this.extensions ??= loadExtensionGameLibraries(this.services.extensionLibraries ?? [], (error) => this.services.reportError(error));
+    if (!this.extensions) {
+      const objects = this.extensionObjectRuntime();
+      this.endExtensionObjects = objects.end;
+      this.extensions = loadExtensionGameLibraries(this.services.extensionLibraries ?? [], (error) => this.services.reportError(error), objects.runtime);
+    }
     return this.extensions;
+  }
+
+  /**
+   * What `haptic:extension` `objects` reaches: class checks through the class registry, variables as a graph's
+   * Get and Set on another object read and write them, and dispatchers as Call does. Once `end` has run (the host
+   * was disposed) firing does nothing, since a library's promise can settle after Play stopped.
+   */
+  private extensionObjectRuntime(): { runtime: ExtensionObjectRuntime; end: () => void } {
+    let live = true;
+    const withContext = <T>(run: (ctx: PooledScriptContext) => T): T => {
+      const ctx = this.acquireContext(null, 0, 0);
+      try {
+        return run(ctx);
+      } finally {
+        this.releaseContext(ctx);
+      }
+    };
+    const runtime: ExtensionObjectRuntime = {
+      isA: (object, classId) => object instanceof EngineObject &&
+        (this.services.classRegistry?.isA(object.classId, classId) ?? object.classId === classId),
+      getVariable: (object, name) => (object instanceof EngineObject ? withContext((ctx) => ctx.getVariableFrom(object, name)) : undefined),
+      setVariable: (object, name, value) => {
+        if (object instanceof EngineObject) withContext((ctx) => ctx.setVariableOn(object, name, value));
+      },
+      fireDispatcher: (object, dispatcher, values) => {
+        if (live && object instanceof EngineObject) this.fireDispatcher(object, dispatcher, values);
+      },
+    };
+    return { runtime, end: () => { live = false; } };
   }
 
   /** Prepare a complete owned union, retaining the previous valid modules on failure. */
@@ -341,6 +376,10 @@ export class ScriptHost {
 
   dispose(): void {
     ++this.sourceGeneration;
+    // Libraries load again, with a new objects runtime, if this host is used again.
+    this.endExtensionObjects?.();
+    this.endExtensionObjects = null;
+    this.extensions = null;
     this.byClassId.clear();
     this.code.clear();
     this.clearLineageCaches();

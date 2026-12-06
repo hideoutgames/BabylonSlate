@@ -1,6 +1,6 @@
 import { ENGINE_VERSION, newGuid, type ProjectStorage } from "@haptic/core";
 import { resolvePluginGraph, type PluginDiagnostic, type PluginGraphInput } from "./plugin-host";
-import { extensionContentRoot, extensionContentRootId } from "./content-root";
+import { extensionContentRoot, extensionContentRootId, extensionGeneratedContentRoot, extensionGeneratedContentRootId } from "./content-root";
 import type { AssetRegistry } from "./registry";
 import {
   createDefaultExtensionSettings,
@@ -222,14 +222,22 @@ export function resolveExtensionGraph(
  * Mounts the `assets/` root of each given gameplay extension (enabled, valid,
  * not Editor Only) as `extension:<guid>` and unmounts every other extension
  * root, so their content reaches pickers, Play and export like a plugin's.
+ * `generated` supplies the storage of an extension's generated root
+ * (`extension-generated:<guid>`, the Class and Enum assets its manifest
+ * declares, read-only), or null when it declares none.
  */
 export async function mountExtensionContentRoots(
   registry: AssetRegistry,
   extensions: readonly ExtensionDescriptor[],
-  options: { storageFor?: (extension: ExtensionDescriptor) => ProjectStorage | undefined } = {},
+  options: {
+    storageFor?: (extension: ExtensionDescriptor) => ProjectStorage | undefined;
+    generated?: (extension: ExtensionDescriptor) => Promise<ProjectStorage | null>;
+  } = {},
 ): Promise<void> {
   const mount = extensions.filter((extension) => !extension.invalid && !extension.settings.editorOnly);
-  const ids = new Set(mount.map((extension) => extensionContentRootId(extension.extensionGuid)));
+  const ids = new Set(mount.flatMap((extension) => [
+    extensionContentRootId(extension.extensionGuid), extensionGeneratedContentRootId(extension.extensionGuid),
+  ]));
   for (const root of registry.listRoots()) {
     if (root.kind === "extension" && !ids.has(root.id)) registry.unmountRoot(root.id);
   }
@@ -241,5 +249,12 @@ export async function mountExtensionContentRoots(
       readOnly: extension.readOnly,
       storage: options.storageFor?.(extension),
     }));
+    const generatedId = extensionGeneratedContentRootId(extension.extensionGuid);
+    const storage = await options.generated?.(extension) ?? null;
+    if (storage) {
+      await registry.mountRoot(extensionGeneratedContentRoot(extension.extensionGuid, storage));
+    } else if (registry.getRoot(generatedId)) {
+      registry.unmountRoot(generatedId);
+    }
   }
 }

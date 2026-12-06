@@ -182,6 +182,7 @@ export {
 } from "./asset-loading-field";
 export {
   PinListEditor,
+  type PinListAssetType,
   type PinListEditorProps,
   type PinListRow,
 } from "./pin-list-editor";

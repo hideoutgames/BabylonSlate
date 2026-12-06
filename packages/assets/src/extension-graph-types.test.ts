@@ -53,6 +53,27 @@ describe("normalizeExtensionGraphTypes", () => {
     expect(normalizeExtensionGraphTypes(undefined)).toBeUndefined();
   });
 
+  it("reads a node colour as a hex colour or a node role, and reads its normalised form back unchanged", () => {
+    const types = normalizeExtensionGraphTypes(graphType(
+      { ...say, id: "hex", color: "#3a7" },
+      { ...say, id: "role", color: "call-parent" },
+      { ...say, id: "plain" },
+    ));
+    expect(types?.[0]?.nodes.map(({ id, color, role }) => ({ id, color, role }))).toEqual([
+      { id: "start", color: undefined, role: undefined },
+      { id: "hex", color: "#3a7", role: undefined },
+      { id: "role", color: undefined, role: "call-parent" },
+      { id: "plain", color: undefined, role: undefined },
+    ]);
+    expect(types?.[0]?.nodes[2]).not.toHaveProperty("color");
+    // Saved manifests hold the normalised form.
+    expect(normalizeExtensionGraphTypes(JSON.parse(JSON.stringify(types)))).toEqual(types);
+    expect(() => normalizeExtensionGraphTypes(graphType({ ...say, color: "green" }))).toThrow(
+      "Graph type dialogue node say color must be a hex colour such as #3a7 or #33aa77, or a node role: event, function, pure, flow, variable, latent, debug or call-parent.",
+    );
+    expect(() => normalizeExtensionGraphTypes(graphType({ ...say, role: "loud" }))).toThrow(/or a node role/);
+  });
+
   it.each([
     ["a graph type id that is not an id", [{ id: "1st", displayName: "X", nodes: [start] }], /Graph type id 1st must start with a letter/],
     ["two graph types with one id", [...graphType(), ...graphType()], /graph type ids must be unique/],

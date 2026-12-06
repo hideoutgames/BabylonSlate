@@ -1,5 +1,5 @@
 import {
-  ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, isExtensionGraphAssetType, platformSymbols,
+  classIdForAssetPath, ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, isClassAssetType, isExtensionGraphAssetType, platformSymbols,
   type BuildPlatform, type ExtensionCompiledGraph, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage,
 } from "@haptic/core";
 import {
@@ -17,6 +17,8 @@ import {
 } from "../lib/editor-extension-host";
 import { extensionAssetTypeDiagnostics, extensionAssetTypes, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "../lib/extension-graph-types";
+import { extensionLibraryClasses } from "../lib/extension-generated-assets";
+import { isEngineClassId } from "../lib/class-asset-lookup";
 import { linkExtensionModules } from "../lib/extension-modules";
 import { resolvedExtensionSettings, type ExtensionSettingValues } from "../lib/extension-settings-ui";
 import { compareTrustGateFindings, trustGateFindingKey, untrustedNodesMessage, type TrustGateFinding } from "./trust-gate";
@@ -64,6 +66,41 @@ function duplicateLibraryDiagnostics(order: readonly ExtensionDescriptor[]): str
   }
   return [...owners].filter(([, names]) => names.length > 1)
     .map(([library, names]) => `Library Name ${library} is used by ${names.join(", ")}.`);
+}
+
+/**
+ * Classes and enums of an Editor Only package never mount; a class using an
+ * engine class name is not generated; a class id another Class (a project or
+ * plugin asset, or an earlier enabled extension's class) already uses is ambiguous.
+ */
+function extensionClassDiagnostics(
+  order: readonly ExtensionDescriptor[],
+  assets: readonly { path: string; type: string }[],
+): string[] {
+  const diagnostics = order.filter((entry) => !entry.invalid && entry.settings.editorOnly
+    && (entry.settings.contributes.classes?.length || entry.settings.contributes.enums?.length))
+    .map((entry) => `${entry.settings.displayName}: its classes and enums appear only while Editor Only is off.`);
+  const classAssets = new Map<string, string>();
+  for (const asset of assets) {
+    // Generated roots (`extensionGeneratedPathPrefix`) hold the extensions' own classes, compared below.
+    if (!isClassAssetType(asset.type) || asset.path.startsWith("extension-generated/")) continue;
+    const classId = classIdForAssetPath(asset.path);
+    if (!classAssets.has(classId)) classAssets.set(classId, asset.path);
+  }
+  const declaredBy = new Map<string, string>();
+  for (const entry of gameplayExtensions(order)) {
+    const name = entry.settings.displayName;
+    for (const declared of entry.settings.contributes.classes ?? []) {
+      if (isEngineClassId(declared.id)) {
+        diagnostics.push(`${name}: its class ${declared.id} uses an engine class name. Choose another id.`);
+        continue;
+      }
+      const other = declaredBy.get(declared.id) ?? classAssets.get(declared.id);
+      if (other) diagnostics.push(`${name}: its class ${declared.id} has the same class id as ${other}. Rename one of them.`);
+      else declaredBy.set(declared.id, name);
+    }
+  }
+  return diagnostics;
 }
 
 export type ExtensionOverrides = Record<string, { enabled: boolean }>;
@@ -254,14 +291,22 @@ export class EditorExtensionService {
   }
   private async syncContentRoots(extensions: readonly ExtensionDescriptor[]): Promise<void> {
     const gameplay = gameplayExtensions(extensions);
-    const key = JSON.stringify(gameplay.map((entry) => [entry.extensionGuid, entry.source, entry.contentPath]));
+    // The generated root follows the manifest's classes, enums and asset types (pins name them) and its display name.
+    const key = JSON.stringify(gameplay.map((entry) => [
+      entry.extensionGuid, entry.source, entry.contentPath, entry.settings.displayName,
+      entry.settings.contributes.classes ?? [], entry.settings.contributes.enums ?? [], entry.settings.contributes.assetTypes ?? [],
+    ]));
     if (key === this.contentRootsKey) return;
     this.contentRootsKey = key;
     await this.syncRoots(gameplay);
   }
   private syncNodes(extensions: readonly ExtensionDescriptor[]): void {
     const gameplay = gameplayExtensions(extensions);
-    const key = JSON.stringify(gameplay.map((entry) => [entry.extensionGuid, entry.settings.libraryName, entry.settings.displayName, entry.settings.contributes.nodes ?? []]));
+    const key = JSON.stringify(gameplay.map((entry) => [
+      entry.extensionGuid, entry.settings.libraryName, entry.settings.displayName, entry.settings.contributes.nodes ?? [],
+      // Class functions are nodes, and pins name the extension's own asset types and enums.
+      entry.settings.contributes.classes ?? [], entry.settings.contributes.enums ?? [], entry.settings.contributes.assetTypes ?? [],
+    ]));
     if (key === this.nodesKey) return;
     this.nodesKey = key;
     this.syncNodeDefinitions(gameplay);
@@ -359,6 +404,7 @@ export class EditorExtensionService {
         ...graph.order.filter((entry) => entry.settings.editorOnly && entry.settings.contributes.nodes?.length)
           .map((entry) => `${entry.settings.displayName}: its graph nodes appear only while Editor Only is off.`),
         ...extensionAssetTypeDiagnostics(graph.order),
+        ...extensionClassDiagnostics(graph.order, await this.services.assets.list()),
       ];
       const modules: { entry: ExtensionDescriptor; files: ExtensionCodeFile[] }[] = [];
       for (const entry of graph.order) {
@@ -564,6 +610,7 @@ export class EditorExtensionService {
             label: entry.settings.displayName,
             settings: resolvedExtensionSettings(entry, settingValues),
             assets: await this.libraryAssets(entry, listed, openContent),
+            classes: extensionLibraryClasses(entry),
             bundle: await linkExtensionModules(files, entry.settings.gameEntryPoint, symbols, "game"),
           });
         } catch (cause) {

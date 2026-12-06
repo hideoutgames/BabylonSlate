@@ -87,6 +87,7 @@ function visualFromData(
     latent: data.__latent === true,
     particleRole:
       typeof data.__particleRole === "string" ? data.__particleRole : undefined,
+    role: data.__role,
   };
   return {
     title,
@@ -239,7 +240,7 @@ const PinHandle = memo(function PinHandle({
       id={pin.id}
       type={isSource ? "source" : "target"}
       position={isSource ? Position.Right : Position.Left}
-      aria-label={label ?? humanizePropertyLabel(pin.name)}
+      aria-label={label ?? pinLabel(pin)}
       data-pin-type={pin.type.kind}
       data-graph-pin=""
       data-error={hasError ? "true" : undefined}
@@ -309,6 +310,11 @@ function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; colo
   );
 }
 
+/** A pin's name as its row shows it: Title Cased, unless it is the user's own text (`literalLabel`). */
+function pinLabel(pin: Pick<SerializedPin, "name" | "literalLabel">): string {
+  return pin.literalLabel === true ? pin.name : humanizePropertyLabel(pin.name);
+}
+
 /**
  * An output drawn at the right end of the title bar, aligned with the output
  * handles of the rows below: a custom event's Output Delegate, as in Unreal.
@@ -325,7 +331,7 @@ const HeaderPin = memo(function HeaderPin({
   const pendingPinId = usePendingPinId(nodeId);
   const pinHasError = usePinErrors(nodeId);
   const connected = usePinWired(nodeId, pin.direction, pin.id);
-  const label = humanizePropertyLabel(pin.name);
+  const label = pinLabel(pin);
   return (
     <span
       className="absolute right-0 top-1/2 flex -translate-y-1/2 items-center"
@@ -360,7 +366,7 @@ const PinRow = memo(function PinRow({
   /** Names shown exactly as authored (a formula's variables), not humanized. */
   literalLabels?: boolean;
 }) {
-  const label = (pin: SerializedPin) => literalLabels ? pin.name : humanizePropertyLabel(pin.name);
+  const label = (pin: SerializedPin) => literalLabels ? pin.name : pinLabel(pin);
   const { pinTypeNames, onPinDefaultChange, renderPinDefaultEditor } = useGraphEditorContext();
   const connectedInputIds = useConnectedInputs(nodeId);
   const incomingDisplayType = usePinDisplayType(nodeId, incoming?.id ?? "");
@@ -898,7 +904,7 @@ const VariableGetNode = memo(function VariableGetNode({
               data-pin-label={outgoing.name}
               className="shrink-0 px-3 whitespace-nowrap text-base leading-snug text-foreground"
             >
-              {humanizePropertyLabel(outgoing.name)}
+              {pinLabel(outgoing)}
             </span>
             <WiredPinHandle
               nodeId={id}

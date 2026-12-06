@@ -2,14 +2,15 @@ import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isS
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
-import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
+import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
 import { EditorExtensionService } from "./editor-extension-service";
 import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
-import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { generateExtensionAssets } from "../lib/extension-generated-assets";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -1257,7 +1258,27 @@ export class ProjectService {
   private mountExtensionContent(registry: AssetRegistry, extensions: readonly ExtensionDescriptor[]): Promise<void> {
     return mountExtensionContentRoots(registry, extensions, {
       storageFor: (extension) => extension.source === "engine" ? this.engineExtensionStorage ?? undefined : undefined,
+      generated: (extension) => this.generatedExtensionStorage(extension),
     });
+  }
+
+  /** An extension's generated Classes and Enums follow its manifest, so no write reaches them. */
+  private assertNotGeneratedAsset(path: string): void {
+    const rootId = this.assetRegistry?.getByPath(path)?.rootId;
+    if (rootId && isExtensionGeneratedRootId(rootId)) throw new Error("Extension classes and enums are read-only.");
+  }
+
+  /** In-memory storage holding the Class and Enum assets an extension's manifest declares; null when it declares none. */
+  private async generatedExtensionStorage(extension: ExtensionDescriptor): Promise<ProjectStorage | null> {
+    const files = await generateExtensionAssets(extension, (type) => this.migrations.currentVersion(type));
+    if (files.length === 0) return null;
+    const storage = new MemoryStorageAdapter("opfs");
+    await storage.openDocumentsProject(`extension-generated-${extension.extensionGuid}`);
+    for (const file of files) {
+      await storage.mkdir(parentDir(file.path), true);
+      await storage.writeBinary(file.path, file.bytes);
+    }
+    return storage;
   }
 
   async syncPlugins(options: { rediscover?: boolean } = {}): Promise<void> {
@@ -1935,6 +1956,7 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const dir = parentDir(path);
     if (dir) {
       await storage.mkdir(dir, true);
@@ -2194,6 +2216,7 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const guid = await this.guidForAsset(path);
     const existing = await readExistingAssetMeta(this.files, path);
     const stored = existing?.catalog ?? null;
@@ -2238,6 +2261,7 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const registry = this.assetRegistry;
     const asset = registry?.getByPath(path);
     const baked = { fingerprint: staticAudioGeometryFingerprint(payload), bytes: bytes.slice() };
@@ -2342,6 +2366,7 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const existing = await readExistingAssetMeta(this.files, path);
     const stored = existing?.catalog ?? null;
     const kept = await keptChunksFor(this.files, path, stored, new Set(omit));

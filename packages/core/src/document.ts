@@ -559,8 +559,9 @@ export function createDocumentRef(
   const fromPath = labelFromPath(path);
   const namedLabel =
     typeof named === "string" && named.trim() !== "" ? named.trim() : "";
+  // An extension asset's payload is its fields' values, so a field named `name` never titles it.
   const baseLabel =
-    kind === "scene"
+    kind === "scene" || isExtensionDocumentKind(kind)
       ? fromPath.trim() !== ""
         ? fromPath
         : namedLabel || fromPath

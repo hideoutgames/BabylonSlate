@@ -129,8 +129,9 @@ export interface ScriptContext {
   /**
    * Create Object: a new object of a plain Object class, after its On Init
    * ran; null for any other class. It lives while a reference reaches it.
+   * `values` (its Expose On Spawn inputs, by variable name) are set before On Init.
    */
-  createObject(classId: unknown): EngineObject | null;
+  createObject(classId: unknown, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: a collection pass runs at the end of the current tick. */
   collectGarbage(): void;
   /**

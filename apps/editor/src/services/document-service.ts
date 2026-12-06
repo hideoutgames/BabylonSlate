@@ -16,6 +16,7 @@ import {
   isAssetDocumentKind,
   isChromeDocumentId,
   isChromeDocumentKind,
+  isExtensionDocumentKind,
   isSceneWorkspaceKind,
   isTransientDocumentId,
   isTransientDocumentKind,
@@ -24,7 +25,7 @@ import {
   SOURCE_CONTROL_REF,
 } from "@haptic/core";
 import type { ProjectDocument } from "@haptic/core";
-import type { AssetLoadScope } from "@haptic/assets";
+import { isExtensionGeneratedRootId, type AssetLoadScope } from "@haptic/assets";
 import { recordDocumentDirty } from "../lib/dirty-trace";
 import { documentContentIdentity } from "../lib/document-content-identity";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
@@ -524,6 +525,11 @@ export class DocumentService {
       }
       return ref.kind;
     }
+    // An extension's Classes and Enums are generated from its manifest: there is nothing to edit.
+    const indexed = projectService.registry?.getByPath(ref.path);
+    if (indexed && isExtensionGeneratedRootId(indexed.rootId)) {
+      throw new Error(`${indexed.header.name} is declared by an extension and has no graph to edit.`);
+    }
 
     const id = documentId(ref);
     const owner = this.state;
@@ -887,7 +893,8 @@ export class DocumentService {
     doc.content = content;
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc, update);
-    if (typeof content.name === "string" && content.name.trim() !== "") {
+    // An extension asset's payload is its fields' values: a field named `name` (a Speaker's) is not the asset's name.
+    if (!isExtensionDocumentKind(doc.ref.kind) && typeof content.name === "string" && content.name.trim() !== "") {
       doc.ref = { ...doc.ref, label: content.name.trim() };
     }
   }
@@ -977,7 +984,8 @@ export class DocumentService {
     const doc = this.state.openDocuments.get(id);
     if (!doc || !isAssetDocumentKind(doc.ref.kind) || isSceneWorkspaceKind(doc.ref.kind)) return;
     const content = doc.content;
-    if (!content || typeof (content as { name?: unknown }).name !== "string") return;
+    // An extension asset's payload holds its fields' values: a field named `name` is the user's, not the asset's name.
+    if (isExtensionDocumentKind(doc.ref.kind) || !content || typeof (content as { name?: unknown }).name !== "string") return;
     const renamed = { ...content, name } as DocumentContent;
     doc.ref = { ...doc.ref, label: name };
     if (doc.dirty) this.patchLoadedContent(id, renamed);

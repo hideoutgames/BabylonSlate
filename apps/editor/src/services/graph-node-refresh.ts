@@ -717,8 +717,9 @@ export type HydrateGraphOptions = {
   /** The project's Global Events: their nodes' pins and titles follow these. */
   globalEvents?: readonly GlobalEventCatalogEntry[];
   /**
-   * Expose On Spawn variables by Class, for Spawn Actor and Spawn Actor Deferred's inputs. Without it they come
-   * from `classId`'s own members and `otherClassGraphs` (a function slice has no members, so its compile passes it).
+   * Expose On Spawn variables by Class, for the inputs of Spawn Actor, Spawn Actor Deferred and Create Object. Without
+   * it they come from `classId`'s own members and `otherClassGraphs` (a function slice has no members, so its compile
+   * passes it).
    */
   spawnVariables?: SpawnVariableLookup;
   /**

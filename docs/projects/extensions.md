@@ -1,6 +1,6 @@
 # Extensions
 
-Extensions are small JavaScript or TypeScript packages. Every extension can add editor commands that read and create assets and project code, place them in editor menus, add its own asset types, and draw its own controls in the **Inspector**. An extension with **Editor Only** turned off also adds a game library, content, Class graph nodes and its own kinds of graph to Play and packaged games.
+Extensions are small JavaScript or TypeScript packages. Every extension can add editor commands that read and create assets and project code, place them in editor menus, add its own asset types, and draw its own controls in the **Inspector**. An extension with **Editor Only** turned off also adds a game library, content, Class graph nodes, Classes and enums, and its own kinds of graph to Play and packaged games.
 
 For editor tools built with visual scripting instead of code, see [Editor Scripting](../scripting/editor-scripting.md).
 
@@ -73,38 +73,7 @@ Each node waits for Discord's answer, then sets its first output (**Connected**,
 
 ## Dialogue
 
-**Dialogue** is a bundled, Experimental gameplay extension, off by default. It adds branching conversations, and its code is a worked example of [asset types](#asset-types), [graph types](#graph-types) and [custom property editors](#custom-property-editors): choose **Edit** in its row to read it.
-
-1. Enable **Dialogue** in **Project Settings > Project Extensions**.
-2. Choose its **Create Sample Dialogue** command, in its row or by right-clicking empty space in the Content Browser. It creates a Speaker, **Guide**, and a Dialogue, **Sample Dialogue**, in the folder the Content Browser shows (or `assets`).
-3. Open **Sample Dialogue**. Select a node to edit it in the **Inspector**.
-4. In a Class graph, add **Start Dialogue** with the Dialogue's name. It plays the Dialogue and continues when it ends; **Found** is false when no Dialogue has that name.
-
-| Asset type | Holds |
-| --- | --- |
-| **Speaker** | The **Name** and **Color** the game shows with a speaker's lines. |
-| **Dialogue** | A Dialogue graph. |
-
-| Node | Does |
-| --- | --- |
-| **Start** | Where the conversation begins. |
-| **Say** | Shows a line, its **Text**, from its **Speaker**, and waits until the player moves on. The node shows the speaker and the line. |
-| **Choice** | Offers its **Choices** with an optional **Prompt**, which is also its title. Each choice is an exec output named by its text; **Add Choice** in the **Inspector** adds one. |
-| **Set Flag** | Remembers **Value** under the name **Flag**. |
-| **Branch On Flag** | Continues from **True** when the flag is set, else from **False**. |
-| **End** | Ends the conversation. |
-
-Your game shows the conversation. Its game library, `dialogue`, is what [Execute Script](../scripting/typescript.md) nodes reach as `extensions.dialogue`:
-
-| Function | Does |
-| --- | --- |
-| `onPresent(listener)` | Calls `listener` with each `{ kind: "line", dialogue, speaker, text }`, `{ kind: "choice", dialogue, prompt, choices }` and `{ kind: "end", dialogue }`. `speaker` is `{ name, color }` or `null`, and each choice `{ id, text }`. Returns a function that stops it. |
-| `advance()` | Moves past the line shown. |
-| `choose(id)` | Picks the choice with this `id`. |
-| `getFlag(flag)` | A flag's value; false until Set Flag sets it. |
-| `startDialogue(name)` | What **Start Dialogue** calls. |
-
-While nothing listens, each line and choice is logged (in Play, to the **Output Log**) and the first choice is taken, so a conversation never waits for a player who cannot see it.
+**Dialogue** is a bundled, Experimental gameplay extension, off by default. It adds Speaker and Dialogue assets, a Dialogue graph, and a **Dialogue Player** Class that runs a Dialogue and tells your Class graphs what to show. See [Dialogue](dialogue.md).
 
 ## Create an extension
 
@@ -122,7 +91,7 @@ While nothing listens, each line and choice is logged (in Play, to the **Output 
 | Library Name | Shown when Editor Only is off. The name games use to reach the game library. |
 | Appear In Content Browser | Shown when Editor Only is off, and off by default. Shows the extension's content folder in the Content Browser. |
 | Extension Dependencies | Other extensions it needs. |
-| Contributions | What the extension adds to the editor, as JSON. See [Project Settings](#project-settings), [Menus](#menus), [Asset types](#asset-types), [Graph nodes](#graph-nodes) and [Graph types](#graph-types). |
+| Contributions | What the extension adds to the editor, as JSON. See [Project Settings](#project-settings), [Menus](#menus), [Asset types](#asset-types), [Graph nodes](#graph-nodes), [Enums](#enums), [Classes](#classes) and [Graph types](#graph-types). |
 | Code Files | Chooses the file the code editor shows. **New Code File** and **Add Code File** add files; **Remove Code File** removes an added file. |
 
 ### Code files
@@ -457,10 +426,151 @@ export function setPresence(details, party) {
 - The node's inputs are the function's arguments, in order. With one output, the node outputs what the function returns. With several, it reads each output's `id` from the object the function returns.
 - `pure` makes a node without execution pins, evaluated where its outputs are read. `latent` makes the node wait for the promise the function returns before it continues.
 - `hosts` lists Classes whose graphs offer the node, including their child Classes. `["GameInstance"]` limits it to Game Instance graphs. Without `hosts`, every Class graph offers it.
-- Pin types are `bool`, `int`, `float`, `string`, `vec2`, `vec3`, `vec4`, `rotator`, `quat`, `transform` and `color`. Inputs of `bool`, `int`, `float` and `string` can have a `default`.
+- Pin types are written as in [Pin types](#pin-types): a built-in type, an object of a Class, an asset, an enum or an array of one of these. Inputs of `bool`, `int`, `float` and `string` can have a `default`.
 - Nodes appear in **Add Node** under their `category` (the extension's name if none) while the extension is enabled and **Editor Only** is off. Editor Scripting graphs and Animation Graphs do not offer them.
 - If the extension is disabled, set to Editor Only or removed, graphs keep its nodes, and **Compiler Results** lists each one as an error until the extension returns or you delete the node.
 - Every extension node, from a project extension or an Engine Extension, calls extension code, so it runs only in a [trusted project](#trust-project-extensions). In a project this computer does not trust, Play, Simulate, Preview Build and packaging stop with a message naming the node.
+
+## Pin types
+
+The pins of [graph nodes](#graph-nodes), and the properties, event pins and function pins of [Classes](#classes), name their type with the same keys:
+
+| Write | Type |
+| --- | --- |
+| `"type": "bool"` | A built-in type: `bool`, `int`, `float`, `string`, `vec2`, `vec3`, `vec4`, `rotator`, `quat`, `transform` or `color`. |
+| `"type": "object", "class": "DialoguePlayer"` | A reference to an object of a Class: an engine Class such as `Actor`, a project Class by its class ID, or a Class an extension declares by its `id`. |
+| `"type": "asset", "assetType": "dialogue"` | An asset of one type: the `id` of one of the extension's own gameplay [asset types](#asset-types), or a Content Browser type such as `Texture`. |
+| `"type": "enum", "enum": "dialogueState"` | A member of an enum: the `id` of one of the extension's own [enums](#enums), or the ID of a project or engine enum. |
+| `"type": "array", "of": "string"` | An array of one of the types above. `of` is a type name, or an object such as `{ "type": "enum", "enum": "dialogueState" }`. Arrays cannot hold arrays. |
+
+- An asset type of the extension's own must be a gameplay type: an Editor Only one never reaches games, so the manifest is refused.
+- An unknown type, or a missing `class`, `assetType`, `enum` or `of`, is a manifest error that names the pin.
+- In game code an object is the engine object, an asset its ID, an enum value its member's name, and an array a JavaScript array.
+
+## Enums
+
+A [gameplay extension](#gameplay-extensions) can declare enums. Declare them under `enums` in **Contributions**:
+
+```json
+{
+  "enums": [
+    { "id": "mood", "displayName": "Mood", "members": [{ "name": "Calm" }, { "name": "Angry" }] }
+  ]
+}
+```
+
+- While the extension is enabled and **Editor Only** is off, the enum is offered wherever project enums are: a variable's or pin's **Enum Type**, **Switch On Mood**, **Equal Mood**, **Make Mood**, **Mood to String** and the other enum nodes in **Add Node**.
+- `id` starts with a letter and uses letters, digits, `_` or `-`. An enum needs at least one member, and member names are unique.
+- Values are the members' names, in game code too.
+- An enum is not an asset you can open or change in the editor: edit the manifest instead.
+
+## Classes
+
+A [gameplay extension](#gameplay-extensions) can declare Classes whose objects your graphs create and use, with properties, events and functions that its game code implements. Declare them under `classes` in **Contributions**:
+
+```json
+{
+  "enums": [{ "id": "mood", "displayName": "Mood", "members": [{ "name": "Calm" }, { "name": "Angry" }] }],
+  "classes": [
+    {
+      "id": "Talker",
+      "displayName": "Talker",
+      "properties": [
+        { "id": "line", "displayName": "Line", "type": "string", "required": true },
+        { "id": "mood", "displayName": "Mood", "type": "enum", "enum": "mood", "default": "Calm" }
+      ],
+      "events": [
+        { "id": "onSaid", "displayName": "On Said", "pins": [{ "id": "text", "name": "Text", "type": "string" }] }
+      ],
+      "functions": [
+        { "id": "say", "displayName": "Say", "call": "say",
+          "inputs": [{ "id": "loud", "name": "Loud", "type": "bool", "default": false }],
+          "outputs": [{ "id": "said", "name": "Said", "type": "bool" }] },
+        { "id": "getMood", "displayName": "Get Mood", "category": "Mood", "call": "getMood", "pure": true,
+          "outputs": [{ "id": "mood", "name": "Mood", "type": "enum", "enum": "mood" }] }
+      ]
+    }
+  ]
+}
+```
+
+```js
+import { objects } from "haptic:extension";
+
+export function say(self, loud) {
+  const line = objects.require(self, "line");
+  objects.fire(self, "onSaid", { text: loud ? line.toUpperCase() : line });
+  return true;
+}
+
+export function getMood(self) {
+  return objects.get(self, "mood");
+}
+```
+
+| Key | Use |
+| --- | --- |
+| `id` | The class ID: what Class pickers show, and what `object` pins name. It starts with a letter or `_` and uses letters, digits and `_`. |
+| `displayName` | The name its nodes and messages use. |
+| `properties` | Variables of each object: `{ "id", "displayName", "type", "required"?, "default"? }`. The variable is named by `displayName`. A `default` can be given to `bool`, `int`, `float`, `string` and enum properties. |
+| `events` | Events the game code fires: `{ "id", "displayName", "pins" }`. Pins are `{ "id", "name", "type" }`, with no default. |
+| `functions` | Functions your graphs call: `{ "id", "displayName", "category"?, "call", "pure"?, "latent"?, "inputs"?, "outputs"? }`, with `call`, `pure`, `latent` and pins as for [graph nodes](#graph-nodes). |
+
+- `required` makes a property a required input of **Create Object** (below). A required property cannot have a `default`.
+- Member IDs are JavaScript names, unique across a Class's properties, events and functions. Two members cannot have the same display name, and pin names are unique within each function and each event.
+- A function pin cannot be named `exec` or `then`, which are its execution pins.
+
+### Classes in the editor
+
+While the extension is enabled and **Editor Only** is off, each Class is a Class of parent Object, as if it were a project Class:
+
+- **New Asset > Class** lists it under **Object** as a **Parent Class**. Your Class then has its properties, events and functions as inherited members, all on Self.
+- **Create Object** offers it on **Class**. A required property is an input on the node that must be connected or set: left empty, it is an error in **Compiler Results**. Other properties keep their `default`.
+- Variables and function pins can hold its objects: pick it as the Class of an **Object** variable.
+- **Add Node** offers, for each property, **Get** and **Set** rows; for each event, **Bind Event To**, **Unbind Event From**, **Unbind All Events From** and **Assign**, but never a Call, since only the game code fires it; and for each function, **Call** *Function* rows with a **Target**, which is Self in your own subclass. From another Class, drag from an object of the Class, or turn off **Context Sensitive**, to see them.
+- A pure function's Call has no execution pins; a `latent` one waits for the promise its code returns.
+
+The Class and its enums are not in the Content Browser, and you cannot open or change them: opening one says ***Name* is declared by an extension and has no graph to edit.**, and a change to one is refused with **Extension classes and enums are read-only.** Edit the manifest instead; enabled extensions reload when you save it, and graphs that use the Class follow.
+
+Limits:
+
+- Classes and their members have no description or icon of their own.
+- A subclass cannot change a property's default: inherited variables are read-only in the **Class** window. Set the value on **Create Object**, or with its **Set** node.
+- Every Call of a Class function runs extension code, so Play, Preview Build and packaging need a [trusted project](#trust-project-extensions). The message names the functions as Extension nodes.
+
+**Project Extensions** reports these problems on the extension's row:
+
+| Message | Means |
+| --- | --- |
+| *Name*: its classes and enums appear only while Editor Only is off. | Turn off **Editor Only**. |
+| *Name*: its class *id* uses an engine class name. Choose another id. | The Class is not added. |
+| *Name*: its class *id* has the same class id as *path or extension*. Rename one of them. | A project Class, or another extension's Class, already uses the ID. |
+
+## Objects in game code
+
+The game entry implements a Class's functions, and reads and writes its objects through `objects` from `haptic:extension`.
+
+Each function in `functions` calls the export named by its `call` with the object first, then its inputs in the order they are declared: `export function say(self, loud)`. As for graph nodes, one output takes the return value, several read each output's `id` from the returned object, and a `latent` function returns a promise.
+
+| Call | Does |
+| --- | --- |
+| `objects.fire(object, event, values)` | Fires the event `event` (its `id`) of `object`. `values` holds the event's pins by pin `id`; a pin left out is `undefined`. Every bound event runs before `fire` returns. |
+| `objects.get(object, property)` | The value of the property `property` (its `id`). |
+| `objects.set(object, property, value)` | Sets it. |
+| `objects.require(object, property)` | As `get`, but throws ***Class*: *Property* is not set. Set it on the Create Object node, or with Set *Property*, before this call.** when the value is empty: `null`, `undefined` or `""`. |
+
+- `object` is also an object of a Class that extends the extension's Class.
+- `objects` throws, with the message starting **Extension library *libraryName*:**, when it is used outside a running game (**objects is available only while a game runs.**), on a value that is not such an object (**that value is not an object of a class this extension declares.**), or with an ID the Class does not declare (**class *Name* declares no event *id*.**, **class *Name* declares no property *id*.**).
+- An error thrown by a function stops the graph that called it, and the **Output Log** shows it.
+- Keep each object's own state in a `WeakMap` keyed by the object, so it goes when the object does:
+
+```js
+const runs = new WeakMap();
+export function start(self) { runs.set(self, { step: 0 }); }
+export function step(self) { const run = runs.get(self); if (run) run.step += 1; return run?.step ?? 0; }
+```
+
+- When Play stops, `objects.fire` does nothing, and promises your code is still waiting on are dropped. There is no call when the game stops.
 
 ## Gameplay extensions
 
@@ -578,25 +688,42 @@ A [gameplay extension](#gameplay-extensions) can add its own kind of graph: node
 | `id`, `displayName` | The node type's ID and the name nodes show. |
 | `category`, `keywords`, `weight` | Where **Add Node** lists the node, words its search also finds, and how high it ranks: a whole number from 0 to 9 (default 0). Nodes of weight 7 or more also appear under **Suggested**. `category` defaults to the graph type's name. |
 | `description` | The node's title tooltip and its text in **Add Node**. |
-| `color`, `iconKey` | The node's title bar colour (`#rgb` or `#rrggbb`) and its icon, one of the icons `iconKey` accepts elsewhere. |
+| `color`, `iconKey` | The node's title bar: a [node role](#node-roles), so it looks like Haptic's own nodes of that kind, or a colour of its own (`#rgb` or `#rrggbb`). And its icon, one of the icons `iconKey` accepts elsewhere. |
 | `titleField` | A field whose text is the node's title; while it is empty, the node shows `displayName`. |
 | `entry` | Where a run starts. An entry node has no exec input, and needs no `call`. |
 | `call` | The game library function the node calls. Required unless the node is an entry. |
 | `pure` | A node without exec pins, called where another node reads its outputs. It needs an output. |
 | `latent` | Draws the node as one that waits. Every exec node's function is awaited either way. |
 | `execOutputs` | The node's exec outputs, `[{ "id", "name" }]`. Without it, the node has one unnamed output, `then`; `[]` ends the run at this node. |
-| `dynamicExecOutputs` | `{ "field": "<list field>" }`: one more exec output for each item of that list, named by the item's `labelField` text, or `<Field Label> <n>` while that is empty. |
+| `dynamicExecOutputs` | `{ "field": "<list field>" }`: one more exec output for each item of that list, named by the item's `labelField` text exactly as written, or `<Field Label> <n>` while that is empty. Names longer than 32 characters are cut short on the node. |
 | `inputs`, `outputs` | Data pins: `{ "id", "name", "type", "default"? }`. |
 | `fields` | Values set in the **Inspector**, with the [field types](#field-types). |
-| `body` | A [node body](#custom-property-editors) shown below the pins. |
+| `body` | A [node body](#custom-property-editors) shown below the pins, in an area 352 pixels wide, so its text wraps. |
 
 - Graph type, pin type, node and exec output IDs start with a letter and use letters, digits, `_` or `-`. Data pin IDs and `call` are JavaScript names. IDs are unique where they are declared, and no pin may be called `execIn`.
 - Each graph type needs an entry node type. The node ID `reroute` is reserved.
-- A pin's `type` is one of the [Class node pin types](#graph-nodes), `asset` (with optional `assetTypes`, written as for `asset` fields) or one of the graph type's `pinTypes`. Inputs of `bool`, `int`, `float` and `string` can have a `default`.
+- A pin's `type` is one of the built-in [pin types](#pin-types) (not `object`, `enum` or `array`), `asset` (with optional `assetTypes`, written as for `asset` fields) or one of the graph type's `pinTypes`. Inputs of `bool`, `int`, `float` and `string` can have a `default`.
 - `pinTypes` add your own pin types: `{ "id", "displayName", "color" }`. Their pins and wires use the colour, and wires join only pins of the same type. Their IDs cannot be a built-in type's name or `asset`.
 - A node without `call` has no data pins. A pure node has no `latent`, `entry`, `execOutputs` or `dynamicExecOutputs`.
 - `dynamicExecOutputs` names a list field of the node with `fields`. Its outputs come after `execOutputs`.
 - An Editor Only extension's graph types do not compile, and **Project Extensions** says so.
+
+### Node roles
+
+A role gives a node the title bar of Haptic's own nodes of that kind, in both editor themes. Prefer a role to a colour of your own: graphs then read the same everywhere.
+
+| `color` | Looks like |
+| --- | --- |
+| `event` | An event, such as **Event Begin Play**. Use it for entry and end nodes. |
+| `function` | A function call. |
+| `pure` | A pure function, such as **Add**. |
+| `flow` | Flow control, such as **Branch**. |
+| `variable` | A **Get** or **Set** node. |
+| `latent` | A node that waits, such as **Delay**. |
+| `debug` | A debug node, such as **Print String**. |
+| `call-parent` | **Call Parent**. |
+
+Without `color`, the title bar follows the node: `latent` nodes look like `latent`; nodes whose `category` is Flow, Debug or Variables take that role; `pure` nodes look like `pure`; and others like `function`. Any other value is a manifest error.
 
 ### Edit a graph
 
@@ -661,7 +788,7 @@ export function startQuest(name) {
 
 | Call | Does |
 | --- | --- |
-| `graphs.run(asset, { entry, context })` | Runs the graph `asset` (an asset from `assets`, or its ID) from its entry node and resolves to what its last node returned. `entry` picks an entry node type when there are several; the default is the first the graph type declares. |
+| `graphs.run(asset, { entry, context, signal })` | Runs the graph `asset` (an asset from `assets`, or its ID) from its entry node and resolves to what its last node returned. `entry` picks an entry node type when there are several; the default is the first the graph type declares. `signal` stops the run: once its `aborted` is true, no further node is called and the run resolves to `undefined`. |
 | `graphs.has(asset, entry)` | Whether `asset` is a graph with an entry node, or with an entry node of type `entry`. |
 
 - A run that names an unknown asset, an asset that is not a graph, or an entry node the graph does not have, or reaches a `call` the game library does not export, fails with an error that says which.

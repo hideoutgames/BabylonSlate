@@ -1,5 +1,7 @@
 import { EXTENSION_GRAPH_PAYLOAD_KEY, isExtensionJsonValue, type ExtensionJsonValue } from "@haptic/core";
+import { normalizeExtensionClasses, normalizeExtensionEnums } from "./extension-classes";
 import { normalizeExtensionGraphTypes, type ExtensionGraphTypeContribution } from "./extension-graph-types";
+import { normalizeExtensionCall, type ExtensionPinScope } from "./extension-pin-types";
 
 /**
  * The declarative field schema extensions use for Project Settings categories
@@ -61,17 +63,88 @@ export interface ExtensionSettingsContribution {
   sections: ExtensionSettingsSection[];
 }
 
-/** Pin types an extension node may declare; each maps to the graph pin type of the same name. */
+/** Built-in pin types an extension node may declare; each maps to the graph pin type of the same name. */
 export const EXTENSION_NODE_PIN_TYPES = ["bool", "int", "float", "string", "vec2", "vec3", "vec4", "rotator", "quat", "transform", "color"] as const;
 export type ExtensionNodePinType = (typeof EXTENSION_NODE_PIN_TYPES)[number];
+
+/**
+ * One value's type: a built-in pin type, or an object of a class, an asset of a
+ * Content Browser type, or a member of an enum. `class`, `assetType` and `enum`
+ * are as the manifest names them; `extensionPinTypeSpec` resolves the
+ * extension's own asset types and enums.
+ */
+export type ExtensionPinValueType =
+  | ExtensionNodePinType
+  | { kind: "object"; class: string }
+  | { kind: "asset"; assetType: string }
+  | { kind: "enum"; enum: string };
+
+/** A pin's type: one value, or an array of values (never an array of arrays). */
+export type ExtensionPinType = ExtensionPinValueType | { kind: "array"; of: ExtensionPinValueType };
 
 export interface ExtensionNodePin {
   /** Argument or result key; a JavaScript identifier, unique across the node's pins. */
   id: string;
   name: string;
-  type: ExtensionNodePinType;
-  /** Inputs only: the literal used while the pin is not wired. */
+  type: ExtensionPinType;
+  /** Inputs of bool, int, float and string type only: the literal used while the pin is not wired. */
   default?: string | number | boolean;
+}
+
+/** An enum the extension declares; it becomes an Enum asset. Values are member names at run time. */
+export interface ExtensionEnumContribution {
+  /** Unique within the extension; pins name the enum by it. */
+  id: string;
+  displayName: string;
+  members: { name: string }[];
+}
+
+/** A variable of an extension class. */
+export interface ExtensionClassProperty {
+  /** Unique across the class's members; game code addresses the property by it. */
+  id: string;
+  displayName: string;
+  type: ExtensionPinType;
+  /** The object's creator must set it: Create Object shows it as an input that must be set. Never with `default`. */
+  required: boolean;
+  /** bool, int, float, string and enum (a member name) only. */
+  default?: string | number | boolean;
+}
+
+/** An event of an extension class: an Event Dispatcher game code fires and graphs bind to. */
+export interface ExtensionClassEvent {
+  /** Unique across the class's members; game code fires the event by it. */
+  id: string;
+  displayName: string;
+  /** The values it passes; no defaults. */
+  pins: ExtensionNodePin[];
+}
+
+/** A function of an extension class: calls the game library export `call` with the object first, then its inputs. */
+export interface ExtensionClassFunction {
+  /** Unique across the class's members. */
+  id: string;
+  displayName: string;
+  /** Class tree and Add Node category. */
+  category?: string;
+  /** The game library export it calls. */
+  call: string;
+  /** No exec pins; evaluated where its outputs are read. */
+  pure: boolean;
+  /** Exec only: awaits the promise the export returns. */
+  latent: boolean;
+  inputs: ExtensionNodePin[];
+  outputs: ExtensionNodePin[];
+}
+
+/** A class the extension declares; it becomes a Class asset whose parent is Object. */
+export interface ExtensionClassContribution {
+  /** The class id: unique within the extension, letters, digits and _. */
+  id: string;
+  displayName: string;
+  properties: ExtensionClassProperty[];
+  events: ExtensionClassEvent[];
+  functions: ExtensionClassFunction[];
 }
 
 /**
@@ -151,6 +224,8 @@ export interface ExtensionContributions {
   menus?: ExtensionMenuContribution[];
   assetTypes?: ExtensionAssetTypeContribution[];
   graphTypes?: ExtensionGraphTypeContribution[];
+  enums?: ExtensionEnumContribution[];
+  classes?: ExtensionClassContribution[];
 }
 
 const FIELD_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -374,38 +449,11 @@ export function normalizeExtensionFields(value: unknown): ExtensionField[] {
   return fields;
 }
 
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
-const RESERVED_PIN_IDS = new Set(["execIn", "execOut"]);
-
-function normalizeNodePin(value: unknown, node: string, direction: "input" | "output"): ExtensionNodePin {
-  const raw = record(value, `Node ${node} ${direction}`);
-  const id = text(raw.id, `Node ${node} ${direction} id`);
-  if (!IDENTIFIER.test(id) || RESERVED_PIN_IDS.has(id)) throw new Error(`Node ${node} pin id ${id} must be a JavaScript identifier other than execIn or execOut.`);
-  const type = raw.type as ExtensionNodePinType;
-  if (!EXTENSION_NODE_PIN_TYPES.includes(type)) throw new Error(`Node ${node} pin ${id} has an unknown type: ${String(raw.type)}`);
-  const fallback = raw.default;
-  if (fallback !== undefined) {
-    if (direction === "output") throw new Error(`Node ${node} output ${id} cannot have a default.`);
-    const expected = type === "bool" ? "boolean" : type === "string" ? "string" : type === "int" || type === "float" ? "number" : null;
-    if (!expected || typeof fallback !== expected) throw new Error(`Node ${node} input ${id} has a default that does not match its type.`);
-  }
-  return { id, name: text(raw.name, `Node ${node} pin ${id} name`), type, ...(fallback !== undefined ? { default: fallback as string | number | boolean } : {}) };
-}
-
-function normalizeNode(value: unknown): ExtensionNodeContribution {
+function normalizeNode(value: unknown, scope: ExtensionPinScope): ExtensionNodeContribution {
   const raw = record(value, "An extension node");
   const id = text(raw.id, "Node id");
   if (!FIELD_ID.test(id)) throw new Error(`Node id ${id} must start with a letter and use letters, digits, _ or -.`);
-  const call = text(raw.call, `Node ${id} call`);
-  if (!IDENTIFIER.test(call)) throw new Error(`Node ${id} call must name a game library export.`);
-  const pure = raw.pure === true;
-  const latent = raw.latent === true;
-  if (pure && latent) throw new Error(`Node ${id} cannot be both pure and latent.`);
-  const inputs = Array.isArray(raw.inputs) ? raw.inputs.map((pin) => normalizeNodePin(pin, id, "input")) : [];
-  const outputs = Array.isArray(raw.outputs) ? raw.outputs.map((pin) => normalizeNodePin(pin, id, "output")) : [];
-  if (pure && outputs.length === 0) throw new Error(`Pure node ${id} needs an output.`);
-  const pinIds = [...inputs, ...outputs].map((pin) => pin.id);
-  if (new Set(pinIds).size !== pinIds.length) throw new Error(`Node ${id} has duplicate pin ids.`);
+  const { call, pure, latent, inputs, outputs } = normalizeExtensionCall(raw, `Node ${id}`, scope);
   const hosts = Array.isArray(raw.hosts) ? raw.hosts.map((host) => text(host, `Node ${id} host`)) : [];
   return {
     id, title: text(raw.title, `Node ${id} title`), call, pure, latent, hosts, inputs, outputs,
@@ -414,10 +462,10 @@ function normalizeNode(value: unknown): ExtensionNodeContribution {
   };
 }
 
-function normalizeNodes(value: unknown): ExtensionNodeContribution[] | undefined {
+function normalizeNodes(value: unknown, scope: ExtensionPinScope): ExtensionNodeContribution[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error("Extension nodes must be a list.");
-  const nodes = value.map(normalizeNode);
+  const nodes = value.map((entry) => normalizeNode(entry, scope));
   const ids = nodes.map((node) => node.id);
   if (new Set(ids).size !== ids.length) throw new Error("Extension node ids must be unique.");
   return nodes;
@@ -492,7 +540,6 @@ function normalizeAssetTypes(value: unknown): ExtensionAssetTypeContribution[] |
 export function normalizeExtensionContributions(value: unknown): ExtensionContributions {
   if (value === undefined) return {};
   const raw = record(value, "Extension contributes");
-  const nodes = normalizeNodes(raw.nodes);
   const menus = normalizeMenus(raw.menus);
   const assetTypes = normalizeAssetTypes(raw.assetTypes);
   const graphTypes = normalizeExtensionGraphTypes(raw.graphTypes);
@@ -500,9 +547,14 @@ export function normalizeExtensionContributions(value: unknown): ExtensionContri
   for (const type of assetTypes ?? []) {
     if (type.graph !== undefined && !graphTypeIds.has(type.graph)) throw new Error(`Asset type ${type.id} names an unknown graph type: ${type.graph}`);
   }
+  const enums = normalizeExtensionEnums(raw.enums);
+  // Node and class pins may name the extension's own enums and asset types.
+  const scope: ExtensionPinScope = { enums: enums ?? [], assetTypes: assetTypes ?? [] };
+  const nodes = normalizeNodes(raw.nodes, scope);
+  const classes = normalizeExtensionClasses(raw.classes, scope);
   const contributions: ExtensionContributions = {
     ...(nodes?.length ? { nodes } : {}), ...(menus?.length ? { menus } : {}), ...(assetTypes?.length ? { assetTypes } : {}),
-    ...(graphTypes?.length ? { graphTypes } : {}),
+    ...(graphTypes?.length ? { graphTypes } : {}), ...(enums?.length ? { enums } : {}), ...(classes?.length ? { classes } : {}),
   };
   if (raw.settings === undefined) return contributions;
   const settings = record(raw.settings, "Extension settings");

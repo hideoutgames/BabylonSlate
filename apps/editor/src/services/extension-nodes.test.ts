@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createExtensionSettings, normalizeExtensionContributions, type ExtensionDescriptor } from "@haptic/assets";
-import { loadExtensionGameLibraries, type ExtensionGameLibrary } from "@haptic/core";
+import { extensionGeneratedGuid, loadExtensionGameLibraries, type ExtensionGameLibrary } from "@haptic/core";
 import { compileGraph, validateGraphs, type GraphEdge, type GraphNode, type LogicGraph, type NodeRegistry } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { loadCompiledModule } from "@haptic/runtime";
@@ -35,7 +35,7 @@ function wire(sourceNodeId: string, sourcePinId: string, targetNodeId: string, t
 }
 
 const library: ExtensionGameLibrary = {
-  extensionGuid: "scores-guid", libraryName: "scores", label: "Score Tools", settings: {}, assets: [],
+  extensionGuid: "scores-guid", libraryName: "scores", label: "Score Tools", settings: {}, assets: [], classes: [],
   bundle: { entry: "game.js", modules: [{ path: "game.js", imports: {}, code: [
     "exports.add = (a, b) => a + b;",
     "exports.split = (full) => { const [first, last] = full.split(' '); return { first, last }; };",
@@ -117,6 +117,53 @@ describe("Extension graph nodes", () => {
     expect(registry.get("extension.scores-guid.add")).toBeUndefined();
     expect(extensionNodesFingerprint()).toBe("[]");
     expect(errors()).toEqual([expect.objectContaining({ severity: "error", nodeId: "add", assetGuid: "game" })]);
+  });
+
+  it("type object, asset, enum and array pins, resolving the extension's own asset types and enums", () => {
+    const typed = extension({ contributes: normalizeExtensionContributions({
+      assetTypes: [{ id: "card", title: "Card", editorOnly: false, sections: [{ id: "main", title: "Main", fields: [{ id: "rank", label: "Rank", type: "text" }] }] }],
+      enums: [{ id: "suit", displayName: "Suit", members: [{ name: "Hearts" }] }],
+      nodes: [{ id: "deal", title: "Deal", call: "deal",
+        inputs: [
+          { id: "to", name: "To", type: "object", class: "Actor" },
+          { id: "card", name: "Card", type: "asset", assetType: "card" },
+          { id: "texture", name: "Texture", type: "asset", assetType: "Texture" },
+          { id: "suit", name: "Suit", type: "enum", enum: "suit" },
+        ],
+        outputs: [{ id: "hand", name: "Hand", type: "array", of: { type: "enum", enum: "suit" } }] }],
+    }) });
+    const [deal] = extensionNodeDefinitions(typed);
+    const suit = extensionGeneratedGuid("scores-guid", "enum", "suit");
+    expect(deal!.pins({}).filter((entry) => entry.kind === "data").map((entry) => [entry.id, entry.type])).toEqual([
+      ["to", { kind: "objectRef", classId: "Actor" }],
+      ["card", { kind: "assetRef", assetType: "extension.scores-guid.card" }],
+      ["texture", { kind: "assetRef", assetType: "Texture" }],
+      ["suit", { kind: "enumRef", guid: suit }],
+      ["hand", { kind: "array", element: { kind: "enumRef", guid: suit } }],
+    ]);
+  });
+
+  it("add an internal node per class function that calls its export with Self first and never appears in Add Node", () => {
+    const registry = createDefaultNodeRegistry();
+    const withClass = extension({ contributes: normalizeExtensionContributions({ classes: [{ id: "Scorer", displayName: "Scorer", functions: [
+      { id: "add", displayName: "Add Points", call: "addPoints", inputs: [{ id: "points", name: "Points", type: "int" }], outputs: [{ id: "total", name: "Total", type: "int" }] },
+    ] }] }) });
+    syncExtensionNodes(registry, [withClass]);
+    const id = "extension.scores-guid.Scorer.add";
+    expect(registry.get(id)).toMatchObject({ title: "Add Points", internal: true, trustGate: "extension" });
+    const graph: LogicGraph = { id: "fn", kind: "function", nodes: [
+      node(registry, "entry", "flow.entry"),
+      node(registry, "add", id, { "default:points": 3 }),
+    ], edges: [wire("entry", "execOut", "add", "execIn")] };
+    expect(compileGraph(graph, { assetGuid: "scorer", registry }).source).toContain('__extensionCall("scores", "addPoints")(ctx.self, 3)');
+    expect(scriptPaletteNodes(registry, { parentClass: "Actor" }, { injectors: false }).map((entry) => entry.id)).not.toContain(id);
+    // A manifest edit to its classes changes the compile and Add Node caches' key.
+    const before = extensionNodesFingerprint();
+    syncExtensionNodes(registry, [extension({ contributes: normalizeExtensionContributions({ classes: [{ id: "Scorer", displayName: "Scorer", functions: [
+      { id: "add", displayName: "Add Points", call: "addScore" },
+    ] }] }) })]);
+    expect(extensionNodesFingerprint()).not.toBe(before);
+    syncExtensionNodes(registry, []);
   });
 
   it("offer a node limited to Game Instance only in Game Instance graphs and never in editor graphs", () => {

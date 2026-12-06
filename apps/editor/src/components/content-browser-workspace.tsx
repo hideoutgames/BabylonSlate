@@ -673,7 +673,6 @@ function ContentBrowserWorkspaceBody({
     browserRoots,
     folderTrees,
     isReadOnlyFolder,
-    classParentOf,
     selectedFolderPath,
     setSelectedFolderPath,
     setSelectedGuids,

@@ -27,6 +27,8 @@ export type SerializedPin = {
   byReference?: boolean;
   /** An unwired reference input reads the actor running the graph and shows Self. */
   selfWhenUnwired?: boolean;
+  /** The name is the user's own text (an extension graph's Choice option), shown exactly as written, not Title Cased. */
+  literalLabel?: boolean;
   colorHint?: boolean;
   /**
    * The pin keeps one link: a new connection replaces its old one instead of

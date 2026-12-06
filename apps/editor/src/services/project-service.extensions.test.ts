@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createEmptyProject, loadExtensionGameLibraries, normalizeProjectSettings, type BuildPlatform } from "@haptic/core";
+import {
+  createEmptyProject, defaultScalabilitySettings, extensionGeneratedGuid, loadExtensionGameLibraries, normalizeProjectSettings,
+  type BuildPlatform, type SerializedScene,
+} from "@haptic/core";
+import { GAME_MANIFEST_FILE, parseGameManifest } from "@haptic/exporter";
 import { createExtensionSettings, encodeAssetDocument, normalizeExtensionContributions, writeProjectExtension, type ExtensionDescriptor } from "@haptic/assets";
 import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-files";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -7,6 +11,16 @@ import { lowerMaterialDocument } from "@haptic/shader-graph";
 import { ProjectService } from "./project-service";
 import { defaultNodeRegistry } from "./graph-hydration";
 import { ensureEngineExtensionStorage } from "../lib/engine-extensions";
+import { DocumentService } from "./document-service";
+import { scriptPaletteNodes } from "./script-palette";
+import { classIdForGraphPath } from "./script-compiler";
+import { acquirePlayAssetSources } from "./play-asset-sources";
+import { exportProjectGameArtifact } from "./export-game-artifact";
+import { buildParentClassTreeRows, parentClassPickerScope } from "../lib/content-browser-helpers";
+import { classParentLookup } from "../lib/class-asset-lookup";
+import { isNewClassParentAllowed } from "../lib/create-project-asset";
+import { collectClassHeaderGraphs, collectGraphTypeAssets, withEngineClassGraphs } from "../lib/logic-graph-document";
+import { contentBrowserRoots } from "../lib/plugin-ui";
 
 /** Play in the web editor. */
 const WEB_PLAY = { platform: "web", editor: true } as const;
@@ -218,6 +232,206 @@ describe("Editor Extensions in a project", () => {
     expect(defaultNodeRegistry().get("extension.pinger.ping")).toBeUndefined();
     await service.closeProject();
   });
+});
+
+describe("Extension classes and enums", () => {
+  const MOOD = extensionGeneratedGuid("talk", "enum", "mood");
+  const TALKER = extensionGeneratedGuid("talk", "class", "Talker");
+  const manifest = {
+    assetTypes: [{ id: "line", title: "Line", editorOnly: false, sections: [{ id: "main", title: "Main", fields: [{ id: "text", label: "Text", type: "text" }] }] }],
+    enums: [{ id: "mood", displayName: "Mood", members: [{ name: "Calm" }, { name: "Angry" }] }],
+    classes: [{
+      id: "Talker", displayName: "Talker",
+      properties: [
+        { id: "script", displayName: "Script", type: "asset", assetType: "line", required: true },
+        { id: "mood", displayName: "Current Mood", type: "enum", enum: "mood" },
+      ],
+      events: [{ id: "onSaid", displayName: "On Said", pins: [{ id: "text", name: "Text", type: "string" }] }],
+      functions: [{ id: "say", displayName: "Say", call: "say", inputs: [{ id: "text", name: "Text", type: "string" }] }],
+    }],
+  };
+  const GAME = "export function say(self, text) { return text; }";
+
+  async function talkProject(contributes: Record<string, unknown> = manifest) {
+    const { service, storage } = await setup();
+    const entry = await writeProjectExtension(storage, "talk", {
+      ...createExtensionSettings("Talk", "talk"), editorOnly: false, libraryName: "talk", contributes: normalizeExtensionContributions(contributes),
+    }, "export function activate() {}");
+    await storage.writeText("extensions/talk/game.ts", GAME);
+    await enable(service, entry);
+    return { service, storage, entry };
+  }
+
+  function classGraphs(service: ProjectService) {
+    const assets = service.registry!.list();
+    return {
+      parentOf: classParentLookup(assets),
+      otherClassGraphs: withEngineClassGraphs(collectClassHeaderGraphs({ assets, classIdForPath: classIdForGraphPath })),
+    };
+  }
+
+  it("mount an enabled extension's classes and enums as read-only generated assets the Content Browser never lists, and unmount them when disabled", async () => {
+    const { service } = await talkProject();
+    const registry = service.registry!;
+    expect(registry.getRoot("extension-generated:talk")).toMatchObject({ kind: "extension", readOnly: true, pathPrefix: "extension-generated/talk" });
+    expect(registry.getByGuid(TALKER)).toMatchObject({ rootId: "extension-generated:talk", path: "extension-generated/talk/Talker.class.hasset" });
+    expect(registry.getByGuid(MOOD)?.path).toBe("extension-generated/talk/mood.hasset");
+    // Read through the root's own storage, as any reader of a registry asset does.
+    expect((await registry.readAssetDocument(MOOD)).payload).toMatchObject({ members: [{ name: "Calm", value: 0 }, { name: "Angry", value: 1 }] });
+    expect(await service.loadDocument("graph", "extension-generated/talk/Talker.class.hasset")).toMatchObject({
+      members: expect.arrayContaining([expect.objectContaining({ kind: "dispatcher", name: "On Said", external: true })]),
+    });
+    const [library] = await service.extensions.gameLibraries(WEB_PLAY);
+    expect(library!.classes).toEqual([{ id: "Talker", displayName: "Talker",
+      properties: [
+        { id: "script", variable: "Script", displayName: "Script", required: true },
+        { id: "mood", variable: "Current Mood", displayName: "Current Mood", required: false },
+      ],
+      events: [{ id: "onSaid", dispatcher: "On_Said", pins: ["text"] }],
+    }]);
+
+    // The Content Browser lists only `extension:<guid>` roots, so the generated root never shows.
+    const roots = contentBrowserRoots({ showPluginContent: true, plugins: [], extensions: [{
+      extensionGuid: "talk", displayName: "Talk", contentPath: "extensions/talk/assets", source: "project", appearInContentBrowser: true,
+    }] });
+    expect(roots.map((root) => root.id)).not.toContain("extension-generated:talk");
+
+    await expect(new DocumentService().openDocument(service, { kind: "graph", path: "extension-generated/talk/Talker.class.hasset", label: "Talker" }))
+      .rejects.toThrow("Talker is declared by an extension and has no graph to edit.");
+    await expect(service.saveDocument("enum", "extension-generated/talk/mood.hasset", { kind: "enum", guid: MOOD, name: "Mood", members: [] }))
+      .rejects.toThrow("Extension classes and enums are read-only.");
+    await service.remountRegistry();
+    expect(service.registry?.getByGuid(TALKER)?.rootId).toBe("extension-generated:talk");
+
+    await service.extensions.refresh({ talk: { enabled: false } });
+    expect(service.registry?.getRoot("extension-generated:talk")).toBeUndefined();
+    expect(service.registry?.getByGuid(TALKER)).toBeUndefined();
+    await service.closeProject();
+  });
+
+  it("remount the generated assets when the manifest's classes or enums change, and drop the root once it declares none", async () => {
+    const { service } = await talkProject();
+    const settings = () => service.extensions.getSnapshot().entries.find((value) => value.extensionGuid === "talk")!.settings;
+    const save = (contributes: Record<string, unknown>) =>
+      service.extensions.save("talk", { ...settings(), contributes: normalizeExtensionContributions(contributes) }, { write: [], remove: [] });
+
+    await save({ ...manifest, enums: [{ id: "mood", displayName: "Mood", members: [{ name: "Calm" }, { name: "Angry" }, { name: "Sad" }] }] });
+    expect(service.registry?.getByGuid(MOOD)?.header.payload).toMatchObject({ members: [{ name: "Calm" }, { name: "Angry" }, { name: "Sad" }] });
+    expect(defaultNodeRegistry().get("extension.talk.Talker.say")).toBeDefined();
+
+    await save({ ...manifest, classes: [{ ...manifest.classes[0], id: "Speaker" }] });
+    expect(service.registry?.getByGuid(TALKER)).toBeUndefined();
+    expect(service.registry?.getByGuid(extensionGeneratedGuid("talk", "class", "Speaker"))?.path).toBe("extension-generated/talk/Speaker.class.hasset");
+    expect(defaultNodeRegistry().get("extension.talk.Talker.say")).toBeUndefined();
+    expect(defaultNodeRegistry().get("extension.talk.Speaker.say")).toBeDefined();
+
+    await save({});
+    expect(service.registry?.getRoot("extension-generated:talk")).toBeUndefined();
+    await service.closeProject();
+  });
+
+  it("report an Editor Only package's classes, an engine class name and a class id another Class uses", async () => {
+    const { service, storage } = await talkProject({ ...manifest, classes: [manifest.classes[0], { id: "Actor", displayName: "Actor" }] });
+    await storage.writeBinary("assets/Talker.class.hasset", await encodeAssetDocument(
+      { type: "Class", name: "Talker", guid: "own-talker", version: 1, payload: { nodes: [], edges: [] } }, { parentClass: "Actor" }));
+    await service.remountRegistry();
+    await service.extensions.refresh();
+    const diagnostics = service.extensions.getSnapshot().diagnostics;
+    expect(diagnostics).toContain("Talk: its class Actor uses an engine class name. Choose another id.");
+    expect(diagnostics).toContain("Talk: its class Talker has the same class id as assets/Talker.class.hasset. Rename one of them.");
+    // A class using an engine name is never generated.
+    expect(service.registry?.getByGuid(extensionGeneratedGuid("talk", "class", "Actor"))).toBeUndefined();
+
+    const settings = service.extensions.getSnapshot().entries.find((value) => value.extensionGuid === "talk")!.settings;
+    await service.extensions.save("talk", { ...settings, editorOnly: true }, { write: [], remove: [] });
+    expect(service.extensions.getSnapshot().diagnostics).toContain("Talk: its classes and enums appear only while Editor Only is off.");
+    expect(service.registry?.getRoot("extension-generated:talk")).toBeUndefined();
+    await service.closeProject();
+  });
+
+  it("let a project Class extend the extension class: Object's child in New Class, Bind but never Call its events, its members on a Target, its enum in pickers", async () => {
+    const { service } = await talkProject();
+    const assets = service.registry!.list();
+    // The New Class parent picker's tree.
+    const talker = buildParentClassTreeRows(assets, parentClassPickerScope("Class")).find((row) => row.id === "Talker");
+    expect(talker).toMatchObject({ parentClassId: "Object", group: "Project", selectable: true });
+    expect(isNewClassParentAllowed("Talker", assets)).toBe(true);
+
+    const { parentOf, otherClassGraphs } = classGraphs(service);
+    const child = scriptPaletteNodes(defaultNodeRegistry(), {
+      classId: "Chatter", parentClass: "Talker", graph: { nodes: [], edges: [] }, otherClassGraphs, parentOf: (id) => id === "Chatter" ? "Talker" : parentOf(id),
+    });
+    const titles = child.filter((row) => !row.outOfContext).map((row) => row.title);
+    expect(titles).toEqual(expect.arrayContaining([
+      "Bind Event To On Said", "Unbind Event From On Said", "Unbind All Events From On Said", "Assign On Said", "Get Current Mood", "Set Current Mood",
+    ]));
+    expect(titles).not.toContain("Call On Said");
+    // The class functions' internal nodes never appear in Add Node.
+    expect(child.some((row) => row.id.startsWith("extension.talk.") || row.nodeType?.startsWith("extension.talk."))).toBe(false);
+
+    // Another Class holding a reference reaches its members through a Target pin.
+    const holder = scriptPaletteNodes(defaultNodeRegistry(), {
+      classId: "Stage", parentClass: "Actor", graph: { nodes: [], edges: [], members: [{ id: "talker", kind: "variable", name: "Talker", typeId: "object", typeClassId: "Talker" }] },
+      otherClassGraphs, parentOf: (id) => id === "Stage" ? "Actor" : parentOf(id),
+    });
+    const say = holder.find((row) => row.title === "Call Say" && row.defaultData?.classId === "Talker");
+    expect(say?.pins?.some((pin) => pin.id === "target")).toBe(true);
+    const bind = holder.find((row) => row.title === "Bind Event To On Said");
+    expect(bind?.defaultData).toMatchObject({ classId: "Talker", implicitSelf: false });
+    expect(holder.some((row) => row.title === "Call On Said")).toBe(false);
+
+    const types = collectGraphTypeAssets({ assets, openDocuments: [] });
+    expect(types.enums.find((entry) => entry.guid === MOOD)).toMatchObject({ name: "Mood", members: [{ name: "Calm" }, { name: "Angry" }] });
+    const enumRows = scriptPaletteNodes(defaultNodeRegistry(), { classId: "Stage", graph: { nodes: [], edges: [] }, enums: types.enums });
+    expect(enumRows.find((row) => row.title === "Switch On Mood")?.defaultData).toMatchObject({ enumGuid: MOOD });
+    await service.closeProject();
+  });
+
+  it("collects the generated Class and Enum from their in-memory root for Play and for an exported game", async () => {
+    const { service, storage } = await talkProject();
+    const loaded = (await service.loadCurrentProject()).document;
+    // Packaging enables what the project's own settings enable.
+    const project = { ...loaded, settings: { ...loaded.settings, extensionOverrides: { talk: { enabled: true } } } };
+    await service.extensions.refresh(undefined, true);
+    // A Chatter extends Talker; a placed Stage actor holds a Talker, which holds a Mood.
+    await service.saveDocument("graph", "assets/Chatter.class.hasset", { nodes: [], edges: [] }, { parentClass: "Talker" });
+    await service.saveDocument("graph", "assets/Stage.class.hasset", {
+      nodes: [], edges: [], members: [{ id: "talker", kind: "variable", name: "Talker", typeId: "object", typeClassId: "Talker" }],
+    }, { parentClass: "Actor" });
+    const scenePath = project.scenes[0]!;
+    const scene = await service.loadDocument("scene", scenePath) as SerializedScene;
+    await service.saveDocument("scene", scenePath, { ...scene, actors: [...scene.actors, {
+      id: "stage", name: "Stage", classId: "Stage", parentId: null, folderId: null, visible: true, locked: false,
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [],
+    }] });
+    void storage;
+
+    const registry = service.registry!;
+    const chatter = registry.getByPath("assets/Chatter.class.hasset")!.header.guid;
+    const prepared = await acquirePlayAssetSources({
+      registry, project, createScope: (owner) => service.createAssetLoadScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }),
+    }, [chatter], { consumer: "Chatter", signal: new AbortController().signal });
+    try {
+      expect([...prepared.required]).toEqual(expect.arrayContaining([TALKER, MOOD]));
+    } finally {
+      prepared.release();
+    }
+
+    const trusted = Object.create(service, {
+      extensions: { value: Object.create(service.extensions, { assertTrustGatedNodesAllowed: { value: () => {} } }) },
+    }) as ProjectService;
+    const exported = await exportProjectGameArtifact(trusted, project, {
+      platform: "web", previewBuild: true, scalability: defaultScalabilitySettings(),
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!exported.ok) throw new Error(exported.error);
+    const shipped = exported.value.manifest.assets;
+    expect(shipped.map((entry) => entry.guid)).toEqual(expect.arrayContaining([TALKER, MOOD]));
+    expect(shipped.find((entry) => entry.type === "CompiledScript" && entry.classId === "Talker")).toBeDefined();
+    expect(parseGameManifest(new TextDecoder().decode(exported.value.files.get(GAME_MANIFEST_FILE))).extensionLibraries?.[0]?.classes)
+      .toEqual([expect.objectContaining({ id: "Talker" })]);
+    await service.closeProject();
+  }, 120_000);
 });
 
 describe("Discord Rich Presence", () => {

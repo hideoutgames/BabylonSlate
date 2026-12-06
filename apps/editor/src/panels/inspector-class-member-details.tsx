@@ -23,7 +23,6 @@ import {
   assetRowIdentity,
   classRowIdentity,
   selectedPickerIdentity,
-  ASSET_REF_PICKER_TYPES,
   type ClassPickerEntry,
   type DelegateSignatureEntry,
   type DocumentationGuide,
@@ -54,6 +53,8 @@ import {
   type CommittedPinRowIds,
 } from "./inspector-member-rows";
 import { FunctionPinListEditors } from "./inspector-function-pins";
+import { assetRefPickerItems, assetRefTypeLabel, offersAssetLoadingPolicy } from "../lib/asset-ref-picker-types";
+import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 
 /** The guide each member kind's settings rows open (Open Documentation); events have no details here. */
 const MEMBER_GUIDES: Readonly<Record<GraphClassMemberKind, DocumentationGuide | null>> = {
@@ -103,7 +104,7 @@ function ClassMemberRows({
   enumMembers: Record<string, string[]>;
   /** This document's class id, so renames and signature edits reach only its own Calls. */
   classId?: string;
-  /** Whether Spawn Actor can spawn this Class (an Actor), so its variables offer Expose On Spawn. */
+  /** Whether Spawn Actor or Create Object can make this Class, so its variables offer Expose On Spawn. */
   spawnable?: boolean;
   /** Event Dispatchers a Delegate type can take its signature from. */
   delegateSignatures?: readonly DelegateSignatureEntry[];
@@ -122,6 +123,7 @@ function ClassMemberRows({
     field: "value" | "key";
   } | null>(null);
   const [pinRowIds, setPinRowIds] = useState<CommittedPinRowIds | null>(null);
+  const extensionAssetTypes = useExtensionAssetTypes();
   const commit = (patch: Partial<GraphClassMember>) => {
     onChange(patchClassMember(graph, member.id, patch, classId));
   };
@@ -191,8 +193,8 @@ function ClassMemberRows({
         patch.typeClassId = next.typeClassId;
         patch.signature = (next.signature ?? []).map((input) => ({ ...input }));
       }
-      // Loading only applies to asset and Class references.
-      if (member.loading && !carriesLoadingPolicy(patch)) patch.loading = undefined;
+      // Loading only applies to asset and Class references, never to an extension asset type's.
+      if (member.loading && (!carriesLoadingPolicy(patch) || !offersAssetLoadingPolicy(patch))) patch.loading = undefined;
       if (member.unit) Object.assign(patch, unitPatchForType(next.typeId));
       if (
         typeChanged ||
@@ -243,7 +245,7 @@ function ClassMemberRows({
               onChange: (name) => commit({ name }),
             },
             categoryRow,
-            // A function's local variable is never set from outside, nor a variable of a Class no spawn node spawns.
+            // A function's local variable is never set from outside, nor a variable of a Class no spawn or create node makes.
             ...(member.functionId || !spawnable
               ? []
               : [
@@ -251,7 +253,7 @@ function ClassMemberRows({
                     id: "exposeOnSpawn",
                     kind: "boolean" as const,
                     label: "Expose On Spawn",
-                    description: "Spawn Actor and Spawn Actor Deferred show an input for it when this Class is picked.",
+                    description: "Spawn Actor and Create Object show an input for it when this Class is picked.",
                     value: member.exposeOnSpawn === true,
                     onChange: (exposeOnSpawn: boolean) =>
                       commit({ exposeOnSpawn: exposeOnSpawn ? true : undefined }),
@@ -315,11 +317,7 @@ function ClassMemberRows({
             <FieldLabel>Asset Type</FieldLabel>
             <SearchDropdown
               title="Asset Type"
-              items={ASSET_REF_PICKER_TYPES.map((assetType) => ({
-                id: assetType,
-                label: assetType,
-                description: "Asset",
-              }))}
+              items={assetRefPickerItems(extensionAssetTypes)}
               onSelect={(id) => {
                 const allowed = new Set(variableAssetPickerAllowedTypes(id));
                 const guid =
@@ -335,7 +333,11 @@ function ClassMemberRows({
                     : listed && allowed.has(listed.type)
                       ? member.defaultValue
                       : "";
-                commit({ typeClassId: id, defaultValue: keep });
+                // An extension asset ships inside its library, so it is never loaded Hard.
+                commit({
+                  typeClassId: id, defaultValue: keep,
+                  ...(member.loading && !offersAssetLoadingPolicy({ ...member, typeClassId: id }) ? { loading: undefined } : {}),
+                });
               }}
               data-testid="inspector-member-asset-type-picker"
             >
@@ -347,7 +349,7 @@ function ClassMemberRows({
               >
                 {selectedPickerIdentity(
                   typeClassId
-                    ? { displayLabel: typeClassId, displayType: "Asset" }
+                    ? { displayLabel: assetRefTypeLabel(typeClassId, extensionAssetTypes), displayType: "Asset" }
                     : { displayLabel: undefined },
                   "Pick type",
                 )}
@@ -356,7 +358,8 @@ function ClassMemberRows({
           </Field>
         ) : null}
         {!member.functionId &&
-        carriesLoadingPolicy({ typeId, container, keyTypeId: member.keyTypeId }) ? (
+        carriesLoadingPolicy({ typeId, container, keyTypeId: member.keyTypeId }) &&
+        offersAssetLoadingPolicy({ ...member, typeId, container }) ? (
           <AssetLoadingField
             value={member.loading}
             onChange={(policy) =>
@@ -720,6 +723,7 @@ function ClassMemberRows({
           classEntries={classEntries}
           typeAssets={typeAssets}
           delegateSignatures={delegateSignatures.filter((entry) => !entry.id.endsWith(`::${member.name}`))}
+          assetTypes={assetRefPickerItems(extensionAssetTypes)}
           itemLabel="Input"
           testIdPrefix="class-dispatcher-in"
           data-testid="inspector-dispatcher-inputs"

@@ -80,6 +80,8 @@ import type { InspectorCatalogs } from "./use-inspector-catalogs";
 import { wiredTargets } from "../lib/reroute-wires";
 import { MATH_EXPRESSION_NODE_ID } from "@haptic/scripting";
 import { MathExpressionDetails } from "./inspector-math-expression";
+import { assetRefPickerItems } from "../lib/asset-ref-picker-types";
+import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 
 
 /** Command parameter row ids from the last commit, as for member pins. */
@@ -183,6 +185,7 @@ export function GraphNodeDetails({
 }: GraphNodeDetailsProps) {
   const { dataAssets, objectClassEntries, typeAssets } = catalogs;
   const { assetRegistry, registryEpoch } = useRegistryState();
+  const extensionAssetTypes = useExtensionAssetTypes();
   const { entries: tags } = useTags();
   // A Timeline Proxy node's clip asset, from its header or its open tab.
   const clipDocuments = useOpenDocumentsOfKinds(TIMELINE_CLIP_DOCUMENT_KINDS);
@@ -512,6 +515,7 @@ export function GraphNodeDetails({
             classEntries={objectClassEntries}
             typeAssets={typeAssets}
             delegateSignatures={delegateSignatures}
+            assetTypes={assetRefPickerItems(extensionAssetTypes)}
             itemLabel="Output"
             testIdPrefix="event-out"
             data-testid="inspector-event-outputs"

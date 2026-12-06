@@ -455,8 +455,9 @@ export interface GraphClassMember {
   /** Function that overrides a parent-class function. */
   overrides?: GraphClassMemberOverrides;
   /**
-   * A Code class's `async` method: its Calls wait for it, as for a function with a latent node, and its Return Value
-   * is the settled value. Only Code headers set it; a graph function's waiting comes from its own nodes.
+   * A function its Calls wait for, as for a function with a latent node, whose Return Value is the settled value: a
+   * Code class's `async` method, or an extension class's latent function. A graph function's waiting otherwise comes
+   * from its own nodes.
    */
   async?: true;
   /** Prefab component id when this is a virtual object-ref for that component. */
@@ -480,6 +481,17 @@ export interface GraphClassMember {
    * Begin Play. Missing is off; never stored as false.
    */
   exposeOnSpawn?: true;
+  /**
+   * Expose On Spawn variables only: the node that creates the object must set
+   * the input, so an empty, unwired one is an error. Missing is off; never
+   * stored as false.
+   */
+  required?: true;
+  /**
+   * Event Dispatchers only: game code fires it (an extension class's event),
+   * so graphs Bind to it but never Call it. Missing is off; never stored as false.
+   */
+  external?: true;
 }
 
 export interface SerializedGraph {

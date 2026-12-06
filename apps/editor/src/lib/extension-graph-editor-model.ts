@@ -34,14 +34,29 @@ export function extensionPinCanvasType(pin: ExtensionGraphPin, graphType: Extens
   return { kind: pin.type ?? "wildcard" };
 }
 
-function canvasPins(pins: readonly ExtensionGraphPin[], graphType: ExtensionGraphTypeContribution): SerializedPin[] {
+/** Longest exec output name a node shows; pin names never wrap, so a long choice would widen its node without limit. */
+const EXEC_OUTPUT_NAME_LIMIT = 32;
+
+function execOutputName(name: string): string {
+  const chars = [...name];
+  return chars.length > EXEC_OUTPUT_NAME_LIMIT ? `${chars.slice(0, EXEC_OUTPUT_NAME_LIMIT - 1).join("")}…` : name;
+}
+
+function canvasPins(
+  pins: readonly ExtensionGraphPin[],
+  type: ExtensionGraphNodeContribution,
+  graphType: ExtensionGraphTypeContribution,
+): SerializedPin[] {
+  // A dynamic exec output (`<field>.<item id>`) is named by the user's list item text, shown as written.
+  const dynamic = type.dynamicExecOutputs ? `${type.dynamicExecOutputs.field}.` : null;
   return pins.map((pin): SerializedPin => ({
     id: pin.id,
-    name: pin.name,
+    name: pin.kind === "exec" && pin.direction === "out" ? execOutputName(pin.name) : pin.name,
     kind: pin.kind,
     direction: pin.direction,
     type: extensionPinCanvasType(pin, graphType),
     ...(pin.default !== undefined ? { defaultValue: pin.default } : {}),
+    ...(dynamic && pin.kind === "exec" && pin.direction === "out" && pin.id.startsWith(dynamic) ? { literalLabel: true } : {}),
   }));
 }
 
@@ -65,7 +80,13 @@ function unknownNodePins(node: ExtensionGraphNode, document: ExtensionGraphDocum
   return [...pins.values()];
 }
 
-/** The document as canvas data, with each node's pins, title, header colour and kind flags stamped on. */
+/** A node type's header: its engine role (`__role`, coloured as engine nodes of that role) or its own hex colour. */
+function headerData(type: ExtensionGraphNodeContribution): { __role: string } | { __headerColor: string } | Record<string, never> {
+  if (type.role) return { __role: type.role };
+  return type.color ? { __headerColor: type.color } : {};
+}
+
+/** The document as canvas data, with each node's pins, title, header role or colour and kind flags stamped on. */
 export function extensionGraphToSerialized(document: ExtensionGraphDocument, graphType: ExtensionGraphTypeContribution): GraphDocument {
   const types = new Map(graphType.nodes.map((node) => [node.id, node]));
   return {
@@ -84,12 +105,12 @@ export function extensionGraphToSerialized(document: ExtensionGraphDocument, gra
           ...defaults,
           __nodeType: node.type,
           [EXTENSION_GRAPH_FIELDS_KEY]: node.fields,
-          __pins: type ? canvasPins(extensionGraphNodePins(type, node.fields), graphType) : unknownNodePins(node, document),
+          __pins: type ? canvasPins(extensionGraphNodePins(type, node.fields), type, graphType) : unknownNodePins(node, document),
           title: type ? extensionGraphNodeTitle(type, node.fields) : `Unknown Node: ${node.type}`,
           __category: type?.category ?? "",
           __pure: type?.pure === true,
           __latent: type?.latent === true,
-          ...(type?.color ? { __headerColor: type.color } : {}),
+          ...(type ? headerData(type) : {}),
         },
       };
     }),
@@ -155,8 +176,8 @@ export function extensionGraphPaletteNodes(graphType: ExtensionGraphTypeContribu
       pure: node.pure,
       latent: node.latent,
       ...(node.color ? { headerColor: node.color } : {}),
-      pins: canvasPins(extensionGraphNodePins(node, fields), graphType),
-      defaultData: { [EXTENSION_GRAPH_FIELDS_KEY]: fields, ...(node.color ? { __headerColor: node.color } : {}) },
+      pins: canvasPins(extensionGraphNodePins(node, fields), node, graphType),
+      defaultData: { [EXTENSION_GRAPH_FIELDS_KEY]: fields, ...headerData(node) },
     };
   });
   return [...rows, EXTENSION_GRAPH_REROUTE_PALETTE_NODE];

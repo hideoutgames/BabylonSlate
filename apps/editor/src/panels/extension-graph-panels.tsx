@@ -91,7 +91,7 @@ function ExtensionGraphCanvas({ asset }: { asset: ExtensionGraphEditingAsset }) 
     const type = types.get(String(data.__nodeType ?? ""));
     if (!type?.body) return null;
     const fields = isFieldRecord(data[EXTENSION_GRAPH_FIELDS_KEY]) ? data[EXTENSION_GRAPH_FIELDS_KEY] : {};
-    return <div className="max-w-88 border-t px-3 py-2 text-xs" data-testid={`extension-graph-node-body-${nodeId}`}>
+    return <div className="w-88 border-t px-4 py-2.5 text-sm leading-snug" data-testid={`extension-graph-node-body-${nodeId}`}>
       <ExtensionNodeBodySlot extensionGuid={graphType.extensionGuid} bodyId={type.body} nodeId={nodeId} type={type.id} fields={fields} readOnly={readOnly} />
     </div>;
   }, [graphType.extensionGuid, readOnly, types]);

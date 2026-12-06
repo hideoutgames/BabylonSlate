@@ -859,6 +859,22 @@ describe("node header", () => {
     expect(header("dark").querySelector('[data-node-kind="namedReroute"]')).not.toBeNull();
   });
 
+  it("heads a node with the role its host chose, and derives the role when the value names none", async () => {
+    const graph: GraphDocument = {
+      nodes: [
+        { id: "chosen", type: "dialogue.say", position: { x: 0, y: 0 }, data: { title: "Say", __latent: true, __role: "flow", __pins: logPins } },
+        { id: "unknown", type: "dialogue.say", position: { x: 0, y: 300 }, data: { title: "Say", __latent: true, __role: "loud", __pins: logPins } },
+      ],
+      edges: [],
+    };
+    const { container } = renderGraph({ initialGraph: graph });
+    const shell = (id: string) => container.querySelector(`.react-flow__node[data-id="${id}"] [data-node-role]`) as HTMLElement;
+    await waitFor(() => expect(shell("chosen")).not.toBeNull());
+    expect(shell("chosen").dataset.nodeRole).toBe("flow");
+    expect(shell("chosen").querySelector("[data-node-title]")!.classList.contains("bg-node-flow")).toBe(true);
+    expect(shell("unknown").dataset.nodeRole).toBe("latent");
+  });
+
   it("renames inline: Enter commits the new name, Escape cancels", async () => {
     const onNodeRenameCommit = vi.fn();
     const onNodeRenameCancel = vi.fn();

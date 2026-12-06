@@ -1,5 +1,6 @@
 import { EXEC, classRef, objectRef, pin, type NodeDefinition } from "@haptic/scripting";
 import { pinDefaultClassId } from "./selector-typed-output";
+import { spawnVariablePin, spawnVariableRows, spawnVariableValues } from "./actor";
 
 export const CREATE_OBJECT_NODE_ID = "object.create";
 const COLLECT_GARBAGE_NODE_ID = "object.collectGarbage";
@@ -10,15 +11,18 @@ export const objectNodes: NodeDefinition[] = [
     id: CREATE_OBJECT_NODE_ID,
     title: "Create Object",
     category: "object",
-    // The Class picked on the node (`default:class`) types Object, or the Class wired in, as Cast does.
+    // The Class picked on the node (`default:class`) types Object, or the Class wired in, as Cast does. A picked
+    // Class adds one input per Expose On Spawn variable (`spawnVariables`), set before its On Init runs.
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       pin("class", "Class", "in", classRef("Object")),
+      ...spawnVariableRows(properties).map(spawnVariablePin),
       pin("object", "Object", "out", objectRef(pinDefaultClassId(properties, "class", "Object"))),
     ],
     codegen: (ctx) => {
-      ctx.emit(`${ctx.output("object")} = ctx.createObject(${ctx.input("class")});`);
+      const values = spawnVariableValues(ctx);
+      ctx.emit(`${ctx.output("object")} = ctx.createObject(${[ctx.input("class"), ...(values ? [values] : [])].join(", ")});`);
     },
   },
   {

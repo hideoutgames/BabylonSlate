@@ -3335,6 +3335,29 @@ describe("GraphEditor", () => {
     });
   });
 
+  it("shows a literalLabel pin's name as written, and Title Cases the others", () => {
+    const exec = { kind: "exec" } as const;
+    const choice = {
+      id: "choice",
+      type: "extension.choice",
+      position: { x: 0, y: 0 },
+      data: {
+        title: "Choice",
+        __nodeType: "extension.choice",
+        __pins: [
+          { id: "execIn", name: "exec", kind: "exec", direction: "in", type: exec },
+          { id: "timeout", name: "timed out", kind: "exec", direction: "out", type: exec },
+          { id: "choices.a", name: "Of course, show me where it is", kind: "exec", direction: "out", type: exec, literalLabel: true },
+        ],
+      },
+    };
+    const { container } = render(<GraphEditor initialGraph={{ nodes: [choice], edges: [] }} />);
+    const label = (name: string) => container.querySelector(`[data-id="choice"] [data-pin-label="${name}"]`)?.textContent;
+    expect(label("Of course, show me where it is")).toBe("Of course, show me where it is");
+    expect(container.querySelector('[data-id="choice"] [data-handleid="choices.a"]')?.getAttribute("aria-label")).toBe("Of course, show me where it is");
+    expect(label("timed out")).toBe("Timed Out");
+  });
+
   it("renders Get Variable as a type-colored pill without a title bar", () => {
     const graph: GraphDocument = {
       nodes: [

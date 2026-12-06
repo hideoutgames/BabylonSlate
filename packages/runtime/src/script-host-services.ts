@@ -270,8 +270,8 @@ export interface ScriptHostServices {
   /** Play Slot Animation's waits: true once the play blends out, or for `completed` once it has played through. */
   waitSlotAnimation?(handle: number, phase: "blendOut" | "completed", owner?: EngineObject | null): PromiseLike<boolean> | boolean;
   spawnActor?(classId: string, transform?: unknown, owner?: EngineObject | null): Actor | null;
-  /** Create Object: a collectable instance of a plain Object class, or null. */
-  createObject?(classId: string): EngineObject | null;
+  /** Create Object: a collectable instance of a plain Object class, or null. `values` (Expose On Spawn inputs) are set before its On Init. */
+  createObject?(classId: string, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: request a collection pass at the end of the tick. */
   collectGarbage?(): void;
   /**
