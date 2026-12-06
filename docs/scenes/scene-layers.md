@@ -67,7 +67,7 @@ The frame is saved with the Class and only changes the editor view; it does not 
 - At the same Z-Order, the **Outliner** decides. An actor draws beneath its child actors, and an actor higher in the list draws beneath the ones after it, with all their children.
 - On one actor, components draw in the order the **Inspector** lists them: an earlier component draws beneath a later one, and every component draws beneath the actor's child actors.
 - This holds whatever the elements draw: an opaque image, a cut-out icon, a translucent Material or text. A form control's or joystick's own parts keep their order inside it.
-- A Sprite on a layer follows the same rules: Z-Order and the **Outliner** decide before its **Sorting Layer** and **Order In Layer**.
+- A Sprite's **Sorting Layer** picks its band. On **Background** it draws among the 2D elements by these rules, and its **Order In Layer** never moves it past them. On **Default** or a later Sorting Layer it draws above every 2D element of the layer, ordered among such sprites by Sorting Layer, then Order In Layer, as in a scene ([Sprite](../components/sprite.md)).
 
 So a backdrop needs no Z-Order of its own: make it the parent of what it backs, an earlier component on the same actor, or an actor above it in the **Outliner**. Selecting with a tap in the viewport picks the element that draws on top.
 

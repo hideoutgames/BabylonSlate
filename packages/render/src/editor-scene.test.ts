@@ -61,6 +61,7 @@ import {
   isEditorActorOrigin,
 } from "./scene-loader";
 import { RENDERING_GROUP } from "./sorting";
+import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
 
@@ -1083,6 +1084,24 @@ describe("EditorSceneSync", () => {
     expect(sync.meshForActor("sprite")!.alphaIndex).not.toBe(originalOrder);
     sync.setMeshAssets({ sortingLayers: [] });
     expect(sync.meshForActor("sprite")!.alphaIndex).toBe(originalOrder);
+  });
+
+  it("draws Sprites in a Scene Layer view in the bands Play draws them in: Background with the 2D elements, Default above", () => {
+    const { scene } = createHandle();
+    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.world);
+    const sync = new EditorSceneSync(scene);
+    const sprite = (id: string, sortingLayer: string) => createActor(id, id, { classId: "SceneLayerActor",
+      components: [{ id: "visual", classId: "SpriteComponent", properties: { sortingLayer, orderInLayer: 3 } }] });
+    const panel = createActor("panel", "Panel", { classId: "SceneLayerActor", components: [{ id: "quad", classId: "2DTextureComponent", properties: {} }] });
+    const layers = ["back", "default", "front", "ui"].map((id, index) => sprite(id, ["Background", "Default", "Foreground", "UI"][index]!));
+    sync.apply(sceneWith([panel, ...layers]));
+    const group = (id: string) => sync.visualMeshesForActor(id)[0]!.renderingGroupId;
+    expect([group("panel"), group("back"), group("default"), group("front"), group("ui")]).toEqual([
+      RENDERING_GROUP.world, RENDERING_GROUP.world, RENDERING_GROUP.foreground, RENDERING_GROUP.foreground, RENDERING_GROUP.ui,
+    ]);
+    // Applied again (an edit), the bands stay where they are.
+    sync.apply(sceneWith([structuredClone(panel), ...layers.map((actor) => structuredClone(actor))]));
+    expect([group("back"), group("default")]).toEqual([RENDERING_GROUP.world, RENDERING_GROUP.foreground]);
   });
 
   it("rebuilds meshes when setMeshAssets payloads actually change", () => {
