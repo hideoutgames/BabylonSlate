@@ -233,6 +233,20 @@ describe("asset diffs", () => {
     expect(view.counts).toEqual({ added: 1, removed: 1, changed: 2 });
   });
 
+  it("names a Material math input's converted type by the pin, Float where none is stored", async () => {
+    const material = (properties: Record<string, unknown>) => ({
+      name: "Water", domain: "surface", shadingModel: "pbr", blendMode: "opaque", twoSided: false, edges: [],
+      nodes: [{ id: "mul", type: "math.multiply", position: { x: 0, y: 0 }, properties }],
+    });
+    const view = (await diff(
+      await asset("Material", { document: material({ "default:b": [2] }) }),
+      await asset("Material", { document: material({ "pinType:b": "vec3", "default:b": [2, 2, 2] }) }),
+    )).view as GraphDiff;
+    const multiply = view.sections[0]!.nodes[0]!;
+    expect(multiply.fields.map((row) => [row.label, row.base, row.compare])).toEqual([["B Type", "Float", "Vector3"]]);
+    expect(multiply.pins).toEqual([{ id: "b", name: "B", base: "2", compare: "2, 2, 2" }]);
+  });
+
   it("titles Named Reroutes by their declaration's name, and a usage whose declaration is gone by its node", async () => {
     const node = (id: string, type: string, properties: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, properties });
     const material = (nodes: unknown[]) => ({ name: "Water", domain: "surface", shadingModel: "pbr", blendMode: "opaque", twoSided: false, nodes, edges: [] });

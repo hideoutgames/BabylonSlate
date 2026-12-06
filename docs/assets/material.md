@@ -31,6 +31,14 @@ While a node is previewed:
 
 To return to the Material, choose **Stop Previewing** in the bar, or **Stop Previewing Node** from the menu of the previewed node or the output node. Deleting the previewed node also stops it. Previewing a node does not change the Material: it is not saved and is not an undo step. Texture outputs cannot be previewed, and Material Functions, which have no Preview, do not offer **Preview Node**.
 
+## Pin types
+
+Each pin is coloured and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
+
+- Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees To Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type. A Float fills every channel of a wider value, and a shorter vector fills its missing channels with 1.
+- An unconnected math input is a **Float** until you convert it. To give it a vector value, right-click the pin and choose **Convert Pin**, then **Float**, **Vector2**, **Vector3** or **Vector4**. The pin's colour and its fields in the **Inspector** follow the new type, and its value keeps what it can: a Float 2 becomes (2, 2, 2) as a Vector3, and a Vector3 (1, 2, 3) becomes 1 as a Float. Converting is one undo step.
+- Converting never changes wires: any number still connects to any numeric pin. A connected input takes the node's type, and the type you chose applies again when you disconnect it. Connected inputs, outputs and the declared inputs of **Custom GLSL** and Material Function nodes do not offer **Convert Pin**.
+
 ## Named Reroutes
 
 A Named Reroute carries a value across the graph by name instead of by a long wire.
