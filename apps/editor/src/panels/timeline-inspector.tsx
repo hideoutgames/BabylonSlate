@@ -14,6 +14,7 @@ import {
 import {
   PanelFrame,
   PinListEditor,
+  DocumentationOwnerContext,
   PropertyGrid,
   frameAt,
   keyRefFromId,
@@ -28,6 +29,7 @@ import { useTimelineClip, useTimelinePropertyContext } from "../context/use-time
 import { sceneActorDisplayNames } from "../lib/scene-actor-names";
 import { timelineInterpolationOptions } from "../lib/timeline-interpolation";
 import { useProjectCustomEasingCurves } from "../lib/use-custom-easing-curves";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { formatTimelineValue, timelinePropertyLabels, timelineTrackLabel } from "../lib/timeline-rows";
 import { renameClip } from "../lib/timeline-clip-edits";
 import { useTimelinePlayheadTime, type TimelinePlayhead } from "../lib/timeline-playhead";
@@ -327,7 +329,7 @@ export function TimelineInspectorContent({ showClip = true }: { showClip?: boole
     });
   }
 
-  return <div className="flex flex-col gap-3 pb-4" data-testid="timeline-inspector">
+  return <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.timeline}><div className="flex flex-col gap-3 pb-4" data-testid="timeline-inspector">
     {grids.map((grid) => <div key={grid.testId} className="flex flex-col gap-2">
       <PropertyGrid title={grid.title} rows={grid.rows} data-testid={grid.testId} />
       {grid.after}
@@ -335,5 +337,5 @@ export function TimelineInspectorContent({ showClip = true }: { showClip?: boole
     {showClip && selectedCount === 0 && !tools.timelineRowId ? (
       <p className="px-2 text-xs text-muted-foreground">Select a key or track in the Timeline to edit it here.</p>
     ) : null}
-  </div>;
+  </div></DocumentationOwnerContext.Provider>;
 }

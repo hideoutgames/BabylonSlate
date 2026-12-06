@@ -67,6 +67,15 @@ While the Simulation is paused, a separate group of debugging controls sits to t
 
 The editor camera you move in **Edit** does not change the game camera. Authored documents stay read-only until you stop.
 
+### Simulation Inspector
+
+While a Simulation runs, the simulated scene's **Inspector** shows the runtime object you select in the **Outliner** or, in **Edit**, in the viewport: its **Local Transform**, then its properties and variables, and for a component the parameters of its Material or particle system. **Search Runtime Properties** filters them; a long list shows one page at a time.
+
+- An edit changes the running game at once. The line under the field reads **Pending…**, then **Applied**, or says why it failed.
+- A property marked **Restart Required** only takes a new value in a new session, and a **Read-only** one cannot be changed.
+- Pause before placing a moving actor, so gameplay does not overwrite its pose.
+- **Inspect Value** shows the items of an array or map as they were when you chose it.
+
 ### Pause on errors
 
 When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
