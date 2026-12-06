@@ -24,6 +24,7 @@ import {
   normalizeInputAssetPayload,
   assetTypeForDocumentKind,
   createDefaultScene,
+  createEmptyScene,
   projectSceneCameraFraming,
   createEmptyLayouts,
   createEmptyProject,
@@ -1434,12 +1435,10 @@ export class ProjectService {
     this.projectPlugins.setOverrides(document.settings.pluginOverrides ?? {});
     const graph = createDefaultLogicGraphSerialized();
     // A Pixel Art Optimized project's scene frames its design resolution at one design pixel per texel.
-    const scene = createDefaultScene(kind === "2d" ? "2d" : "3d", projectSceneCameraFraming(document.settings));
-    if (kind === "blank") {
-      scene.actors = [];
-      scene.settings.environmentSource = "none";
-      scene.settings.defaultCameraActorId = null;
-    }
+    const framing = projectSceneCameraFraming(document.settings);
+    const scene = kind === "blank"
+      ? createEmptyScene("3d", framing)
+      : createDefaultScene(kind === "2d" ? "2d" : "3d", framing);
     await this.storage.mkdir("assets/.blobs", true);
     await this.storage.mkdir("plugins", true);
     await this.saveDocument("scene", MAIN_SCENE_FILE, scene);

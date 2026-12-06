@@ -75,6 +75,24 @@ describe("ProjectService lifecycle", () => {
     expect(new Set(percents).size).toBe(percents.length);
   });
 
+  it("starts a Blank project's main scene empty on a black background, and a Basic 3D one with its starter content", async () => {
+    const blank = new ProjectService(new MemoryStorageAdapter("documents"));
+    await blank.createEmptyProject("Blank Scene", { kind: "blank" });
+    const empty = await blank.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    expect(empty.viewportMode).toBe("3d");
+    expect(empty.actors).toEqual([]);
+    expect(empty.settings).toMatchObject({ environmentSource: "none", environmentColor: [0, 0, 0], defaultCameraActorId: null });
+    await blank.closeProject();
+
+    const basic = new ProjectService(new MemoryStorageAdapter("documents"));
+    await basic.createEmptyProject("Basic Scene", { kind: "empty" });
+    const starter = await basic.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    expect(starter.actors.length).toBeGreaterThan(0);
+    expect(starter.settings.environmentSource).toBe("skybox");
+    expect(starter.settings.defaultCameraActorId).not.toBeNull();
+    await basic.closeProject();
+  });
+
   it("blocks every exposed project writer while keeping authoring reads and derived storage available", async () => {
     const storage = new MemoryStorageAdapter("documents");
     const service = new ProjectService(storage);

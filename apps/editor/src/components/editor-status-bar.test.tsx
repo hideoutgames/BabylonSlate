@@ -63,6 +63,12 @@ describe("EditorStatusBar", () => {
     expect(screen.queryByTestId("status-source-control")).toBeNull();
   });
 
+  it("reads All Changes Saved after an auto-save, as after a manual save", () => {
+    state.autoSaveStatus = { state: "saved" };
+    render(<EditorStatusBar />);
+    expect(screen.getByRole("status").textContent).toBe("All Changes Saved");
+  });
+
   it.each([null, { state: "saved" as const }])("never reads saved while edits wait for Recover or Discard (auto-save %j)", (autoSaveStatus) => {
     state.recoveryAvailable = true;
     state.autoSaveStatus = autoSaveStatus;
@@ -101,6 +107,16 @@ describe("EditorStatusBar", () => {
       expect(screen.getByRole("status").textContent).toBe("Saved");
       fireEvent.click(within(bar).getByTestId("status-source-control-changes"));
       expect(state.setActiveDocument).toHaveBeenCalledWith("source-control");
+    });
+
+    it("titles the small Saved All Changes Saved after an auto-save", async () => {
+      const { service } = await integratedSync();
+      state.sync = service;
+      state.autoSaveStatus = { state: "saved" };
+      renderIntegrated();
+      const status = screen.getByRole("status");
+      expect(status.textContent).toBe("Saved");
+      expect(status.getAttribute("title")).toBe("All Changes Saved");
     });
 
     it("keeps a save problem on the right", async () => {
