@@ -594,6 +594,8 @@ function initializeEngine(
     errorsCleared: boolean;
     /** Restarts the loading deadline (progress that is not a compile: a starting-state frame). */
     restart?: () => void;
+    /** The deadline found the view unable to present (hidden or resizing): its first frame once shown starts a full one. */
+    waitedUnshown: boolean;
   };
   const pendingPresentations = new Map<string, PendingPresentation>();
   /**
@@ -889,6 +891,14 @@ function initializeEngine(
       // (the water scene copy is off at that size) and compiles the variants it then draws. Direct
       // presentation does not count such a view either.
       const noLayout = !locked && !viewCanvasHasLayoutBox(canvas);
+      if (!noLayout && scheduler.canPresentLoadingFrame()) {
+        // Shown again: a first frame whose deadline found the view hidden gets a full budget from now.
+        for (const pending of pendingPresentations.values()) {
+          if (!pending.waitedUnshown) continue;
+          pending.waitedUnshown = false;
+          pending.restart?.();
+        }
+      }
       if (noLayout) laidOut = false;
       else if (!laidOut) {
         // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
@@ -4491,9 +4501,23 @@ function initializeEngine(
       const timer = createHeldThreadTimer(
         SCENE_FIRST_FRAME_TIMEOUT_MS,
         () => { if (pendingPresentations.get(key) === pending) expirePresentation(key); },
-        (now) => !pending.completionStarted && compiles.renew(now),
+        // A view that cannot present (a Simulation behind another editor tab, a hidden page) is not late: its budget
+        // runs again in full once it is shown.
+        (now) => {
+          if (pending.completionStarted) return false;
+          if (compiles.renew(now)) return true;
+          // A hidden dock tab's canvas has no layout box before the scheduler hears it is not shown.
+          if (scheduler.canPresentLoadingFrame() && (!(registeredView || presentRtt) || viewCanvasHasLayoutBox(canvas))) {
+            // Shown since the last check without an admission to restart it (no registered view): one more budget.
+            if (!pending.waitedUnshown) return false;
+            pending.waitedUnshown = false;
+            return true;
+          }
+          pending.waitedUnshown = true;
+          return true;
+        },
       );
-      const pending: PendingPresentation = { promise, resolve, reject, timer, ready: false, attempts: 0, rendered: false, owner, submission: null, copied: false, completionStarted: false, errorsCleared: false };
+      const pending: PendingPresentation = { promise, resolve, reject, timer, ready: false, attempts: 0, rendered: false, owner, submission: null, copied: false, completionStarted: false, errorsCleared: false, waitedUnshown: false };
       pending.restart = () => {
         if (pending.completionStarted || pendingPresentations.get(key) !== pending) return;
         pending.timer.restart();
