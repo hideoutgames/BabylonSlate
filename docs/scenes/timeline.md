@@ -4,7 +4,7 @@ Timeline mode is where a Scene or Scene Layer keeps its Timeline Clips: named cl
 
 ## Open Timeline mode
 
-With a Scene or Scene Layer open, pick **Timeline** in the **Scene Mode** picker in the toolbar, or press <kbd>Shift</kbd>+<kbd>5</kbd>. **Design** returns to ordinary editing. Switching modes keeps the scene, its selection and its undo history, and each mode keeps its own window layout.
+With a Scene or Scene Layer open, pick **Timeline** in the **Scene Mode** picker in the toolbar, or press <kbd>Shift</kbd>+<kbd>5</kbd>. **Design** returns to ordinary editing. Switching modes keeps the scene, its selection and its undo history, and each mode keeps its own window layout. The viewport keeps the scene loaded and its camera where it was, so switching does not load the scene again.
 
 | Window | Shows |
 | --- | --- |

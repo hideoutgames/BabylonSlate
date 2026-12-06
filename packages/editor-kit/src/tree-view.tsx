@@ -21,6 +21,7 @@ import {
   windowedScrollTop,
   windowedSlice,
   windowedViewportHeight,
+  HIDDEN_VIEWPORT_HEIGHT,
 } from "./windowed-slice";
 
 /** Row height matches `--chrome-row` (28px). */
@@ -226,7 +227,11 @@ export function TreeView({
   });
   const extraPointerRef = useRef<ExtraPointer | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(0);
+  // `null` until measured: the first render windows by a typical height rather than mounting every row, which a
+  // large Scene's Outliner would otherwise do on each mount (a Scene mode change, a new tab). The measurement in the
+  // same commit corrects it before the first paint.
+  const [measuredViewportHeight, setViewportHeight] = useState<number | null>(null);
+  const viewportHeight = measuredViewportHeight ?? HIDDEN_VIEWPORT_HEIGHT;
   const [dropHint, setDropHint] = useState<DropHint | undefined>(undefined);
   const [activeId, setActiveId] = useState<string | null>(null);
   const indexById = useMemo(
@@ -293,8 +298,8 @@ export function TreeView({
     [selectedId, selectedIds],
   );
 
-  // jsdom and first paint report a zero-height client rect; render everything
-  // rather than nothing so tests and the first frame both see real rows.
+  // A measured zero height (jsdom, which lays nothing out) renders every row
+  // rather than nothing, so tests see real rows.
   const { firstIndex, lastIndex } = windowedSlice({
     itemCount: nodes.length,
     rowHeight,
@@ -315,7 +320,7 @@ export function TreeView({
     const element = containerRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() =>
-      setViewportHeight((previous) => windowedViewportHeight(element, previous)),
+      setViewportHeight((previous) => windowedViewportHeight(element, previous ?? 0)),
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -327,7 +332,7 @@ export function TreeView({
       !element ||
       document.activeElement !== element ||
       !activeNode ||
-      viewportHeight <= 0
+      !measuredViewportHeight
     )
       return;
     const top = activeIndex * rowHeight;
@@ -336,7 +341,7 @@ export function TreeView({
       element.scrollTop = top + rowHeight - viewportHeight;
     }
     setScrollTop(element.scrollTop);
-  }, [activeIndex, activeNode, rowHeight, viewportHeight]);
+  }, [activeIndex, activeNode, rowHeight, viewportHeight, measuredViewportHeight]);
   const guides = useMemo(() => treeGuideSegments(nodes), [nodes]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -403,7 +408,7 @@ export function TreeView({
   const measure = useCallback((element: HTMLDivElement | null) => {
     containerRef.current = element;
     if (element) {
-      setViewportHeight((previous) => windowedViewportHeight(element, previous));
+      setViewportHeight((previous) => windowedViewportHeight(element, previous ?? 0));
     }
   }, []);
 
