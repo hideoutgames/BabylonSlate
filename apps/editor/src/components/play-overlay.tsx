@@ -999,8 +999,7 @@ function PlayOverlayView({
     setInspectorOpen((open) => nextPlayInspectorOpen(open, overlayInspector));
   }, [overlayInspector]);
 
-  // A layout effect: the session starts in the commit that mounts the overlay, not after the browser paints it.
-  useLayoutEffect(() => {
+  useEffect(() => {
     const overlay = overlayRef.current;
     const canvas = canvasRef.current;
     if (!overlay || !canvas) return;
