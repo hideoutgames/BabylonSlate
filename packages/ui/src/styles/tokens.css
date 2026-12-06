@@ -238,6 +238,8 @@
     --node-anim-control: oklch(0.55 0.15 62);
     --node-dev-only-tape: oklch(0.84 0.16 90);
     --node-dev-only-stripe: oklch(0.16 0 0);
+    --node-disabled-tape: oklch(0.66 0 0);
+    --node-disabled-stripe: oklch(0.16 0 0);
     --node-editor-only-tape: oklch(0.78 0.12 210);
     --node-editor-only-stripe: oklch(0.16 0 0);
     --node-title-foreground: oklch(0.98 0.01 250);
@@ -381,6 +383,8 @@
     --node-latent: oklch(0.55 0.14 80);
     --node-dev-only-tape: oklch(0.84 0.16 90);
     --node-dev-only-stripe: oklch(0.16 0 0);
+    --node-disabled-tape: oklch(0.66 0 0);
+    --node-disabled-stripe: oklch(0.16 0 0);
     --node-editor-only-tape: oklch(0.78 0.12 210);
     --node-editor-only-stripe: oklch(0.16 0 0);
     --node-title-foreground: oklch(0.98 0.01 250);

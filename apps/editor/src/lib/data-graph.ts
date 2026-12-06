@@ -168,7 +168,8 @@ export function patchDataGraphNode(
 }
 
 /**
- * Merge `patch` into node `nodeId` of the graph the Inspector shows: function
+ * Merge `patch` into node `nodeId` of the graph the Inspector shows (a key set
+ * to undefined is removed): function
  * `functionId` when it has a graph, otherwise the Event Graph. Node ids are
  * unique per graph, not per Class, so a function node must not be looked up
  * in the Event Graph.
@@ -179,10 +180,12 @@ export function patchInspectedGraphNode(
   patch: Record<string, unknown>,
   functionId?: string | null,
 ): SerializedGraph {
-  const patchNodes = (nodes: SerializedGraph["nodes"]) => nodes.map((node) => node.id === nodeId ? {
-    ...node,
-    data: { ...node.data, ...patch },
-  } : node);
+  const patchNodes = (nodes: SerializedGraph["nodes"]) => nodes.map((node) => {
+    if (node.id !== nodeId) return node;
+    const data = { ...node.data, ...patch };
+    for (const [key, value] of Object.entries(patch)) if (value === undefined) delete data[key];
+    return { ...node, data };
+  });
   const slice = functionId ? graph.functionGraphs?.[functionId] : undefined;
   if (slice && functionId) {
     return { ...graph, functionGraphs: { ...graph.functionGraphs, [functionId]: { ...slice, nodes: patchNodes(slice.nodes) } } };

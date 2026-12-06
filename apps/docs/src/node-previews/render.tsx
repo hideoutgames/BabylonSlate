@@ -138,7 +138,6 @@ function renderScriptNode(def: ScriptNodeDefinition, pins: ReturnType<ScriptNode
     __latent: def.latent === true && def.showAsFunction !== true,
     __pins: pins,
   };
-  if (def.developmentOnlyByDefault) data.developmentOnly = true;
   if (def.editorOnly) data.__editorOnly = true;
   // The Class graph Reroute draws as the editor's knot, which hosts mark as they hydrate it.
   if (def.id === "flow.reroute") data.__reroute = true;

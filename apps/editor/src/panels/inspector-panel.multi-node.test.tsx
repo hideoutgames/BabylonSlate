@@ -132,7 +132,19 @@ describe("Inspector multi-node selection", () => {
   it("hides a section only one node type has and keeps one every node has", () => {
     renderInspector(["log-1", "add-1"]);
     expect(screen.queryByTestId("inspector-log-properties")).toBeNull();
-    expect(screen.getByTestId("property-developmentOnly")).toBeTruthy();
+    expect(screen.getByTestId("property-nodeState")).toBeTruthy();
+  });
+
+  it("shows one Node State for the selection and sets it on every node in one graph change", async () => {
+    renderInspector(["add-1", "log-1"]);
+    const row = screen.getByTestId("property-nodeState");
+    expect(row.textContent).toMatch(/^Enabled/);
+    fireEvent.click(row);
+    fireEvent.click(await screen.findByRole("option", { name: "Disabled" }));
+    const data = persistedNodeData();
+    expect(data["add-1"]!.enabledState).toBe("disabled");
+    expect(data["log-1"]!.enabledState).toBe("disabled");
+    expect(data["multiply-1"]).not.toHaveProperty("enabledState");
   });
 
   it("sets a shared value on every selected node in one graph change", () => {

@@ -64,11 +64,18 @@ const STATELESS_NODE_TYPE_IDS = new Set<string>([
   REROUTE_NODE_TYPE,
   "flow.function.input",
   "flow.function.output",
+  // An Animation Graph's states and transition rule results are read as structure, not compiled.
+  "anim.state",
+  "anim.rule.enterState",
+  "anim.rule.exitState",
 ]);
+
+/** Pose, frame and bone control nodes: `@haptic/anim-graph` evaluates them as structure, which has no skip. */
+const STATELESS_NODE_TYPE_PREFIXES = ["anim.pose.", "anim.frame.", "anim.control."] as const;
 
 /** Whether a node of this type can be disabled or made Development Only. */
 export function canSetNodeEnabledState(typeId: string): boolean {
-  return !STATELESS_NODE_TYPE_IDS.has(typeId);
+  return !STATELESS_NODE_TYPE_IDS.has(typeId) && !STATELESS_NODE_TYPE_PREFIXES.some((prefix) => typeId.startsWith(prefix));
 }
 
 export function nodeEnabledState(node: StatefulNode): NodeEnabledState {
@@ -100,6 +107,26 @@ export function isAutoDisabledNode(node: Pick<GraphNode, "properties">, hasWire:
 /** Whether any edge starts or ends at the node. */
 export function nodeHasWire(nodeId: string, edges: ReadonlyArray<Pick<GraphEdge, "sourceNodeId" | "targetNodeId">>): boolean {
   return edges.some((edge) => edge.sourceNodeId === nodeId || edge.targetNodeId === nodeId);
+}
+
+/** Ids of the nodes any edge starts or ends at: `nodeHasWire` for a whole graph at once. */
+export function wiredNodeIds(edges: ReadonlyArray<Pick<GraphEdge, "sourceNodeId" | "targetNodeId">>): Set<string> {
+  const ids = new Set<string>();
+  for (const edge of edges) {
+    ids.add(edge.sourceNodeId);
+    ids.add(edge.targetNodeId);
+  }
+  return ids;
+}
+
+/**
+ * Whether a compile skips the node: it is disabled, an auto-disabled event (`hasWire` as for
+ * `isAutoDisabledNode`, on the authored graph, so a wire to a Reroute counts), or Development Only
+ * in a release export compile (`stripDevelopmentOnly`).
+ */
+export function isSkippedNode(node: StatefulNode, hasWire: boolean, stripDevelopmentOnly: boolean): boolean {
+  const state = nodeEnabledState(node);
+  return state === "disabled" || isAutoDisabledNode(node, hasWire) || (stripDevelopmentOnly && state === "developmentOnly");
 }
 
 /**

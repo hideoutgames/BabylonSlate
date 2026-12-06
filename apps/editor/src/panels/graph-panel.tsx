@@ -86,6 +86,7 @@ import type { HydrateGraphOptions } from "../services/graph-node-refresh";
 import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
 import { mathExpressionMenuItems } from "../lib/math-expression-menu";
+import { nodeStateToggle, stateNodes, toggleNodeEnabledState, type NodeStateToggle } from "../lib/graph-node-states";
 import { classIdForGraphPath, functionGraphExportName } from "../services/script-compiler";
 import { logicGraphHostClass } from "../lib/embedded-script";
 import { ownedActorsOfScene, ownedGetDiagnostics, ownedTimelineClipDispatcherSymbols, ownedTimelineClipsOfScene, refreshOwnedGetNodes } from "../lib/owned-actor-gets";
@@ -883,6 +884,55 @@ export function GraphPanel(
     enabled: superNodeTargetId !== null,
     focusWithinRef: canvasRef,
   });
+  // Disable Node and Development Only toggle the state of every node that can have one, in the Event Graph or the
+  // open function, as one graph change: the selection for the keys, the right-clicked node's group for the menu.
+  const nodeStateSlice = activeFunctionId ? graphContent?.functionGraphs?.[activeFunctionId] : graphContent;
+  const canEditNodeStates = Boolean(doc && nodeStateSlice) && !editorReadOnly;
+  const toggleNodeStates = useCallback((nodeIds: readonly string[], target: NodeStateToggle) => {
+    const current = graphContentRef.current;
+    if (!doc || !current || editorReadOnly) return;
+    const next = toggleNodeEnabledState(current, nodeIds, target, activeFunctionId);
+    if (next) applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, next));
+  }, [activeFunctionId, doc, documentActions, documentId, editorReadOnly]);
+  const disableNodeChord = useKeybindChord("graph.toggleNodeDisabled");
+  const developmentOnlyChord = useKeybindChord("graph.toggleDevelopmentOnly");
+  // The keys act only while a selected node can have a state; otherwise the press passes.
+  const selectionHasStates = canEditNodeStates && stateNodes(nodeStateSlice!.nodes, selectedNodeIds).length > 0;
+  useKeybindCommand("graph.toggleNodeDisabled", () => toggleNodeStates(selectedNodeIds, "disabled"), {
+    enabled: selectionHasStates,
+    focusWithinRef: canvasRef,
+  });
+  useKeybindCommand("graph.toggleDevelopmentOnly", () => toggleNodeStates(selectedNodeIds, "developmentOnly"), {
+    enabled: selectionHasStates,
+    focusWithinRef: canvasRef,
+  });
+  /** The node menu's state items: none on a node that cannot have a state, or on a locked canvas. */
+  const nodeStateMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
+    if (!canEditNodeStates || !nodeStateSlice || stateNodes(nodeStateSlice.nodes, [nodeId]).length === 0) return [];
+    // A menu on an unselected node replaces the selection; on a selected node it acts on the group.
+    const targets = selectedNodeIds.includes(nodeId) ? selectedNodeIds : [nodeId];
+    const disabled = nodeStateToggle(nodeStateSlice.nodes, targets, "disabled");
+    const developmentOnly = nodeStateToggle(nodeStateSlice.nodes, targets, "developmentOnly");
+    return [
+      {
+        id: "toggle-node-disabled",
+        label: disabled?.all ? "Enable Node" : "Disable Node",
+        shortcut: disableNodeChord,
+        testId: "graph-toggle-node-disabled",
+        onSelect: () => toggleNodeStates(targets, "disabled"),
+      },
+      {
+        type: "checkbox",
+        id: "toggle-development-only",
+        label: "Development Only",
+        checked: developmentOnly?.all === true,
+        shortcut: developmentOnlyChord,
+        closeOnClick: true,
+        testId: "graph-toggle-development-only",
+        onCheckedChange: () => toggleNodeStates(targets, "developmentOnly"),
+      },
+    ];
+  }, [canEditNodeStates, developmentOnlyChord, disableNodeChord, nodeStateSlice, selectedNodeIds, toggleNodeStates]);
   // The canvas commit, for node menu actions that replace nodes (declared below the menu).
   const commitConversionRef = useRef<((next: SerializedGraph) => void) | null>(null);
   const contextMenuItemsForNode = useCallback(
@@ -907,6 +957,7 @@ export function GraphPanel(
           onSelect: () => addSuperNodeFor(nodeId),
         });
       }
+      items.push(...nodeStateMenuItems(nodeId));
       const { nodes, edges } = latestGraph.current;
       const node = nodes.find((candidate) => candidate.id === nodeId);
       const conversion = graphContent && doc
@@ -942,8 +993,8 @@ export function GraphPanel(
       // The canvas adds the breakpoint items for the whole selection.
       return withExtensions(items);
     },
-    [activeFunctionId, addSuperNodeFor, doc, documentActions, documentId, graphContent, nodeExtensionItems, pinWatch,
-      renameChord, renameEvent, selectedNodeIds, superNodeChord, superNodeStateFor, watchAsset, watchStore],
+    [activeFunctionId, addSuperNodeFor, doc, documentActions, documentId, graphContent, nodeExtensionItems, nodeStateMenuItems,
+      pinWatch, renameChord, renameEvent, selectedNodeIds, superNodeChord, superNodeStateFor, watchAsset, watchStore],
   );
 
   // In a function graph, a wire dropped on the Input or Output node's body adds a pin of its type.

@@ -50,13 +50,7 @@ describe("Draw Debug nodes", () => {
       expect(def?.developmentOnlyByDefault).toBe(true);
       expect(def?.title.startsWith("Draw Debug")).toBe(true);
       expect(
-        isDevelopmentOnlyNode({
-          id,
-          typeId: id,
-          position: { x: 0, y: 0 },
-          pins: [],
-          properties: {},
-        }),
+        isDevelopmentOnlyNode({ typeId: id, properties: {} }),
       ).toBe(true);
     }
   });
@@ -92,14 +86,14 @@ describe("Draw Debug nodes", () => {
     expect(stripped.source).not.toContain("ctx.drawDebug");
   });
 
-  it("keeps Draw Debug Line in export when Development Only is unchecked", () => {
+  it("keeps Draw Debug Line in export when it is enabled", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "draw", "debug.drawLine", { developmentOnly: false }),
+        node(registry, "draw", "debug.drawLine", { enabledState: "enabled" }),
       ],
       edges: [
         {
