@@ -177,7 +177,13 @@ describe("TextEditorWorkspace", () => {
       // The documents are shared across tests: a tab an earlier test closed may have committed to them.
       setDocuments(() => [sceneDocument("Hi ")]);
       const root = await screen.findByTestId("text-editor-workspace-editor");
-      const view = EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
+      // The workspace's host mounts before the code editor inside it has loaded.
+      const editor = await waitFor(() => {
+        const found = root.querySelector<HTMLElement>(".cm-editor");
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      const view = EditorView.findFromDOM(editor)!;
       act(() => view.dispatch({ selection: { anchor: 3 } }));
       act(() => view.contentDOM.focus());
       return view;
