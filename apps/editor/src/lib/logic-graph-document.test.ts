@@ -247,6 +247,19 @@ describe("collectClassGraphsForPalette", () => {
     ]);
   });
 
+  it("keeps array pins of functions and dispatchers through a closed Class header", () => {
+    const members = [
+      { id: "fn-1", kind: "function" as const, name: "Options", pure: true as const, pins: [
+        { name: "Options", typeId: "string", direction: "out" as const, container: "array" as const },
+      ] },
+      { id: "disp-1", kind: "dispatcher" as const, name: "On Choice", pins: [
+        { name: "Prompt", typeId: "string", direction: "in" as const },
+        { name: "Options", typeId: "string", direction: "in" as const, container: "array" as const },
+      ] },
+    ];
+    expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(classHeaderMeta({ members })))).members).toEqual(members);
+  });
+
   it("keeps required spawn inputs and external dispatchers through a closed Class header", () => {
     const members = [
       {

@@ -3,7 +3,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { carriesLoadingPolicy } from "@haptic/core";
 import { reconcileDataDefinitionDefault } from "@haptic/scripting";
 import {
-  ASSET_REF_PICKER_TYPES, AssetLoadingField, AssetPicker, ClassPicker, PanelFrame, PinListEditor,
+  AssetLoadingField, AssetPicker, ClassPicker, PanelFrame, PinListEditor,
   PropertyGrid, PropertySectionTitle, TypeColorMark, VariableTypeFields, assetRowIdentity, classRowIdentity,
   humanizePropertyLabel, pinPickerColorVar, pinPickerLabel, type PropertyRow,
 } from "@haptic/editor-kit";
@@ -11,6 +11,8 @@ import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
 import { DATA_DEFINITION_FIELD_TYPES, useDataDefinitionEditing } from "../context/data-definition-editing-context";
 import { DataValueEditor } from "../components/data-value-editor";
+import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
+import { assetRefPickerItems, offersAssetLoadingPolicy } from "../lib/asset-ref-picker-types";
 
 /** Compact field authoring; selected field settings live in the Details dock. */
 export function DataDefinitionFieldsPanel(_props: IDockviewPanelProps) {
@@ -38,6 +40,7 @@ function SelectedFieldDetails() {
   const { catalog, definition, selected, readOnly, typeAssets, patchSelected, setSelectedLoading, changeSelectedType, recursive, projectedSelected, selectedDefault, commit, issues } = useDataDefinitionEditing();
   const [classPickerOpen, setClassPickerOpen] = useState(false);
   const [typePickerOpen, setTypePickerOpen] = useState(false);
+  const extensionAssetTypes = useExtensionAssetTypes();
   if (!selected) return null;
   const pickerType = selected.typeId === "struct" && selected.typeClassId === "engine:TagContainer" ? "tagContainer" : selected.typeId;
   const typeAsset = typeAssets.find(entry => entry.guid === selected.typeClassId);
@@ -60,7 +63,9 @@ function SelectedFieldDetails() {
     });
   } else if (selected.typeId === "asset") {
     constraints.push({ id: `${controlId}:asset-type`, kind: "enum", label: "Asset Type", value: selected.typeClassId ?? "",
-      options: [{ value: "", label: "Any Asset" }, ...ASSET_REF_PICKER_TYPES.map(type => ({ value: type, label: humanizePropertyLabel(type) }))],
+      options: [{ value: "", label: "Any Asset" }, ...assetRefPickerItems(extensionAssetTypes).map(type => ({
+        value: type.id, label: type.description === "Asset" ? humanizePropertyLabel(type.id) : type.label,
+      }))],
       onChange: value => changeSelectedType({ typeClassId: value || undefined }),
     });
   }
@@ -93,7 +98,7 @@ function SelectedFieldDetails() {
       />
     </fieldset>
     {constraints.length ? <PropertyGrid rows={constraints} readOnly={readOnly} /> : null}
-    {carriesLoadingPolicy(selected) ? <div className="border-b border-border/30 px-2 py-1.5">
+    {carriesLoadingPolicy(selected) && offersAssetLoadingPolicy(selected) ? <div className="border-b border-border/30 px-2 py-1.5">
       <AssetLoadingField value={selected.loading} onChange={setSelectedLoading} disabled={readOnly} data-testid="data-definition-field-loading" />
     </div> : null}
     {recursive ? null : <>

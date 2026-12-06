@@ -985,7 +985,7 @@ type DispatcherRow = {
   name: string;
   pins: GraphClassMemberPin[];
   implicitSelf: boolean;
-  /** Engine-declared (a Timeline Clip's): only the engine fires it, so there is no Call row. */
+  /** Engine-declared (a Timeline Clip's) or external (an extension class's): only the engine or game code fires it, so there is no Call row. */
   engine?: boolean;
 };
 
@@ -1001,7 +1001,8 @@ function dispatcherRows(options?: ScriptPaletteOptions): DispatcherRow[] {
       const key = implicitSelf ? `self:${member.name}` : `${classId}:${member.name}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      rows.push({ classId, name: member.name, pins: member.pins ?? [], implicitSelf });
+      // Game code fires an extension class's events, so graphs Bind to them but never Call them.
+      rows.push({ classId, name: member.name, pins: member.pins ?? [], implicitSelf, ...(member.external ? { engine: true } : {}) });
     }
   };
   push(localClassId, options?.graph, true);

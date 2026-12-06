@@ -24,7 +24,7 @@ import {
   SOURCE_CONTROL_REF,
 } from "@haptic/core";
 import type { ProjectDocument } from "@haptic/core";
-import type { AssetLoadScope } from "@haptic/assets";
+import { isExtensionGeneratedRootId, type AssetLoadScope } from "@haptic/assets";
 import { recordDocumentDirty } from "../lib/dirty-trace";
 import { documentContentIdentity } from "../lib/document-content-identity";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
@@ -523,6 +523,11 @@ export class DocumentService {
         this.state.activeDocumentId = ref.kind;
       }
       return ref.kind;
+    }
+    // An extension's Classes and Enums are generated from its manifest: there is nothing to edit.
+    const indexed = projectService.registry?.getByPath(ref.path);
+    if (indexed && isExtensionGeneratedRootId(indexed.rootId)) {
+      throw new Error(`${indexed.header.name} is declared by an extension and has no graph to edit.`);
     }
 
     const id = documentId(ref);
