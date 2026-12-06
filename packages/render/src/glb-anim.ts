@@ -336,7 +336,7 @@ export function acquireGlbContainer(
       }
       return container;
     };
-    // Static GLB CPU blueprints already decoded on this Engine require zero decode memory or
+    // GLB CPU blueprints (rigid and node-animated models) already decoded on this Engine require zero decode memory or
     // WASM work: materialize directly without contending for cold nativePreparation slots.
     const materialized = hasEngineGlbBlueprint(scene.getEngine(), key)
       ? materializeEngineGlbBlueprint(scene, key)
@@ -349,7 +349,7 @@ export function acquireGlbContainer(
         priority,
       }, async () => {
         if (cache.disposed || created.retired) throw new Error("Model preparation cancelled");
-        // Reuse a static GLB's decoded CPU blueprint on the same Engine (e.g. Editor <-> Play)
+        // Reuse a GLB's decoded CPU blueprint on the same Engine (e.g. Editor <-> Play)
         // to skip GLB parsing and Draco/Meshopt decoding while holding zero GPU memory between Scenes.
         let container = materializeEngineGlbBlueprint(scene, key);
         if (!container) {
