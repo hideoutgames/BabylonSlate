@@ -14,6 +14,8 @@ import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+// Two device pixels per CSS pixel: the blur spreads by design pixels, whatever the device's pixel ratio.
+test.use({ deviceScaleFactor: 2 });
 
 const STRIPES_LAYER_GUID = "00000000-0000-4000-8000-000000000071";
 const BLUR_LAYER_GUID = "00000000-0000-4000-8000-000000000072";
@@ -102,10 +104,14 @@ test("A 2D Background Blur blurs the lower layer and its layer's earlier visuals
   await material(BLACK_GUID, "Black", [0, 0, 0]);
   await material(GREEN_GUID, "Green", [0, 1, 0]);
   await material(RED_GUID, "Red", [1, 0, 0]);
-  const placed = (position: [number, number], scale: [number, number]) =>
-    ({ position: [position[0], position[1], 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [scale[0], scale[1], 1] as [number, number, number] });
+  const placed = (position: [number, number], scale: [number, number], degrees = 0) => ({
+    position: [position[0], position[1], 0] as [number, number, number],
+    rotation: [0, 0, Math.sin(degrees * Math.PI / 360), Math.cos(degrees * Math.PI / 360)] as [number, number, number, number],
+    scale: [scale[0], scale[1], 1] as [number, number, number],
+  });
   const quad = (id: string, materialGuid: string): SerializedComponent => ({ id, classId: "2DMaterialComponent", properties: { materialGuid } });
-  const blur = (id: string): SerializedComponent => ({ id, classId: "2DBackgroundBlurComponent", properties: { blurStrength: 60, cornerRadius: 0, hitTest: "ignore" } });
+  const blur = (id: string, properties: Record<string, unknown> = {}): SerializedComponent =>
+    ({ id, classId: "2DBackgroundBlurComponent", properties: { blurStrength: 60, cornerRadius: 0, hitTest: "ignore", ...properties } });
   const stripes = (prefix: string, from: number, to: number, offset: number, materialGuid: string): SerializedActor[] => {
     const actors: SerializedActor[] = [];
     for (let x = from; x < to; x += 1)
@@ -130,6 +136,10 @@ test("A 2D Background Blur blurs the lower layer and its layer's earlier visuals
       layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" }, components: [quad("badge-green", GREEN_GUID)] }),
     ...stripes("upper", 2, 14, 0.75, RED_GUID),
     createActor("frost", "Frost", { classId: "SceneLayerActor", transform: placed([8, 0], [8, 8]), components: [blur("frost-blur")] }),
+    // Turned 20°, rounded, tinted blue and partly transparent, below the first; and one over the second's top edge.
+    createActor("tilt", "Tilt", { classId: "SceneLayerActor", transform: placed([-8, -6.5], [8, 2.4], 20),
+      components: [blur("tilt-blur", { cornerRadius: 0.6, tint: [0.5, 0.7, 1, 1], opacity: 0.85 })] }),
+    createActor("overlap", "Overlap", { classId: "SceneLayerActor", transform: placed([8, 5], [6, 3]), components: [blur("overlap-blur", { blurStrength: 30 })] }),
   ]);
   const document = createDefaultScene();
   document.actors = document.actors.filter((actor) => actor.id === document.settings.defaultCameraActorId);
@@ -163,6 +173,12 @@ test("A 2D Background Blur blurs the lower layer and its layer's earlier visuals
   expect(pink[0]).toBeGreaterThan(200);
   expect(pink[1]).toBeGreaterThan(90);
   expect(pink[1]).toBeLessThan(170);
+  // The turned one blurs at its centre (x -8, y -6.5: fractions 0.25, 0.861), tinted blue, with 15 % of the sharp
+  // stripes left by its Opacity 0.85; the overlapping one blurs above the second (y 5.5: fraction 0.194).
+  expect(await contrast(page, "blurred", 0.2, 0.3, 0.861)).toBeLessThan(60);
+  const blue = await pixel(page, "blurred", 0.25, 0.861);
+  expect(blue[2]).toBeGreaterThan(blue[0]! + 30);
+  expect(await contrast(page, "blurred", 0.67, 0.83, 0.194)).toBeLessThan(80);
   // Its child draws after it, sharp: pure green right up to its edges (x -9..-7, fractions 0.21875..0.28125).
   expect(isGreen(await pixel(page, "blurred", 0.222, MIDDLE))).toBe(true);
   expect(isGreen(await pixel(page, "blurred", 0.278, MIDDLE))).toBe(true);
