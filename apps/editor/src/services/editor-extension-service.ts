@@ -462,7 +462,7 @@ export class EditorExtensionService {
       const touched = [...new Set([...changes.write.map((file) => file.path), ...changes.remove])];
       const previous = new Map<string, string | null>();
       for (const path of touched) {
-        if (!isExtensionCodePath(path)) throw new Error(`Extension code files are .ts or .js files outside assets/: ${path}`);
+        if (!isExtensionCodePath(path)) throw new Error(`Extension code files are .ts, .tsx, .js or .jsx files outside assets/: ${path}`);
         const full = `${entry.folderPath}/${path}`;
         previous.set(path, await this.storage.exists(full) ? await this.storage.readText(full) : null);
       }
