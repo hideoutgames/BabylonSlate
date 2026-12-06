@@ -328,6 +328,33 @@
   padding-inline: 0.5rem;
 }
 
+/* DESIGN PROTOTYPE: a document's source control lock (document-tab-lock.tsx).
+   Someone else's lock is red; an inactive tab tones it down with the rest of
+   its content, as muted text does. */
+.chrome-tab:not(.chrome-tab-active):not(:hover) .document-lock-glyph[data-lock-state="theirs"],
+.chrome-tab:not(.chrome-tab-active):not(:hover) .document-lock-corner[data-lock-state="theirs"] {
+  opacity: 0.7;
+}
+
+/* Option C: the corner badge knocks out the type icon under it with the tab's own background. */
+.document-lock-corner {
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+
+.chrome-tab:hover .document-lock-corner {
+  background: var(--muted);
+}
+
+.chrome-tab-active .document-lock-corner {
+  background: var(--chrome-tab-active, var(--background));
+  color: var(--foreground);
+}
+
+.chrome-tab .document-lock-corner[data-lock-state="theirs"] {
+  color: var(--destructive);
+}
+
 .chrome-tab-label:focus-visible,
 .chrome-tab-close:focus-visible {
   outline: 2px solid var(--ring);

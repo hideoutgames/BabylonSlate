@@ -10,6 +10,7 @@ import {
   isTransientDocumentKind,
 } from "@haptic/core";
 import { ChromeDocumentIcon, TextEditorDocumentIcon } from "./chrome-document-icon";
+import { DocumentRowLock } from "./document-tab-lock";
 import { TypeVisualIcon, ShortcutKeys, ariaKeyShortcuts, useTouchUi } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -144,6 +145,7 @@ export function DocumentSwitcher({
                     <ShortcutKeys chord={browserChord} decorative />
                   </DropdownMenuShortcut>
                 ) : null}
+                <DocumentRowLock docRef={doc.ref} />
                 {doc.dirty ? (
                   <span
                     aria-label="Unsaved Changes"

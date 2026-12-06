@@ -89,6 +89,7 @@ import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
 import { openDocumentation } from "../lib/documentation";
 import { ProjectIdentityMark } from "./project-identity-mark";
 import { DocumentSwitcher } from "./document-switcher";
+import { DocumentTabLeadingIcon, DocumentTabLockTrailing } from "./document-tab-lock";
 import {
   useActiveDocumentState,
   useCompileState,
@@ -217,11 +218,12 @@ function SortableDocumentTab({
         aria-current={active ? "page" : undefined}
         onClick={onSelect}
       >
-        {icon}
+        <DocumentTabLeadingIcon docRef={doc.ref} icon={icon} />
         <span>
           {doc.ref.label}
           {doc.dirty ? " *" : ""}
         </span>
+        <DocumentTabLockTrailing docRef={doc.ref} />
       </Button>
       <Button
         variant="ghost"
@@ -283,11 +285,12 @@ function PinnedDocumentTab({
         aria-current={active ? "page" : undefined}
         onClick={onSelect}
       >
-        {icon}
+        <DocumentTabLeadingIcon docRef={doc.ref} icon={icon} />
         <span>
           {doc.ref.label}
           {doc.dirty ? " *" : ""}
         </span>
+        <DocumentTabLockTrailing docRef={doc.ref} />
         {badge}
       </Button>
       {onClose ? (
