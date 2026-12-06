@@ -9,6 +9,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setText2DLetterPoses",
   "setOverlayVisualStyle",
   "setRenderTransforms",
+  "setOverlayPaintOrder",
   "setComponentTransforms",
   "dynamicMeshUpdate",
   "setAreaLights",

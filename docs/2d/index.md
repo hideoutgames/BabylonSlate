@@ -57,6 +57,7 @@ While **Pixel-Perfect Mode** is on, the **Scene** viewport in 2D draws at your s
 - To stack new actors instead, set **Stack New 2D Actors** in **Engine Settings > Viewport** to **Scenes Only**, **Scene Layers Only** or **Both** (default **Disabled**). There, every actor you place, drag in, paste or duplicate goes one Z-Order above the highest actor that draws (Sprites, Tilemaps, meshes, text, particles and 2D elements), so it appears on top; several at once stack in order. Cameras and lights do not count.
 - In both cases X and Y are kept, actors inside a pasted or duplicated group keep their offsets from their parent, and Camera actors keep their depth, since it is their distance from the scene.
 - At the same depth, **Sorting Layer** and **Order In Layer** decide. Layers later in the project list draw on top, and within a layer a higher order draws on top.
+- On a [Scene Layer](../scenes/scene-layers.md#draw-order), the **Outliner** and component order decide at the same Z-Order instead.
 
 Sprite, Tilemap layers and Particle components each have a **Sorting Layer** and an **Order In Layer**.
 

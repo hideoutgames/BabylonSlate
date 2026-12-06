@@ -42,7 +42,7 @@ Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders an
 
 2D components that take a Material (2D Material, 2D Panel, 2D Joystick and the form controls) draw only [User Interface Materials](../graphics/materials.md#user-interface-materials), and 2D Text and 2D Rich Text only Text Materials. A mesh on a layer keeps using a Surface Material.
 
-Meshes and 3D text whose Material is **Opaque** or **Masked** hide each other by depth, as in the editor: the nearer one shows, whatever order they were placed in. With a **Translucent**, **Additive** or **Multiply** Material, or while an actor fades, they blend in their sorting order instead. 2D content keeps drawing in **Z-Order** as before.
+Meshes and 3D text whose Material is **Opaque** or **Masked** hide each other by depth, as in the editor: the nearer one shows, whatever order they were placed in. With a **Translucent**, **Additive** or **Multiply** Material, or while an actor fades, they blend in their sorting order instead. 2D content draws in its [draw order](#draw-order).
 
 An actor with a mesh or 3D text can be tilted: its **Inspector** shows Rotation and Scale on X, Y and Z, while Position stays X and Y with **Z-Order**. In the viewport it keeps the 2D box; moving or rotating it there keeps its X and Y tilt.
 
@@ -58,6 +58,22 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 | Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root, picked on a grid of nine points: the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
 
 The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
+
+## Draw order
+
+2D elements on a layer draw in the same order in the editor and in the game:
+
+- **Z-Order** decides first: a higher Z-Order draws in front ([Draw order](../2d/index.md#draw-order)).
+- At the same Z-Order, the **Outliner** decides. An actor draws beneath its child actors, and an actor higher in the list draws beneath the ones after it, with all their children.
+- On one actor, components draw in the order the **Inspector** lists them: an earlier component draws beneath a later one, and every component draws beneath the actor's child actors.
+- This holds whatever the elements draw: an opaque image, a cut-out icon, a translucent Material or text. A form control's or joystick's own parts keep their order inside it.
+- A Sprite on a layer follows the same rules: Z-Order and the **Outliner** decide before its **Sorting Layer** and **Order In Layer**.
+
+So a backdrop needs no Z-Order of its own: make it the parent of what it backs, an earlier component on the same actor, or an actor above it in the **Outliner**. Selecting with a tap in the viewport picks the element that draws on top.
+
+A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Material, a [2D Material](../components/2d-material.md) with no User Interface Material and a [2D Button](../components/2d-button.md) draw nothing, so use them as invisible containers and tap areas; you can still select them in the viewport. A [2D Texture](../components/2d-texture.md) with no Texture draws a solid square in its **Tint**.
+
+**Tint** and **Opacity** in the **Inspector** colour and fade one 2D element. A 2D Texture, 2D Material, 2D Panel and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Child actors keep their own.
 
 ## Nested Classes in the editor
 

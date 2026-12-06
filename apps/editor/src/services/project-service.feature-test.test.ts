@@ -295,24 +295,44 @@ describe("FeatureTest starter", () => {
     for (const layer of documents) {
       const targeted = postProcessed.get(layerGuids.get(layer.name) ?? "");
       if ("viewportMode" in layer || targeted === undefined) continue;
-      // Root actors' rectangles (position and XY scale) and depth: a larger z draws first.
-      const visuals = layer.actors.filter((actor) => !actor.parentId).flatMap((actor) => actor.components
+      // Root actors' rectangles (position and XY scale), depth and authored order: a larger z draws first, and at one
+      // z an earlier root actor does.
+      const visuals = layer.actors.filter((actor) => !actor.parentId).flatMap((actor, order) => actor.components
         .filter((component) => component.classId === "2DMaterialComponent" || component.classId === "2DTextComponent")
         .map((component) => ({
           domain: multiply.get(String(component.properties.materialGuid)) ?? null,
-          x: actor.transform.position[0], y: actor.transform.position[1], z: actor.transform.position[2],
+          x: actor.transform.position[0], y: actor.transform.position[1], z: actor.transform.position[2], order,
           w: actor.transform.scale[0], h: actor.transform.scale[1],
         })));
       for (const visual of visuals) {
         if (!visual.domain) continue;
         (targeted ? shown.targeted : shown.direct).add(visual.domain);
-        const overlaps = visuals.some((other) => !other.domain && other.z > visual.z &&
+        const earlier = (other: typeof visual) => other.z > visual.z || (other.z === visual.z && other.order < visual.order);
+        const overlaps = visuals.some((other) => !other.domain && earlier(other) &&
           Math.abs(other.x - visual.x) * 2 < other.w + visual.w && Math.abs(other.y - visual.y) * 2 < other.h + visual.h);
         if (!targeted && visual.domain === "ui" && overlaps) shown.overEarlier = true;
       }
     }
     expect({ direct: [...shown.direct].sort(), targeted: [...shown.targeted].sort(), overEarlier: shown.overEarlier })
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
+  });
+
+  it("shows an empty 2D Panel holding content, an untextured tinted 2D Texture, and Tint and Opacity on a Panel and a Texture", async () => {
+    const layers = (await sceneDocuments()).filter((scene) => !("viewportMode" in scene));
+    const actors = layers.flatMap((layer) => layer.actors);
+    const visuals = actors.flatMap((actor) => actor.components.map((component) => ({ actor, component })));
+    const of = (classId: string) => visuals.filter(({ component }) => component.classId === classId);
+    const tinted = (component: SerializedComponent) => Array.isArray(component.properties.tint) &&
+      (component.properties.tint as number[]).slice(0, 3).some((channel) => channel !== 1);
+    const faded = (component: SerializedComponent) => typeof component.properties.opacity === "number" && component.properties.opacity < 1;
+    // An empty panel draws nothing, so one that matters is a container: some actor sits under it.
+    const emptyPanels = of("2DPanelComponent").filter(({ component }) => component.properties.source === "material"
+      ? !component.properties.materialGuid : !component.properties.textureGuid);
+    expect(emptyPanels.some(({ actor }) => actors.some((other) => other.parentId === actor.id))).toBe(true);
+    expect(of("2DTextureComponent").some(({ component }) => !component.properties.textureGuid && tinted(component))).toBe(true);
+    for (const classId of ["2DPanelComponent", "2DTextureComponent"]) {
+      expect(of(classId).some(({ component }) => component.properties.textureGuid && tinted(component) && faded(component)), classId).toBe(true);
+    }
   });
 
   it("draws 2D Text as MSDF from its Font's attached atlas beside Bitmap twins in every style, and from the Default Font's", async () => {

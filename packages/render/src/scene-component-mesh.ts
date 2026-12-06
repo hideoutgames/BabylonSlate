@@ -45,6 +45,7 @@ import { createMirrorSurfaceMesh } from "./mirrors";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
 import { applyOverlayUnlitMaterial, applyUserInterfaceFallback, createOverlayTextureQuad } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
+import { markEmptySurface } from "./overlay-empty-surface";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { createPainter2DMesh } from "./painter2d-mesh";
 import { parentStreamingComponentOf, stringProp, type SceneActorSource } from "./scene-visual-classify";
@@ -359,6 +360,8 @@ function createComponentMesh(
   if (component.classId === "2DMaterialComponent") {
     const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
     applyUserInterfaceFallback(mesh);
+    // Without a User Interface Material it draws nothing.
+    markEmptySurface(mesh);
     const guid = stringProp(component.properties.materialGuid);
     if (guid && assets?.resolveMaterial) {
       const compiled = assets.resolveMaterial(guid, { scene, unlit: true });
@@ -384,8 +387,10 @@ function createComponentMesh(
     );
   }
   if (component.classId === "2DButtonComponent") {
+    // Its surface is its hit area alone: it draws nothing.
     const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
     applyOverlayUnlitMaterial(mesh);
+    markEmptySurface(mesh);
     return mesh;
   }
   if (isUIControl2DClass(component.classId)) return createUIControl2DMesh(scene, name, component, assets, component.id);

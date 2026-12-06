@@ -33,6 +33,7 @@ import {
   applyUserInterfaceFallback,
 } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
+import { markEmptySurface } from "./overlay-empty-surface";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
 import {
   beginSlotModelAnimLoad,
@@ -434,6 +435,8 @@ export function createPlayMesh(
     const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
     if (meshKind === "2dmaterial") applyUserInterfaceFallback(mesh);
     else applyOverlayUnlitMaterial(mesh);
+    // A 2D Material with no User Interface Material, and a 2D Button's surface, draw nothing.
+    markEmptySurface(mesh);
     mesh.isPickable = meshKind === "2dbutton";
     if (meshKind === "2dmaterial" && assetGuid && binding?.resolveMaterial) {
       const compiled = binding.resolveMaterial(assetGuid, {

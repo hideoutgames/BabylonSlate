@@ -1842,3 +1842,46 @@ describe("Material slots by domain", () => {
     expect([MODEL_MATERIALS_PICKER_VALUE, "surface", "decal"].map((guid) => row.acceptsAsset?.(guid))).toEqual([true, true, false]);
   });
 });
+
+describe("2D visual Tint and Opacity rows", () => {
+  const cases: Array<[string, Record<string, unknown>, string[], string]> = [
+    ["2DTextureComponent", {}, ["Tint", "Opacity"], "Texture"],
+    ["2DMaterialComponent", {}, ["Tint", "Opacity"], "Material"],
+    ["2DPanelComponent", {}, ["Tint", "Opacity"], "Margin"],
+    ["2DTextComponent", {}, ["Opacity"], "Underline"],
+    ["2DRichTextComponent", {}, ["Opacity"], "Underline"],
+    ["2DPainterComponent", {}, ["Opacity"], "Fill Rule"],
+    ["2DJoystickComponent", {}, ["Opacity"], "Joystick Radius"],
+    ["2DSliderComponent", {}, ["Tint", "Opacity"], "Text Color"],
+  ];
+
+  it.each(cases)("ends %s's appearance rows with its style rows, with Reset defaults and no raw rows", (classId, properties, labels, after) => {
+    const { rows, update } = rowsFor({ id: "c", classId, properties: { ...defaultPropertiesFor(classId), ...properties, tint: [1, 0.5, 0.25, 1], opacity: 0.4 } });
+    const style = rows.filter((row) => row.id === "actor-1-c-tint" || row.id === "actor-1-c-opacity");
+    expect(style.map((row) => row.label)).toEqual(labels);
+    // Right after the class's last appearance row, Tint before Opacity.
+    const at = rows.indexOf(style[0]!);
+    if (classId !== "2DSliderComponent") expect(rows[at - 1]?.label).toBe(after);
+    expect(rows.slice(at, at + style.length)).toEqual(style);
+    expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label))).toHaveLength(labels.length);
+    const opacity = style.find((row) => row.label === "Opacity");
+    expect(opacity).toMatchObject({ kind: "number", value: 0.4, defaultValue: 1, min: 0, max: 1 });
+    if (opacity?.kind !== "number") throw new Error("Missing Opacity row");
+    opacity.onChange(1);
+    expect(update).toHaveBeenLastCalledWith("opacity", 1);
+    const tint = style.find((row) => row.label === "Tint");
+    if (labels.includes("Tint")) {
+      expect(tint).toMatchObject({ kind: "color4", value: [1, 0.5, 0.25, 1], defaultValue: [1, 1, 1, 1] });
+      if (tint?.kind !== "color4") throw new Error("Missing Tint row");
+      tint.onChange([1, 1, 1, 1]);
+      expect(update).toHaveBeenLastCalledWith("tint", [1, 1, 1, 1]);
+    }
+    // Tooltips belong to other rows; these two need none.
+    for (const row of style) expect(row.description).toBeUndefined();
+  });
+
+  it("gives a 2D Button, which draws nothing of its own, no style rows", () => {
+    const { rows } = rowsFor({ id: "c", classId: "2DButtonComponent", properties: defaultPropertiesFor("2DButtonComponent") });
+    expect(rows.filter((row) => /^(Tint|Opacity)$/.test(row.label))).toEqual([]);
+  });
+});

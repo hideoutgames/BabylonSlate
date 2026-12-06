@@ -47,11 +47,12 @@ import { isSceneFrameReady } from "./scene-perf";
 import { PreparationTimedOut, SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
 import { PostProcessRetirement } from "./post-process-retirement";
-import { configureCutoutSorting } from "./sorting";
+import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
+import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey } from "./overlay-paint-order";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
 import { createDepthTextureTarget } from "./depth-texture-target";
-import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
+import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, postProcessPanelResultName, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
 import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 
@@ -197,6 +198,8 @@ export class SceneLayerCompositor {
   private readonly byId = new Map<string, LayerRecord>();
   private readonly slotLayer = new Map<number, string>();
   private readonly slotActor = new Map<number, string>();
+  /** Every layer Scene's 2D paint keys (`overlay-paint-order.ts`), by Play mesh name; slot names are unique to the session. */
+  private readonly paintOrder = new OverlayPaintOrder();
   private readonly retiredLayers = new PostProcessRetirement();
   /** Every Scene this compositor built and has not yet disposed: layers, the passes' and blit Scenes, and retired generations still releasing. */
   private readonly ownedSceneSet = new Set<Scene>();
@@ -240,6 +243,8 @@ export class SceneLayerCompositor {
     this.remove(command.layerId);
     const scene = this.ownScene(new Scene(this.engine));
     configureCutoutSorting(scene);
+    // 2D components draw in group 0, in Z-Order then hierarchy order; 3D visuals in the world group keep depth.
+    configureOverlayPaintOrder(scene, this.paintOrder, RENDERING_GROUP.background);
     installEngineDefaultMaterial(scene);
     // HUD content is many small unlit draws: batched where the output cannot change (`overlay-draw-batcher.ts`).
     setSceneDrawBatching(scene, true);
@@ -470,6 +475,23 @@ export class SceneLayerCompositor {
   noteDespawn(slotId: number): void {
     this.slotLayer.delete(slotId);
     this.slotActor.delete(slotId);
+    this.paintOrder.deletePrefix(`actor-${slotId}|`);
+    this.paintOrder.set(`actor-${slotId}`, undefined);
+    this.paintOrder.set(postProcessPanelResultName(slotId), undefined);
+  }
+
+  /**
+   * A slot's place in its layer's 2D paint order (`setOverlayPaintOrder`): keys for its root, its component visuals
+   * and its Post Processing Panel's result, which draws in its actor's place.
+   */
+  setPaintOrder(command: { slotId: number; rank: number; components: readonly string[] }): void {
+    const { slotId, rank, components } = command;
+    const prefix = `actor-${slotId}|`;
+    const keep = new Set(components.map((componentId) => `${prefix}${componentId}`));
+    this.paintOrder.deletePrefix(prefix, keep);
+    this.paintOrder.set(`actor-${slotId}`, overlayPaintKey(rank));
+    this.paintOrder.set(postProcessPanelResultName(slotId), overlayPaintKey(rank));
+    components.forEach((componentId, index) => this.paintOrder.set(`${prefix}${componentId}`, overlayPaintKey(rank, index)));
   }
 
   sceneForSlot(slotId: number): Scene | null {

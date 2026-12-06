@@ -11,11 +11,12 @@ import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
-  resolveOverlayLayout, type OverlayLayoutOptions,
+  overlayPaintOrder, resolveOverlayLayout, type OverlayLayoutOptions,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
+import { overlayPaintKeysByName, sceneOverlayPaintOrder } from "./overlay-paint-order";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
 import type {
@@ -47,6 +48,7 @@ import {
   createActorMesh,
   editorComponentMeshName,
   editorActorParentId,
+  editorMeshName,
   editorModelLoadTarget,
   modelMeshComponentsOf,
   freezeStaticActorWorldMatrix,
@@ -476,6 +478,8 @@ export class EditorSceneSync {
     }
     this.applyingScene = sceneData;
     try {
+      // A reorder in the Outliner changes no pose.
+      this.syncPaintOrder(sceneData);
       if (moved.length === 0) {
         this.lastScene = sceneData;
         this.lastSceneActors = null;
@@ -553,6 +557,11 @@ export class EditorSceneSync {
       this.applyingScene = null;
     }
     return true;
+  }
+
+  /** A Scene Layer view's paint order: the document's hierarchy order, by mesh name, so a rebuilt visual keeps it. */
+  private syncPaintOrder(sceneData: SerializedScene): void {
+    sceneOverlayPaintOrder(this.scene)?.replace(overlayPaintKeysByName(overlayPaintOrder(sceneData.actors), editorMeshName, editorComponentMeshName));
   }
 
   async applyAsync(sceneData: SerializedScene, options: SceneWorkOptions & { assets?: MeshAssetContext }): Promise<void> {
@@ -758,6 +767,7 @@ export class EditorSceneSync {
       }
       yield 0.6 + 0.1 * ++index / actorCount;
     }
+    this.syncPaintOrder(sceneData);
     // Render transforms after parenting, so each pivot reads its laid-out world scale before the freeze below.
     for (const actor of sceneData.actors) this.applyRenderTransforms(actor, actorsById);
     // Editor cables simulate per frame from the live actor roots (no collision).

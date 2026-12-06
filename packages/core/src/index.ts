@@ -137,6 +137,7 @@ export * from "./cable-simulation";
 export * from "./spline-component";
 export * from "./render-target";
 export * from "./overlay-layout";
+export * from "./overlay-paint-order";
 export * from "./overlay-slot";
 export * from "./overlay-panel-boxes";
 export * from "./render-transform";

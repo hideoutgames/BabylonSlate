@@ -1224,6 +1224,16 @@ export type CommandMessage =
       }>;
     }
   | {
+      /**
+       * A Scene Layer actor slot's place in its layer's 2D paint order (`overlayPaintOrder`), which breaks Z-Order ties:
+       * its actor's rank (parents before children, siblings in authored order) and its component ids in their order.
+       */
+      type: "setOverlayPaintOrder";
+      slotId: number;
+      rank: number;
+      components: string[];
+    }
+  | {
       type: "tilemapAnimationTime";
       elapsedMs: number;
       /** The snapshot frame the time belongs to, so the renderer shows it with that frame's poses; 0 at a load. */
