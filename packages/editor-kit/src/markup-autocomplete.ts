@@ -1,16 +1,3 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Textarea } from "@haptic/ui/components/textarea";
-import { buttonVariants } from "@haptic/ui/components/button";
-import { cn } from "@haptic/ui/lib/utils";
-import { commitPickerOptionKeyDown } from "./search-dialog";
-import { useTouchUi } from "./touch-ui";
-import { useNonFocusingPress } from "./non-focusing-press";
-import {
-  PICKER_LIST_MAX_HEIGHT_PX,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
-  WindowedList,
-} from "./windowed-list";
-
 export type MarkupSuggestion = {
   id: string;
   label: string;
@@ -22,15 +9,6 @@ export type MarkupAutocompleteSession = {
   replaceFrom: number;
   replaceTo: number;
   items: MarkupSuggestion[];
-};
-
-export type MarkupAutocompleteTextareaProps = Omit<
-  ComponentProps<"textarea">,
-  "value" | "onChange"
-> & {
-  value: string;
-  onChange: (value: string, caret?: number) => void;
-  "data-testid"?: string;
 };
 
 type TagKind = "wrapper" | "value" | "void";
@@ -301,12 +279,16 @@ export function applyMarkupSuggestion(
     const open = `[${tag.name}]`;
     return insertAt(value, from, to, open, `[/${tag.name}]`, open.length);
   }
+  // A `]` right after the caret is a tag already written (Color inserts `[color=][/color]`): only its value is new.
+  const closed = value.slice(to).startsWith("]");
   if (itemId.startsWith("color:")) {
     const name = itemId.slice("color:".length);
+    if (closed) return insertAt(value, from, to, `[color=${name}`, "", `[color=${name}]`.length);
     const open = `[color=${name}]`;
     return insertAt(value, from, to, open, "[/color]", open.length);
   }
   if (itemId === "color-hex") {
+    if (closed) return insertAt(value, from, to, "[color=#", "", "[color=#".length);
     const open = "[color=#]";
     return insertAt(value, from, to, open, "[/color]", open.length - 1);
   }
@@ -323,113 +305,3 @@ export function applyMarkupSuggestion(
   }
   return { value, caret: to };
 }
-
-/** Multi-line markup field with a fixed-height RichText tag catalog above the text. */
-export function MarkupAutocompleteTextarea({
-  value,
-  onChange,
-  id,
-  disabled,
-  className,
-  "data-testid": testId,
-  ...rest
-}: MarkupAutocompleteTextareaProps) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const touch = useTouchUi();
-  const [caret, setCaret] = useState(value.length);
-  const pendingCaret = useRef<number | null>(null);
-  const press = useNonFocusingPress();
-
-  const session = useMemo(
-    () => markupAutocompleteAt(value, caret),
-    [value, caret],
-  );
-
-  useEffect(() => {
-    const next = pendingCaret.current;
-    if (next === null || !ref.current) return;
-    pendingCaret.current = null;
-    ref.current.setSelectionRange(next, next);
-  }, [value]);
-
-  const updateCaret = (target: HTMLTextAreaElement) => {
-    setCaret(target.selectionStart ?? 0);
-  };
-
-  const commitItem = (itemId: string) => {
-    const applied = applyMarkupSuggestion(value, session, itemId);
-    pendingCaret.current = applied.caret;
-    setCaret(applied.caret);
-    onChange(applied.value, applied.caret);
-  };
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div
-        className="overflow-y-auto overscroll-y-contain touch-pan-y rounded-md border border-border"
-        style={{
-          height: PICKER_LIST_MAX_HEIGHT_PX,
-          overflowY: "auto",
-        }}
-        data-testid={testId ? `${testId}-suggestions` : undefined}
-        role="listbox"
-      >
-        {session.items.length === 0 ? (
-          <p className="p-3 text-sm text-muted-foreground">No matches</p>
-        ) : (
-          <WindowedList
-            itemCount={session.items.length}
-            rowHeight={touch ? WINDOWED_LIST_TOUCH_ROW_HEIGHT : 28}
-          >
-            {(index) => {
-              const item = session.items[index]!;
-              return (
-                <div
-                  key={item.id}
-                  role="option"
-                  tabIndex={0}
-                  className={cn(
-                    buttonVariants({ variant: "ghost", size: "touch" }),
-                    "h-full w-full min-h-0 justify-start overflow-hidden text-left touch-pan-y",
-                  )}
-                  data-testid={`search-item-${item.id}`}
-                  // A tap inserts without taking focus from the text, so the on-screen keyboard stays up.
-                  {...press(() => commitItem(item.id))}
-                  onKeyDown={(event) =>
-                    commitPickerOptionKeyDown(event, () => commitItem(item.id))
-                  }
-                >
-                  <span className="truncate">{item.label}</span>
-                  {item.description ? (
-                    <span className="ml-2 truncate text-muted-foreground">
-                      {item.description}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            }}
-          </WindowedList>
-        )}
-      </div>
-      <Textarea
-        {...rest}
-        ref={ref}
-        id={id}
-        disabled={disabled}
-        className={className}
-        value={value}
-        data-testid={testId}
-        onChange={(event) => {
-          const next = event.target.value;
-          const nextCaret = event.target.selectionStart ?? next.length;
-          setCaret(nextCaret);
-          onChange(next, nextCaret);
-        }}
-        onSelect={(event) => updateCaret(event.currentTarget)}
-        onKeyUp={(event) => updateCaret(event.currentTarget)}
-        onClick={(event) => updateCaret(event.currentTarget)}
-      />
-    </div>
-  );
-}
-

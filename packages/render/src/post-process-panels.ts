@@ -104,6 +104,11 @@ const scratchQuadTrs = new Matrix();
 const scratchQuadPivot = new Matrix();
 
 /** Whether `mesh` draws a Post Processing Panel's result rather than layer content. */
+/** The mesh name of a slot's Post Processing Panel result: it draws in the panel actor's place in the paint order. */
+export function postProcessPanelResultName(slotId: number): string {
+  return `postProcessPanelResult:${slotId}`;
+}
+
 export function isPostProcessPanelResult(mesh: AbstractMesh): boolean {
   return resultQuads.has(mesh);
 }
@@ -413,7 +418,7 @@ export class ScenePostProcessPanels {
     // Only the view's graph writes it.
     output.renderList = [];
     camera.outputRenderTarget = output;
-    const quad = MeshBuilder.CreatePlane(`postProcessPanelResult:${panel.spec.slotId}`, { size: 1 }, scene);
+    const quad = MeshBuilder.CreatePlane(postProcessPanelResultName(panel.spec.slotId), { size: 1 }, scene);
     quad.isPickable = false;
     quad.rotationQuaternion = Quaternion.Identity();
     quad.setEnabled(false);

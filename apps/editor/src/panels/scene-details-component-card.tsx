@@ -1,6 +1,5 @@
 import { memo, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import {
-  ContextMenuOverlay,
   DocumentationOwnerContext,
   InlineRenameInput,
   NamedListEditor,
@@ -8,17 +7,16 @@ import {
   TypeVisualIcon,
   documentationMenuItem,
   resolveTypeVisual,
-  useContextMenu,
   useDocumentation,
   useDocumentationGesture,
   useDoubleTap,
   walkAncestry,
-  type ContextMenuItem,
   type DocumentationOwner,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import {
   normalizeRenderTargetCaptureProperties,
+  OVERLAY_GRID_PANEL_CLASS_ID,
   parseOverlayPanelProperties,
   parseText2DAppearProperties,
   parseText2DProperties,
@@ -30,19 +28,22 @@ import {
 import {
   ChevronDownIcon,
   ChevronUpIcon,
-  PencilIcon,
   Trash2Icon,
 } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
+import { ComponentSectionRows } from "../components/component-section-rows";
 import { ComponentTextField } from "../components/component-text-field";
+import { useComponentHeaderMenu } from "../components/component-header-menu";
 import { IconActionButton } from "../components/icon-action-button";
 import { NineSlicePreview } from "../components/nine-slice-preview";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
 import { RenderTargetCaptureActorsField } from "../components/render-target-capture-actors-field";
 import { ProjectRichTextAppearModesField } from "../components/rich-text-appear-modes-field";
+import { GridPanelFillFields } from "../components/grid-panel-fill-fields";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { NavBakeContextValue } from "../context/nav-bake-context";
 import type { classParentLookup } from "../lib/content-browser-helpers";
+import { pasteComponentData } from "../lib/component-clipboard";
 import { renamedComponentName, type prefabComponentLabelParts } from "./add-component-catalog";
 
 /** The actor with one component's `text` property set. */
@@ -76,7 +77,11 @@ export interface SceneComponentDetail {
   index: number;
   title: string;
   nameParts: ReturnType<typeof prefabComponentLabelParts>;
+  /** A 2D component's **Layout** rows (how its parent places it); empty for other classes. */
+  layoutRows: PropertyRow[];
+  /** The component's own rows; titled `ownTitle` (its type label) on a 2D component. */
   rows: PropertyRow[];
+  ownTitle?: string;
   colliderRows: PropertyRow[];
   /** A Particle component's **Parameters** override rows; empty for other classes. */
   parameterRows: PropertyRow[];
@@ -114,7 +119,8 @@ export interface SceneComponentCardProps extends SceneComponentDetail {
 
 /**
  * One component card in the actor Inspector: header with rename, reorder and
- * remove, the shape edit toggle, then the rows with each class's extra editor
+ * remove (its title's right-click / long-press menu copies, pastes and renames
+ * the component), the shape edit toggle, then the rows with each class's extra editor
  * in place; a multi-selection has no reorder. Memoized so actor transform drags
  * and unrelated scene edits skip re-rendering component cards. A new
  * class-specific extra also needs its search words in the Inspector's
@@ -127,7 +133,9 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     index,
     title,
     nameParts,
+    layoutRows,
     rows,
+    ownTitle,
     colliderRows,
     parameterRows,
     renderTransformRows,
@@ -150,6 +158,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     setShapeEditTarget,
     navBake,
   } = props;
+  const startRename = () => setRenamingComponentKey(`${actorId}:${component.id}`);
   // An engine component's page documents the card and its rows; a project's own component class has none.
   const documentationOwner = useMemo<DocumentationOwner>(
     () => ({ kind: "component", classId: component.classId }),
@@ -158,33 +167,29 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
   const docs = useDocumentation();
   const header = useRef<HTMLDivElement>(null);
   useDocumentationGesture(header, () => documentationOwner);
-  const headerMenu = useContextMenu({
-    items: (): ContextMenuItem[] => {
+  // Paste changes the card's component on every selected actor, as one edit.
+  const headerMenu = useComponentHeaderMenu({
+    component,
+    paste: (copied) => editComponent((candidate) => pasteComponentData(candidate, copied)),
+    rename: startRename,
+    extraItems: () => {
       const documentation = documentationMenuItem(docs, documentationOwner);
       return [
-        {
-          id: "component-rename",
-          label: "Rename",
-          icon: <PencilIcon />,
-          onSelect: () => setRenamingComponentKey(`${actorId}:${component.id}`),
-        },
         ...(documentation ? [documentation] : []),
         { type: "separator", id: "component-remove-separator" },
         { id: "component-remove", label: "Remove", icon: <Trash2Icon />, variant: "destructive", onSelect: removeComponent },
       ];
     },
-    enabled: !renaming,
   });
   return (
     <div
       className="mx-2 overflow-hidden rounded-lg border border-border/60 bg-sidebar"
       data-testid={`component-card-${component.id}`}
     >
+      {headerMenu.overlay}
       <div
         ref={header}
-        {...headerMenu.bind}
         className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
-        data-testid={`component-header-${component.id}`}
       >
         {renaming ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -222,6 +227,8 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             aria-label={title}
             aria-expanded={expanded}
             aria-controls={`component-details-${actorId}-${component.id}`}
+            data-testid={`component-header-${component.id}`}
+            {...headerMenu.bind}
             onClick={() => {
               setCollapsedKeys((current) => {
                 const next = new Set(current);
@@ -245,10 +252,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
               })}
               data-testid={`component-type-icon-${component.id}`}
             />
-            <ComponentCardName
-              title={title}
-              onRename={() => setRenamingComponentKey(`${actorId}:${component.id}`)}
-            />
+            <ComponentCardName title={title} onRename={startRename} />
           </Button>
         )}
         <div className="flex shrink-0 items-center gap-1">
@@ -294,27 +298,49 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
           </Button>
         </div>
       ) : null}
-      {headerMenu.menu ? (
-        <ContextMenuOverlay menu={headerMenu.menu} onClose={headerMenu.closeMenu} contentTestId={`component-menu-${component.id}`} />
-      ) : null}
       {expanded ? (
         <DocumentationOwnerContext.Provider value={documentationOwner}>
         <div id={`component-details-${actorId}-${component.id}`}>
-          {showExtras && component.classId === "2DDropdownComponent" ? <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} /> : null}
-          {showExtras && component.classId === "2DRichTextComponent" ? (
-            <ProjectRichTextAppearModesField
-              value={parseText2DAppearProperties(component.properties).appearModes}
-              defaultValue={parseText2DAppearProperties(template?.properties ?? {}).appearModes}
-              onChange={(appearModes) => updateActor((entry) => ({
-                ...entry,
-                components: entry.components.map((candidate) => candidate.id === component.id
-                  ? { ...candidate, properties: { ...candidate.properties, appearModes } }
-                  : candidate),
-              }))}
-              data-testid={`rich-text-appear-modes-${component.id}`}
-            />
-          ) : null}
-          {rows.length ? <PropertyGrid rows={rows} /> : null}
+          {layoutRows.length ? <PropertyGrid title="Layout" rows={layoutRows} data-testid={`layout-grid-${component.id}`} /> : null}
+          <ComponentSectionRows title={ownTitle} rows={rows} data-testid={`own-grid-${component.id}`} inserts={showExtras ? [
+            ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
+              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} />
+            ) }] : []),
+            ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
+              <ProjectRichTextAppearModesField
+                key="appear-modes"
+                value={parseText2DAppearProperties(component.properties).appearModes}
+                defaultValue={parseText2DAppearProperties(template?.properties ?? {}).appearModes}
+                onChange={(appearModes) => updateActor((entry) => ({
+                  ...entry,
+                  components: entry.components.map((candidate) => candidate.id === component.id
+                    ? { ...candidate, properties: { ...candidate.properties, appearModes } }
+                    : candidate),
+                }))}
+                data-testid={`rich-text-appear-modes-${component.id}`}
+              />
+            ) }] : []),
+            ...(component.classId === "2DPanelComponent" ? [{ after: "nineSliceMargin", node: (
+              <NineSlicePreview key="nine-slice" {...parseOverlayPanelProperties(component.properties)} />
+            ) }] : []),
+            ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
+              <GridPanelFillFields key="grid-fill" properties={component.properties} data-testid={`grid-panel-fill-${component.id}`}
+                onChange={(key, value) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, [key]: value } } : candidate) }))} />
+            ) }] : []),
+            ...(component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent" ? [{ node: (
+              <div key="text" className="p-2">
+                <ComponentTextField
+                  key={`${actorId}:${component.id}`}
+                  field={{ kind: "scene-component", actorId, componentId: component.id }}
+                  id={`text2d-text-${component.id}`}
+                  markup={component.classId === "2DRichTextComponent"}
+                  value={parseText2DProperties(component.properties, {
+                    rich: component.classId === "2DRichTextComponent",
+                  }).text}
+                />
+              </div>
+            ) }] : []),
+          ] : []} />
           {showExtras && component.classId === "RenderTargetCaptureComponent" && component.properties.captureOnlyActors === true ? (
             <RenderTargetCaptureActorsField actors={captureActors ?? []} actorIds={normalizeRenderTargetCaptureProperties(component.properties).actorIds}
               onChange={(actorIds) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, actorIds } } : candidate) }))} />
@@ -332,11 +358,6 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
               data-testid={`ragdoll-bone-names-${component.id}`}
             />
           ) : null}
-          {showExtras && component.classId === "2DPanelComponent" ? (
-            <NineSlicePreview
-              {...parseOverlayPanelProperties(component.properties)}
-            />
-          ) : null}
           {showExtras && component.classId === "Text3DComponent" ? (
             <div className="p-2">
               <ComponentTextField
@@ -345,21 +366,6 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
                 id={`text3d-text-${component.id}`}
                 disabled={component.properties.editorOnly === true && actorComponents.some((entry) => entry.id === component.parentId && entry.classId === "SceneStreamingComponent")}
                 value={parseText3DProperties(component.properties).text}
-              />
-            </div>
-          ) : null}
-          {showExtras &&
-          (component.classId === "2DTextComponent" ||
-            component.classId === "2DRichTextComponent") ? (
-            <div className="p-2">
-              <ComponentTextField
-                key={`${actorId}:${component.id}`}
-                field={{ kind: "scene-component", actorId, componentId: component.id }}
-                id={`text2d-text-${component.id}`}
-                markup={component.classId === "2DRichTextComponent"}
-                value={parseText2DProperties(component.properties, {
-                  rich: component.classId === "2DRichTextComponent",
-                }).text}
               />
             </div>
           ) : null}

@@ -71,6 +71,35 @@ describe("scene-layer nodes", () => {
     expect(finished).toBe(true);
   });
 
+  it("writes a grid cell and Fill Empty Space into the slot block, and reads them back from Get Layout Slot", async () => {
+    const registry = createDefaultNodeRegistry();
+    expect(registry.get("scene-layer.getLayoutSlot")!.pins({}).filter((entry) => entry.direction === "out").map((entry) => entry.name))
+      .toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin", "Size", "Fill Weight", "Fill Empty Space", "Row", "Column", "Row Span", "Column Span"]);
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "cell", "scene-layer.setSlotCell", { "default:row": 1, "default:column": 2, "default:rowSpan": 1, "default:columnSpan": 3 }),
+        node(registry, "fill", "scene-layer.setSlotFillEmptySpace", { "default:fillEmptySpace": true }),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "cell", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "cell", sourcePinId: "execOut", targetNodeId: "fill", targetPinId: "execIn" },
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const body = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+    const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => Promise<void>;
+    const writes: unknown[] = [];
+    const self = { guid: "self" };
+    await onBeginPlay({ self, setLayoutBlock: (target: unknown, block: string, fields: unknown) => writes.push([target, block, fields]) });
+    expect(writes).toEqual([
+      [self, "slot", { row: 1, column: 2, rowSpan: 1, columnSpan: 3 }],
+      [self, "slot", { fillEmptySpace: true }],
+    ]);
+  });
+
   it.each([
     ["scene-layer.registerPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],
     ["scene-layer.unregisterPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],

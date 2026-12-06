@@ -4,14 +4,14 @@ node: tween.opacity
 
 # Tween 2D Opacity
 
-Fades the opacity of a 2D component from A to B over Duration seconds.
+Fades the opacity of a 2D component from A to B over Duration seconds. Everything the component holds fades with it.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target | ActorComponent Reference | 2D component with opacity, such as 2D Texture, 2D Panel, 2D Text or a 2D control. |
+| Target | ActorComponent Reference | 2D component with opacity, such as 2D Texture, 2D Panel, 2D Text, a 2D control, a layout box, 2D Button or Post Processing Panel. |
 | A | Float |  |
 | B | Float |  |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
@@ -27,5 +27,6 @@ Fades the opacity of a 2D component from A to B over Duration seconds.
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
 - Opacity runs from 0 (invisible) to 1 (opaque); values outside that range are clamped.
+- It writes the component's own Opacity. What the component holds draws at its own Opacity times this one ([Opacity](../../scenes/scene-layers.md#opacity)).
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - Latent: the node finishes later without pausing the rest of the game.

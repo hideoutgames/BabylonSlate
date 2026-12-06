@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphEditor, type GraphEditorProps } from "./graph-editor";
 import type { GraphDocument, PaletteNode, SerializedPin } from "./graph-types";
@@ -414,6 +414,78 @@ describe("Format with Reroute knots", () => {
     expect(knot.position.y + 35 / 2).toBe(at("log").y + 69);
 
     fireEvent.click(getByTestId("graph-format"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes Reroutes that go nowhere with their wires in the same change, which one undo restores", async () => {
+    const pin = (id: string, kind: "exec" | "data", direction: "in" | "out"): SerializedPin => ({
+      id,
+      name: id,
+      kind,
+      direction,
+      type: kind === "exec" ? { kind: "exec" } : { kind: "float" },
+    });
+    const knot = (id: string, x: number, y: number) => ({
+      id,
+      type: "flow.reroute",
+      position: { x, y },
+      data: { __reroute: true, __pure: true, __pins: reroutePins },
+    });
+    // Event → Log; Get feeds Log.First, and a two-knot chain that ends nowhere; a knot with no input feeds Log.Second.
+    const before: GraphDocument = {
+      nodes: [
+        { id: "event", type: "event.begin", position: { x: 0, y: 0 }, data: { title: "Event", __pins: [pin("then", "exec", "out")] } },
+        {
+          id: "log",
+          type: "debug.log",
+          position: { x: 400, y: 300 },
+          data: { title: "Log", __pins: [pin("exec", "exec", "in"), pin("first", "data", "in"), pin("second", "data", "in")] },
+        },
+        { id: "get", type: "math.get", position: { x: 50, y: 500 }, data: { title: "Get", __pure: true, __pins: [pin("value", "data", "out")] } },
+        knot("tail1", 300, 600),
+        knot("tail2", 400, 650),
+        knot("orphan", 200, 200),
+      ],
+      edges: [
+        wire("event", "then", "log", "exec"),
+        wire("get", "value", "log", "first"),
+        wire("get", "value", "tail1", "in"),
+        wire("tail1", "out", "tail2", "in"),
+        wire("orphan", "out", "log", "second"),
+      ],
+    };
+    const onChange = vi.fn();
+    let replaceSnapshot: (graph: GraphDocument) => void = () => {};
+    function UndoableHost() {
+      const [snapshot, setSnapshot] = useState(before);
+      useEffect(() => {
+        replaceSnapshot = setSnapshot;
+      }, []);
+      return (
+        <GraphEditor
+          sessionViewport={{ x: 0, y: 0, zoom: 1 }}
+          initialGraph={snapshot}
+          reroute={reroute}
+          onChange={(next) => {
+            onChange(next);
+            setSnapshot(next);
+          }}
+        />
+      );
+    }
+    const { container, getByTestId } = render(<UndoableHost />);
+    // Nothing selected: Format lays out, and clears, the whole graph.
+    fireEvent.click(getByTestId("graph-format"));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const formatted = lastGraph(onChange);
+    expect(formatted.nodes.map((node) => node.id).sort()).toEqual(["event", "get", "log"]);
+    expect(edgeEnds(formatted)).toEqual(["event.then>log.exec", "get.value>log.first"]);
+    await waitFor(() => expect(container.querySelector('.react-flow__node[data-id="tail1"]')).toBeNull());
+
+    // The host's undo puts the graph from before Format back, knots and wires included.
+    act(() => replaceSnapshot(before));
+    await waitFor(() => expect(container.querySelectorAll(".react-flow__node")).toHaveLength(6));
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 

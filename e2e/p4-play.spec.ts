@@ -1,6 +1,6 @@
 import { WEBKIT_SMOKE_TAG } from "./ipad-tag";
 import { createContentBrowserAsset, openMainScene, openTestProject } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayOverlay, waitForPlayLoaded } from "./play";
 import { previewPhysicsScene } from "./preview-scene-fixture";
 import { expectSpheresRollDownhill, setPreviewScene } from "./preview-parity";
 import { expect, test } from "./profile-context";
@@ -68,7 +68,7 @@ test.describe("P4 Play overlay and session report", () => {
     const tick = () => page.evaluate(() => (globalThis as unknown as { __hapticPlayTest: { tickIndex(): number } }).__hapticPlayTest.tickIndex());
     const startPlay = async () => {
       await clickPlayAndWaitForOverlay(page);
-      await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });
+      await waitForPlayLoaded(page, 60_000);
       await expect.poll(tick, { timeout: 30_000 }).toBeGreaterThan(2);
     };
 

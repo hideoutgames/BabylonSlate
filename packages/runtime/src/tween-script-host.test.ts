@@ -162,6 +162,18 @@ describe("Tween script targets", () => {
     expect(await ctx.tweenProperty(component("MovementComponent"), "overlay.opacity", "float", 0, 1, 1, "linear")).toBe(false);
   });
 
+  it("fades a container's own Opacity, which has no Tint", async () => {
+    const { ctx, component, tweens, refresh } = harness();
+    const box = component("2DGridPanelComponent");
+    const fade = ctx.tweenProperty(box, "overlay.opacity", "float", 1, 0, 2, "linear");
+    tweens.advance(1);
+    expect(box.getVariable("opacity")).toBe(0.5);
+    expect(refresh).toHaveBeenCalledWith(box, "opacity");
+    tweens.advance(1); expect(await fade).toBe(true);
+    expect(await ctx.tweenProperty(box, "overlay.tint", "color", [1, 1, 1, 1], [0, 0, 0, 1], 1, "linear")).toBe(false);
+    expect(await ctx.tweenProperty(component("2DSpacerComponent"), "overlay.opacity", "float", 1, 0, 1, "linear")).toBe(false);
+  });
+
   it("routes actor writes through physics and component transforms through render refresh", async () => {
     const { ctx, actor, component, tweens, refresh, teleport } = harness();
     const mesh = component("MeshComponent");

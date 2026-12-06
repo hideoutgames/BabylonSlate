@@ -79,6 +79,31 @@ describe("Slot rows", () => {
     expect(overlaySlotPropertyRows([doc.get("a"), doc.get("c")], doc.lookup, doc.update([])).map((entry) => entry.label)).toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin"]);
   });
 
+  it("offer Row, Column and spans under a grid and Fill Empty Space under a Wrap Box, without a stack's Size", () => {
+    const box = (id: string, classId: string) => createActor(id, id, { classId: "SceneLayerActor", components: [{ id: "box", classId, properties: {} }] });
+    let actors: SerializedActor[] = [box("grid", "2DGridPanelComponent"), box("uniform", "2DUniformGridComponent"), box("wrap", "2DWrapBoxComponent"),
+      text("g", "grid", { layoutSlot: { row: 1, columnSpan: 2 } }), text("u", "uniform"), text("w", "wrap")];
+    const lookup = (id: string) => actors.find((actor) => actor.id === id);
+    const update = (change: (actor: SerializedActor) => SerializedActor) => { actors = actors.map(change); };
+    const grid = overlaySlotPropertyRows([lookup("g")!], lookup, update);
+    expect(grid.map((entry) => entry.label)).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Margin"]);
+    expect(row(grid, "actor-slot-row")).toMatchObject({ value: 1, defaultValue: 0, min: 0 });
+    expect(row(grid, "actor-slot-columnSpan")).toMatchObject({ value: 2, defaultValue: 1, min: 1 });
+    const column = row(grid, "actor-slot-column");
+    if (column.kind !== "number") throw new Error("expected a number row");
+    column.onChange(3);
+    expect(lookup("g")!.layoutSlot).toEqual({ row: 1, column: 3, columnSpan: 2 });
+    expect(overlaySlotPropertyRows([lookup("u")!], lookup, update).map((entry) => entry.label)).toEqual(["Row", "Column", "Horizontal Alignment", "Vertical Alignment", "Margin"]);
+    const wrap = overlaySlotPropertyRows([lookup("w")!], lookup, update);
+    expect(wrap.map((entry) => entry.label)).toEqual(["Fill Empty Space", "Horizontal Alignment", "Vertical Alignment", "Margin"]);
+    const fill = row(wrap, "actor-slot-fill-empty-space");
+    if (fill.kind !== "boolean") throw new Error("expected a boolean row");
+    fill.onChange(true);
+    expect(lookup("w")!.layoutSlot).toEqual({ fillEmptySpace: true });
+    // A selection across both grids shares Row and Column but not the Grid Panel's spans.
+    expect(overlaySlotPropertyRows([lookup("g")!, lookup("u")!], lookup, update).map((entry) => entry.label).slice(0, 3)).toEqual(["Row", "Column", "Horizontal Alignment"]);
+  });
+
   it("offers no Slot rows unless every selected actor is slotted", () => {
     const doc = document();
     expect(overlaySlotPropertyRows([doc.get("a"), doc.get("free")], doc.lookup, doc.update([]))).toEqual([]);
