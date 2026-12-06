@@ -1452,10 +1452,10 @@ describe("applyPrefabPropertyDefaults", () => {
     });
   });
 
-  it("edits 2D Panel nine-slice borders as one clamped Nine-Slice Margin row whose Reset targets the prefab's four sides", () => {
+  it("edits 2D Panel nine-slice borders as one clamped Nine Slice Margin row whose Reset targets the prefab's four sides", () => {
     const { rows, update } = rowsFor({ id: "panel", classId: "2DPanelComponent", properties: { marginLeft: 0.1, marginRight: 0.3 } });
     const margin = rows.find((row) => row.id === "actor-1-panel-nineSliceMargin");
-    expect(rows.filter((row) => row.label.includes("Margin")).map((row) => row.label)).toEqual(["Nine-Slice Margin"]);
+    expect(rows.filter((row) => row.label.includes("Margin")).map((row) => row.label)).toEqual(["Nine Slice Margin"]);
     expect(margin).toMatchObject({ kind: "margin", value: [0.1, 0, 0.3, 0], min: 0, max: 1, defaultValue: [0, 0, 0, 0] });
     if (margin?.kind !== "margin") throw new Error("Missing Margin row");
     margin.onChange([0.1, 0.2, 0.3, 0]);
@@ -1849,7 +1849,7 @@ describe("2D visual Tint and Opacity rows", () => {
   const cases: Array<[string, Record<string, unknown>, string[], string]> = [
     ["2DTextureComponent", {}, ["Tint", "Opacity"], "Texture"],
     ["2DMaterialComponent", {}, ["Tint", "Opacity"], "Material"],
-    ["2DPanelComponent", {}, ["Tint", "Opacity"], "Nine-Slice Margin"],
+    ["2DPanelComponent", {}, ["Tint", "Opacity"], "Nine Slice Margin"],
     ["2DTextComponent", {}, ["Opacity"], "Underline"],
     ["2DRichTextComponent", {}, ["Opacity"], "Underline"],
     ["2DPainterComponent", {}, ["Opacity"], "Fill Rule"],
@@ -1950,7 +1950,7 @@ describe("componentPropertySections", () => {
     expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Margin",
       "Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
     expect(own[0]).toBe("Source");
-    expect(own).toContain("Nine-Slice Margin");
+    expect(own).toContain("Nine Slice Margin");
     expect(own).not.toContain("Clipping");
   });
 

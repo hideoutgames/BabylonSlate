@@ -237,7 +237,7 @@ export function panel2DPropertyRows(
       actorId,
       component.id,
       "nineSliceMargin",
-      "Nine-Slice Margin",
+      "Nine Slice Margin",
       NINE_SLICE_MARGIN_KEYS,
       NINE_SLICE_MARGIN_KEYS.map((key) => parsed[key]) as MarginValue,
       update,

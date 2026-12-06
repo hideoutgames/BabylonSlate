@@ -291,8 +291,8 @@ describe("Inspector prefab component details", () => {
     expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
     const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
     for (const label of ["Horizontal Alignment", "Margin", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
-    expect(layout).not.toContain("Nine-Slice Margin");
-    // The nine-slice preview follows the Nine-Slice Margin row, inside the own section.
+    expect(layout).not.toContain("Nine Slice Margin");
+    // The nine-slice preview follows the Nine Slice Margin row, inside the own section.
     const preview = screen.getByTestId("panel-nine-slice-preview");
     const margin = screen.getByTestId("property-prefab-root-prefab-fill-nineSliceMargin");
     expect(margin.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

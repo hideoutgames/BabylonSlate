@@ -1772,7 +1772,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(order[order.indexOf("rich-text-appear-modes-text") + 1]).toMatch(/^property-hud-text-appearStart/);
     expect(follows(screen.getByTestId("property-hud-panel-nineSliceMargin"), screen.getByTestId("panel-nine-slice-preview"))).toBe(true);
     expect(follows(screen.getByTestId("panel-nine-slice-preview"), screen.getByTestId("property-hud-panel-tint"))).toBe(true);
-    // Filter Properties searches both sections: a slot's Margin and the Panel's Nine-Slice Margin.
+    // Filter Properties searches both sections: a slot's Margin and the Panel's Nine Slice Margin.
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "Margin" } });
     expect(screen.getByTestId("property-hud-panel-slot-margin")).toBeTruthy();
     expect(screen.getByTestId("property-hud-panel-nineSliceMargin")).toBeTruthy();

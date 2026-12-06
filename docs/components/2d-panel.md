@@ -12,12 +12,12 @@ Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Pane
 | --- | --- |
 | Source | Texture (default) or Material. Decides which picker shows below. |
 | Texture or Material | The [Texture](../assets/texture.md) to slice, or the [Material](../assets/material.md) or Material Instance to draw: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
-| Nine-Slice Margin | How much of each edge of the source stays unstretched, Left, Top, Right, Bottom, each from 0 to 1. 0.5 is half of that edge. Default 0. |
+| Nine Slice Margin | How much of each edge of the source stays unstretched, Left, Top, Right, Bottom, each from 0 to 1. 0.5 is half of that edge. Default 0. |
 | Tint | A colour and alpha multiplied into the panel. Default white. |
 | Opacity | How opaque the panel is, from 0 (invisible) to 1 (default). Child actors fade with it, each at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Hit Test | Whether taps hit the panel. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
-Below **Nine-Slice Margin** the Inspector shows a preview of the source with the margins marked as dashed lines. Open the arrow beside **Nine-Slice Margin** and drag a side to watch its line move.
+Below **Nine Slice Margin** the Inspector shows a preview of the source with the margins marked as dashed lines. Open the arrow beside **Nine Slice Margin** and drag a side to watch its line move.
 
 ## Notes
 
