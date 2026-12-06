@@ -10,6 +10,7 @@ import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReactFlowProvider } from "@xyflow/react";
 import {
+  docsPinLabel,
   GraphEditorProvider,
   graphNodeTypes,
   pinCssVar,
@@ -18,7 +19,7 @@ import {
   treeNodeTypes,
   type PinTypeRef,
 } from "@haptic/graph-ui";
-import { humanizePropertyLabel, PinShapeGlyph } from "@haptic/editor-kit";
+import { PinShapeGlyph } from "@haptic/editor-kit";
 import { allNodeDefinitions } from "@haptic/scripting-nodes";
 import {
   MATERIAL_CATALOG,
@@ -65,6 +66,25 @@ const context: GraphEditorContextValue = {
 type NodeComponent = ComponentType<Record<string, unknown>>;
 const nodeComponents = { ...graphNodeTypes, ...treeNodeTypes } as unknown as Record<string, NodeComponent>;
 
+/**
+ * A drawing's markup as Vue can compile to one static HTML string: Vue does that only when it knows every attribute,
+ * and it knows neither `role` nor `inputMode` (both dropped: the drawing is inert and hidden from assistive
+ * technology) nor React's other camel-cased HTML attribute names (lowercased, as HTML reads them), and it never
+ * stringifies an `<svg>` with a `style`: a container pin's glyph gives its color to its handle instead and takes its
+ * size from `theme/custom.css`. As a string, the drawing leaves VitePress's hydration chunk (`.lean.js`; the HTML
+ * already holds it) instead of being built there node by node. The site build fails when a drawing is still in one
+ * (`scripts/build-site.mjs`).
+ */
+export function stringifiableMarkup(markup: string): string {
+  return markup
+    .replace(
+      /( style="[^"]*)("[^>]*><svg class="block graph-pin-visual"[^>]*?) style="width:var\(--graph-pin-glyph, var\(--graph-pin-size, 22px\)\);height:var\(--graph-pin-glyph, var\(--graph-pin-size, 22px\)\);(color:[^;"]*;?)"/g,
+      (_, parentStyle: string, between: string, color: string) => `${parentStyle}${color.endsWith(";") ? color : `${color};`}${between}`,
+    )
+    .replace(/ (role|inputMode)="[^"]*"/g, "")
+    .replace(/ (autoComplete|spellCheck|tabIndex|readOnly|maxLength|minLength|autoCapitalize|autoCorrect|contentEditable|enterKeyHint)=/g, (_, name: string) => ` ${name.toLowerCase()}=`);
+}
+
 function renderNode(id: string, type: string, data: Record<string, unknown>): string {
   const Node = nodeComponents[type];
   if (!Node) throw new Error(`No editor node component for ${type}`);
@@ -76,21 +96,18 @@ function renderNode(id: string, type: string, data: Record<string, unknown>): st
     </ReactFlowProvider>,
   );
   // Graph canvases stay dark in every theme, as GraphEditor's colorMode="dark" does in the editor.
-  return `<div class="dark ${GRAPH_SCOPE} haptic-node-preview" inert aria-hidden="true">${markup}</div>`;
+  return `<div class="dark ${GRAPH_SCOPE} haptic-node-preview" inert aria-hidden="true">${stringifiableMarkup(markup)}</div>`;
 }
 
 function glyph(type: PinTypeRef): string {
   const mark = renderToStaticMarkup(
     <PinShapeGlyph shape={pinVisualShape(type)} color={pinCssVar(type)} connected outlined={false} size="1em" />,
   );
-  return `<span class="${GRAPH_SCOPE} haptic-pin-type" aria-hidden="true">${mark}</span>`;
+  return `<span class="${GRAPH_SCOPE} haptic-pin-type" aria-hidden="true">${stringifiableMarkup(mark)}</span>`;
 }
 
 /** Class graph table labels: the editor's name for each pin, with the flow pins called In and Out. */
-function scriptPinLabel(pin: CatalogPin): string {
-  if (pin.kind === "exec" && /^(exec|then)$/.test(pin.name)) return pin.direction === "in" ? "In" : "Out";
-  return humanizePropertyLabel(pin.name);
-}
+const scriptPinLabel = (pin: CatalogPin): string => docsPinLabel("script", pin);
 
 function docsPins(pins: readonly CatalogPin[], direction: "in" | "out", label: (pin: CatalogPin) => string): DocsPin[] {
   return pins.filter((pin) => pin.direction === direction).map((pin) => ({ label: label(pin), glyph: glyph(pin.type) }));

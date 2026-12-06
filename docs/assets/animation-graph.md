@@ -1,3 +1,7 @@
+---
+asset: AnimationGraph3D, AnimationGraph2D
+---
+
 # Animation Graph
 
 Plays clips on a character and switches between them. Each graph is one State Machine: its states each have a state graph that picks what they play, and its transitions switch between them. There are two types, which never convert into each other:

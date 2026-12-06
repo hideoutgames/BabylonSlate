@@ -4,7 +4,9 @@ node: anim.actor.playSlotAnimation
 
 # Play Slot Animation
 
-Plays an Animation (3D) or Sprite Animation (2D) once on a slot of the graph, over what the slot shows. On Blend Out runs as it starts blending out, On Completed once it has played through.
+Plays an Animation (3D) or Sprite Animation (2D) once on a slot of the graph, over what the slot shows.
+
+On Blend Out runs as it starts blending out, On Completed once it has played through.
 
 ## Inputs
 

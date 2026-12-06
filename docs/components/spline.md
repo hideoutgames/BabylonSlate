@@ -1,3 +1,7 @@
+---
+component: SplineComponent
+---
+
 # Spline
 
 An editable 3D path with smooth curves and optional closed loops.

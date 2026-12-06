@@ -1,3 +1,7 @@
+---
+component: CodeComponent
+---
+
 # Code Component
 
 Runs a [Code](../assets/code.md) asset's class on an actor, as a component of that actor.

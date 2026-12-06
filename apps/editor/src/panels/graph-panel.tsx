@@ -122,6 +122,7 @@ import { ClassParticleSystemsContext } from "../context/class-particle-systems-c
 import { particleSystemGuidsOf } from "../lib/use-particle-system-parameters";
 import { meshMaterialGuidsOf } from "../lib/use-material-parameter-names";
 import { ClassMaterialsContext } from "../context/class-materials-context";
+import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 const VALIDATION_DEBOUNCE_MS = 250;
 
@@ -129,11 +130,6 @@ const VALIDATION_DEBOUNCE_MS = 250;
  * The Class Event Graph (`graph` panel), or one function graph when DockView
  * passes `functionId` params (`function-graph` panels).
  */
-/** A Class graph node's catalog description, as its title's tooltip; shared types such as Call Function have none. */
-function describeClassGraphNode(nodeType: string): string | undefined {
-  return defaultNodeRegistry().get(nodeType)?.description;
-}
-
 export function GraphPanel(
   props: IDockviewPanelProps<Partial<FunctionGraphPanelParams>>,
 ) {
@@ -1079,7 +1075,7 @@ export function GraphPanel(
             initialGraph={graph}
             runTrace={runTrace}
             breakpoints={breakpoints}
-            describeNode={describeClassGraphNode}
+            documentation={SCRIPT_GRAPH_DOCUMENTATION}
             commitPositionsOnDragEnd
             singleExecOutputOnConnect
             colorMode="dark"

@@ -1,3 +1,7 @@
+---
+asset: SaveGame
+---
+
 # Save Game
 
 Typed player progress with defaults, stable fields and reliable local save slots.

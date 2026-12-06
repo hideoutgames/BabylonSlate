@@ -1,3 +1,7 @@
+---
+asset: Trace
+---
+
 # Profiler
 
 Record frame and tick timings, capture the render stages of one frame, and record a trace of the game to replay tick by tick.

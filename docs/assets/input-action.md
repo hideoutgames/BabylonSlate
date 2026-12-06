@@ -1,3 +1,7 @@
+---
+asset: InputAction
+---
+
 # Input Action
 
 A named on-or-off input, such as Jump, Interact or Fire, triggered by any of its controls.

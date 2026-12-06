@@ -1,3 +1,7 @@
+---
+component: 2DSpacerComponent
+---
+
 # 2D Spacer
 
 Adds empty space inside a box: its own size, or a share of what is left when its Slot Size is Fill.

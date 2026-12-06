@@ -38,7 +38,6 @@ function binaryContainer(id: string, title: string, operation: string, type = TA
 function assign(id: string, title: string, type: PinType, normalize: string): NodeDefinition {
   return {
     id, title, category: "tags",
-    description: "Connect a writable Get Variable to Target. Assigns Value and returns the assigned value.",
     pins: () => [
       pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC),
       { ...pin("target", "Target", "in", type), reference: "required" },
@@ -58,13 +57,11 @@ export const tagNodes: NodeDefinition[] = [
   assign("tags.assignContainer", "Assign TagContainer", TAG_CONTAINER, "container"),
   {
     id: "tags.make", title: "Make Tag", category: "tags", pure: true,
-    description: "A Tag selected from the project registry.",
     pins: () => [input("value", "Tag", TAG), pin("out", "Tag", "out", TAG)],
     codegen: (ctx) => ({ out: `__tags.normalize(${ctx.input("value")})` }),
   },
   {
     id: "tags.makeContainer", title: "Make TagContainer", category: "tags", pure: true,
-    description: "A collection of explicitly selected Tags.",
     pins: () => [input("value", "Tags", TAG_CONTAINER), pin("out", "Tags", "out", TAG_CONTAINER)],
     codegen: (ctx) => ({ out: `__tags.container(${ctx.input("value")})` }),
   },
@@ -82,7 +79,6 @@ export const tagNodes: NodeDefinition[] = [
   compare("tags.notEquals", "Not Equal Tag", "!=="),
   {
     id: "tags.matches", title: "Matches Tag", category: "tags", pure: true,
-    description: "A child Tag matches its parent categories unless Exact Match is enabled.",
     pins: () => [input("value", "Tag", TAG), input("query", "Query", TAG), exactPin(), pin("out", "Out", "out", BOOL)],
     codegen: (ctx) => ({ out: `__tags.match(${ctx.input("value")}, ${ctx.input("query")}, ${ctx.input("exact")})` }),
   },
@@ -103,13 +99,11 @@ export const tagNodes: NodeDefinition[] = [
   },
   ...(["Any", "All"] as const).map((quantifier): NodeDefinition => ({
     id: `tags.has${quantifier}`, title: `Has ${quantifier} Tags`, category: "tags", pure: true,
-    description: quantifier === "Any" ? "True when at least one query Tag matches; empty queries return false." : "True when every query Tag matches; empty queries return true.",
     pins: () => [input("container", "Container", TAG_CONTAINER), input("queries", "Queries", TAG_CONTAINER), exactPin(), pin("out", "Out", "out", BOOL)],
     codegen: (ctx) => ({ out: `__tags.${quantifier.toLowerCase()}(${ctx.input("container")}, ${ctx.input("queries")}, ${ctx.input("exact")})` }),
   })),
   ...(["Add", "Remove"] as const).map((operation): NodeDefinition => ({
     id: `tags.${operation.toLowerCase()}`, title: `${operation} Tag`, category: "tags", pure: true,
-    description: `${operation === "Add" ? "Adds a unique" : "Removes an explicit"} Tag in a new container. Assign the result to retain the change.`,
     pins: () => [input("container", "Container", TAG_CONTAINER), input("tag", "Tag", TAG), pin("out", "Container", "out", TAG_CONTAINER)],
     codegen: (ctx) => ({ out: `__tags.${operation.toLowerCase()}(${ctx.input("container")}, ${ctx.input("tag")})` }),
   })),
@@ -134,7 +128,6 @@ export const tagNodes: NodeDefinition[] = [
   binaryContainer("tags.difference", "Difference Tags", "difference"),
   {
     id: "tags.switch", title: "Switch On Tag", category: "tags",
-    description: "Routes to the selected Tag case. With Exact Match off, the most specific matching category wins.",
     structuredFlow: { kind: "switchOnTag" },
     pins: (properties) => [
       pin("execIn", "Exec", "in", EXEC), input("value", "Tag", TAG), exactPin(true),
@@ -145,7 +138,6 @@ export const tagNodes: NodeDefinition[] = [
   },
   {
     id: "tags.select", title: "Select By Tag", category: "tags", pure: true,
-    description: "Selects a case value or Default. With Exact Match off, the most specific matching category wins.",
     pins: (properties) => [
       input("index", "Tag", TAG), exactPin(true),
       ...tagCasesOf(properties).map((tag) => input(tagOptionPinId(tag), caseName(properties, tag), RESOLVING_WILDCARD)),

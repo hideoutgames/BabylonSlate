@@ -1,3 +1,7 @@
+---
+component: HemisphericFillLightComponent
+---
+
 # Hemispheric Fill Light
 
 Soft fill light with one colour from above and another from below. It never casts shadows.

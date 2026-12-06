@@ -1,3 +1,7 @@
+---
+component: SceneStreamingComponent
+---
+
 # Scene Streaming
 
 Marks where another Scene loads into the running game, so you can stream parts of a level in and out.

@@ -1,3 +1,7 @@
+---
+component: 2DVirtualizedGridComponent
+---
+
 # 2D Virtualized Grid
 
 A scrolling grid of identical items that creates only the items in view.

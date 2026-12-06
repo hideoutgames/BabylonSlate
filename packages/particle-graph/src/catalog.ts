@@ -58,7 +58,6 @@ export interface ParticlePinDefinition {
   clampWired?: true;
   /** Pin typed by the node's `valueType` property (Random, Gradient). */
   followsValueType?: true;
-  description?: string;
   /** Unit shown verbatim after the Details label, such as `s` or `m/s`. */
   unit?: string;
 }
@@ -69,7 +68,6 @@ export interface ParticleNodeDefinition {
   title: string;
   /** Title Case palette group. */
   category: string;
-  description?: string;
   /** Additional names accepted by Add Node search; never persisted. */
   searchAliases?: readonly string[];
   role: ParticleNodeRole;
@@ -262,14 +260,12 @@ function shapeNode(
   type: string,
   title: string,
   inputs: readonly ParticlePinDefinition[],
-  description: string,
 ): ParticleNodeDefinition {
   return {
     type,
     title,
     category: "Shape",
     role: "shape",
-    description,
     inputs: [PARTICLE_IN, ...inputs],
     outputs: [PARTICLE_OUT],
   };
@@ -280,14 +276,12 @@ function updateNode(
   title: string,
   category: "Update" | "Forces",
   inputs: readonly ParticlePinDefinition[],
-  description: string,
 ): ParticleNodeDefinition {
   return {
     type,
     title,
     category,
     role: "update",
-    description,
     inputs: [PARTICLE_IN, ...inputs],
     outputs: [PARTICLE_OUT],
   };
@@ -297,7 +291,6 @@ function attributeNode(
   type: string,
   title: string,
   outType: ParticlePinType,
-  description?: string,
 ): ParticleNodeDefinition {
   return {
     type,
@@ -305,7 +298,6 @@ function attributeNode(
     category: "Particle Attributes",
     role: "input",
     perParticleSource: true,
-    ...(description ? { description } : {}),
     inputs: [],
     outputs: [{ id: "out", name: title, type: outType }],
   };
@@ -315,14 +307,12 @@ function systemValueNode(
   type: string,
   title: string,
   outType: ParticlePinType,
-  description: string,
 ): ParticleNodeDefinition {
   return {
     type,
     title,
     category: "System Values",
     role: "input",
-    description,
     ...(outType.kind === "vec3" ? { systemVectorSource: true as const } : {}),
     inputs: [],
     outputs: [{ id: "out", name: title, type: outType }],
@@ -382,8 +372,6 @@ const EMITTER_NODES: ParticleNodeDefinition[] = [
     category: "Emitter",
     role: "output",
     terminal: true,
-    description:
-      "The emitter itself. Capacity, Loop, Duration, Pre Warm, Blend Mode and Billboard are graph settings.",
     inputs: [
       PARTICLE_IN,
       {
@@ -393,7 +381,6 @@ const EMITTER_NODES: ParticleNodeDefinition[] = [
         defaultValue: [30],
         min: 0,
         unit: "/s",
-        description: "Particles per second. Evaluated without a particle, so it cannot read particle attributes.",
       },
     ],
     outputs: [],
@@ -403,30 +390,27 @@ const EMITTER_NODES: ParticleNodeDefinition[] = [
     title: "Create Particle",
     category: "Emitter",
     role: "create",
-    description:
-      "Starts the particle spine. Inputs are read once per new particle, before the Shape sets its position and direction.",
     inputs: [
-      { id: "emitPower", name: "Emit Power", type: FLOAT, defaultValue: [1], unit: "m/s", description: "Initial speed along the emit direction (m/s)." },
-      { id: "lifetime", name: "Lifetime", type: FLOAT, defaultValue: [1], min: 0.01, clampWired: true, unit: "s", description: "Seconds." },
+      { id: "emitPower", name: "Emit Power", type: FLOAT, defaultValue: [1], unit: "m/s" },
+      { id: "lifetime", name: "Lifetime", type: FLOAT, defaultValue: [1], min: 0.01, clampWired: true, unit: "s" },
       {
         id: "color",
         name: "Color",
         type: COLOR,
         defaultValue: [1, 1, 1, 1],
-        description: "Also the Initial Color. A later Update Color replaces it unless it reads Initial Color or Particle Color.",
       },
       { id: "deadColor", name: "Dead Color", type: COLOR, defaultValue: [0, 0, 0, 0] },
       { id: "size", name: "Size", type: FLOAT, defaultValue: [1], min: 0 },
       { id: "scale", name: "Scale", type: VEC2, defaultValue: [1, 1] },
-      { id: "angle", name: "Angle (Radians)", type: FLOAT, defaultValue: [0], unit: "rad", description: "Radians." },
+      { id: "angle", name: "Angle (Radians)", type: FLOAT, defaultValue: [0], unit: "rad" },
     ],
     outputs: [PARTICLE_OUT],
   },
 ];
 
 const DIRECTION_PAIR: readonly ParticlePinDefinition[] = [
-  { id: "direction1", name: "Direction 1", type: VEC3, description: "Set both directions to emit between them instead of radially." },
-  { id: "direction2", name: "Direction 2", type: VEC3, description: "Set both directions to emit between them instead of radially." },
+  { id: "direction1", name: "Direction 1", type: VEC3 },
+  { id: "direction2", name: "Direction 2", type: VEC3 },
 ];
 const RADIUS: ParticlePinDefinition = { id: "radius", name: "Radius", type: FLOAT, defaultValue: [1], min: 0 };
 const RADIUS_RANGE: ParticlePinDefinition = {
@@ -436,7 +420,6 @@ const RADIUS_RANGE: ParticlePinDefinition = {
   defaultValue: [1],
   min: 0,
   max: 1,
-  description: "0 spawns on the surface, 1 fills the volume.",
 };
 const DIRECTION_RANDOMIZER: ParticlePinDefinition = {
   id: "directionRandomizer",
@@ -446,7 +429,6 @@ const DIRECTION_RANDOMIZER: ParticlePinDefinition = {
   min: 0,
   max: 1,
 };
-const RADIAL_NOTE = "Emits radially unless both directions are set.";
 
 const SHAPE_NODES: ParticleNodeDefinition[] = [
   shapeNode(
@@ -456,7 +438,6 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
       { id: "direction1", name: "Direction 1", type: VEC3, defaultValue: [0, 1, 0] },
       { id: "direction2", name: "Direction 2", type: VEC3, defaultValue: [0, 1, 0] },
     ],
-    "Spawns at the emitter and moves between Direction 1 and Direction 2.",
   ),
   shapeNode(
     "shape.mesh",
@@ -465,7 +446,6 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
       { id: "direction1", name: "Direction 1", type: VEC3, defaultValue: [0, 1, 0] },
       { id: "direction2", name: "Direction 2", type: VEC3, defaultValue: [0, 1, 0] },
     ],
-    "Spawns on the surface of a mesh: the actor's first mesh, or a Model. Particles move along the surface normal, or between Direction 1 and Direction 2.",
   ),
   shapeNode(
     "shape.box",
@@ -476,13 +456,11 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
       { id: "boxMin", name: "Box Min", type: VEC3, defaultValue: [-0.5, -0.5, -0.5] },
       { id: "boxMax", name: "Box Max", type: VEC3, defaultValue: [0.5, 0.5, 0.5] },
     ],
-    "Spawns inside a box and moves between Direction 1 and Direction 2.",
   ),
   shapeNode(
     "shape.sphere",
     "Sphere Shape",
     [RADIUS, RADIUS_RANGE, DIRECTION_RANDOMIZER, ...DIRECTION_PAIR],
-    `Spawns in a sphere, or a hemisphere when Hemispheric is on. ${RADIAL_NOTE}`,
   ),
   shapeNode(
     "shape.cone",
@@ -497,14 +475,12 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
         min: 0.01,
         max: Math.PI,
         unit: "rad",
-        description: "Full opening angle in radians.",
       },
       RADIUS_RANGE,
       { id: "heightRange", name: "Height Range", type: FLOAT, defaultValue: [1], min: 0, max: 1 },
       DIRECTION_RANDOMIZER,
       ...DIRECTION_PAIR,
     ],
-    `Spawns in a cone opening along the emitter's Y axis. ${RADIAL_NOTE}`,
   ),
   shapeNode(
     "shape.cylinder",
@@ -516,41 +492,37 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
       DIRECTION_RANDOMIZER,
       ...DIRECTION_PAIR,
     ],
-    `Spawns in a cylinder along the emitter's Y axis. ${RADIAL_NOTE}`,
   ),
 ];
 
 const UPDATE_NODES: ParticleNodeDefinition[] = [
-  updateNode("update.position", "Update Position", "Update", [{ id: "position", name: "Position", type: VEC3, required: true }], "Sets the position every frame."),
-  updateNode("update.direction", "Update Direction", "Update", [{ id: "direction", name: "Direction", type: VEC3, required: true }], "Sets the direction (velocity, m/s) every frame."),
-  updateNode("update.color", "Update Color", "Update", [{ id: "color", name: "Color", type: COLOR, required: true }], "Sets the color every frame."),
-  updateNode("update.size", "Update Size", "Update", [{ id: "size", name: "Size", type: FLOAT, required: true }], "Sets the size every frame."),
-  updateNode("update.scale", "Update Scale", "Update", [{ id: "scale", name: "Scale", type: VEC2, required: true }], "Sets the X and Y scale every frame."),
-  updateNode("update.angle", "Update Angle (Radians)", "Update", [{ id: "angle", name: "Angle", type: FLOAT, required: true, unit: "rad", description: "Radians." }], "Sets the rotation (radians) every frame."),
-  updateNode("update.angleDegrees", "Update Angle (Degrees)", "Update", [{ id: "angle", name: "Angle", type: FLOAT, required: true, unit: "°", description: "Degrees." }], "Sets the rotation (degrees) every frame."),
-  updateNode("update.basicPosition", "Apply Velocity", "Update", [], "Moves each particle along its direction every frame."),
-  updateNode("update.basicColor", "Fade To Dead Color", "Update", [], "Blends each particle from its Color to its Dead Color over its life."),
-  updateNode("update.alignAngle", "Align Angle", "Update", [], "Rotates each particle to face its direction of travel, plus Alignment."),
+  updateNode("update.position", "Update Position", "Update", [{ id: "position", name: "Position", type: VEC3, required: true }]),
+  updateNode("update.direction", "Update Direction", "Update", [{ id: "direction", name: "Direction", type: VEC3, required: true }]),
+  updateNode("update.color", "Update Color", "Update", [{ id: "color", name: "Color", type: COLOR, required: true }]),
+  updateNode("update.size", "Update Size", "Update", [{ id: "size", name: "Size", type: FLOAT, required: true }]),
+  updateNode("update.scale", "Update Scale", "Update", [{ id: "scale", name: "Scale", type: VEC2, required: true }]),
+  updateNode("update.angle", "Update Angle (Radians)", "Update", [{ id: "angle", name: "Angle", type: FLOAT, required: true, unit: "rad" }]),
+  updateNode("update.angleDegrees", "Update Angle (Degrees)", "Update", [{ id: "angle", name: "Angle", type: FLOAT, required: true, unit: "°" }]),
+  updateNode("update.basicPosition", "Apply Velocity", "Update", []),
+  updateNode("update.basicColor", "Fade To Dead Color", "Update", []),
+  updateNode("update.alignAngle", "Align Angle", "Update", []),
   updateNode(
     "force.gravity",
     "Gravity",
     "Forces",
-    [{ id: "acceleration", name: "Acceleration", type: VEC3, defaultValue: [0, -9.81, 0], unit: "m/s²", description: "m/s²." }],
-    "Adds Acceleration × Delta Time to the direction every frame.",
+    [{ id: "acceleration", name: "Acceleration", type: VEC3, defaultValue: [0, -9.81, 0], unit: "m/s²" }],
   ),
   updateNode(
     "update.noise",
     "Noise",
     "Forces",
-    [{ id: "strength", name: "Strength", type: VEC3, defaultValue: [2, 2, 2], unit: "m/s²", description: "Largest push per axis, m/s²." }],
-    "Pushes each particle with a random force read from a noise texture: the built-in noise, or the Texture set in the Inspector.",
+    [{ id: "strength", name: "Strength", type: VEC3, defaultValue: [2, 2, 2], unit: "m/s²" }],
   ),
   {
     type: "sprite.setup",
     title: "Sprite Sheet",
     category: "Update",
     role: "update",
-    description: "Draws each particle as one cell of a sprite sheet in the Material's texture, Columns × Rows cells numbered from the top left. Particles are born on Start Cell, or a random cell from Start Cell to End Cell; Animate Sprite Sheet and Update Sprite Cell change it.",
     inputs: [PARTICLE_IN],
     outputs: [PARTICLE_OUT],
   },
@@ -559,22 +531,19 @@ const UPDATE_NODES: ParticleNodeDefinition[] = [
     "Animate Sprite Sheet",
     "Update",
     [],
-    "Steps each particle through the Sprite Sheet's cells, from Start Cell to End Cell, at its Frames Per Second over the particle's age.",
   ),
   updateNode(
     "update.spriteCell",
     "Update Sprite Cell",
     "Update",
-    [{ id: "cell", name: "Cell", type: FLOAT, defaultValue: [0], description: "Rounded down and kept within the Sprite Sheet." }],
-    "Sets each particle's Sprite Sheet cell to Cell, numbered from the top left.",
+    [{ id: "cell", name: "Cell", type: FLOAT, defaultValue: [0] }],
   ),
   {
     type: "trigger.spawn",
     title: "Spawn Emitter",
     category: "Update",
     role: "update",
-    description: "Plays the Emitter set in the Inspector at a particle's position when Condition is not 0: up to Limit at once, at most once per Min Interval.",
-    inputs: [PARTICLE_IN, { id: "condition", name: "Condition", type: FLOAT, defaultValue: [0], description: "Not 0 fires." }],
+    inputs: [PARTICLE_IN, { id: "condition", name: "Condition", type: FLOAT, defaultValue: [0] }],
     outputs: [PARTICLE_OUT],
   },
   updateNode(
@@ -585,28 +554,27 @@ const UPDATE_NODES: ParticleNodeDefinition[] = [
       { id: "position", name: "Position", type: VEC3, defaultValue: [0, 0, 0] },
       { id: "strength", name: "Strength", type: FLOAT, defaultValue: [1] },
     ],
-    "Pulls particles toward Position. Its inputs are read without a particle, so particle attributes there are stale.",
   ),
 ];
 
 const INPUT_NODES: ParticleNodeDefinition[] = [
   attributeNode("input.contextual.position", "Position", VEC3),
-  attributeNode("input.contextual.direction", "Direction", VEC3, "Velocity in m/s."),
-  attributeNode("input.contextual.scaledDirection", "Scaled Direction", VEC3, "Direction × this frame's seconds."),
-  attributeNode("input.contextual.age", "Age", FLOAT, "Seconds since birth."),
-  attributeNode("input.contextual.lifetime", "Lifetime", FLOAT, "Seconds."),
-  attributeNode("input.contextual.normalizedAge", "Normalized Age", FLOAT, "Age ÷ Lifetime, 0 at birth and 1 at death."),
+  attributeNode("input.contextual.direction", "Direction", VEC3),
+  attributeNode("input.contextual.scaledDirection", "Scaled Direction", VEC3),
+  attributeNode("input.contextual.age", "Age", FLOAT),
+  attributeNode("input.contextual.lifetime", "Lifetime", FLOAT),
+  attributeNode("input.contextual.normalizedAge", "Normalized Age", FLOAT),
   attributeNode("input.contextual.color", "Particle Color", COLOR),
   attributeNode("input.contextual.initialColor", "Initial Color", COLOR),
   attributeNode("input.contextual.deadColor", "Dead Color", COLOR),
   attributeNode("input.contextual.size", "Size", FLOAT),
   attributeNode("input.contextual.scale", "Scale", VEC2),
-  attributeNode("input.contextual.angle", "Angle (Radians)", FLOAT, "Radians."),
-  attributeNode("input.contextual.angleDegrees", "Angle (Degrees)", FLOAT, "Degrees."),
-  systemValueNode("input.system.time", "Time", FLOAT, "Seconds since the emitter started, including Pre Warm."),
-  systemValueNode("input.system.deltaTime", "Delta Time", FLOAT, "Seconds simulated this frame."),
-  systemValueNode("input.system.emitterPosition", "Emitter Position", VEC3, "World-space position of the emitter."),
-  systemValueNode("input.system.cameraPosition", "Camera Position", VEC3, "World-space position of the active camera."),
+  attributeNode("input.contextual.angle", "Angle (Radians)", FLOAT),
+  attributeNode("input.contextual.angleDegrees", "Angle (Degrees)", FLOAT),
+  systemValueNode("input.system.time", "Time", FLOAT),
+  systemValueNode("input.system.deltaTime", "Delta Time", FLOAT),
+  systemValueNode("input.system.emitterPosition", "Emitter Position", VEC3),
+  systemValueNode("input.system.cameraPosition", "Camera Position", VEC3),
   constantNode("const.float", "Float", FLOAT),
   constantNode("const.vec2", "Vector2", VEC2),
   constantNode("const.vec3", "Vector3", VEC3),
@@ -616,7 +584,6 @@ const INPUT_NODES: ParticleNodeDefinition[] = [
     title: "Parameter",
     category: "Parameter",
     role: "input",
-    description: "A graph parameter that gameplay can set while the emitter runs. Its type is the parameter's.",
     inputs: [],
     outputs: [{ id: "out", name: "Value", type: FLOAT, followsValueType: true }],
   },
@@ -625,7 +592,6 @@ const INPUT_NODES: ParticleNodeDefinition[] = [
     title: "Global Parameter",
     category: "Parameter",
     role: "input",
-    description: "One parameter of a Global Parameter Collection, which any Class graph can set while the game runs. Its type is the parameter's; without a parameter it has no output.",
     inputs: [],
     outputs: [{ id: "out", name: "Value", type: FLOAT, followsValueType: true }],
   },
@@ -637,8 +603,6 @@ const UTILITY_NODES: ParticleNodeDefinition[] = [
     title: "Reroute",
     category: "Utility",
     role: "value",
-    description:
-      "A knot that tidies a wire. It takes the type of what is wired to it and is removed when the graph builds, so it costs nothing.",
     searchAliases: ["knot", "redirect", "wire"],
     inputs: [{ id: "in", name: "In", type: { kind: "wildcard" } }],
     outputs: [{ id: "out", name: "Out", type: { kind: "wildcard" } }],
@@ -648,8 +612,6 @@ const UTILITY_NODES: ParticleNodeDefinition[] = [
     title: "Random",
     category: "Utility",
     role: "value",
-    description:
-      "A random value between Min and Max. Per Particle rolls once per particle evaluation: fixed in Create Particle inputs, re-rolled every frame in Update inputs. Every Read rolls on every read.",
     inputs: [
       { id: "min", name: "Min", type: FLOAT, defaultValue: [0], followsValueType: true },
       { id: "max", name: "Max", type: FLOAT, defaultValue: [1], followsValueType: true },
@@ -661,7 +623,6 @@ const UTILITY_NODES: ParticleNodeDefinition[] = [
     title: "Gradient",
     category: "Utility",
     role: "value",
-    description: "Samples 2 to 8 stops at Ratio (clamped to 0–1). Edit the stops in the Inspector.",
     inputs: [{ id: "ratio", name: "Ratio", type: FLOAT, defaultValue: [0], min: 0, max: 1 }],
     outputs: [{ id: "out", name: "Value", type: COLOR, followsValueType: true }],
   },
@@ -670,8 +631,6 @@ const UTILITY_NODES: ParticleNodeDefinition[] = [
     title: "Local Variable",
     category: "Utility",
     role: "value",
-    description:
-      "Keeps the first value it reads: per particle for the particle's whole life, or once per frame for every particle (Scope). Use it to read a random or computed value once and reuse it.",
     searchAliases: ["cache", "store", "remember", "variable"],
     inputs: [{ id: "value", name: "Value", type: GENERIC, defaultValue: [0], required: true }],
     outputs: [{ id: "out", name: "Value", type: GENERIC }],
@@ -724,7 +683,6 @@ const MATH_NODES: ParticleNodeDefinition[] = [
     title: "Normalized Lerp",
     category: "Math",
     role: "value",
-    description: "Blends from A to B by Alpha and returns the result at length 1, for directions.",
     searchAliases: ["nlerp", "slerp", "direction lerp"],
     inputs: [
       { id: "a", name: "A", type: NLERP_VECTOR, defaultValue: [0] },
@@ -873,7 +831,6 @@ const LOGIC_NODES: ParticleNodeDefinition[] = [
     title: "Condition",
     category: "Logic",
     role: "value",
-    description: "Compares A and B with Test and returns When True or When False.",
     inputs: [
       { id: "a", name: "A", type: FLOAT, defaultValue: [0] },
       { id: "b", name: "B", type: FLOAT, defaultValue: [0] },
@@ -940,17 +897,16 @@ export const PARTICLE_ANGLE_UNIT_OPTIONS: readonly {
 ];
 
 /**
- * Node types whose angle pin follows `properties.angleUnit`: the pin id and its
- * degrees description (catalog pins are radians).
+ * Node types whose angle pin follows `properties.angleUnit`, and that pin's id (catalog pins are radians).
  */
-const ANGLE_UNIT_PINS: Readonly<Record<string, { pinId: string; description: string }>> = {
-  "particle.create": { pinId: "angle", description: "Degrees." },
-  "shape.cone": { pinId: "angle", description: "Full opening angle in degrees." },
+const ANGLE_UNIT_PINS: Readonly<Record<string, string>> = {
+  "particle.create": "angle",
+  "shape.cone": "angle",
 };
 
 /** The pin id an `angleUnit` property switches, if the node type has one. */
 export function particleAngleUnitPin(type: string): string | undefined {
-  return Object.hasOwn(ANGLE_UNIT_PINS, type) ? ANGLE_UNIT_PINS[type]!.pinId : undefined;
+  return Object.hasOwn(ANGLE_UNIT_PINS, type) ? ANGLE_UNIT_PINS[type]! : undefined;
 }
 
 /** `properties.angleUnit` of a node with an angle pin, defaulting to radians; undefined for other nodes. */
@@ -971,7 +927,7 @@ export function particleDegreesToRadians(degrees: number): number {
   return (degrees * Math.PI) / 180;
 }
 
-function degreesPin(pin: ParticlePinDefinition, description: string): ParticlePinDefinition {
+function degreesPin(pin: ParticlePinDefinition): ParticlePinDefinition {
   const convert = (value: number | undefined) => (value === undefined ? undefined : particleRadiansToDegrees(value));
   const min = convert(pin.min);
   const max = convert(pin.max);
@@ -982,7 +938,6 @@ function degreesPin(pin: ParticlePinDefinition, description: string): ParticlePi
     ...(pin.defaultValue ? { defaultValue: pin.defaultValue.map((value) => particleRadiansToDegrees(value)) } : {}),
     ...(min !== undefined ? { min } : {}),
     ...(max !== undefined ? { max } : {}),
-    description,
   };
 }
 
@@ -1000,10 +955,10 @@ export function particleNodeDefinitionFor(
     return { ...definition, outputs: [] };
   }
   if (particleNodeAngleUnit(node.type, node.properties) === "degrees") {
-    const { pinId, description } = ANGLE_UNIT_PINS[node.type]!;
+    const pinId = ANGLE_UNIT_PINS[node.type]!;
     return {
       ...definition,
-      inputs: definition.inputs.map((pin) => (pin.id === pinId ? degreesPin(pin, description) : pin)),
+      inputs: definition.inputs.map((pin) => (pin.id === pinId ? degreesPin(pin) : pin)),
     };
   }
   const valueType = particleNodeValueType(node.type, node.properties);

@@ -85,7 +85,6 @@ export const timelineAssetNodes: NodeDefinition[] = [
     id: TIMELINE_FROM_ASSET_NODE_ID,
     title: "Get Timeline Object Reference From Timeline Asset",
     category: TIMELINE_CLIP_CATEGORY,
-    description: "The Timeline object of a Timeline Asset, one per asset for the whole session. It is valid whether or not the scenes holding its clips are loaded.",
     pure: true,
     pins: (properties) => [
       pin("timelineAsset", "Timeline Asset", "in", assetRef("Timeline")),
@@ -97,7 +96,6 @@ export const timelineAssetNodes: NodeDefinition[] = [
     id: TIMELINE_GET_CLIP_NODE_ID,
     title: "Get Timeline Clip",
     category: TIMELINE_CLIP_CATEGORY,
-    description: "The loaded clip: from the main Scene, else the first Scene Layer copy holding it. None while its Scene or Scene Layer is not loaded.",
     pure: true,
     pins: (properties) => {
       const { assetGuid, clipClassId } = timelineClipNodeProperties(properties);
@@ -119,7 +117,6 @@ export const timelineAssetNodes: NodeDefinition[] = [
     id: TIMELINE_LOADED_CLIPS_NODE_ID,
     title: "Get Loaded Timeline Clips",
     category: TIMELINE_CLIP_CATEGORY,
-    description: "Every loaded scene clip of the Timeline's asset: the main Scene's first, then the Scene Layer copies' in the order they were created.",
     pure: true,
     pins: () => [
       subject(pin("target", "Target", "in", objectRef("Timeline"))),
@@ -131,8 +128,6 @@ export const timelineAssetNodes: NodeDefinition[] = [
     id: TIMELINE_CREATE_CLIP_NODE_ID,
     title: "Create Timeline Clip",
     category: TIMELINE_CLIP_CATEGORY,
-    description:
-      "Creates an instance of a 2D or 3D Timeline Clip asset, with its own playhead and proxy bindings, and binds each connected proxy input Relative: its keys offset that object's transform from where it stands now. Unconnected proxies stay unbound. The instance lives while a variable holds it or while it plays.",
     pins: (properties) => {
       const { assetGuid, clipClassId } = timelineClipNodeProperties(properties);
       return [

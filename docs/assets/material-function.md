@@ -1,3 +1,7 @@
+---
+asset: MaterialFunction
+---
+
 # Material Function
 
 A reusable shader subgraph for Materials.

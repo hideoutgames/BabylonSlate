@@ -168,7 +168,6 @@ export const variableNodes: NodeDefinition[] = [
     id: "variables.setByRef",
     title: "Set By-Ref Var",
     category: "variables",
-    description: "Writes Value into the variable wired to Target, such as a Pass-By-Reference function input, so the caller's variable changes too.",
     searchAliases: ["set by reference", "by ref", "reference", "assign"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

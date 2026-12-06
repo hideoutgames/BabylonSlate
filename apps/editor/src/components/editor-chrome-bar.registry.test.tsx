@@ -24,6 +24,7 @@ import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-c
 import { KeybindProvider } from "../context/keybind-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import type { OpenDocument } from "../services/document-service";
+import { getDocumentationSession, removeDocumentationSession } from "../services/documentation-sessions";
 import type { GraphDebugStore } from "../services/graph-debug-store";
 import { EditorChromeBar } from "./editor-chrome-bar";
 import { SourceControlActionsProvider } from "./source-control-actions";
@@ -47,6 +48,7 @@ const state = vi.hoisted(() => ({
   stopSession: vi.fn(),
   setActiveDocument: vi.fn(),
   closeDocument: vi.fn(),
+  openTransientDocument: vi.fn((ref: { kind: string; path: string }) => `${ref.kind}:${ref.path}`),
   /** iOS or Android; false is what jsdom (the web) answers. */
   mobile: false,
   /** Locks by path for the source control state, when a test provides one. */
@@ -70,6 +72,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: state.compileDiagnostics }),
   setActiveDocument: state.setActiveDocument,
   closeDocument: state.closeDocument,
+  openTransientDocument: state.openTransientDocument,
 })));
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({
@@ -247,7 +250,7 @@ describe("chrome Packaging", () => {
 });
 
 describe("chrome Documentation", () => {
-  it("opens the published documentation outside the editor from the Settings menu", async () => {
+  it("opens the documentation home in a Documentation tab from the Settings menu", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     render(
       <KeybindProvider>
@@ -256,8 +259,12 @@ describe("chrome Documentation", () => {
     );
     fireEvent.click(screen.getByTestId("settings-menu"));
     fireEvent.click(await screen.findByTestId("documentation"));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith("https://hideoutgames.github.io/BabylonSlate/docs/", "_blank", "noopener,noreferrer");
+    expect(open).not.toHaveBeenCalled();
+    expect(state.openTransientDocument).toHaveBeenCalledTimes(1);
+    const ref = state.openTransientDocument.mock.calls[0]![0] as { kind: string; path: string; label: string };
+    expect(ref).toMatchObject({ kind: "documentation", label: "Documentation" });
+    expect(getDocumentationSession(ref.path)).toMatchObject({ history: ["/"], index: 0, returnTo: "first" });
+    removeDocumentationSession(ref.path);
   });
 });
 

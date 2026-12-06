@@ -1,3 +1,7 @@
+---
+component: 2DButtonComponent
+---
+
 # 2D Button
 
 Makes an actor react to taps, clicks, hover and keyboard or gamepad focus.

@@ -7,7 +7,10 @@
       "node",
       "vitepress/client"
     ],
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    // @haptic/build-config imports its modules by their .ts names, as Node runs them.
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": [
     "src",

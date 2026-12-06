@@ -378,7 +378,7 @@ describe("this. completion", () => {
     const result = await source(new CompletionContext(state, state.doc.length, false));
     const location = result?.options.find((option) => option.label === "getActorLocation");
     expect(location).toMatchObject({ type: "method", detail: "() => Vector3" });
-    expect(String(location?.info)).not.toBe("");
+    expect(typeof location?.info).toBe("function");
     // After the class's own members (boost 10) and the base API.
     expect(location?.boost).toBe(-1);
     expect(result?.options.some((option) => option.label === "self")).toBe(true);

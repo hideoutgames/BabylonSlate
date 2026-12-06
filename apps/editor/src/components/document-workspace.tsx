@@ -79,6 +79,9 @@ const CodeAssetEditor = lazy(() =>
 const TextEditorWorkspace = lazy(() =>
   import("./text-editor-workspace").then((module) => ({ default: module.TextEditorWorkspace })),
 );
+const DocumentationWorkspace = lazy(() =>
+  import("./documentation-workspace").then((module) => ({ default: module.DocumentationWorkspace })),
+);
 
 function PendingSceneSearchFocus({ scenePath }: { scenePath: string }) {
   const { pendingTarget, clearPendingTarget } = useProjectSearch();
@@ -327,10 +330,12 @@ export function DocumentWorkspace() {
             <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
               <div
                 className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}
-                data-testid="document-workspace-text-editor"
+                data-testid={`document-workspace-${doc.ref.kind}`}
               >
                 <Suspense fallback={null}>
-                  <TextEditorWorkspace sessionId={doc.ref.path} active={active} />
+                  {doc.ref.kind === "documentation"
+                    ? <DocumentationWorkspace sessionId={doc.ref.path} active={active} />
+                    : <TextEditorWorkspace sessionId={doc.ref.path} active={active} />}
                 </Suspense>
               </div>
             </WorkspaceErrorBoundary>

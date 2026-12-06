@@ -34,6 +34,7 @@ jobs:
           cache: pnpm
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - run: pnpm install
+      # The editor build also builds the documentation site for /BabylonSlate/docs/ and bundles it there.
       - name: Build editor for GitHub Pages
         env:
           VITE_BASE_PATH: /BabylonSlate/
@@ -48,14 +49,6 @@ jobs:
       # A chunk that reads a binding from another chunk of its import cycle while it evaluates fails the deploy.
       - name: Check the chunk graph
         run: node scripts/chunk-cycles.mjs apps/editor/dist
-      - name: Build docs site
-        env:
-          VITEPRESS_BASE: /BabylonSlate/docs/
-        run: pnpm --filter docs-site build
-      - name: Merge docs into Pages artifact
-        run: |
-          mkdir -p apps/editor/dist/docs
-          cp -a apps/docs/.vitepress/dist/. apps/editor/dist/docs/
       # The smoke job compares the live pages with these exact uploaded files.
       - name: Record deployed index digests
         id: digests

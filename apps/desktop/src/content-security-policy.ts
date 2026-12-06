@@ -6,8 +6,12 @@ import { createHash } from "node:crypto";
  * goes on every response.
  */
 
-/** Subframes the editor may host: the Preview player and Web Billing checkout (as `isBillingFrameUrl` allows). */
+/**
+ * Subframes the editor may host: its own bundled documentation (`'self'`, as `isDocsUrl` allows), the Preview
+ * player and Web Billing checkout (as `isBillingFrameUrl` allows).
+ */
 const EDITOR_FRAME_SOURCES = [
+  "'self'",
   "app://preview",
   "https://stripe.com", "https://*.stripe.com", "https://stripe.network", "https://*.stripe.network",
   "https://revenuecat.com", "https://*.revenuecat.com", "https://pay.rev.cat",
@@ -46,6 +50,27 @@ export function editorContentSecurityPolicy(inlineScripts: readonly string[]): s
     "base-uri 'self'",
     "form-action 'none'",
     "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+/**
+ * The bundled documentation site at `app://babylonslate/docs/`, which only the editor embeds (its Documentation tab).
+ * Its pages run the site's own scripts and the inline theme scripts allowed by hash; links to other sites are opened
+ * by the editor in the system browser, so the pages load nothing from the network.
+ */
+export function docsContentSecurityPolicy(inlineScripts: readonly string[]): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' ${inlineScripts.join(" ")}`.trim(),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
   ].join("; ");
 }
 

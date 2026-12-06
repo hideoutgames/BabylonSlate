@@ -1,3 +1,7 @@
+---
+component: 2DPanelComponent
+---
+
 # 2D Panel
 
 A stretchable background that keeps its corners and edges intact at any size, built from a Texture or a Material.

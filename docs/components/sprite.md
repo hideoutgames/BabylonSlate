@@ -1,3 +1,7 @@
+---
+component: SpriteComponent
+---
+
 # Sprite
 
 Draws a 2D image from a Sprite asset on a flat quad.

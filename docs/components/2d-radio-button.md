@@ -1,3 +1,7 @@
+---
+component: 2DRadioButtonComponent
+---
+
 # 2D Radio Button
 
 A round button that belongs to a group where only one button can be checked.

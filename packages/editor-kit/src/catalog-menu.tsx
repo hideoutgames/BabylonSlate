@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -14,6 +14,15 @@ import { isCoarsePointerEnvironment } from "./prevent-document-overscroll";
 import { useTouchUi } from "./touch-ui";
 import { SearchInput } from "./search-input";
 import { WindowedList } from "./windowed-list";
+import { ContextMenuOverlay } from "./context-menu-overlay";
+import { useContextMenu } from "./use-context-menu";
+import {
+  documentationMenuItem,
+  useCloseOnDocumentationOpened,
+  useDocumentation,
+  useDocumentationGesture,
+  type DocumentationTarget,
+} from "./documentation";
 import "./styles/catalog-menu.css";
 
 /** Compact rows match `--chrome-row`; the touch layout uses `--touch-target`. */
@@ -71,6 +80,12 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   /** Categories listed before the A–Z categories, in the given order. */
   leadingCategories?: readonly string[];
   renderLeading?: (item: T) => ReactNode;
+  /**
+   * The page a row documents. A row with one offers **Open Documentation** in its context menu (right-click, a
+   * touch hold, or the Menu key or Shift+F10 on the highlighted row) and opens it with the Open Documentation
+   * gesture (Alt+Click by default); either closes the menu.
+   */
+  itemDocumentation?: (item: T) => DocumentationTarget | null | undefined;
   /** Right side of the title row (Add Node's Context Sensitive checkbox). */
   headerAccessory?: ReactNode;
   searchLabel: string;
@@ -176,6 +191,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   trailingCategories,
   leadingCategories,
   renderLeading,
+  itemDocumentation,
   headerAccessory,
   searchLabel,
   searchPlaceholder,
@@ -300,6 +316,41 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const highlightIndex = activeIndex >= 0 ? activeIndex : enterIndex;
 
   const close = () => onOpenChange(false);
+  const docs = useDocumentation();
+  const documented = Boolean(docs && itemDocumentation);
+  const itemByKey = useMemo(
+    () => new Map(rows.flatMap((row) => (row.kind === "item" ? [[row.key, row.item] as const] : []))),
+    [rows],
+  );
+  const rowItemOf = (element: EventTarget | null): T | undefined => {
+    if (!(element instanceof Element)) return undefined;
+    const key = element.closest("[data-catalog-item]")?.getAttribute("data-catalog-item");
+    return key == null ? undefined : itemByKey.get(key);
+  };
+  const docsTargetOf = (item: T | undefined) => (item && itemDocumentation ? itemDocumentation(item) : null);
+  useDocumentationGesture(bodyRef, (element) => docsTargetOf(rowItemOf(element)), documented);
+  // Opening documentation, from a row or anywhere else, closes the menu and leaves focus with the page.
+  const closedForDocumentation = useCloseOnDocumentationOpened(open, close);
+  const menuItemRef = useRef<T | undefined>(undefined);
+  const hoveredItemRef = useRef<T | undefined>(undefined);
+  // The row under the mouse is known again only once it moves: a menu that reopens, or rows a search replaced,
+  // never keep an earlier one.
+  useEffect(() => {
+    hoveredItemRef.current = undefined;
+  }, [open, rows]);
+  const rowMenu = useContextMenu({
+    enabled: documented,
+    items: () => {
+      const entry = documentationMenuItem(docs, docsTargetOf(menuItemRef.current));
+      return entry ? [entry] : [];
+    },
+  });
+  const openRowMenu = (row: MenuRow<T> | null) => {
+    if (row?.kind !== "item") return;
+    const rect = document.getElementById(rowId(listId, row.key))?.getBoundingClientRect();
+    menuItemRef.current = row.item;
+    rowMenu.openMenuAt(rect ? rect.left + 24 : 0, rect ? rect.bottom : 0);
+  };
   const commit = (item: T) => {
     onSelect(item);
     close();
@@ -359,8 +410,22 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         if (target) activate(target);
         return;
       }
-      default:
+      case "ContextMenu":
+      case "F10":
+        if (!documented || (event.key === "F10" && !event.shiftKey)) return;
+        event.preventDefault();
+        openRowMenu(highlightIndex >= 0 ? rows[highlightIndex]! : null);
         return;
+      default: {
+        // Open Documentation For Selection (F1 by default): the page of the row under the mouse, else the highlighted row.
+        const options = documented ? docs?.selectionKey(event.nativeEvent) : null;
+        if (!options) return;
+        event.preventDefault();
+        const row = highlightIndex >= 0 ? rows[highlightIndex]! : null;
+        const target = docsTargetOf(hoveredItemRef.current ?? (row?.kind === "item" ? row.item : undefined));
+        if (target && docs!.canOpen(target)) docs!.open(target, options);
+        return;
+      }
     }
     event.preventDefault();
     setActiveKey(rows[next]!.key);
@@ -399,6 +464,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         data-testid={testId}
         data-presentation={presentation}
         data-popup-picker=""
+        finalFocus={() => !closedForDocumentation.current}
         portalContainer={panel ? container : undefined}
         showOverlay={!panel}
         showCloseButton={false}
@@ -475,6 +541,28 @@ export function CatalogMenu<T extends CatalogMenuItem>({
           )}
           style={{ overflowY: "auto" }}
           data-testid={`${testId}-body`}
+          {...(documented
+            ? {
+              onContextMenu: (event: React.MouseEvent) => {
+                menuItemRef.current = rowItemOf(event.target);
+                if (menuItemRef.current) rowMenu.bind.onContextMenu(event);
+              },
+              onPointerDown: (event: React.PointerEvent) => {
+                menuItemRef.current = rowItemOf(event.target);
+                if (menuItemRef.current) rowMenu.bind.onPointerDown(event);
+              },
+              onPointerMove: (event: React.PointerEvent) => {
+                // A touch has no hover: its row stays the highlighted one.
+                hoveredItemRef.current = event.pointerType === "touch" ? undefined : rowItemOf(event.target);
+                rowMenu.bind.onPointerMove(event);
+              },
+              onPointerLeave: () => {
+                hoveredItemRef.current = undefined;
+              },
+              onPointerUp: rowMenu.bind.onPointerUp,
+              onPointerCancel: rowMenu.bind.onPointerCancel,
+            }
+            : undefined)}
         >
           {rows.length === 0 ? (
             <p className="px-2 py-3 text-sm text-muted-foreground">No matches</p>
@@ -535,6 +623,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
                       data-nested={row.nested ? "true" : undefined}
                       data-stripe={stripe}
                       data-testid={`${testId}-item-${item.id}`}
+                      data-catalog-item={row.key}
                       className="catalog-menu-row catalog-menu-item"
                       onClick={() => commit(item)}
                       onFocus={() => setActiveKey(row.key)}
@@ -559,6 +648,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
           )}
         </div>
         </div>
+        <ContextMenuOverlay menu={rowMenu.menu} onClose={rowMenu.closeMenu} contentTestId={`${testId}-row-menu`} />
       </DialogContent>
     </Dialog>
   );

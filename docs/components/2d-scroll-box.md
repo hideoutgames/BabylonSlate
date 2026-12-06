@@ -1,3 +1,7 @@
+---
+component: 2DScrollBoxComponent
+---
+
 # 2D Scroll Box
 
 A box that clips its content to a window and lets the player scroll it.
