@@ -23,7 +23,7 @@ import {
   quaternionToEulerDegrees,
   sceneLayerToEditorScene,
 } from "@haptic/core";
-import { AssetCreateProvider, TagProvider } from "@haptic/editor-kit";
+import { AssetCreateProvider, EditorReadOnlyContext, TagProvider } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { SceneDetailsPanel } from "./scene-details-panel";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
@@ -345,6 +345,24 @@ describe("component card header menu", () => {
     fireEvent.click(screen.getByTestId("context-menu-backdrop"));
     openHeaderMenu("rich");
     expect(menuItem("component-paste").hasAttribute("disabled")).toBe(false);
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps Copy but disables Paste and Rename while the document is read-only, as its rows are", () => {
+    scene().actors = [createActor("hud", "Hud", { components: [rich("a", "A"), rich("b", "B")] })];
+    harness.selectedActorIds = ["hud"];
+    render(
+      <EditorReadOnlyContext.Provider value>
+        {panel()}
+      </EditorReadOnlyContext.Provider>,
+    );
+    openHeaderMenu("a");
+    expect(menuItem("component-copy").hasAttribute("disabled")).toBe(false);
+    fireEvent.click(menuItem("component-copy"));
+    openHeaderMenu("b");
+    expect(menuItem("component-paste").hasAttribute("disabled")).toBe(true);
+    expect(menuItem("component-rename").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(menuItem("component-paste"));
     expect(harness.applySceneChange).not.toHaveBeenCalled();
   });
 

@@ -4,6 +4,7 @@ import {
   primeSoftKeyboard,
   useContextMenu,
   useContextMenuGesture,
+  useEditorReadOnly,
   type ContextMenuItem,
   type UseContextMenuGestureResult,
 } from "@haptic/editor-kit";
@@ -16,8 +17,9 @@ import { copyComponentData, type CopiedComponent } from "../lib/component-clipbo
  * The right-click / long-press menu of an Inspector component card's header: **Copy** puts the component's data on
  * the session's component clipboard, **Paste** (only for a copy of the same class) applies it with `paste`, and
  * **Rename**, where the card has one, starts its inline rename. Bind `bind` on the header's title; the hold is
- * exclusive and its release click is consumed, so a title that toggles the card stays as it is. Without `paste`
- * (a read-only card) Paste shows disabled.
+ * exclusive and its release click is consumed, so a title that toggles the card stays as it is. Paste and Rename
+ * show disabled without their callback, and where the card's rows are read-only (`useEditorReadOnly`: an authoring
+ * lock such as Simulation Play); Copy stays available.
  */
 export function useComponentHeaderMenu({
   component,
@@ -30,6 +32,7 @@ export function useComponentHeaderMenu({
   rename?: () => void;
 }): { bind: UseContextMenuGestureResult; overlay: ReactNode } {
   const sessionState = useEditorSessionState();
+  const readOnly = useEditorReadOnly();
   const items = (): ContextMenuItem[] => [
     {
       id: "component-copy",
@@ -43,7 +46,7 @@ export function useComponentHeaderMenu({
       label: "Paste",
       icon: <ClipboardPasteIcon />,
       testId: "component-paste",
-      disabled: !paste || !sessionState.hasCopiedComponent(component.classId),
+      disabled: readOnly || !paste || !sessionState.hasCopiedComponent(component.classId),
       onSelect: () => {
         const copied = sessionState.readCopiedComponent();
         if (copied && paste) paste(copied);
@@ -55,6 +58,7 @@ export function useComponentHeaderMenu({
           label: "Rename",
           icon: <PencilIcon />,
           testId: "component-rename",
+          disabled: readOnly,
           onSelect: () => {
             primeSoftKeyboard();
             rename();
