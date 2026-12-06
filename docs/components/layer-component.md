@@ -34,6 +34,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 - Each component has its own copy, created with its actor and removed with it. Changing **Source** in Play creates a new copy.
 - Layer physics runs for a Scene Layer with physics enabled; a Class has no physics world of its own.
 - Its content keeps ticking while the game is paused when its actor has **Tick On Pause**, or the Scene Layer does.
+- A Save Game never stores the content. Loading a save that changes a Layer Component's selected settings, such as **Source** or **Space**, shows the content as they now are.
 
 ## World and Screen
 
@@ -49,7 +50,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 
 With **Receive Input** on, the pointer reaches the content in both spaces: hover, presses and clicks reach [2D Button](2d-button.md) events, and sliders, scroll boxes and joysticks follow a drag.
 
-- On a World panel, a tap hits the content only where the panel shows: geometry in front of it blocks the tap. Scene Layers above the world take the pointer first.
+- On a World panel, a tap, hover or mouse wheel reaches the content only where the panel shows: geometry or a nearer panel in front of it blocks it. Scene Layers above the world take the pointer first. A panel with **Receive Input** off lets the pointer through to what is behind it.
 - A drag that starts on a World panel keeps following it across the panel's plane.
 - Keyboard and gamepad focus never moves into a Layer Component's content.
 
@@ -74,10 +75,10 @@ With **Receive Input** on, the pointer reaches the content in both spaces: hover
 
 ## Performance
 
-- Each component draws its content as a Scene Layer does. A World panel draws into its own image, then the world draws the panel: keep **Draw Size** near the size the panel shows on screen.
+- Each component draws its content as a Scene Layer does. A World panel draws into its own image at the screen's pixel density, as sharp as the same content on screen at its Draw Size, then the world draws the panel. Seen larger than that, it softens: keep **Draw Size** near the size the panel shows on screen, and lower **Pixels Per Unit** with it to keep the panel's size in the world.
 - A World panel redraws only while it is in view, and only at its **Update Rate**. For content that rarely changes, turn on **Manual Redraw** and call **Request Redraw** after a change.
 - A Screen component off screen or behind the camera costs nothing.
-- At most 32 Layer Components show at once; one more shows nothing and logs a warning.
+- At most 32 Layer Components show at once, counting every actor and every component added in Play; one more shows nothing and logs a warning. It shows from the next frame after another one goes.
 
 ## Related
 
