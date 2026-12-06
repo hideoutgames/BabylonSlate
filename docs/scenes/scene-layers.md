@@ -52,7 +52,7 @@ A 2D actor's **Inspector** shows **Size** instead of Scale: the width and height
 An actor's **Z-Order** (in the **Inspector**, beside Position) decides which of two overlapping elements draws in front: the higher one. Any whole number works, negative, large or with gaps: actors at 1, 2 and 99 draw in that order, and no Z-Order ever hides an element or makes it miss a click. A component's Z-Order counts from its actor's, and a child actor's from its parent's. The Scene Layer tab and the game draw the same order:
 
 - At the same Z-Order, the element placed later draws in front: the one lower in the **Outliner**, or one a script spawns while the game runs. Moving an actor in the **Outliner** changes which draws in front at once, in the editor and in Play.
-- At the same Z-Order, a translucent element draws over an opaque one.
+- At the same Z-Order, translucent and opaque elements follow the same rule ([Draw order](#draw-order)).
 - Meshes and 3D text draw over the layer's 2D content, whatever their Z-Order.
 
 Buttons follow what is drawn: a tap goes to the element drawn in front. [Set Actor Z-Order](../scripting/class/set-actor-z-order.md) and [Get Actor Z-Order](../scripting/class/get-actor-z-order.md) change and read it while the game runs.
