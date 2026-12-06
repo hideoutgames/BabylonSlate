@@ -172,12 +172,12 @@ test("Timeline Inspector, Class settings and node settings rows open the section
   await page.locator('[data-testid^="node-palette-item-"]').filter({ hasText: /^Print/ }).first().click();
   const node = page.getByTestId("graph-panel").locator(".react-flow__node").filter({ hasText: "Print" }).first();
   await node.click();
-  const developmentOnly = page.getByTestId("inspector-development-only").getByText("Development Only");
-  await developmentOnly.click({ button: "right" });
+  const nodeState = page.getByTestId("inspector-node-state").getByText("Node State");
+  await nodeState.click({ button: "right" });
   await expect(page.getByTestId("open-documentation")).toBeVisible();
   await shot(page, "node-settings-row-menu");
   await page.keyboard.press("Escape");
-  await developmentOnly.click({ modifiers: ["Alt"] });
+  await nodeState.click({ modifiers: ["Alt"] });
   await expect(workspace).toBeVisible();
   await expect(docsFrame(page).locator("h1").first()).toHaveText(/^Print/);
   await expect(docsFrame(page).locator("h2#settings")).toBeInViewport();

@@ -8,6 +8,7 @@ import { estimateGraphNodeSize } from "@haptic/graph-ui";
 import { flowNodes } from "@haptic/scripting-nodes";
 import { NATIVE_EVENT_TITLES, nativeEventStubs, type ClassEventOptions } from "./class-event-catalog";
 import { nextId } from "./class-member-nodes";
+import { hasParentScript } from "./engine-class-ids";
 
 /** Left edge of the event column a Class graph seeds its events into. */
 export const EVENT_COLUMN_X = 80;
@@ -181,7 +182,8 @@ function findCallParentNode(
 
 /**
  * Insert Call Parent for an event if missing, and default-wire Event → Call Parent
- * when neither side already has conflicting exec/data edges for those pins.
+ * when neither side already has conflicting exec/data edges for those pins. A
+ * parent without a script (`hasParentScript`) leaves the graph unchanged.
  */
 export function ensureCallParentForEvent(
   graph: SerializedGraph,
@@ -195,8 +197,8 @@ export function ensureCallParentForEvent(
   },
 ): SerializedGraph {
   const parentClassId = options.parentClassId.trim();
-  // A SceneScript / SceneLayerScript runs as its Scene or layer: there is no parent script to call.
-  if (!parentClassId || parentClassId === "Scene" || parentClassId === "SceneLayer") return graph;
+  // Only a parent Class has a script to call: never an engine class, nor the Scene or Scene Layer an embedded script runs as.
+  if (!hasParentScript(parentClassId)) return graph;
   const eventNode = graph.nodes.find((node) => node.id === options.eventNodeId);
   if (!eventNode) return graph;
 
@@ -366,7 +368,8 @@ function customEventNodeName(node: SerializedGraph["nodes"][number]): string {
 /**
  * The parent call an event node of the Class's Event Graph can have, or null when it can have none: the node is not a
  * native event of the Class's lineage or a custom event the parent Class declares, it is bound to a component, or the
- * Class has no parent Class to call (none, or the Scene or Scene Layer an embedded script runs as).
+ * Class has no parent script to call (`hasParentScript`: no parent, an engine class, or the Scene or Scene Layer an
+ * embedded script runs as).
  */
 function superNodeTarget(
   graph: SerializedGraph,
@@ -374,7 +377,7 @@ function superNodeTarget(
   options: ClassEventOptions,
 ): { eventType: string; eventName?: string; parentClassId: string } | null {
   const parentClassId = options.parentClass?.trim();
-  if (!parentClassId || parentClassId === "Scene" || parentClassId === "SceneLayer") return null;
+  if (!parentClassId || !hasParentScript(parentClassId)) return null;
   const node = graph.nodes.find((entry) => entry.id === eventNodeId);
   if (!node || nodeComponentId(node)) return null;
   if (node.type === "flow.event.custom") {

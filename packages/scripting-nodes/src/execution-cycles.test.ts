@@ -151,7 +151,7 @@ describe("execution cycles", () => {
   it.each([false, true])("checks runaway cycles even without emitted action statements (stripped=%s)", (stripped) => {
     const type = stripped ? "debug.log" : "flow.branch";
     const graph: LogicGraph = { id: "g", kind: "event", nodes: [
-      node("entry", "flow.entry"), node("repeat", type, { "default:condition": true, developmentOnly: stripped }),
+      node("entry", "flow.entry"), node("repeat", type, { "default:condition": true, enabledState: stripped ? "developmentOnly" : "enabled" }),
     ], edges: [
       edge("entry", "execOut", "repeat", "execIn"),
       edge("repeat", stripped ? "execOut" : "true", "repeat", "execIn"),

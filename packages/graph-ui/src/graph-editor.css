@@ -161,6 +161,16 @@
   );
 }
 
+.graph-node-disabled-tape {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--node-disabled-stripe),
+    var(--node-disabled-stripe) 6px,
+    var(--node-disabled-tape) 6px,
+    var(--node-disabled-tape) 12px
+  );
+}
+
 .graph-node-editor-only-tape {
   background: repeating-linear-gradient(
     -45deg,

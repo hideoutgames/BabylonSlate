@@ -74,7 +74,7 @@ describe("Add Super Node", () => {
     expect(addSuperNode(graph, "ping", heroOptions)).toBeNull();
   });
 
-  it.each(["Scene", "SceneLayer", ""])("offers nothing when the parent is %j: there is no parent script to call", (parentClass) => {
+  it.each(["Scene", "SceneLayer", "", "Actor", "Object", "BTTask", "GameSubsystem"])("offers nothing when the parent is %j: there is no parent script to call", (parentClass) => {
     const graph: SerializedGraph = { nodes: [beginPlay], edges: [] };
     expect(superNodeAvailability(graph, "begin", { ...heroOptions, parentClass })).toBeNull();
     expect(addSuperNode(graph, "begin", { ...heroOptions, parentClass })).toBeNull();

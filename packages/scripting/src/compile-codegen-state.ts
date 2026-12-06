@@ -2,7 +2,7 @@ import { generatedCommentText, type TrustGatedNode } from "@haptic/core";
 import type { GraphNode, LogicGraph } from "./ir";
 import { findPin } from "./ir";
 import { isPureNode, type HoistBodyAnchor, type UnboxedVector } from "./node-registry";
-import { isDevelopmentOnlyNode } from "./development-only";
+import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
 import { createPureExpressions } from "./pure-expressions";
 import { subjectAccessOf } from "./compile-pin-values";
 import type { CompileAnchor, CompileOptions } from "./compile-types";
@@ -13,6 +13,7 @@ import {
   indexGraph,
   stripExecSuccessors,
   withResolvedPinTypes,
+  withSkippedDataResolved,
   type ExecTarget,
   type GraphIndex,
 } from "./compile-graph-index";
@@ -50,7 +51,14 @@ export type EmitAlong = (s: CodegenState, edges: ExecTarget[], visited: ExecPath
 export type CodegenState = {
   /** The compiled graph with its wildcard pin types resolved. */
   readonly graph: LogicGraph;
+  /** The compiled graph's wires as authored (Reroutes collapsed): exec chains and data reads. */
   readonly index: GraphIndex;
+  /**
+   * The graph with skipped nodes' data looked through (`withSkippedDataResolved`), and its index,
+   * for analyses that count or follow a value's readers. Code generation reads through `index`.
+   */
+  readonly dataGraph: LogicGraph;
+  readonly dataIndex: GraphIndex;
   readonly options: CompileOptions;
   readonly hoisted: HoistChunk[];
   /** Module-scope location constant per node a loop guard names, so a guard allocates nothing. */
@@ -61,7 +69,7 @@ export type CodegenState = {
   readonly constPool: Map<string, string>;
   /** Deduplicated module-scope hoisted pure helper expressions (`expression -> var name`). */
   readonly hoistedPureHelpers: Map<string, string>;
-  /** True when the graph contains an ExecuteScript node (disables shared empty Map sentinel). */
+  /** True when the graph runs an ExecuteScript node (disables shared empty Map sentinel). */
   readonly hasExecuteScript: boolean;
   /** Container mutator node ids proven to be linear self-updates (`SetVar(v, Mutate(GetVar(v)))`). */
   readonly linearSelfUpdates: ReadonlySet<string>;
@@ -75,6 +83,11 @@ export type CodegenState = {
   readonly body: BodyLine[];
   readonly loopStack: LoopFrame[];
   nextLabel: number;
+  /**
+   * Whether the compile skips the node (`isSkippedNode`): disabled, an auto-disabled event, or
+   * Development Only in a release export. Exec passes through it (`stripExecSuccessors`) and its
+   * data outputs pass an input through (`resolveDataSource`).
+   */
   readonly shouldStrip: (node: GraphNode) => boolean;
   readonly instrumentLoops: boolean;
   /** True when the current entry emitted at least one inline loop-guard check referencing `__lg`. */
@@ -146,10 +159,17 @@ export function createCodegenState(
   graph: LogicGraph,
   options: CompileOptions,
 ): CodegenState {
+  // An auto-disabled event is one with no wire as authored: a wire to a Reroute counts, even one
+  // that collapsing the Reroutes removes.
+  const wired = wiredNodeIds(graph.edges);
+  const strip = options.stripDevelopmentOnly === true;
+  const shouldStrip = (node: GraphNode) => isSkippedNode(node, wired.has(node.id), strip);
   graph = withResolvedPinTypes(collapseReroutes(graph));
   const index = indexGraph(graph);
-  const hasExecuteScript = graph.nodes.some((node) => node.typeId === "debug.executeScript");
-  const { linearSelfUpdates, sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(graph, index);
+  const dataGraph = withSkippedDataResolved(graph, index, shouldStrip);
+  const dataIndex = dataGraph === graph ? index : indexGraph(dataGraph);
+  const hasExecuteScript = graph.nodes.some((node) => node.typeId === "debug.executeScript" && !shouldStrip(node));
+  const { linearSelfUpdates, sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(dataGraph, dataIndex);
   const hoisted: HoistChunk[] = [];
   const hoistedPureHelpers = new Map<string, string>();
   const hoistPureHelper = (namePrefix: string, source: string): string => {
@@ -163,6 +183,8 @@ export function createCodegenState(
   return {
     graph,
     index,
+    dataGraph,
+    dataIndex,
     options,
     hoisted,
     loopLocations: new Map(),
@@ -176,8 +198,7 @@ export function createCodegenState(
     body: [],
     loopStack: [],
     nextLabel: 0,
-    shouldStrip: (node: GraphNode) =>
-      options.stripDevelopmentOnly === true && isDevelopmentOnlyNode(node),
+    shouldStrip,
     instrumentLoops: options.instrumentInfiniteLoops === true,
     usesLoopGuard: false,
     traceExecution:
@@ -191,13 +212,13 @@ export function createCodegenState(
     nextGuardTemp: 0,
     nextScalarTemp: 0,
     pureInProgress: new Set<string>(),
-    pureExpressions: createPureExpressions(graph, options.registry, hoistPureHelper),
+    pureExpressions: createPureExpressions(dataGraph, options.registry, hoistPureHelper),
     sharedInputNodes: new Set(
       graph.nodes
         .filter((node) => {
           if (!isPureNode(options.registry.get(node.typeId), node)) return false;
           const wired = new Set(
-            index.outgoing(node.id)
+            dataIndex.outgoing(node.id)
               .filter((edge) => findPin(node, edge.sourcePinId)?.kind === "data")
               .map((edge) => edge.sourcePinId),
           );
@@ -205,7 +226,7 @@ export function createCodegenState(
         })
         .map((node) => node.id),
     ),
-    sharedOutputs: sharedPureOutputs(graph, index, options),
+    sharedOutputs: sharedPureOutputs(dataGraph, dataIndex, options),
     memoDecls: [],
     memoByKey: new Map<string, string>(),
     memoUnboxedByKey: new Map<string, UnboxedVector>(),
@@ -322,9 +343,10 @@ export function isLoopBodyReadOnlyFor(
   containerPinId: string,
 ): boolean {
   if (s.hasExecuteScript) return false;
-  const inEdge = s.index.incoming(loopNode.id, containerPinId);
+  // Data through `dataIndex`: the container's real source, past any skipped node it passes through.
+  const inEdge = s.dataIndex.incoming(loopNode.id, containerPinId);
   if (!inEdge) return false;
-  const srcNode = s.index.node(inEdge.sourceNodeId);
+  const srcNode = s.dataIndex.node(inEdge.sourceNodeId);
   if (!srcNode) return false;
 
   let varKey: string | undefined;
@@ -334,7 +356,7 @@ export function isLoopBodyReadOnlyFor(
     if (!varKey) return false;
     if (varKey.startsWith("self:")) selfKey = varKey.slice(5);
   } else if (FRESH_CONTAINER_PRODUCERS.has(srcNode.typeId)) {
-    const consumers = s.index.outgoing(srcNode.id).filter((edge) => edge.sourcePinId === inEdge.sourcePinId);
+    const consumers = s.dataIndex.outgoing(srcNode.id).filter((edge) => edge.sourcePinId === inEdge.sourcePinId);
     if (consumers.length !== 1) return false;
   } else {
     return false;
@@ -360,7 +382,7 @@ export function isLoopBodyReadOnlyFor(
     const def = s.options.registry.get(node.typeId);
     if (!def || def.latent === true) return false;
     if (OPAQUE_LOOP_BODY_NODES.has(node.typeId)) return false;
-    if (someDataDependency(s.index, dataInputSources(s.index, node), runsScriptCode, dataVisited)) return false;
+    if (someDataDependency(s.dataIndex, dataInputSources(s.dataIndex, node), runsScriptCode, dataVisited)) return false;
 
     if (node.typeId === "variables.set") {
       const setVarKey = variableIdentityKey(node);
@@ -624,7 +646,7 @@ export function beginEntry(s: CodegenState): void {
     s.hoisted.push({ nodeId: "", source: source.replaceAll("__NAME__", name) });
     return name;
   };
-  s.pureExpressions = createPureExpressions(s.graph, s.options.registry, hoistPureHelper);
+  s.pureExpressions = createPureExpressions(s.dataGraph, s.options.registry, hoistPureHelper);
   s.memoDecls = [];
   s.memoByKey.clear();
   s.memoUnboxedByKey.clear();

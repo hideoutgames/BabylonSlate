@@ -33,9 +33,12 @@ import {
   enumAcceptsCustomEasingCurves,
   curveKindForStruct,
   hydrateStructInstance,
-  isDevelopmentOnlyNode,
   rangeKindForStruct,
-  isDevelopmentOnlyByDefaultTypeId,
+  canSetNodeEnabledState,
+  defaultNodeEnabledState,
+  NODE_ENABLED_STATES,
+  nodeEnabledState,
+  type NodeEnabledState,
   listUnconnectedLiteralPinDefaults,
   normalizeIntSwitchCases,
   normalizeStringSwitchCases,
@@ -56,6 +59,7 @@ import {
   type StructField,
 } from "@haptic/scripting";
 import { growablePinList } from "./graph-pin-lists";
+import { nodeEnabledStatePatch } from "./graph-node-states";
 import {
   isNumericOperandType,
   numericOperandChoices,
@@ -1043,25 +1047,28 @@ export function logNodePropertyRows(
   ];
 }
 
-export function developmentOnlyPropertyRows(
+const NODE_STATE_LABELS: Record<NodeEnabledState, string> = {
+  enabled: "Enabled",
+  disabled: "Disabled",
+  developmentOnly: "Development Only",
+};
+
+/** Node State: Enabled, Disabled or Development Only, for every node that can have one. */
+export function nodeStatePropertyRows(
   typeId: string,
   data: Record<string, unknown>,
   onPatch: (patch: Record<string, unknown>) => void,
 ): PropertyRow[] {
+  if (!canSetNodeEnabledState(typeId)) return [];
   return [
     {
-      kind: "boolean",
-      id: "developmentOnly",
-      label: "Development Only",
-      value: isDevelopmentOnlyNode({
-        id: typeId,
-        typeId,
-        position: { x: 0, y: 0 },
-        pins: [],
-        properties: data,
-      }),
-      defaultValue: isDevelopmentOnlyByDefaultTypeId(typeId),
-      onChange: (value) => onPatch({ developmentOnly: value }),
+      kind: "enum",
+      id: "nodeState",
+      label: "Node State",
+      value: nodeEnabledState({ typeId, properties: data }),
+      defaultValue: defaultNodeEnabledState(typeId),
+      options: NODE_ENABLED_STATES.map((state) => ({ value: state, label: NODE_STATE_LABELS[state] })),
+      onChange: (value) => onPatch(nodeEnabledStatePatch(typeId, data, value as NodeEnabledState)),
     },
   ];
 }

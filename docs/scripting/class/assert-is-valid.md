@@ -26,10 +26,10 @@ Use it where a graph needs an object to exist, such as an actor it looked up.
 
 | Setting | Description |
 | --- | --- |
-| Development Only | On by default. Turn it off to keep the node in exported games. |
+| Node State | **Development Only** by default. Set it to **Enabled** to keep the node in exported games. |
 
 ## Notes
 
 - A failure reads `Assertion failed: Message (the object is not valid)` in the **Output Log** and the **Preview Session Report**, where selecting it opens the graph at this node.
 - The graph carries on after a failure: execution always continues from **Out**.
-- Skipped in exported games unless you turn off **Development Only** in the **Inspector**.
+- Skipped in exported games unless you set its **Node State** to **Enabled** in the **Inspector**.

@@ -10,7 +10,7 @@
  * code generation reaches the text: no asset data is read.
  */
 import type { TagRegistry, TrustGateKind } from "@haptic/core";
-import { isDevelopmentOnlyByDefaultTypeId } from "../development-only";
+import { AUTO_DISABLED_PROPERTY, ENABLED_STATE_PROPERTY, isDevelopmentOnlyByDefaultTypeId } from "../node-enabled-state";
 import { COW_HELPERS, mayBeCowContainer } from "../cow-helpers";
 import { compileGraph } from "../compile";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "../ir";
@@ -57,7 +57,8 @@ export interface NodeApiFunction {
   usesContext: boolean;
   /**
    * A Development Only node's function as a release export compiles it (`stripDevelopmentOnly`): the node
-   * stripped, its outputs their type defaults. Absent for every other node.
+   * skipped, each output passing its input through (`skippedNodePassthroughPin`) or else its type default.
+   * Absent for every other node.
    */
   strippedSource?: string;
   /** Written by hand (`node-api-handwritten.ts`) rather than compiled from a node; its `id` is no node's. */
@@ -191,12 +192,14 @@ function recordingProperties(properties: Record<string, unknown>, reads: Set<str
 
 /**
  * Property reads that do not change what a node function does: a literal default (every input
- * arrives as an argument), the node's authored title (null-access messages), and the Expose On
+ * arrives as an argument), the node's authored title (null-access messages), its enabled state
+ * (a function is the node enabled; a release export swaps in `strippedSource`), and the Expose On
  * Spawn rows of Spawn Actor and Spawn Actor Deferred, which only add inputs a graph's picked Class
  * gives them (without the rows the node is the plain call).
  */
 function isNeutralProperty(key: string): boolean {
-  return key.startsWith("default:") || key === "title" || key === "developmentOnly" || key === "spawnVariables";
+  return key.startsWith("default:") || key === "title" || key === ENABLED_STATE_PROPERTY || key === AUTO_DISABLED_PROPERTY ||
+    key === "spawnVariables";
 }
 
 /**

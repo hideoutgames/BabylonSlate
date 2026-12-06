@@ -1,5 +1,6 @@
-import type { GraphNode, GraphPin, LogicGraph } from "./ir";
+import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "./ir";
 import { collapseReroutes } from "./reroute";
+import { indexGraph, resolveDataSource, stripExecSuccessors, withResolvedPinTypes } from "./compile-graph-index";
 
 /** A function graph's Output node, which returns the function's outputs. */
 const FUNCTION_OUTPUT_NODE_TYPE = "flow.function.output";
@@ -74,52 +75,72 @@ function isDataOnly(node: GraphNode): boolean {
  * trigger entries, exec-reachable successors, and data-only pures those
  * nodes read. Isolated leftover nodes are omitted (match the emitted
  * program, not compileGraph's extra ensurePure-all loop). Reroutes are never compiled: wires
- * through them count as direct wires.
+ * through them count as direct wires. A `skipped` node (`isSkippedNode`) is never compiled: a
+ * skipped entry starts nothing, exec continues past a skipped node (`stripExecSuccessors`), and a
+ * read of a skipped node's output reaches what it passes through (`resolveDataSource`).
  */
-export function compiledNodeIds(graph: LogicGraph): Set<string> {
+export function compiledNodeIds(
+  graph: LogicGraph,
+  skipped: (node: GraphNode) => boolean = () => false,
+): Set<string> {
   graph = collapseReroutes(graph);
+  const anySkipped = graph.nodes.some(skipped);
+  // Passthrough matches pins by type, as the compiler does after resolving wildcards.
+  if (anySkipped) graph = withResolvedPinTypes(graph);
   const nodes = nodesById(graph);
-  // Exec successors by source node, and data sources by target node.
+  const index = indexGraph(graph);
+  // Exec successors by source node, and data wires by target node.
   const execNext = new Map<string, string[]>();
-  const dataSources = new Map<string, string[]>();
-  const append = (map: Map<string, string[]>, key: string, value: string) => {
-    const list = map.get(key);
-    if (list) list.push(value);
-    else map.set(key, [value]);
-  };
+  const dataIn = new Map<string, GraphEdge[]>();
   for (const edge of graph.edges) {
     const source = pinKind(nodes, edge.sourceNodeId, edge.sourcePinId);
     const target = pinKind(nodes, edge.targetNodeId, edge.targetPinId);
     if (source === "exec" && target === "exec") {
-      append(execNext, edge.sourceNodeId, edge.targetNodeId);
+      const list = execNext.get(edge.sourceNodeId);
+      if (list) list.push(edge.targetNodeId);
+      else execNext.set(edge.sourceNodeId, [edge.targetNodeId]);
     } else if (source === "data" && target === "data") {
-      append(dataSources, edge.targetNodeId, edge.sourceNodeId);
+      const list = dataIn.get(edge.targetNodeId);
+      if (list) list.push(edge);
+      else dataIn.set(edge.targetNodeId, [edge]);
     }
   }
 
   const compiled = new Set<string>();
+  const reached = new Set<string>();
   const queue: string[] = [];
   const seed = (id: string) => {
-    if (compiled.has(id)) return;
-    compiled.add(id);
+    if (reached.has(id)) return;
+    reached.add(id);
     queue.push(id);
+    const node = nodes.get(id);
+    if (!node || !skipped(node)) compiled.add(id);
   };
 
   for (const entry of entryNodes(graph)) {
-    seed(entry.id);
+    if (!skipped(entry)) seed(entry.id);
   }
   for (const node of graph.nodes) {
     if (isAnimRuleSink(node)) seed(node.id);
   }
   while (queue.length > 0) {
-    for (const next of execNext.get(queue.pop()!) ?? []) seed(next);
+    const id = queue.pop()!;
+    const node = nodes.get(id);
+    const next = node && skipped(node)
+      ? stripExecSuccessors(index, node).map((edge) => edge.targetNodeId)
+      : execNext.get(id) ?? [];
+    for (const target of next) seed(target);
   }
 
-  // Data-only pures read by any compiled node, transitively.
+  // Data-only pures read by any compiled node, transitively, past skipped nodes.
   const readers = [...compiled];
   while (readers.length > 0) {
-    for (const sourceId of dataSources.get(readers.pop()!) ?? []) {
-      if (compiled.has(sourceId)) continue;
+    for (const edge of dataIn.get(readers.pop()!) ?? []) {
+      const resolved = anySkipped
+        ? resolveDataSource(index, edge, skipped)
+        : undefined;
+      const sourceId = resolved ? (resolved.kind === "live" ? resolved.node.id : undefined) : edge.sourceNodeId;
+      if (sourceId === undefined || compiled.has(sourceId)) continue;
       const source = nodes.get(sourceId);
       if (!source || !isDataOnly(source)) continue;
       compiled.add(sourceId);
