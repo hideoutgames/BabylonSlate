@@ -16,16 +16,20 @@ describe("selectedPlaceContainer", () => {
   const box = layerActor("box", [component("box-c", "2DVerticalBoxComponent")]);
   const text = layerActor("text", [component("text-c", "2DTextComponent")]);
   const anchor = layerActor("anchor", [component("anchor-c", "2DAnchorComponent")]);
-  const actors = [box, text, anchor];
+  const panel = layerActor("panel", [component("panel-c", "2DPanelComponent")]);
+  const slider = layerActor("slider", [component("slider-c", "2DSliderComponent")]);
+  const actors = [box, text, anchor, panel, slider];
 
-  it("is the one selected actor that lays children out", () => {
+  it("is the one selected layout box or 2D Panel", () => {
     expect(selectedPlaceContainer(actors, ["box"])?.id).toBe("box");
+    expect(selectedPlaceContainer(actors, ["panel"])?.id).toBe("panel");
   });
 
   it.each([
     ["nothing selected", []],
     ["several selected", ["box", "text"]],
-    ["a 2D Text, which holds no children", ["text"]],
+    ["a 2D Text", ["text"]],
+    ["a 2D Slider, which holds children but is no container", ["slider"]],
     ["a 2D Anchor", ["anchor"]],
   ])("is null with %s", (_label, ids) => {
     expect(selectedPlaceContainer(actors, ids)).toBeNull();
@@ -61,7 +65,7 @@ describe("addedComponentPlacement", () => {
     expect(addedComponentPlacement(components, "2DTextComponent")).toEqual({ parentId: "box" });
   });
 
-  it("falls back to the first root component that lays children out", () => {
+  it("falls back to a root 2D Panel", () => {
     expect(addedComponentPlacement([component("panel", "2DPanelComponent")], "2DTextComponent")).toEqual({ parentId: "panel" });
   });
 
@@ -87,6 +91,7 @@ describe("addedComponentPlacement", () => {
 
   it("keeps a root component when the actor has no container", () => {
     expect(addedComponentPlacement([component("text", "2DTextComponent")], "2DTextComponent")).toBeNull();
+    expect(addedComponentPlacement([component("slider", "2DSliderComponent")], "2DTextComponent")).toBeNull();
   });
 });
 

@@ -1,11 +1,11 @@
 /**
  * Adding into the selection in a Scene Layer host: a new element goes into the one selected container (an actor or
- * component that lays children out in slots) instead of the layer's root, taking the container's default slot, or
- * a grid's next free cell.
+ * component that is a layout box, or a 2D Panel framing its content) instead of the layer's root, taking the
+ * container's default slot, or a grid's next free cell. Other 2D elements can hold children too (a Button's label),
+ * but adding next to them is the common case, so they are not containers here.
  */
 import {
-  isOverlaySlotParent,
-  isOverlaySlotParentClass,
+  isOverlaySlotBoxClass,
   isSceneLayerAnchorActor,
   overlayActorRootBox,
   overlaySlotInNextGridCell,
@@ -15,14 +15,25 @@ import {
 } from "@haptic/core";
 import { isSceneLayerExclusiveComponent } from "@haptic/object-model";
 
-/** The selected actor new elements go into: the one selected actor, when it lays children out; otherwise null. */
+const PANEL_CLASS_ID = "2DPanelComponent";
+
+/** Whether a root component of this class makes its actor a container. */
+const isContainerClass = (classId: string) => isOverlaySlotBoxClass(classId) || classId === PANEL_CLASS_ID;
+
+/** The container component of an actor's components: its root layout box, else its root 2D Panel. */
+function rootContainer<C extends { classId: string; parentId?: string | null; destroyed?: boolean }>(components: readonly C[]): C | undefined {
+  const roots = components.filter((component) => !component.parentId && !component.destroyed);
+  return overlayActorRootBox({ components: roots }) ?? roots.find((component) => isContainerClass(component.classId));
+}
+
+/** The selected actor new elements go into: the one selected actor, when it is a container; otherwise null. */
 export function selectedPlaceContainer(
   actors: readonly SerializedActor[],
   selectedActorIds: readonly string[],
 ): SerializedActor | null {
   if (selectedActorIds.length !== 1) return null;
   const actor = actors.find((entry) => entry.id === selectedActorIds[0]);
-  return actor && !isSceneLayerAnchorActor(actor) && isOverlaySlotParent(actor) ? actor : null;
+  return actor && !isSceneLayerAnchorActor(actor) && rootContainer(actor.components) ? actor : null;
 }
 
 /**
@@ -79,8 +90,8 @@ export function componentSlotUnder(
 
 /**
  * Where Add Component puts a new component on one actor in a Scene Layer: under the actor's root container (its root
- * layout box, else its first root component that lays children out) when the new component is a laid-out 2D element,
- * with that container's default slot or next free grid cell; null keeps it a root component.
+ * layout box, else its root 2D Panel) when the new component is a laid-out 2D element, with that container's default
+ * slot or next free grid cell; null keeps it a root component.
  */
 export function addedComponentPlacement(
   components: readonly SerializedComponent[],
@@ -88,8 +99,7 @@ export function addedComponentPlacement(
   ancestry?: readonly string[],
 ): { parentId: string; layoutSlot?: OverlayLayoutSlot } | null {
   if (!laidOutComponent(classId, ancestry)) return null;
-  const parent = overlayActorRootBox({ components }) ??
-    components.find((component) => !component.parentId && isOverlaySlotParentClass(component.classId));
+  const parent = rootContainer(components);
   if (!parent) return null;
   const slot = componentSlotUnder(components, parent);
   return { parentId: parent.id, ...(slot ? { layoutSlot: slot } : {}) };
