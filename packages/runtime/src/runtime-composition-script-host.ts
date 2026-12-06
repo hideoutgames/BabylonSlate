@@ -79,7 +79,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       emit,
       stopped: () => rt.stopped,
     }),
-    createObject: (classId) => rt.createScriptedObject(classId),
+    createObject: (classId, values) => rt.createScriptedObject(classId, values),
     collectGarbage: () => rt.objectLifetime.request(),
     notePoseJump: (actor) => rt.snapshots.notePoseJump(actor),
     ...createActorHostBindings({

@@ -233,7 +233,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   spawnScriptedActor(options: ScriptedActorSpawn): Actor | null;
   prepareScriptedActor(options: ScriptedActorSpawn): Actor | null;
   finishScriptedActor(actor: Actor): Actor | null;
-  createScriptedObject(classId: string): EngineObject | null;
+  createScriptedObject(classId: string, values?: Readonly<Record<string, unknown>>): EngineObject | null;
 }
 
 export function setWorldGravity(rt: RuntimeComposition, gravity: { x: number; y: number; z: number }): void {

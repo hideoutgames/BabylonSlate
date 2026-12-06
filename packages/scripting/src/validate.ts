@@ -451,7 +451,10 @@ function validatePinTyping(
       const catalogPin = catalogPinOf(pin.id);
       const connected = incoming(node.id, pin.id) !== undefined;
       const stored = readPinDefaultForPin(node.properties, pin);
-      const hasStored = stored !== undefined;
+      // A pin that must be set counts an empty Class or Asset pick as unset, as the variable it fills reads it.
+      const mustBeSet = (catalogPin ?? pin).mustBeSet === true;
+      const unset = (value: unknown) => value === undefined || (mustBeSet && value === "");
+      const hasStored = !unset(stored);
       const requiresReference = pin.reference === "required" ||
         catalogPin?.reference === "required";
       if (hasStored && (requiresReference || pinRejectsStoredDefault(pin.type))) {
@@ -471,8 +474,8 @@ function validatePinTyping(
         const readsSelf = (catalogPin ?? pin).selfWhenUnwired === true;
         // A catalog default is as authored as a stored one: compile and the
         // editor both fall back to it before the type default.
-        const authored = hasStored || pin.defaultValue !== undefined ||
-          catalogPin?.defaultValue !== undefined;
+        const authored = hasStored || !unset(pin.defaultValue) ||
+          !unset(catalogPin?.defaultValue);
         const defaultClearsMissing =
           !requiresReference && authored &&
           (pinAcceptsLiteralDefault(pin.type) ||
@@ -499,7 +502,6 @@ function validatePinTyping(
           (!literalPin || interfaceOutput)
         ) {
           const liveRef = pin.type.kind === "objectRef" || pin.type.kind === "delegate";
-          const mustBeSet = (catalogPin ?? pin).mustBeSet === true;
           out.push(
             diagnostic({
               severity: requiresReference || liveRef || interfaceOutput || mustBeSet ? "error" : "warning",

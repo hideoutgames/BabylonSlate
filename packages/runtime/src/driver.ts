@@ -876,8 +876,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     return this.actors.prepareScripted(options);
   }
 
-  createScriptedObject(classId: string): EngineObject | null {
-    return this.scriptRuntime.createObject(classId, (object) => this.objectLifetime.collector.register(object));
+  createScriptedObject(classId: string, values?: Readonly<Record<string, unknown>>): EngineObject | null {
+    return this.scriptRuntime.createObject(classId, (object) => this.objectLifetime.collector.register(object), values);
   }
 
   finishScriptedActor(actor: Actor): Actor | null {
