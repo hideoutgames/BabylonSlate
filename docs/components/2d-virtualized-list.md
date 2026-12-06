@@ -22,6 +22,7 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 | Item Count | How many items the list holds. Default 0. |
 | Item Width, Item Height | Size of every item in layer units. Default 1. |
 | Overscan | Extra rows (or columns, when horizontal) kept beyond each edge so items are ready before they scroll in. Default 1, up to 64. |
+| Opacity | Fades the list and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

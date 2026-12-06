@@ -11,12 +11,13 @@ import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
-  overlayPaintOrder, resolveOverlayLayout, type OverlayLayoutOptions,
+  overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutOptions,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { overlayPaintKeysByName, sceneOverlayPaintOrder } from "./overlay-paint-order";
+import { replaceOverlayInheritedOpacity } from "./overlay-visual-style";
 import { RENDERING_GROUP } from "./sorting";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
@@ -564,6 +565,29 @@ export class EditorSceneSync {
   /** A Scene Layer view's paint order: the document's hierarchy order, by mesh name, so a rebuilt visual keeps it. */
   private syncPaintOrder(sceneData: SerializedScene): void {
     sceneOverlayPaintOrder(this.scene)?.replace(overlayPaintKeysByName(overlayPaintOrder(sceneData.actors), editorMeshName, editorComponentMeshName));
+    this.syncInheritedOpacity(sceneData);
+  }
+
+  /**
+   * Each 2D visual's inherited Opacity (`overlayInheritedOpacity`), by mesh name: every visual component's, and the
+   * actor root's for an actor its root draws (its first visual's, as `applyActorTransform` styles it). Every visual
+   * holds its value, 1 included, so none reads an ancestor's in its place.
+   */
+  private syncInheritedOpacity(sceneData: SerializedScene): void {
+    const inherited = overlayInheritedOpacity(sceneData.actors.map(serializedOverlayOpacityActor));
+    const values = new Map<string, number>();
+    for (const actor of sceneData.actors) {
+      const components = inherited.get(actor.id);
+      let first = true;
+      for (const component of actor.components) {
+        if (!supportsOverlayVisualStyle(component.classId)) continue;
+        const value = components?.get(component.id) ?? 1;
+        values.set(editorComponentMeshName(actor.id, component.id), value);
+        if (first) values.set(editorMeshName(actor.id), value);
+        first = false;
+      }
+    }
+    replaceOverlayInheritedOpacity(this.scene, values);
   }
 
   async applyAsync(sceneData: SerializedScene, options: SceneWorkOptions & { assets?: MeshAssetContext }): Promise<void> {

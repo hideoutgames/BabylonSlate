@@ -11,6 +11,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setBackgroundBlur",
   "setRenderTransforms",
   "setOverlayPaintOrder",
+  "setOverlayInheritedOpacity",
   "setComponentTransforms",
   "dynamicMeshUpdate",
   "setAreaLights",

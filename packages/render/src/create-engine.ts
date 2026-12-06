@@ -3552,6 +3552,10 @@ function initializeEngine(
         sceneLayerCompositor?.setPaintOrder(command);
         scheduler.invalidate("snapshot");
       }
+      if (command.type === "setOverlayInheritedOpacity") {
+        sceneLayerCompositor?.setInheritedOpacity(command);
+        scheduler.invalidate("snapshot");
+      }
       if (command.type === "setComponentTransforms") {
         const pending = pendingOverlayAssign.get(command.slotId);
         if (pending) retainAssignMeshComponentTransforms(pending, command);

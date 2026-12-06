@@ -62,6 +62,7 @@ import {
 } from "./scene-loader";
 import { RENDERING_GROUP } from "./sorting";
 import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
+import { overlayVisualStyle } from "./overlay-visual-style";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
 
@@ -1102,6 +1103,45 @@ describe("EditorSceneSync", () => {
     // Applied again (an edit), the bands stay where they are.
     sync.apply(sceneWith([structuredClone(panel), ...layers.map((actor) => structuredClone(actor))]));
     expect([group("back"), group("default")]).toEqual([RENDERING_GROUP.world, RENDERING_GROUP.foreground]);
+  });
+
+  it("draws a faded container's opaque, cut-out and blended descendants at their own Opacity times the container's, and follows a re-edit", () => {
+    const { scene } = createHandle();
+    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.world);
+    const sync = new EditorSceneSync(scene);
+    const card = (opacity: number) => createActor("card", "Card", { classId: "SceneLayerActor", components: [
+      { id: "box", classId: "2DVerticalBoxComponent", properties: { opacity } },
+    ] });
+    const child = (id: string, opacity: number) => createActor(id, id, { classId: "SceneLayerActor", parentId: "card",
+      components: [{ id: "visual", classId: "2DTextureComponent", properties: { opacity } }] });
+    // Opaque (1) and blended (0.5) children; a grandchild under an actor with two components, one attached under the other.
+    const panel = createActor("panel", "Panel", { classId: "SceneLayerActor", parentId: "card", components: [
+      { id: "surface", classId: "2DTextureComponent", properties: { opacity: 0.5 } },
+      { id: "label", classId: "2DTextComponent", parentId: "surface", properties: { text: "A", opacity: 1 } },
+    ] });
+    const grandchild = createActor("deep", "Deep", { classId: "SceneLayerActor", parentId: "panel",
+      components: [{ id: "visual", classId: "2DTextureComponent", properties: {} }] });
+    // A 2D Background Blur blends by the same effective Opacity.
+    const frost = createActor("frost", "Frost", { classId: "SceneLayerActor", parentId: "card",
+      components: [{ id: "visual", classId: "2DBackgroundBlurComponent", properties: { opacity: 0.8 } }] });
+    sync.apply(sceneWith([card(0.5), child("opaque", 1), child("blended", 0.5), panel, grandchild, frost]));
+    const opacity = (actorId: string, componentId?: string) => {
+      const mesh = componentId
+        ? sync.visualMeshesForActor(actorId).find((entry) => entry.name === editorComponentMeshName(actorId, componentId))!
+        : sync.visualMeshesForActor(actorId)[0]!;
+      return overlayVisualStyle(mesh).opacity;
+    };
+    expect(opacity("opaque")).toBe(0.5);
+    expect(opacity("blended")).toBe(0.25);
+    expect(opacity("panel", "surface")).toBe(0.25);
+    expect(opacity("panel", "label")).toBe(0.25);
+    expect(opacity("deep")).toBe(0.25);
+    expect(opacity("frost")).toBeCloseTo(0.4);
+    sync.apply(sceneWith([card(1), child("opaque", 1), child("blended", 0.5), panel, grandchild, frost]));
+    expect(opacity("opaque")).toBe(1);
+    expect(opacity("blended")).toBe(0.5);
+    expect(opacity("deep")).toBe(0.5);
+    expect(opacity("frost")).toBeCloseTo(0.8);
   });
 
   it("rebuilds meshes when setMeshAssets payloads actually change", () => {

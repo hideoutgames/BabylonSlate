@@ -7,6 +7,8 @@ import {
   isOverlaySlotBoxClass,
   normalizeOverlayLayoutContainer,
   overlayActorRootBox,
+  overlayInheritedOpacity,
+  serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
   resolveOverlayLayout,
@@ -333,6 +335,30 @@ describe("FeatureTest starter", () => {
     for (const classId of ["2DPanelComponent", "2DTextureComponent"]) {
       expect(of(classId).some(({ component }) => component.properties.textureGuid && tinted(component) && faded(component)), classId).toBe(true);
     }
+  });
+
+  it("fades a layout box's opaque, cut-out and translucent content with its inherited Opacity, and tweens a container's Opacity from a Class", async () => {
+    const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
+    const shown = { faded: false, tweened: false };
+    for (const layer of layers) {
+      const inherited = overlayInheritedOpacity(layer.actors.map(serializedOverlayOpacityActor));
+      for (const actor of layer.actors) {
+        const box = overlayActorRootBox(actor);
+        if (!box || !(Number(box.properties.opacity) < 1)) continue;
+        // Its children draw at their own Opacity times the box's: an opaque one, a translucent one and a textured one.
+        const children = layer.actors.filter((child) => child.parentId === actor.id);
+        const drawn = children.flatMap((child) => child.components.map((component) => ({ component, inherited: inherited.get(child.id)?.get(component.id) ?? 1 })));
+        const faded = drawn.filter((entry) => entry.inherited < 1);
+        if (faded.some((entry) => !(Number(entry.component.properties.opacity ?? 1) < 1)) && faded.some((entry) => Number(entry.component.properties.opacity) < 1) &&
+          faded.some((entry) => entry.component.classId === "2DTextureComponent" && entry.component.properties.textureGuid)) shown.faded = true;
+      }
+    }
+    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Class")) {
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      const boxes = graph.nodes.filter((node) => node.type === "component.getNamed" && isOverlaySlotBoxClass(String(node.data?.componentClassId)));
+      if (graph.nodes.some((node) => node.type === "tween.opacity") && boxes.length > 0) shown.tweened = true;
+    }
+    expect(shown).toEqual({ faded: true, tweened: true });
   });
 
   it("shows a tinted, rounded 2D Background Blur in FT_HUD holding a label that draws sharp over it", async () => {

@@ -16,7 +16,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Step | Snaps both values to multiples of this amount from Min. 0 allows any value. Default 0.01. |
 | Lower Value, Upper Value | The two handle positions. Lower Value cannot pass Upper Value. They default to Min and Max. |
 | Orientation | Horizontal or Vertical. A vertical slider rises upward. Default Horizontal. |
-| Opacity | Fades the whole control, from 0 to 1. Default 1. |
+| Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |
 | Background, Track, Fill and Thumb Material | Replace the default look of the body, the rail, the part between the handles and the handles. A [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
 | Background, Track, Fill and Thumb Texture | The same, using a Texture. A Material wins when both are set. |

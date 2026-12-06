@@ -6,7 +6,7 @@ import {
   isOverlayScrollClass,
   isUIControl2DClass,
   parseOverlayVisualStyle,
-  supportsOverlayVisualStyle,
+  supportsOverlayOpacity, supportsOverlayVisualStyle,
   type MaterialParameterValue,
 } from "@haptic/core";
 import {
@@ -48,7 +48,7 @@ interface RuntimePropertyWritesHost {
     "emitRenderTargetCapture" | "emitActorOutlines" | "emitActorFogVolumes" | "emitActorDecals" | "emitActorReflectionProbes" | "queueComponentTransforms" | "emitComponentTransforms" |
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
-  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform">;
+  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform" | "noteOpacity">;
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
   ticks(): Pick<TickPipeline, "processing">;
@@ -125,6 +125,12 @@ export class RuntimePropertyWrites {
           if (key !== propertyName) component.setVariable(key, preset[key]);
         component.setVariable("collisionPreset", CUSTOM_COLLISION_PRESET);
       }
+    }
+    // Opacity multiplies everything under the element: the next publish sends what its subtree inherits. A container
+    // (a layout box, Button or Post Processing Panel) draws nothing of its own with it.
+    if (propertyName === "opacity" && supportsOverlayOpacity(component.classId)) {
+      this.host.overlay().noteOpacity(owner);
+      if (!supportsOverlayVisualStyle(component.classId)) return;
     }
     if (isUIControl2DClass(component.classId)) {
       this.host.uiControls().refresh(component);

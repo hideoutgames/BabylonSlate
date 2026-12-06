@@ -18,7 +18,7 @@ Under the settings, the **Options** list holds the choices. Type a name and tap 
 | Selected Index | The chosen option, counting from 0. -1 selects nothing and shows the Placeholder. Default -1. |
 | Font Size | Size of the text in layer units. Default 0.32. |
 | Text Color | Colour of the text. Default white. |
-| Opacity | Fades the whole control, from 0 to 1. Default 1. |
+| Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |
 | Background Material, Background Texture | Replace the default look of the control and its rows. A Texture, or a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. A Material wins when both are set. |
 | Indicator Material, Indicator Texture | Replace the plus or minus sign at the right edge. |

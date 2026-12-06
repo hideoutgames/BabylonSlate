@@ -19,6 +19,7 @@ Make the HUD elements children of this actor. To cover the whole layer, set Widt
 | Safe Left, Safe Right, Safe Top, Safe Bottom | Whether the device's safe area applies on each edge. Default on. |
 | Inset | Extra space added on each edge (Left, Top, Right, Bottom), in layer units. Default 0. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Clip cuts them off at the box's rectangle. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
+| Opacity | Fades the safe area and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

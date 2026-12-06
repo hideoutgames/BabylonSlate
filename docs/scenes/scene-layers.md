@@ -76,7 +76,19 @@ A [2D Background Blur](../components/2d-background-blur.md) follows the same ord
 
 A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Material, a [2D Material](../components/2d-material.md) with no User Interface Material and a [2D Button](../components/2d-button.md) draw nothing, so use them as invisible containers and tap areas; you can still select them in the viewport. A [2D Texture](../components/2d-texture.md) with no Texture draws a solid square in its **Tint**.
 
-**Tint** and **Opacity** in the **Inspector** colour and fade one 2D element. A 2D Texture, 2D Material, 2D Panel, 2D Background Blur and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Child actors keep their own.
+**Tint** and **Opacity** in the **Inspector** colour and fade a 2D element. A 2D Texture, 2D Material, 2D Panel, 2D Background Blur and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Every layout box, the 2D Button and the Post Processing Panel show **Opacity** too, since they hold other elements. The 2D Spacer, 2D Mask, 2D Focus Target and 2D Anchor have neither.
+
+### Opacity
+
+**Opacity** fades an element and everything under it, as **Render Opacity** does in Unreal: an element draws at its own Opacity times the Opacity of every element above it, so a box at 0.5 holding a text at 0.5 draws the text at 0.25. **Tint** colours only its own element. The editor and the game fade alike.
+
+- On one actor, a component fades with the component it is attached beneath.
+- Child actors fade with their parent actor's container: the layout box at the top of its components, which places them, or else its first top-level component with an Opacity. An actor with neither, such as an anchor helper or a 2D Mask or 2D Focus Target helper, passes its parent's fade through to its children.
+- A 2D Virtualized List's or Grid's items fade with the list, and a Switcher's entry with the Switcher.
+- Opaque, cut-out and translucent content fades the same way. A cut-out icon keeps its cut, and its edges fade with the rest.
+- A 2D Mask or 2D Mask Panel still clips what it holds. A Mask Panel's Opacity fades what it clips.
+- A [Post Processing Panel](../components/post-processing-panel.md)'s content draws faded into the panel's image, so its Material reads the faded content in Scene Color. Its result is drawn as the Material leaves it.
+- A script's **Opacity** variable is the element's own value, never the faded result. [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) animates any element with an Opacity, so tweening a box fades all it holds.
 
 ## Nested Classes in the editor
 
@@ -132,12 +144,12 @@ The **Slot** rows of the **Inspector** depend on the parent:
 - A placed panel, button, texture or material shows its **Width** and **Height** in a **Size** group instead of Scale. Where a Fill alignment or Size To Content sets that size, the row cannot be edited: it shows the size the layout gives the element, in layer units, and says what sets it. It follows every edit that changes the layout, such as a sibling growing. Several selected elements with different laid-out sizes show **Mixed Values**. If the layout sets that size for only some of them, the row still cannot be edited and says **Layout sets the width** (or height).
 - The same goes for an element's own size settings that a Fill slot sets: a 2D Text's **Wrap Width** and **Wrap Height** (in pixels) and a form control's or painter's **Width** and **Height**, and a joystick's **Background Radius**.
 - **Size Limits** sets **Min Width**, **Max Width**, **Min Height** and **Max Height**, in layer units; leave one empty for no limit. They limit the size the element asks for and the size its parent gives it: Max wins over Fill, and Min wins over Max.
-- An element that places children shows a **Container** group. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height (their fields show that size and say what sets it, as they do on an axis a Fill slot sets; a free one's **Scale** shows the scale it is drawn at), so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size. Off by default.
+- An element that places children shows its container rows under **Layout**. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height (their fields show that size and say what sets it, as they do on an axis a Fill slot sets; a free one's **Scale** shows the scale it is drawn at), so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size. Off by default.
 - A [2D Rich Text](../components/2d-rich-text.md) with **Size To Revealed** asks for the size of its revealed part while it reveals, so a Size To Content button around it grows as the letters type out.
 
 ### Clipping
 
-A child can draw outside its parent: a title longer than its panel, or a child pushed past the edge by its margins. The **Clipping** row in the **Container** group decides whether it shows there, as Unreal's widget Clipping does.
+A child can draw outside its parent: a title longer than its panel, or a child pushed past the edge by its margins. The **Clipping** row under **Layout** decides whether it shows there, as Unreal's widget Clipping does.
 
 | Setting | Description |
 | --- | --- |
@@ -157,11 +169,11 @@ A child can draw outside its parent: a title longer than its panel, or a child p
 
 ### Editing placed elements
 
-- A placed element's **Inspector** shows Slot, Size, Size Limits and Z-Order, and no Position, Rotation or Scale.
+- A placed element's **Inspector** shows its Slot, Size and Size Limits rows, and a container's Padding, Size To Content and Clipping, together under **Layout**, then Z-Order, and no Position, Rotation or Scale.
 - With several elements selected, a **Margin** or **Padding** field shows each side they share and a dash (**—**) on each side where they differ, such as `0.15, —, 0, —`. The fields per side show the same dash, and `—+1` there adds 1 to each element's own value. Typing four values sets those sides on every element; a side left as the dash (or typed as `-`) keeps each element's own value. One or two values set every side.
 - In the viewport such a child shows only an outline when selected: it has no handles and cannot be dragged, since its parent places and sizes it. Tapping it still selects, and dragging over it pans or, after a hold, selects with a box. With free actors selected too, the box and its handles act on the free ones and the placed ones keep just their outline. **Drop** leaves placed children where they are. While you resize the parent, its children are laid out again at each step.
 - Moving a child out of its parent in the **Outliner** gives it back its own position. A script's **Set Actor Location** on such a child has no lasting effect: the parent places it again.
-- A component's Slot rows sit at the top of its card in the **Inspector**, and a slot-parent component has its Container rows; both are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.
+- A 2D component's card in the **Inspector** starts with its **Layout** section: the Slot rows its parent offers, its Size Limits, and, on a panel, button, texture, material, Post Processing Panel or form control that holds children, its Padding, Size To Content and Clipping. The section shows only when it has rows. The component's own settings follow under its type name, such as **2D Rich Text**, then its **Render Transform**. A layout box's own section holds its Width and Height Mode, Gap, Padding, Opacity and Clipping. Copy and Paste on a card copies the component's own settings; the target keeps its Layout section. The Layout rows are part of the Class, so placed instances follow the Class until you change them there. In the **Prefab** viewport a placed component shows only an outline too.
 - Scripts read and change all of this on a Scene Layer actor or a 2D component with [Get Layout Slot](../scripting/class/get-layout-slot.md), [Set Slot Alignment](../scripting/class/set-slot-alignment.md), [Set Slot Margin](../scripting/class/set-slot-margin.md), [Set Slot Size](../scripting/class/set-slot-size.md), [Set Slot Cell](../scripting/class/set-slot-cell.md), [Set Slot Fill Empty Space](../scripting/class/set-slot-fill-empty-space.md), [Get Layout Container](../scripting/class/get-layout-container.md), [Set Container Padding](../scripting/class/set-container-padding.md), [Set Size To Content](../scripting/class/set-size-to-content.md), [Set Clipping](../scripting/class/set-clipping.md), [Get Size Limits](../scripting/class/get-size-limits.md) and [Set Size Limits](../scripting/class/set-size-limits.md). The layer is laid out again after each change.
 - In Play, text is measured from the same fonts the game draws with, so a layer lays out as it does in the editor.
 

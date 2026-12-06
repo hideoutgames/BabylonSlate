@@ -18,6 +18,7 @@ Add the content as child actors or child components of the box. It stacks them a
 | Padding | Space between the window edge and the content, in layer units. |
 | Scroll Axis | Vertical, Horizontal or Both. Default Vertical. |
 | Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
+| Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

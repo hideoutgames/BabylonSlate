@@ -36,7 +36,7 @@ it("sizes a box by its own Width and Height or its content, never Fill, and edit
   const writes: Array<[string, unknown, Readonly<Record<string, unknown>> | undefined]> = [];
   const rows = overlayLayoutPropertyRows("actor", box, (key, value, alsoSet) => { writes.push([key, value, alsoSet]); });
   // Fill, Fill Weight and the children's alignment are each child's slot's, not the box's.
-  expect(rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Gap", "Padding"]);
+  expect(rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Gap", "Padding", "Opacity"]);
   const mode = rows.find(row => row.id === "actor-box-widthMode");
   if (mode?.kind !== "enum") throw new Error("Missing mode row");
   expect(mode.options.map(option => option.value)).toEqual(["fixed", "content"]);
@@ -60,11 +60,11 @@ describe("panel box rows", () => {
   };
 
   it("gives each box its own rows and no Gap unless it wraps", () => {
-    expect(rowsOf("2DSizeBoxComponent").rows.map(row => row.label)).toEqual(["Width Override", "Height Override", "Min Desired Width", "Min Desired Height", "Max Desired Width", "Max Desired Height", "Padding"]);
-    expect(rowsOf("2DScaleBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Stretch", "Stretch Direction", "User Specified Scale"]);
-    expect(rowsOf("2DWrapBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Orientation", "Gap", "Line Gap", "Wrap Size", "Padding"]);
-    expect(rowsOf("2DUniformGridComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Min Desired Slot Width", "Min Desired Slot Height", "Slot Padding"]);
-    expect(rowsOf("2DGridPanelComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding"]);
+    expect(rowsOf("2DSizeBoxComponent").rows.map(row => row.label)).toEqual(["Width Override", "Height Override", "Min Desired Width", "Min Desired Height", "Max Desired Width", "Max Desired Height", "Padding", "Opacity"]);
+    expect(rowsOf("2DScaleBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Stretch", "Stretch Direction", "User Specified Scale", "Opacity"]);
+    expect(rowsOf("2DWrapBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Orientation", "Gap", "Line Gap", "Wrap Size", "Padding", "Opacity"]);
+    expect(rowsOf("2DUniformGridComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Min Desired Slot Width", "Min Desired Slot Height", "Slot Padding", "Opacity"]);
+    expect(rowsOf("2DGridPanelComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Opacity"]);
   });
 
   it("edits a Size Box's optional sizes as text that is empty when unset, storing a number or nothing", () => {

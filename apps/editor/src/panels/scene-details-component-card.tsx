@@ -26,6 +26,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
+import { ComponentSectionRows } from "../components/component-section-rows";
 import { ComponentTextField } from "../components/component-text-field";
 import { useComponentHeaderMenu } from "../components/component-header-menu";
 import { IconActionButton } from "../components/icon-action-button";
@@ -71,7 +72,11 @@ export interface SceneComponentDetail {
   index: number;
   title: string;
   nameParts: ReturnType<typeof prefabComponentLabelParts>;
+  /** A 2D component's **Layout** rows (how its parent places it); empty for other classes. */
+  layoutRows: PropertyRow[];
+  /** The component's own rows; titled `ownTitle` (its type label) on a 2D component. */
   rows: PropertyRow[];
+  ownTitle?: string;
   colliderRows: PropertyRow[];
   /** A Particle component's **Parameters** override rows; empty for other classes. */
   parameterRows: PropertyRow[];
@@ -123,7 +128,9 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     index,
     title,
     nameParts,
+    layoutRows,
     rows,
+    ownTitle,
     colliderRows,
     parameterRows,
     renderTransformRows,
@@ -269,25 +276,46 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
       ) : null}
       {expanded ? (
         <div id={`component-details-${actorId}-${component.id}`}>
-          {showExtras && component.classId === "2DDropdownComponent" ? <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} /> : null}
-          {showExtras && component.classId === "2DRichTextComponent" ? (
-            <ProjectRichTextAppearModesField
-              value={parseText2DAppearProperties(component.properties).appearModes}
-              defaultValue={parseText2DAppearProperties(template?.properties ?? {}).appearModes}
-              onChange={(appearModes) => updateActor((entry) => ({
-                ...entry,
-                components: entry.components.map((candidate) => candidate.id === component.id
-                  ? { ...candidate, properties: { ...candidate.properties, appearModes } }
-                  : candidate),
-              }))}
-              data-testid={`rich-text-appear-modes-${component.id}`}
-            />
-          ) : null}
-          {rows.length ? <PropertyGrid rows={rows} /> : null}
-          {showExtras && component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? (
-            <GridPanelFillFields properties={component.properties} data-testid={`grid-panel-fill-${component.id}`}
-              onChange={(key, value) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, [key]: value } } : candidate) }))} />
-          ) : null}
+          {layoutRows.length ? <PropertyGrid title="Layout" rows={layoutRows} data-testid={`layout-grid-${component.id}`} /> : null}
+          <ComponentSectionRows title={ownTitle} rows={rows} data-testid={`own-grid-${component.id}`} inserts={showExtras ? [
+            ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
+              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} />
+            ) }] : []),
+            ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
+              <ProjectRichTextAppearModesField
+                key="appear-modes"
+                value={parseText2DAppearProperties(component.properties).appearModes}
+                defaultValue={parseText2DAppearProperties(template?.properties ?? {}).appearModes}
+                onChange={(appearModes) => updateActor((entry) => ({
+                  ...entry,
+                  components: entry.components.map((candidate) => candidate.id === component.id
+                    ? { ...candidate, properties: { ...candidate.properties, appearModes } }
+                    : candidate),
+                }))}
+                data-testid={`rich-text-appear-modes-${component.id}`}
+              />
+            ) }] : []),
+            ...(component.classId === "2DPanelComponent" ? [{ after: "nineSliceMargin", node: (
+              <NineSlicePreview key="nine-slice" {...parseOverlayPanelProperties(component.properties)} />
+            ) }] : []),
+            ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
+              <GridPanelFillFields key="grid-fill" properties={component.properties} data-testid={`grid-panel-fill-${component.id}`}
+                onChange={(key, value) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, [key]: value } } : candidate) }))} />
+            ) }] : []),
+            ...(component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent" ? [{ node: (
+              <div key="text" className="p-2">
+                <ComponentTextField
+                  key={`${actorId}:${component.id}`}
+                  field={{ kind: "scene-component", actorId, componentId: component.id }}
+                  id={`text2d-text-${component.id}`}
+                  markup={component.classId === "2DRichTextComponent"}
+                  value={parseText2DProperties(component.properties, {
+                    rich: component.classId === "2DRichTextComponent",
+                  }).text}
+                />
+              </div>
+            ) }] : []),
+          ] : []} />
           {showExtras && component.classId === "RenderTargetCaptureComponent" && component.properties.captureOnlyActors === true ? (
             <RenderTargetCaptureActorsField actors={captureActors ?? []} actorIds={normalizeRenderTargetCaptureProperties(component.properties).actorIds}
               onChange={(actorIds) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, actorIds } } : candidate) }))} />
@@ -305,11 +333,6 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
               data-testid={`ragdoll-bone-names-${component.id}`}
             />
           ) : null}
-          {showExtras && component.classId === "2DPanelComponent" ? (
-            <NineSlicePreview
-              {...parseOverlayPanelProperties(component.properties)}
-            />
-          ) : null}
           {showExtras && component.classId === "Text3DComponent" ? (
             <div className="p-2">
               <ComponentTextField
@@ -318,21 +341,6 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
                 id={`text3d-text-${component.id}`}
                 disabled={component.properties.editorOnly === true && actorComponents.some((entry) => entry.id === component.parentId && entry.classId === "SceneStreamingComponent")}
                 value={parseText3DProperties(component.properties).text}
-              />
-            </div>
-          ) : null}
-          {showExtras &&
-          (component.classId === "2DTextComponent" ||
-            component.classId === "2DRichTextComponent") ? (
-            <div className="p-2">
-              <ComponentTextField
-                key={`${actorId}:${component.id}`}
-                field={{ kind: "scene-component", actorId, componentId: component.id }}
-                id={`text2d-text-${component.id}`}
-                markup={component.classId === "2DRichTextComponent"}
-                value={parseText2DProperties(component.properties, {
-                  rich: component.classId === "2DRichTextComponent",
-                }).text}
               />
             </div>
           ) : null}

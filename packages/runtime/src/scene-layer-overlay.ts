@@ -1,3 +1,4 @@
+import { SceneLayerOpacity } from "./scene-layer-opacity";
 import { SceneLayerPaintOrder } from "./scene-layer-paint-order";
 import { SceneLayerRenderTransforms } from "./scene-layer-render-transforms";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
@@ -111,6 +112,7 @@ export class SceneLayerOverlay {
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
   private readonly renderTransforms: SceneLayerRenderTransforms;
   private readonly paintOrder: SceneLayerPaintOrder;
+  private readonly opacity: SceneLayerOpacity;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
   private readonly joysticks: Joystick2DVectors;
@@ -152,6 +154,7 @@ export class SceneLayerOverlay {
     });
     this.renderTransforms = new SceneLayerRenderTransforms({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
     this.paintOrder = new SceneLayerPaintOrder({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
+    this.opacity = new SceneLayerOpacity({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
     this.switchers = new SceneLayerActorSwitchers({
       classes: world.classRegistry,
       alive: (actor) => !host.stopped() && !actor.destroyed && !host.removing(actor) &&
@@ -303,6 +306,11 @@ export class SceneLayerOverlay {
     if (actor) this.renderTransforms.note(actor);
   }
 
+  /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
+  noteOpacity(actor: Actor): void {
+    this.opacity.noteOpacity(actor);
+  }
+
   /** Lay out every Scene Layer, creating or retiring virtualized actors, and emit each layer's layout. */
   applyLayouts(): void {
     // Virtual layout creates and retires ordinary UI actors. Their lifecycle
@@ -335,6 +343,7 @@ export class SceneLayerOverlay {
         this.renderTransforms.noteLayout();
         // A re-parent is a layout input, and it moves the actor in its layer's paint order.
         this.paintOrder.noteLayout();
+        this.opacity.noteLayout();
         const transforms = new Map(result.actors.flatMap(actor => actor.components.map(component => [overlayLayoutKey(actor.id, component.id), component.transform] as const)));
         this.host.emit({ type: "sceneLayerLayout", layerId: layer.guid, entries: [...result.entries].flatMap(([key, entry]) => {
           const slotId = this.host.guidSlot(entry.actorId);
@@ -355,6 +364,7 @@ export class SceneLayerOverlay {
       // Drawn only: never an input of the layout above.
       this.renderTransforms.sync();
       this.paintOrder.sync();
+      this.opacity.sync();
     } finally { this.applyingLayouts = false; }
   }
 

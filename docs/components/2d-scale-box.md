@@ -19,6 +19,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Stretch Direction | **Both**, **Down Only** or **Up Only**: whether the content may grow, shrink, or both. Default Both. |
 | User Specified Scale | The scale used when Stretch is **User Specified**. Default 1. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether content that runs past the box is drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
+| Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 | Stretch | Effect |
 | --- | --- |

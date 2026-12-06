@@ -27,6 +27,8 @@ Rich Text has every setting of [2D Text](2d-text.md), plus the settings that rev
 
 The transition, timing and sound settings are greyed out when they do not apply, such as with Appear Modes Off. They keep their values.
 
+Inside a container, the settings that place the text, such as its alignment and margin in the container, come first on its card, in the **Layout** section ([Editing placed elements](../scenes/scene-layers.md#editing-placed-elements)).
+
 ## Size To Revealed
 
 - A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place. Spaces count only once a letter after them appears, so the visible words stay centred.
@@ -95,7 +97,7 @@ Read and change a letter with **Get** and **Set** nodes on these variables:
 | Offset | Movement from the letter's place, in pixels. Positive Y is up. |
 | Scale | Size multiplier for width and height. 1 is the normal size. |
 | Rotation | Turn in degrees, added to the letter's own. |
-| Opacity | From 0 (invisible) to 1 (fully visible), multiplied with the built-in Fade. |
+| Opacity | From 0 (invisible) to 1 (fully visible), multiplied with the built-in Fade and with the Opacity of the elements that hold it ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | A colour the letter is multiplied by, on top of the component's **Tint**. White leaves it unchanged. Only red, green and blue are used, each from 0 to 1; use Opacity for transparency. |
 
 - Appear modes run first, each from the letter at rest; letter effects then change what the modes left.

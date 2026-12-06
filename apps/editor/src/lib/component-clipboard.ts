@@ -2,6 +2,7 @@ import {
   DEFORMER_COMPONENT_CLASS_ID,
   isFocusTargetClass,
   normalizeMaterialInstanceOverrides,
+  overlaySlotParentClassUsesPadding,
   type MaterialInstanceOverrides,
   type SerializedComponent,
 } from "@haptic/core";
@@ -41,8 +42,15 @@ export function componentReferenceKeys(classId: string): readonly string[] {
   return other ? [...sceneObjectReferenceKeys(classId), ...other] : sceneObjectReferenceKeys(classId);
 }
 
-/** What placing a component in its parent stores among its properties, like a transform: never pasted. */
-const PLACEMENT_KEYS = ["layoutSlot"] as const;
+/**
+ * What the Inspector's **Layout** section shows (`componentPropertySections`), stored among the component's
+ * properties: how its parent places it (`layoutSlot`), its Size Limits (`layoutSize`) and, on a slot parent that is not
+ * a layout box, its Container (`layoutContainer`). It stays with the target like a transform; a layout box's Clipping
+ * (its `layoutContainer`) is one of its own rows and is pasted.
+ */
+export function componentLayoutKeys(classId: string): readonly string[] {
+  return overlaySlotParentClassUsesPadding(classId) ? ["layoutSlot", "layoutSize", "layoutContainer"] : ["layoutSlot", "layoutSize"];
+}
 
 /** The part of `component` the card menu's Copy takes. */
 export function copyComponentData(component: Pick<SerializedComponent, "classId" | "properties" | "materialInstance">): CopiedComponent {
@@ -57,13 +65,13 @@ export function copyComponentData(component: Pick<SerializedComponent, "classId"
 /**
  * `target` with `copied`'s data: its properties become the copy's (keys the copy lacks are removed) and its Material
  * Instance overrides the copy's. The target keeps its identity, name, category, hierarchy, prefab link, overrides,
- * transform, its placement in its parent (`layoutSlot`) and every property that references other objects of its
+ * transform, what its Layout section shows (`componentLayoutKeys`) and every property that references other objects of its
  * document (`componentReferenceKeys`). A copy of another class leaves `target` as it is.
  */
 export function pasteComponentData<T extends SerializedComponent>(target: T, copied: CopiedComponent): T {
   if (copied.classId !== target.classId) return target;
   const properties: Record<string, unknown> = structuredClone(copied.properties);
-  for (const key of [...PLACEMENT_KEYS, ...componentReferenceKeys(target.classId)]) {
+  for (const key of [...componentLayoutKeys(target.classId), ...componentReferenceKeys(target.classId)]) {
     if (Object.hasOwn(target.properties, key)) properties[key] = target.properties[key];
     else delete properties[key];
   }

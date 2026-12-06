@@ -285,6 +285,26 @@ describe("Inspector prefab component details", () => {
     expect((screen.getByTestId("property-prefab-fill-size-height") as HTMLInputElement).disabled).toBe(false);
   });
 
+  it("shows a slotted 2D component's Layout section first, then its own rows under its type label, then Render Transform", () => {
+    renderInspector({ selectedComponentId: "prefab-fill" });
+    const card = screen.getByTestId("inspector-prefab-component");
+    expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
+    const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
+    for (const label of ["Horizontal Alignment", "Margin", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    expect(layout).not.toContain("Nine Slice Margin");
+    // The nine-slice preview follows the Nine Slice Margin row, inside the own section.
+    const preview = screen.getByTestId("panel-nine-slice-preview");
+    const margin = screen.getByTestId("property-prefab-root-prefab-fill-nineSliceMargin");
+    expect(margin.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("own-grid-prefab-fill").textContent).toContain("Source");
+  });
+
+  it("groups two selected 2D components' shared Layout rows under Layout", () => {
+    renderInspector({ selectedComponentIds: ["prefab-frame", "prefab-fill"] });
+    expect(screen.getByTestId("inspector-prefab-multi-layout").textContent).toContain("Padding");
+    expect(screen.getByTestId("inspector-prefab-multi-properties").textContent).toContain("Source");
+  });
+
   it("keeps class member details when Prefab Root is selected", () => {
     renderInspector({
       selectedComponentId: PREFAB_ROOT_ID,

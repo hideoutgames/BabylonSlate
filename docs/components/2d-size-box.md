@@ -17,6 +17,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Max Desired Width, Max Desired Height | The largest width or height the box asks for. Empty for none. |
 | Padding | Space between the box edge and its children, in layer units. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
+| Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

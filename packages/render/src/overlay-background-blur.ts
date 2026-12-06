@@ -31,7 +31,8 @@ import { renderTargetAllocationBytes } from "./render-target-resource-cost";
  *   that picture over the same pixels. Nothing else in the frame changes: no layer redraws and no extra pass runs for a
  *   frame, layer or Scene without a Background Blur.
  * - **Blend.** The quad mixes the blurred picture (times Tint's colour) with what is there by a constant factor
- *   (`ALPHA_INTERPOLATE`, Opacity × Tint's alpha × visibility), so it is exact over opaque and premultiplied targets
+ *   (`ALPHA_INTERPOLATE`, its effective Opacity (its own times what its containers pass down, `overlayVisualStyle`) ×
+ *   Tint's alpha × visibility), so it is exact over opaque and premultiplied targets
  *   alike. Without a blur to draw (Blur Strength 0, WebGL1, no storage) it multiplies what is there by the Tint
  *   instead: tinted, unblurred.
  * - **Shared storage.** One set of targets per Engine, shared by every blur and every frame, made on the first blur's

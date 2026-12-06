@@ -1243,6 +1243,15 @@ export type CommandMessage =
       components: string[];
     }
   | {
+      /**
+       * A Scene Layer actor slot's inherited Opacity (`overlayInheritedOpacity`): per visual component id, what its
+       * ancestors multiply its own Opacity by. Sent only when a value changed.
+       */
+      type: "setOverlayInheritedOpacity";
+      slotId: number;
+      components: Record<string, number>;
+    }
+  | {
       type: "tilemapAnimationTime";
       elapsedMs: number;
       /** The snapshot frame the time belongs to, so the renderer shows it with that frame's poses; 0 at a load. */

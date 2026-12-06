@@ -20,6 +20,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Wrap Size | The line length to wrap at, in layer units. Empty, the default, wraps at the box's own width (or height when Vertical). |
 | Padding | Space between the box edge and its children, in layer units. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
+| Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 
