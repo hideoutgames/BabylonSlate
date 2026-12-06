@@ -15,7 +15,7 @@ Haptic has two kinds:
 2. Double-tap it. The editor shows the **Prefab** viewport, the **Components** list and the **Inspector**.
 3. Tap **+** in **Components** to add a part. It attaches to the selected component, or to **Prefab Root** when that is selected; the button's tooltip and the menu title name the target. Drag a component onto another to attach it.
 4. Open a row's **…** menu, or right-click or long-press the row, for **Add Child Component**, **Rename** and **Delete**. Press Delete to remove the selected components. Use the search field to find a component by name. In an Actor Class, deleting a component that a graph of the Class or of a child Class uses asks you to confirm first. That includes **Get Component Ref**, **Get Component** and **Get First Component Of Type** on Self when the component is the last one of the class they ask for.
-5. Select a component to edit its transform and settings in the **Inspector**, or move it with the gizmo in the viewport.
+5. Select a component to edit its transform and settings in the **Inspector**, or move it with the gizmo in the viewport. Right-click or hold the component's header in the **Inspector** for **Copy** and **Paste**, which copies every setting from one component to another of the same kind; see [Actors](actors.md#add-components). A renamed component shows its type after the name, such as **Head (Mesh)**.
 
 Prefab assets do not accept your scripted Actor Component Classes; use an Actor Class for those.
 
