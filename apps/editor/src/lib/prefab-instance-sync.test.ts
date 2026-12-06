@@ -545,6 +545,26 @@ describe("authoredPrefabComponentsFromViews", () => {
     expect(authoredPrefabComponentsFromViews(edited, [])).toHaveLength(3);
   });
 
+  it("keeps a field or Material Instance an inherited row dropped dropped, and stores a row's own Material Instance", () => {
+    const tint = { materialGuid: "mat", parameters: { Tint: { kind: "color" as const, value: [1, 0, 0, 1] as [number, number, number, number] } } };
+    const body = { ...createMeshComponent("body", "box"), materialInstance: tint };
+    const ancestors = [{ classId: "Base", components: [{ ...body, properties: { ...body.properties, tag: "base" } }] }];
+    const edited = mergePrefabComponents(ancestors, []).map((view) => {
+      const { tag: _tag, ...properties } = view.properties;
+      void _tag;
+      const { materialInstance: _material, ...rest } = view;
+      void _material;
+      return { ...rest, properties };
+    });
+    const stored = authoredPrefabComponentsFromViews(edited, ancestors);
+    expect([...stored[0]!.overrideKeys!].sort()).toEqual(["materialInstance", "tag"]);
+    const merged = mergePrefabComponents(ancestors, stored)[0]!;
+    expect(merged.properties).not.toHaveProperty("tag");
+    expect(merged).not.toHaveProperty("materialInstance");
+    // A Prefab asset stores each row whole, Material Instance included.
+    expect(authoredPrefabComponentsFromViews([body], [])[0]!.materialInstance).toEqual(tint);
+  });
+
   it("keeps a reparented subclass's overrides of rows the new parent lacks as its own rows; rows it only inherited leave with the old parent", () => {
     const oldParent = [{ classId: "Old", components: [createMeshComponent("body", "box"), createMeshComponent("hat", "cone")] }];
     const stored = authoredPrefabComponentsFromViews(

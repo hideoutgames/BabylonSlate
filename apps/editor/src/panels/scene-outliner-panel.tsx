@@ -406,7 +406,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     void registryEpoch;
     return {
       classAssetName: (classId) => classAssetById.get(classId)?.header.name,
-      assetName: (guid) => assetRegistry?.getByGuid(guid)?.header.name,
+      assetName: (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
     };
   }, [assetRegistry, classAssetById, registryEpoch]);
 

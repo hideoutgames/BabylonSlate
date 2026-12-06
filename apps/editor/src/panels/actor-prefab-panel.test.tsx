@@ -136,6 +136,16 @@ describe("flattenPrefabComponents", () => {
     ]);
   });
 
+  it("follows a renamed component's name with its type, and renames only the name", () => {
+    const body = { ...createMeshComponent("body", "box"), properties: { ...createMeshComponent("body", "box").properties, assetGuid: "model-1" } };
+    const arm = { ...body, id: "arm", name: "Arm" };
+    const nodes = flattenPrefabComponents([body, arm], new Set(), (guid) => (guid === "model-1" ? "mannequin" : undefined));
+    expect(nodes.slice(1).map((node) => [node.label, node.renameValue, node.renameSuffix])).toEqual([
+      ["Mesh (mannequin)", "Mesh", "(mannequin)"],
+      ["Arm (Mesh)", "Arm", "(Mesh)"],
+    ]);
+  });
+
   it("lists search matches flat under Prefab Root", () => {
     const body = createMeshComponent("body", "box");
     const arm = { ...createMeshComponent("arm", "box"), name: "Arm Mesh", parentId: "body" };

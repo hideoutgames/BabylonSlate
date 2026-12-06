@@ -102,6 +102,27 @@ describe("EditorSessionState", () => {
     expect(state.readCopiedClassMembers()!.variables[0]!.member.name).toBe("Health");
   });
 
+  it("keeps one copied component as a snapshot that pastes only onto its own class", () => {
+    const state = new EditorSessionState();
+    expect(state.hasCopiedComponent("2DRichTextComponent")).toBe(false);
+    expect(state.readCopiedComponent()).toBeNull();
+
+    const copied = { classId: "2DRichTextComponent", properties: { text: "Title", appearModes: ["fade"] } };
+    state.copyComponent(copied);
+    copied.properties.appearModes.push("scale");
+    expect(state.hasCopiedComponent("2DRichTextComponent")).toBe(true);
+    expect(state.hasCopiedComponent("2DTextComponent")).toBe(false);
+
+    const read = state.readCopiedComponent()!;
+    expect(read.properties).toEqual({ text: "Title", appearModes: ["fade"] });
+    read.properties.text = "Edited";
+    expect(state.readCopiedComponent()!.properties.text).toBe("Title");
+
+    state.copyComponent({ classId: "MeshComponent", properties: {} });
+    expect(state.hasCopiedComponent("2DRichTextComponent")).toBe(false);
+    expect(state.hasCopiedComponent("MeshComponent")).toBe(true);
+  });
+
   it("does not take a copy with nothing in it for something to paste", () => {
     const state = new EditorSessionState();
     state.copyClassMembers({ variables: [], functions: [], events: [] });
