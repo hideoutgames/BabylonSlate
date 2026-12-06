@@ -163,6 +163,8 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     // The quad's right half: nothing there.
     expect(compositor.pickHits(250, 200)).toEqual([]);
     const wall = MeshBuilder.CreateBox("wall", { size: 1 }, worldScene);
+    // As Play's world meshes are: drawn, but not pickable.
+    wall.isPickable = false;
     wall.position.z = 2;
     wall.computeWorldMatrix(true);
     expect(compositor.pickHits(200, 200)).toEqual([]);

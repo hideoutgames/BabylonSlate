@@ -936,7 +936,7 @@ export class SceneLayerCompositor {
   /**
    * The World Layer Component under a pick-space point, nearest first, and where on its canvas: the world camera's ray
    * through the point meets its quad (the core's geometry, as scripts' Project Cursor To Layer Component), unless a
-   * nearer pickable, visible world mesh is in the way. Null when none is hit.
+   * nearer world mesh the camera draws is in the way. Null when none is hit.
    */
   private worldHostAt(canvasX: number, canvasY: number): { record: LayerRecord; u: number; v: number } | null {
     const camera = this.worldCamera();
@@ -954,7 +954,10 @@ export class SceneLayerCompositor {
       if (hit && (!best || hit.distance < best.distance)) best = { record, u: hit.u, v: hit.v, distance: hit.distance };
     }
     if (!best) return null;
-    const blocker = scene.pickWithRay(ray, (mesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable &&
+    // Whatever the camera draws in front of the quad hides it: Play's world meshes are not pickable (game views keep no
+    // selection), so drawn visibility decides, not `isPickable`.
+    const blocker = scene.pickWithRay(ray, (mesh) => mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 &&
+      (mesh.layerMask & camera.layerMask) !== 0 &&
       !(mesh.metadata as { layerComponentQuad?: boolean } | null)?.layerComponentQuad, false);
     if (blocker?.hit && blocker.distance < best.distance - 1e-3) return null;
     return best;
