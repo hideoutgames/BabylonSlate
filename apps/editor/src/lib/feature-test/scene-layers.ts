@@ -305,6 +305,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-ui-materials", name: "User Interface Materials", parentFolderId: null },
     { id: "ft-ui-folder-slots", name: "Slots", parentFolderId: null },
     { id: "ft-ui-folder-clipping", name: "Clipping", parentFolderId: null },
+    { id: "ft-ui-folder-layout-boxes", name: "Layout Boxes", parentFolderId: null },
   ];
   const add = (actor: SerializedActor) => addLayerActor(layer, actor);
   addHeader(refs, add);
@@ -317,6 +318,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   addUserInterfaceMaterials(refs, add);
   addSlots(refs, add);
   addClipping(refs, add);
+  addLayoutBoxes(refs, add);
   // The SceneLayerScript of every FT_HUD instance probes its own title.
   const title = layer.actors.find((actor) => actor.id === "ft-ui-title");
   if (!title) throw new Error("FT_HUD has no title for its Scene Layer Script.");
@@ -1087,6 +1089,79 @@ function addClipping(refs: LayerRefs, add: AddActor): void {
     source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
   })], { parentId: "ft-ui-clip-nested", position: [0, 0, -0.05], scale: [1.4, 0.36] }));
   title("ft-ui-clip-nested-label", "ft-ui-clip-nested-button", "Inherit clips to the button", 13.2);
+}
+
+/**
+ * The layout boxes, in a row across the canvas: a Size Box capping a wrapping caption at its Max Desired Width, a
+ * Scale Box fitting a texture larger than itself, a Wrap Box of chips (one Fill Empty Space), a Uniform Grid of
+ * swatches and a Grid Panel form whose Auto label column and Fill value column sit under a header spanning both.
+ */
+function addLayoutBoxes(refs: LayerRefs, add: AddActor): void {
+  const folderId = "ft-ui-folder-layout-boxes";
+  const y = 1.6;
+  add(layerActor("ft-ui-boxes-backdrop", "Layout Boxes Backdrop", [texturePanel("ft-ui-boxes-backdrop-panel", refs.panelTexture)],
+    { position: [0, 1.875, BACK_Z], scale: [12.4, 1.95], folderId }));
+  const caption = (id: string, label: string, x: number) => add(layerActor(`${id}-caption`, `${label} Caption`, [
+    ui(`${id}-caption-text`, "2DTextComponent", text(refs, label, 14.4, [0, 0], { bold: true, color: [1, 0.86, 0.42] })),
+  ], { position: [x, 2.6], folderId }));
+  const fill = { horizontalAlignment: "fill", verticalAlignment: "fill" } as const;
+  // A swatch's own size is its scale: small, so a Fill slot stretches it without sizing the box's content.
+  const swatch = (id: string, parent: string, tint: readonly number[], layoutSlot: Record<string, unknown>, scale: readonly [number, number] = [0.1, 0.1]) =>
+    ui(id, "2DMaterialComponent", { materialGuid: refs.overlayMaterial, tint: [...tint], layoutSlot }, at(0, 0, ITEM_BACK_Z, scale[0], scale[1]), parent);
+
+  const size = "ft-ui-size-box";
+  caption(size, "Size Box", -4.8);
+  add(layerActor(size, "Size Box", [
+    ui(`${size}-box`, "2DSizeBoxComponent", { maxDesiredWidth: 1.8, minDesiredHeight: 0.6, ...padding4(0.06) }),
+    swatch(`${size}-fill`, `${size}-box`, [0.25, 0.45, 0.8, 0.85], fill),
+    ui(`${size}-text`, "2DTextComponent", text(refs, "Max Desired Width wraps this caption", 13.2, [0, 0], {
+      alignment: "center", layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center" },
+    }), at(0, 0, FRONT_Z), `${size}-box`),
+  ], { position: [-4.8, y], folderId }));
+
+  const scale = "ft-ui-scale-box";
+  caption(scale, "Scale Box", -2.4);
+  add(layerActor(scale, "Scale Box", [
+    ui(`${scale}-box`, "2DScaleBoxComponent", { width: 1.8, height: 0.9, stretch: "scaleToFit" }),
+    ui(`${scale}-image`, "2DTextureComponent", { textureGuid: refs.icons.camera }, at(0, 0, 0, 1.6), `${scale}-box`),
+  ], { position: [-2.4, y], folderId }));
+
+  const wrap = "ft-ui-wrap-box";
+  caption(wrap, "Wrap Box", 0);
+  const chips = [0.5, 0.8, 0.4, 0.7, 0.6, 0.45];
+  add(layerActor(wrap, "Wrap Box", [
+    ui(`${wrap}-box`, "2DWrapBoxComponent", { width: 2, heightMode: "content", gap: 0.06, lineGap: 0.06, ...padding4(0.04) }),
+    ...chips.map((width, index) => swatch(`${wrap}-chip-${index}`, `${wrap}-box`, [0.3 + index * 0.1, 0.5, 0.9 - index * 0.1, 0.9],
+      index === chips.length - 1 ? { fillEmptySpace: true } : {}, [width, 0.22])),
+  ], { position: [0, y], folderId }));
+
+  const uniform = "ft-ui-uniform-grid";
+  caption(uniform, "Uniform Grid", 2.4);
+  add(layerActor(uniform, "Uniform Grid", [
+    ui(`${uniform}-box`, "2DUniformGridComponent", {
+      width: 1.6, height: 0.9, slotPaddingLeft: 0.03, slotPaddingTop: 0.03, slotPaddingRight: 0.03, slotPaddingBottom: 0.03,
+    }),
+    ...[0, 1, 2, 3, 4, 5].map((index) => swatch(`${uniform}-cell-${index}`, `${uniform}-box`, [0.9 - index * 0.12, 0.4 + index * 0.08, 0.5, 0.9],
+      { ...fill, ...(index >= 3 ? { row: 1 } : {}), ...(index % 3 ? { column: index % 3 } : {}) })),
+  ], { position: [2.4, y], folderId }));
+
+  const grid = "ft-ui-grid-panel";
+  caption(grid, "Grid Panel", 4.8);
+  const label = (id: string, value: string, layoutSlot: Record<string, unknown>) =>
+    ui(`${grid}-${id}`, "2DTextComponent", text(refs, value, 13.2, [0, 0], { layoutSlot: { horizontalAlignment: "left", ...layoutSlot } }), at(0, 0, FRONT_Z), `${grid}-box`);
+  add(layerActor(grid, "Grid Panel", [
+    ui(`${grid}-box`, "2DGridPanelComponent", { width: 2, heightMode: "content", columnFill: [0, 1], ...padding4(0.04) }),
+    swatch(`${grid}-header-fill`, `${grid}-box`, [0.4, 0.3, 0.8, 0.85], { ...fill, columnSpan: 2 }),
+    label("header", "Spanning Header", { horizontalAlignment: "center", columnSpan: 2 }),
+    label("name", "Name", { row: 1, marginRight: 0.08 }),
+    swatch(`${grid}-name-value`, `${grid}-box`, [0.25, 0.6, 0.45, 0.85], { ...fill, row: 1, column: 1, marginTop: 0.03, marginBottom: 0.03 }),
+    label("level", "Level", { row: 2, marginRight: 0.08 }),
+    swatch(`${grid}-level-value`, `${grid}-box`, [0.8, 0.55, 0.2, 0.85], { ...fill, row: 2, column: 1, marginTop: 0.03, marginBottom: 0.03 }),
+  ], { position: [4.8, y], folderId }));
+}
+
+function padding4(value: number): Record<string, number> {
+  return { paddingLeft: value, paddingTop: value, paddingRight: value, paddingBottom: value };
 }
 
 function addJoystickAndPainter(add: AddActor): void {
