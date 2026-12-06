@@ -1054,6 +1054,30 @@ describe("ViewportPanel engine", () => {
     expect(createEngineMock).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps its Engine view and loaded scene through every Scene mode, with no blocking load", async () => {
+    const document = {
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: createDefaultScene(), layout: { sceneMode: "design" },
+    };
+    documents.openDocuments = [document];
+    const view = renderViewport();
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    expect(handle.loadSceneAsync).toHaveBeenCalledOnce();
+    const loadingReports = play.reportSceneViewportLoading.mock.calls.length;
+    for (const sceneMode of ["landscape", "foliage", "timeline", "script", "design"]) {
+      documents.openDocuments = [{ ...document, layout: { sceneMode } }];
+      view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    expect(createEngineMock).toHaveBeenCalledOnce();
+    expect(handle.dispose).not.toHaveBeenCalled();
+    expect(handle.loadSceneAsync).toHaveBeenCalledOnce();
+    // A mode change never holds Play behind a scene load.
+    expect(play.reportSceneViewportLoading).toHaveBeenCalledTimes(loadingReports);
+  });
+
   it("creates the viewport Scene on the project Engine", async () => {
     renderViewport();
     await waitFor(() => expect(createEngineMock).toHaveBeenCalledOnce());
