@@ -3,6 +3,7 @@ import {
   PARTICLE_OUTPUT_NODE_TYPE,
   isParticleSpineRole,
   particleAngleUnitPin,
+  particleDegreesToRadians,
   particleNodeAngleUnit,
   particleNodeValueType,
   type ParticlePinDefinition,
@@ -124,6 +125,10 @@ function planProperties(node: ParticleGraphNode): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node.properties)) {
     if (!key.startsWith("default:")) properties[key] = value;
+  }
+  // Align Angle's Alignment is authored in degrees; Babylon's block takes radians.
+  if (node.type === "update.alignAngle" && typeof properties.alignment === "number") {
+    properties.alignment = particleDegreesToRadians(properties.alignment);
   }
   if (node.type === "gradient.sample") {
     const valueType = particleNodeValueType(node.type, node.properties) ?? "color";

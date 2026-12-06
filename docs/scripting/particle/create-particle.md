@@ -16,7 +16,7 @@ Starts the Particle chain and sets each new particle's speed, lifetime, colour, 
 | Dead Color | Color | (0, 0, 0, 0) | The colour that [**Fade To Dead Color**](fade-to-dead-color.md) blends each particle towards over its life. |
 | Size | Float | 1 | Starting size. A particle is drawn at **Size** multiplied by **Scale**. |
 | Scale | Vector2 | (1, 1) | Width and height multipliers applied to **Size**. |
-| Angle (Radians) | Float (rad) | 0 | Starting rotation. With **Angle Unit** set to **Degrees** the pin reads **Angle (Degrees)** and takes degrees. |
+| Angle (Degrees) | Float (°) | 0 | Starting rotation in degrees. With **Angle Unit** set to **Radians** the pin reads **Angle (Radians)** and takes radians. |
 
 ## Outputs
 
@@ -28,7 +28,7 @@ Starts the Particle chain and sets each new particle's speed, lifetime, colour, 
 
 | Setting | Description |
 | --- | --- |
-| Angle Unit | Whether **Angle** is in **Radians** (default) or **Degrees**. Switching converts the value you entered. |
+| Angle Unit | Whether **Angle** is in **Degrees** or **Radians**. New nodes use **Degrees**; a saved node without the setting reads **Radians**. Switching converts the value you entered. |
 
 ## Notes
 

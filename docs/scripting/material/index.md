@@ -110,11 +110,13 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Sine (Degrees)](sine-degrees.md) | Returns the sine of an angle in degrees. |
 | [Sine (Radians)](sine.md) | Returns the sine of an angle in radians. |
 | [Smooth Step](smooth-step.md) | Returns 0 below the first edge, 1 above the second, and a smooth curve in between. |
+| [Sphere Mask](sphere-mask.md) | Returns a mask that is 1 at a centre point and fades to 0 at a distance from it. |
 | [Square Root](square-root.md) | Returns the square root of the input. |
 | [Step](step.md) | Returns 0 when a value is below an edge, and 1 otherwise. |
 | [Subtract](subtract.md) | Subtracts one value from another, component by component. |
 | [Tangent (Degrees)](tangent-degrees.md) | Returns the tangent of an angle in degrees. |
 | [Tangent (Radians)](tangent.md) | Returns the tangent of an angle in radians. |
+| [Truncate](truncate.md) | Removes the part of the input after the decimal point, rounding toward zero. |
 
 ## Vector
 
@@ -211,9 +213,12 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | Node | Description |
 | --- | --- |
 | [Ellipse](ellipse.md) | Returns masks for the ellipse that fits inside a rectangle, and the distance to its edge in pixels. |
+| [Line](line.md) | Returns masks for a straight line with round ends, and the distance to its edge in pixels. |
 | [Linear Progress](linear-progress.md) | Returns a mask that fills the element in a straight line, for progress bars and health bars. |
+| [Polygon](polygon.md) | Returns masks for a regular polygon, such as a triangle, hexagon or octagon, and the distance to its edge in pixels. |
 | [Radial Progress](radial-progress.md) | Returns a mask that fills the element like a clock hand sweeping around its centre, for cooldowns and round timers. |
 | [Rounded Rectangle](rounded-rectangle.md) | Returns masks for a rectangle with rounded corners, and the distance to its edge in pixels. |
+| [Star](star.md) | Returns masks for a star with any number of points, and the distance to its edge in pixels. |
 | [User Interface Input](user-interface-input.md) | Returns where the current pixel sits on the element being drawn and on the screen, in 0 to 1 coordinates and in pixels. |
 
 ## Functions

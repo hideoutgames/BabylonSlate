@@ -75,7 +75,7 @@ import type {
 } from "@haptic/shader-graph";
 import { componentCount, customGlslInterface, materialGradientStops, swizzleComponents, vectorMaskChannels, VECTOR_MASK_CHANNELS } from "@haptic/shader-graph";
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
-import { UserInterfaceProgressBlock, UserInterfaceShapeBlock } from "./user-interface-blocks";
+import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
 
 /**
@@ -537,6 +537,56 @@ const moduloAdapter: BlockAdapter = ({ name }) => {
   };
 };
 
+/** Truncate toward zero, `sign(x) * floor(|x|)`, per component like its blocks. */
+const truncateAdapter: BlockAdapter = ({ name }) => {
+  const abs = trigBlock(`${name}_abs`, TrigonometryBlockOperations.Abs);
+  const floor = trigBlock(`${name}_floor`, TrigonometryBlockOperations.Floor);
+  const sign = trigBlock(`${name}_sign`, TrigonometryBlockOperations.Sign);
+  const result = new MultiplyBlock(name);
+  link(abs.output, floor.input);
+  link(sign.output, result.left);
+  link(floor.output, result.right);
+  return {
+    blocks: [abs, floor, sign, result],
+    inputs: { value: abs.input },
+    fanIn: { value: [sign.input] },
+    outputs: { out: result.output },
+  };
+};
+
+/**
+ * Sphere Mask: `saturate((1 - length(A - B) / max(Radius, 1e-5)) / max(1 - Hardness, 1e-5))`, 1 at B and 0 from
+ * Radius out. A Float A and B measure |A - B|, as Distance does.
+ */
+const sphereMaskAdapter: BlockAdapter = (context) => {
+  const { name } = context;
+  const distance = ADAPTERS["vector.distance"]!({ ...context, name: `${name}_distance` });
+  const epsilon = createConstantBlock(`${name}_epsilon`, "float", [1e-5]);
+  const radius = new MaxBlock(`${name}_radius`);
+  epsilon.output.connectTo(radius.right);
+  const ratio = new DivideBlock(`${name}_ratio`);
+  link(distance.outputs.out!, ratio.left);
+  link(radius.output, ratio.right);
+  const inside = new OneMinusBlock(`${name}_inside`);
+  link(ratio.output, inside.input);
+  const softness = new OneMinusBlock(`${name}_softness`);
+  const width = new MaxBlock(`${name}_width`);
+  link(softness.output, width.left);
+  epsilon.output.connectTo(width.right);
+  const scaled = new DivideBlock(`${name}_scaled`);
+  link(inside.output, scaled.left);
+  link(width.output, scaled.right);
+  const mask = new ClampBlock(name);
+  mask.minimum = 0;
+  mask.maximum = 1;
+  link(scaled.output, mask.value);
+  return {
+    blocks: [...distance.blocks, epsilon, radius, ratio, inside, softness, width, scaled, mask],
+    inputs: { a: distance.inputs.a!, b: distance.inputs.b!, radius: radius.left, hardness: softness.input },
+    outputs: { out: mask.output },
+  };
+};
+
 /**
  * A 3D noise block's realisation. With Coordinates unwired it exposes a `uv` input instead, which
  * the compiler feeds the mesh or screen UV like any unwired UV: the noise then shows its pattern
@@ -723,6 +773,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "math.ceil": trigonometry(TrigonometryBlockOperations.Ceiling),
   "math.round": trigonometry(TrigonometryBlockOperations.Round),
   "math.fract": trigonometry(TrigonometryBlockOperations.Fract),
+  "math.truncate": truncateAdapter,
   "math.clamp": clampAdapter,
   "math.saturate": saturateAdapter,
   "math.mix": ({ name }) => {
@@ -763,6 +814,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
       { out: block.output },
     );
   }),
+  "math.sphereMask": sphereMaskAdapter,
   "vector.dot": dotAdapter,
   "vector.cross": binary(CrossBlock),
   "vector.distance": (context) => {
@@ -983,19 +1035,21 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     return single(block, { direction: block.direction, roughness: block.roughness }, { color: block.color });
   },
   "texture.transformUv": ({ name }) => {
-    // Tiling, then Rotation around the UV origin, then Offset.
+    // Tiling, then Rotation (degrees, counter-clockwise) around the UV origin, then Offset.
     const scale = new MultiplyBlock(name);
+    const radians = trigBlock(`${name}_radians`, TrigonometryBlockOperations.Radians);
     const rotate = new Rotate2dBlock(`${name}_rotation`);
     const offset = new AddBlock(`${name}_offset`);
     // Multiply's output takes its type from the UV it is given; Rotate 2D's input is Vector2.
     scale.output.connectTo(rotate.input, true);
+    link(radians.output, rotate.angle);
     rotate.output.connectTo(offset.left);
     return {
-      blocks: [scale, rotate, offset],
+      blocks: [scale, radians, rotate, offset],
       inputs: {
         uv: scale.left,
         tiling: scale.right,
-        rotation: rotate.angle,
+        rotation: radians.input,
         offset: offset.right,
       },
       outputs: { out: offset.output },
@@ -1013,16 +1067,18 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     return { blocks, inputs: { uv: block.uv, speed: block.speed, time: block.time }, outputs: { out: block.output } };
   },
   "texture.rotator": ({ name }) => {
-    // Rotation around Center: move Center to the origin, rotate, move back.
+    // Rotation around Center: move Center to the origin, rotate by Angle (degrees, counter-clockwise), move back.
     const offset = new SubtractBlock(`${name}_offset`);
+    const radians = trigBlock(`${name}_radians`, TrigonometryBlockOperations.Radians);
     const rotate = new Rotate2dBlock(`${name}_rotation`);
     // Subtract's output takes its type from the UV it is given; Rotate 2D's input is Vector2.
     link(offset.output, rotate.input);
+    link(radians.output, rotate.angle);
     const result = new AddBlock(name);
     rotate.output.connectTo(result.left);
     return {
-      blocks: [offset, rotate, result],
-      inputs: { uv: offset.left, center: offset.right, angle: rotate.angle },
+      blocks: [offset, radians, rotate, result],
+      inputs: { uv: offset.left, center: offset.right, angle: radians.input },
       fanIn: { center: [result.right] },
       outputs: { out: result.output },
     };
@@ -1276,24 +1332,28 @@ ADAPTERS["input.ui"] = (context) => {
   };
 };
 
-/** Rounded Rectangle and Ellipse (`user-interface-blocks.ts`); an unwired Position or Size reads the element's. */
-const userInterfaceShapeAdapter = (shape: "roundedRectangle" | "ellipse"): BlockAdapter => ({ name, plumbing, operation }) => {
+/** The User Interface shapes (`user-interface-blocks.ts`); an unwired Position or Size reads the element's. */
+const userInterfaceShapeAdapter = (shape: UserInterfaceShape): BlockAdapter => ({ name, plumbing, operation }) => {
   const block = new UserInterfaceShapeBlock(name, shape);
   const blocks: NodeMaterialBlock[] = [block];
-  if (!operation.inputs.position || !operation.inputs.size) {
+  const size = block.size;
+  if (!operation.inputs.position || (size && !operation.inputs.size)) {
     const element = userInterfaceElement(name, plumbing);
     blocks.push(...element.blocks);
     if (!operation.inputs.position) element.position.connectTo(block.position);
-    if (!operation.inputs.size) element.size.connectTo(block.size);
+    if (size && !operation.inputs.size) element.size.connectTo(size);
   }
   return {
     blocks,
-    inputs: { position: block.position, size: block.size, border: block.border, ...(shape === "roundedRectangle" ? { radius: block.radius } : {}) },
+    inputs: { position: block.position, ...(size ? { size } : {}), ...block.shapeInputs },
     outputs: { fill: block.fill, borderMask: block.borderMask, distance: block.distance },
   };
 };
 ADAPTERS["ui.roundedRectangle"] = userInterfaceShapeAdapter("roundedRectangle");
 ADAPTERS["ui.ellipse"] = userInterfaceShapeAdapter("ellipse");
+ADAPTERS["ui.polygon"] = userInterfaceShapeAdapter("polygon");
+ADAPTERS["ui.star"] = userInterfaceShapeAdapter("star");
+ADAPTERS["ui.line"] = userInterfaceShapeAdapter("line");
 
 /** Linear and Radial Progress (`user-interface-blocks.ts`); the compiler wires the element's UV into an unwired UV. */
 ADAPTERS["ui.linearProgress"] = ({ name }) => {
