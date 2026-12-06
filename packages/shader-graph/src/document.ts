@@ -33,6 +33,7 @@ export type MaterialPreviewMesh =
   | "cylinder"
   | "cone"
   | "plane"
+  | "flat"
   | "custom";
 
 export const MATERIAL_PREVIEW_MESHES: readonly MaterialPreviewMesh[] = [
@@ -41,6 +42,7 @@ export const MATERIAL_PREVIEW_MESHES: readonly MaterialPreviewMesh[] = [
   "cylinder",
   "cone",
   "plane",
+  "flat",
   "custom",
 ];
 

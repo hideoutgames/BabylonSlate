@@ -43,6 +43,12 @@ describe("material document", () => {
     expect(doc.preview).toEqual({ mesh: "cube", customMeshGuid: null });
   });
 
+  it("keeps the 2D preview and drops an unknown preview mesh to cube", () => {
+    expect(normalizeMaterialDocument({ preview: { mesh: "flat", customMeshGuid: "model-1" } }).preview)
+      .toEqual({ mesh: "flat", customMeshGuid: null });
+    expect(normalizeMaterialDocument({ preview: { mesh: "quad" } }).preview).toEqual({ mesh: "cube", customMeshGuid: null });
+  });
+
   it("fills missing fields when normalizing an unknown payload", () => {
     const doc = normalizeMaterialDocument({}, "Fallback");
     expect(doc.name).toBe("Fallback");

@@ -290,6 +290,28 @@ describe("Material preview panel", () => {
       receiveActiveAppSettingsUpdate({ viewportZoomButtons: false });
     }
   });
+
+  it("stores the 2D mesh and hides the zoom buttons while a Surface Material previews flat", () => {
+    receiveActiveAppSettingsUpdate({ viewportZoomButtons: true });
+    try {
+      const { rerender } = render(<MaterialPreviewPanel {...panelProps} />);
+      const flat = screen.getByTestId("material-preview-mesh-flat");
+      expect(flat.getAttribute("aria-label")).toBe("2D");
+      fireEvent.click(flat);
+      expect(lastCommit().preview).toEqual({ mesh: "flat", customMeshGuid: null });
+      harness.content = lastCommit() as unknown as Record<string, unknown>;
+      rerender(<MaterialPreviewPanel {...panelProps} />);
+      // The mesh choice stays, so Plane or any other shape returns to the orbit view.
+      expect(screen.getByTestId("material-preview-mesh")).toBeTruthy();
+      expect(screen.queryByTestId("material-preview-zoom-controls")).toBeNull();
+      fireEvent.click(screen.getByTestId("material-preview-mesh-plane"));
+      harness.content = lastCommit() as unknown as Record<string, unknown>;
+      rerender(<MaterialPreviewPanel {...panelProps} />);
+      expect(screen.getByTestId("material-preview-zoom-controls")).toBeTruthy();
+    } finally {
+      receiveActiveAppSettingsUpdate({ viewportZoomButtons: false });
+    }
+  });
 });
 
 describe("Material details panel", () => {
