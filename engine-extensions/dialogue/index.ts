@@ -39,14 +39,14 @@ function sampleGraph(speaker: string) {
   return {
     nodes: [
       node("start", "start", 0, 0),
-      node("greet", "say", 280, 0, { speaker, text: "Hello! Could you help me find my lantern?" }),
-      node("ask", "choice", 640, 0, {
+      node("greet", "say", 400, 0, { speaker, text: "Hello! Could you help me find my lantern?" }),
+      node("ask", "choice", 800, 0, {
         prompt: "Will you help?",
         choices: [{ id: "help", text: "Of course" }, { id: "refuse", text: "Not now" }],
       }),
-      node("thanks", "say", 1000, -120, { speaker, text: "Thank you! It was by the old well." }),
-      node("remember", "setFlag", 1000, 140, { flag: "refusedLantern", value: true }),
-      node("end", "end", 1360, 0),
+      node("thanks", "say", 1200, -120, { speaker, text: "Thank you! It was by the old well." }),
+      node("remember", "setFlag", 1200, 140, { flag: "refusedLantern", value: true }),
+      node("end", "end", 1600, 0),
     ],
     edges: [
       wire("start-greet", "start", "then", "greet"),
