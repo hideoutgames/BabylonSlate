@@ -12,11 +12,12 @@ import {
 } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "./class-asset-lookup";
 import {
-  featuredPlaceActors,
-  placeActorsForHost,
+  overlayPlaceActors,
+  uiElementForPlaceItem,
   visualForPlaceActor,
   type PlaceActorItem,
 } from "./place-actors";
+import { uiPaletteSections } from "./ui-palette";
 
 /** What an Assets panel entry places: the filter and sort key. */
 export type SceneAssetKind =
@@ -95,6 +96,10 @@ export type SceneAssetItem = {
   folder: string;
   /** Display name of the plugin that owns the asset; null for project assets and built-ins. */
   pluginName: string | null;
+  /** A built-in 2D element's group (`uiPaletteSections`), its section and list label; null for assets. */
+  group: string | null;
+  /** A built-in 2D element's hidden search terms. */
+  keywords: readonly string[];
   guid: string | null;
   path: string | null;
   visual: TypeVisual;
@@ -147,18 +152,29 @@ export function sceneAssetItems(options: {
       },
     })),
   );
+  // The built-in 2D elements by group, each once, in taxonomy order.
+  const overlayItems = new Map(overlayPlaceActors().map((item) => [uiElementForPlaceItem(item)!.key, item]));
   const elements: SceneAssetItem[] = overlay
-    ? featuredPlaceActors(placeActorsForHost({ overlay: true }), { overlay: true }).map((item) => ({
-        id: item.id,
-        item,
-        title: item.title,
-        kind: "element",
-        folder: "",
-        pluginName: null,
-        guid: null,
-        path: null,
-        visual: visualForPlaceActor(item),
-      }))
+    ? uiPaletteSections("place").flatMap(({ group, elements: members }) =>
+        members.flatMap((element) => {
+          const item = overlayItems.get(element.key);
+          return item
+            ? [{
+                id: item.id,
+                item,
+                title: item.title,
+                kind: "element" as const,
+                folder: "",
+                pluginName: null,
+                group: group.label,
+                keywords: element.keywords,
+                guid: null,
+                path: null,
+                visual: visualForPlaceActor(item),
+              }]
+            : [];
+        }),
+      )
     : [];
   const project: SceneAssetItem[] = [];
   for (const item of options.projectItems) {
@@ -187,6 +203,8 @@ export function sceneAssetItems(options: {
       kind,
       folder: folderOf(path),
       pluginName: rootId && rootId.startsWith("plugin:") ? options.pluginName(rootId) : null,
+      group: null,
+      keywords: [],
       guid,
       path: path ?? null,
       visual: visualForPlaceActor(item),
@@ -204,7 +222,7 @@ export type SceneAssetFilter = {
   folder: string;
 };
 
-/** Search matches name, type, folder and plugin, like the Place Actors catalog. */
+/** Search matches name, type, folder and plugin, like the Place Actors catalog; a 2D element also its group and keywords. */
 export function filterSceneAssets(
   items: readonly SceneAssetItem[],
   filter: SceneAssetFilter,
@@ -215,7 +233,7 @@ export function filterSceneAssets(
     if (!filter.shownKinds.includes(entry.kind)) return false;
     if (filter.folder && entry.folder !== filter.folder) return false;
     if (!needle) return true;
-    return [entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, entry.pluginName ?? ""]
+    return [entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, entry.pluginName ?? "", entry.group ?? "", ...entry.keywords]
       .join(" ")
       .toLowerCase()
       .includes(needle);
@@ -228,8 +246,8 @@ const byName = (a: SceneAssetItem, b: SceneAssetItem) =>
   a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
 
 /**
- * One flat list. Built-in 2D elements stay first, in catalog order; the
- * rest follow `sort`, with names breaking ties.
+ * One flat list. Built-in 2D elements stay first, in taxonomy order (by
+ * group); the rest follow `sort`, with names breaking ties.
  */
 export function sortSceneAssets(
   items: readonly SceneAssetItem[],
@@ -321,4 +339,22 @@ export function sceneAssetDropPositions(
     );
   }
   return positions;
+}
+
+/**
+ * The cards view's sections: the built-in 2D elements under their groups, then every other entry under
+ * **Project**. A list without 2D elements is one untitled section.
+ */
+export function sceneAssetSections(
+  items: readonly SceneAssetItem[],
+): Array<{ label: string | null; items: SceneAssetItem[] }> {
+  if (!items.some((entry) => entry.group !== null)) return items.length ? [{ label: null, items: [...items] }] : [];
+  const sections: Array<{ label: string | null; items: SceneAssetItem[] }> = [];
+  for (const entry of items) {
+    const label = entry.group ?? "Project";
+    const last = sections.at(-1);
+    if (last?.label === label) last.items.push(entry);
+    else sections.push({ label, items: [entry] });
+  }
+  return sections;
 }

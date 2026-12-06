@@ -4,7 +4,7 @@ Anchors a Scene Layer actor to a point on the layer and offsets it from its plac
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Anchor**. You can also place a ready-made helper from **Place Actors > Overlay > 2D Anchor**.
+Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Anchor**. You can also place a ready-made helper from **Place Actors > Helpers > 2D Anchor**.
 
 ## Settings
 

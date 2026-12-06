@@ -4,7 +4,7 @@ A stretchable background that keeps its corners and edges intact at any size, bu
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Panel**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Panel**.
+Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Panel**. You can also place a ready-made actor from **Place Actors > Common > 2D Panel**.
 
 ## Settings
 

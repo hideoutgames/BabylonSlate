@@ -4,7 +4,7 @@ A display-only bar that fills to show a value between Min and Max, such as healt
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Progress Bar**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Progress Bar**.
+Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 2D Progress Bar**. You can also place a ready-made actor from **Place Actors > Form Controls > 2D Progress Bar**.
 
 ## Settings
 

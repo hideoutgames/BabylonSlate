@@ -4,7 +4,7 @@ Draws a Material as a flat square on a Scene Layer, for effects such as gradient
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Material**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Material**.
+Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Material**. You can also place a ready-made actor from **Place Actors > Common > 2D Material**.
 
 ## Settings
 

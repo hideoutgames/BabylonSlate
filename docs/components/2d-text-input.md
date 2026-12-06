@@ -4,7 +4,7 @@ A single-line field the player types into.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Text Input**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Text Input**.
+Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 2D Text Input**. You can also place a ready-made actor from **Place Actors > Form Controls > 2D Text Input**.
 
 ## Settings
 
