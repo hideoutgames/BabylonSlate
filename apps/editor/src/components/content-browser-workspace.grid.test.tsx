@@ -832,7 +832,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     tapTreeRow(row);
     tapTreeRow(row);
     await waitFor(() =>
-      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "Tex 0" }),
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "tex-0" }),
     );
     expect(docs.openDocument).toHaveBeenCalledOnce();
     expect(within(tree).queryByRole("textbox")).toBeNull();
@@ -846,7 +846,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     tapTreeRow(within(tree).getByTestId(`tree-row-${asset.path}`));
     fireEvent.keyDown(tree, { key: "Enter" });
     await waitFor(() =>
-      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "Tex 0" }),
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "tex-0" }),
     );
   });
 
