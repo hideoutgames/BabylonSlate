@@ -35,7 +35,7 @@ Overlay components work only in Scene Layers. Add them with **Add Component > Ov
 | Show things | [2D Texture](../components/2d-texture.md), [2D Material](../components/2d-material.md), [2D Panel](../components/2d-panel.md), [2D Text](../components/2d-text.md), [2D Rich Text](../components/2d-rich-text.md), [2D Painter](../components/2d-painter.md) |
 | React to input | [2D Button](../components/2d-button.md), [2D Focus Target](../components/2d-focus-target.md), [2D Joystick](../components/2d-joystick.md) |
 | Form controls | [2D Slider](../components/2d-slider.md), [2D Range Slider](../components/2d-range-slider.md), [2D Checkbox](../components/2d-checkbox.md), [2D Radio Button](../components/2d-radio-button.md), [2D Toggle](../components/2d-toggle.md), [2D Text Input](../components/2d-text-input.md), [2D Numeric Input](../components/2d-numeric-input.md), [2D Dropdown](../components/2d-dropdown.md), [2D Progress Bar](../components/2d-progress-bar.md) |
-| Layout | [2D Anchor](../components/2d-anchor.md), [2D Vertical Box](../components/2d-vertical-box.md), [2D Horizontal Box](../components/2d-horizontal-box.md), [2D Overlay Box](../components/2d-overlay-box.md), [2D Scroll Box](../components/2d-scroll-box.md), [2D Spacer](../components/2d-spacer.md), [2D Safe Area](../components/2d-safe-area.md) |
+| Layout | [2D Anchor](../components/2d-anchor.md), [2D Vertical Box](../components/2d-vertical-box.md), [2D Horizontal Box](../components/2d-horizontal-box.md), [2D Overlay Box](../components/2d-overlay-box.md), [2D Size Box](../components/2d-size-box.md), [2D Scale Box](../components/2d-scale-box.md), [2D Wrap Box](../components/2d-wrap-box.md), [2D Uniform Grid](../components/2d-uniform-grid.md), [2D Grid Panel](../components/2d-grid-panel.md), [2D Scroll Box](../components/2d-scroll-box.md), [2D Spacer](../components/2d-spacer.md), [2D Safe Area](../components/2d-safe-area.md) |
 | Clip and repeat | [2D Mask Panel](../components/2d-mask-panel.md), [2D Mask](../components/2d-mask.md), [2D Virtualized List](../components/2d-virtualized-list.md), [2D Virtualized Grid](../components/2d-virtualized-grid.md) |
 
 Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders and Physics Constraints also work on a layer. Lights, cameras, skyboxes, water, fog volumes and Scene Streaming do not.
@@ -72,7 +72,7 @@ This content belongs to its Class. It is not listed in the **Outliner** and is n
 
 ## Elements inside elements
 
-An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
+An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
 
 The same goes for components inside one actor, as in a Scene Layer Actor Class's **Prefab**: a component attached beneath a component of those kinds, such as a 2D Text beneath a 2D Panel, is placed by it however the actor is scaled. A component at the top of the actor is placed by the actor as before.
 
@@ -86,6 +86,9 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | --- | --- |
 | Size | In a Vertical, Horizontal or Scroll Box only. **Auto** takes the size the child asks for along the stack; **Fill** shares the space the Auto children leave. Default Auto. |
 | Fill Weight | In a Vertical, Horizontal or Scroll Box only: a Fill child's share of that space, against the other Fill children's. Default 1. |
+| Fill Empty Space | In a Wrap Box only: the child shares the space left at the end of its line with the other children set to it. Off by default. |
+| Row, Column | In a Uniform Grid or Grid Panel only: the child's cell, counted from 0. Default 0. |
+| Row Span, Column Span | In a Grid Panel only: how many rows or columns the child covers. Default 1. |
 | Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**: where the child sits across its cell. **Fill** makes it as wide as the cell less its margins. |
 | Vertical Alignment | **Top**, **Center**, **Bottom** or **Fill**. |
 | Margin | Space kept between the child and its cell's edges, in layer units: Left, Top, Right, Bottom. Default 0. Type one value for all four sides, two for Left and Right then Top and Bottom, or four. The arrow beside the field shows a field per side. |
@@ -93,13 +96,17 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | Parent | Cell | Default alignment |
 | --- | --- | --- |
 | Vertical Box, Horizontal Box, Scroll Box | One per child along the stack, from the start | Fill, Fill, Size Auto |
-| Overlay Box, Mask Panel, Safe Area, panels, buttons, textures, materials, form controls | The parent's rectangle less its padding | Center, Center |
+| Wrap Box | One per child along its line; lines wrap at the box's width (or height) | Fill, Fill |
+| Overlay Box, Size Box, Scale Box, Mask Panel, Safe Area, panels, buttons, textures, materials, form controls | The parent's rectangle less its padding | Center, Center |
+| Uniform Grid, Grid Panel | The cell at the child's Row and Column (and spans) | Center, Center |
 | Virtualized List, Virtualized Grid | One item cell per generated item | Items are centred at their own size |
 
 - **Fill** sets the child's size, never stretches it: a 2D Text or 2D Rich Text gets that text box (and its height follows the lines the new width makes), a form control or painter its Width or Height, a joystick the radius of the smaller side, and a panel, texture or material its size.
 - Alignment along the stack only matters for a Fill child, whose cell can be larger than the child.
 - A content-sized box gives its Fill children the size they ask for; given more room, they share the extra.
 - **Reset** on a Slot row goes back to the parent's default.
+- An actor dropped on a Uniform Grid or Grid Panel in the **Outliner** takes the next free cell.
+- A Scale Box lays its content out at its own size, then draws it scaled, so text keeps its line breaks and taps follow what is drawn.
 
 ### Size, size limits and Size To Content
 
@@ -126,7 +133,7 @@ A child can draw outside its parent: a title longer than its panel, or a child p
 - Clipping never changes a size or a place: Size To Content, Fill, scroll limits and the layout stay the same, whatever the setting.
 - What is clipped away cannot be tapped or clicked, in the game or in the editor: a tap there selects what is visibly there instead, and a selection box picks an element only if it covers some of its visible part. Selected, for example from the **Outliner**, a child keeps its whole selection outline, even where its drawing is cut off.
 - A render transform moves what draws, not the clip: a Clip element with a render transform still clips to its untransformed rectangle.
-- Panels, buttons, textures, materials, Post Processing Panels, form controls, and Vertical, Horizontal and Overlay Boxes and Safe Areas have the row. A layout box shows it on its component card. A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask Panel](../components/2d-mask-panel.md), [2D Virtualized List](../components/2d-virtualized-list.md) or [2D Virtualized Grid](../components/2d-virtualized-grid.md) always clips and has no row; a container set to Inherit inside one of them, or inside an actor with a [2D Mask](../components/2d-mask.md), clips.
+- Panels, buttons, textures, materials, Post Processing Panels, form controls, and Vertical, Horizontal, Overlay, Size, Scale and Wrap Boxes, Uniform Grids, Grid Panels and Safe Areas have the row. A layout box shows it on its component card. A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask Panel](../components/2d-mask-panel.md), [2D Virtualized List](../components/2d-virtualized-list.md) or [2D Virtualized Grid](../components/2d-virtualized-grid.md) always clips and has no row; a container set to Inherit inside one of them, or inside an actor with a [2D Mask](../components/2d-mask.md), clips.
 - Scripts read it with [Get Layout Container](../scripting/class/get-layout-container.md) and change it with [Set Clipping](../scripting/class/set-clipping.md).
 
 ### Editing placed elements

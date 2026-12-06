@@ -88,6 +88,11 @@ These components work only in Scene Layers.
 | [2D Vertical Box](2d-vertical-box.md) | Stacks its children from top to bottom. |
 | [2D Horizontal Box](2d-horizontal-box.md) | Lines up its children from left to right. |
 | [2D Overlay Box](2d-overlay-box.md) | Layers its children in the same area. |
+| [2D Size Box](2d-size-box.md) | Gives its content a set size, or limits the size it asks for. |
+| [2D Scale Box](2d-scale-box.md) | Scales its content to fit or fill its area. |
+| [2D Wrap Box](2d-wrap-box.md) | Lines up its children and wraps them onto new lines. |
+| [2D Uniform Grid](2d-uniform-grid.md) | Places its children in rows and columns of equal cells. |
+| [2D Grid Panel](2d-grid-panel.md) | Places its children in sized rows and columns, with spans. |
 | [2D Scroll Box](2d-scroll-box.md) | Clips its content to a window and lets the player scroll it. |
 | [2D Spacer](2d-spacer.md) | Adds empty space inside a box, fixed or flexible. |
 | [2D Safe Area](2d-safe-area.md) | Keeps its content clear of device cut-outs and rounded corners. |
