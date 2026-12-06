@@ -18,7 +18,7 @@ import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { editorComponentMeshName, editorMeshName } from "./scene-loader";
-import { RENDERING_GROUP } from "./sorting";
+import { applySortingToMesh, RENDERING_GROUP, resolveSortingLayer } from "./sorting";
 import { setUnlitMaterial } from "./unlit-material";
 
 const disposers: Array<() => void> = [];
@@ -188,6 +188,29 @@ describe("Scene Layer 2D paint order", () => {
     layer.compositor.noteDespawn(1);
     layer.compositor.setPaintOrder({ slotId: 1, rank: 2, components: ["panel"] });
     expect(layer.order()).toEqual(["icon", "panel"]);
+  });
+
+  it("keeps a Sprite's Sorting Layer band in Play: Background with the 2D elements by Z-Order and hierarchy, later layers above them", async () => {
+    const layer = await playLayer();
+    const layers = ["Background", "Default", "Foreground"];
+    layer.root(1);
+    layer.root(2, 1);
+    layer.root(3, 1);
+    layer.component(1, "panel", "blended");
+    // Sprites as the sorting step leaves them: Background with a high Order In Layer, Default with a low one.
+    const sprite = (slot: number, id: string, sortingLayer: string, order: number) =>
+      applySortingToMesh(layer.component(slot, id, "cutout"), resolveSortingLayer(layers, sortingLayer, order));
+    sprite(2, "back", "Background", 40);
+    sprite(3, "front", "Default", -5);
+    layer.compositor.setPaintOrder({ slotId: 1, rank: 0, components: ["panel"] });
+    layer.compositor.setPaintOrder({ slotId: 2, rank: 2, components: ["back"] });
+    layer.compositor.setPaintOrder({ slotId: 3, rank: 1, components: ["front"] });
+    await layer.prepare();
+    // The Default sprite draws above every 2D element whatever its place; the Background one by its place alone.
+    expect(layer.order()).toEqual(["panel", "back", "front"]);
+    // Behind the panel by Z-Order: the Background sprite draws beneath it, its Order In Layer notwithstanding.
+    layer.scene.getMeshByName("actor-2|back")!.position.z = 0.25;
+    expect(layer.order()).toEqual(["back", "panel", "front"]);
   });
 
   it.each(pairs)("draws a parent's %s visual beneath its child's %s visual in the editor's Scene Layer view", async (parentKind, childKind) => {

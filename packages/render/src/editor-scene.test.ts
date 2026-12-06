@@ -61,6 +61,7 @@ import {
   isEditorActorOrigin,
 } from "./scene-loader";
 import { RENDERING_GROUP } from "./sorting";
+import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
 
@@ -1085,6 +1086,24 @@ describe("EditorSceneSync", () => {
     expect(sync.meshForActor("sprite")!.alphaIndex).toBe(originalOrder);
   });
 
+  it("draws Sprites in a Scene Layer view in the bands Play draws them in: Background with the 2D elements, Default above", () => {
+    const { scene } = createHandle();
+    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.world);
+    const sync = new EditorSceneSync(scene);
+    const sprite = (id: string, sortingLayer: string) => createActor(id, id, { classId: "SceneLayerActor",
+      components: [{ id: "visual", classId: "SpriteComponent", properties: { sortingLayer, orderInLayer: 3 } }] });
+    const panel = createActor("panel", "Panel", { classId: "SceneLayerActor", components: [{ id: "quad", classId: "2DTextureComponent", properties: {} }] });
+    const layers = ["back", "default", "front", "ui"].map((id, index) => sprite(id, ["Background", "Default", "Foreground", "UI"][index]!));
+    sync.apply(sceneWith([panel, ...layers]));
+    const group = (id: string) => sync.visualMeshesForActor(id)[0]!.renderingGroupId;
+    expect([group("panel"), group("back"), group("default"), group("front"), group("ui")]).toEqual([
+      RENDERING_GROUP.world, RENDERING_GROUP.world, RENDERING_GROUP.foreground, RENDERING_GROUP.foreground, RENDERING_GROUP.ui,
+    ]);
+    // Applied again (an edit), the bands stay where they are.
+    sync.apply(sceneWith([structuredClone(panel), ...layers.map((actor) => structuredClone(actor))]));
+    expect([group("back"), group("default")]).toEqual([RENDERING_GROUP.world, RENDERING_GROUP.foreground]);
+  });
+
   it("rebuilds meshes when setMeshAssets payloads actually change", () => {
     const { scene } = createHandle();
     const sync = new EditorSceneSync(scene);
@@ -1442,6 +1461,35 @@ describe("EditorSceneSync", () => {
     const plane = sync.meshForActor("banner")!;
     expect(isUnlitMaterial(plane.material)).toBe(true);
     expect(unlitBinding(plane).color).toEqual([1, 1, 1]);
+  });
+
+  it("binds a 2D Panel's or 2D Material's User Interface Material to its own surface, never to child actors or other components", () => {
+    const { scene } = createHandle();
+    const card = new StandardMaterial("mat-card", scene);
+    card.metadata = { materialDomain: "ui" };
+    const sync = new EditorSceneSync(scene, undefined, { resolveMaterial: (guid) => (guid === "mat-card" ? card : null) });
+    const surface = (id: string, classId: string) => ({ id, classId, properties: classId === "2DPanelComponent"
+      ? { source: "material", materialGuid: "mat-card" } : { materialGuid: "mat-card" } });
+    for (const classId of ["2DPanelComponent", "2DMaterialComponent"]) {
+      sync.apply(sceneWith([
+        // One surface alone on its actor (the root is its visual) and one beside a 2D Texture on the same actor.
+        createActor("card", "Card", { classId: "SceneLayerActor", components: [surface("panel", classId)] }),
+        createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "card", components: [
+          { id: "image", classId: "2DTextureComponent", properties: { tint: [0, 1, 0, 1] } },
+        ] }),
+        createActor("pair", "Pair", { classId: "SceneLayerActor", components: [
+          surface("back", classId),
+          { id: "front", classId: "2DTextureComponent", properties: {} },
+        ] }),
+      ]));
+      const drawn = (actorId: string) => [sync.meshForActor(actorId)!, ...sync.visualMeshesForActor(actorId)];
+      expect(sync.meshForActor("card")!.material, classId).toBe(card);
+      expect(drawn("icon").some((mesh) => mesh.material === card), classId).toBe(false);
+      expect(drawn("icon").some((mesh) => isUnlitMaterial(mesh.material)), classId).toBe(true);
+      const pair = drawn("pair");
+      expect(pair.find((mesh) => mesh.name.endsWith("back"))?.material, classId).toBe(card);
+      expect(isUnlitMaterial(pair.find((mesh) => mesh.name.endsWith("front"))?.material ?? null), classId).toBe(true);
+    }
   });
 
   it("binds MeshComponent.materialGuid on a Prefab-shaped one-component actor", () => {

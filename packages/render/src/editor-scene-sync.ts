@@ -1,7 +1,7 @@
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { Material } from "@babylonjs/core/Materials/material";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
@@ -17,6 +17,7 @@ import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBo
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { overlayPaintKeysByName, sceneOverlayPaintOrder } from "./overlay-paint-order";
+import { RENDERING_GROUP } from "./sorting";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
 import type {
@@ -46,6 +47,7 @@ import {
   applyAuthoredActorMaterialInstances,
   applyComponentChildTransforms,
   createActorMesh,
+  EDITOR_ACTOR_MESH_PREFIX,
   editorComponentMeshName,
   editorActorParentId,
   editorMeshName,
@@ -1276,6 +1278,7 @@ export class EditorSceneSync {
       applyEditorBillboardFromActor(mesh, actor);
       for (const child of visualMeshesOfActorRoot(mesh)) applyEditorBillboardFromActor(child, actor);
       applyActorComponentSorting(mesh, actor, this.sortingLayers);
+      if (sceneOverlayPaintOrder(this.scene)) placeSceneLayerSortingBands(mesh, actor.id);
       this.bindActorMaterials(actor, mesh);
     });
   }
@@ -1513,25 +1516,17 @@ export class EditorSceneSync {
     refreshJoystick2DMaterials(root, { resolveMaterial });
     refreshText2DMaterials(root, { resolveMaterial });
     for (const component of actor.components) {
-      if (component.classId === "2DMaterialComponent") {
+      if (component.classId === "2DMaterialComponent" || component.classId === "2DPanelComponent") {
+        if (component.classId === "2DPanelComponent" && component.properties.source !== "material") continue;
+        // The component's own surface only: never the actor's other components or its child actors.
+        const visual = visualForMeshComponent(root, actor.id, component.id);
+        if (!visual) continue;
         this.bindMaterialOverride(
           actor.id,
-          root,
+          visual,
           authoredMaterialGuid(component.properties.materialGuid),
           { unlit: true, userInterface: true },
         );
-        continue;
-      }
-      if (component.classId === "2DPanelComponent") {
-        const source = component.properties.source;
-        if (source === "material") {
-          this.bindMaterialOverride(
-            actor.id,
-            root,
-            authoredMaterialGuid(component.properties.materialGuid),
-            { unlit: true, userInterface: true },
-          );
-        }
         continue;
       }
       if (component.classId !== "MeshComponent" && component.classId !== "CableComponent" && component.classId !== "MirrorComponent") continue;
@@ -1572,7 +1567,7 @@ export class EditorSceneSync {
     options?: { unlit?: boolean; userInterface?: boolean },
   ): void {
     if (!guid) return;
-    const targets = meshAndDescendantMeshes(visual).filter(
+    const targets = (options?.userInterface ? ownVisualMeshes(visual) : meshAndDescendantMeshes(visual)).filter(
       (target) => !isTilemapChunkMesh(target) && !target.metadata?.text2d && !target.metadata?.text2dGlyph && !target.metadata?.overlayJoystickMeshName && !target.metadata?.joystick2DThumb,
     );
     for (const target of targets) {
@@ -1686,6 +1681,46 @@ function assignActorMeshMaterial(target: AbstractMesh, material: Material | null
  * `root` and the meshes under it whose Material the editor writes: a static model's pooled leaves among them, not a
  * pooled primitive's leaf, which follows its root.
  */
+/**
+ * Sprites and Tilemaps in the editor's Scene Layer view draw in the bands Play draws them in. Play draws a layer's 2D
+ * elements in the Background group, so a Background Sprite sorts among them by Z-Order and hierarchy and a Default or
+ * later one draws above them all; the view draws its 2D elements one group up (the world group, with the grid), so its
+ * Sprites move one group up too: Background into the 2D elements' group, Default beside Foreground, where Babylon's
+ * sort keeps their Sorting Layer order (`alphaIndex` leads with the layer's index). Idempotent after the sorting step,
+ * which sets each group from the Sorting Layer.
+ */
+function placeSceneLayerSortingBands(root: Mesh, actorId: string): void {
+  const own = `${EDITOR_ACTOR_MESH_PREFIX}${actorId}${"|"}`;
+  const visit = (node: Node) => {
+    // Another actor's root and everything under it is placed by its own actor.
+    if (node !== root && node.name.startsWith(EDITOR_ACTOR_MESH_PREFIX) && !node.name.startsWith(own)) return;
+    const group = (node.metadata as { sortingGroupId?: unknown } | null)?.sortingGroupId;
+    if (node instanceof AbstractMesh && typeof group === "string" && group.startsWith(`${actorId}|`)) {
+      if (node.renderingGroupId === RENDERING_GROUP.background) node.renderingGroupId = RENDERING_GROUP.world;
+      else if (node.renderingGroupId === RENDERING_GROUP.world) node.renderingGroupId = RENDERING_GROUP.foreground;
+    }
+    for (const child of node.getChildren()) visit(child);
+  };
+  visit(root);
+}
+
+/**
+ * A 2D surface's own meshes: `visual` and its descendants, but not another actor's root or another component's visual
+ * parented under it (a child actor's 2D Texture, a second component), nor anything beneath those.
+ */
+function ownVisualMeshes(visual: Mesh): AbstractMesh[] {
+  const own: AbstractMesh[] = [visual];
+  const walk = (node: Node) => {
+    for (const child of node.getChildren()) {
+      if (child.name.startsWith(EDITOR_ACTOR_MESH_PREFIX)) continue;
+      if (child instanceof AbstractMesh && !(child instanceof Mesh && child.isBlocked)) own.push(child);
+      walk(child);
+    }
+  };
+  walk(visual);
+  return own;
+}
+
 function meshAndDescendantMeshes(root: Mesh): AbstractMesh[] {
   // Automatic LOD levels are blocked meshes that mirror their master's material.
   const children = root
