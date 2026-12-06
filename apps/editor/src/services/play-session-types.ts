@@ -215,6 +215,11 @@ export type PlaySessionOptions = {
   canvas: HTMLCanvasElement;
   sharedEngine: EngineHandle["engine"];
   injectFixtureThrow?: boolean;
+  /**
+   * At Stop, keep the textures Play leased uploaded for the next Play (`retainTexturesForNextPlay`): set while the
+   * editor's world stays loaded during Play, never under Drop Editor World During Simulation And Play.
+   */
+  retainTexturesForNextPlay?: boolean;
   /** Scene physics world and gravity from the open scene document. */
   physics?: PlayPhysicsSettings;
   /** Compiled project graphs to run for this session. */

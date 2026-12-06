@@ -93,6 +93,12 @@ export interface EngineHandle {
    * stopping); a view on its own Engine hands nothing over.
    */
   handOverTextures: () => void;
+  /**
+   * Keep what this view leases at `dispose()` uploaded for the Engine's next Play past the handover's claim window
+   * (`ResourceCache.retainForNextPlay`, bounded): for a stopping Play whose editor world stayed loaded, so the next Play
+   * finds its own textures (those the editor does not sample) on the GPU still.
+   */
+  retainTexturesForNextPlay?: () => void;
   resize: () => void;
   setSize: (width: number, height: number) => void;
   loadScene: (

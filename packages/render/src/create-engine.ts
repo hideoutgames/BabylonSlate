@@ -628,6 +628,8 @@ function initializeEngine(
   const presentationKey = (owner?: SceneLayerLoadIdentity) => owner ? `layer:${owner.layerId}` : "world";
   /** Set by `handOverTextures`: disposal holds what this view leases for the Engine's next world view. */
   let handOverTexturesOnDispose = false;
+  /** Set by `retainTexturesForNextPlay`: disposal keeps what this view leases uploaded for the Engine's next Play. */
+  let retainTexturesOnDispose = false;
   /** Ends the texture handover this view claimed (`claimTextureHandover`), flushing what it left unleased. */
   let endClaimedTextureHandover: (() => void) | null = null;
   const endTextureHandover = () => {
@@ -1199,13 +1201,13 @@ function initializeEngine(
       if (!bytes) return null;
       return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(filter));
     },
-    onTextureError: (diagnostic) => {
-      options.onMaterialDiagnostic?.(diagnostic);
     textureReady: (guid, filter) => {
       if (binding.renderTargetTextures?.has(guid)) return false;
       const bytes = binding.textureBytes?.get(guid);
       return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
     },
+    onTextureError: (diagnostic) => {
+      options.onMaterialDiagnostic?.(diagnostic);
     },
     onMaterialReady: (materialScene, assetGuid) => {
       // Babylon completes deferred post-process effects on the attached pass.
@@ -3263,6 +3265,8 @@ function initializeEngine(
       // And, once released, the textures this view leases now (`handOverTextures`). A handover it claimed and has not
       // ended joins that hold; without one, it ends here.
       const handedOverTextures = handOverTexturesOnDispose && !ownsEngine ? resourceCache.leasedKeys() : undefined;
+      // Before anything is released: disposing the Scene releases its Materials' textures.
+      if (retainTexturesOnDispose && !ownsEngine) sharedCache.retainForNextPlay(resourceCache.leasedKeys());
       if (handedOverTextures) endClaimedTextureHandover = null;
       else endTextureHandover();
       resetJoysticks();
@@ -3425,6 +3429,7 @@ function initializeEngine(
     },
     whenReleased: () => releasedHandle ?? Promise.resolve(),
     handOverTextures: () => { handOverTexturesOnDispose = true; },
+    retainTexturesForNextPlay: () => { retainTexturesOnDispose = true; },
     resize,
     setSize,
     loadScene,
