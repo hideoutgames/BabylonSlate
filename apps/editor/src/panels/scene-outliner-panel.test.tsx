@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import {
   createActor,
   createDefaultScene,
@@ -13,6 +13,7 @@ import {
   outlinerRowTarget,
 } from "../lib/outliner-drop";
 import { flattenOutliner, sameOutlinerStructure } from "../lib/outliner-structure";
+import { ENGINE_PLACE_ACTORS, spawnPlacedActor } from "../lib/place-actors";
 
 function sceneWith(partial: Partial<SerializedScene>): SerializedScene {
   return { ...createDefaultScene(), actors: [], folders: [], ...partial };
@@ -23,6 +24,17 @@ afterEach(() => {
 });
 
 describe("flattenOutliner type icons", () => {
+  it("shows each placed light with its kind's icon, as Place Actors lists it", () => {
+    const placed = (id: string) => spawnPlacedActor(createDefaultScene(), ENGINE_PLACE_ACTORS.find((entry) => entry.id === id)!, id, [0, 0, 0]);
+    const ids = ["light-point", "light-directional", "light-spot", "light-2d-point", "light-2d-global"];
+    const nodes = flattenOutliner(sceneWith({ actors: ids.map(placed) }), { collapsed: new Set(), search: "" });
+    const glyphs = nodes.map((node) => {
+      const { container } = render(<>{node.icon}</>);
+      return [...container.querySelector("svg")!.classList].find((name) => name.startsWith("lucide-") && name !== "lucide-icon");
+    });
+    expect(glyphs).toEqual(["lucide-lightbulb", "lucide-sunrise", "lucide-spotlight", "lucide-lightbulb", "lucide-sun"]);
+  });
+
   it("distinguishes existing duplicate actor names in the tree and search", () => {
     const scene = sceneWith({ actors: [createActor("cam-a", "Camera"), createActor("cam-b", "Camera")] });
     for (const search of ["", "camera"]) {

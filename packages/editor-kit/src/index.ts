@@ -456,6 +456,7 @@ export {
   TypeVisualIcon,
   engineParentOf,
   resolveActorTypeVisual,
+  resolveComponentTypeVisual,
   resolveTypeVisual,
   walkAncestry,
   type AssetVisualFamily,

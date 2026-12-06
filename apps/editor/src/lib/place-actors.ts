@@ -17,12 +17,13 @@ import {
 } from "@haptic/core";
 import {
   resolveActorTypeVisual,
+  resolveComponentTypeVisual,
   resolveTypeVisual,
   TablerCylinderIcon,
   walkAncestry,
   type TypeVisual,
 } from "@haptic/editor-kit";
-import { CircleIcon, MountainIcon, SpotlightIcon, SquareIcon, SunIcon, SunriseIcon, type LucideIcon } from "lucide-react";
+import { CircleIcon, MountainIcon, SquareIcon, type LucideIcon } from "lucide-react";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import {
   authoredPrefabComponents,
@@ -448,9 +449,8 @@ export function projectPlaceActors(
 }
 
 /**
- * Place Actors entries that share one component class but each get their own icon, keyed by kind: the shapes of a
- * MeshComponent, the 3D light kinds of a LightComponent and the 2D Global Light. A kind missing here shows its
- * component's icon (Box, Point Light, 2D Point Light).
+ * The shapes of a MeshComponent, which share its class but each get their own Place Actors icon, keyed by kind; Box
+ * shows the component's icon. Light kinds take theirs from `resolveComponentTypeVisual`, as the Outliner does.
  */
 const SHAPE_ICONS: Record<string, [LucideIcon, string]> = {
   sphere: [CircleIcon, "Sphere"],
@@ -458,14 +458,6 @@ const SHAPE_ICONS: Record<string, [LucideIcon, string]> = {
   plane: [SquareIcon, "Plane"],
   ground: [MountainIcon, "Ground"],
 };
-const LIGHT_ICONS: Record<string, [LucideIcon, string]> = {
-  directional: [SunriseIcon, "DirectionalLight"],
-  spot: [SpotlightIcon, "SpotLight"],
-};
-const LIGHT_2D_ICONS: Record<string, [LucideIcon, string]> = {
-  global: [SunIcon, "GlobalLight2D"],
-};
-
 function withKindIcon(visual: TypeVisual, override: [LucideIcon, string] | undefined): TypeVisual {
   return override ? { ...visual, icon: override[0], iconKey: override[1] } : visual;
 }
@@ -476,7 +468,7 @@ export function visualForPlaceActor(item: PlaceActorItem): TypeVisual {
     return withKindIcon(resolveTypeVisual({ classId: "MeshComponent", family: "class" }), SHAPE_ICONS[kind.meshKind]);
   }
   if (kind.type === "light") {
-    return withKindIcon(resolveTypeVisual({ classId: "LightComponent", family: "class" }), LIGHT_ICONS[kind.lightKind]);
+    return resolveComponentTypeVisual({ classId: "LightComponent", properties: { lightKind: kind.lightKind } });
   }
   if (kind.type === "hemispheric-fill") {
     return resolveTypeVisual({
@@ -484,7 +476,7 @@ export function visualForPlaceActor(item: PlaceActorItem): TypeVisual {
       family: "class",
     });
   }
-  if (kind.type === "light-2d") return withKindIcon(resolveTypeVisual({ classId: "Light2DComponent", family: "class" }), LIGHT_2D_ICONS[kind.lightKind]);
+  if (kind.type === "light-2d") return resolveComponentTypeVisual({ classId: "Light2DComponent", properties: { lightKind: kind.lightKind } });
   if (kind.type === "camera") {
     return resolveTypeVisual({ classId: "CameraComponent", family: "class" });
   }

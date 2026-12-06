@@ -32,6 +32,8 @@ interface SessionBoundariesHost {
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
   streams(): Pick<SceneStreams, "isStreamActor">;
   blocks(): Pick<SimulationBlocks, "active">;
+  /** Resolves once no blocking load holds the simulation, or the session stopped (`SimulationWaits`). */
+  blockingLoadsSettled(): Promise<void>;
   sceneRealizer(): Pick<SceneRealizer, "blocked" | "realizing" | "loadId">;
   physics(): Pick<RuntimePhysicsWorlds, "main">;
   /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
@@ -163,9 +165,16 @@ export class SessionBoundaries {
         // Promise scheduling enters after the entire synchronous tick, including
         // World's deferred spawn/destroy flush, even when called by a Tick graph.
         await Promise.resolve();
-        if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
-        if (this.host.sceneRealizer().blocked || this.host.blocks().active || this.host.sceneRealizer().realizing) {
-          throw new SaveGameError("unavailable", "Wait for scene loading to finish before saving or loading.");
+        // A blocking load (a Spawn Actor whose Class is loading, Load Asset or Load Scene (Blocking)) that holds the
+        // simulation, also one another owner started later in the requesting tick, passes no game time: the
+        // checkpoint waits for it, as a latent continuation does, and never captures inside it.
+        for (;;) {
+          if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
+          if (this.host.sceneRealizer().blocked || this.host.sceneRealizer().realizing) {
+            throw new SaveGameError("unavailable", "Wait for scene loading to finish before saving or loading.");
+          }
+          if (!this.host.blocks().active) break;
+          await this.host.blockingLoadsSettled();
         }
         this.boundaryActive = true;
         try { return await operation(); }
