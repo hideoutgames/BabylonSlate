@@ -103,12 +103,9 @@ const FOLDER = FEATURE_TEST_SCENE_LAYERS_FOLDER;
  * 1920 × 1080 Custom Resolution at 100 Pixels Per Unit: 19.2 × 10.8 units
  * (x −9.6..9.6, y −5.4..5.4). 2D Text sizes and wrap boxes are pixels at 100
  * pixels per unit.
- * Backgrounds sit at +Z (behind) and labels at −Z (in front): the overlay
- * camera looks down +Z from z = −10.
+ * Everything sits at Z-Order 0: a background draws beneath what comes after it
+ * in the Outliner and beneath its own children and later components.
  */
-const BACK_Z = 0.4;
-const ITEM_BACK_Z = 0.05;
-const FRONT_Z = -0.05;
 
 const LIST = { width: 2.46, height: 1.02, itemHeight: 0.204, gap: 0.036, overscan: 2 } as const;
 const GRID = { width: 2.46, height: 0.96, item: 0.36, gap: 0.048, overscan: 1 } as const;
@@ -430,17 +427,17 @@ function addMultiply(refs: LayerRefs, add: AddActor, id: string, label: string, 
   const { width, height } = MULTIPLY_QUAD;
   add(layerActor(`${id}-backdrop`, `${label} Backdrop`, [
     ui(`${id}-backdrop-quad`, "2DMaterialComponent", { materialGuid: refs.overlayMaterial, tint: [0.35, 0.8, 0.95, 0.9] }),
-  ], { position: [x - width / 4, y, BACK_Z], scale: [width, height], folderId }));
+  ], { position: [x - width / 4, y], scale: [width, height], folderId }));
   add(layerActor(`${id}-stain`, `${label} Stain`, [
     ui(`${id}-stain-quad`, "2DMaterialComponent", { materialGuid: refs.multiplyMaterial }),
-  ], { position: [x + width / 4, y, ITEM_BACK_Z], scale: [width, height], folderId }));
+  ], { position: [x + width / 4, y], scale: [width, height], folderId }));
   add(layerActor(`${id}-ink`, `${label} Ink`, [
     ui(`${id}-ink-text`, "2DTextComponent", text(refs, label, 24, [240, 30], {
       bold: true,
       alignment: "center",
       materialGuid: refs.textMultiplyMaterial,
     })),
-  ], { position: [x, y + height * 0.85, FRONT_Z], folderId }));
+  ], { position: [x, y + height * 0.85], folderId }));
 }
 
 /**
@@ -465,7 +462,7 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       ...margins(0.08),
       tint: [0.4, 0.3, 0.8, 0.55],
     }),
-  ], { position: [0, 4.77, BACK_Z], scale: [9.6, 1.02], folderId }));
+  ], { position: [0, 4.77], scale: [9.6, 1.02], folderId }));
   add(layerActor("ft-ui-title", "Title", [
     ui("ft-ui-title-text", "2DTextComponent", text(refs, "Haptic Feature Test", 26.4, [540, 36], {
       bold: true,
@@ -741,7 +738,7 @@ function addForms(refs: LayerRefs, add: AddActor): void {
   const column = "ft-ui-forms";
   add(layerActor("ft-ui-forms-background", "Forms Background", [
     texturePanel("ft-ui-forms-background-panel", refs.panelTexture),
-  ], { position: [-8.07, 1.53, BACK_Z], scale: [2.82, 3.24], folderId }));
+  ], { position: [-8.07, 1.53], scale: [2.82, 3.24], folderId }));
   add(layerActor(column, "Form Column", [
     ui(`${column}-box`, "2DVerticalBoxComponent", {
       width: 2.7,
@@ -820,7 +817,7 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
   const column = "ft-ui-containers";
   add(layerActor("ft-ui-containers-background", "Containers Background", [
     texturePanel("ft-ui-containers-background-panel", refs.panelTexture),
-  ], { position: [8.07, 1.32, BACK_Z], scale: [2.82, 3.9], folderId }));
+  ], { position: [8.07, 1.32], scale: [2.82, 3.9], folderId }));
   add(layerActor(column, "Container Column", [
     ui(`${column}-box`, "2DVerticalBoxComponent", {
       width: 2.7,
@@ -888,7 +885,9 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
 
 /**
  * Bottom Horizontal Box (with padding): Texture, Material, the click
- * counter Button, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
+ * counter Button, an untextured tinted Texture, a tinted half-transparent
+ * Texture, an empty Panel holding a label, a tinted translucent Texture Panel
+ * holding one, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
  */
 function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   const row = "ft-ui-widget-row";
@@ -909,6 +908,25 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
     ui("ft-ui-material-quad", "2DMaterialComponent", { materialGuid: refs.overlayMaterial }, at(0, 0, 0, 0.54)),
   ], { parentId: row }));
   add(classInstance(refs.classes.clickButton, "ft-ui-click-button", "Click Button", { parentId: row }));
+  // A 2D Texture with no Texture draws a solid quad in its Tint; the icon beside it is tinted and half transparent.
+  add(layerActor("ft-ui-tint-swatch", "Tint Swatch", [
+    ui("ft-ui-tint-swatch-quad", "2DTextureComponent", { tint: [0.3, 0.75, 0.45, 1] }, at(0, 0, 0, 0.48)),
+  ], { parentId: row }));
+  add(layerActor("ft-ui-faded-icon", "Faded Icon", [
+    ui("ft-ui-faded-icon-image", "2DTextureComponent", { textureGuid: refs.icons.navmesh, tint: [1, 0.7, 0.35, 1], opacity: 0.5 }, at(0, 0, 0, 0.6)),
+  ], { parentId: row }));
+  // A 2D Panel with no Texture draws nothing: here it only sizes to and pads its label. Beside it a Texture Panel
+  // drawn with its own Tint and Opacity, which reach neither its label nor any other child.
+  const panelLabel = (id: string, name: string, value: string, parentId: string) => add(layerActor(id, name, [
+    ui(`${id}-text`, "2DTextComponent", text(refs, value, 13.2, [0, 0])),
+  ], { parentId }));
+  add({ ...layerActor("ft-ui-empty-panel", "Empty Panel", [ui("ft-ui-empty-panel-panel", "2DPanelComponent", { source: "texture" })],
+    { parentId: row }), layoutContainer: { paddingLeft: 0.06, paddingTop: 0.06, paddingRight: 0.06, paddingBottom: 0.06, sizeToContent: true } });
+  panelLabel("ft-ui-empty-panel-label", "Empty Panel Label", "Empty Panel", "ft-ui-empty-panel");
+  add({ ...layerActor("ft-ui-faded-panel", "Faded Panel", [ui("ft-ui-faded-panel-panel", "2DPanelComponent", {
+    source: "texture", textureGuid: refs.panelTexture, ...margins(0.0625), tint: [0.55, 0.35, 0.9, 1], opacity: 0.6,
+  })], { parentId: row }), layoutContainer: { paddingLeft: 0.06, paddingTop: 0.06, paddingRight: 0.06, paddingBottom: 0.06, sizeToContent: true } });
+  panelLabel("ft-ui-faded-panel-label", "Faded Panel Label", "Faded Panel", "ft-ui-faded-panel");
   add(layerActor("ft-ui-widget-spacer", "Widget Spacer", [
     ui("ft-ui-widget-spacer-fill", "2DSpacerComponent", { width: 0, height: 0 }),
   ], { parentId: row, slot: { size: "fill" } }));
@@ -925,9 +943,9 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
       materialGuid: refs.overlayMaterial,
       tint: [0.9, 0.5, 0.2, 0.9],
       layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" },
-    }, at(0, 0, ITEM_BACK_Z), overlay),
+    }, at(0, 0), overlay),
     ui("ft-ui-overlay-box-label", "2DTextComponent", text(refs, "Overlay Box", 14.4, [168, 18], { alignment: "center" }),
-      at(0, 0, FRONT_Z), overlay),
+      at(0, 0), overlay),
   ], { parentId: row }));
 
   // Oversized icons: the Mask Panel clips its nested content, the Mask clips its own actor.
@@ -1001,7 +1019,7 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
   const { uiMaterials } = refs;
   add(layerActor("ft-ui-materials-panel", "User Interface Panel", [
     ui("ft-ui-materials-panel-quad", "2DMaterialComponent", { materialGuid: uiMaterials.roundedPanel }),
-  ], { position: [-8.07, -1.74, BACK_Z], scale: [2.82, 2.7], folderId }));
+  ], { position: [-8.07, -1.74], scale: [2.82, 2.7], folderId }));
   add(layerActor("ft-ui-materials", "User Interface Materials", [
     ui("ft-ui-materials-header", "2DTextComponent", { ...header(refs, "User Interface Materials"), alignment: "center" }, at(0, 1.08)),
     ui("ft-ui-materials-health-bar", "2DMaterialComponent", { materialGuid: uiMaterials.healthBar }, at(0, 0.6, 0, 2.34, 0.24)),
@@ -1025,21 +1043,21 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
   });
   const padding = (value: number) => ({ paddingLeft: value, paddingTop: value, paddingRight: value, paddingBottom: value });
   add({ ...layerActor("ft-ui-slots", "Slot Panel", [texturePanel("ft-ui-slots-panel", refs.panelTexture)],
-    { position: [8.07, -2.16, BACK_Z], scale: [2.82, 1.62], folderId }), layoutContainer: padding(0.12) });
+    { position: [8.07, -2.16], scale: [2.82, 1.62], folderId }), layoutContainer: padding(0.12) });
   const flex = "ft-ui-flex";
-  add({ ...layerActor(flex, "Size To Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture)], { position: [8.07, -3.39, BACK_Z], folderId }),
+  add({ ...layerActor(flex, "Size To Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture)], { position: [8.07, -3.39], folderId }),
     layoutContainer: { ...padding(0.06), sizeToContent: true } });
   // The row box's own Render Transform tilts the buttons it places about the box's centre; their slots stay put.
   add(layerActor(`${flex}-row`, "Flex Row", [
     ui(`${flex}-row-box`, "2DHorizontalBoxComponent", { width: 2.7, heightMode: "content", gap: 0.06, renderTransform: renderTransformOf({ rotation: -3 }) }),
-  ], { parentId: flex, position: [0, 0, -0.45] }));
+  ], { parentId: flex }));
   const button = (id: string, name: string, label: Record<string, unknown>, layoutSlot: Record<string, unknown>, rich = false, layoutSize?: Record<string, number>) => {
     add({ ...layerActor(id, name, [ui(`${id}-panel`, "2DPanelComponent", {
       source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
-    })], { parentId: `${flex}-row`, position: [0, 0, -0.05] }), layoutSlot, layoutContainer: { ...padding(0.04), sizeToContent: true }, ...(layoutSize ? { layoutSize } : {}) });
+    })], { parentId: `${flex}-row` }), layoutSlot, layoutContainer: { ...padding(0.04), sizeToContent: true }, ...(layoutSize ? { layoutSize } : {}) });
     add(layerActor(`${id}-label`, `${name} Label`, [
       ui(`${id}-label-text`, rich ? "2DRichTextComponent" : "2DTextComponent", text(refs, "", 13.2, [0, 0], label)),
-    ], { parentId: id, position: [0, 0, -0.05] }));
+    ], { parentId: id }));
   };
   button(`${flex}-one`, "Fill One", { text: "Fill 1" }, { size: "fill" });
   button(`${flex}-two`, "Fill Two", { text: "Fill 2" }, { size: "fill", fillWeight: 2 });
@@ -1048,21 +1066,21 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
   }, {}, true, { maxWidth: 1.5 });
   add({ ...layerActor("ft-ui-slots-header", "Slots Header", [
     ui("ft-ui-slots-header-text", "2DTextComponent", header(refs, "Slots")),
-  ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("left", "top") });
+  ], { parentId: "ft-ui-slots" }), layoutSlot: slot("left", "top") });
   add({ ...layerActor("ft-ui-slots-caption", "Fill Caption", [
     ui("ft-ui-slots-caption-text", "2DTextComponent", text(refs, "Fill wraps, glyphs keep their size", 13.2, [120, 36], {
       alignment: "center", renderTransform: renderTransformOf({ scale: [1.06, 1.06], translation: [0, 0.03] }),
     })),
-  ], { parentId: "ft-ui-slots", position: [0, 0, -0.45] }), layoutSlot: slot("fill", "center") });
+  ], { parentId: "ft-ui-slots" }), layoutSlot: slot("fill", "center") });
   // Render Transform: the badge draws turned and slanted about its bottom-right corner, carrying its label, while its
   // slot, size and hit area stay put; the caption's text draws slightly larger by its own component transform.
   add({ ...layerActor("ft-ui-slots-badge", "Slot Badge", [ui("ft-ui-slots-badge-panel", "2DPanelComponent", {
     source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.4, 0.3, 0.8, 0.8],
-  })], { parentId: "ft-ui-slots", position: [0, 0, -0.45], scale: [0.9, 0.3] }), layoutSlot: slot("right", "bottom", 0.03),
+  })], { parentId: "ft-ui-slots", scale: [0.9, 0.3] }), layoutSlot: slot("right", "bottom", 0.03),
     renderTransform: renderTransformOf({ rotation: 6, shear: [12, 0], pivot: [1, 1] }) });
   add(layerActor("ft-ui-slots-badge-label", "Badge Label", [
     ui("ft-ui-slots-badge-label-text", "2DTextComponent", text(refs, "Right", 13.2, [72, 18], { alignment: "center" })),
-  ], { parentId: "ft-ui-slots-badge", position: [0, 0, -0.05] }));
+  ], { parentId: "ft-ui-slots-badge" }));
 }
 
 /**
@@ -1074,18 +1092,18 @@ function addClipping(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-clipping";
   const title = (id: string, parentId: string, value: string, size = 16.8) => add(layerActor(id, `${parentId === "ft-ui-clip-nested-button" ? "Button" : "Panel"} Label`, [
     ui(`${id}-text`, "2DTextComponent", text(refs, value, size, [0, 0], { bold: true, color: [1, 0.86, 0.42] })),
-  ], { parentId, position: [0, 0, -0.45] }));
+  ], { parentId }));
   add(layerActor("ft-ui-clip-overflow", "Allow Overflow Panel", [texturePanel("ft-ui-clip-overflow-panel", refs.panelTexture)],
-    { position: [3.9, -2.1, BACK_Z], scale: [1.5, 0.6], folderId }));
+    { position: [3.9, -2.1], scale: [1.5, 0.6], folderId }));
   title("ft-ui-clip-overflow-title", "ft-ui-clip-overflow", "Overflowing Title Text");
   add({ ...layerActor("ft-ui-clip-clip", "Clip Panel", [texturePanel("ft-ui-clip-clip-panel", refs.panelTexture)],
-    { position: [5.7, -2.1, BACK_Z], scale: [1.5, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
+    { position: [5.7, -2.1], scale: [1.5, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
   title("ft-ui-clip-clip-title", "ft-ui-clip-clip", "Overflowing Title Text");
   add({ ...layerActor("ft-ui-clip-nested", "Clip Holder", [texturePanel("ft-ui-clip-nested-panel", refs.panelTexture)],
-    { position: [4.8, -2.95, BACK_Z], scale: [3.3, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
+    { position: [4.8, -2.95], scale: [3.3, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
   add(layerActor("ft-ui-clip-nested-button", "Inherit Button", [ui("ft-ui-clip-nested-button-panel", "2DPanelComponent", {
     source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
-  })], { parentId: "ft-ui-clip-nested", position: [0, 0, -0.05], scale: [1.4, 0.36] }));
+  })], { parentId: "ft-ui-clip-nested", scale: [1.4, 0.36] }));
   title("ft-ui-clip-nested-label", "ft-ui-clip-nested-button", "Inherit clips to the button", 13.2);
 }
 
@@ -1271,7 +1289,7 @@ async function savePitCounter(ctx: FeatureTestContext, refs: ClassBase): Promise
   const shown = varMember("ft-ui-var-pit-shown", "Shown", "int", -1, { category: "Pit Counter" });
   const components = [
     ui("prefab-label", "2DTextComponent", text(refs, "In pit: 0", 24, [240, 30], { alignment: "center", bold: true }),
-      at(0, 0, FRONT_Z)),
+      at(0, 0)),
   ];
   const graph = classGraph({
     members: [shown],
@@ -1323,7 +1341,7 @@ async function saveFrameMeter(ctx: FeatureTestContext, refs: ClassBase): Promise
       value: 0,
       fillMaterialGuid: refs.overlayMaterial,
       trackMaterialGuid: refs.uiMaterials.roundedPanelInstance,
-    }, at(0, 0, FRONT_Z)),
+    }, at(0, 0)),
   ];
   const graph = classGraph({
     members: [phase, rate],
@@ -1464,8 +1482,8 @@ async function saveListItem(ctx: FeatureTestContext, refs: ClassBase): Promise<P
     ui("prefab-background", "2DMaterialComponent", {
       materialGuid: refs.overlayMaterial,
       tint: [0.2, 0.32, 0.5, 0.85],
-    }, at(0, 0, ITEM_BACK_Z, LIST.width, LIST.itemHeight)),
-    ui("prefab-label", "2DTextComponent", text(refs, "Row", 13.2, [228, 16.8]), at(0, 0, FRONT_Z)),
+    }, at(0, 0, 0, LIST.width, LIST.itemHeight)),
+    ui("prefab-label", "2DTextComponent", text(refs, "Row", 13.2, [228, 16.8]), at(0, 0)),
   ];
   return saveOverlayClass(ctx, NAMES.listItem, "SceneLayerActor", components, itemLabelGraph("Row {index}"));
 }
@@ -1473,9 +1491,9 @@ async function saveListItem(ctx: FeatureTestContext, refs: ClassBase): Promise<P
 /** Virtualized Grid cell: an icon with its Item Index underneath. */
 async function saveGridItem(ctx: FeatureTestContext, refs: ClassBase): Promise<PlacedClass> {
   const components = [
-    ui("prefab-icon", "2DTextureComponent", { textureGuid: refs.icons.navmesh }, at(0, 0.03, ITEM_BACK_Z, 0.45)),
+    ui("prefab-icon", "2DTextureComponent", { textureGuid: refs.icons.navmesh }, at(0, 0.03, 0, 0.45)),
     ui("prefab-label", "2DTextComponent", text(refs, "#", 10.8, [36, 13.2], { alignment: "center", outline: 0.6 }),
-      at(0, -0.12, FRONT_Z)),
+      at(0, -0.12)),
   ];
   return saveOverlayClass(ctx, NAMES.gridItem, "SceneLayerActor", components, itemLabelGraph("#{index}"));
 }
@@ -1490,9 +1508,9 @@ async function saveCard(
 ): Promise<PlacedClass> {
   const components = [
     ui("prefab-background", "2DMaterialComponent", { materialGuid: refs.overlayMaterial, tint },
-      at(0, 0, ITEM_BACK_Z, CARD.width, CARD.height)),
+      at(0, 0, 0, CARD.width, CARD.height)),
     ui("prefab-label", "2DTextComponent", text(refs, label, 15.6, [162, 19.2], { alignment: "center", bold: true }),
-      at(0, 0, FRONT_Z)),
+      at(0, 0)),
   ];
   const nodes = [
     gNode("switched-to", "flow.event.sceneLayerActorSwitchedTo", 0, 0),
@@ -1533,7 +1551,7 @@ async function saveSwitcher(ctx: FeatureTestContext, refs: ClassBase): Promise<P
     ui("prefab-frame", "2DMaterialComponent", {
       materialGuid: refs.overlayMaterial,
       tint: [0.12, 0.12, 0.18, 0.7],
-    }, at(0, 0, 0.1, CARD.width + 0.09, CARD.height + 0.06)),
+    }, at(0, 0, 0, CARD.width + 0.09, CARD.height + 0.06)),
   ];
   const graph = classGraph({
     members: [elapsed, interval],
@@ -1577,10 +1595,10 @@ async function saveClickButton(ctx: FeatureTestContext, refs: ClassBase): Promis
     ui("prefab-background", "2DMaterialComponent", {
       materialGuid: refs.overlayMaterial,
       tint: [0.25, 0.6, 1, 1],
-    }, at(0, 0, ITEM_BACK_Z, BUTTON.width, BUTTON.height)),
+    }, at(0, 0, 0, BUTTON.width, BUTTON.height)),
     comp("prefab-button", "2DButtonComponent", { focusInitial: true }, undefined, { name: "Button" }),
     ui("prefab-label", "2DTextComponent", text(refs, "Click Me", 15.6, [150, 19.2], { alignment: "center", bold: true }),
-      at(0, 0, FRONT_Z)),
+      at(0, 0)),
   ];
   const graph = classGraph({
     members: [clicks],
@@ -1780,12 +1798,12 @@ function texturePanel(id: string, textureGuid: string): SerializedComponent {
   });
 }
 
-/** Unparented backdrop beside a root container: keeps its own rect behind the content. */
+/** A container's backdrop, a component of its actor: it draws beneath the child actors the container places. */
 function containerBackground(id: string, refs: Pick<LayerRefs, "overlayMaterial">, width: number, height: number) {
   return ui(id, "2DMaterialComponent", {
     materialGuid: refs.overlayMaterial,
     tint: [0.15, 0.2, 0.3, 0.6],
-  }, at(0, 0, 0.2, width, height));
+  }, at(0, 0, 0, width, height));
 }
 
 const ORIGIN: readonly [number, number, number?] = [0, 0];
