@@ -225,7 +225,8 @@ export function NodePalette({
       rankedSearch
       flat={pinFiltered}
       leadingCategories={leadingCategories}
-      renderLeading={(node) => <NodeKindChip node={node} />}
+      // A Suggested copy's icon is its row's: the kind reads the category, which the copy replaces.
+      renderLeading={(node) => <NodeKindChip node={suggestedCopies.has(node) ? originalOf.get(node)! : node} />}
       headerAccessory={
         <label className="node-palette-context flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
           <Checkbox

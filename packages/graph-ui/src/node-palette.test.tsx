@@ -896,12 +896,19 @@ describe("NodePalette Suggested category", () => {
     expect(suggested()).toEqual(["voronoi", "heavy3", "ddx", "heavy0", "heavy1", "heavy2", "heavy4", "heavy5"]);
   });
 
-  it("adds the original row when a Suggested copy is picked", () => {
+  it("shows a Suggested copy like its row and adds the original row when it is picked", () => {
     const onAddNode = vi.fn();
-    const { getByTestId } = render(<NodePalette open onOpenChange={() => {}} paletteNodes={palette} onAddNode={onAddNode} />);
-    fireEvent.click(getByTestId("node-palette-item-suggested:sample"));
+    // Material rows: the kind icon reads the category, which the copy's Suggested category must not change.
+    const material = (node: PaletteNode): PaletteNode => ({ ...node, defaultData: { __material: true } });
+    const texture = material({ ...palette[3]!, id: "texture.sample", title: "Texture Sample", category: "Texture" });
+    const rows = [...palette.slice(0, 3).map(material), texture];
+    const { getByTestId } = render(<NodePalette open onOpenChange={() => {}} paletteNodes={rows} onAddNode={onAddNode} />);
+    const chip = (testId: string) => getByTestId(testId).querySelector('[aria-hidden="true"]')!.innerHTML;
+    expect(chip("node-palette-item-suggested:texture.sample")).toBe(chip("node-palette-item-texture.sample"));
+    expect(chip("node-palette-item-suggested:texture.sample")).not.toBe(chip("node-palette-item-multiply"));
+    fireEvent.click(getByTestId("node-palette-item-suggested:texture.sample"));
     expect(onAddNode).toHaveBeenCalledTimes(1);
-    expect(onAddNode).toHaveBeenCalledWith(palette[3]);
+    expect(onAddNode.mock.calls[0]![0]).toBe(texture);
   });
 
   it("leaves the copies out of typed search and orders ties by learned score, then weight", () => {
