@@ -54,6 +54,7 @@ import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-ass
 import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
 import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
   MATERIAL_DOCUMENT_KINDS,
   useOpenDocumentsOfKinds,
@@ -125,6 +126,10 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
     void registryEpoch;
     return classAssetGuidLookup(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
+  const layerRows = useMemo(() => {
+    void registryEpoch;
+    return layerComponentRowContext(assetRegistry?.list() ?? [], classGraphs);
+  }, [assetRegistry, classGraphs, registryEpoch]);
   // The stand-ins the Prefab preview lays out, for the sizes Fill and Size To Content decide.
   const { documentId } = useDocumentWorkspace();
   const laidOut = usePrefabOverlayLaidOut(components, { documentId, classId: actorClassId });
@@ -165,6 +170,7 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
       actorVariableNames: () => saveGameVariableNames(actorClassId, classGraphs, parentOf),
       componentVariableNames: (classId) => saveGameVariableNames(classId, classGraphs, parentOf),
       sceneLayerClasses: sceneLayerClasses,
+      ...layerRows,
       classAssetGuid,
       customEasingCurves,
       focusTargets: components.filter((entry) => isFocusTargetClass(entry.classId)).map((entry, index) => ({ value: entry.id, label: `${humanizePropertyLabel(entry.classId.replace(/Component$/, ""))} ${index + 1}` })),

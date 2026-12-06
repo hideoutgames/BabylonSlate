@@ -4,7 +4,8 @@ export type EngineComponentPlacement = "world" | "overlay" | "any";
  * The authored surface a component draws: `"2d"` flat in the XY plane as the 2D view shows it (Sprite, Tilemap,
  * Painter and the `2D*` visuals), `"3d"` geometry, or null for none (helpers, lights, cameras, volumes, physics,
  * audio, layout, scripts, a Post Processing Panel's invisible rectangle, decals, which only project onto other
- * surfaces, and particles, which draw no surface a still capture frames).
+ * surfaces, particles, which draw no surface a still capture frames, and Layer Components, whose hosted Scene Layer
+ * content a still capture cannot draw).
  */
 export type ComponentSurface = "2d" | "3d";
 
@@ -38,6 +39,7 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "Light2DComponent", placement: "world", surface: null },
   { classId: "SkyboxComponent", placement: "world", surface: "3d" },
   { classId: "Text3DComponent", placement: "any", surface: "3d" },
+  { classId: "LayerComponent", placement: "world", surface: null },
   { classId: "AudioComponent", placement: "any", surface: null },
   { classId: "ParticleComponent", placement: "any", surface: null },
   { classId: "GlobalWaterVolumeComponent", placement: "world", surface: "3d" },

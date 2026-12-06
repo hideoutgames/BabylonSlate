@@ -21,6 +21,12 @@ describe("Class reference replacement", () => {
     expect(value.actors[0]!.classId).toBe("Hero");
   });
 
+  it("follows a Layer Component's Class", () => {
+    const value = { components: [{ id: "sign", classId: "LayerComponent", properties: { layerActorClassId: "Hero", layerAssetGuid: "" } }] };
+    expect(replaceClassAssetReferences(value, [{ ...hero, replacement }]).value.components[0]!.properties.layerActorClassId).toBe("NPC");
+    expect(replaceClassAssetReferences(value, [{ ...hero, replacement: null }]).value.components[0]!.properties.layerActorClassId).toBeNull();
+  });
+
   it("clears None while preserving valid actor and component identities", () => {
     const value = {
       actors: [{ id: "actor", classId: "Hero", components: [
