@@ -389,9 +389,13 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 
 Listen-server multiplayer is designed and deferred; nothing is built. Its decisions, scope and order live in [multiplayer-plan.md](multiplayer-plan.md).
 
+## HapticCLI (planned)
+
+A headless CLI (`haptic`), the shared authoring core (`@haptic/authoring`), the MCP server (`@haptic/mcp-server`) and the editor's opt-in external MCP endpoint are designed and deferred; nothing is built. The operation contract, command surface, live-editor coordination and order live in [cli-plan.md](cli-plan.md).
+
 ## Agents (planned)
 
-Coding agents inside the editor (a pinned Agents tab, agents on the user's computer or a paired one, a built-in on-device agent, per-device connections) are designed and deferred; nothing is built. The decisions, provider and App Store constraints and order live in [agents-plan.md](agents-plan.md).
+Coding agents inside the editor (an Agents workspace in two modes, agents on the user's computer or a paired one, a built-in on-device agent, per-device connections) are designed and deferred on top of [cli-plan.md](cli-plan.md); nothing is built. The decisions, provider and App Store constraints and order live in [agents-plan.md](agents-plan.md).
 
 ## Open work
 
