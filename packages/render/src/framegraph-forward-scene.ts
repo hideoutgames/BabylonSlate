@@ -911,6 +911,8 @@ export class ForwardSceneFrameGraph {
    */
   releaseResources(): void {
     if (this.disposed || this.pending) return;
+    // A view paused between a superseded replacement and the next (mid splitter drag) holds no replaced graph either.
+    this.releaseReplacedGraphs();
     this.releaseGraph();
   }
 

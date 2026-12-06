@@ -1270,6 +1270,51 @@ describe("a resized view with outlines", () => {
     close();
   });
 
+  it("holds nothing while paused for Play in the middle of a superseded drag, then resumes and presents at its new size", async () => {
+    const { options, engine, scene, effects, close, renderer } = await outlinedView();
+    const graph = (renderer as unknown as { graph: ForwardSceneFrameGraph }).graph;
+    const camera = scene.activeCamera!;
+    const live = () => ({
+      materials: scene.materials.length,
+      effects: Object.values(effects).filter((effect) => !effect.isDisposed).length,
+      reservations: managedRenderReservations(engine).reservedBytes,
+    });
+    // What a view paused with nothing in flight holds; its resumed graph is the one to compare against below.
+    // Release finishes asynchronously: read once the counts stop changing.
+    const settled = async () => {
+      let last = JSON.stringify(live());
+      await vi.waitFor(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const next = JSON.stringify(live());
+        const stable = next === last;
+        last = next;
+        expect(stable).toBe(true);
+      }, { timeout: 2000 });
+      return live();
+    };
+    renderer.releaseResources();
+    const paused = await settled();
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true });
+    // A drag: the replacement for its first size is superseded before it prepares, so it hands its retain on.
+    options.renderWidth = 96; options.renderHeight = 72;
+    let superseded = false;
+    const first = graph.prepare(camera, () => { if (superseded) throw new Error("superseded by the next size"); });
+    superseded = true;
+    await expect(first).rejects.toThrow("superseded");
+    // Play opens and pauses the view before the next size prepares.
+    renderer.releaseResources();
+    await vi.waitFor(() => expect(live()).toEqual(paused), { timeout: 2000 });
+    // Play stops: the view prepares again at its current size and presents.
+    options.renderWidth = 112; options.renderHeight = 84;
+    expect(renderer.render()).toMatchObject({ rendered: false });
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ path: "frameGraph", rendered: true, readyForPresentation: true });
+    expect(renderer.taskNames()).toContain("Shared outlines");
+    expect(engine.getRenderWidth(true)).toBe(112);
+    close();
+  });
+
   it("returns its live Materials, Effects, textures and render reservations to their baseline after repeated resizes", async () => {
     const { engine, scene, effects, resize, close } = await outlinedView();
     const live = () => ({
