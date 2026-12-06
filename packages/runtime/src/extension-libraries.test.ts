@@ -14,6 +14,7 @@ function library(libraryName: string, modules: Record<string, string>, entry = O
     label: libraryName[0]!.toUpperCase() + libraryName.slice(1),
     settings,
     assets,
+    classes: [],
     bundle: { entry, modules: Object.entries(modules).map(([path, code]) => ({ path, code, imports: imports[path] ?? {} })) },
   };
 }

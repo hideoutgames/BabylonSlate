@@ -499,9 +499,10 @@ function validatePinTyping(
           (!literalPin || interfaceOutput)
         ) {
           const liveRef = pin.type.kind === "objectRef" || pin.type.kind === "delegate";
+          const mustBeSet = (catalogPin ?? pin).mustBeSet === true;
           out.push(
             diagnostic({
-              severity: requiresReference || liveRef || interfaceOutput ? "error" : "warning",
+              severity: requiresReference || liveRef || interfaceOutput || mustBeSet ? "error" : "warning",
               code: "pin.missing_input",
               message: `Required input "${humanizePropertyLabel(pin.name)}" is not connected`,
               assetGuid: ctx.assetGuid,
@@ -1540,6 +1541,15 @@ export const EXTENSION_NODE_TYPE_PREFIX = "extension.";
 
 export function extensionNodeTypeId(extensionGuid: string, nodeId: string): string {
   return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${nodeId}`;
+}
+
+/**
+ * The internal node inside an extension class function's graph:
+ * `extension.<extensionGuid>.<classId>.<functionId>`. It never clashes with
+ * `extensionNodeTypeId`, whose node ids cannot contain a dot.
+ */
+export function extensionClassFunctionNodeTypeId(extensionGuid: string, classId: string, functionId: string): string {
+  return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${classId}.${functionId}`;
 }
 
 /** An extension node whose definition is not registered: its extension is disabled, Editor Only or gone. */

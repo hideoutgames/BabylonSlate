@@ -501,7 +501,7 @@ describe("collectAndExportGame", () => {
     const graph = { graphType: "dialogue", entries: { start: 0 }, source: "\"use strict\";\nreturn { nodes: [], run: async () => \"compiled graph\" };" };
     const library = {
       extensionGuid: "talk", libraryName: "talk", label: "Talk", settings: {},
-      assets: [{ guid: "intro-guid", name: "Intro", type: "dialogue", values: { mood: "calm" }, graph }],
+      assets: [{ guid: "intro-guid", name: "Intro", type: "dialogue", values: { mood: "calm" }, graph }], classes: [],
       bundle: { entry: "game.js", modules: [{ path: "game.js", code: "exports.ready = true;", imports: {} }] },
     };
     const result = await collectAndExportGame({

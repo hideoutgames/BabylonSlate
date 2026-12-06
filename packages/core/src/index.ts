@@ -73,6 +73,7 @@ export * from "./print-hud";
 export * from "./trace";
 export * from "./map-default";
 export * from "./fnv1a";
+export * from "./js-ident";
 export * from "./graph-cycle";
 export * from "./node-graph-core";
 export * from "./graph-reroute";

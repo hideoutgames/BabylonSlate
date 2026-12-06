@@ -74,6 +74,61 @@ describe("Extension fields", () => {
     expect(normalizeExtensionContributions({ nodes: [] })).toEqual({});
   });
 
+  it("normalize every pin form, naming the extension's own enums and asset types, and read the normalized form back", () => {
+    const raw = {
+      assetTypes: [
+        { id: "dialogue", title: "Dialogue", editorOnly: false, sections: [{ id: "s", title: "S", fields: [{ id: "x", label: "X", type: "text" }] }] },
+        { id: "notes", title: "Notes", sections: [{ id: "s", title: "S", fields: [{ id: "x", label: "X", type: "text" }] }] },
+      ],
+      enums: [{ id: "dialogueState", displayName: "Dialogue State", members: [{ name: "Idle" }] }],
+      nodes: [{ id: "n", title: "N", call: "f", inputs: [
+        { id: "player", name: "Player", type: "object", class: "DialoguePlayer" },
+        { id: "dialogue", name: "Dialogue", type: "asset", assetType: "dialogue" },
+        { id: "texture", name: "Texture", type: "asset", assetType: "Texture" },
+        { id: "state", name: "State", type: "enum", enum: "dialogueState" },
+        { id: "mode", name: "Mode", type: "enum", enum: "engine:collisionChannel" },
+        { id: "lines", name: "Lines", type: "array", of: "string" },
+        { id: "states", name: "States", type: "array", of: { type: "enum", enum: "dialogueState" } },
+        { id: "players", name: "Players", type: "array", of: { type: "object", class: "Actor" } },
+        { id: "dialogues", name: "Dialogues", type: "array", of: { type: "asset", assetType: "dialogue" } },
+      ] }],
+    };
+    const contributes = normalizeExtensionContributions(raw);
+    expect(contributes.nodes?.[0]?.inputs.map((pin) => [pin.id, pin.type])).toEqual([
+      ["player", { kind: "object", class: "DialoguePlayer" }],
+      ["dialogue", { kind: "asset", assetType: "dialogue" }],
+      ["texture", { kind: "asset", assetType: "Texture" }],
+      ["state", { kind: "enum", enum: "dialogueState" }],
+      ["mode", { kind: "enum", enum: "engine:collisionChannel" }],
+      ["lines", { kind: "array", of: "string" }],
+      ["states", { kind: "array", of: { kind: "enum", enum: "dialogueState" } }],
+      ["players", { kind: "array", of: { kind: "object", class: "Actor" } }],
+      ["dialogues", { kind: "array", of: { kind: "asset", assetType: "dialogue" } }],
+    ]);
+    // Saved manifests hold the normalized form.
+    const manifest = { ...createDefaultExtensionSettings({ extensionGuid: "dialogue", displayName: "Dialogue" }), contributes };
+    expect(decodeExtensionSettings(encodeExtensionSettings(manifest)).contributes).toEqual(contributes);
+  });
+
+  it.each([
+    ["an unknown type", { type: "actor" }, "Node n pin p has an unknown type: actor. Use a built-in pin type, object, asset, enum or array."],
+    ["an object without a class", { type: "object" }, "Node n pin p needs a class."],
+    ["an asset without an assetType", { type: "asset" }, "Node n pin p needs an assetType."],
+    ["an enum without an enum", { type: "enum", enum: " " }, "Node n pin p needs an enum."],
+    ["an array of arrays", { type: "array", of: { type: "array", of: "string" } }, "Node n pin p: an array cannot hold arrays."],
+    ["an array of array by name", { type: "array", of: "array" }, "Node n pin p: an array cannot hold arrays."],
+    ["an array item without its class", { type: "array", of: { type: "object" } }, "Node n pin p needs a class."],
+    ["an Editor Only asset type of its own", { type: "asset", assetType: "notes" }, "Node n pin p names the asset type notes, which is Editor Only and never reaches games."],
+    ["an enum that is neither its own nor a guid", { type: "enum", enum: "mood" }, "Node n pin p names an unknown enum: mood."],
+    ["a default on an enum input", { type: "enum", enum: "state", default: "Idle" }, "Node n input p has a default that does not match its type."],
+  ])("reject a node pin with %s", (_name, type, message) => {
+    expect(() => normalizeExtensionContributions({
+      assetTypes: [{ id: "notes", title: "Notes", sections: [{ id: "s", title: "S", fields: [{ id: "x", label: "X", type: "text" }] }] }],
+      enums: [{ id: "state", displayName: "State", members: [{ name: "Idle" }] }],
+      nodes: [{ id: "n", title: "N", call: "f", inputs: [{ id: "p", name: "P", ...type }] }],
+    })).toThrow(message);
+  });
+
   it.each([
     ["a call that is not an identifier", { id: "n", title: "N", call: "a.b" }, /must name a game library export/],
     ["a pure latent node", { id: "n", title: "N", call: "f", pure: true, latent: true, outputs: [{ id: "o", name: "O", type: "int" }] }, /both pure and latent/],

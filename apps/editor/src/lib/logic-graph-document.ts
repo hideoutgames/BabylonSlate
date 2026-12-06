@@ -412,7 +412,7 @@ export function classGraphFromHeaderPayload(
       const name = (entry as { name?: unknown }).name;
       const id = headerMemberId(entry);
       if (typeof name !== "string" || !name || !id) continue;
-      const { typeId, typeClassId, container, keyTypeId, keyTypeClassId, loading, unit, exposeOnSpawn, defaultValue } =
+      const { typeId, typeClassId, container, keyTypeId, keyTypeClassId, loading, unit, exposeOnSpawn, required, defaultValue } =
         entry as Record<string, unknown>;
       const member: GraphClassMember = {
         id,
@@ -434,6 +434,7 @@ export function classGraphFromHeaderPayload(
       // A closed Class's spawn nodes show its Expose On Spawn inputs, with their defaults.
       if (exposeOnSpawn === true) {
         member.exposeOnSpawn = true;
+        if (required === true) member.required = true;
         if (defaultValue !== undefined) member.defaultValue = defaultValue;
       }
       const variableUnit = declaredValueUnit(member.typeId, unit);
@@ -480,6 +481,8 @@ export function classGraphFromHeaderPayload(
         (entry as { category?: unknown }).category,
       );
       if (dispatcherCategory) dispatcher.category = dispatcherCategory;
+      // Game code fires it, so a closed Class's graphs still Bind but never Call.
+      if ((entry as { external?: unknown }).external === true) dispatcher.external = true;
       members.push(dispatcher);
     }
   }

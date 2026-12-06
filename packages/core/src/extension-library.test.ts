@@ -1,12 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { extensionHostModule, loadExtensionGameLibraries, type ExtensionCompiledGraph, type ExtensionGameLibrary } from "./extension-library";
+import { extensionGeneratedGuid, extensionHostModule, loadExtensionGameLibraries, type ExtensionCompiledGraph, type ExtensionGameLibrary } from "./extension-library";
 
 function library(libraryName: string, code: string): ExtensionGameLibrary {
   return {
     extensionGuid: `${libraryName}-guid`, libraryName, label: libraryName, settings: {}, assets: [],
-    bundle: { entry: "game.js", modules: [{ path: "game.js", code, imports: {} }] },
+    classes: [], bundle: { entry: "game.js", modules: [{ path: "game.js", code, imports: {} }] },
   };
 }
+
+describe("extensionGeneratedGuid", () => {
+  const extensionGuid = "a1e00000-0000-4000-8000-000000000003";
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  it("gives the same UUID-shaped guid for the same extension, kind and id", () => {
+    const guid = extensionGeneratedGuid(extensionGuid, "class", "DialoguePlayer");
+    expect(guid).toMatch(UUID);
+    expect(extensionGeneratedGuid(extensionGuid, "class", "DialoguePlayer")).toBe(guid);
+    // Saved references hold these guids, so the scheme must not drift.
+    expect(extensionGeneratedGuid("x", "enum", "y")).toBe("f4678e2d-4cc7-5090-88d8-8517b7cbddc2");
+  });
+
+  it("gives different guids when the extension, kind or id differs", () => {
+    const guids = [
+      extensionGeneratedGuid(extensionGuid, "class", "dialogueState"),
+      extensionGeneratedGuid(extensionGuid, "enum", "dialogueState"),
+      extensionGeneratedGuid(extensionGuid, "enum", "dialogueStates"),
+      extensionGeneratedGuid("a1e00000-0000-4000-8000-000000000004", "enum", "dialogueState"),
+    ];
+    for (const guid of guids) expect(guid).toMatch(UUID);
+    expect(new Set(guids).size).toBe(guids.length);
+  });
+});
 
 describe("loadExtensionGameLibraries", () => {
   it("lets a library read the libraries before it but not replace, add or change them", () => {

@@ -54,6 +54,23 @@ export function extensionContentRootId(extensionGuid: string): string {
   return `extension:${extensionGuid}`;
 }
 
+const EXTENSION_GENERATED_ROOT_PREFIX = "extension-generated:";
+
+/**
+ * `extension-generated:<extensionGuid>`, the read-only root holding the Class
+ * and Enum assets generated from an extension's `contributes.classes` and
+ * `contributes.enums`. Never `extension:<guid>`, so the Content Browser, which
+ * lists only those, never shows it.
+ */
+export function extensionGeneratedContentRootId(extensionGuid: string): string {
+  return `${EXTENSION_GENERATED_ROOT_PREFIX}${extensionGuid}`;
+}
+
+/** Whether a content root id names an extension's generated root. */
+export function isExtensionGeneratedRootId(id: string): boolean {
+  return id.startsWith(EXTENSION_GENERATED_ROOT_PREFIX) && id.length > EXTENSION_GENERATED_ROOT_PREFIX.length;
+}
+
 export function extensionContentRoot(options: {
   extensionGuid: string;
   pathPrefix: string;

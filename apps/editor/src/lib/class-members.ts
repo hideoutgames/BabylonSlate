@@ -677,7 +677,11 @@ export function patchClassMember(
     }
     if ("pure" in patch && patch.pure !== true) delete next.pure;
     // Off is the absence of the property.
-    if ("exposeOnSpawn" in patch && patch.exposeOnSpawn !== true) delete next.exposeOnSpawn;
+    // Required belongs to Expose On Spawn, so it goes with it.
+    if ("exposeOnSpawn" in patch && patch.exposeOnSpawn !== true) {
+      delete next.exposeOnSpawn;
+      delete next.required;
+    }
     // Soft is the absence of the property.
     if ("loading" in patch && patch.loading !== "hard") delete next.loading;
     if ("unit" in patch && !patch.unit) delete next.unit;

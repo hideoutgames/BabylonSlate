@@ -74,6 +74,8 @@ export * from "./plugin-package";
 export * from "./plugin-settings";
 export * from "./engine-content";
 export * from "./extension-fields";
+export * from "./extension-classes";
+export * from "./extension-pin-types";
 export * from "./extension-graph-types";
 export * from "./extension-graph";
 export * from "./extension-graph-compile";

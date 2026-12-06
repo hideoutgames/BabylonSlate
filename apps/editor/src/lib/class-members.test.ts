@@ -1363,10 +1363,12 @@ describe("droppedRowsNotice", () => {
 describe("patchClassMember Expose On Spawn", () => {
   it("stores Expose On Spawn only while it is on", () => {
     const graph = addClassMember(emptyGraph(), "variable", "Label", () => "var-label");
-    const on = patchClassMember(graph, "var-label", { exposeOnSpawn: true });
-    expect(on.members?.[0]?.exposeOnSpawn).toBe(true);
+    const on = patchClassMember(graph, "var-label", { exposeOnSpawn: true, required: true });
+    expect(on.members?.[0]).toMatchObject({ exposeOnSpawn: true, required: true });
+    // Required belongs to Expose On Spawn, so turning it off drops both.
     const off = patchClassMember(on, "var-label", { exposeOnSpawn: undefined });
     expect(off.members?.[0]).not.toHaveProperty("exposeOnSpawn");
+    expect(off.members?.[0]).not.toHaveProperty("required");
   });
 });
 

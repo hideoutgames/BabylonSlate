@@ -24,6 +24,10 @@ export interface ExtensionGraphDataPin {
   default?: string | number | boolean;
 }
 
+/** Node roles a graph node's header can take, matching the engine graphs' header colours by role. */
+export const EXTENSION_GRAPH_NODE_ROLES = ["event", "function", "pure", "flow", "variable", "latent", "debug", "call-parent"] as const;
+export type ExtensionGraphNodeRole = (typeof EXTENSION_GRAPH_NODE_ROLES)[number];
+
 /** A node of an extension graph type; its game function is the library export `call`. */
 export interface ExtensionGraphNodeContribution {
   id: string;
@@ -31,8 +35,13 @@ export interface ExtensionGraphNodeContribution {
   category: string;
   description?: string;
   keywords: string[];
-  /** Header colour, `#rgb` or `#rrggbb`. */
+  /**
+   * Header colour, `#rgb` or `#rrggbb`. The manifest key `color` also takes a
+   * role name, which normalises to `role` instead; never both.
+   */
   color?: string;
+  /** Header coloured like engine nodes of this role. */
+  role?: ExtensionGraphNodeRole;
   iconKey?: string;
   /** Add Node search weight, 0..9. */
   weight: number;
@@ -112,6 +121,20 @@ function color(value: unknown, what: string): string {
   const hex = text(value, what);
   if (!HEX_COLOR.test(hex)) throw new Error(`${what} must be a hex colour such as #3a7 or #33aa77.`);
   return hex;
+}
+
+/**
+ * A node's manifest `color`: a hex colour, or a role name. A normalised
+ * manifest holds the role as `role`, which reads back the same way.
+ */
+function nodeColor(raw: Record<string, unknown>, where: string): { color: string } | { role: ExtensionGraphNodeRole } | Record<string, never> {
+  const value = raw.color !== undefined ? raw.color : raw.role;
+  if (value === undefined) return {};
+  if (typeof value === "string" && HEX_COLOR.test(value.trim())) return { color: value.trim() };
+  if (typeof value === "string" && (EXTENSION_GRAPH_NODE_ROLES as readonly string[]).includes(value.trim())) {
+    return { role: value.trim() as ExtensionGraphNodeRole };
+  }
+  throw new Error(`${where} color must be a hex colour such as #3a7 or #33aa77, or a node role: event, function, pure, flow, variable, latent, debug or call-parent.`);
 }
 
 function normalizePinType(value: unknown, graph: string): ExtensionGraphPinType {
@@ -204,7 +227,7 @@ function normalizeNode(value: unknown, typeId: string, typeName: string, pinType
     category: optionalText(raw.category) ?? typeName,
     ...(optionalText(raw.description) ? { description: optionalText(raw.description) } : {}),
     keywords,
-    ...(raw.color !== undefined ? { color: color(raw.color, `${where} color`) } : {}),
+    ...nodeColor(raw, where),
     ...(optionalText(raw.iconKey) ? { iconKey: optionalText(raw.iconKey) } : {}),
     weight, entry, pure, latent,
     ...(call !== undefined ? { call } : {}),

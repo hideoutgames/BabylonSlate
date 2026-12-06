@@ -1,13 +1,14 @@
-import type { ExtensionDescriptor, ExtensionNodeContribution, ExtensionNodePinType } from "@haptic/assets";
+import { extensionPinTypeSpec, type ExtensionDescriptor, type ExtensionNodeContribution, type ExtensionNodePin } from "@haptic/assets";
 import {
-  BOOL, COLOR, EXEC, FLOAT, INT, QUAT, ROTATOR, STRING, TRANSFORM, VEC2, VEC3, VEC4,
-  extensionNodeTypeId, pin, type NodeDefinition, type NodeRegistry, type PinType,
+  EXEC, extensionNodeTypeId, pin, pinTypeForVariable, type NodeDefinition, type NodeRegistry, type PinType,
 } from "@haptic/scripting";
 
-const PIN_TYPES: Readonly<Record<ExtensionNodePinType, PinType>> = {
-  bool: BOOL, int: INT, float: FLOAT, string: STRING, vec2: VEC2, vec3: VEC3, vec4: VEC4,
-  rotator: ROTATOR, quat: QUAT, transform: TRANSFORM, color: COLOR,
-};
+/** The graph pin type of an extension pin: own asset types and enums resolve against the extension. */
+function pinTypeOf(extension: ExtensionDescriptor, extensionPin: ExtensionNodePin): PinType {
+  return pinTypeForVariable(extensionPinTypeSpec(extensionPin.type, {
+    extensionGuid: extension.extensionGuid, contributes: extension.settings.contributes,
+  }));
+}
 
 /**
  * Module-scope helper every extension node calls through: a missing library
@@ -25,8 +26,8 @@ function nodeDefinition(extension: ExtensionDescriptor, node: ExtensionNodeContr
   const callWith = (ctx: Parameters<NodeDefinition["codegen"]>[0]) =>
     `${callee}(${node.inputs.map((input) => ctx.input(input.id)).join(", ")})`;
   const dataPins = [
-    ...node.inputs.map((input) => pin(input.id, input.name, "in", PIN_TYPES[input.type], "data", true, input.default)),
-    ...node.outputs.map((output) => pin(output.id, output.name, "out", PIN_TYPES[output.type])),
+    ...node.inputs.map((input) => pin(input.id, input.name, "in", pinTypeOf(extension, input), "data", true, input.default)),
+    ...node.outputs.map((output) => pin(output.id, output.name, "out", pinTypeOf(extension, output))),
   ];
   return {
     id: extensionNodeTypeId(extension.extensionGuid, node.id),
@@ -81,7 +82,9 @@ export function syncExtensionNodes(registry: NodeRegistry, extensions: readonly 
   for (const definition of definitions) registry.register(definition);
   registeredIds.set(registry, definitions.map((definition) => definition.id));
   fingerprint = JSON.stringify(extensions.filter((extension) => extensionNodeDefinitions(extension).length > 0).map((extension) => [
+    // Pins name the extension's own asset types and enums.
     extension.extensionGuid, extension.settings.libraryName, extension.settings.displayName, extension.settings.contributes.nodes,
+    extension.settings.contributes.assetTypes, extension.settings.contributes.enums,
   ]));
 }
 
