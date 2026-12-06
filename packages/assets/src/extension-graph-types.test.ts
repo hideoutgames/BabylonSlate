@@ -97,6 +97,8 @@ describe("asset types that declare a graph", () => {
     const contributions = normalizeExtensionContributions({ graphTypes: graphType(), assetTypes: [{ id: "dialogue", title: "Dialogue", graph: "dialogue" }] });
     expect(contributions.assetTypes).toEqual([{ id: "dialogue", title: "Dialogue", editorOnly: false, sections: [], graph: "dialogue" }]);
     expect(contributions.graphTypes?.map((type) => type.id)).toEqual(["dialogue"]);
+    // Saved manifests hold the normalized form, which reads back unchanged.
+    expect(normalizeExtensionContributions(JSON.parse(JSON.stringify(contributions)))).toEqual(contributions);
   });
 
   it.each([

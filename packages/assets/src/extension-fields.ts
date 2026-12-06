@@ -439,7 +439,7 @@ function normalizeMenus(value: unknown): ExtensionMenuContribution[] | undefined
 
 /** Sections of one form (`what`: "Extension settings", "Asset type x"); field ids are unique across all of them. */
 function normalizeSections(value: unknown, what: string): ExtensionSettingsSection[] {
-  if (!Array.isArray(value) || value.length === 0) throw new Error(`${what} need at least one section.`);
+  if (!Array.isArray(value) || value.length === 0) throw new Error(`${what} needs at least one section.`);
   const sectionIds = new Set<string>();
   const sections = value.map((entry, index): ExtensionSettingsSection => {
     const section = record(entry, `${what} section ${index + 1}`);
@@ -467,7 +467,9 @@ function normalizeAssetTypes(value: unknown): ExtensionAssetTypeContribution[] |
     if (id === EXTENSION_GRAPH_PAYLOAD_KEY) throw new Error(`Asset type id ${EXTENSION_GRAPH_PAYLOAD_KEY} is reserved.`);
     const graph = optionalText(raw.graph);
     if (graph && raw.editorOnly === true) throw new Error(`Asset type ${id} declares a graph, which reaches games, so it cannot be Editor Only.`);
-    const sections = graph && raw.sections === undefined ? [] : normalizeSections(raw.sections, `Asset type ${id}`);
+    // A graph asset may have no fields: no sections, or the empty list its normalized form holds.
+    const noSections = raw.sections === undefined || (Array.isArray(raw.sections) && raw.sections.length === 0);
+    const sections = graph && noSections ? [] : normalizeSections(raw.sections, `Asset type ${id}`);
     if (graph && extensionSectionFields(sections).some((field) => field.id === EXTENSION_GRAPH_PAYLOAD_KEY)) {
       throw new Error(`Asset type ${id} declares a graph, so no field may use the id ${EXTENSION_GRAPH_PAYLOAD_KEY}.`);
     }
