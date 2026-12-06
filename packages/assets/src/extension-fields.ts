@@ -275,7 +275,8 @@ function normalizeField(value: unknown, inList: boolean, item?: { id: string; la
       if (fallback !== undefined && !Array.isArray(fallback)) throw wrongDefault();
       const items = (fallback as unknown[] | undefined) ?? [];
       if (!items.every((entry) => listItemMatches(of, entry))) throw wrongDefault();
-      if (items.length < (minItems ?? 0) || items.length > (maxItems ?? Infinity)) {
+      // Without a default, the list starts with `minItems` items of defaults.
+      if (fallback !== undefined && (items.length < (minItems ?? 0) || items.length > (maxItems ?? Infinity))) {
         throw new Error(`Field ${id} has a default of ${items.length} items, outside its minItems and maxItems.`);
       }
       const field: Extract<ExtensionField, { type: "list" }> = { ...base, type, of, default: [],
@@ -290,8 +291,18 @@ function normalizeField(value: unknown, inList: boolean, item?: { id: string; la
   }
 }
 
-/** A list's `item` (one value per item) or `fields` (an object per item, with a stable `id`). */
+/**
+ * A list's `item` (one value per item) or `fields` (an object per item, with a
+ * stable `id`). The normalized `of` is read too, so a saved manifest, which
+ * holds normalized contributions, reads back unchanged.
+ */
 function normalizeListItems(raw: Record<string, unknown>, id: string): ExtensionListItems {
+  if (raw.of !== undefined && raw.item === undefined && raw.fields === undefined) {
+    const of = record(raw.of, `Field ${id} of`);
+    if (of.kind === "value") return normalizeListItems({ item: of.field }, id);
+    if (of.kind === "struct") return normalizeListItems({ fields: of.fields, labelField: of.labelField }, id);
+    throw new Error(`Field ${id} of.kind must be value or struct.`);
+  }
   if ((raw.item === undefined) === (raw.fields === undefined)) throw new Error(`Field ${id} needs either item or fields.`);
   if (raw.item !== undefined) return { kind: "value", field: normalizeField(raw.item, true, { id: "value", label: "Item" }) };
   if (!Array.isArray(raw.fields) || raw.fields.length === 0) throw new Error(`Field ${id} fields must be a list of at least one field.`);

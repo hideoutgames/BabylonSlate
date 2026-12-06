@@ -331,4 +331,23 @@ describe("createExtensionAsset", () => {
     expect(asset.header.name).toBe("Rain Storm");
     expect(asset.header.payload).toEqual({ rain: 2, kind: "drizzle" });
   });
+
+  it("starts an asset of a graph type with its fields' defaults and an empty graph", async () => {
+    const registry = await registryWith([]);
+    const [type] = extensionAssetTypes([{
+      extensionGuid: "dialogue", folderName: "dialogue", folderPath: "extensions/dialogue", settingsPath: "extensions/dialogue/extension.json",
+      contentPath: "extensions/dialogue/assets", source: "project", readOnly: false,
+      settings: { ...createExtensionSettings("Dialogue", "dialogue"), contributes: { assetTypes: [{
+        id: "dialogue", title: "Dialogue", editorOnly: false, graph: "dialogue",
+        sections: normalizeExtensionContributions({ assetTypes: [{ id: "d", title: "D", sections: [{ id: "main", title: "Main", fields: [
+          { id: "title", label: "Title", type: "text", default: "Intro" },
+        ] }] }] }).assetTypes![0]!.sections,
+      }], graphTypes: [{ id: "dialogue", displayName: "Dialogue", pinTypes: [], nodes: [] }] } },
+    }]);
+
+    const asset = await createExtensionAsset({ registry, rootId: projectContentRoot().id, folderRelative: "", type: type!, name: "Intro" });
+
+    expect(asset.header.type).toBe("extension.dialogue.dialogue.graph");
+    expect(asset.header.payload).toEqual({ title: "Intro", graph: { nodes: expect.any(Array), edges: [] } });
+  });
 });

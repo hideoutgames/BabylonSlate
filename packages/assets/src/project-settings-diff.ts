@@ -308,7 +308,7 @@ function formatExtensionField(field: ExtensionField | undefined, shown: unknown,
     return shown.map((channel) => typeof channel === "number" ? formatSettingNumber(channel) : formatDiffValue(channel)).join(", ");
   }
   if (field?.type === "list" && Array.isArray(shown)) return shown.length === 1 ? "1 Item" : `${shown.length} Items`;
-  if (field?.type === "custom") return shown === undefined ? "None" : JSON.stringify(shown);
+  if (field?.type === "custom") return shown === undefined || shown === null ? "None" : JSON.stringify(shown);
   if (typeof shown === "number") return field?.type === "number" && field.unit ? `${formatSettingNumber(shown)} ${field.unit}` : formatSettingNumber(shown);
   return formatDiffValue(shown);
 }

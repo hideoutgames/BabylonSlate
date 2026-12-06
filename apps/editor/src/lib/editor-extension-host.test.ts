@@ -370,4 +370,65 @@ describe("EditorExtensionHost", () => {
     expect(host.listCommands()).toEqual([]);
     expect(host.getDiagnostics()).toEqual([expect.objectContaining({ extensionId: "broken", phase: "dispose" })]);
   });
+
+  it("offers property editors and node bodies per extension from activation until unregistered, replaced or deactivated", async () => {
+    const { host } = fixture();
+    const changes = vi.fn();
+    host.subscribe(changes);
+    vi.stubGlobal("__extensionUi", {});
+    await host.activate(entry("dialogue", "index.js", `
+      export function activate(api) {
+        const Choices = () => null;
+        const Say = () => null;
+        api.ui.registerPropertyEditor("choices", Choices);
+        globalThis.__extensionUi.removeSay = api.ui.registerNodeBody("say", Say);
+        globalThis.__extensionUi.api = api;
+        globalThis.__extensionUi.Choices = Choices;
+        globalThis.__extensionUi.Say = Say;
+      }
+    `));
+    const ui = (globalThis as unknown as { __extensionUi: Record<string, unknown> }).__extensionUi;
+    const api = ui.api as EditorExtensionApi;
+    expect(host.propertyEditor("dialogue", "choices")).toBe(ui.Choices);
+    expect(host.nodeBody("dialogue", "say")).toBe(ui.Say);
+    // Ids are scoped to the extension that registered them.
+    expect(host.propertyEditor("other", "choices")).toBeUndefined();
+    expect(host.propertyEditor("dialogue", "say")).toBeUndefined();
+    const activated = host.uiRevision;
+    expect(activated).toBeGreaterThan(0);
+
+    const Late = () => null;
+    const removeLate = api.ui.registerPropertyEditor("late", Late);
+    expect(host.propertyEditor("dialogue", "late")).toBe(Late);
+    expect(host.uiRevision).toBe(activated + 1);
+    expect(() => api.ui.registerPropertyEditor("late", () => null)).toThrow("Duplicate property editor: late. Call the function the first registration returned to remove it first.");
+    expect(() => api.ui.registerNodeBody(" ", () => null)).toThrow("ui.registerNodeBody needs a node body id: a non-empty string.");
+    expect(() => api.ui.registerPropertyEditor("broken", "Choices" as never)).toThrow(`ui.registerPropertyEditor("broken") needs a React component (a function or class).`);
+    removeLate();
+    removeLate();
+    expect(host.propertyEditor("dialogue", "late")).toBeUndefined();
+    expect(host.uiRevision).toBe(activated + 2);
+    (ui.removeSay as () => void)();
+    expect(host.nodeBody("dialogue", "say")).toBeUndefined();
+
+    changes.mockClear();
+    await host.deactivate("dialogue");
+    expect(host.propertyEditor("dialogue", "choices")).toBeUndefined();
+    expect(host.uiRevision).toBe(activated + 4);
+    expect(changes).toHaveBeenCalled();
+    // The old API is dead, and its unregister functions do nothing.
+    expect(() => api.ui.registerPropertyEditor("again", () => null)).toThrow("Extension dialogue is no longer active.");
+  });
+
+  it("offers nothing an extension registered before its activation failed", async () => {
+    const { host } = fixture();
+    expect(await host.activate(entry("dialogue", "index.js", `
+      export function activate(api) {
+        api.ui.registerPropertyEditor("choices", () => null);
+        api.ui.registerPropertyEditor("choices", () => null);
+      }
+    `))).toBe(false);
+    expect(host.propertyEditor("dialogue", "choices")).toBeUndefined();
+    expect(host.getDiagnostics()).toEqual([expect.objectContaining({ extensionId: "dialogue", phase: "activate", message: expect.stringContaining("Duplicate property editor: choices") })]);
+  });
 });
