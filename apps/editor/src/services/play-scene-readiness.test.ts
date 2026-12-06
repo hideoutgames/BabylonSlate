@@ -59,22 +59,23 @@ function playReadiness() {
   } as unknown as EngineHandle;
   const loading: Array<SceneLoadProgress | null> = [];
   const controls: ControlMessage[] = [];
-  const runtime = { notifySceneLayerLoadingPainted: vi.fn(), notifySceneLayerReady: vi.fn() };
+  const runtime = { notifySceneLayerLoadingPainted: vi.fn(), notifySceneLayerReady: vi.fn(), notifySceneLoadingPainted: vi.fn() };
+  const hostDiagnostics = { push: vi.fn() };
   const readiness = createPlaySceneReadiness({
     handle,
     options: { sceneAssetGuid: "world", scene: createDefaultScene(), onSceneLoading: (state) => loading.push(state) } as PlaySessionOptions,
     sources: { sessionSourcesReady: Promise.resolve(), preparedScenes: new Map(), preparedSceneReverbs: new Map() } as unknown as PlaySourceTracker,
-    hostDiagnostics: { push: vi.fn() } as unknown as SessionDiagnosticAggregator,
+    hostDiagnostics: hostDiagnostics as unknown as SessionDiagnosticAggregator,
     worker: () => ({ postControl: (control: ControlMessage) => controls.push(control) }) as unknown as GameWorkerHost,
     runtime: () => runtime as never,
   });
   const fireEndFrame = () => { for (const callback of [...endFrame]) callback(); };
-  return { scheduler, readiness, loading, controls, runtime, layerFrame, fireEndFrame, endFrame };
+  return { scheduler, readiness, loading, controls, runtime, layerFrame, fireEndFrame, endFrame, hostDiagnostics };
 }
 
 describe("Play Scene readiness", () => {
   it("keeps the game drawing while a Scene Layer spawned mid-game loads, and acknowledges its paint after an engine frame", async () => {
-    const { scheduler, readiness, loading, controls, runtime, layerFrame, fireEndFrame } = playReadiness();
+    const { scheduler, readiness, loading, controls, runtime, layerFrame, fireEndFrame, hostDiagnostics } = playReadiness();
     readiness.receive({ type: "sceneLayerLoading", layerId: "hud", layerLoadId: 1, assetGuid: "hud-scene" });
     expect(loading.at(-1)).toEqual({ sceneAssetGuid: "hud-scene", sceneLoadId: 1, layerId: "hud", layerLoadId: 1, phase: "Preparing Scene", progress: 0 });
     // No loading obstruction: ordinary game frames keep presenting.
@@ -89,17 +90,20 @@ describe("Play Scene readiness", () => {
     layerFrame.resolve();
     await vi.waitFor(() => expect(controls).toContainEqual({ type: "sceneLayerReady", layerId: "hud", layerLoadId: 1 }));
     expect(loading.at(-1)).toBeNull();
+    expect(hostDiagnostics.push).not.toHaveBeenCalled();
     readiness.dispose();
   });
 
   it("acknowledges a Change Scene's paint without an engine frame once two animation frames pass, as paused Play draws none", async () => {
-    const { scheduler, readiness, controls, endFrame } = playReadiness();
+    const { scheduler, readiness, controls, runtime, endFrame, hostDiagnostics } = playReadiness();
     readiness.receive({ type: "sceneLoading", sceneAssetGuid: "next", sceneLoadId: 2 });
     expect(scheduler.shouldRender()).toBe(true);
     flushAnimationFrame();
     flushAnimationFrame();
     await vi.waitFor(() => expect(controls).toContainEqual({ type: "sceneLoadingPainted", sceneAssetGuid: "next", sceneLoadId: 2 }));
+    expect(runtime.notifySceneLoadingPainted).toHaveBeenCalledWith("next", 2);
     expect(endFrame.size).toBe(0);
+    expect(hostDiagnostics.push).not.toHaveBeenCalled();
     readiness.dispose();
   });
 });
