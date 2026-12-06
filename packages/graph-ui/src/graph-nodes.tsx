@@ -777,8 +777,8 @@ const PinNode = memo(function PinNode({ id, data, type, selected }: NodeProps<Ca
               <PinHandle nodeId={id} pin={input} pending={false} hasError={false} connected />
             </div>
           ) : null}
+          {/* No kind icon: the input pin's Pose or Frame glyph already shows it. */}
           <div className="anim-state-node-title">
-            <NodeKindIcon kind={kind} className="size-4" />
             <span>{title}</span>
           </div>
         </div>

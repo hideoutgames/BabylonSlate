@@ -8,9 +8,9 @@ A 3D or 2D world: the actors you place, plus settings for the environment, physi
 
 ## Create
 
-In the **Content Browser**, choose **New Asset > World > Scene**. A new Scene is 3D. It starts with an empty Actor, a skybox, a directional light and a camera that is set as the Default Camera.
+In the **Content Browser**, choose **New Asset > World > Scene**. A new Scene is 3D and empty: the **Outliner** has no actors, there is no sky, light or Default Camera, and the **Environment** colour is black. Add actors from **Place Actors**.
 
-The **Basic 2D** starter on the Homepage begins with a 2D Scene that holds only a camera.
+The **Basic 3D** starter on the Homepage begins with a Scene that holds an empty Actor, a skybox, a directional light and a camera set as the Default Camera. The **Basic 2D** starter begins with a 2D Scene that holds only a camera. The **Blank** starter's Scene is empty, like a new one.
 
 ## Editor
 

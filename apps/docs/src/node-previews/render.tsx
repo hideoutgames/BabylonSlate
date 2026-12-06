@@ -31,7 +31,13 @@ import {
   pinsForMaterialNode,
   type MaterialDomain,
 } from "@haptic/shader-graph";
-import { hydrateParticleGraphForEditor, newParticleNodeProperties, PARTICLE_CATALOG } from "@haptic/particle-graph";
+import {
+  hydrateParticleGraphForEditor,
+  newParticleNodeProperties,
+  PARTICLE_CATALOG,
+  particleNodeAngleUnit,
+  particleNodeDefinitionFor,
+} from "@haptic/particle-graph";
 import {
   BT_COMPOSITE_CATALOG,
   BT_DECORATOR_CATALOG,
@@ -109,7 +115,8 @@ function renderScriptNode(def: ScriptNodeDefinition, pins: ReturnType<ScriptNode
     __nodeType: def.id,
     __category: def.category,
     __pure: def.pure ?? false,
-    __latent: def.latent ?? false,
+    // A latent node shown as a function (Spawn Actor) draws without the latent colour.
+    __latent: def.latent === true && def.showAsFunction !== true,
     __pins: pins,
   };
   if (def.developmentOnlyByDefault) data.developmentOnly = true;
@@ -161,7 +168,12 @@ function renderParticleNode(type: string): string {
 }
 
 function particlePreviews(previews: NodePreviews): void {
-  for (const def of PARTICLE_CATALOG) {
+  for (const entry of PARTICLE_CATALOG) {
+    // An angle pin is named in the unit a new node starts in, as drawn: Create Particle's Angle is in degrees.
+    const properties = newParticleNodeProperties(entry.type);
+    const def = particleNodeAngleUnit(entry.type, properties)
+      ? (particleNodeDefinitionFor({ type: entry.type, properties }) ?? entry)
+      : entry;
     const pins = [
       ...(def.inputs ?? []).map((pin) => ({ ...pin, direction: "in" })),
       ...(def.outputs ?? []).map((pin) => ({ ...pin, direction: "out" })),

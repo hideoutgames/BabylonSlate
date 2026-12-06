@@ -28,6 +28,22 @@ describe("runtime layout ownership", () => {
     expect(b.child.transform.position.x).not.toBe(9);
   });
 
+  it("keeps the rest of a slotted pose's design when only its Z (the Z-Order) is written", () => {
+    const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
+    const layout = new SceneLayerLayout();
+    const a = row(world, "layer-a", "a", 7);
+    layout.update("layer-a", world.getActors(), 100);
+    const laidOutX = a.child.transform.position.x;
+    expect(laidOutX).not.toBe(7);
+    a.child.transform.position.z = -5;
+    layout.update("layer-a", world.getActors(), 100);
+    expect([a.child.transform.position.x, a.child.transform.position.z]).toEqual([laidOutX, -5]);
+    // Out of its slot, the child returns to its authored X and keeps the Z written.
+    a.box.destroyed = true; a.child.parentId = null;
+    layout.update("layer-a", world.getActors(), 100);
+    expect([a.child.transform.position.x, a.child.transform.position.z]).toEqual([7, -5]);
+  });
+
   it("arranges replacement objects even when their serialized source matches the previous instance", () => {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
     const layout = new SceneLayerLayout();

@@ -33,7 +33,7 @@ const UNARY: Readonly<Record<string, string>> = {
   radians: "math.radians", degrees: "math.degrees", sin: "math.sin", cos: "math.cos",
   tan: "math.tan", asin: "math.asin", acos: "math.acos", exp: "math.exp", exp2: "math.exp2",
   log: "math.log", log2: "math.log2", sqrt: "math.sqrt", inversesqrt: "math.inverseSqrt",
-  abs: "math.abs", sign: "math.sign", floor: "math.floor", ceil: "math.ceil", fract: "math.fract",
+  abs: "math.abs", sign: "math.sign", floor: "math.floor", ceil: "math.ceil", fract: "math.fract", trunc: "math.truncate",
   normalize: "vector.normalize", length: "vector.length",
 };
 const BINARY: Readonly<Record<string, string>> = { "+": "math.add", "-": "math.subtract", "*": "math.multiply", "/": "math.divide" };

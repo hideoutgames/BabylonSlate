@@ -90,6 +90,7 @@ import { useOpenDocumentationPage } from "../lib/documentation-tab";
 import { DOCUMENTATION_HOME } from "../lib/documentation-targets";
 import { ProjectIdentityMark } from "./project-identity-mark";
 import { DocumentSwitcher } from "./document-switcher";
+import { DocumentTitle, documentTooltip, useDocumentLock } from "./document-title";
 import {
   useActiveDocumentState,
   useCompileState,
@@ -172,6 +173,42 @@ interface SortableTabProps {
   onClose: () => void;
 }
 
+/**
+ * A tab's select button: type icon, name (cut with an ellipsis in a
+ * fixed-width tab), unsaved "*", lock glyph, and the name, type and lock
+ * holder as its tooltip. Only it re-renders when the document's lock changes.
+ */
+function DocumentTabLabel({
+  doc,
+  icon,
+  active,
+  onSelect,
+  children,
+}: {
+  doc: OpenDocument;
+  icon: ReactNode;
+  active: boolean;
+  onSelect: () => void;
+  children?: ReactNode;
+}) {
+  const lock = useDocumentLock(doc.ref);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      data-testid={active ? "document-tab-active" : "document-tab-select"}
+      className="chrome-tab-label"
+      aria-current={active ? "page" : undefined}
+      title={documentTooltip(doc.ref, lock)}
+      onClick={onSelect}
+    >
+      {icon}
+      <DocumentTitle docRef={doc.ref} dirty={doc.dirty} lock={lock} />
+      {children}
+    </Button>
+  );
+}
+
 function SortableDocumentTab({
   doc,
   icon,
@@ -203,27 +240,14 @@ function SortableDocumentTab({
       data-active={active ? "true" : "false"}
       data-document-kind={doc.ref.kind}
       className={cn(
-        "chrome-tab chrome-tab-closable",
+        "chrome-tab chrome-tab-closable chrome-tab-document",
         active && "chrome-tab-active",
         isDragging && "chrome-tab-dragging",
       )}
       {...attributes}
       {...listeners}
     >
-      <Button
-        variant="ghost"
-        size="sm"
-        data-testid={active ? "document-tab-active" : "document-tab-select"}
-        className="chrome-tab-label"
-        aria-current={active ? "page" : undefined}
-        onClick={onSelect}
-      >
-        {icon}
-        <span>
-          {doc.ref.label}
-          {doc.dirty ? " *" : ""}
-        </span>
-      </Button>
+      <DocumentTabLabel doc={doc} icon={icon} active={active} onSelect={onSelect} />
       <Button
         variant="ghost"
         size="icon-sm"
@@ -250,6 +274,7 @@ function SourceControlTabCount() {
   );
 }
 
+/** Content Browser, the Scene and Source Control. Only the Scene, an asset, takes the fixed document tab width. */
 function PinnedDocumentTab({
   doc,
   icon,
@@ -273,24 +298,13 @@ function PinnedDocumentTab({
       data-pinned="true"
       className={cn(
         "chrome-tab chrome-tab-pinned",
+        !isChromeDocumentKind(doc.ref.kind) && "chrome-tab-document",
         active && "chrome-tab-active",
       )}
     >
-      <Button
-        variant="ghost"
-        size="sm"
-        data-testid={active ? "document-tab-active" : "document-tab-select"}
-        className="chrome-tab-label"
-        aria-current={active ? "page" : undefined}
-        onClick={onSelect}
-      >
-        {icon}
-        <span>
-          {doc.ref.label}
-          {doc.dirty ? " *" : ""}
-        </span>
+      <DocumentTabLabel doc={doc} icon={icon} active={active} onSelect={onSelect}>
         {badge}
-      </Button>
+      </DocumentTabLabel>
       {onClose ? (
         <Button
           variant="ghost"

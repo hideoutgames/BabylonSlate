@@ -925,6 +925,104 @@ describe("NodePalette documentation", () => {
       fireEvent.pointerDown(other, { altKey: true, button: 0 });
       fireEvent.click(other, { altKey: true, button: 0 });
       expect(opened).toHaveLength(2);
+
+describe("NodePalette Suggested category", () => {
+  const numberOut: SerializedPin = { id: "out", name: "Out", kind: "data", direction: "out", type: { kind: "float" } };
+  const numberIn: SerializedPin = { ...numberOut, id: "a", name: "A", direction: "in" };
+  const row = (id: string, category: string, weight?: number): PaletteNode => ({
+    id,
+    title: id[0]!.toUpperCase() + id.slice(1),
+    category,
+    pins: [numberIn, numberOut],
+    ...(weight === undefined ? {} : { weight }),
+  });
+  // Catalog order on purpose differs from weight order.
+  const palette = [
+    row("voronoi", "Noise", 3),
+    row("clamp", "Math", 7),
+    row("multiply", "Math", 9),
+    row("sample", "Texture", 9),
+    row("divide", "Math", 8),
+    row("ddx", "Derivative", 1),
+  ];
+  const testIds = () =>
+    [...document.querySelectorAll('[data-testid^="node-palette-item-"]')].map((el) => el.getAttribute("data-testid")!);
+  const suggested = () =>
+    testIds().filter((id) => id.startsWith("node-palette-item-suggested:")).map((id) => id.replace("node-palette-item-suggested:", ""));
+  const categories = () =>
+    [...document.querySelectorAll('[data-testid^="node-palette-category-"]')].map((el) =>
+      el.getAttribute("data-testid")!.replace("node-palette-category-", ""),
+    );
+
+  it("leads the tree with the heaviest rows, which stay in their own categories too, under unique test ids", () => {
+    render(<NodePalette open onOpenChange={() => {}} paletteNodes={palette} onAddNode={() => {}} />);
+    expect(categories()).toEqual(["Suggested", "Derivative", "Math", "Noise", "Texture"]);
+    // Weight 7 or more, heaviest first, catalog order within a weight.
+    expect(suggested()).toEqual(["multiply", "sample", "divide", "clamp"]);
+    expect(testIds()).toContain("node-palette-item-multiply");
+    expect(new Set(testIds()).size).toBe(testIds().length);
+  });
+
+  it("lists learned rows first, best first, then fills up to eight with staples, each row once", () => {
+    const heavy = Array.from({ length: 8 }, (_, index) => row(`heavy${index}`, "Heavy", 9));
+    const learnedScores = new Map([["ddx", 1.25], ["voronoi", 3], ["heavy3", 2], ["clamp", 0.25]]);
+    render(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={[...heavy, ...palette]} learnedScores={learnedScores} onAddNode={() => {}} />,
+    );
+    // Clamp's 0.25 is under the learned threshold of 0.5; heavy3 is learned, so the staples skip it.
+    expect(suggested()).toEqual(["voronoi", "heavy3", "ddx", "heavy0", "heavy1", "heavy2", "heavy4", "heavy5"]);
+  });
+
+  it("shows a Suggested copy like its row and adds the original row when it is picked", () => {
+    const onAddNode = vi.fn();
+    // Material rows: the kind icon reads the category, which the copy's Suggested category must not change.
+    const material = (node: PaletteNode): PaletteNode => ({ ...node, defaultData: { __material: true } });
+    const texture = material({ ...palette[3]!, id: "texture.sample", title: "Texture Sample", category: "Texture" });
+    const rows = [...palette.slice(0, 3).map(material), texture];
+    const { getByTestId } = render(<NodePalette open onOpenChange={() => {}} paletteNodes={rows} onAddNode={onAddNode} />);
+    const chip = (testId: string) => getByTestId(testId).querySelector('[aria-hidden="true"]')!.innerHTML;
+    expect(chip("node-palette-item-suggested:texture.sample")).toBe(chip("node-palette-item-texture.sample"));
+    expect(chip("node-palette-item-suggested:texture.sample")).not.toBe(chip("node-palette-item-multiply"));
+    fireEvent.click(getByTestId("node-palette-item-suggested:texture.sample"));
+    expect(onAddNode).toHaveBeenCalledTimes(1);
+    expect(onAddNode.mock.calls[0]![0]).toBe(texture);
+  });
+
+  it("leaves the copies out of typed search and orders ties by learned score, then weight", () => {
+    const learnedScores = new Map([["divide", 0.5]]);
+    const { getByPlaceholderText } = render(
+      <NodePalette open onOpenChange={() => {}} paletteNodes={palette} learnedScores={learnedScores} onAddNode={() => {}} />,
+    );
+    // Divide, Multiply and Voronoi hold "i" inside the title (one tier, in catalog order Voronoi,
+    // Multiply, Divide); Ddx only in its category, a lower tier.
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "i" } });
+    expect(suggested()).toEqual([]);
+    expect(categories()).not.toContain("Suggested");
+    expect(testIds()).toEqual(["divide", "multiply", "voronoi", "ddx"].map((id) => `node-palette-item-${id}`));
+  });
+
+  it("is absent with nothing learned and no staples, and from the flat list of a dragged pin", () => {
+    const plain = palette.map((node) => ({ ...node, weight: undefined }));
+    render(<NodePalette open onOpenChange={() => {}} paletteNodes={plain} onAddNode={() => {}} />);
+    expect(categories()).not.toContain("Suggested");
+    cleanup();
+    render(<NodePalette open onOpenChange={() => {}} paletteNodes={palette} filterPin={numberOut} onAddNode={() => {}} />);
+    expect(suggested()).toEqual([]);
+  });
+
+  it("lists Suggested first in the panel's category sidebar with its count", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      const { getByTestId } = render(
+        <NodePalette open onOpenChange={() => {}} paletteNodes={palette} onAddNode={() => {}} presentation="panel" container={{ current: host }} />,
+      );
+      const sidebar = [...getByTestId("node-palette-sidebar").querySelectorAll("button")].map((button) => button.textContent);
+      expect(sidebar).toEqual(["All Categories10", "Suggested4", "Derivative1", "Math3", "Noise1", "Texture1"]);
+      fireEvent.click(getByTestId("node-palette-sidebar-Suggested"));
+      expect(suggested()).toEqual(["multiply", "sample", "divide", "clamp"]);
+    } finally {
+      host.remove();
     }
   });
 });

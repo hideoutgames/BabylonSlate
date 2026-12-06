@@ -14,7 +14,7 @@ function bindings(world: World) {
       tweens: { cancelInvalid: () => {} },
       classAssetGuids: new Map(),
       demandAssetCatalog: false,
-      assetPreloads: { acquire: vi.fn(), release: vi.fn(), transferOwner: vi.fn(), getState: vi.fn() },
+      assetPreloads: { acquire: vi.fn(), release: vi.fn(), releaseOwner: vi.fn(), transferOwner: vi.fn(), getState: vi.fn() },
       blocks: { hold: vi.fn() },
       spawn: () => null,
       prepareSpawn: () => null,

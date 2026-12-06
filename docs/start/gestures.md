@@ -39,8 +39,8 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Gesture | Result |
 | --- | --- |
 | One-finger drag on empty space or a wire | Pan. With **Drag Select**, a drag on empty space draws a selection box; with **Cut Links**, it cuts every wire, pin and Reroute knot it crosses. |
-| Two-finger drag | Pan, with any tool. |
-| Pinch, including over wires | Zoom between 10% and 150%. |
+| Two-finger drag | Pan, with any tool, wherever your fingers land: empty space, nodes, pins or wires. |
+| Pinch | Zoom between 10% and 150% around your fingers, wherever they land. Adding the second finger cancels what the first started: a node you were dragging goes back, and a wire you were drawing disappears. |
 | Double-tap empty space | Open **Add Node** at that spot. |
 | Double-tap a wire | Split it with a **Reroute** knot, in graphs that have them. |
 | Double-tap a node's title | Rename it in place, where the node can be renamed. |

@@ -16,7 +16,8 @@ import {
   type NestedMenuItem,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
-import { LockBadge, StatusMarker } from "./source-control-markers";
+import { LockBadge, LockGlyph, StatusMarker } from "./source-control-markers";
+import { DocumentTitle } from "./document-title";
 
 const GALLERY_NESTED_ITEMS: NestedMenuItem[] = [
   { id: "rename", label: "Rename", shortcut: "F2", onSelect: () => {} },
@@ -57,7 +58,7 @@ const GALLERY_NESTED_ITEMS: NestedMenuItem[] = [
   },
 ];
 
-/** Source Control's status markers and lock badges, in rows and on a tile corner. */
+/** Source Control's status markers and lock badges, in rows and on a tile corner, and the bare lock beside a document's name. */
 export function GallerySourceControlMarkers() {
   return (
     <div className="flex flex-col gap-2" data-testid="gallery-source-control-markers">
@@ -74,6 +75,18 @@ export function GallerySourceControlMarkers() {
         <StatusMarker status="modified" variant="badge" />
         <LockBadge state="mine" />
         <LockBadge state="theirs" ownerName="Bob" />
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <span className="flex items-center gap-1">Mine <LockGlyph state="mine" /></span>
+        <span className="flex items-center gap-1">Theirs <LockGlyph state="theirs" ownerName="Bob" /></span>
+        {/* A document title in a tab-wide box: the name is cut, its star and lock stay. */}
+        <span className="flex w-40 items-center gap-1 rounded-sm border px-2 py-1" data-testid="gallery-document-title">
+          <DocumentTitle
+            docRef={{ kind: "material", path: "assets/rock_wall_weathered.material.hasset", label: "rock_wall_weathered" }}
+            dirty
+            lock={{ state: "theirs", ownerName: "Bob" }}
+          />
+        </span>
       </div>
     </div>
   );

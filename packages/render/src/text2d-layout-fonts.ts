@@ -3,6 +3,7 @@ import {
   type OverlayLayoutOptions, type OverlayLayoutText, type Text2DFontCatalog, type Text2DGlyphRequest, type Text2DLayoutFonts, type Text2DMsdfAtlas,
   type Text2DFontMetricsTable,
 } from "@haptic/core";
+import { spriteWorldSize, type SpritePayload } from "@haptic/assets";
 import { FontRegistry, type FontAssetEntry } from "./font-registry";
 import { canvasText2DFontSource } from "./text2d-bitmap";
 
@@ -55,18 +56,34 @@ export function overlayLayoutTextOf(assets: Text2DLayoutFontAssets | undefined):
   return { fonts: text2DFontCatalogOf(assets), source: canvasText2DFontSource };
 }
 
-/** The asset inputs an editor view lays a Scene Layer out with: its fonts, Texture pixel sizes and Pixels Per Unit. */
+/** The asset inputs an editor view lays a Scene Layer out with: its fonts, Texture pixel sizes, Sprites and Pixels Per Unit. */
 export type EditorOverlayLayoutAssets = Text2DLayoutFontAssets & {
   pixelsPerUnit?: number;
   texturePixelSizes?: ReadonlyMap<string, { width: number; height: number }>;
+  spritePayloads?: ReadonlyMap<string, SpritePayload>;
 };
+
+/** The default Sprite quad: what a Sprite component draws without a loaded Sprite (`createSpriteQuad`'s defaults). */
+const DEFAULT_SPRITE_QUAD = spriteWorldSize({ pixelsPerUnit: 100 });
+
+/**
+ * The quad a Sprite component draws at scale 1, layer units, by Sprite guid: its Texture's pixels over its own Pixels
+ * Per Unit (`spriteWorldSize`, as `createSpriteComponentMesh` sizes it), or the default quad without one.
+ */
+export function spriteQuadSize(payloads: ReadonlyMap<string, SpritePayload> | undefined, guid: string): { width: number; height: number } {
+  const payload = guid ? payloads?.get(guid) : undefined;
+  return payload ? spriteWorldSize(payload) : DEFAULT_SPRITE_QUAD;
+}
 
 /**
  * The options an editor view lays a Scene Layer out with (`resolveOverlayLayout`). The viewport's sync and the
  * Inspector's laid-out sizes both read them, so the two lay a document out identically.
  */
 export function editorOverlayLayoutOptions(assets: EditorOverlayLayoutAssets | undefined): OverlayLayoutOptions {
-  return { pixelsPerUnit: assets?.pixelsPerUnit, textureSize: (guid) => assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(assets) };
+  return {
+    pixelsPerUnit: assets?.pixelsPerUnit, textureSize: (guid) => assets?.texturePixelSizes?.get(guid),
+    spriteSize: (guid) => spriteQuadSize(assets?.spritePayloads, guid), text: overlayLayoutTextOf(assets),
+  };
 }
 
 /** Every face the assets' Fonts resolve to (the default included). */

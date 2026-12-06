@@ -207,8 +207,11 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const listId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const coarse = isCoarsePointerEnvironment();
-  const rowHeight = useTouchUi() ? CATALOG_MENU_TOUCH_ROW_HEIGHT : CATALOG_MENU_ROW_HEIGHT;
+  const touchUi = useTouchUi();
+  // The on-screen keyboard would cover the menu only on a touch screen in the touch layout; a touch screen in Compact
+  // Mode (a hardware keyboard is likely) and every fine pointer focus the search so typing starts at once.
+  const keepKeyboardDown = isCoarsePointerEnvironment() && touchUi;
+  const rowHeight = touchUi ? CATALOG_MENU_TOUCH_ROW_HEIGHT : CATALOG_MENU_ROW_HEIGHT;
 
   // Reset the menu while rendering each time it opens.
   const [wasOpen, setWasOpen] = useState<boolean | null>(null);
@@ -449,7 +452,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         showCloseButton={false}
         overlayClassName="catalog-menu-overlay bg-transparent"
         initialFocus={(interaction) =>
-          coarse && interaction !== "keyboard" ? bodyRef.current : searchRef.current
+          keepKeyboardDown && interaction !== "keyboard" ? bodyRef.current : searchRef.current
         }
         className={cn(
           "catalog-menu max-w-none translate-x-0 translate-y-0 sm:max-w-none",

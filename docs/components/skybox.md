@@ -8,7 +8,7 @@ A cubemap sky that surrounds the scene.
 
 ## Add it
 
-Select an actor, then choose **Add Component > Rendering > Skybox**. You can also place a ready-made actor from **Place Actors > Environment > Skybox**. New 3D scenes already contain a locked Skybox actor that shows the engine's default sky.
+Select an actor, then choose **Add Component > Rendering > Skybox**. You can also place a ready-made actor from **Place Actors > Environment > Skybox**. A **Basic 3D** project's scene already contains a locked Skybox actor that shows the engine's default sky.
 
 ## Settings
 
@@ -24,7 +24,7 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 - The Skybox follows its actor's position, rotation and scale. Rotate the actor to turn the sky.
 - It always draws behind the scene, even beyond the camera's Far Clip.
 - It cannot be picked in the viewport. Select it in the **Outliner**. The default Skybox is locked, so unlock it first.
-- It does not cast shadows or receive fog. When the scene's **Environment Source** is **Skybox** (the default in new 3D scenes), it also provides [environment lighting](../graphics/lighting.md#environment-lighting).
+- It does not cast shadows or receive fog. When the scene's **Environment Source** is **Skybox** (as in a **Basic 3D** project's scene), it also provides [environment lighting](../graphics/lighting.md#environment-lighting).
 - To cut six face Textures from a single image, use [Skybox Creator](../assets/skybox-creator.md).
 
 ## Related

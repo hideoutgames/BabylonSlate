@@ -227,7 +227,7 @@ describe("EngineSettingsForm Add Node History", () => {
 
   it("turns history off without forgetting it, and forgets it only after Clear is confirmed", async () => {
     const history = getAddNodeHistory();
-    history.record("pin", "debug.print");
+    history.record({ scope: "script" }, "debug.print");
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="graph" />);
     fireEvent.click(view.getByRole("switch", { name: "Add Node History" }));

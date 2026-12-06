@@ -199,8 +199,6 @@ export function EditorStatusBar() {
   if (phone) return null;
   const dirtyPaths = new Set(dirtyDocuments.map((doc) => doc.ref.path));
   const assets = unsavedAssets.filter((asset) => !dirtyPaths.has(asset.path)).length;
-  // Edits waiting for Recover or Discard are not saved either.
-  const dirty = dirtyDocuments.length > 0 || assets > 0 || projectDirty || recoveryAvailable;
   const errors = errorCount > 0 ? (
     <span className="editor-status-errors">
       <CircleAlertIcon aria-hidden="true" />
@@ -217,7 +215,7 @@ export function EditorStatusBar() {
           {problem ? (
             <span role="status" title={problem === JOURNAL_PAUSED_LABEL ? JOURNAL_PAUSED_DETAIL : autoSaveStatus?.message}>{problem}</span>
           ) : (
-            <span role="status" className="editor-status-saved" title={autoSaveStatus?.state === "saved" ? "All Changes Auto-Saved" : "All Changes Saved"}>
+            <span role="status" className="editor-status-saved" title="All Changes Saved">
               <CheckIcon aria-hidden="true" />
               Saved
             </span>
@@ -237,8 +235,6 @@ export function EditorStatusBar() {
               ? "Auto-Save Failed — Use Save All"
               : journalPaused
                 ? JOURNAL_PAUSED_LABEL
-              : autoSaveStatus?.state === "saved" && !dirty
-                ? "All Changes Auto-Saved"
                 : saveStateLabel(dirtyDocuments.length, assets, projectDirty, recoveryAvailable)}
         </span>
         {errors}

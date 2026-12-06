@@ -16,6 +16,7 @@ import { resolveGenericType, type MaterialValueType } from "./types";
 import { customGlslDefinition } from "./custom-glsl";
 import { swizzleDefinition, vectorMaskDefinition } from "./vector-mask";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition } from "./global-parameter";
+import { readMaterialPinType } from "./pin-type";
 
 export interface ResolverGraph {
   nodes: MaterialGraphNode[];
@@ -97,7 +98,8 @@ export function namedRerouteDefinition(
 /**
  * Lazy type resolution over one graph (`createPinTypeResolver`). Generic nodes resolve from the types actually
  * wired in, so a chain of generic nodes propagates a vector width all the way down instead of collapsing to Float
- * at the first hop. A wildcard pin reads as Float.
+ * at the first hop, and from the own types of their unwired generic inputs (`pinType:<pinId>`). A wildcard pin
+ * reads as Float.
  */
 export function createTypeResolver(
   graph: ResolverGraph,
@@ -142,6 +144,11 @@ export function createTypeResolver(
     resolve: (connected: readonly MaterialValueType[]) => {
       const resolution = resolveGenericType(connected);
       return resolution.ok ? resolution.type : "conflict";
+    },
+    // An unwired generic input widens its group to its own type; Float widens nothing.
+    unwired: (node: MaterialGraphNode, pin: MaterialPinDefinition) => {
+      const own = readMaterialPinType(node.properties, pin.id);
+      return own === "float" ? null : own;
     },
     wildcard: "float",
   });

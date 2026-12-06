@@ -59,5 +59,5 @@ For a class whose parent is a Game Instance class, the **Inspector** shows **Gam
 - [Classes](../scripting/classes.md)
 - [Prefab](prefab.md)
 - [Scripting](../scripting/index.md)
-- [Spawn Actor (Async)](../scripting/class/spawn-actor-async.md)
-- [Spawn Actor (Blocking)](../scripting/class/spawn-actor-blocking.md)
+- [Spawn Actor](../scripting/class/spawn-actor.md)
+- [Spawn Actor Deferred](../scripting/class/spawn-actor-deferred.md)

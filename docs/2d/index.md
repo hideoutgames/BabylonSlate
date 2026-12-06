@@ -64,11 +64,11 @@ Sprite, Tilemap layers and Particle components each have a **Sorting Layer** and
 
 A 2D game can look through the scene's **Layer Camera**: set **Default Camera** to **None** in **Scene Settings**, then set **Layer Camera Location**, **Layer Camera Width** and **Layer Camera Height**. Scripts move, turn and zoom it through [Get Scene Camera Manager](../scripting/class/get-scene-camera-manager.md) and **Get Layer Camera**.
 
-A camera actor works too. The camera in a new 2D scene is the Default Camera and is already orthographic; **Orthographic Size** is half the view height in world units (default 5). See [Cameras](../graphics/cameras.md).
+A camera actor works too. The camera in a **Basic 2D** project's scene is the Default Camera and is already orthographic; **Orthographic Size** is half the view height in world units (default 5). See [Cameras](../graphics/cameras.md).
 
 With **Pixel-Perfect Mode** and **Nearest Texture Filtering** on, Play pixel-matches these cameras: **Pixels Per Unit** fixes the scale, the size or zoom picks a whole number of design pixels per texture pixel, and a window wider or taller than the design resolution shows more of the scene instead of stretching it. See [Pixel-matched cameras](../graphics/cameras.md#pixel-matched-cameras).
 
-In such a project, new scenes start framing the design resolution at one design pixel per texel: **Orthographic Size** is half the design height in units and the Layer Camera's **Width** and **Height** are the design size in units. A Camera component you add later starts at **Orthographic Size** 5; its **Inspector** row shows the pixel scale that picks, so set it to half the design height in units for one pixel per texel.
+In such a project, the starter scene frames the design resolution at one design pixel per texel: its camera's **Orthographic Size** is half the design height in units and the Layer Camera's **Width** and **Height** are the design size in units. A new Scene has no camera actor, but its Layer Camera gets the same **Width** and **Height**. A Camera component you add later starts at **Orthographic Size** 5; its **Inspector** row shows the pixel scale that picks, so set it to half the design height in units for one pixel per texel.
 
 ## 2D physics
 

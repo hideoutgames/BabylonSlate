@@ -823,13 +823,17 @@ describe("overlayBoxLocalBounds for a multi-selection", () => {
 });
 
 describe("overlayTextWrapFromResize", () => {
+  const close = (wrap: { wrapWidth: number; wrapHeight: number }) => ({ wrapWidth: expect.closeTo(wrap.wrapWidth, 6), wrapHeight: expect.closeTo(wrap.wrapHeight, 6) });
   it("maps E/W scale to wrapWidth and N/S scale to wrapHeight", () => {
-    expect(
-      overlayTextWrapFromResize([1, 1, 1], [2, 1, 1], 200, 64),
-    ).toEqual({ wrapWidth: 400, wrapHeight: 64 });
-    expect(
-      overlayTextWrapFromResize([1, 1, 1], [1, 0.5, 1], 200, 64),
-    ).toEqual({ wrapWidth: 200, wrapHeight: 32 });
+    expect(overlayTextWrapFromResize([1, 1, 1], [2, 1, 1], 200, 64, 100)).toEqual(close({ wrapWidth: 400, wrapHeight: 64 }));
+    expect(overlayTextWrapFromResize([1, 1, 1], [1, 0.5, 1], 200, 64, 100)).toEqual(close({ wrapWidth: 200, wrapHeight: 32 }));
+  });
+
+  it("writes the wrap the resized box draws whatever the Pixels Per Unit, keeping the start scale", () => {
+    // 50 Pixels Per Unit: a 100 px wrap is 2 units; at scale 2 its box drawn 6 units wide is a 150 px wrap at that scale.
+    expect(overlayTextWrapFromResize([2, 1, 1], [3, 1, 1], 100, 40, 50)).toEqual(close({ wrapWidth: 150, wrapHeight: 40 }));
+    // A mirrored text keeps its wrap positive.
+    expect(overlayTextWrapFromResize([-1, 1, 1], [-2, 1, 1], 100, 40, 50)).toEqual(close({ wrapWidth: 200, wrapHeight: 40 }));
   });
 });
 
@@ -856,7 +860,7 @@ describe("writeOverlayBoxTransform text wrap", () => {
       text2dPendingWrap?: { wrapWidth: number; wrapHeight: number };
       text2dDragStartScale?: [number, number, number];
     };
-    expect(meta.text2dPendingWrap).toEqual({ wrapWidth: 400, wrapHeight: 64 });
+    expect(meta.text2dPendingWrap).toEqual({ wrapWidth: expect.closeTo(400, 6), wrapHeight: expect.closeTo(64, 6) });
     expect(meta.text2dDragStartScale).toEqual([1, 1, 1]);
     expect(mesh.scaling.x).toBeCloseTo(2);
     expect(glyph.scaling.x).toBeCloseTo(0.5);
@@ -864,6 +868,17 @@ describe("writeOverlayBoxTransform text wrap", () => {
     expect(bold.scaling.x).toBeCloseTo(0.54);
     expect(bold.scaling.y).toBeCloseTo(1.08);
     expect(childActor.scaling.asArray()).toEqual([3, 3, 3]);
+  });
+
+  it("reads a text's wrap plane in pixels at the Pixels Per Unit it was built with", () => {
+    const { scene } = createHandle();
+    // Built at 50 Pixels Per Unit without wrap sizes on it: the 2 x 0.64 unit plane is 100 x 32 px.
+    const mesh = MeshBuilder.CreatePlane("text", { width: 2, height: 0.64 }, scene);
+    mesh.metadata = { text2d: true, text2dPixelsPerUnit: 50 };
+    const start: OverlayBoxTransform = { position: [0, 0, 0], rotationZ: 0, scale: [1, 1, 1] };
+    writeOverlayBoxTransform(mesh, { position: [0, 0, 0], rotationZ: 0, scale: [2, 1, 1] }, start);
+    const meta = mesh.metadata as { text2dPendingWrap?: { wrapWidth: number; wrapHeight: number } };
+    expect(meta.text2dPendingWrap).toEqual({ wrapWidth: expect.closeTo(200, 6), wrapHeight: expect.closeTo(32, 6) });
   });
 });
 

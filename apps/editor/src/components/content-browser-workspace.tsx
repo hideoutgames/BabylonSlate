@@ -946,6 +946,9 @@ function ContentBrowserWorkspaceBody({
       renamingId={treeRenamingId}
       onRenameRequest={setTreeRenamingId}
       onRenameDone={finishTreeRename}
+      onOpenAsset={(asset) => {
+        void openOrFocusDocument(asset);
+      }}
     />
   );
 

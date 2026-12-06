@@ -18,7 +18,7 @@ Every data pin and variable has a type. A wire connects two pins only when their
 | Color | A red, green, blue and alpha colour. |
 | Transform | A location, rotation and scale. |
 | Object | A live object of a chosen class, or nothing. Choose **Actor** or one of its subclasses as the class to hold an actor. Pins show the class name, such as **Actor** or **Door**. |
-| Class | A class itself rather than an object, such as the class to pass to [Spawn Actor (Async)](class/spawn-actor-async.md). |
+| Class | A class itself rather than an object, such as the class to pass to [Spawn Actor](class/spawn-actor.md). |
 | Asset | An asset of one type, such as an Audio or Material asset. |
 | Structure / Data Definition | A record of named fields. See [Structures and Enums](structures-and-enums.md) and [Data](data.md). Ranges and curves are built-in Structures; see [Curves and ranges](curves-and-ranges.md). |
 | Delegate | An event or function to run on an object, such as a custom event bound to an [Event Dispatcher](event-dispatchers.md). Its **Signature** is the inputs it takes. Delegate pins are squares: dark red inside a light red border while unconnected, light red inside a dark red border once connected. Delegate is offered for variables and the inputs and outputs of functions, events, Event Dispatchers and Script Interfaces, not for Structure fields, Data Definitions, Save Games or Blackboard keys. |
@@ -31,7 +31,7 @@ A variable can also hold an **Array** or a **Map** of a type, and many nodes hav
 
 - An Int connects to a Float pin directly. Going the other way needs [Float To Int](class/float-to-int.md).
 - An object connects to a pin for its own class or any parent class, so every actor fits an **Actor** pin and every object fits an **Object** pin. To go the other way, use [Cast To](class/cast-to.md).
-- A node with a Class picked on it, such as [Spawn Actor (Async)](class/spawn-actor-async.md), [Get Actor Of Class](class/get-actor-of-class.md), [Get Component](class/get-component.md) or [Create Object](class/create-object.md), returns that Class, and [Create Scene Layer](class/create-scene-layer.md) returns the picked asset's Scene Layer, so their outputs need no Cast To. With the Class input connected, the output takes the Class of what is connected.
+- A node with a Class picked on it, such as [Spawn Actor](class/spawn-actor.md), [Get Actor Of Class](class/get-actor-of-class.md), [Get Component](class/get-component.md) or [Create Object](class/create-object.md), returns that Class, and [Create Scene Layer](class/create-scene-layer.md) returns the picked asset's Scene Layer, so their outputs need no Cast To. With the Class input connected, the output takes the Class of what is connected. [Finish Deferred Spawn Actor](class/finish-deferred-spawn-actor.md) returns the actor passed in, typed as the Class of what is connected to it.
 - Class pins accept a class or any of its subclasses, but not an object.
 - Asset pins need the same asset type. A Material Instance also fits a Material pin, and a Render Target Texture fits a Texture pin.
 - Structure and Enum pins need exactly the same Structure or Enum.

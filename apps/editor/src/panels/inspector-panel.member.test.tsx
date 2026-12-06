@@ -365,6 +365,16 @@ describe("Inspector class member details", () => {
     expect(next?.members?.find((member) => member.id === "fn-1")?.pure).toBe(true);
   });
 
+  it("turns Expose On Spawn on for a Class variable, never offering it for a local", () => {
+    renderMemberInspector("var-1");
+    fireEvent.click(screen.getByTestId("property-exposeOnSpawn"));
+    const exposed = applyGraphChange.mock.calls.at(-1)?.[1];
+    expect(exposed?.members?.find((member) => member.id === "var-1")?.exposeOnSpawn).toBe(true);
+    cleanup();
+    renderMemberInspector("loc-1");
+    expect(screen.queryByTestId("property-exposeOnSpawn")).toBeNull();
+  });
+
   it.each([
     ["Input", "fn-heal-input", "in", "out"],
     ["Output", "fn-heal-output", "out", "in"],

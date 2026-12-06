@@ -35,6 +35,7 @@ import {
 } from "@haptic/ui/components/toggle-group";
 import { GraphEditor, type GraphPasteElements, type PaletteNode } from "@haptic/graph-ui";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
+import { useMaterialPinMenu } from "../lib/material-pin-menu";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
 import { primaryDockPanel } from "../shell/window-catalog";
@@ -106,6 +107,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   PencilIcon,
+  RectangleHorizontalIcon,
   RouteIcon,
   SquareIcon,
   type LucideIcon,
@@ -127,6 +129,7 @@ const PREVIEW_MESH_LABEL: Record<MaterialPreviewMesh, string> = {
   cylinder: "Cylinder",
   cone: "Cone",
   plane: "Plane",
+  flat: "2D",
   custom: "Custom",
 };
 
@@ -139,6 +142,7 @@ function previewMeshIcon(mesh: MaterialPreviewMesh): LucideIcon {
     cylinder: CylinderIcon,
     cone: ConeIcon,
     plane: SquareIcon,
+    flat: RectangleHorizontalIcon,
     custom: BoxSelectIcon,
   };
   return icons[mesh];
@@ -173,7 +177,7 @@ function materialPinDefaultRows(
             }),
         };
       }
-      if (entry.type === "float" || entry.type === "generic") {
+      if (entry.type === "float") {
         return {
           id: entry.pinId,
           kind: "number",
@@ -585,6 +589,7 @@ export function MaterialGraphPanel(_props: IDockviewPanelProps) {
     focusWithinRef: canvasRef,
   });
   const previewMenu = usePreviewNodeMenu(document, previewChord);
+  const pinMenu = useMaterialPinMenu(document, commit, functions);
   const staticPalette = useMemo(() => materialAddNodePalette(document.domain), [document.domain]);
   const reroutes = useMaterialCanvasNaming(document, commit, staticPalette, { functions }, editing.focusNode);
   const rerouteMenu = reroutes.menu;
@@ -620,6 +625,7 @@ export function MaterialGraphPanel(_props: IDockviewPanelProps) {
           focusRequest={editing.focusRequest}
           commitPositionsOnDragEnd
           contextMenuItemsForNode={nodeMenu}
+          contextMenuItemsForPin={pinMenu}
           previewedNode={previewedNode}
           onChange={(next, meta) => {
             const nextDocument = serializedToMaterialGraph(next, document);
@@ -641,6 +647,7 @@ export function MaterialFunctionGraphPanel(_props: IDockviewPanelProps) {
   const { document, documentId, commit } = useMaterialFunctionDocument();
   const editing = useMaterialEditing();
   const conversionMenu = useMaterialConversionMenu(document, commit);
+  const pinMenu = useMaterialPinMenu(document, commit, editing.functions);
   const { sessionViewport, onSessionViewportChange } =
     useGraphSessionViewport(documentId);
   const globalParameters = useGlobalParameterCatalog();
@@ -697,6 +704,7 @@ export function MaterialFunctionGraphPanel(_props: IDockviewPanelProps) {
           focusRequest={editing.focusRequest}
           commitPositionsOnDragEnd
           contextMenuItemsForNode={nodeMenu}
+          contextMenuItemsForPin={pinMenu}
           onChange={(next, meta) => {
             const nextDocument = serializedToMaterialFunctionGraph(next, document);
             commit(
@@ -858,8 +866,8 @@ export function MaterialPreviewSurface({
         />
         {/* The zoom buttons sit in the corner, above the error line while one shows. */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-end">
-          {/* A User Interface Material fills the view on a flat quad that cannot zoom. */}
-          {domain !== "ui" ? (
+          {/* A User Interface Material, and a Surface or Landscape one on the 2D mesh, fills the view on a flat quad that cannot zoom. */}
+          {domain !== "ui" && !(preview.mesh === "flat" && (domain === "surface" || domain === "landscape")) ? (
             <div className="mb-3 mr-3">
               <ViewportZoomControls drive={editing.previewZoomDrive} testId="material-preview-zoom-controls" />
             </div>

@@ -384,7 +384,7 @@ describe("ParticleGraphDetails", () => {
   it("switches Create Particle's Angle to degrees, converting the authored value", async () => {
     const doc = createDefaultParticleGraphDocument("Embers");
     doc.nodes = doc.nodes.map((entry) => entry.id === "create"
-      ? { ...entry, properties: { ...entry.properties, "default:angle": [Math.PI / 2] } } : entry);
+      ? { ...entry, properties: { ...entry.properties, angleUnit: "radians", "default:angle": [Math.PI / 2] } } : entry);
     const history = renderDetails(doc, "create");
     await pickOption("property-angleUnit", "Degrees");
     const create = nodeOf(history.read(), "create");

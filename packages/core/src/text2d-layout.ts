@@ -1,5 +1,5 @@
 import { text2DFormattedText } from "./text2d-appear";
-import { parseText2DProperties, text2DEffectiveFontGuid, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
+import { parseText2DProperties, text2DEffectiveFontGuid, text2DWrapUnits, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
 import type { RichTextEffects, RichTextStyle } from "./rich-text";
 
 export type GlyphSource = "bitmap" | "msdf";
@@ -270,8 +270,8 @@ const WRAP_TOLERANCE = 1e-6;
 /** Layout glyph/image quads in world units (pixels / pixelsPerUnit). */
 export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   const ppu = input.pixelsPerUnit > 0 ? input.pixelsPerUnit : 100;
-  const wrapWorld = input.wrapWidth > 0 ? input.wrapWidth / ppu : 0;
-  const wrapHeightWorld = input.wrapHeight && input.wrapHeight > 0 ? input.wrapHeight / ppu : 0;
+  const wrapWorld = input.wrapWidth > 0 ? text2DWrapUnits(input.wrapWidth, ppu) : 0;
+  const wrapHeightWorld = input.wrapHeight && input.wrapHeight > 0 ? text2DWrapUnits(input.wrapHeight, ppu) : 0;
   const vertical = input.verticalAlignment ?? "center";
   const items: Text2DLayoutItem[] = [];
   const lines: Array<{ pending: Pending[]; width: number; height: number }> = [];

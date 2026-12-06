@@ -1474,6 +1474,28 @@ describe("collectHeaderReachability", () => {
     expect(withoutStartup.value.guids).toEqual(expect.arrayContaining(["bonus", "bonus-tex", "jump", "crate", "hero"]));
   });
 
+  it("lists the Default Font without documents, while an export walk ships it only for a Code asset or text that uses it", () => {
+    const font = withPath("assets/Body.font.hasset", { guid: "body-font", name: "Body", type: "Font" });
+    const code = withPath("assets/Door.code.hasset", { guid: "door", name: "Door", type: "Code", parentClass: "Actor" });
+    const listed = collectHeaderReachability({ ...roots, assets: [...assets, font], defaultFontGuid: "body-font", startupSceneGuid: "scene" });
+    if (!listed.ok) throw new Error("closure failed");
+    expect(listed.value.guids).toContain("body-font");
+    expect(listed.value.startupGuids.has("body-font")).toBe(false);
+    const exported = (extra: ExportIndexedAsset[], scene: Record<string, unknown> | null = null) => {
+      const result = collectExportReachability({
+        ...roots, assets: [...assets, font, ...extra], defaultFontGuid: "body-font", startupSceneGuid: "scene",
+        sceneByGuid: (guid) => guid === "scene" ? scene as never : null, graphByGuid: () => null,
+      });
+      if (!result.ok) throw new Error("closure failed");
+      return result.value.guids;
+    };
+    expect(exported([])).not.toContain("body-font");
+    expect(exported([], { actors: [{ components: [{ classId: "2DTextComponent", properties: { text: "Hi" } }] }] })).toContain("body-font");
+    // A Code asset can add components the walk cannot see.
+    expect(exported([{ ...code, dependencies: [] }].map((entry) => ({ ...entry })), { actors: [{ classId: "Door", components: [] }] }))
+      .toContain("body-font");
+  });
+
   it("fails when no starting Scene exists", () => {
     expect(collectHeaderReachability({ ...roots, startupSceneGuid: "missing" })).toEqual({ ok: false, error: MISSING_STARTUP_SCENE_MESSAGE });
     expect(collectHeaderReachability({ ...roots, startupSceneGuid: null, extraSceneGuids: ["hero"] })).toEqual({ ok: false, error: MISSING_STARTUP_SCENE_MESSAGE });

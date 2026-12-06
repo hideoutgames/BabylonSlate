@@ -16,7 +16,7 @@ test("native and publishing jobs cannot execute during dry run", () => {
 test("distribution uses standard runners, pinned actions and scoped artifact uploads", () => {
   const uploadJobs = new Set(["windows", "macos", "linux", "android"]);
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    assert.match(job["runs-on"], /^(ubuntu-24\.04|windows-2025|macos-26)$/);
+    assert.match(job["runs-on"], name === "ipados" ? /^xcode-27$/ : /^(ubuntu-24\.04|windows-2025|macos-26)$/);
     if (name !== "publish-release") assert.notEqual(job.permissions?.contents, "write");
     let uploads = 0;
     for (const step of job.steps) {

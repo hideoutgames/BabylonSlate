@@ -204,9 +204,6 @@ export type NodeKind =
   | "rest-pose"
   | "flip"
   | "skeletal-control"
-  | "output-pose"
-  | "output-frame"
-  | "state"
   | "state-alias"
   | "bt-selector"
   | "bt-sequence"
@@ -263,14 +260,8 @@ function materialNodeKind(nodeType: string, category: string): NodeKind {
 
 function animNodeKind(nodeType: string): NodeKind | null {
   switch (nodeType) {
-    case "anim.state":
-      return "state";
     case "anim.alias":
       return "state-alias";
-    case "anim.pose.output":
-      return "output-pose";
-    case "anim.frame.output":
-      return "output-frame";
     case "anim.pose.restPose":
       return "rest-pose";
     case "anim.frame.flip":

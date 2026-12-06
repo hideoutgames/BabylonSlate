@@ -80,7 +80,7 @@ import {
   overlayTextureGuidsFromScene,
   skyboxFaceGuidsFromScene,
 } from "../lib/play-content";
-import { fontMsdfMapsFromPairs } from "../lib/play-fonts";
+import { fontGuidsForSceneRepresentation, fontMsdfMapsFromPairs } from "../lib/play-fonts";
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
 import { sceneViewportRootGuids, VIEWPORT_WORKING_DOCUMENT_KINDS, viewportWorkingDocumentKey } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
@@ -213,6 +213,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   };
   const [contentBounds, setContentBounds] = useState<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
   const pixelsPerUnit = projectDocument?.settings.twoD.pixelsPerUnit ?? 100;
+  const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid ?? null;
   const resolution = sceneLayerDesignResolution(projectDocument?.settings.render);
   const frameBounds = useMemo(
     () => overlayDesign
@@ -515,7 +516,14 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         const msdf = fontMsdfMapsFromPairs(
           await collectPlayFontMsdfPair(scene),
         );
-        const fontFaceEntries = await collectPlayFontFaceEntries();
+        // Only the faces this Prefab's texts draw with (their Fonts, fallbacks and the Default Font for an empty
+        // Font), so opening a Prefab never reads every Font's bytes, built-in ones included.
+        const fontSources = (assetRegistry?.list({ type: "Font" }) ?? []).map((asset) => ({
+          guid: asset.header.guid, path: asset.path, type: asset.header.type, payload: asset.header.payload,
+        }));
+        const fontFaceEntries = await collectPlayFontFaceEntries(
+          new Set(fontGuidsForSceneRepresentation([scene], fontSources, "source", defaultFontGuid)),
+        );
         const fontCss = collectPlayFontCssStacks();
         if (cancelled || engineRef.current !== handle) return;
         handle.setMaterialDocuments(materials.documents, materials.functions);
@@ -589,6 +597,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     collectPlayMaterialLibrary,
     projectDocument?.settings.twoD.pixelsPerUnit,
     projectDocument?.settings.twoD.sortingLayers,
+    assetRegistry,
+    defaultFontGuid,
     setOverlayLayoutOptions,
   ]);
 

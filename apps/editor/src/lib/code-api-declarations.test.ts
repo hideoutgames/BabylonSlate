@@ -31,7 +31,7 @@ describe("the node API's IDE types", () => {
 const rock = Engine.Assets.loadAsset<Texture>("assets/Rock.texture.hasset#rock");
 Engine.Material.setMaterialTextureParameter(null, "Albedo", rock);
 const hero = Engine.Assets.loadAsset<Class>("assets/Hero.class.hasset#hero");
-async function spawn() { const actor = await Engine.Actor.spawnActorBlocking(hero); return actor; }
+async function spawn() { const actor = await Engine.Actor.spawnActor(hero); return actor; }
 const at: { x: number; y: number; z: number } = Engine.Transform.getActorLocation();
 const half: number = Math.lerp(0, 10, 0.5) + Math.floor(2.5);
 Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#scored", { Points: 3 });

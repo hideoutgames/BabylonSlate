@@ -13,7 +13,6 @@ import {
   CONTENT_BROWSER_REF,
   createDocumentRef,
   documentId,
-  documentKindLabel,
   isAssetDocumentKind,
   isChromeDocumentId,
   isChromeDocumentKind,
@@ -236,7 +235,7 @@ export class DocumentService {
         const result = operation(baseline.content as SerializedScene);
         if (result.scene !== baseline.content) {
           current.content = result.scene; current.dirty = true; applied = true;
-          current.ref = { ...current.ref, label: `${result.scene.name} ${documentKindLabel(current.ref.kind)}` };
+          current.ref = createDocumentRef(current.ref.kind, current.ref.path, result.scene);
           this.advanceKinds([current.ref.kind]);
           recordDocumentDirty(current.ref.kind, id);
         }
@@ -482,7 +481,7 @@ export class DocumentService {
       // acquire a scope and read the document when the user actually needs it.
       this.state.openDocuments.set(id, {
         id,
-        // Same kind suffix openDocument adds on load ("Main Scene", not "Main").
+        // Labelled as openDocument labels it on load.
         ref: createDocumentRef(kind, path),
         content: null,
         layout: layouts.documents[id] ?? null,
@@ -862,10 +861,7 @@ export class DocumentService {
     doc.content = scene;
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc, update, fromHistory ? this.savedScenes.get(doc) : undefined);
-    doc.ref = {
-      ...doc.ref,
-      label: `${scene.name} ${documentKindLabel(doc.ref.kind)}`,
-    };
+    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, scene);
   }
 
   updateGraph(id: string, graph: SerializedGraph, update: DirtyUpdate = "edit"): void {
@@ -892,10 +888,7 @@ export class DocumentService {
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc, update);
     if (typeof content.name === "string" && content.name.trim() !== "") {
-      doc.ref = {
-        ...doc.ref,
-        label: `${content.name} ${documentKindLabel(doc.ref.kind)}`,
-      };
+      doc.ref = { ...doc.ref, label: content.name.trim() };
     }
   }
 
@@ -986,7 +979,7 @@ export class DocumentService {
     const content = doc.content;
     if (!content || typeof (content as { name?: unknown }).name !== "string") return;
     const renamed = { ...content, name } as DocumentContent;
-    doc.ref = { ...doc.ref, label: `${name} ${documentKindLabel(doc.ref.kind)}` };
+    doc.ref = { ...doc.ref, label: name };
     if (doc.dirty) this.patchLoadedContent(id, renamed);
     else this.replaceLoadedContent(id, renamed);
   }

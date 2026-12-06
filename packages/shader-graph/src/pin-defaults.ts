@@ -7,9 +7,12 @@ import type {
   MaterialGraphEdge,
   MaterialGraphNode,
 } from "./document";
-import { componentCount, isNumericType, type MaterialValueType } from "./types";
+import { componentCount, isNumericType, type MaterialNumericType, type MaterialValueType } from "./types";
 import { customGlslDefinition } from "./custom-glsl";
 import { createTypeResolver } from "./resolve";
+import { materialPinTypePropertyKey, readMaterialPinType } from "./pin-type";
+
+export { materialPinTypePropertyKey, readMaterialPinType } from "./pin-type";
 
 export function materialPinDefaultPropertyKey(pinId: string): string {
   return `default:${pinId}`;
@@ -45,8 +48,8 @@ export function materialDefaultComponents(
   return Array.from({ length: width }, (_, index) => source[index] ?? 1);
 }
 
-function zeroComponents(type: MaterialValueType | "generic"): number[] {
-  if (type === "generic" || type === "float") return [0];
+function zeroComponents(type: MaterialValueType): number[] {
+  if (type === "float") return [0];
   if (type === "texture") return [];
   return Array.from({ length: componentCount(type) }, () => 0);
 }
@@ -54,7 +57,8 @@ function zeroComponents(type: MaterialValueType | "generic"): number[] {
 export type MaterialPinDefault = {
   pinId: string;
   name: string;
-  type: MaterialValueType | "generic";
+  /** The pin's declared type; a generic input's own type (`readMaterialPinType`), whatever its group resolves to. */
+  type: MaterialValueType;
   colorHint?: boolean;
   value: number[];
 };
@@ -98,22 +102,20 @@ export function listUnconnectedMaterialPinDefaults(
       .map((edge) => edge.targetPinId),
   );
   const listed: MaterialPinDefault[] = [];
-  const resolver = createTypeResolver(graph, context);
   for (const pin of inputPins(node, context)) {
     if (connected.has(pin.id)) continue;
     const kind = pin.type.kind;
-    if (kind === "texture") continue;
-    if (kind !== "generic" && !isNumericType(kind as MaterialValueType)) continue;
+    if (kind !== "generic" && !isNumericType(kind)) continue;
     const authored = readMaterialPinDefault(node.properties, pin.id);
     if (authored === undefined && pin.defaultValue === undefined) continue;
-    const type = kind === "generic" ? resolver.inputType(node.id, pin.id) ?? "generic" : kind as MaterialValueType;
-    const value = authored ?? pin.defaultValue ?? zeroComponents(type);
+    // A generic input edits at its own type, not its group's: the group widens it where it is read.
+    const type: MaterialNumericType = kind === "generic" ? readMaterialPinType(node.properties, pin.id) : kind;
     listed.push({
       pinId: pin.id,
       name: pin.name,
       type,
       ...(pin.colorHint ? { colorHint: true } : {}),
-      value: type === "generic" ? value : materialDefaultComponents(type, value),
+      value: materialDefaultComponents(type, authored ?? pin.defaultValue ?? zeroComponents(type)),
     });
   }
   return listed;
@@ -124,4 +126,51 @@ export function resolveMaterialPinDefault(
   pin: Pick<MaterialPinDefinition, "id" | "defaultValue">,
 ): number[] | undefined {
   return readMaterialPinDefault(node.properties, pin.id) ?? pin.defaultValue;
+}
+
+/**
+ * Whether `pinId` is a generic input of the node, by its definition (Custom GLSL and Material Function
+ * call pins are declared, never generic): the inputs that have an own type.
+ */
+export function isMaterialGenericInput(
+  graph: { nodes: MaterialGraphNode[]; edges: MaterialGraphEdge[] },
+  nodeId: string,
+  pinId: string,
+  context: MaterialPinDefaultContext = {},
+): boolean {
+  const definition = createTypeResolver(graph, context).definitionOf(nodeId);
+  return definition?.inputs.some((pin) => pin.id === pinId && pin.type.kind === "generic") ?? false;
+}
+
+/**
+ * The graph with a generic input's own type set to `type` (**Convert Pin**): `pinType:<pinId>` is
+ * stored, or removed for Float, and the pin's default is re-expressed at the new width from its value
+ * at the old one (Float 2 becomes Vector3 (2, 2, 2); Vector3 (1, 2, 3) becomes Float 1; Vector2 (1, 2)
+ * becomes Vector4 (1, 2, 1, 1)). A default the node did not store stays unstored while the new value
+ * is the catalog's own at that width. Wires are untouched. Null when nothing changes: the pin is not a
+ * generic input of the node, or already has that type.
+ */
+export function setMaterialPinType<T extends { nodes: MaterialGraphNode[]; edges: MaterialGraphEdge[] }>(
+  graph: T,
+  nodeId: string,
+  pinId: string,
+  type: MaterialNumericType,
+  context: MaterialPinDefaultContext = {},
+): T | null {
+  const node = graph.nodes.find((entry) => entry.id === nodeId);
+  if (!node || !isMaterialGenericInput(graph, nodeId, pinId, context)) return null;
+  const current = readMaterialPinType(node.properties, pinId);
+  if (current === type) return null;
+  const catalogDefault = materialNodeDefinition(node.type)?.inputs.find((entry) => entry.id === pinId)?.defaultValue;
+  const authored = readMaterialPinDefault(node.properties, pinId);
+  const value = materialDefaultComponents(type, materialDefaultComponents(current, authored ?? catalogDefault));
+  const catalog = catalogDefault ? materialDefaultComponents(type, catalogDefault) : undefined;
+  const properties: Record<string, unknown> = { ...node.properties };
+  const typeKey = materialPinTypePropertyKey(pinId);
+  const defaultKey = materialPinDefaultPropertyKey(pinId);
+  if (type === "float") delete properties[typeKey];
+  else properties[typeKey] = type;
+  if (authored === undefined && catalog?.every((component, index) => component === value[index])) delete properties[defaultKey];
+  else properties[defaultKey] = value;
+  return { ...graph, nodes: graph.nodes.map((entry) => (entry === node ? { ...node, properties } : entry)) };
 }

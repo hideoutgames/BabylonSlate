@@ -946,6 +946,24 @@ describe("createPlayMesh", () => {
     expect(group).toBeDefined();
   });
 
+  it("computes a moved slot's world matrix when it writes the pose, even after a frame computed it", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const { scene } = handle;
+    new UniversalCamera("eye", new Vector3(0, 0, -10), scene);
+    const binding = createSnapshotSceneBinding();
+    const root = createPlayMesh(scene, 0, "box", undefined, binding);
+    binding.meshes.set(0, root);
+    const pose = (z: number) => applySnapshotToScene(scene, binding, { frameId: 1, tickIndex: 1, actorCount: 1, actors: [{
+      slotId: 0, position: { x: 0, y: 0, z }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE,
+    }] });
+    pose(0);
+    scene.render();
+    // Between frames the last frame's render id is still current: an unforced computation would keep the old matrix.
+    pose(-5000);
+    expect(root.getWorldMatrix().m[14]).toBe(-5000);
+  });
+
   it("creates a PointLight for light:point mesh kinds", () => {
     const handle = createTestEngine();
     handles.push(handle);

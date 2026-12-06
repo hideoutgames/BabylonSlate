@@ -10,6 +10,7 @@ import {
   isTransientDocumentKind,
 } from "@haptic/core";
 import { ChromeDocumentIcon, TransientDocumentIcon } from "./chrome-document-icon";
+import { DocumentTitle, useDocumentLock } from "./document-title";
 import { TypeVisualIcon, ShortcutKeys, ariaKeyShortcuts, useTouchUi } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -33,6 +34,26 @@ import {
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 
 const defaultVisual = createDocumentTypeVisualResolver(null);
+
+/** An Open Documents row's name and unsaved "*", with its lock at the row's end (own locks muted, as the row's other marks). */
+function DocumentRowTitle({ doc }: { doc: OpenDocument }) {
+  const lock = useDocumentLock(doc.ref);
+  return (
+    <DocumentTitle
+      docRef={doc.ref}
+      dirty={doc.dirty}
+      lock={lock}
+      className="flex-1"
+      lockClassName={cn("ml-auto", lock?.state === "mine" && "text-muted-foreground")}
+    />
+  );
+}
+
+/** The phone document button's active document: name, "*" and lock, as its tab shows them. */
+function ActiveDocumentTitle({ doc }: { doc: OpenDocument }) {
+  const lock = useDocumentLock(doc.ref);
+  return <DocumentTitle docRef={doc.ref} dirty={doc.dirty} lock={lock} className="flex-1" />;
+}
 
 /** The same document list serves compact navigation and overflowing desktop tabs. */
 export function DocumentSwitcher({
@@ -101,10 +122,7 @@ export function DocumentSwitcher({
         <PanelsTopLeftIcon data-icon="inline-start" />
         {compact ? (
           <>
-            <span className="min-w-0 flex-1 truncate">
-              {active?.ref.label ?? "Documents"}
-              {active?.dirty ? " *" : ""}
-            </span>
+            {active ? <ActiveDocumentTitle doc={active} /> : <span className="min-w-0 flex-1 truncate">Documents</span>}
             <ChevronDownIcon data-icon="inline-end" />
           </>
         ) : null}
@@ -138,19 +156,11 @@ export function DocumentSwitcher({
                     visual={resolveVisual(doc.ref)}
                   />
                 )}
-                <span className="min-w-0 flex-1 truncate">{doc.ref.label}</span>
+                <DocumentRowTitle doc={doc} />
                 {doc.id === CONTENT_BROWSER_ID && browserChord ? (
                   <DropdownMenuShortcut className="pl-4 tracking-normal pointer-coarse:hidden">
                     <ShortcutKeys chord={browserChord} decorative />
                   </DropdownMenuShortcut>
-                ) : null}
-                {doc.dirty ? (
-                  <span
-                    aria-label="Unsaved Changes"
-                    className="text-muted-foreground"
-                  >
-                    *
-                  </span>
                 ) : null}
               </DropdownMenuRadioItem>
             ))}

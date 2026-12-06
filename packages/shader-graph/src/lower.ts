@@ -17,8 +17,8 @@ import type {
 } from "./document";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE } from "./global-parameter";
 import { createTypeResolver, type TypeResolver } from "./resolve";
-import { materialDefaultComponents, resolveMaterialPinDefault } from "./pin-defaults";
-import { conversionFor, convertMaterialValue, type MaterialConversion, type MaterialValueType } from "./types";
+import { materialDefaultComponents, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
+import { conversionFor, convertMaterialValue, isNumericType, type MaterialConversion, type MaterialValueType } from "./types";
 import {
   checkMaterialDocument,
   type MaterialDiagnostic,
@@ -225,12 +225,19 @@ function constantOperand(
   return { kind: "constant", type, value: materialDefaultComponents(type, value) };
 }
 
+/**
+ * An unwired input's literal at `type`. A generic input's default is read at its own type
+ * (`pinType:<pinId>`, Float unless converted) and widened to its group's `type` as a wire would be.
+ */
 function pinDefault(
   node: MaterialGraphNode,
   pin: MaterialPinDefinition,
   type: MaterialValueType,
 ): MaterialOperand {
-  return constantOperand(type, resolveMaterialPinDefault(node, pin));
+  if (pin.type.kind !== "generic" || !isNumericType(type)) return constantOperand(type, resolveMaterialPinDefault(node, pin));
+  const own = readMaterialPinType(node.properties, pin.id);
+  const value = materialDefaultComponents(own, resolveMaterialPinDefault(node, pin));
+  return { kind: "constant", type, value: own === type ? value : convertMaterialValue(value, { from: own, to: type }) };
 }
 
 function propertyVector(
@@ -327,8 +334,10 @@ function hashPlanParts(
   const values: string[] = [valueHeader];
   operations.forEach((operation, index) => {
     const inputs = Object.keys(operation.inputs).sort().map((pinId) => `${pinId}=${operand(operation.inputs[pinId])}`).join(",");
-    // A pin default (`default:<pin>`) is the operand that carries it, described with the inputs.
-    const keys = Object.keys(operation.properties).sort().filter((key) => key !== "__pins" && !key.startsWith("default:"));
+    // A pin default (`default:<pin>`) is the operand that carries it, described with the inputs, at the width its
+    // own type (`pinType:<pin>`) gives.
+    const keys = Object.keys(operation.properties).sort()
+      .filter((key) => key !== "__pins" && !key.startsWith("default:") && !key.startsWith("pinType:"));
     const code = keys.filter((key) => !isBoundProperty(operation, key, hoisted)).map((key) => property(operation, key)).join(",");
     const hasTexture = bound.has(operation.id) || operation.nodeType === "param.texture";
     program.push(`${operation.nodeType}|${operation.resolvedType}|${inputs}|${code}|${hasTexture ? "texture" : ""}`);
