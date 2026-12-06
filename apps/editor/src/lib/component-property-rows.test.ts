@@ -1884,7 +1884,10 @@ describe("2D visual Tint and Opacity rows", () => {
   });
 
   it("leads a 2D Background Blur with a Blur Strength slider, then its style, Corner Radius and Hit Test, ignoring by default", () => {
-    const { rows, update } = rowsFor({ id: "c", classId: "2DBackgroundBlurComponent", properties: defaultPropertiesFor("2DBackgroundBlurComponent") });
+    const { rows: all, update } = rowsFor({ id: "c", classId: "2DBackgroundBlurComponent", properties: defaultPropertiesFor("2DBackgroundBlurComponent") });
+    // After its Layout section: a blur holds children, so it has a slot parent's Container rows.
+    expect(all.slice(0, 3).map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
+    const rows = all.slice(3);
     expect(rows.slice(0, 5).map((row) => row.label)).toEqual(["Blur Strength", "Tint", "Opacity", "Corner Radius", "Hit Test"]);
     expect(rows[0]).toMatchObject({ kind: "slider", value: 10, defaultValue: 10, min: 0, max: 100 });
     expect(rows[4]).toMatchObject({ kind: "enum", value: "ignore" });
@@ -1954,6 +1957,10 @@ describe("componentPropertySections", () => {
   it("leaves a free element no Layout section but a slot parent's Container rows, and keeps a layout box's Clipping its own", () => {
     expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Padding", "Size To Content", "Clipping"]);
     expect(sections(component("label", "2DTextComponent"), []).layout).toEqual([]);
+    // A 2D Background Blur is a slot parent like a Panel: its Container rows are Layout, its own rows lead with Blur Strength.
+    const blur = sections(component("blur", "2DBackgroundBlurComponent"), []);
+    expect(blur.layout).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(blur.own[0]).toBe("Blur Strength");
     const box = sections(component("box", "2DHorizontalBoxComponent"), []);
     expect(box.layout).toEqual([]);
     expect(box.own.slice(-2)).toEqual(["Opacity", "Clipping"]);

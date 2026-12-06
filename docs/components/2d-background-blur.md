@@ -12,7 +12,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Bac
 | --- | --- |
 | Blur Strength | How far the blur spreads, from 0 (no blur) to 100. Default 10. It is measured in the layer's design pixels, so the blur looks the same on every screen size and resolution. |
 | Tint | A colour multiplied into the blurred picture. Default white. |
-| Opacity | How much of the blurred picture covers what is behind, from 0 (none) to 1 (default). |
+| Opacity | How much of the blurred picture covers what is behind, from 0 (none) to 1 (default). A faded container fades the blur with it, and child actors fade with this ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Corner Radius | Rounds the rectangle's corners, in layer units. Default 0 (square). The rounded edge is not smoothed. |
 | Hit Test | Whether taps hit the rectangle. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
@@ -29,7 +29,7 @@ Everything drawn after it draws sharp over it: its own children, later actors an
 ## Notes
 
 - Scene Layers only.
-- There is no size setting. The rectangle is one unit across until you resize it with the box around the actor in the viewport. It is a container like a [2D Panel](2d-panel.md): **Padding** and **Size To Content** in its Container rows fit it around its children.
+- There is no size setting. The rectangle is one unit across until you resize it with the box around the actor in the viewport. It is a container like a [2D Panel](2d-panel.md): **Padding** and **Size To Content** in the **Layout** section of its card fit it around its children.
 - The blurred area follows rotation, [Render Transform](../scenes/scene-layers.md#render-transform), the layer's camera and its scaling, and is clipped like any other element ([Clipping](../scenes/scene-layers.md#clipping)).
 - Overlapping blurs stack: a later blur blurs an earlier one along with everything else behind it.
 - **Blur Strength**, **Opacity** and **Tint** are variables for graphs, and a change shows on the next frame in Play. Animate Opacity and Tint with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).

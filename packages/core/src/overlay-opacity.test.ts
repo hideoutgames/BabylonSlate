@@ -13,7 +13,7 @@ describe("overlay Opacity classes", () => {
       expect(supportsOverlayOpacity(`2D${classId}Component`), classId).toBe(true);
       expect(supportsOverlayVisualStyle(`2D${classId}Component`), classId).toBe(false);
     }
-    for (const classId of ["Texture", "Panel", "Text", "RichText", "Slider", "Dropdown"]) {
+    for (const classId of ["Texture", "Panel", "BackgroundBlur", "Text", "RichText", "Slider", "Dropdown"]) {
       expect(supportsOverlayOpacity(`2D${classId}Component`), classId).toBe(true);
       expect(supportsOverlayVisualStyle(`2D${classId}Component`), classId).toBe(true);
     }

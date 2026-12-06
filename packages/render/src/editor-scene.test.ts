@@ -1121,7 +1121,10 @@ describe("EditorSceneSync", () => {
     ] });
     const grandchild = createActor("deep", "Deep", { classId: "SceneLayerActor", parentId: "panel",
       components: [{ id: "visual", classId: "2DTextureComponent", properties: {} }] });
-    sync.apply(sceneWith([card(0.5), child("opaque", 1), child("blended", 0.5), panel, grandchild]));
+    // A 2D Background Blur blends by the same effective Opacity.
+    const frost = createActor("frost", "Frost", { classId: "SceneLayerActor", parentId: "card",
+      components: [{ id: "visual", classId: "2DBackgroundBlurComponent", properties: { opacity: 0.8 } }] });
+    sync.apply(sceneWith([card(0.5), child("opaque", 1), child("blended", 0.5), panel, grandchild, frost]));
     const opacity = (actorId: string, componentId?: string) => {
       const mesh = componentId
         ? sync.visualMeshesForActor(actorId).find((entry) => entry.name === editorComponentMeshName(actorId, componentId))!
@@ -1133,10 +1136,12 @@ describe("EditorSceneSync", () => {
     expect(opacity("panel", "surface")).toBe(0.25);
     expect(opacity("panel", "label")).toBe(0.25);
     expect(opacity("deep")).toBe(0.25);
-    sync.apply(sceneWith([card(1), child("opaque", 1), child("blended", 0.5), panel, grandchild]));
+    expect(opacity("frost")).toBeCloseTo(0.4);
+    sync.apply(sceneWith([card(1), child("opaque", 1), child("blended", 0.5), panel, grandchild, frost]));
     expect(opacity("opaque")).toBe(1);
     expect(opacity("blended")).toBe(0.5);
     expect(opacity("deep")).toBe(0.5);
+    expect(opacity("frost")).toBeCloseTo(0.8);
   });
 
   it("rebuilds meshes when setMeshAssets payloads actually change", () => {
