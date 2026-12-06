@@ -39,7 +39,7 @@
 The repository is public: everything in a commit, PR title, description, review or comment is published.
 
 - A PR description is a short summary of the change: a few lines or a short bullet list, with no filler sections.
-- Never include a link to an agent session, or any line that credits an agent or a requester: "Generated with" or "Written by" footers, co-author or session trailers, "Requested by" lines. Remove any that tooling adds, by editing the PR description or rewriting the commit before you push. Re-read the PR description after creating it: some hosts append a footer afterwards. The public hygiene check rejects them in commits and PRs.
+- Never include a link to an agent session, or any line that credits an agent or a requester: "Generated with" or "Written by" footers, co-author or session trailers, "Requested by" lines. Remove any that tooling adds, by editing the PR description or rewriting the commit before you push. Re-read the PR description after creating it: some hosts append a footer afterwards. The public hygiene check rejects session links, co-author and session trailers and "Requested by" lines in commits and PRs; it does not check "Generated with" or "Written by" footers.
 - Never include secrets, tokens, credentials, `.env` contents, internal URLs, customer data, logs, stack traces or raw command output. Name the failing job instead.
 
 ## Merge to main
