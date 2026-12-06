@@ -203,8 +203,6 @@ export function extensionHostModule(
   exports: () => Readonly<Record<string, unknown>>,
   runtime?: ExtensionObjectRuntime,
 ): ExtensionHostModule {
-  // Runtime package implements `objects` with `runtime`.
-  void runtime;
   // Copies, so freezing never reaches the caller's data.
   const assets = library.assets.map((asset) => deepFreeze({
     ...asset, values: structuredClone(asset.values),
@@ -249,8 +247,11 @@ export function extensionHostModule(
     const { nodes, run: start } = program(graph);
     const where = (node: CompiledGraphNode) => `node ${node.title} in ${asset.name}`;
     const owner = Object.freeze({ guid: asset.guid, name: asset.name });
+    const signal = options.signal;
     let steps = 0;
     const invoke = (node: CompiledGraphNode, inputs: Record<string, unknown>): unknown => {
+      // A stopped run calls no further node: the sentinel unwinds the generated code to `run`.
+      if (signal?.aborted) throw GRAPH_RUN_ABORTED;
       const exported = exports();
       const fn = node.call !== null && Object.hasOwn(exported, node.call) ? exported[node.call] : undefined;
       if (typeof fn !== "function") throw new Error(`Extension library ${libraryName} has no function ${String(node.call)} (${where(node)}).`);
@@ -267,6 +268,7 @@ export function extensionHostModule(
         return new Promise((resume) => { setTimeout(resume, 0); }).then(() => invoke(node, inputs));
       },
       next(index, result, targets) {
+        if (signal?.aborted) throw GRAPH_RUN_ABORTED;
         const node = nodes[index]!;
         let exec: unknown;
         if (typeof result === "string") exec = result;
@@ -293,7 +295,14 @@ export function extensionHostModule(
         return isObject(outputs) && Object.hasOwn(outputs, id) ? outputs[id] : undefined;
       },
     };
-    return start(rt, graph.entries[entry]!);
+    if (signal?.aborted) return undefined;
+    try {
+      const result = await start(rt, graph.entries[entry]!);
+      return signal?.aborted ? undefined : result;
+    } catch (error) {
+      if (error === GRAPH_RUN_ABORTED) return undefined;
+      throw error;
+    }
   };
 
   return Object.freeze({
@@ -310,18 +319,70 @@ export function extensionHostModule(
       },
       run,
     }),
-    // Runtime package implements these over `runtime` and `library.classes`.
-    objects: Object.freeze({
-      fire: objectsUnavailable,
-      get: objectsUnavailable,
-      set: objectsUnavailable,
-      require: objectsUnavailable,
-    }),
+    objects: extensionObjects(libraryName, library.classes ?? [], runtime),
   });
 }
 
-function objectsUnavailable(): never {
-  throw new Error("Extension objects are not available.");
+/** Thrown inside a graph run whose `signal` was aborted; `run` resolves `undefined` on it. */
+const GRAPH_RUN_ABORTED: unique symbol = Symbol("extension graph run aborted");
+
+/**
+ * `objects` of one library: properties and events addressed by manifest id on
+ * an instance of one of the library's classes (or a subclass of one), mapped
+ * to the runtime names the class compiles to.
+ */
+function extensionObjects(
+  libraryName: string,
+  classes: readonly ExtensionLibraryClass[],
+  runtime: ExtensionObjectRuntime | undefined,
+): ExtensionHostModule["objects"] {
+  const prefix = `Extension library ${libraryName}: `;
+  const runtimeOrThrow = (): ExtensionObjectRuntime => {
+    if (!runtime) throw new Error(`${prefix}objects is available only while a game runs.`);
+    return runtime;
+  };
+  /** The library class `instance` is, preferring one that declares `member`; throws when it is none of them. */
+  const classOf = (lent: ExtensionObjectRuntime, instance: unknown, declares: (owner: ExtensionLibraryClass) => boolean): ExtensionLibraryClass => {
+    const owners = classes.filter((owner) => lent.isA(instance, owner.id));
+    const owner = owners.find(declares) ?? owners[0];
+    if (!owner) throw new Error(`${prefix}that value is not an object of a class this extension declares.`);
+    return owner;
+  };
+  const propertyOf = (lent: ExtensionObjectRuntime, instance: unknown, id: string) => {
+    const owner = classOf(lent, instance, (entry) => entry.properties.some((property) => property.id === id));
+    const property = owner.properties.find((entry) => entry.id === id);
+    if (!property) throw new Error(`${prefix}class ${owner.displayName} declares no property ${id}.`);
+    return { owner, property };
+  };
+  const get = (instance: unknown, id: string): unknown => {
+    const lent = runtimeOrThrow();
+    return lent.getVariable(instance, propertyOf(lent, instance, id).property.variable);
+  };
+  return Object.freeze({
+    fire(instance: unknown, id: string, values: Readonly<Record<string, unknown>> = {}): void {
+      const lent = runtimeOrThrow();
+      const owner = classOf(lent, instance, (entry) => entry.events.some((event) => event.id === id));
+      const event = owner.events.find((entry) => entry.id === id);
+      if (!event) throw new Error(`${prefix}class ${owner.displayName} declares no event ${id}.`);
+      const positional = event.pins.map((pin) => (isObject(values) && Object.hasOwn(values, pin) ? values[pin] : undefined));
+      lent.fireDispatcher(instance, event.dispatcher, positional);
+    },
+    get,
+    set(instance: unknown, id: string, value: unknown): void {
+      const lent = runtimeOrThrow();
+      lent.setVariable(instance, propertyOf(lent, instance, id).property.variable, value);
+    },
+    require(instance: unknown, id: string): unknown {
+      const lent = runtimeOrThrow();
+      const { owner, property } = propertyOf(lent, instance, id);
+      const value = lent.getVariable(instance, property.variable);
+      if (value === null || value === undefined || value === "") {
+        throw new Error(`${owner.displayName}: ${property.displayName} is not set. `
+          + `Set it on the Create Object node, or with Set ${property.displayName}, before this call.`);
+      }
+      return value;
+    },
+  });
 }
 
 /** `extensions.<libraryName>` → that library's exports. */
