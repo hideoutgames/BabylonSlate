@@ -143,17 +143,23 @@ export {
 /** The kinds Play and Simulation find their open Scene among (see `play-physics`). */
 const PLAY_SCENE_KINDS = ["scene"] as const;
 
+/** The longest `onIdle` waits for an idle period: spawning a worker costs the main thread little. */
+const IDLE_WORK_TIMEOUT_MS = 200;
+
 /** A state update to an empty list that keeps a list already empty, so it renders nothing. */
 const emptyList = <T,>(previous: T[]): T[] => (previous.length === 0 ? previous : []);
 
-/** Run `work` on idle time (within two seconds); returns the cancel. */
+/**
+ * Run `work` on idle time, or after `IDLE_WORK_TIMEOUT_MS` on a main thread that is never idle (a viewport drawing every
+ * frame): a Play soon after Stop must still find its worker ready. Returns the cancel.
+ */
 function onIdle(work: () => void): () => void {
   const host = globalThis as {
     requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
     cancelIdleCallback?: (handle: number) => void;
   };
   if (host.requestIdleCallback && host.cancelIdleCallback) {
-    const handle = host.requestIdleCallback(work, { timeout: 2000 });
+    const handle = host.requestIdleCallback(work, { timeout: IDLE_WORK_TIMEOUT_MS });
     return () => host.cancelIdleCallback!(handle);
   }
   const timer = setTimeout(work, 0);
@@ -635,9 +641,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   }, [engineRef, sharedEngineGeneration]);
 
   // The next session's game worker, with the open Scene's physics engine, loads on idle time once a project is open
-  // and again after each session ends, so Play never waits for it. A closed project ends it.
+  // and again after each session ends, so Play never waits for it; not while a Scene viewport loads (a rebuild after
+  // Stop), which it would slow. A closed project ends it.
   useEffect(() => {
-    if (!projectOpen || !sessionOwner.canStart()) return;
+    if (!projectOpen || !sessionOwner.canStart() || sceneViewportLoading) return;
     return onIdle(() => {
       prewarmGameWorker();
       const { sceneDocuments: scenes, activeDocumentId: active } = playRequestInputsRef.current;
@@ -645,7 +652,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         preloadPrewarmedGameWorkerPhysics(playPhysicsFromOpenDocuments(scenes, active).physicsWorld, editorHavokWasmUrl());
       }
     });
-  }, [projectOpen, sessionOwner, sessionState]);
+  }, [projectOpen, sessionOwner, sessionState, sceneViewportLoading]);
   useEffect(() => {
     if (!projectOpen) disposePrewarmedGameWorker();
   }, [projectOpen]);
