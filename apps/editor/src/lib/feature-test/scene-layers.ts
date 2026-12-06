@@ -1118,14 +1118,14 @@ function addLayoutBoxes(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-layout-boxes";
   const y = 1.6;
   add(layerActor("ft-ui-boxes-backdrop", "Layout Boxes Backdrop", [texturePanel("ft-ui-boxes-backdrop-panel", refs.panelTexture)],
-    { position: [0, 1.875, BACK_Z], scale: [12.4, 1.95], folderId }));
+    { position: [0, 1.875, 0], scale: [12.4, 1.95], folderId }));
   const caption = (id: string, label: string, x: number) => add(layerActor(`${id}-caption`, `${label} Caption`, [
     ui(`${id}-caption-text`, "2DTextComponent", text(refs, label, 14.4, [0, 0], { bold: true, color: [1, 0.86, 0.42] })),
   ], { position: [x, 2.6], folderId }));
   const fill = { horizontalAlignment: "fill", verticalAlignment: "fill" } as const;
   // A swatch's own size is its scale: small, so a Fill slot stretches it without sizing the box's content.
   const swatch = (id: string, parent: string, tint: readonly number[], layoutSlot: Record<string, unknown>, scale: readonly [number, number] = [0.1, 0.1]) =>
-    ui(id, "2DMaterialComponent", { materialGuid: refs.overlayMaterial, tint: [...tint], layoutSlot }, at(0, 0, ITEM_BACK_Z, scale[0], scale[1]), parent);
+    ui(id, "2DMaterialComponent", { materialGuid: refs.overlayMaterial, tint: [...tint], layoutSlot }, at(0, 0, 0, scale[0], scale[1]), parent);
 
   const size = "ft-ui-size-box";
   caption(size, "Size Box", -4.8);
@@ -1134,7 +1134,7 @@ function addLayoutBoxes(refs: LayerRefs, add: AddActor): void {
     swatch(`${size}-fill`, `${size}-box`, [0.25, 0.45, 0.8, 0.85], fill),
     ui(`${size}-text`, "2DTextComponent", text(refs, "Max Desired Width wraps this caption", 13.2, [0, 0], {
       alignment: "center", layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center" },
-    }), at(0, 0, FRONT_Z), `${size}-box`),
+    }), at(0, 0), `${size}-box`),
   ], { position: [-4.8, y], folderId }));
 
   const scale = "ft-ui-scale-box";
@@ -1166,7 +1166,7 @@ function addLayoutBoxes(refs: LayerRefs, add: AddActor): void {
   const grid = "ft-ui-grid-panel";
   caption(grid, "Grid Panel", 4.8);
   const label = (id: string, value: string, layoutSlot: Record<string, unknown>) =>
-    ui(`${grid}-${id}`, "2DTextComponent", text(refs, value, 13.2, [0, 0], { layoutSlot: { horizontalAlignment: "left", ...layoutSlot } }), at(0, 0, FRONT_Z), `${grid}-box`);
+    ui(`${grid}-${id}`, "2DTextComponent", text(refs, value, 13.2, [0, 0], { layoutSlot: { horizontalAlignment: "left", ...layoutSlot } }), at(0, 0), `${grid}-box`);
   add(layerActor(grid, "Grid Panel", [
     ui(`${grid}-box`, "2DGridPanelComponent", { width: 2, heightMode: "content", columnFill: [0, 1], ...padding4(0.04) }),
     swatch(`${grid}-header-fill`, `${grid}-box`, [0.4, 0.3, 0.8, 0.85], { ...fill, columnSpan: 2 }),
