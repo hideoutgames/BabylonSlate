@@ -144,7 +144,7 @@ Deleting asks for confirmation and cannot be undone.
 
 ## Plugin content
 
-Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, move or delete there. See [Plugins](../projects/plugins.md).
+Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, move or delete there. The read-only **Engine Content** folder holds the [built-in Fonts](../assets/font.md#built-in-fonts) every project has; pickers list them whether or not the folder is shown. See [Plugins](../projects/plugins.md).
 
 The content folder of an enabled gameplay extension appears when its **Appear In Content Browser** is on, whatever **Show Plugin Content** says. See [Gameplay extensions](../projects/extensions.md#gameplay-extensions).
 

@@ -70,6 +70,10 @@ See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 
 With a project open, turning **Enable *Plugin Name* By Default** on or off asks where the change applies when the open project would change too: **Engine Only** (the default for new projects), **Project Only** (the open project) or **Project & Engine** (both). A plugin the project has no copy of is copied in when you enable it there. Turning a plugin off lists the project's assets that still use its content.
 
+### Engine Content
+
+**Engine Content** holds Haptic's [built-in Fonts](../assets/font.md#built-in-fonts). It is part of every project and always on, so it is not listed in **Project Settings > Plugins** or **Engine Settings > Engine Plugins**, and it is never copied into a project. With **Show Plugin Content** on, its read-only folder appears in the Content Browser. An exported game includes only the built-in assets it uses.
+
 ### Starter Content
 
 **Starter Content** is a bundled plugin with a starter Actor Class, **StarterActor**, and no artwork. It is off by default. Turn it on in **Project Settings > Plugins** to use it.

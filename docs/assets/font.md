@@ -4,7 +4,7 @@ A typeface for 2D Text, 2D Rich Text and 3D Text, imported from a font file.
 
 ## Create
 
-Fonts are imported, not created from **New Asset**. In the **Content Browser**, choose **Import** and pick a TTF, OTF, WOFF or WOFF2 file. An MSDF atlas (a JSON glyph map with its PNG) also becomes a Font. See [Importing](../editor/importing.md).
+Every project can use the [built-in Fonts](#built-in-fonts), Onest and Ark Pixel, without importing anything. Other Fonts are imported, not created from **New Asset**. In the **Content Browser**, choose **Import** and pick a TTF, OTF, WOFF or WOFF2 file. An MSDF atlas (a JSON glyph map with its PNG) also becomes a Font. See [Importing](../editor/importing.md).
 
 Haptic makes an [MSDF atlas](#msdf-atlas) for each imported font file unless you turn **Generate MSDF Atlas For Fonts** off in **Engine Settings > Assets**. To make or replace one later, use **Generate MSDF Atlas** in the Font's Inspector, or hold the Font in the **Content Browser** and choose **Generate MSDF Atlas…**. To attach an atlas made with another tool, choose **Import MSDF Atlas…** instead.
 
@@ -25,7 +25,16 @@ Double-tap a Font to open it. The window has **Preview** and an **Inspector**.
 | Fallbacks | Other Fonts to try, in order, for characters this font lacks. **Add Fallback** picks a Font. |
 | MSDF Atlas | **Generate MSDF Atlas** makes the atlas from the Font's source font file (see [MSDF atlas](#msdf-atlas)). **Import MSDF Atlas** attaches a JSON and PNG pair made with another tool: pick one JSON and the PNG it names. A JSON that names no atlas page pairs only with a PNG of the same name that contains `msdf`, such as `Ui-msdf.png` for `Ui-msdf.json`. A second JSON or any other PNG in the pick is refused. **Remove MSDF Atlas** deletes the atlas after you confirm; text set to MSDF then draws as Bitmap. |
 
-In **Project Settings > Fonts**, **Default Font** is used when a requested font is unavailable, and **Global Fallback** picks the generic family (such as sans-serif) used last.
+In **Project Settings > Fonts**, **Default Font** is used when a requested font is unavailable, and **Global Fallback** picks the generic family (such as sans-serif) used last. A new project's Default Font is the built-in **Onest**, or **Ark Pixel 12px Proportional** when it is created with **Pixel Art Optimized**. A project created from a template keeps the template's Default Font.
+
+## Built-in Fonts
+
+Haptic includes five Fonts that every project can use, whichever way it was created: **Onest**, with an MSDF atlas made by Haptic, and the four [Ark Pixel](#ark-pixel) pixel fonts. They come with Haptic, not with the project, so they are never copied into its `assets` folder.
+
+- Every Font picker lists them. In the **Content Browser** they are in the read-only **Engine Content** folder, shown when **Show Plugin Content** is on (**Project Settings > Plugins**). You can open, preview and use them, but not change, move or delete them.
+- An exported game includes a built-in Font only when the game uses it: a text, Font fallback or other asset names it, or it is the **Default Font** and some text could draw with it (a 2D Text or 2D Rich Text with no Font, a Class that adds components while the game runs, or a Code asset). A game with no text includes none of them.
+- If Haptic cannot read its own files, for example a web editor that loses its connection while it loads, the **Output Log** says so, text in a built-in Font draws with the **Global Fallback**, and Play and export stop with an error until you reopen the project.
+- Their licenses (SIL Open Font License) are listed in **Application Settings > Third-Party Notices** and in the notices every exported game includes.
 
 ## MSDF atlas
 
@@ -57,7 +66,7 @@ With **Pixel-Perfect Mode** on (**Project Settings > Game > 2D**), **Scale** 1 d
 
 ### Ark Pixel
 
-Haptic includes the Ark Pixel font (SIL Open Font License) in four variants: 12px and 10px, each Proportional and Monospaced. A project created with **Pixel Art Optimized** imports all four into its `Fonts` folder as pixel fonts and makes **Ark Pixel 12px Proportional** the **Default Font**, so 2D Text there is pixel perfect from the start. The 12px variants cover Latin, Greek and Cyrillic letters and Chinese and Japanese characters. The 10px variants cover fewer Chinese and Japanese characters, and 10px Monospaced has no Greek or Cyrillic. Korean and other scripts come from the fallbacks below. Its license is listed in **Application Settings > Third-Party Notices** and in the notices every exported game includes.
+Haptic includes the Ark Pixel font (SIL Open Font License) as four [built-in](#built-in-fonts) pixel fonts: 12px and 10px, each Proportional and Monospaced. A project created with **Pixel Art Optimized** makes **Ark Pixel 12px Proportional** its **Default Font**, so 2D Text there is pixel perfect from the start. The 12px variants cover Latin, Greek and Cyrillic letters and Chinese and Japanese characters. The 10px variants cover fewer Chinese and Japanese characters, and 10px Monospaced has no Greek or Cyrillic. Korean and other scripts come from the fallbacks below. Its license is listed in **Application Settings > Third-Party Notices** and in the notices every exported game includes.
 
 ### Characters a font lacks
 
@@ -67,7 +76,7 @@ A character that a Font does not cover is drawn with its **Fallbacks**, then the
 
 - 2D Text and 2D Rich Text draw with **Renderer** set to **Bitmap** or **MSDF**. **MSDF** is available only when the Font has both the MSDF JSON and the MSDF Atlas; a text with no Font uses the **Default Font**'s atlas. Characters the atlas lacks are drawn as Bitmap in the Font's own face. A pixel font always draws as Bitmap. What matches and what differs between the two: [2D Text renderer](../components/2d-text.md#renderer).
 - An MSDF atlas's JSON should carry the face's line box (`common.lineHeight` and `common.base`) and its distance range (`distanceField.distanceRange`). Without a line box, line height is estimated; without a distance range, 4 is assumed. A larger distance range allows wider outlines.
-- Haptic includes the Onest font (SIL Open Font License) with an MSDF atlas made by Haptic. The **Feature Test** project uses it. Its license is listed in **Application Settings > Third-Party Notices** and in the notices every exported game includes.
+- Onest, a [built-in Font](#built-in-fonts), has an MSDF atlas made by Haptic, so MSDF text with no Font draws sharp in a new project from the start.
 - 3D Text uses the Font's typeface data. Without it, the text uses a built-in typeface with basic ASCII characters.
 - Play, Preview Build and exported games load each Font before they draw the text that uses it, and 2D Text with no Font uses the **Default Font**. If a Font cannot be loaded, for example because its file is damaged, loading stops with an error that names the Font instead of drawing the text in another font.
 
