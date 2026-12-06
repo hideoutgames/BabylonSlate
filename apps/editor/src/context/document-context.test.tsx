@@ -2274,8 +2274,8 @@ describe("DocumentProvider closed document history", () => {
     const secondId = documentId({ kind: "scene", path: second.path });
     await act(() => actions.openDocument(sceneRef(second.path)));
     const original = structuredClone(openScene(secondId));
-    // Edit and Undo, then save: the history waits in Redo on unchanged content.
-    await act(() => actions.applySceneChange(secondId, movedScene(original, 2)));
+    // Edit and Undo, then save: the history waits in Redo on unchanged content. A new Scene has no actors to move.
+    await act(() => actions.applySceneChange(secondId, { ...original, settings: { ...original.settings, fogEnabled: true } }));
     await act(async () => actions.undoActiveDocument());
     await act(() => actions.saveAll());
     expect(documents().canRedoActiveDocument).toBe(true);
