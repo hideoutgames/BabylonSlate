@@ -872,6 +872,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Size Limits](set-size-limits.md) | Sets the smallest and largest size a Scene Layer actor or 2D component may take. |
 | [Set Size To Content](set-size-to-content.md) | Turns Size To Content on or off for a Scene Layer panel, button, texture or material. |
 | [Set Slot Alignment](set-slot-alignment.md) | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. |
+| [Set Slot Cell](set-slot-cell.md) | Sets the grid cell a Scene Layer actor or 2D component takes, and how many rows and columns it covers. |
+| [Set Slot Fill Empty Space](set-slot-fill-empty-space.md) | Sets whether a Scene Layer actor or 2D component in a Wrap Box takes a share of the space left on its line. |
 | [Set Slot Margin](set-slot-margin.md) | Sets the space a Scene Layer actor or 2D component keeps from the edges of its cell. |
 | [Set Slot Size](set-slot-size.md) | Sets whether a Scene Layer actor or 2D component in a stack takes its own size or a share of the space left. |
 | [Unregister Scene Layer Post-Processing](unregister-scene-layer-post-processing.md) | Removes a post-process Material from the passes every Scene Layer shares. |

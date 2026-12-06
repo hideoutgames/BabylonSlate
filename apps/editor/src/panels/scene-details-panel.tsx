@@ -736,6 +736,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             : { name: unnamed[0]!.name };
         const title = nameParts.detail ? `${nameParts.name} ${nameParts.detail}` : nameParts.name;
         const extraLabels = component.classId === "2DDropdownComponent" ? "Options Items Select Dropdown" :
+          component.classId === "2DGridPanelComponent" ? "Column Fill Row Fill" :
           component.classId === "NavMeshComponent"
             ? "Bake NavMesh"
             : component.classId === "2DRichTextComponent"

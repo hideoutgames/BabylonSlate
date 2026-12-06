@@ -1,6 +1,6 @@
 import { OVERLAY_CONTAINER_CLASSES, parseOverlayContainerProperties, isUIControl2DClass, parseUIControl2DProperties } from "@haptic/core";
 import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, waterKindForClass } from "@haptic/core";
-import { isOverlayLayoutClass, parseOverlayLayoutProperties } from "@haptic/core";
+import { isOverlayLayoutClass, overlayPanelBoxAuthoringProperties, parseOverlayLayoutProperties } from "@haptic/core";
 import { DEFAULT_COLLISION_PRESET_ID } from "@haptic/core";
 import type {
   PhysicsWorldKind,
@@ -48,6 +48,8 @@ export function defaultComponentAuthoringProperties(
   viewportMode: ViewportMode = "3d",
 ): Record<string, unknown> {
   if (isUIControl2DClass(classId)) return { ...parseUIControl2DProperties(classId, {}) };
+  const panelBox = overlayPanelBoxAuthoringProperties(classId);
+  if (panelBox) return panelBox;
   if (isOverlayLayoutClass(classId)) return { ...parseOverlayLayoutProperties({}, classId), ...((OVERLAY_CONTAINER_CLASSES as readonly string[]).includes(classId) ? parseOverlayContainerProperties({}) : {}) };
   const waterKind = waterKindForClass(classId);
   if (waterKind) return { ...normalizeWaterBody({}, waterKind) };

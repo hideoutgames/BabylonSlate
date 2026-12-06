@@ -51,3 +51,51 @@ it("sizes a box by its own Width and Height or its content, never Fill, and edit
   const inset = overlayLayoutPropertyRows("actor", safe, () => {}).find(row => row.label === "Inset");
   expect(inset).toMatchObject({ kind: "margin", id: "actor-safe-inset", min: 0 });
 });
+
+describe("panel box rows", () => {
+  const rowsOf = (classId: string, properties: Record<string, unknown> = defaultPropertiesFor(classId)) => {
+    const box: SerializedComponent = { id: "box", classId, properties };
+    const writes: Array<[string, unknown]> = [];
+    return { box, writes, rows: overlayLayoutPropertyRows("actor", box, (key, value) => { writes.push([key, value]); box.properties[key] = value; }) };
+  };
+
+  it("gives each box its own rows and no Gap unless it wraps", () => {
+    expect(rowsOf("2DSizeBoxComponent").rows.map(row => row.label)).toEqual(["Width Override", "Height Override", "Min Desired Width", "Min Desired Height", "Max Desired Width", "Max Desired Height", "Padding"]);
+    expect(rowsOf("2DScaleBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Stretch", "Stretch Direction", "User Specified Scale"]);
+    expect(rowsOf("2DWrapBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Orientation", "Gap", "Line Gap", "Wrap Size", "Padding"]);
+    expect(rowsOf("2DUniformGridComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Min Desired Slot Width", "Min Desired Slot Height", "Slot Padding"]);
+    expect(rowsOf("2DGridPanelComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding"]);
+  });
+
+  it("edits a Size Box's optional sizes as text that is empty when unset, storing a number or nothing", () => {
+    const { box, rows } = rowsOf("2DSizeBoxComponent", { maxDesiredWidth: 2 });
+    const max = rows.find(row => row.id === "actor-box-maxDesiredWidth"), min = rows.find(row => row.id === "actor-box-minDesiredWidth");
+    if (max?.kind !== "text" || min?.kind !== "text") throw new Error("Missing size rows");
+    expect([max.value, min.value]).toEqual(["2", ""]);
+    min.onChange(" 1.5 ");
+    max.onChange("");
+    min.onChange("-1");
+    expect(box.properties).toEqual({ minDesiredWidth: 1.5, maxDesiredWidth: undefined });
+    // The cleared size is unset, so layout reads the content alone.
+    expect(resolveOverlayLayout([createActor("actor", "Box", { classId: "SceneLayerActor", components: [box] })]).entries.get("actor/box")?.rect.width).toBe(1.5);
+  });
+
+  it("offers every Stretch rule and uses User Specified Scale only with that rule", () => {
+    const { rows } = rowsOf("2DScaleBoxComponent");
+    const stretch = rows.find(row => row.id === "actor-box-stretch");
+    if (stretch?.kind !== "enum") throw new Error("Missing Stretch row");
+    expect(stretch.value).toBe("scaleToFit");
+    expect(stretch.options.map(option => option.label)).toEqual(["None", "Fill", "Scale To Fit", "Scale To Fit X", "Scale To Fit Y", "Scale To Fill", "User Specified"]);
+    expect(rows.find(row => row.id === "actor-box-userSpecifiedScale")).toMatchObject({ disabled: true, status: "Used when Stretch is User Specified" });
+    const user = rowsOf("2DScaleBoxComponent", { stretch: "userSpecified" }).rows.find(row => row.id === "actor-box-userSpecifiedScale");
+    expect(user).toMatchObject({ disabled: false });
+  });
+
+  it("edits a Uniform Grid's Slot Padding with one Margin row", () => {
+    const { rows, writes } = rowsOf("2DUniformGridComponent");
+    const padding = rows.find(row => row.id === "actor-box-slotPadding");
+    if (padding?.kind !== "margin") throw new Error("Missing Slot Padding row");
+    padding.onChange([0, 0.25, 0, 0]);
+    expect(writes).toEqual([["slotPaddingTop", 0.25]]);
+  });
+});

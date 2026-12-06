@@ -28,7 +28,7 @@ describe("componentSurface", () => {
     for (const classId of [
       "ColliderComponent", "RigidBodyComponent", "AudioComponent", "MovementComponent", "CameraComponent",
       "LightComponent", "Light2DComponent", "ParticleComponent", "WaterRemovalVolumeComponent", "FogVolumeComponent",
-      "2DAnchorComponent", "2DVerticalBoxComponent", "2DMaskPanelComponent", "2DFocusTargetComponent",
+      "2DAnchorComponent", "2DVerticalBoxComponent", "2DMaskPanelComponent", "2DFocusTargetComponent", "2DGridPanelComponent",
       "BehaviourTreeComponent", "DecalComponent", "2DPostProcessingPanelComponent", "MyScriptComponent",
     ]) {
       expect(componentSurface(classId), classId).toBeNull();
