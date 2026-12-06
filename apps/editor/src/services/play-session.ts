@@ -59,6 +59,7 @@ import {
   applyPlaySessionPausedCommand,
   applyPlaySessionStep,
   applyWorkerPlayStats,
+  createPlayTickWaiters,
   deliverInspectSnapshot,
   describeRetainedTextures,
   diagnosticFromCommand,
@@ -489,6 +490,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   /** The runtime's count of published frames that differed from a whole-World pass; null while verification is off. */
   let snapshotMismatches: number | null = null;
   let lastWorkerTickIndex = 0;
+  /** The worker runtime's frame id (one per tick) as of the last frame it answered. */
+  let answeredWorkerFrameId = 0;
+  const tickWaiters = createPlayTickWaiters(() => runtime ? runtime.frameId : answeredWorkerFrameId);
   let input: InputCaptureHandle | null = null;
   /** The session's game frames, driven by the Play view's game-frame cadence once input capture exists. */
   let frames: HostFrameDriver | null = null;
@@ -774,6 +778,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       if (stopped) return;
       handle.releaseSnapshotFrame(frameId);
       frames?.frameDone(serial);
+      // After the frame's commands and pose: a pause the tick raised has already been delivered.
+      answeredWorkerFrameId = frameId;
+      tickWaiters.completed(frameId);
     });
   } else {
     const err = workerUnavailable;
@@ -863,6 +870,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         handle.pushSnapshot(snapBuf);
         deliverRealized();
       }
+      if (!stopped) tickWaiters.completed(rt.frameId);
       sampleFrameStats();
     },
   };
@@ -1009,6 +1017,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     stepPaused: () => captureRequested
       ? Promise.reject(new Error("The Simulation is stopping."))
       : synchronizePauseBoundary({ kind: "step" }),
+    afterNextTick: () => tickWaiters.wait(),
     lastTrace: () => recordedTrace ?? withFrameInterval(runtime?.stopTrace() ?? null),
     accountedBytes: () => handle.resourceCache.accountedBytes(),
     liveObjectCounts: () => handle.liveObjectCounts(),
@@ -1036,6 +1045,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         resolve({ success: false, output: "Play session stopped" });
       for (const resolve of inspectWaiters.splice(0))
         resolve({ tickIndex: 0, nodes: [] });
+      tickWaiters.dispose();
       handle.attachGameFrames(null);
       frames?.attach(null);
       canvas.removeEventListener("pointerdown", unlock);
