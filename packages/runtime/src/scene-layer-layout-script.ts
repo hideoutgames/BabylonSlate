@@ -46,6 +46,7 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
     return {
       horizontalAlignment: slot.horizontalAlignment, verticalAlignment: slot.verticalAlignment,
       margin: { x: slot.marginLeft, y: slot.marginTop, z: slot.marginRight, w: slot.marginBottom }, size: slot.size, fillWeight: slot.fillWeight,
+      fillEmptySpace: slot.fillEmptySpace, row: slot.row, column: slot.column, rowSpan: slot.rowSpan, columnSpan: slot.columnSpan,
     };
   }
   if (block === "container") {
@@ -64,7 +65,7 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
 
 /**
  * Write `fields` of `target`'s layout block: for a slot `horizontalAlignment`, `verticalAlignment`, `margin`, `size`,
- * `fillWeight`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
+ * `fillWeight`, `fillEmptySpace`, `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
  * Invalid values leave their field as it was. `write` stores a variable.
  */
 export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fields: Readonly<Record<string, unknown>>,
@@ -78,6 +79,12 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
     if (margin) Object.assign(slot, { marginLeft: margin.x, marginTop: margin.y, marginRight: margin.z, marginBottom: margin.w });
     if (fields.size === "auto" || fields.size === "fill") slot.size = fields.size;
     if (finite(fields.fillWeight) !== undefined) slot.fillWeight = fields.fillWeight;
+    if (typeof fields.fillEmptySpace === "boolean") slot.fillEmptySpace = fields.fillEmptySpace;
+    // Row and Column from 0, spans from 1; anything else leaves the field as it was.
+    for (const [key, min] of [["row", 0], ["column", 0], ["rowSpan", 1], ["columnSpan", 1]] as const) {
+      const value = finite(fields[key]);
+      if (value !== undefined && value >= min) slot[key] = Math.floor(value);
+    }
     write(target, "layoutSlot", normalizeOverlayLayoutSlot(slot));
     return;
   }
