@@ -71,6 +71,8 @@ export function createPlayGameInput({
     const blockingLayer = sceneLayerCompositor?.pickHits(mapped.x, mapped.y).find(hit => hit.hitTest === "block")?.layerId;
     for (const layer of [...(sceneLayerCompositor?.sortedLayers() ?? [])].reverse()) {
       if (layerLoads.get(layer.layerId)?.ready === false) continue;
+      // A World Layer Component's panel scrolls only where it shows: not behind geometry or another panel.
+      if (sceneLayerCompositor && !sceneLayerCompositor.pointerReaches(layer.layerId, mapped.x, mapped.y)) continue;
       // A World Layer Component's layer maps the pointer through its quad.
       const point = layer.canvasToLayer
         ? layer.canvasToLayer(x, y, size.width, size.height)

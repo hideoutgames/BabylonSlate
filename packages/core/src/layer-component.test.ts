@@ -129,5 +129,8 @@ describe("layerComponentTargetSize", () => {
     expect(layerComponentTargetSize([500, 300])).toEqual({ width: 500, height: 300 });
     expect(layerComponentTargetSize([8192, 1024])).toEqual({ width: 4096, height: 512 });
     expect(layerComponentTargetSize([4096, 4096], 8192)).toEqual({ width: 2896, height: 2896 });
+    // At the device's raster scale: two texels per design pixel, within the same limits.
+    expect(layerComponentTargetSize([200, 60], 8192, 2)).toEqual({ width: 400, height: 120 });
+    expect(layerComponentTargetSize([4096, 512], 8192, 2)).toEqual({ width: 4096, height: 512 });
   });
 });

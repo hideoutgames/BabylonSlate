@@ -9,6 +9,7 @@ import {
   layerComponentCanvasDesign,
   layerComponentCanvasRect,
   layerComponentPreviewKey,
+  layerComponentTargetSize,
   parseLayerComponentProperties,
   type LayerComponentPreview,
   type SceneLayerRect,
@@ -18,6 +19,7 @@ import { EditorSceneSync, type EditorSceneSyncOptions } from "./editor-scene-syn
 import type { MeshAssetContext } from "./mesh-assets";
 import { pinFullRenderQuality } from "./render-settings";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
+import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 
 /** One source the editor previews (`LayerComponentPreview`). */
 export type EditorLayerPreviewEntry = LayerComponentPreview;
@@ -134,7 +136,9 @@ export class EditorLayerPreviews {
     camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
     camera.setTarget(Vector3.Zero());
     scene.activeCamera = camera;
-    const target = createDepthTextureTarget(`layerPreview:${key}`, { width: Math.max(1, drawSize[0]), height: Math.max(1, drawSize[1]) }, scene);
+    // At the texels per design pixel Play's World panels draw at (`createLayerHostTarget`).
+    const size = layerComponentTargetSize(drawSize, this.engine.getCaps().maxTextureSize, bitmapGlyphRasterScale());
+    const target = createDepthTextureTarget(`layerPreview:${key}`, size, scene);
     target.hasAlpha = true;
     camera.outputRenderTarget = target;
     const { resolveMaterial, releaseMaterialInstance, validateMaterialParameter } = this.materials;

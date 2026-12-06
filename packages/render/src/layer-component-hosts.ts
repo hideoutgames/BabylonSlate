@@ -8,6 +8,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
+import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import {
   layerComponentCanvasToLayer,
   layerComponentQuad,
@@ -49,7 +50,8 @@ export function layerHostTargetBytes(width: number, height: number): number {
  */
 export function createLayerHostTarget(scene: Scene, name: string, drawSize: readonly [number, number]): LayerHostTarget | null {
   const engine = scene.getEngine();
-  const { width, height } = layerComponentTargetSize(drawSize, engine.getCaps().maxTextureSize);
+  // As many texels per design pixel as Scene Layers draw on screen (and bitmap glyphs rasterize at).
+  const { width, height } = layerComponentTargetSize(drawSize, engine.getCaps().maxTextureSize, bitmapGlyphRasterScale());
   const lease = beginManagedRenderAllocation(engine, layerHostTargetBytes(width, height));
   if (!lease) return null;
   const blocked = scene._blockEntityCollection;

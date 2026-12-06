@@ -924,6 +924,16 @@ export class SceneLayerCompositor {
   }
 
   /**
+   * Whether the pointer at a pick-space point reaches `layerId`: always for a layer on screen, and for a World Layer
+   * Component's layer only where its quad shows there unhidden and nearest, with Receive Input on (as `pickHits`).
+   */
+  pointerReaches(layerId: string, canvasX: number, canvasY: number): boolean {
+    const record = this.byId.get(layerId);
+    if (!record || !isWorldHost(record)) return true;
+    return this.worldHostAt(canvasX, canvasY)?.record === record;
+  }
+
+  /**
    * The World Layer Component under a pick-space point, nearest first, and where on its canvas: the world camera's ray
    * through the point meets its quad (the core's geometry, as scripts' Project Cursor To Layer Component), unless a
    * nearer pickable, visible world mesh is in the way. Null when none is hit.

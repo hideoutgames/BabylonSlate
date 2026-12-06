@@ -291,16 +291,23 @@ export function layerComponentScreenCanvasPoint(
   };
 }
 
-/** A World component's target size: Draw Size, scaled down uniformly to the side and area limits (never cropped). */
+/**
+ * A World component's target size: Draw Size at `rasterScale` texels per design pixel (the texels per pixel Scene Layers
+ * draw at on screen, so the panel's content is as sharp as the same content on screen), scaled down uniformly to the
+ * side and area limits (never cropped).
+ */
 export function layerComponentTargetSize(
   drawSize: readonly [number, number],
   maxTextureSize = LAYER_COMPONENT_MAX_TARGET_SIDE,
+  rasterScale = 1,
 ): { width: number; height: number } {
+  const scale = Number.isFinite(rasterScale) && rasterScale > 0 ? rasterScale : 1;
+  const wanted = [drawSize[0] * scale, drawSize[1] * scale] as const;
   const side = Math.min(maxTextureSize, LAYER_COMPONENT_MAX_TARGET_SIDE);
-  let factor = Math.min(1, side / drawSize[0], side / drawSize[1]);
-  const area = drawSize[0] * drawSize[1] * factor * factor;
+  let factor = Math.min(1, side / wanted[0], side / wanted[1]);
+  const area = wanted[0] * wanted[1] * factor * factor;
   if (area > LAYER_COMPONENT_MAX_TARGET_PIXELS) factor *= Math.sqrt(LAYER_COMPONENT_MAX_TARGET_PIXELS / area);
-  return { width: Math.max(1, Math.floor(drawSize[0] * factor)), height: Math.max(1, Math.floor(drawSize[1] * factor)) };
+  return { width: Math.max(1, Math.floor(wanted[0] * factor)), height: Math.max(1, Math.floor(wanted[1] * factor)) };
 }
 
 /** What makes Layer Components share one editor preview: the same source drawn at the same Draw Size. */

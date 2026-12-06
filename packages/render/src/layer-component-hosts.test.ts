@@ -83,8 +83,9 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     const node = new Mesh("actor-3", worldScene);
     node.position.copyFrom(nodePosition);
     node.computeWorldMatrix(true);
+    const nodes = new Map<number, Mesh>([[3, node]]);
     const compositor = new SceneLayerCompositor({
-      engine, worldScene, worldCamera: () => camera, hostNode: (slotId, componentId) => slotId === 3 && componentId === "layer" ? node : null,
+      engine, worldScene, worldCamera: () => camera, hostNode: (slotId, componentId) => componentId === "layer" ? nodes.get(slotId) ?? null : null,
       screen: () => ({ width: 4, height: 4 }),
     });
     const create = (layerId: string, props: LayerComponentHost) => compositor.create({
@@ -93,7 +94,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
         rect: { width: props.drawSize[0] / 100, height: props.drawSize[1] / 100, center: [0, 0] } },
       host: props,
     });
-    return { engine, worldScene, camera, node, compositor, create, mips };
+    return { engine, worldScene, camera, node, nodes, compositor, create, mips };
   }
 
   it("draws a World host into its own target, never in the layer pass, and shows its quad in the world once drawn", () => {
@@ -117,6 +118,19 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(quad().scaling.y).toBeCloseTo(1);
     expect(quad().position.z).toBeCloseTo(5);
     expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["sign"]);
+  });
+
+  it("draws a World host's target at the texels per design pixel Scene Layers draw on screen", () => {
+    const ratio = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+    (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 2;
+    try {
+      const { create } = compositorWithWorld();
+      // Draw Size 200 × 100 on a 2x display: its glyphs rasterize at 2 texels per pixel, and so does its target.
+      expect(create("sign", host()).camera.outputRenderTarget!.getSize()).toEqual({ width: 400, height: 200 });
+    } finally {
+      if (ratio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
+      else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = ratio;
+    }
   });
 
   it("redraws at its Update Rate only while seen, and with Manual Redraw only on request", () => {
@@ -152,8 +166,36 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     wall.position.z = 2;
     wall.computeWorldMatrix(true);
     expect(compositor.pickHits(200, 200)).toEqual([]);
+    // Wheel scrolling asks the same: the wall hides the panel from the pointer.
+    expect(compositor.pointerReaches("sign", 200, 200)).toBe(false);
+    wall.setEnabled(false);
+    expect(compositor.pointerReaches("sign", 200, 200)).toBe(true);
+    wall.setEnabled(true);
     // Off the quad entirely, a drag still maps onto its plane.
     expect(layer.canvasToLayer!(400, 200, 400, 400)!.x).toBeCloseTo(5);
+  });
+
+  it("gives a tap to the nearest World panel only, never to one behind it", () => {
+    const { compositor, create, worldScene, nodes } = compositorWithWorld();
+    const far = new Mesh("actor-4", worldScene);
+    far.position.z = 8;
+    far.computeWorldMatrix(true);
+    nodes.set(4, far);
+    const near = create("near", host());
+    const behind = create("behind", host({ ownerSlotId: 4 }));
+    compositor.beforeWorld();
+    for (const layer of [near, behind]) {
+      const button = MeshBuilder.CreatePlane(`button-${layer.layerId}`, { width: 2, height: 1 }, layer.scene);
+      button.isPickable = true;
+      button.metadata = { overlayActorGuid: layer.layerId, overlayHitTest: "block", overlayHasButton: true };
+      button.computeWorldMatrix(true);
+    }
+    expect(compositor.pickHits(200, 200).map((hit) => hit.layerId)).toEqual(["near"]);
+    expect(compositor.pointerReaches("behind", 200, 200)).toBe(false);
+    // Without Receive Input the near panel lets the tap through to the one behind.
+    compositor.setHost("near", host({ receiveInput: false }));
+    compositor.beforeWorld();
+    expect(compositor.pickHits(200, 200).map((hit) => hit.layerId)).toEqual(["behind"]);
   });
 
   it("places a Screen host below the HUD layers, far to near, and moves between Spaces", () => {
