@@ -1,3 +1,4 @@
+import { SceneLayerPaintOrder } from "./scene-layer-paint-order";
 import { SceneLayerRenderTransforms } from "./scene-layer-render-transforms";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import {
@@ -109,6 +110,7 @@ export class SceneLayerOverlay {
   private readonly virtualization = new SceneLayerVirtualization();
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
   private readonly renderTransforms: SceneLayerRenderTransforms;
+  private readonly paintOrder: SceneLayerPaintOrder;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
   private readonly joysticks: Joystick2DVectors;
@@ -149,6 +151,7 @@ export class SceneLayerOverlay {
       emit: (command) => host.emit(command),
     });
     this.renderTransforms = new SceneLayerRenderTransforms({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
+    this.paintOrder = new SceneLayerPaintOrder({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
     this.switchers = new SceneLayerActorSwitchers({
       classes: world.classRegistry,
       alive: (actor) => !host.stopped() && !actor.destroyed && !host.removing(actor) &&
@@ -330,6 +333,8 @@ export class SceneLayerOverlay {
         if (!result || layer.destroyed) continue;
         // Box sizes and poses are what box render transforms turn about.
         this.renderTransforms.noteLayout();
+        // A re-parent is a layout input, and it moves the actor in its layer's paint order.
+        this.paintOrder.noteLayout();
         const transforms = new Map(result.actors.flatMap(actor => actor.components.map(component => [overlayLayoutKey(actor.id, component.id), component.transform] as const)));
         this.host.emit({ type: "sceneLayerLayout", layerId: layer.guid, entries: [...result.entries].flatMap(([key, entry]) => {
           const slotId = this.host.guidSlot(entry.actorId);
@@ -349,6 +354,7 @@ export class SceneLayerOverlay {
       this.postProcessPanels.sync();
       // Drawn only: never an input of the layout above.
       this.renderTransforms.sync();
+      this.paintOrder.sync();
     } finally { this.applyingLayouts = false; }
   }
 

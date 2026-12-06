@@ -27,7 +27,8 @@ import { BabylonAudioPlaybackBackend } from "./babylon-audio-backend";
 import { createRttCanvasPresent } from "./rtt-canvas-present";
 import { directViewPresentationAllowed } from "./direct-view-presentation";
 import { admitRegisteredViewFrames, holdPresentedImage, registeredViewIsEnabled, retainOffscreenFrameDispatch, setRegisteredViewEnabled, VIEW_CANVAS_2D_ATTRIBUTES, viewCanvasHasLayoutBox, viewPresentedDirectly } from "./registered-view-admission";
-import { configureCutoutSorting, configureEditorRenderingGroups } from "./sorting";
+import { configureCutoutSorting, configureEditorRenderingGroups, RENDERING_GROUP } from "./sorting";
+import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { nodeMaterialTexturesSampleReady } from "./material-compiler";
 import { hasFogVolumes, removeFogVolumes, upsertFogVolumes } from "./fog-volumes";
 import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setDecalMaterialSource, setDecalPendingListener, setDecalTimePaused, upsertDecals, warmDecalMaterials } from "./decal-pass";
@@ -667,6 +668,8 @@ function initializeEngine(
   });
   setSceneRenderSettings(scene, options.renderSettings ?? {});
   configureCutoutSorting(scene);
+  // A Scene Layer document's view draws its 2D visuals (the world group, with its 3D ones) in Play's paint order.
+  if (options.overlayTransformBox && !options.playMode) configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.world);
   scene.skipPointerMovePicking = true;
   scene.clearColor = options.environmentColor
     ? sceneClearColor(options.environmentColor)
@@ -3536,6 +3539,10 @@ function initializeEngine(
       }
       if (command.type === "setRenderTransforms") {
         applyRenderTransformsCommand(binding, command);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "setOverlayPaintOrder") {
+        sceneLayerCompositor?.setPaintOrder(command);
         scheduler.invalidate("snapshot");
       }
       if (command.type === "setComponentTransforms") {

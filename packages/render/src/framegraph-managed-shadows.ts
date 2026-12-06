@@ -30,6 +30,7 @@ import { registerFirstDrawPasses } from "./variant-first-draws";
 import { noteVariantSwap, variantSwapsTolerated } from "./variant-swaps";
 import { awaitsFirstDraw } from "./shadow-first-draw";
 import { configureCutoutSorting } from "./sorting";
+import { configureRendererOverlayPaintOrder } from "./overlay-paint-order";
 import { attachObjectRendererDepthPrePass, type TransparentDepthPrePass } from "./transparent-depth-pre-pass";
 
 type BorrowedMap = {
@@ -104,6 +105,7 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
     const renderer = this._renderer;
     const render = renderer.render;
     const scene = this._frameGraph.scene;
+    configureRendererOverlayPaintOrder(renderer, scene);
     this.depthPrePass = attachObjectRendererDepthPrePass(scene, renderer);
     renderer.render = (...renderArgs) => {
       const intermediate = scene._intermediateRendering;

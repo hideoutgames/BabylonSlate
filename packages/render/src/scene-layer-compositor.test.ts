@@ -1302,7 +1302,8 @@ describe("SceneLayerCompositor", () => {
     async function layersOver(engine: NullEngine, compositor: SceneLayerCompositor, ids: string[]) {
       const views = ids.map((layerId, zOrder) => {
         const view = compositor.create({ type: "sceneLayerCreate", layerId, assetGuid: layerId, zOrder, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
-        applyOverlayUnlitMaterial(MeshBuilder.CreatePlane(`${layerId}-quad`, { size: 1 }, view.scene));
+        // An opaque Material that writes depth (the unlit 2D visuals blend in their paint order and write none).
+        MeshBuilder.CreatePlane(`${layerId}-quad`, { size: 1 }, view.scene).material = new StandardMaterial(`${layerId}-opaque`, view.scene);
         return view;
       });
       for (const layerId of ids) await compositor.prepare(layerId, () => {});
