@@ -77,6 +77,7 @@ import { meshNamesInCanvasRect } from "./two-d";
 import { overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
 import { fitOrthographicDepthBeforeRender } from "./ortho-depth-fit";
+import { configureOverlayRenderingGroups, RENDERING_GROUP } from "./sorting";
 
 import type { CreateEngineOptions, EditorTools } from "./create-engine-types";
 
@@ -146,6 +147,11 @@ export function createEditorViewportTools({
     camera: cameraController.camera,
   });
   onRollback(() => grid.dispose());
+  if (options.overlayTransformBox) {
+    // As a Play layer: 2D visuals and the grid in `background`, 3D visuals over them in `world` after a depth clear.
+    grid.mesh.renderingGroupId = RENDERING_GROUP.background;
+    configureOverlayRenderingGroups(scene);
+  }
   const selection = outlineHost.selection;
   onRollback(() => selection.dispose());
   let multiSelectDrag: GizmoMultiSelectDrag | null = null;

@@ -1,36 +1,58 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { createActor, createDefaultScene, createDefaultSceneLayer, MAIN_SCENE_FILE, type SerializedActor, type SerializedComponent } from "../packages/core/src/index.ts";
+import {
+  classHeaderMeta, createActor, createDefaultScene, createMeshComponent, createDefaultSceneLayer, MAIN_SCENE_FILE, type SerializedActor, type SerializedComponent,
+} from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
+import { placedInstanceRows } from "./class-instance";
 
 const LAYER_FILE = "assets/Order.scenelayer.hasset";
 const LAYER_GUID = "00000000-0000-4000-8000-000000000071";
+const BADGE_GUID = "00000000-0000-4000-8000-000000000072";
 const versions = createDefaultMigrationRegistry();
 type Rgb = [number, number, number];
+type Rgba = [number, number, number, number];
 
-/** An actor drawing one opaque panel of `tint`, `size` layer units square, at Z-Order `order`. */
-const panelActor = (id: string, tint: Rgb, size: number, order: number, x = 0, y = 0): SerializedActor => {
-  const panel: SerializedComponent = {
-    id: `${id}-panel`, classId: "2DPanelComponent", parentId: null, properties: { tint: [...tint, 1] },
-    transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [size, size, 1] },
-  };
-  return createActor(id, id, {
-    classId: "SceneLayerActor", components: [panel],
-    transform: { position: [x, y, order === 0 ? 0 : -order], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+const RED: Rgb = [1, 0, 0], GREEN: Rgb = [0, 1, 0], BLUE: Rgb = [0, 0, 1], YELLOW: Rgb = [1, 1, 0];
+const MAGENTA: Rgb = [1, 0, 1], CYAN: Rgb = [0, 1, 1], WHITE: Rgb = [1, 1, 1], ORANGE: Rgb = [1, 0.5, 0];
+
+/** Z-Order is the negated local Z (`depthFromZOrder`). */
+const depth = (order: number) => order === 0 ? 0 : -order;
+const transform = (x: number, y: number, order = 0, sx = 1, sy = 1) => ({
+  position: [x, y, depth(order)] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number],
+  scale: [sx, sy, 1] as [number, number, number],
+});
+const tint = (color: Rgb, alpha = 1): Rgba => [...color, alpha];
+/** A panel component of `color`, `size` layer units square, at component Z-Order `order`. */
+const panel = (id: string, color: Rgb, size: number, order = 0, x = 0, y = 0, alpha = 1): SerializedComponent => ({
+  id, classId: "2DPanelComponent", parentId: null, properties: { tint: tint(color, alpha) }, transform: transform(x, y, order, size, size),
+});
+/** An actor drawing one panel, at actor Z-Order `order`. */
+const panelActor = (id: string, color: Rgb, size: number, order: number, x: number, y: number,
+  extra: { parentId?: string; alpha?: number; button?: boolean } = {}) =>
+  createActor(id, id, {
+    classId: "SceneLayerActor", parentId: extra.parentId ?? null, transform: transform(x, y, order),
+    components: [panel(`${id}-panel`, color, size, 0, 0, 0, extra.alpha ?? 1),
+      ...(extra.button ? [{ id: `${id}-button`, classId: "2DButtonComponent", properties: {} }] : [])],
   });
-};
 
-async function project(actors: SerializedActor[]) {
+async function project(actors: SerializedActor[], badge = false) {
   const files = await minimalProjectFiles();
+  if (badge) {
+    const graph = { members: [], nodes: [], edges: [], components: [panel("badge-panel", ORANGE, 1.6)] };
+    files.set("assets/Badge.class.hasset", await encodeAssetDocument({
+      guid: BADGE_GUID, type: "Class", name: "Badge", version: versions.currentVersion("Class"), payload: graph,
+    }, { parentClass: "SceneLayerActor", headerMeta: classHeaderMeta(graph) }));
+  }
   const layer = createDefaultSceneLayer();
   layer.actors = actors;
   files.set(LAYER_FILE, await encodeAssetDocument({
     guid: LAYER_GUID, type: "SceneLayer", name: "Order", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
-  }));
+  }, badge ? { dependencies: [BADGE_GUID] } : undefined));
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
   scene.settings.environmentColor = [0, 0, 0];
@@ -41,13 +63,13 @@ async function project(actors: SerializedActor[]) {
   return files;
 }
 
-/** The average colour of a 6 × 6 pixel square around each canvas fraction. */
-const sample = (canvas: Locator, points: Array<[number, number]>) => canvas.evaluate((node: HTMLCanvasElement, at) => {
+/** The average colour (0-255) of a 6 × 6 pixel square around each canvas fraction. */
+const sample = (canvas: Locator, points: ReadonlyArray<{ u: number; v: number }>) => canvas.evaluate((node: HTMLCanvasElement, at) => {
   const copy = document.createElement("canvas");
   copy.width = node.width; copy.height = node.height;
   const context = copy.getContext("2d")!;
   context.drawImage(node, 0, 0);
-  return at.map(([u, v]) => {
+  return at.map(({ u, v }) => {
     const pixels = context.getImageData(Math.floor(u * copy.width) - 3, Math.floor(v * copy.height) - 3, 6, 6).data;
     const rgb = [0, 0, 0];
     for (let i = 0; i < pixels.length; i += 4) for (let c = 0; c < 3; c++) rgb[c]! += pixels[i + c]! / 36;
@@ -55,33 +77,228 @@ const sample = (canvas: Locator, points: Array<[number, number]>) => canvas.eval
   });
 }, points);
 
-const near = (actual: number[], expected: Rgb) => actual.every((value, index) => Math.abs(value - expected[index]! * 255) < 40);
 const shot = (target: Locator, testInfo: TestInfo, name: string) =>
   target.screenshot({ path: process.env.HAPTIC_Z_ORDER_SHOTS ? `${process.env.HAPTIC_Z_ORDER_SHOTS}/${name}` : testInfo.outputPath(name) });
 
-async function expectFront(page: Page, canvas: Locator, expected: Rgb) {
-  await expect.poll(async () => near((await sample(canvas, [[0.5, 0.5]]))[0]!, expected), { timeout: 30_000 }).toBe(true);
+type ViewportHost = typeof globalThis & { __hapticViewportTest?: { actorCanvasFraction(actorId: string): { x: number; y: number } | null } };
+/** Layer units to canvas fractions in the Scene Layer tab, from where two actors at known positions draw. */
+async function editorMapping(page: Page, a: { id: string; x: number; y: number }, b: { id: string; x: number; y: number }) {
+  const at = (id: string) => page.evaluate((actorId) => (globalThis as ViewportHost).__hapticViewportTest?.actorCanvasFraction(actorId) ?? null, id);
+  const fa = (await at(a.id))!, fb = (await at(b.id))!;
+  const ku = (fb.x - fa.x) / (b.x - a.x), kv = (fb.y - fa.y) / (b.y - a.y);
+  return (x: number, y: number) => ({ u: fa.x + (x - a.x) * ku, v: fa.y + (y - a.y) * kv });
+}
+/** Layer units to canvas fractions in Play: a Fullscreen 1920 × 1080 design at 100 pixels per unit, widened to the output. */
+async function playMapping(canvas: Locator) {
+  const { width, height } = await canvas.evaluate((node: HTMLCanvasElement) => ({ width: node.width, height: node.height }));
+  const aspect = width / height;
+  const viewHeight = aspect >= 16 / 9 ? 10.8 : 19.2 / aspect, viewWidth = viewHeight * aspect;
+  return (x: number, y: number) => ({ u: 0.5 + x / viewWidth, v: 0.5 - y / viewHeight });
 }
 
-const RED: Rgb = [1, 0, 0], GREEN: Rgb = [0, 1, 0], BLUE: Rgb = [0, 0, 1];
+const close = (actual: readonly number[], expected: readonly number[], tolerance = 40) =>
+  actual.every((value, index) => Math.abs(value - expected[index]!) <= tolerance);
+const rgb255 = (color: Rgb) => color.map((c) => Math.round(c * 255));
 
-test("an actor at a large, sparse Z-Order draws in front in the Scene Layer tab and in Play", async ({ page }, testInfo) => {
-  test.setTimeout(180_000);
-  // Z-Order 1, 2 and 99 with nothing between 2 and 99: the largest panel, at 99, must cover the others.
-  await openMinimalTestProject(page, await project([
-    panelActor("one", RED, 2, 1), panelActor("two", GREEN, 4, 2), panelActor("ninety-nine", BLUE, 6, 99),
-  ]));
+async function openLayerTab(page: Page) {
   await openAssetFromBrowser(page, LAYER_FILE);
   const workspace = page.getByTestId("document-workspace-scene-layer");
   await expect(workspace).toBeVisible();
   await waitForSceneViewportReady(page);
-  const viewport = workspace.getByTestId("viewport-canvas");
+  return workspace.getByTestId("viewport-canvas");
+}
+
+test("an actor at a large, sparse Z-Order draws in front in the Scene Layer tab and in Play", async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  // Z-Order 1, 2 and 99 with nothing between 2 and 99: the largest panel, at 99, must cover the others. Far from it,
+  // Z-Order -5000 sits behind and 5000 in front of a panel at 0. Each takes taps (a 2D Button).
+  const button = { button: true };
+  await openMinimalTestProject(page, await project([
+    panelActor("one", RED, 2, 1, 0, 0, button), panelActor("two", GREEN, 4, 2, 0, 0, button), panelActor("ninety-nine", BLUE, 6, 99, 0, 0, button),
+    panelActor("far-back", YELLOW, 2, -5000, -6, 1, button), panelActor("zero-left", CYAN, 1, 0, -6, 1, button),
+    panelActor("zero-right", CYAN, 2, 0, 6, -1, button), panelActor("far-front", MAGENTA, 1, 5000, 6, -1, button),
+  ]));
+  const points = [{ x: 0, y: 0, color: BLUE }, { x: -6, y: 1, color: CYAN }, { x: -6.8, y: 1, color: YELLOW }, { x: 6, y: -1, color: MAGENTA },
+    { x: 6.8, y: -1, color: CYAN }];
+  const viewport = await openLayerTab(page);
+  const inEditor = await editorMapping(page, { id: "far-back", x: -6, y: 1 }, { id: "ninety-nine", x: 0, y: 0 });
+  const expectColors = async (canvas: Locator, map: (x: number, y: number) => { u: number; v: number }) =>
+    expect.poll(async () => (await sample(canvas, points.map((p) => map(p.x, p.y))))
+      .every((actual, index) => close(actual, rgb255(points[index]!.color))), { timeout: 30_000 }).toBe(true);
+  await expectColors(viewport, inEditor);
   await shot(viewport, testInfo, "z-order-1-2-99-editor.png");
-  await expectFront(page, viewport, BLUE);
 
   await clickPlayAndWaitForOverlay(page);
   const play = page.getByTestId("play-canvas");
+  const inPlay = await playMapping(play);
+  await expectColors(play, inPlay);
   await shot(play, testInfo, "z-order-1-2-99-play.png");
-  await expectFront(page, play, BLUE);
+  // A tap takes the front actor first, wherever its Z-Order is: Play's pick walks the same order the frame draws.
+  const size = await play.evaluate((node: HTMLCanvasElement) => ({ width: node.width, height: node.height }));
+  const pickAt = (x: number, y: number) => ({ x: inPlay(x, y).u * size.width, y: inPlay(x, y).v * size.height });
+  const hits = await page.evaluate((points) => (globalThis as unknown as {
+    __hapticPlayTest: { sceneLayerPickHits(points: ReadonlyArray<{ x: number; y: number }>): string[][] };
+  }).__hapticPlayTest.sceneLayerPickHits(points), [pickAt(0, 0), pickAt(-6, 1), pickAt(-6.8, 1), pickAt(6, -1)]);
+  expect(hits.map((list) => list[0]?.split("/")[1]?.split(":").pop())).toEqual(["ninety-nine", "zero-left", "far-back", "far-front"]);
   await page.getByTestId("play-overlay-close").click();
+});
+
+/**
+ * Each case sits in its own cell of a 5 × 2 grid (centres `CELLS`), with the colour that must be in front at each point.
+ * At equal Z-Order the actor or component later in the document draws in front, and a translucent visual draws over an
+ * opaque one (they draw after every opaque one).
+ */
+const CELLS: ReadonlyArray<[number, number]> = [[-7.2, 2.5], [-3.6, 2.5], [0, 2.5], [3.6, 2.5], [7.2, 2.5], [-7.2, -2.5], [-3.6, -2.5], [0, -2.5], [3.6, -2.5], [7.2, -2.5]];
+/** `color` must be in front (null: Play only has to match the tab); `not` must not be (and the two may differ). */
+type Probe = { name: string; x: number; y: number; color: Rgb | null; not?: Rgb };
+
+function parityFixture(): { actors: SerializedActor[]; probes: Probe[]; anchors: [{ id: string; x: number; y: number }, { id: string; x: number; y: number }] } {
+  const actors: SerializedActor[] = [];
+  const probes: Probe[] = [];
+  const cell = (index: number) => CELLS[index]!;
+  const probe = (name: string, index: number, dx: number, dy: number, color: Rgb | null) => {
+    const [cx, cy] = cell(index);
+    probes.push({ name, x: cx + dx, y: cy + dy, color });
+  };
+  // 0: equal Z-Order, opaque: the later actor is in front.
+  {
+    const [cx, cy] = cell(0);
+    actors.push(panelActor("tie-first", RED, 2, 0, cx - 0.5, cy), panelActor("tie-second", GREEN, 2, 0, cx + 0.5, cy));
+    probe("tie: later actor in front", 0, 0, 0, GREEN);
+  }
+  // 1: equal Z-Order, a translucent actor before an opaque one: the translucent one draws over it.
+  {
+    const [cx, cy] = cell(1);
+    actors.push(panelActor("tie-translucent", YELLOW, 2, 0, cx - 0.5, cy, { alpha: 0.5 }), panelActor("tie-opaque", CYAN, 2, 0, cx + 0.5, cy));
+    probe("tie: translucent over opaque", 1, 0, 0, [0.5, 1, 0.5]);
+  }
+  // 2: a child's Z-Order adds to its parent's: parent 3, child local -1 (2 in all) in front of an actor at 1.
+  {
+    const [cx, cy] = cell(2);
+    // The parent draws nothing (a drawn panel would make it a slot parent, laying its child out in its cell).
+    actors.push(createActor("parent", "parent", { classId: "SceneLayerActor", transform: transform(cx, cy, 3) }));
+    actors.push(panelActor("child-front", GREEN, 1.4, -1, -0.5, 0, { parentId: "parent" }));
+    actors.push(panelActor("child-back", MAGENTA, 1.4, -3, 0.5, 0, { parentId: "parent" }));
+    actors.push(panelActor("between", BLUE, 2.6, 1, cx, cy));
+    probe("child at 3 - 1 over an actor at 1", 2, -0.6, 0, GREEN);
+    probe("actor at 1 over a child at 3 - 3", 2, 0.6, 0, BLUE);
+  }
+  // 3: components of one actor order by their own Z-Order, then by their order in the actor.
+  {
+    const [cx, cy] = cell(3);
+    actors.push(createActor("components", "components", {
+      classId: "SceneLayerActor", transform: transform(cx, cy, 0),
+      components: [panel("c-high", RED, 1.6, 2, -0.4, 0.4), panel("c-low", BLUE, 1.6, 1, 0.4, 0.4),
+        panel("c-tie-first", WHITE, 1.2, 0, -0.3, -0.6), panel("c-tie-second", GREEN, 1.2, 0, 0.3, -0.6)],
+    }));
+    probe("component Z-Order 2 over 1 listed later", 3, 0, 0.4, RED);
+    probe("tie: later component in front", 3, 0, -0.6, GREEN);
+  }
+  // 4: a placed SceneLayerActor Class instance (Z-Order 2) between plain actors at 1 and 3.
+  {
+    const [cx, cy] = cell(4);
+    actors.push(panelActor("below-instance", BLUE, 1.2, 1, cx - 0.8, cy));
+    actors.push(createActor("badge", "Badge", { classId: "Badge", transform: transform(cx, cy, 2), components: placedInstanceRows([panel("badge-panel", ORANGE, 1.6)]) }));
+    actors.push(panelActor("above-instance", GREEN, 1.2, 3, cx + 0.8, cy));
+    probe("instance over actor at 1", 4, -0.5, 0, ORANGE);
+    probe("actor at 3 over instance", 4, 0.5, 0, GREEN);
+  }
+  // 5: slotted children of an Overlay Box keep their Z-Order: the first child (2) over the second (1).
+  {
+    const [cx, cy] = cell(5);
+    actors.push(createActor("box", "box", {
+      classId: "SceneLayerActor", transform: transform(cx, cy, 0),
+      components: [{ id: "overlay", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width: 3, height: 3 }, transform: transform(0, 0) }],
+    }));
+    actors.push(panelActor("slot-high", RED, 1.2, 2, 0, 0, { parentId: "box" }));
+    actors.push(panelActor("slot-low", BLUE, 2, 1, 0, 0, { parentId: "box" }));
+    probe("slotted Z-Order 2 over 1", 5, 0, 0, RED);
+    probe("slotted lower child around it", 5, 0.8, 0, BLUE);
+  }
+  // 6: a translucent panel over an opaque one, and an opaque one over the translucent one.
+  {
+    const [cx, cy] = cell(6);
+    actors.push(panelActor("opaque-under", BLUE, 2.4, 1, cx, cy));
+    actors.push(panelActor("translucent", RED, 1.6, 2, cx, cy, { alpha: 0.5 }));
+    actors.push(panelActor("opaque-over", GREEN, 0.6, 3, cx, cy));
+    probe("translucent over opaque", 6, 0.55, 0, null);
+    probe("opaque over translucent", 6, 0, 0, GREEN);
+  }
+  // 7: three panels of one look interleaved with another: batching must keep Z-Order (red 3 over green 2 over red 1).
+  {
+    const [cx, cy] = cell(7);
+    actors.push(panelActor("batch-top", RED, 0.8, 3, cx, cy));
+    actors.push(panelActor("batch-middle", GREEN, 1.8, 2, cx, cy));
+    actors.push(panelActor("batch-bottom", RED, 2.8, 1, cx, cy));
+    probe("batched red at 3 on top", 7, 0, 0, RED);
+    probe("green at 2 over red at 1", 7, 0.7, 0, GREEN);
+    probe("red at 1 outermost", 7, 1.2, 0, RED);
+  }
+  // 8: negative Z-Orders keep their order: -2 over -3.
+  {
+    const [cx, cy] = cell(8);
+    actors.push(panelActor("negative-front", YELLOW, 1.2, -2, cx, cy));
+    actors.push(panelActor("negative-back", MAGENTA, 2.4, -3, cx, cy));
+    probe("-2 over -3", 8, 0, 0, YELLOW);
+    probe("-3 around it", 8, 0.9, 0, MAGENTA);
+  }
+  // 9: the opaque actor listed first at a higher Z-Order stays over a later translucent one.
+  {
+    const [cx, cy] = cell(9);
+    actors.push(panelActor("first-high", CYAN, 1.2, 2, cx, cy));
+    actors.push(panelActor("later-low", RED, 2.4, 1, cx, cy, { alpha: 0.5 }));
+    probe("earlier actor at 2 over later at 1", 9, 0, 0, CYAN);
+  }
+  // 10 (between the rows): a 3D box at Z-Order 0 draws over a 2D panel at Z-Order 5, in Play and in the tab alike.
+  {
+    actors.push(panelActor("panel-over-3d", BLUE, 1.6, 5, -7.2, 0));
+    actors.push(createActor("box-3d", "box-3d", {
+      classId: "SceneLayerActor", transform: transform(-7.2, 0, 0, 0.6, 0.6),
+      components: [{ ...createMeshComponent("box-mesh", "box"), transform: transform(0, 0, 0, 1, 1) }],
+    }));
+    // Not blue: what the box itself shows differs (Play's layers have no lights).
+    probes.push({ name: "3D box over a nearer 2D panel", x: -7.2, y: 0, color: null, not: BLUE });
+    probes.push({ name: "2D panel around the box", x: -7.2 + 0.65, y: 0, color: BLUE });
+  }
+  return { actors, probes, anchors: [{ id: "tie-first", x: CELLS[0]![0] - 0.5, y: CELLS[0]![1] }, { id: "batch-top", x: CELLS[7]![0], y: CELLS[7]![1] }] };
+}
+
+test("a Scene Layer orders overlapping actors the same in its tab and in Play", async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const fixture = parityFixture();
+  await openMinimalTestProject(page, await project(fixture.actors, true));
+  const viewport = await openLayerTab(page);
+  const inEditor = await editorMapping(page, ...fixture.anchors);
+  const read = async (canvas: Locator, map: (x: number, y: number) => { u: number; v: number }) =>
+    sample(canvas, fixture.probes.map((probe) => map(probe.x, probe.y)));
+  const settled = async (canvas: Locator, map: (x: number, y: number) => { u: number; v: number }) => {
+    let last: number[][] = [];
+    await expect.poll(async () => {
+      last = await read(canvas, map);
+      return fixture.probes.every((probe, index) => (!probe.color || close(last[index]!, rgb255(probe.color))) &&
+        (!probe.not || !close(last[index]!, rgb255(probe.not))));
+    }, { timeout: 20_000 }).toBe(true).catch(() => {});
+    return last;
+  };
+  const editor = await settled(viewport, inEditor);
+  await shot(viewport, testInfo, "z-order-parity-editor.png");
+  await clickPlayAndWaitForOverlay(page);
+  const play = page.getByTestId("play-canvas");
+  const played = await settled(play, await playMapping(play));
+  await shot(play, testInfo, "z-order-parity-play.png");
+  await page.getByTestId("play-overlay-close").click();
+  fixture.probes.forEach((probe, index) => {
+    const inTab = editor[index]!, inPlay = played[index]!;
+    if (probe.not) {
+      expect.soft(close(inTab, rgb255(probe.not)), `${probe.name} (editor ${inTab})`).toBe(false);
+      expect.soft(close(inPlay, rgb255(probe.not)), `${probe.name} (Play ${inPlay})`).toBe(false);
+      return;
+    }
+    if (probe.color) {
+      expect.soft(close(inTab, rgb255(probe.color)), `${probe.name} (editor ${inTab})`).toBe(true);
+      expect.soft(close(inPlay, rgb255(probe.color)), `${probe.name} (Play ${inPlay})`).toBe(true);
+    }
+    expect.soft(close(inPlay, inTab, 24), `${probe.name}: Play ${inPlay} matches the tab ${inTab}`).toBe(true);
+  });
 });
