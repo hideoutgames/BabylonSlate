@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { GraphNodeStateStore } from "./graph-node-state";
 import type { GraphPinDragSource, NavigateRequest, SerializedPin } from "./graph-types";
 import type { PinTypeRef } from "./node-theme";
@@ -52,6 +52,8 @@ export type GraphEditorContextValue = {
   breakpoints?: GraphBreakpoints;
   /** What a node does (its page's summary), shown as its title's tooltip; undefined shows none. */
   describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
+  /** The host's icon left of a node's title in place of its kind icon (`GraphEditor.nodeIcon`). */
+  nodeIcon?: (nodeType: string, data: Record<string, unknown>) => ReactNode | undefined;
   /** What a pin does (its row in the node's page), shown as its name's tooltip; undefined shows none. */
   describePinDocs?: (nodeType: string, data: Record<string, unknown>, pin: SerializedPin) => string | undefined;
   /**

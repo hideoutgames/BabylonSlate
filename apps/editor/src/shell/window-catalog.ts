@@ -56,6 +56,7 @@ export type DockviewDocumentKind =
   | "font"
   | "blackboard"
   | "extension-asset"
+  | "extension-graph"
   | "source-control";
 export type { DockWindowDirection };
 
@@ -113,6 +114,7 @@ const DOCKVIEW_KINDS = new Set<DockviewDocumentKind>([
   "font",
   "blackboard",
   "extension-asset",
+  "extension-graph",
   "source-control",
 ]);
 
@@ -202,6 +204,7 @@ const DOCK_PRIMARY_PANEL: Record<DockviewDocumentKind, string> = {
   "sprite-blend-space": "blend-space-grid",
   "skybox-creator": "skybox-creator-preview",
   "extension-asset": "extension-asset-details",
+  "extension-graph": "extension-graph-canvas",
   trace: "trace-timeline",
   texture: "texture-preview",
   font: "font-preview",
@@ -1229,6 +1232,35 @@ const BEHAVIOUR_TREE_WINDOWS: DockWindowDefinition[] = [
   },
 ];
 
+/** An extension graph asset: Graph primary, Inspector on the right, Compiler Results below. */
+const EXTENSION_GRAPH_WINDOWS: DockWindowDefinition[] = [
+  {
+    id: "extension-graph-canvas",
+    component: "extension-graph-canvas",
+    title: "Graph",
+  },
+  {
+    id: "extension-graph-details",
+    component: "extension-graph-details",
+    title: "Inspector",
+    defaultPosition: {
+      referencePanelId: "extension-graph-canvas",
+      direction: "right",
+      initialWidth: 288,
+    },
+  },
+  {
+    id: "extension-graph-compiler-results",
+    component: "extension-graph-compiler-results",
+    title: "Compiler Results",
+    defaultPosition: {
+      referencePanelId: "extension-graph-canvas",
+      direction: "below",
+      initialHeight: 160,
+    },
+  },
+];
+
 const SAVE_GAME_WINDOWS: DockWindowDefinition[] = [
   { id: "save-game-fields", component: "save-game-fields", title: "Fields" },
   { id: "save-game-definition", component: "save-game-definition", title: "Inspector", defaultPosition: { referencePanelId: "save-game-fields", direction: "right", initialWidth: 300 } },
@@ -1315,6 +1347,7 @@ export function listDockWindows(
   if (kind === "render-target") return [{ id: "render-target-details", component: "render-target-details", title: "Inspector" }];
   if (kind === "render-target-texture") return [{ id: "render-target-texture-details", component: "render-target-texture-details", title: "Inspector" }];
   if (kind === "extension-asset") return [{ id: "extension-asset-details", component: "extension-asset-details", title: "Inspector" }];
+  if (kind === "extension-graph") return EXTENSION_GRAPH_WINDOWS;
   if (kind === "particle-system") {
     return PARTICLE_SYSTEM_WINDOWS;
   }

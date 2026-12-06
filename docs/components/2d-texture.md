@@ -8,13 +8,15 @@ Draws a Texture as a flat image on a Scene Layer.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Texture**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Texture**.
+Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Texture**. You can also place a ready-made actor from **Place Actors > Common > 2D Texture**.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
-| Texture | The [Texture](../assets/texture.md) to draw. |
+| Texture | The [Texture](../assets/texture.md) to draw. With none, the component draws a solid square in its Tint. |
+| Tint | A colour and alpha multiplied into the image. Default white. |
+| Opacity | How opaque the image is, from 0 (invisible) to 1 (default). Child actors fade with it, each at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Hit Test | Whether taps hit the image. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
 ## Notes
@@ -23,10 +25,10 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Tex
 - There is no size setting. The image is as large as the Texture's pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100), multiplied by the actor's scale. Resize it with the box around the actor in the viewport. With no Texture it is one unit square.
 - Inside a box, such as a [2D Vertical Box](2d-vertical-box.md), the box places the image, and a **Fill** alignment in its Slot rows stretches it to its cell ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - The image is unlit, so lights have no effect on it.
-- The component has **Opacity** and **Tint** variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
+- **Opacity** and **Tint** are also variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Add a [2D Button](2d-button.md) to the same actor to make the image clickable. Without one, the image receives no click or hover events.
 - For an image that stretches without distorting its corners, use a [2D Panel](2d-panel.md).
-- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
+- **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

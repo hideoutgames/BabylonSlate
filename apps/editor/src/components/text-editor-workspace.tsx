@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { commitOnFocusLeave, MarkupAutocompleteTextarea, useEditorReadOnly, useTextDraft } from "@haptic/editor-kit";
+import { commitOnFocusLeave, useEditorReadOnly, useTextDraft } from "@haptic/editor-kit";
 import { Textarea } from "@haptic/ui/components/textarea";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
@@ -103,7 +103,8 @@ function TextEditorPage({ session, active }: { session: TextEditorSession; activ
     return () => cancelAnimationFrame(frame);
   }, [active, commit]);
 
-  const code = session.mode === "typescript" || session.mode === "glsl";
+  // Code and Rich Text markup are edited in the code editor; markup gets its tag completion there.
+  const code = session.mode === "typescript" || session.mode === "glsl" || session.mode === "markup";
   const testId = "text-editor-workspace-editor";
   const state = missing ? SOURCE_MISSING : sceneClosed ? SCENE_CLOSED : null;
   return (
@@ -121,22 +122,14 @@ function TextEditorPage({ session, active }: { session: TextEditorSession; activ
       ) : null}
       {code ? (
         <LazyCodeBodyEditor
-          language={session.mode === "glsl" ? "glsl" : "typescript"}
+          language={session.mode === "glsl" || session.mode === "markup" ? session.mode : "typescript"}
           value={draft}
           onChange={setDraft}
           names={names}
           readOnly={readOnly}
           ariaLabel={session.title}
           autoFocus={active}
-        />
-      ) : session.mode === "markup" ? (
-        <MarkupAutocompleteTextarea
-          value={draft}
-          onChange={setDraft}
-          readOnly={readOnly}
-          aria-label={session.title}
-          className="min-h-0 flex-1 resize-none font-mono text-sm field-sizing-fixed"
-          data-testid={testId}
+          data-testid={session.mode === "markup" ? testId : undefined}
         />
       ) : (
         <Textarea

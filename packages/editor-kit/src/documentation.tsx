@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
-import { BookOpenIcon } from "lucide-react";
+import { BookOpenTextIcon } from "lucide-react";
 import type { KeybindEvent } from "./keybinds";
 import type { NestedMenuItem } from "./nested-menu";
 
@@ -13,8 +13,9 @@ import type { NestedMenuItem } from "./nested-menu";
 export type DocumentationNodeGraph = "script" | "material" | "particle" | "behaviour-tree";
 
 /**
- * Inspector rows a guide page documents rather than a component or asset type page: an actor's own rows, a Scene
- * Layer element's layout groups, and a Class member's settings.
+ * Inspector rows a guide page documents rather than a component, asset type or node page: an actor's own rows, a Scene
+ * Layer element's layout groups, a Class member's settings, a Scene's or Scene Layer's settings, a Class's own settings,
+ * the Timeline Inspector and the Play and Simulation Inspectors.
  */
 export type DocumentationGuide =
   | "actor"
@@ -24,28 +25,42 @@ export type DocumentationGuide =
   | "sceneLayerOrder"
   | "sceneLayerContainer"
   | "sceneLayerRenderTransform"
+  | "sceneLayerSwitcher"
+  | "sceneSettings"
+  | "sceneLayerSettings"
+  | "classSettings"
+  | "timeline"
+  | "playInspector"
+  | "simulationInspector"
   | "variable"
+  | "componentVariable"
   | "function"
   | "eventDispatcher"
   | "scriptInterface";
 
+/** A section of a node's reference page: its **Settings** (the node's own Inspector rows) or its **Inputs** (pin defaults). */
+export type DocumentationNodeSection = "settings" | "inputs";
+
 /**
- * Something with its own page: an engine component, an asset type, a Project or Engine Settings page, or a guide
- * section that documents a group of rows.
+ * Something with its own page: a node, an engine component, an asset type, a Project or Engine Settings page, or a
+ * guide section that documents a group of rows. A node with a `section` opens at that section of its page.
  */
 export type DocumentationOwner =
+  | { kind: "node"; graph: DocumentationNodeGraph; nodeId: string; section?: DocumentationNodeSection }
   | { kind: "component"; classId: string }
   | { kind: "assetType"; type: string }
   | { kind: "settings"; scope: "project" | "engine"; page: string }
   | { kind: "guide"; guide: DocumentationGuide };
 
 export type DocumentationTarget =
-  | { kind: "node"; graph: DocumentationNodeGraph; nodeId: string }
   | DocumentationOwner
   /** An editor window; an asset editor's window that has no page of its own opens its asset type's page. */
   | { kind: "panel"; id: string; assetType?: string }
   | { kind: "settingsSection"; scope: "project" | "engine"; page: string; section: string }
-  /** A row of its owner: the owner's page at the heading or settings row named `label`, else the page. */
+  /**
+   * A row of its owner: a component's, asset type's or settings page's page at the heading or settings row named
+   * `label`, else the page; a node's at its **Settings** (or the owner's `section`); a guide's at its section.
+   */
   | { kind: "property"; owner: DocumentationOwner; label: string };
 
 export interface OpenDocumentationOptions {
@@ -147,7 +162,7 @@ export function documentationMenuItem(
   return {
     id: "open-documentation",
     label: OPEN_DOCUMENTATION_LABEL,
-    icon: <BookOpenIcon />,
+    icon: <BookOpenTextIcon />,
     testId: "open-documentation",
     onSelect: () => host.open(target),
   };

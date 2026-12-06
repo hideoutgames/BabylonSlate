@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { PuzzleIcon } from "lucide-react";
+
 import {
   CatalogCard,
   CatalogCardGrid,
   CatalogResultRow,
+  CatalogSection,
   ContextMenuOverlay,
   NestedMenu,
   ToolbarOverflow,
@@ -14,6 +15,7 @@ import {
   resolveTypeVisual,
   useContextMenu,
   type NestedMenuItem,
+  PhosphorPuzzlePieceIcon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { LockBadge, LockGlyph, StatusMarker } from "./source-control-markers";
@@ -195,6 +197,27 @@ export function GalleryCatalogRows() {
           ))}
         </CatalogCardGrid>
       </div>
+      <h3 className="text-sm font-medium">Catalog Sections (Place Actors All UI)</h3>
+      <div className="flex max-w-xl flex-col gap-3" data-testid="gallery-catalog-sections">
+        {[
+          { label: "Recently Used", items: [["2D Text", "2DTextComponent"], ["2D Slider", "2DSliderComponent"]] },
+          { label: "Layout", items: [["2D Vertical Box", "2DVerticalBoxComponent"], ["2D Horizontal Box", "2DHorizontalBoxComponent"], ["2D Uniform Grid", "2DUniformGridComponent"]] },
+        ].map((section) => (
+          <CatalogSection key={section.label} label={section.label}>
+            <CatalogCardGrid label={section.label} size="compact">
+              {section.items.map(([title, classId]) => (
+                <CatalogCard
+                  key={title}
+                  title={title!}
+                  visual={resolveTypeVisual({ classId: classId! })}
+                  density="compact"
+                  onSelect={() => setSelected(title!)}
+                />
+              ))}
+            </CatalogCardGrid>
+          </CatalogSection>
+        ))}
+      </div>
       <h3 className="text-sm font-medium">Compact Cards (Assets Panel)</h3>
       <div className="max-w-xs" data-testid="gallery-catalog-cards-compact">
         <CatalogCardGrid label="Compact Catalog Cards" size="dense">
@@ -209,7 +232,7 @@ export function GalleryCatalogRows() {
               visual={item.visual}
               density="compact"
               selected={selected === item.title}
-              titleAdornment={item.plugin ? <PuzzleIcon aria-label="Plugin" className="size-2.5 shrink-0 text-muted-foreground" /> : null}
+              titleAdornment={item.plugin ? <PhosphorPuzzlePieceIcon aria-label="Plugin" className="size-2.5 shrink-0 text-muted-foreground" /> : null}
               onSelect={() => setSelected(item.title)}
             />
           ))}

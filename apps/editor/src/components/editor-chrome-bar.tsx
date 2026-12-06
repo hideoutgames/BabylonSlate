@@ -19,7 +19,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  BookOpenIcon,
   ChevronDownIcon,
   HammerIcon,
   LayoutGridIcon,
@@ -37,6 +36,7 @@ import {
   Maximize2Icon,
   EllipsisIcon,
   CircleAlertIcon,
+  BookOpenTextIcon,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -812,7 +812,7 @@ export function EditorChromeBar({
           {
             id: "documentation",
             label: "Documentation",
-            icon: <BookOpenIcon />,
+            icon: <BookOpenTextIcon />,
             onSelect: openDocumentationHome,
           },
           ...settingsExtensionItems,
@@ -894,7 +894,7 @@ export function EditorChromeBar({
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem data-testid="documentation" onClick={openDocumentationHome}>
-              <BookOpenIcon />
+              <BookOpenTextIcon />
               Documentation
             </DropdownMenuItem>
           </DropdownMenuGroup>

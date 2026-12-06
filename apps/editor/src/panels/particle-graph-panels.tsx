@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { GlobalParameterNodePicker } from "../components/global-parameter-node-picker";
+import { NodeDocumentation } from "../components/node-documentation";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
@@ -795,7 +796,7 @@ function ParticleNodeDetails({
             Its parameter is missing. Convert the node to a Constant or delete it.
           </p>
         ) : null}
-        {rows.length > 0 ? <PropertyGrid rows={rows} /> : null}
+        {rows.length > 0 ? <NodeDocumentation graph="particle" nodeIds={[node.type]}><PropertyGrid rows={rows} /></NodeDocumentation> : null}
         {node.type === PARTICLE_GLOBAL_PARAMETER_NODE_TYPE ? (
           <GlobalParameterNodePicker
             collectionGuid={typeof node.properties.collectionGuid === "string" ? node.properties.collectionGuid : ""}
@@ -857,7 +858,7 @@ function ParticleNodesDetails({
         title={`${nodes.length} Nodes`}
         accentRole={PARTICLE_STAGE_ROLE[role && definitions.every((definition) => definition?.role === role) ? role : "value"]}
       >
-        {rows.length > 0 ? <PropertyGrid rows={rows} /> : null}
+        {rows.length > 0 ? <NodeDocumentation graph="particle" nodeIds={nodes.map((node) => node.type)}><PropertyGrid rows={rows} /></NodeDocumentation> : null}
         {assets.picker}
       </ModuleStage>
     </ModuleStack>

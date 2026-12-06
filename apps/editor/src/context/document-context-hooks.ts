@@ -4,6 +4,7 @@ import type { ThumbnailVersions } from "@haptic/editor-kit";
 import type { OpenDocument } from "../services/document-service";
 import type { SourceControlSyncService, SyncSnapshot } from "../services/source-control-sync";
 import type { DocumentSubscriptions } from "./document-subscriptions";
+import type { SceneMode } from "../shell/scene-document-layout";
 import type {
   ActiveDocumentState,
   AppRoute,
@@ -161,8 +162,9 @@ export function useOpenDocumentTabs(): OpenDocument[] {
 
 /**
  * One open document: the same entry `getOpenDocuments()` holds. Re-renders when
- * that document opens, closes or changes its content, label, layout or dirty
- * state; edits of other documents and tab switches do not. The entry is
+ * that document opens, closes or changes its content, label or dirty state;
+ * layout changes (a Scene mode change), edits of other documents and tab
+ * switches do not. Read the Scene mode through `useDocumentSceneMode`. The entry is
  * mutated in place, so key memos on `document.content`, not on the entry.
  */
 export function useOpenDocument(id: string | null | undefined): OpenDocument | undefined {
@@ -178,6 +180,21 @@ export function useDocumentDirty(id: string | null | undefined): boolean {
   const subscriptions = useSlice(DocumentSubscriptionsContext, "useDocumentDirty");
   return useSyncExternalStore(subscriptions.subscribe, () =>
     id ? subscriptions.dirty(id) : false,
+  );
+}
+
+/**
+ * The Scene mode of an open Scene or Scene Layer; undefined for other kinds and
+ * closed documents. Re-renders only when that mode changes, or with `select`
+ * only when the value it derives from the mode does.
+ */
+export function useDocumentSceneMode<T = SceneMode | undefined>(
+  id: string | null | undefined,
+  select: (mode: SceneMode | undefined) => T = (mode) => mode as T,
+): T {
+  const subscriptions = useSlice(DocumentSubscriptionsContext, "useDocumentSceneMode");
+  return useSyncExternalStore(subscriptions.subscribe, () =>
+    select(id ? subscriptions.sceneMode(id) : undefined),
   );
 }
 

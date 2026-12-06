@@ -16,10 +16,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { UserFocusIcon } from "@phosphor-icons/react/dist/csr/UserFocus";
 import { CircleAlertIcon, EyeIcon, OctagonPauseIcon } from "lucide-react";
-import ImageGlyph from "react-bootstrap-icons/dist/icons/image";
-import ImageFillGlyph from "react-bootstrap-icons/dist/icons/image-fill";
+import { IconCookieMan, IconCookieManFilled, IconPhoto, IconPhotoFilled } from "@tabler/icons-react";
 import {
   humanizePropertyLabel,
   LabelHint,
@@ -295,8 +293,9 @@ const WiredPinHandle = memo(function WiredPinHandle(props: Omit<Parameters<typeo
  * Pose pin's box is larger for the figure to read as large as the Frame pin's picture.
  */
 function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; color: string; connected: boolean }) {
-  const size = `calc(var(--graph-pin-glyph, var(--graph-pin-size, 22px)) * ${kind === "pose" ? 1.6 : 1.4})`;
-  const FrameGlyph = connected ? ImageFillGlyph : ImageGlyph;
+  // Tabler's glyphs leave about an eighth of the box free on each side, so they are drawn larger than the pin box.
+  const size = "calc(var(--graph-pin-glyph, var(--graph-pin-size, 22px)) * 1.6)";
+  const Glyph = kind === "pose" ? (connected ? IconCookieManFilled : IconCookieMan) : connected ? IconPhotoFilled : IconPhoto;
   return (
     <span
       className="graph-pin-visual relative block"
@@ -305,11 +304,7 @@ function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; colo
       style={{ width: size, height: size, color }}
       aria-hidden="true"
     >
-      {kind === "pose" ? (
-        <UserFocusIcon className="absolute inset-0 size-full" size="100%" weight={connected ? "fill" : "regular"} />
-      ) : (
-        <FrameGlyph className="absolute inset-0 size-full" size="100%" />
-      )}
+      <Glyph className="absolute inset-0 size-full" size="100%" />
     </span>
   );
 }
@@ -675,7 +670,7 @@ export function BlueprintNodeShell({
   /** Fixed-width flat card without the role title bar; children render their own header. */
   card?: boolean;
 }) {
-  const { describeNode, onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
+  const { describeNode, nodeIcon, onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
   const errorCount = useNodeErrorCount(nodeId);
   const previewed = usePreviewedNode(nodeId);
   const rename = useNodeRename(nodeId);
@@ -685,6 +680,10 @@ export function BlueprintNodeShell({
   const headerColor = typeof data?.__headerColor === "string" && data.__headerColor ? data.__headerColor : undefined;
   const description = data ? describeNode?.(String(data.__nodeType ?? ""), data) : undefined;
   const nodeState = nodeStateDisplay(data);
+  const hostIcon = data ? nodeIcon?.(String(data.__nodeType ?? ""), data) : undefined;
+  const icon = hostIcon != null
+    ? <span data-node-icon="" className="inline-flex size-5 shrink-0 items-center justify-center [&>svg]:size-full">{hostIcon}</span>
+    : kind ? <NodeKindIcon kind={kind} className="size-5" /> : null;
   const editorOnly = data?.__editorOnly === true;
   const disabled = data?.__disabled === true;
   const headerPins = card ? [] : headerPinsOf(data);
@@ -717,7 +716,7 @@ export function BlueprintNodeShell({
             data-node-title=""
             className={cn(
               "group/title relative flex items-center gap-2 rounded-t-lg py-2.5 text-base font-semibold leading-snug whitespace-nowrap text-node-title",
-              kind ? "pl-3 pr-4" : "px-4",
+              icon ? "pl-3 pr-4" : "px-4",
               headerPins.length > 0 && "pr-12",
               headerColor ? undefined : nodeRoleClass(role),
             )}
@@ -725,7 +724,7 @@ export function BlueprintNodeShell({
             data-header-color={headerColor ? "" : undefined}
             {...(renaming ? undefined : titleGestures)}
           >
-            {kind ? <NodeKindIcon kind={kind} className="size-5" /> : null}
+            {icon}
             {renaming ? (
               <NodeRenameField
                 title={renameValue}

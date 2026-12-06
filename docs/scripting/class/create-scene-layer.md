@@ -23,6 +23,6 @@ Creates a Scene Layer from an asset and waits until it is ready.
 
 ## Notes
 
-- The layer draws over the world. Waits until it has loaded and drawn once, and fails if that takes longer than 30 seconds.
+- The layer draws over the world. Waits until it has loaded and drawn once, and fails if that takes longer than 30 seconds. The game keeps running and drawing while it loads, and no loading screen shows.
 - A layer created here stays when the Scene changes, until you remove it.
 - Latent: the node finishes later without pausing the rest of the game.

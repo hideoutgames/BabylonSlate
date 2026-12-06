@@ -51,6 +51,7 @@ import {
   type AddComponentSelection,
 } from "../panels/add-component-catalog";
 import { classParentLookup } from "../lib/content-browser-helpers";
+import { componentSlotUnder } from "../lib/add-into-container";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { classIdForGraphPath } from "../services/script-compiler";
 
@@ -80,6 +81,14 @@ interface PrefabEditingContextValue {
     property: string,
     value: unknown,
     alsoSet?: Readonly<Record<string, unknown>>,
+  ) => void;
+  /**
+   * Replaces one component with `update`'s result, as one edit (or as part of an open `batchComponentEdits`): an
+   * inherited row then stores only the fields that differ from what it inherits.
+   */
+  editComponent: (
+    componentId: string,
+    update: (component: PrefabComponentView) => PrefabComponentView,
   ) => void;
   /** Sets the display name; undefined restores the class label. */
   renameComponent: (componentId: string, name: string | undefined) => void;
@@ -325,6 +334,8 @@ export function PrefabEditingProvider({
         selectedId && selectedId !== PREFAB_ROOT_ID
           ? components.find((component) => component.id === selectedId)
           : undefined;
+      // A child takes its parent's default slot, or a grid's next free cell, as a dropped one does.
+      const slot = selectedComponent ? componentSlotUnder(components, selectedComponent) : undefined;
       const next: PrefabComponentView[] = [
         ...components,
         {
@@ -339,6 +350,7 @@ export function PrefabEditingProvider({
               components,
             ),
             ...selection.properties,
+            ...(slot ? { layoutSlot: slot } : {}),
           },
           parentId: selectedComponent ? selectedComponent.id : null,
           transform: identitySerializedTransform(),
@@ -424,6 +436,15 @@ export function PrefabEditingProvider({
       );
     },
     [assetRegistry, components, upsertLocalFromViews],
+  );
+
+  const editComponent = useCallback(
+    (componentId: string, update: (component: PrefabComponentView) => PrefabComponentView) => {
+      const views = batchViewsRef.current ?? components;
+      if (!views.some((component) => component.id === componentId)) return;
+      upsertLocalFromViews(views.map((component) => (component.id === componentId ? update(component) : component)));
+    },
+    [components, upsertLocalFromViews],
   );
 
   const renameComponent = useCallback(
@@ -560,6 +581,7 @@ export function PrefabEditingProvider({
       removeSelected,
       reparentComponent,
       updateComponent,
+      editComponent,
       renameComponent,
       setComponentCategory,
       updateComponentTransform,
@@ -580,6 +602,7 @@ export function PrefabEditingProvider({
       selectedIds,
       setSelectedId,
       updateComponent,
+      editComponent,
       renameComponent,
       setComponentCategory,
       updateComponentTransform,

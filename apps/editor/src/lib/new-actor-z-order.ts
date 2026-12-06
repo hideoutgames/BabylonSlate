@@ -31,6 +31,7 @@ const DRAWN_2D_COMPONENT_CLASS_IDS: ReadonlySet<string> = new Set([
   "2DTextureComponent",
   "2DMaterialComponent",
   "2DPanelComponent",
+  "2DBackgroundBlurComponent",
   "2DButtonComponent",
   "2DJoystickComponent",
   ...UI_CONTROL_2D_CLASS_IDS,

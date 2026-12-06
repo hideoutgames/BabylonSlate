@@ -352,6 +352,7 @@ function createUnboundActorMesh(
       component.classId === "2DTextureComponent" ||
       component.classId === "2DMaterialComponent" ||
       component.classId === "2DPanelComponent" ||
+      component.classId === "2DBackgroundBlurComponent" ||
       component.classId === "2DButtonComponent",
   );
   if (!meshComponent) {

@@ -1,4 +1,5 @@
 import type { DocumentKind, DocumentRef } from "@haptic/core";
+import { documentSceneMode, type SceneMode } from "../shell/scene-document-layout";
 import {
   documentKindsRevision,
   type DocumentService,
@@ -54,6 +55,7 @@ export function sameIds(a: readonly string[], b: readonly string[]): boolean {
 export class DocumentSubscriptions {
   private readonly listeners = new Set<() => void>();
   private readonly keys = new WeakMap<OpenDocument, DocumentKey>();
+  private readonly readerKeys = new WeakMap<OpenDocument, DocumentKey>();
   private tabOrder: readonly string[] = [];
   private tabs: { list: OpenDocument[]; keys: DocumentKey[] } = { list: [], keys: [] };
   private readonly service: DocumentService;
@@ -99,10 +101,31 @@ export class DocumentSubscriptions {
     return this.tabs.list;
   };
 
-  /** Replaced when the document's content, label, layout or dirty state changes. */
+  /**
+   * Replaced when the document's content, label or dirty state changes. A
+   * layout change (a Scene mode change, a dock capture) keeps it: the windows
+   * reading a document stay as they are; `sceneMode` reports the mode.
+   */
   documentKey(id: string): DocumentKey | undefined {
     const doc = this.service.getDocument(id);
-    return doc ? this.keyFor(doc) : undefined;
+    if (!doc) return undefined;
+    const previous = this.readerKeys.get(doc);
+    if (
+      previous &&
+      previous.content === doc.content &&
+      sameDocumentRef(previous.ref, doc.ref) &&
+      previous.dirty === doc.dirty &&
+      previous.background === (doc.background === true)
+    ) return previous;
+    const key = this.keyFor(doc);
+    this.readerKeys.set(doc, key);
+    return key;
+  }
+
+  /** The Scene mode of a Scene or Scene Layer document; undefined for other kinds. */
+  sceneMode(id: string): SceneMode | undefined {
+    const doc = this.service.getDocument(id);
+    return doc ? documentSceneMode(doc.ref.kind, doc.layout) : undefined;
   }
 
   dirty(id: string): boolean {

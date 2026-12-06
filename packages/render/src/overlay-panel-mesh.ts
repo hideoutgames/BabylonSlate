@@ -14,6 +14,7 @@ import {
   overlayTextureWorldSize,
 } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
+import { markEmptySurface } from "./overlay-empty-surface";
 
 export type OverlayPanelMeshOptions = OverlayPanelProperties & {
   destWidth?: number;
@@ -82,6 +83,7 @@ export function createOverlayPanelMesh(
   const mesh = new Mesh(name, scene);
   if (positions.length === 0) {
     applyOverlayUnlitMaterial(mesh);
+    markEmptySurface(mesh);
     return mesh;
   }
   const vertexData = new VertexData();
@@ -99,9 +101,11 @@ export function createOverlayPanelMesh(
           unlit: true,
         }) ?? null
       : null;
-  // A User Interface Material draws over the fallback look; any other leaves it.
+  // A User Interface Material draws over the fallback look, which draws nothing (`markEmptySurface`); any other
+  // Material leaves it. A texture panel with no image draws nothing either.
   if (parsed.source === "material") applyUserInterfaceFallback(mesh);
   else applyOverlayUnlitMaterial(mesh);
+  if (parsed.source === "material" || !parsed.textureGuid) markEmptySurface(mesh);
   if (acceptsUserInterfaceMaterial(compiled)) mesh.material = compiled;
   if (parsed.source === "texture") {
     applyAlbedoTexture(mesh, scene, parsed.textureGuid, assets);

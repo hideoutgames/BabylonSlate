@@ -158,7 +158,7 @@ These pick a tool in a Tilemap's [Paint](../assets/tilemap.md#editor) window whi
 | Accept Completion | <kbd>Enter</kbd> |
 | Dismiss Completion | <kbd>Esc</kbd> |
 
-These act in a code editor, such as an [Execute Script](../scripting/typescript.md) body or a Custom GLSL function, while it has keyboard focus. <kbd>Ctrl</kbd> here is the Control key on every keyboard, Apple keyboards included. Accept Completion and Dismiss Completion act only while the list of suggestions is open; otherwise <kbd>Enter</kbd> starts a new line as usual. The arrow keys and <kbd>Page Up</kbd> / <kbd>Page Down</kbd> move through the list and cannot be rebound. A two-step shortcut does nothing in a code editor.
+These act in a code editor, such as an [Execute Script](../scripting/typescript.md) body, a Custom GLSL function or a [2D Rich Text](../components/2d-rich-text.md) text opened in its own tab, while it has keyboard focus. <kbd>Ctrl</kbd> here is the Control key on every keyboard, Apple keyboards included. Accept Completion and Dismiss Completion act only while the list of suggestions is open; otherwise <kbd>Enter</kbd> starts a new line as usual. The arrow keys and <kbd>Page Up</kbd> / <kbd>Page Down</kbd> move through the list and cannot be rebound. A two-step shortcut does nothing in a code editor.
 
 ### Help
 

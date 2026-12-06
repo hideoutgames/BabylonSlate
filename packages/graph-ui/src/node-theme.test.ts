@@ -22,6 +22,12 @@ describe("pinCssVar", () => {
       }),
     ).toBe("var(--pin-bool)");
   });
+
+  it("draws an extension pin type in its declared colour, and falls back to the kind's colour without one", () => {
+    expect(pinCssVar({ kind: "extension", id: "line", color: "#d97706" })).toBe("#d97706");
+    expect(pinCssVar({ kind: "array", element: { kind: "extension", id: "line", color: "#0ea5e9" } })).toBe("#0ea5e9");
+    expect(pinCssVar({ kind: "extension", id: "line" })).toBe("var(--pin-wildcard)");
+  });
 });
 
 describe("nodeVisualRole", () => {

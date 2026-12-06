@@ -21,10 +21,16 @@ Returns the slot that places a Scene Layer actor or 2D component in its parent.
 | Margin | Vector4 |
 | Size | String |
 | Fill Weight | Float |
+| Fill Empty Space | Boolean |
+| Row | Integer |
+| Column | Integer |
+| Row Span | Integer |
+| Column Span | Integer |
 
 ## Notes
 
 - Alignments read `left`, `center`, `right` or `fill` and `top`, `center`, `bottom` or `fill`; **Size** reads `auto` or `fill`.
 - **Margin** is Left (x), Top (y), Right (z) and Bottom (w), in layer units.
-- A value the element does not set reads as its parent's default: Fill, Fill and Auto in a Vertical, Horizontal or Scroll Box, Center and Center elsewhere. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
+- **Row** and **Column** count from 0; **Row Span** and **Column Span** read 1 unless set. A Uniform Grid reads the cell, a Grid Panel the cell and spans, and a Wrap Box **Fill Empty Space**. Under any other parent they read 0, 1 and off, though a value set by [Set Slot Cell](set-slot-cell.md) or [Set Slot Fill Empty Space](set-slot-fill-empty-space.md) is kept for when the element moves.
+- A value the element does not set reads as its parent's default: Fill, Fill and Auto in a Vertical, Horizontal, Scroll or Wrap Box, Center and Center elsewhere. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
 - An object that is not a Scene Layer actor or a 2D component reads nothing.

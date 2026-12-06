@@ -31,6 +31,7 @@ import {
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
 import { richTextAppearPropertyRows } from "./rich-text-appear-property-rows";
+import { OVERLAY_VISUAL_STYLE_KEYS, overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
 
 const TEXT_ALIGNMENT_GLYPHS: Record<string, AlignmentGlyph> = { left: "start", top: "start", center: "center", right: "end", bottom: "end" };
 
@@ -315,6 +316,7 @@ export function text2DPropertyRows(
       defaultValue: false,
       onChange: (next) => update("underline", next),
     },
+    ...overlayVisualStylePropertyRows(actorId, component, update),
     {
       kind: "enum",
       id: rowId(actorId, component.id, "hitTest"),
@@ -356,6 +358,7 @@ export function text2DPropertyRows(
         "italic",
         "underline",
         "hitTest",
+        ...OVERLAY_VISUAL_STYLE_KEYS,
         "appearModes",
         "appearTransition",
         "appearStart",

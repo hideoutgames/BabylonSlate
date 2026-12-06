@@ -68,7 +68,7 @@ describe("DebugInspectDialog", () => {
       ],
     };
     render(<DebugInspectDialog open onOpenChange={() => {}} snapshot={live} />);
-    for (const [id, glyph] of [["gi", "file-sliders"], ["hero", "file-box"], ["health", "file-cog"]]) {
+    for (const [id, glyph] of [["gi", "server-cog"], ["hero", "file-box"], ["health", "file-cog"]]) {
       const icon = screen.getByTestId(`tree-row-${id}`).querySelector(`svg.lucide-${glyph}`);
       expect(icon?.getAttribute("stroke")).toBe("var(--asset-animation)");
     }

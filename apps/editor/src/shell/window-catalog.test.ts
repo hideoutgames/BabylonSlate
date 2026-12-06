@@ -161,7 +161,7 @@ describe("listDockWindows", () => {
       "anim-graph-2d", "blend-space", "behaviour-tree", "audio", "save-game", "input-action", "audio-mixer",
       "audio-channel", "sound-attenuation", "camera-shake", "particle-emitter", "particle-graph", "particle-system",
       "water", "render-target", "model", "skeleton", "animation", "skybox-creator", "trace", "texture", "font",
-      "blackboard", "extension-asset",
+      "blackboard", "extension-asset", "extension-graph",
     ] as const;
     for (const kind of kinds) {
       for (const options of [{}, { actorPrefab: false }, { sceneMode: "script" as const }, { sceneMode: "timeline" as const }]) {
@@ -246,6 +246,16 @@ describe("material dock catalog", () => {
     expect(isDockviewDocumentKind("extension-asset")).toBe(true);
     expect(listDockWindows("extension-asset").map((entry) => entry.id)).toEqual(["extension-asset-details"]);
     expect(primaryDockPanel("extension-asset")).toBe("extension-asset-details");
+  });
+
+  it("opens an extension graph in DockView with its Graph primary, Inspector and Compiler Results", () => {
+    expect(isDockviewDocumentKind("extension-graph")).toBe(true);
+    expect(listDockWindows("extension-graph").map((entry) => [entry.id, entry.title])).toEqual([
+      ["extension-graph-canvas", "Graph"],
+      ["extension-graph-details", "Inspector"],
+      ["extension-graph-compiler-results", "Compiler Results"],
+    ]);
+    expect(primaryDockPanel("extension-graph")).toBe("extension-graph-canvas");
   });
 
 });

@@ -8,7 +8,7 @@ Clips an actor and everything under it to a rectangle, without affecting layout.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Mask**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Mask**.
+Select an actor in a Scene Layer, then choose **Add Component > Clip And Repeat > 2D Mask**. You can also place a ready-made actor from **Place Actors > Clip And Repeat > 2D Mask**.
 
 Put it on the actor whose visuals you want to clip. Or add it to an empty child actor to clip that child's parent.
 

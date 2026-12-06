@@ -78,7 +78,7 @@ const nodeComponents = { ...graphNodeTypes, ...treeNodeTypes } as unknown as Rec
 export function stringifiableMarkup(markup: string): string {
   return markup
     .replace(
-      /( style="[^"]*)("[^>]*><svg class="block graph-pin-visual"[^>]*?) style="width:var\(--graph-pin-glyph, var\(--graph-pin-size, 22px\)\);height:var\(--graph-pin-glyph, var\(--graph-pin-size, 22px\)\);(color:[^;"]*;?)"/g,
+      /( style="[^"]*)("[^>]*><svg [^>]*?class="[^"]*\bgraph-pin-visual\b[^"]*"[^>]*?) style="width:var\(--graph-pin-glyph, var\(--graph-pin-size, 22px\)\);height:var\(--graph-pin-glyph, var\(--graph-pin-size, 22px\)\);(color:[^;"]*;?)"/g,
       (_, parentStyle: string, between: string, color: string) => `${parentStyle}${color.endsWith(";") ? color : `${color};`}${between}`,
     )
     .replace(/ (role|inputMode)="[^"]*"/g, "")

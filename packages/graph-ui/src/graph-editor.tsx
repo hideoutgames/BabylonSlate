@@ -152,6 +152,7 @@ import {
   type GraphViewport,
 } from "./graph-viewport";
 import { formatGraphNodes, formatPinOffsetKey } from "./graph-format";
+import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
 import type { GraphFormatLayout } from "./format-layout";
 import { freeNodePosition } from "./graph-placement";
 import { placeConversion } from "./graph-conversion-placement";
@@ -303,6 +304,16 @@ export interface GraphEditorProps {
    * open it. Without it the graph shows no descriptions and offers no documentation.
    */
   documentation?: GraphDocumentation;
+  /**
+   * A node's description from the host, for graphs whose nodes have no documentation page: its title's tooltip.
+   * The `documentation` page's summary wins when both give one.
+   */
+  describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
+  /**
+   * The icon left of a node's title and in its Add Node row chip, in place of its kind icon; undefined keeps the
+   * kind icon. Add Node rows pass the row's `nodeType ?? id` and `defaultData`.
+   */
+  nodeIcon?: (nodeType: string, data: Record<string, unknown>) => ReactNode | undefined;
   /** Pan/zoom only: no connect, node drag, palette, or Cut/Paste/Delete/Format. */
   readOnly?: boolean;
   /** Override or extend the default pin/log node components. */
@@ -351,12 +362,13 @@ export interface GraphEditorProps {
   nodeDragHandle?: string;
   /**
    * Connect-end policy. Default opens Add Node on an empty-canvas drop at
-   * least 40px (`CONNECT_END_CANCEL_PX`) from the source pin and every
+   * least 80px (`CONNECT_END_CANCEL_PX`) from the source pin and every
    * compatible pin, and breaks the pin's wires on a release closer than that.
    * Behaviour trees use `add-node` so a short drag off a handle opens Add Node
    * and never breaks structural edges. Animation Graph State Machine uses
    * `zone-add-node` (a release within 96px, `CONNECT_END_SNAP_PX`, of a
    * state's pin snap-connects, otherwise it behaves as the default mode).
+   * Both distances are at the default zoom and scale with it (`graphDistanceScale`).
    */
   connectEndMode?: ConnectEndMode;
   /**
@@ -1075,6 +1087,20 @@ function withoutEdgeSelection(edges: Edge[]): Edge[] {
     : edges;
 }
 
+/**
+ * Keeps XYFlow's `connectionRadius` (graph units, read when a wire drag starts) at the scaled on-screen pin snap
+ * (`graphConnectionRadius`). Written to the store from here rather than passed as a prop, so a zoom that changes it
+ * renders only this component; between zoom 0.25 and the ceiling it does not change at all.
+ */
+function ConnectionRadiusSync() {
+  const storeApi = useStoreApi();
+  const radius = useStore((state) => graphConnectionRadius(state.transform[2]));
+  useEffect(() => {
+    storeApi.setState({ connectionRadius: radius });
+  }, [radius, storeApi]);
+  return null;
+}
+
 function SelectedNodeSync({ selectedNodeId }: { selectedNodeId?: string }) {
   const { getNode, setNodes, setEdges } = useReactFlow();
   const nodeExists = useStore((state) => !!selectedNodeId && state.nodeLookup.has(selectedNodeId));
@@ -1189,6 +1215,8 @@ function GraphEditorCanvas({
   runTrace,
   breakpoints,
   documentation,
+  describeNode: hostDescribeNode,
+  nodeIcon,
   onPinSelect,
   nodeTypes: nodeTypesProp,
   edgeTypes,
@@ -1391,12 +1419,12 @@ function GraphEditorCanvas({
     [docsNodeIdOf],
   );
   const describeNode = useMemo(() => {
-    if (!docsHost || !docsGraph) return undefined;
+    if (!docsHost || !docsGraph) return hostDescribeNode;
     return (nodeType: string, data: Record<string, unknown>) => {
       const id = docsNodeId(nodeType, data);
-      return id ? docsHost.nodeSummary(docsGraph, id) : undefined;
+      return (id ? docsHost.nodeSummary(docsGraph, id) : undefined) ?? hostDescribeNode?.(nodeType, data);
     };
-  }, [docsGraph, docsHost, docsNodeId]);
+  }, [docsGraph, docsHost, docsNodeId, hostDescribeNode]);
   const describePinDocs = useMemo(() => {
     if (!docsHost || !docsGraph) return undefined;
     return (nodeType: string, data: Record<string, unknown>, pin: SerializedPin) => {
@@ -2119,7 +2147,9 @@ function GraphEditorCanvas({
       const moving = new Map(dragged.map((node) => [node.id, node]));
       const pins: ProximityPin[] = [];
       const store = storeApi.getState();
-      const maxDistance = interactions.assistantDistance / store.transform[2];
+      // The setting is the on-screen distance at the default zoom; it scales with zoom like the other connection distances.
+      const zoom = store.transform[2];
+      const maxDistance = (interactions.assistantDistance * graphDistanceScale(zoom)) / zoom;
       const enabledNodes = currentNodes.filter((node) => !isDisabledNode(node));
       const pinFor = (nodeId: string, pinId: string) =>
         connectPinOnNode(currentNodes, pinDisplayTypesRef.current, nodeId, pinId);
@@ -2839,16 +2869,18 @@ function GraphEditorCanvas({
           pinCompatibility,
         ),
       );
+      const zoom = storeApi.getState().transform[2];
       const snap = nearestSnapConnectPin(point, {
         nodeId: fromNode.id,
         pinId,
-      }, located);
+      }, located, zoom);
       const decision = connectEndDecisionAt(
         root,
         point,
         { nodeId: fromNode.id, pinId },
         Boolean(state.toHandle),
         located,
+        zoom,
       );
       const action = connectEndAction(decision, connectEndMode);
       if (action === "connect" && snap) {
@@ -3509,9 +3541,9 @@ function GraphEditorCanvas({
     [breakpoints],
   );
 
-  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes and
-  // adding the knots it asks for as one graph change (one undo step); the selection stays as it was. A Format that
-  // changes nothing emits nothing.
+  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes,
+  // deleting the dead Reroutes it removed with their wires and adding the knots it asks for as one graph change (one
+  // undo step); the selection stays as it was, less the removed knots. A Format that changes nothing emits nothing.
   const formatScriptGraph = useCallback((selectedIds: readonly string[]) => {
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
     if (currentNodes.length === 0) return;
@@ -3546,8 +3578,12 @@ function GraphEditorCanvas({
     const positions = new Map(
       formatted.nodes.map((node) => [node.id, node.position]),
     );
-    let changed = false;
-    const nextNodes = currentNodes.map((node) => {
+    const removed = new Set(formatted.removed);
+    let changed = removed.size > 0;
+    const liveEdges = removed.size > 0
+      ? currentEdges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target))
+      : currentEdges;
+    const nextNodes = currentNodes.filter((node) => !removed.has(node.id)).map((node) => {
       const position = positions.get(node.id);
       if (
         !position ||
@@ -3562,10 +3598,10 @@ function GraphEditorCanvas({
     const wires: Edge[] = [];
     const replaced = new Set<string>();
     if (paletteNode && formatted.knots.length > 0) {
-      const edgesById = new Map(currentEdges.map((edge) => [edge.id, edge]));
+      const edgesById = new Map(liveEdges.map((edge) => [edge.id, edge]));
       const setup: RerouteKnotSetup = {
         paletteNode,
-        nodes: currentNodes,
+        nodes: nextNodes,
         displayTypes,
         pinCompatibility,
         knownTypes,
@@ -3594,8 +3630,8 @@ function GraphEditorCanvas({
     commitGraph(
       [...nextNodes, ...knots],
       replaced.size > 0
-        ? [...currentEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
-        : currentEdges,
+        ? [...liveEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
+        : liveEdges,
     );
   }, [addPinEnabled, commitGraph, defaultEdgeOptions.type, knownTypes, nodeDragHandle, pinCompatibility, readOnly, storeApi]);
 
@@ -3642,6 +3678,11 @@ function GraphEditorCanvas({
   );
   const formatSelection = useCallback(() => {
     formatNodes(graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id));
+  }, [formatNodes]);
+  // The Format Graph key and the Format button's Format Whole Graph: the whole graph, whatever is selected; the
+  // selection stays.
+  const formatWholeGraph = useCallback(() => {
+    formatNodes([]);
   }, [formatNodes]);
 
   // The effective chords: the editor's keybinds, except a host that passes
@@ -3743,9 +3784,8 @@ function GraphEditorCanvas({
           return true;
         }
         case "format":
-          // The whole graph, whatever is selected; the selection stays.
           if (formatUnavailable) return false;
-          formatNodes([]);
+          formatWholeGraph();
           return true;
         case "resetZoom":
           // 100% about the view's centre; the zoom island has no button for it.
@@ -3753,7 +3793,7 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   /**
    * Open Documentation For Selection (F1 by default): the first selected node's page. Returns null when the key is
@@ -4388,6 +4428,7 @@ function GraphEditorCanvas({
           { nodeId: session.nodeId, pinId: session.pinId },
           Boolean(connection.inProgress && connection.toHandle),
           located,
+          storeApi.getState().transform[2],
         ),
         connectEndModeRef.current,
       ) === "add-node";
@@ -4639,6 +4680,7 @@ function GraphEditorCanvas({
       breakpoints,
       describeNode,
       describePinDocs,
+      nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
       titleDoubleClick: hasTitleRename ? titleDoubleClick : undefined,
@@ -4679,6 +4721,7 @@ function GraphEditorCanvas({
       breakpoints,
       describeNode,
       describePinDocs,
+      nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
       hasTitleRename,
@@ -4743,6 +4786,16 @@ function GraphEditorCanvas({
       disabled: formatUnavailable,
       onClick: formatSelection,
       testId: "graph-format",
+      menu: [
+        {
+          id: "format-whole",
+          label: "Format Whole Graph",
+          icon: <WaypointsIcon />,
+          shortcut: commandBindings.format[0],
+          onSelect: formatWholeGraph,
+          testId: "graph-format-whole",
+        },
+      ],
     },
   ].filter((action) => !hiddenToolbar.has(action.id));
   const toolbarOverflow = graphToolbarOverflow(
@@ -4873,6 +4926,7 @@ function GraphEditorCanvas({
             color="var(--border)"
             bgColor="var(--graph-canvas)"
           />
+          <ConnectionRadiusSync />
           <SelectedNodeSync selectedNodeId={selectedNodeId} />
           <SelectedEdgeSync selectedEdgeId={selectedEdgeId} />
           <FocusedNodeSync
@@ -4949,6 +5003,7 @@ function GraphEditorCanvas({
           }}
           paletteNodes={paletteNodes}
           documentationGraph={docsGraph}
+          nodeIcon={nodeIcon}
           filterPin={
             pendingConnect?.pin
               ? pendingConnect.nodeId

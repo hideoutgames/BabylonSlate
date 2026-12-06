@@ -40,6 +40,7 @@ import { documentKindsRevision, type DocumentRevisions, type OpenDocument } from
 import type { ExtensionSnapshot } from "../services/editor-extension-service";
 import { SourceControlService } from "../services/source-control-service";
 import { SourceControlSyncService } from "../services/source-control-sync";
+import { documentSceneMode } from "../shell/scene-document-layout";
 
 type DocumentContextModule = typeof import("../context/document-context");
 /** What every mocked hook reads: the context's fields plus the open-document state behind the subscription hooks. */
@@ -63,7 +64,7 @@ const resolved = async () => {};
 const unsubscribe = () => noop;
 
 function inertExtensionService(): DocumentsValue["extensionService"] {
-  const snapshot: ExtensionSnapshot = { entries: [], commands: [], assetTypes: [], diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0 };
+  const snapshot: ExtensionSnapshot = { entries: [], commands: [], assetTypes: [], graphTypes: [], uiRevision: 0, diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0 };
   const service: { [K in keyof DocumentsValue["extensionService"]]: DocumentsValue["extensionService"][K] } = {
     subscribe: unsubscribe,
     getSnapshot: () => snapshot,
@@ -90,6 +91,8 @@ function inertExtensionService(): DocumentsValue["extensionService"] {
     getGameplayExtensions: () => [],
     setSettingValues: noop,
     run: async () => undefined,
+    propertyEditor: () => undefined,
+    nodeBody: () => undefined,
   };
   // The class's private fields are not part of the public contract.
   return service as unknown as DocumentsValue["extensionService"];
@@ -400,6 +403,14 @@ export function documentContextMock(
     useDocumentDirty: (id: string | null | undefined) => {
       const { openDocuments } = useMockValue();
       return Boolean(id && openDocuments.find((doc) => doc.id === id)?.dirty);
+    },
+    useDocumentSceneMode: (
+      id: string | null | undefined,
+      select: (mode: ReturnType<typeof documentSceneMode>) => unknown = (mode) => mode,
+    ) => {
+      const { openDocuments } = useMockValue();
+      const doc = id ? openDocuments.find((entry) => entry.id === id) : undefined;
+      return select(doc ? documentSceneMode(doc.ref.kind, doc.layout) : undefined);
     },
     useDocumentKindsRevision: (kinds: readonly DocumentKind[]) =>
       documentKindsRevision(useMockValue().documentRevisions, kinds),

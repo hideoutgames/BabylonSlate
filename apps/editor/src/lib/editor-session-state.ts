@@ -1,6 +1,7 @@
 import type { SerializedActor, SerializedTimelineClip } from "@haptic/core";
 import type { EditorCameraSessionState } from "@haptic/render";
 import type { ClassMemberClipboard } from "./class-member-clipboard";
+import type { CopiedComponent } from "./component-clipboard";
 import type { CopiedTimelineKeys, CopiedTimelineTrack } from "./timeline-track-edits";
 import { moveKeyedEntry } from "./move-keyed-entry";
 import type { ParticleModuleId } from "./particle-value-modes";
@@ -23,8 +24,9 @@ export type AssetsPanelPreferences = {
 /**
  * Editor state for one project session, keyed by document id: editor
  * camera poses, graph pan/zoom per surface and particle module cards the
- * user closed, plus the clipboards of the Outliner (actors), the Class tree
- * (members), the Clips window (Timeline Clips) and the Timeline window (keys
+ * user closed, plus the clipboards of the Outliner (actors), the Inspector's
+ * component cards (one component's data, shared by Scene, Scene Layer, Class and
+ * Prefab Inspectors), the Class tree (members), the Clips window (Timeline Clips) and the Timeline window (keys
  * and tracks), which outlive the document they were copied from, and the
  * Place Actors view (search, category, filters, sort and scroll) for Scenes
  * and for Scene Layers, and the Assets panel's view choices. Nothing here is
@@ -37,6 +39,7 @@ export type AssetsPanelPreferences = {
  */
 export class EditorSessionState {
   private actorClipboard: { overlay: boolean; actors: SerializedActor[] } | null = null;
+  private componentClipboard: CopiedComponent | null = null;
   private classMemberClipboard: ClassMemberClipboard | null = null;
   private timelineClipClipboard: SerializedTimelineClip[] | null = null;
   private timelineKeyClipboard: CopiedTimelineKeys | null = null;
@@ -68,6 +71,19 @@ export class EditorSessionState {
     return this.actorClipboard?.overlay === overlay
       ? structuredClone(this.actorClipboard.actors)
       : [];
+  }
+
+  copyComponent(component: CopiedComponent): void {
+    this.componentClipboard = structuredClone(component);
+  }
+
+  /** Whether the copied component is one of `classId`, the only class it pastes onto. */
+  hasCopiedComponent(classId: string): boolean {
+    return this.componentClipboard?.classId === classId;
+  }
+
+  readCopiedComponent(): CopiedComponent | null {
+    return this.componentClipboard ? structuredClone(this.componentClipboard) : null;
   }
 
   copyTimelineClips(clips: readonly SerializedTimelineClip[]): void {

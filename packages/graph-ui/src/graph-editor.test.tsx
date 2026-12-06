@@ -1083,6 +1083,43 @@ describe("GraphEditor", () => {
     }
   });
 
+  it("draws the host's node icon in place of the kind icon on the canvas and in Add Node, and keeps the kind icon where it gives none", () => {
+    const nodeIcon = (nodeType: string, data: Record<string, unknown>) =>
+      nodeType === "custom.say" ? <svg data-testid={`host-icon-${String(data.title)}`} /> : undefined;
+    const graph: GraphDocument = {
+      nodes: [
+        { id: "say", type: "custom.say", position: { x: 0, y: 0 }, data: { __nodeType: "custom.say", title: "Say", __pins: debugLogPins } },
+        ...singleLogGraph().nodes,
+      ],
+      edges: [],
+    };
+    const { container, getByRole, getByTestId } = render(
+      <GraphEditor
+        initialGraph={graph}
+        nodeIcon={nodeIcon}
+        describeNode={(nodeType) => (nodeType === "custom.say" ? "Shows a line." : undefined)}
+        paletteNodes={[
+          { id: "custom.say", title: "Say", category: "Dialogue", defaultData: { title: "Row" } },
+          { id: "debug.log", title: "Log", category: "Debug" },
+        ]}
+      />,
+    );
+    const say = container.querySelector('.react-flow__node[data-id="say"] [data-node-title]')!;
+    expect(say.querySelector('[data-testid="host-icon-Say"]')).not.toBeNull();
+    expect(say.querySelector("[data-node-kind]")).toBeNull();
+    // The host's description titles the node when no documentation page does.
+    expect(say.querySelector("[data-node-title-hint]")?.textContent).toBe("Say");
+    const log = container.querySelector('.react-flow__node[data-id="log-1"] [data-node-title]')!;
+    expect(log.querySelector("[data-node-icon]")).toBeNull();
+    expect(log.querySelector("[data-node-kind]")).not.toBeNull();
+    expect(log.querySelector("[data-node-title-hint]")).toBeNull();
+
+    fireEvent.click(getByRole("button", { name: "Add Node" }));
+    const palette = getByTestId("node-palette");
+    expect(palette.querySelector('[data-testid="host-icon-Row"]')).not.toBeNull();
+    expect(palette.querySelectorAll("[data-node-kind]").length).toBeGreaterThan(0);
+  });
+
   it("renders an empty canvas without nodes", () => {
     const { container } = render(
       <GraphEditor initialGraph={{ nodes: [], edges: [] }} />,
@@ -1618,6 +1655,66 @@ describe("GraphEditor", () => {
     } finally {
       restoreLayout();
     }
+  });
+
+  it.each([
+    // The cancel zone is 80px at the default zoom, three times that at the ceiling and half at the floor.
+    { zoom: 0.5, drop: { x: 82, y: 22 }, breaks: true },
+    { zoom: 1.5, drop: { x: 222, y: 22 }, breaks: true },
+    { zoom: 0.1, drop: { x: 82, y: 22 }, breaks: false },
+  ])("scales the release's cancel zone with zoom ($zoom)", ({ zoom, drop, breaks }) => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const onChange = vi.fn();
+      const { container, queryByTestId } = render(
+        <GraphEditor
+          initialGraph={graphWithWiredPins()}
+          paletteNodes={pinDragPalette}
+          sessionViewport={{ x: 0, y: 0, zoom }}
+          onChange={onChange}
+        />,
+      );
+      const source = container.querySelector(
+        '[data-id="log-a"] [data-handleid="execOut"][data-handlepos="right"]',
+      );
+      expect(source).not.toBeNull();
+      mockHandleRect(source!, { left: 0, top: 0, width: 44, height: 44 });
+      onChange.mockClear();
+
+      act(() => {
+        dragHandle(source!, { x: 22, y: 22 }, drop);
+      });
+
+      if (breaks) {
+        expect(onChange.mock.calls.at(-1)?.[0].edges).toEqual([]);
+        expect(queryByTestId("node-palette-body")).toBeNull();
+      } else {
+        expect(onChange).not.toHaveBeenCalled();
+        expect(queryByTestId("node-palette-body")).not.toBeNull();
+      }
+    } finally {
+      restoreLayout();
+    }
+  });
+
+  it.each([
+    // 24px on screen at the default zoom, scaled like the other distances: 48 graph units from 25% up, wider below.
+    { zoom: 0.5, radius: "48" },
+    { zoom: 1.5, radius: "48" },
+    { zoom: 0.1, radius: "120" },
+  ])("sets the wire's pin snap radius for zoom $zoom", ({ zoom, radius }) => {
+    function RadiusProbe() {
+      const value = useStore((state) => state.connectionRadius);
+      return <span data-testid="connection-radius">{String(Math.round(value))}</span>;
+    }
+    render(
+      <GraphEditor
+        initialGraph={singleLogGraph()}
+        sessionViewport={{ x: 0, y: 0, zoom }}
+        toolbarExtra={<RadiusProbe />}
+      />,
+    );
+    expect(screen.getByTestId("connection-radius").textContent).toBe(radius);
   });
 
   it("breaks links in the active graph safe zone when another graph reuses its node ids", () => {

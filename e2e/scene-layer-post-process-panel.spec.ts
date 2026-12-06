@@ -9,7 +9,7 @@ import { createDefaultMigrationRegistry } from "../packages/assets/src/migration
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayLoaded } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { GAIN_GUID, PANEL_COMPONENT_ID, PANEL_STEPS_GRAPH } from "./scene-layer-post-process-panel-graph";
 import { placedInstanceRows } from "./class-instance";
@@ -215,7 +215,7 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
   await page.getByTestId("debug-console").getByRole("button", { name: "Close", exact: true }).click();
   // The panel layer's actor began play: the new Scene and its layer are up.
   await expect(page.getByTestId("print-overlay")).toContainText("Panel ready", { timeout: 60_000 });
-  await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 60_000 });
+  await waitForPlayLoaded(page, 60_000);
   await expect.poll(() => capture(page, "panel-plain"), { timeout: 60_000, intervals: [250] }).toBe(plain);
   expect(await settledFrame(page, "panel-plain")).toBe(plain);
 
@@ -370,7 +370,7 @@ test.describe("a Post Processing Panel under a Render Transform", () => {
     await page.getByTestId("debug-console-input").fill(`changescene ${UPRIGHT_SCENE_GUID}`);
     await page.getByTestId("debug-console-submit").click();
     await page.getByTestId("debug-console").getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 60_000 });
+    await waitForPlayLoaded(page, 60_000);
     await expect.poll(async () => {
       await capture(page, "upright");
       return tinted(await at("upright", UPRIGHT_ONLY));

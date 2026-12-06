@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DocumentRef, SerializedGraph } from "@haptic/core";
+import type { DocumentRef, SerializedGraph, SerializedScene } from "@haptic/core";
 import type { OpenDocument } from "../services/document-service";
 import type { TextBinding } from "../services/text-editor-bindings";
 import {
@@ -10,6 +10,12 @@ import {
   type TextEditorSession,
 } from "../services/text-editor-sessions";
 import { TextEditorWorkspace } from "./text-editor-workspace";
+import { EditorView } from "@codemirror/view";
+import { completionStatus } from "@codemirror/autocomplete";
+
+// jsdom lays nothing out; CodeMirror measures text ranges when it sizes (wrapped) lines.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 const SOURCE = "graph:assets/A.class.hasset";
 const ID = `${SOURCE}#node:mx:formula`;
@@ -18,6 +24,7 @@ type Documents = OpenDocument[];
 const harness = vi.hoisted(() => ({
   setDocuments: null as ((update: (current: OpenDocument[]) => OpenDocument[]) => void) | null,
   applyGraphChange: vi.fn(),
+  applySceneChange: vi.fn(),
   openDocument: vi.fn(),
   initial: [] as OpenDocument[],
 }));
@@ -27,7 +34,7 @@ vi.mock("../context/document-context", async () => {
   return mock.documentContextMock(() => {
     const [openDocuments, setDocuments] = documents.use();
     harness.setDocuments = setDocuments;
-    return { openDocuments, applyGraphChange: harness.applyGraphChange, openDocument: harness.openDocument };
+    return { openDocuments, applyGraphChange: harness.applyGraphChange, applySceneChange: harness.applySceneChange, openDocument: harness.openDocument };
   });
 });
 
@@ -79,6 +86,7 @@ afterEach(() => {
   cleanup();
   clearTextEditorSessions();
   harness.applyGraphChange.mockReset();
+  harness.applySceneChange.mockReset();
   harness.openDocument.mockReset();
   vi.unstubAllGlobals();
 });
@@ -134,14 +142,105 @@ describe("TextEditorWorkspace", () => {
     expect(harness.applyGraphChange).not.toHaveBeenCalled();
   });
 
-  it("offers the markup tag list for a 2D Rich Text session", () => {
-    upsertTextEditorSession(session({
-      mode: "markup", title: "Text", value: "",
-      binding: { source: BINDING.source, field: { kind: "prefab-component", componentId: "rich" } },
-    }));
-    render(<TextEditorWorkspace sessionId={ID} active />);
-    expect(screen.getByRole("listbox")).toBeTruthy();
-    expect(screen.getByTestId("search-item-tag:b")).toBeTruthy();
+  describe("a 2D Rich Text session", () => {
+    const SCENE = "scene:scenes/Main.scene.hasset";
+    const RICH_ID = `${SCENE}#component:hud:rich:text`;
+    const sceneDocument = (text: string): OpenDocument => ({
+      id: SCENE,
+      ref: { kind: "scene", path: "scenes/Main.scene.hasset", label: "Main" },
+      content: { actors: [{ id: "hud", name: "HUD", components: [{ id: "rich", classId: "2DRichTextComponent", properties: { text } }] }] },
+      layout: null,
+      dirty: false,
+    });
+    /** The component's text in the last Scene change written. */
+    const storedText = () => {
+      const [, scene] = harness.applySceneChange.mock.calls.at(-1) ?? [];
+      return (scene as { actors: Array<{ components: Array<{ properties: { text: string } }> }> } | undefined)
+        ?.actors[0]!.components[0]!.properties.text ?? null;
+    };
+    const press = (view: EditorView, init: KeyboardEventInit) => {
+      act(() => { view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+    };
+    const options = () => [...document.querySelectorAll(".cm-tooltip-autocomplete li")].map((item) => item.textContent);
+    /** The tab on "Hi " with the caret at its end, in the code editor once it has loaded. */
+    async function mount() {
+      harness.initial = [sceneDocument("Hi ")];
+      harness.applySceneChange.mockImplementation(async (id: string, scene: SerializedScene) => {
+        harness.setDocuments!((current) => current.map((doc) => doc.id === id ? { ...doc, content: scene, dirty: true } : doc));
+        return true;
+      });
+      upsertTextEditorSession(session({
+        id: RICH_ID, sourceDocumentId: SCENE, mode: "markup", title: "Text", value: "Hi ",
+        binding: { source: { kind: "scene", path: "scenes/Main.scene.hasset" }, field: { kind: "scene-component", actorId: "hud", componentId: "rich" } },
+      }));
+      render(<TextEditorWorkspace sessionId={RICH_ID} active />);
+      // The documents are shared across tests: a tab an earlier test closed may have committed to them.
+      setDocuments(() => [sceneDocument("Hi ")]);
+      const root = await screen.findByTestId("text-editor-workspace-editor");
+      // The workspace's host mounts before the code editor inside it has loaded.
+      const editor = await waitFor(() => {
+        const found = root.querySelector<HTMLElement>(".cm-editor");
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      const view = EditorView.findFromDOM(editor)!;
+      act(() => view.dispatch({ selection: { anchor: 3 } }));
+      act(() => view.contentDOM.focus());
+      return view;
+    }
+
+    it("edits in the code editor, wrapped, with the markup keys and Complete in its touch bar", async () => {
+      const view = await mount();
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(view.contentDOM.getAttribute("aria-label")).toBe("Text");
+      expect(view.contentDOM.classList.contains("cm-lineWrapping")).toBe(true);
+      expect(view.dom.querySelector(".cm-gutters")).toBeNull();
+      const bar = screen.getByTestId("js-accessory-bar");
+      expect([...bar.querySelectorAll("button")].map((key) => key.textContent)).toEqual(["Complete", "[", "]", "/", "=", "#"]);
+      // A change made elsewhere (Undo, the Inspector) shows in the open tab.
+      setDocuments(() => [sceneDocument("[b]Hello[/b]")]);
+      expect(view.state.doc.toString()).toBe("[b]Hello[/b]");
+    });
+
+    it("opens the tag list as a popup while typing a tag, and accepting writes the tag and its close", async () => {
+      const view = await mount();
+      // Running text never opens it.
+      act(() => view.dispatch(view.state.update({ changes: { from: 3, insert: "t" }, selection: { anchor: 4 }, userEvent: "input.type" })));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+      expect(completionStatus(view.state)).toBeNull();
+      act(() => view.dispatch(view.state.update({ changes: { from: 4, insert: " [co" }, selection: { anchor: 8 }, userEvent: "input.type" })));
+      await waitFor(() => expect(completionStatus(view.state)).toBe("active"));
+      expect(options()).toEqual(["Color[color=green]"]);
+      // Accept ignores presses within its interaction delay (75 ms) of the list opening.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      press(view, { key: "Enter", code: "Enter", keyCode: 13 });
+      expect(view.state.doc.toString()).toBe("Hi t [color=][/color]");
+      expect(view.state.selection.main.head).toBe("Hi t [color=".length);
+      expect(harness.applySceneChange).not.toHaveBeenCalled();
+    });
+
+    it("lists every tag on Complete without the editor losing focus, and commits the picked tag when focus leaves", async () => {
+      const view = await mount();
+      const complete = screen.getByRole("button", { name: "Complete" });
+      act(() => {
+        fireEvent.pointerDown(complete, { pointerType: "touch" });
+        fireEvent.touchStart(complete, { touches: [{ clientX: 1, clientY: 1 }] });
+        fireEvent.touchEnd(complete, { touches: [], changedTouches: [{ clientX: 1, clientY: 1 }] });
+      });
+      await waitFor(() => expect(completionStatus(view.state)).toBe("active"));
+      expect(view.hasFocus).toBe(true);
+      expect(options()).toHaveLength(13);
+      // A press on an option inserts it and keeps focus in the editor.
+      const bold = [...document.querySelectorAll<HTMLElement>(".cm-tooltip-autocomplete li")].find((item) => item.textContent?.startsWith("Bold"))!;
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      act(() => { fireEvent.mouseDown(bold); });
+      expect(view.state.doc.toString()).toBe("Hi [b][/b]");
+      expect(view.hasFocus).toBe(true);
+
+      fireEvent.blur(view.contentDOM, { relatedTarget: document.body });
+      expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+      expect(storedText()).toBe("Hi [b][/b]");
+    });
   });
 
   it("keeps the text read-only with a state line while its node is gone, and edits again once it returns", () => {

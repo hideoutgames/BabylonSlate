@@ -22,13 +22,15 @@ const weather: ExtensionDescriptor = {
 const harness = vi.hoisted(() => ({
   applyAssetDocumentChange: vi.fn(async () => true),
   snapshot: { entries: [], commands: [], assetTypes: [] as unknown[], diagnostics: [] },
+  content: { rain: 3, stray: true } as Record<string, unknown>,
+  headerType: "extension.weather.preset",
 }));
 
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: "extension-asset:assets/Rain.hasset" }) }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  openDocuments: [{ id: "extension-asset:assets/Rain.hasset", ref: { kind: "extension-asset", path: "assets/Rain.hasset" }, content: { rain: 3, stray: true } }],
+  openDocuments: [{ id: "extension-asset:assets/Rain.hasset", ref: { kind: "extension-asset", path: "assets/Rain.hasset" }, content: harness.content }],
   applyAssetDocumentChange: harness.applyAssetDocumentChange,
-  assetRegistry: { getByPath: () => ({ header: { type: "extension.weather.preset" } }) } as never,
+  assetRegistry: { getByPath: () => ({ header: { type: harness.headerType } }) } as never,
   extensionService: { subscribe: () => () => {}, getSnapshot: () => harness.snapshot } as never,
 })));
 
@@ -39,6 +41,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   harness.applyAssetDocumentChange.mockClear();
+  harness.content = { rain: 3, stray: true };
+  harness.headerType = "extension.weather.preset";
 });
 
 describe("Extension asset Inspector", () => {
@@ -52,6 +56,22 @@ describe("Extension asset Inspector", () => {
 
     // `stray` is not a field, so it is dropped; `label` has no stored value, so it takes its default.
     expect(harness.applyAssetDocumentChange).toHaveBeenCalledExactlyOnceWith(DOC, { rain: 3, storms: true, label: "Showers" }, "extension-asset:storms");
+  });
+
+  it("keeps a graph type's graph in the payload a field edit commits", () => {
+    const dialogue: ExtensionDescriptor = { ...weather, settings: { ...weather.settings, contributes: { ...weather.settings.contributes,
+      assetTypes: weather.settings.contributes.assetTypes!.map((type) => ({ ...type, graph: "dialogue" })),
+      graphTypes: [{ id: "dialogue", displayName: "Dialogue", pinTypes: [], nodes: [] }],
+    } } };
+    const graph = { nodes: [{ id: "n1", type: "start", position: { x: 0, y: 0 }, fields: {}, inputs: {} }], edges: [] };
+    harness.content = { rain: 3, graph };
+    harness.headerType = "extension.weather.preset.graph";
+    harness.snapshot = { ...harness.snapshot, assetTypes: extensionAssetTypes([dialogue]) };
+    render(<ExtensionAssetDetailsPanel {...panel} />);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Storms" }));
+
+    expect(harness.applyAssetDocumentChange).toHaveBeenCalledExactlyOnceWith(DOC, { rain: 3, storms: true, label: "Showers", graph }, "extension-asset:storms");
   });
 
   it("leaves the asset untouched while no enabled extension declares its type", () => {

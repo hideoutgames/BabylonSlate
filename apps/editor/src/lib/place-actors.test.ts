@@ -5,9 +5,11 @@ import {
   createMeshComponent,
   type SerializedComponent,
 } from "@haptic/core";
+import { resolveTypeVisual } from "@haptic/editor-kit";
 import {
   ENGINE_PLACE_ACTORS,
   featuredPlaceActors,
+  uiElementForPlaceItem,
   duplicateSceneActor,
   duplicateSceneActors,
   nextActorId,
@@ -164,30 +166,36 @@ describe("ENGINE_PLACE_ACTORS", () => {
   it("stamps overlay 2D Place Actors as SceneLayerActors with the matching component", () => {
     const overlay = placeActorsForHost({ overlay: true });
     const expected: Array<[string, string]> = [
-      ["2d-scrollbox", "2DScrollBoxComponent"],
-      ["2d-verticalbox", "2DVerticalBoxComponent"],
-      ["2d-horizontalbox", "2DHorizontalBoxComponent"],
-      ["2d-overlaybox", "2DOverlayBoxComponent"],
+      ["2d-scroll-box", "2DScrollBoxComponent"],
+      ["2d-vertical-box", "2DVerticalBoxComponent"],
+      ["2d-horizontal-box", "2DHorizontalBoxComponent"],
+      ["2d-overlay-box", "2DOverlayBoxComponent"],
       ["2d-spacer", "2DSpacerComponent"],
-      ["2d-virtualizedlist", "2DVirtualizedListComponent"],
-      ["2d-virtualizedgrid", "2DVirtualizedGridComponent"],
-      ["2d-maskpanel", "2DMaskPanelComponent"],
+      ["2d-virtualized-list", "2DVirtualizedListComponent"],
+      ["2d-virtualized-grid", "2DVirtualizedGridComponent"],
+      ["2d-mask-panel", "2DMaskPanelComponent"],
       ["2d-mask", "2DMaskComponent"],
-      ["2d-safearea", "2DSafeAreaComponent"],
+      ["2d-safe-area", "2DSafeAreaComponent"],
+      ["2d-size-box", "2DSizeBoxComponent"],
+      ["2d-scale-box", "2DScaleBoxComponent"],
+      ["2d-wrap-box", "2DWrapBoxComponent"],
+      ["2d-uniform-grid", "2DUniformGridComponent"],
+      ["2d-grid-panel", "2DGridPanelComponent"],
       ["2d-slider", "2DSliderComponent"],
-      ["2d-rangeslider", "2DRangeSliderComponent"],
+      ["2d-range-slider", "2DRangeSliderComponent"],
       ["2d-checkbox", "2DCheckboxComponent"],
-      ["2d-radiobutton", "2DRadioButtonComponent"],
+      ["2d-radio-button", "2DRadioButtonComponent"],
       ["2d-toggle", "2DToggleComponent"],
-      ["2d-textinput", "2DTextInputComponent"],
-      ["2d-numericinput", "2DNumericInputComponent"],
+      ["2d-text-input", "2DTextInputComponent"],
+      ["2d-numeric-input", "2DNumericInputComponent"],
       ["2d-dropdown", "2DDropdownComponent"],
-      ["2d-progressbar", "2DProgressBarComponent"],
+      ["2d-progress-bar", "2DProgressBarComponent"],
       ["2d-joystick", "2DJoystickComponent"],
       ["2d-painter", "2DPainterComponent"],
       ["2d-anchor", "2DAnchorComponent"],
       ["2d-texture", "2DTextureComponent"],
       ["2d-material", "2DMaterialComponent"],
+      ["2d-background-blur", "2DBackgroundBlurComponent"],
       ["2d-button", "2DButtonComponent"],
       ["2d-focus-target", "2DFocusTargetComponent"],
       ["2d-panel", "2DPanelComponent"],
@@ -254,6 +262,18 @@ describe("ENGINE_PLACE_ACTORS", () => {
     expect(actor.components.map((component) => component.classId)).toEqual([
       "SpriteComponent",
     ]);
+  });
+
+  it("gives each shape and light kind its own icon while the base kinds keep their component's", () => {
+    const iconKey = (id: string) => visualForPlaceActor(ENGINE_PLACE_ACTORS.find((entry) => entry.id === id)!).iconKey;
+    expect(
+      ["shape-box", "shape-sphere", "shape-cylinder", "shape-plane", "shape-ground", "light-point", "light-directional", "light-spot", "light-2d-point", "light-2d-global"].map(iconKey),
+    ).toEqual(["MeshComponent", "Sphere", "Cylinder", "Plane", "Ground", "LightComponent", "DirectionalLight", "SpotLight", "Light2DComponent", "GlobalLight2D"]);
+    // The override swaps only the icon: the family colour stays the component's.
+    const mesh = resolveTypeVisual({ classId: "MeshComponent", family: "class" });
+    const sphere = visualForPlaceActor(ENGINE_PLACE_ACTORS.find((entry) => entry.id === "shape-sphere")!);
+    expect(sphere.colorVar).toBe(mesh.colorVar);
+    expect(sphere.icon).not.toBe(mesh.icon);
   });
 
   it("places an Audio actor with an AudioComponent", () => {
@@ -942,19 +962,37 @@ it("duplicates captured actor and component references by target instance while 
 });
 
 describe("featuredPlaceActors", () => {
-  it("features only a Scene Layer's own 2D types, core blocks first", () => {
-    const projectClass = { id: "asset-hud", title: "Hud", category: "Project", kind: { type: "asset", guid: "hud", assetType: "Class" } } as unknown as Parameters<typeof featuredPlaceActors>[0][number];
-    const items = [...placeActorsForHost({ overlay: true }), projectClass];
-    const featured = featuredPlaceActors(items, { overlay: true });
-    expect(featured.slice(0, 4).map((item) => item.id)).toEqual(["2d-panel", "2d-text", "2d-rich-text", "2d-button"]);
-    expect(featured.every((item) => item.kind.type === "overlay-2d" || item.id === "scene-layer-switcher")).toBe(true);
-    expect(featured.map((item) => item.id)).not.toContain("empty");
-    expect(featured.map((item) => item.id)).not.toContain("asset-hud");
-  });
-
   it("keeps the curated world Featured list for Scenes", () => {
-    const featured = featuredPlaceActors(placeActorsForHost({ overlay: false }), { overlay: false });
+    const featured = featuredPlaceActors(placeActorsForHost({ overlay: false }));
     expect(featured[0]?.id).toBe("empty");
     expect(featured.map((item) => item.id)).toContain("light-directional");
+    expect(featured.every((item) => item.kind.type !== "overlay-2d")).toBe(true);
+  });
+});
+
+describe("Scene Layer place items", () => {
+  it("never offers an item a layer would strip: each places whole, and only the Empty Actor and Switcher with no component", () => {
+    const overlay = placeActorsForHost({ overlay: true });
+    for (const item of overlay) {
+      const actor = spawnPlacedActor(createDefaultScene("2d"), item, `actor-${item.id}`, ORIGIN, { overlay: true });
+      const whole = spawnPlacedActor(createDefaultScene("2d"), item, `actor-${item.id}`, ORIGIN);
+      expect(actor.components.length, item.id).toBe(whole.components.length);
+      if (item.id === "empty" || item.id === "scene-layer-switcher") expect(actor.components).toEqual([]);
+      else expect(actor.components.length, item.id).toBeGreaterThan(0);
+    }
+    const ids = overlay.map((item) => item.id);
+    expect(ids).not.toContain("mirror");
+    expect(ids).not.toContain("light-2d-point");
+    expect(ids).toEqual(expect.arrayContaining(["sprite", "tilemap", "text3d", "shape-box", "empty", "audio", "particle", "navmesh", "blocking-volume"]));
+  });
+
+  it("lists the 2D elements first, each in its home group, with unique ids", () => {
+    const overlay = placeActorsForHost({ overlay: true });
+    const ui = overlay.filter((item) => uiElementForPlaceItem(item));
+    expect(overlay.slice(0, ui.length)).toEqual(ui);
+    expect(new Set(overlay.map((item) => item.id)).size).toBe(overlay.length);
+    expect(ui.find((item) => item.id === "2d-button")?.category).toBe("Input");
+    expect(ui.find((item) => item.id === "2d-panel")?.category).toBe("Common");
+    expect(ui.find((item) => item.id === "scene-layer-switcher")?.category).toBe("Helpers");
   });
 });

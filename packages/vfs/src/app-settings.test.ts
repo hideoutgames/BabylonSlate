@@ -93,6 +93,16 @@ describe("app settings", () => {
     expect(engineSettingsSchema.parse({ linkedScaleKeys: [1, 2] }).linkedScaleKeys).toEqual([]);
   });
 
+  it.each(["sceneLayerRecentPlaceActors", "sceneLayerRecentComponents"] as const)(
+    "starts %s empty, keeps its six newest entries and drops an unreadable list",
+    (key) => {
+      expect(engineSettingsSchema.parse({})[key]).toEqual([]);
+      const ids = ["a", "b", "c", "d", "e", "f", "g"];
+      expect(engineSettingsSchema.parse({ [key]: ids })[key]).toEqual(ids.slice(0, 6));
+      expect(engineSettingsSchema.parse({ [key]: "a" })[key]).toEqual([]);
+    },
+  );
+
   it("starts every Settings sub-category open and drops unreadable collapsed lists", () => {
     expect(engineSettingsSchema.parse({}).collapsedSettingsSections).toEqual([]);
     expect(

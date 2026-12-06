@@ -1,6 +1,7 @@
 import { overlayContainerScriptVariables } from "./overlay-container-api";
+import { overlayPanelBoxScriptVariables } from "./overlay-panel-box-api";
 import type { GraphClassMemberPin } from "@haptic/core";
-import { OVERLAY_LAYOUT_CLASSES, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
+import { OVERLAY_LAYOUT_CLASSES, supportsOverlayOpacity, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
 import { UI_CONTROL_2D_SCRIPT_APIS } from "./ui-controls2d-api";
 import {
   SCALABILITY_CHANGED_EVENT,
@@ -501,7 +502,7 @@ const PARTICLE_PARAMETER_FUNCTIONS: EngineScriptFunction[] = [
   },
 ];
 
-export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
+const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   ...UI_CONTROL_2D_SCRIPT_APIS,
   SCENE_LAYER_SCRIPT_API,
   SCENE_LAYER_ACTOR_SCRIPT_API,
@@ -530,7 +531,7 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   { classId: RICH_TEXT_2D_DECORATOR_CLASS_ID, overridableFunctions: [RICH_TEXT_GET_TAG_FUNCTION, RICH_TEXT_DECORATE_FUNCTION] },
   { classId: CUSTOM_EASING_CURVE_CLASS_ID, overridableFunctions: [CUSTOM_EASING_CURVE_EVALUATE_FUNCTION] },
   SCENE_CAMERA_MANAGER_SCRIPT_API,
-  ...OVERLAY_LAYOUT_CLASSES.map((classId): EngineClassScriptApi => ({ classId, variables: [
+  ...OVERLAY_LAYOUT_CLASSES.map((classId): EngineClassScriptApi => ({ classId, variables: overlayPanelBoxScriptVariables(classId) ?? [
     ...overlayContainerScriptVariables(classId),
     ...["width", "height", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom", "scrollX", "scrollY"].map(propertyKey => ({ name: propertyKey.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase()), typeId: "float", propertyKey })),
     ...["widthMode", "heightMode", "scrollAxis"].map(propertyKey => ({ name: propertyKey.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase()), typeId: "string", propertyKey })),
@@ -732,9 +733,18 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Is Revealed", typeId: "bool", propertyKey: "isRevealed", getOnly: true },
     ],
     functions: [SET_TEXT,
-      { name: "Trigger Appear", runtime: "triggerAppear", pins: [EXEC_IN, EXEC_OUT] },
-      { name: "Play", runtime: "play", pins: [EXEC_IN, EXEC_OUT] },
-      { name: "Play Reverse", runtime: "playReverse", pins: [EXEC_IN, EXEC_OUT] },
+      {
+        name: "Play", runtime: "play", pins: [EXEC_IN, EXEC_OUT],
+        description: "Reveals the text from its current progress toward fully revealed.",
+      },
+      {
+        name: "Play From Start", runtime: "playFromStart", pins: [EXEC_IN, EXEC_OUT],
+        description: "Restarts the reveal from fully hidden.",
+      },
+      {
+        name: "Play Reverse", runtime: "playReverse", pins: [EXEC_IN, EXEC_OUT],
+        description: "Hides the text from its current progress toward fully hidden.",
+      },
       {
         name: "Set Appear Hidden", runtime: "setAppearHidden", pins: [EXEC_IN, EXEC_OUT],
         description: "Hides every letter at once and stops the reveal.",
@@ -1332,6 +1342,16 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     ],
   },
   {
+    classId: "2DBackgroundBlurComponent",
+    variables: [
+      { name: "Blur Strength", typeId: "float", propertyKey: "blurStrength" },
+      { name: "Corner Radius", typeId: "float", propertyKey: "cornerRadius" },
+      { name: "Opacity", typeId: "float", propertyKey: "opacity" },
+      { name: "Tint", typeId: "color", propertyKey: "tint" },
+      HIT_TEST,
+    ],
+  },
+  {
     classId: "2DPostProcessingPanelComponent",
     variables: [
       { name: "Enabled", typeId: "bool", propertyKey: "enabled" },
@@ -1342,6 +1362,15 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     functions: [GET_PANEL_MATERIAL],
   },
 ];
+
+const OPACITY_VARIABLE: EngineScriptVariable = { name: "Opacity", typeId: "float", propertyKey: "opacity" };
+/**
+ * Every 2D class with an Opacity (`supportsOverlayOpacity`) has the Opacity variable: the element's own value, which
+ * multiplies everything under it as it draws (its inherited multiplier is never read or written here).
+ */
+export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = AUTHORED_CLASS_SCRIPT_APIS.map((api) =>
+  supportsOverlayOpacity(api.classId) && !api.variables?.some((variable) => variable.propertyKey === "opacity")
+    ? { ...api, variables: [OPACITY_VARIABLE, ...api.variables ?? []] } : api);
 
 const BY_CLASS_ID = new Map(
   ENGINE_CLASS_SCRIPT_APIS.map((api) => [api.classId, api]),

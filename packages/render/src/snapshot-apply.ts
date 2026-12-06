@@ -99,6 +99,7 @@ export {
   retainAssignMeshComponentTransforms,
   applyComponentTransformsCommand,
   applyOverlayVisualStyleCommand,
+  applyBackgroundBlurCommand,
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
   applyUIControl2DCommand,

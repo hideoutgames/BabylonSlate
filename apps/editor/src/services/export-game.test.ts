@@ -17,7 +17,7 @@ import {
 } from "@haptic/core";
 import { createImportedMaterialDocument } from "@haptic/shader-graph";
 import { AUDIO_REVERB_CHUNK_ID, collectAssetDependencyMetadata, createDefaultPluginSettings, ENGINE_BUILT_IN_FONTS, ENGINE_CONTENT_PLUGIN_GUID, createExtensionSettings, normalizeExtensionContributions, type IndexedAsset } from "@haptic/assets";
-import { MISSING_STARTUP_SCENE_MESSAGE } from "@haptic/exporter";
+import { GAME_MANIFEST_FILE, MISSING_STARTUP_SCENE_MESSAGE, parseGameManifest } from "@haptic/exporter";
 import { readRepoFile } from "@haptic/assets/test-support/engine-content-node";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { assetsFromIndexed, collectAndExportGame, resolveExportPluginGraph } from "./export-game";
@@ -494,6 +494,36 @@ describe("collectAndExportGame", () => {
       ["scene-main", "assets/Levels/Main.scene.hasset"],
       ["unreferenced", "assets/Spare/spare.texture.hasset"],
     ]);
+  });
+
+  it("ships an extension graph only compiled inside its library in game.json, never the graph asset file", async () => {
+    const scene = createDefaultScene();
+    const graph = { graphType: "dialogue", entries: { start: 0 }, source: "\"use strict\";\nreturn { nodes: [], run: async () => \"compiled graph\" };" };
+    const library = {
+      extensionGuid: "talk", libraryName: "talk", label: "Talk", settings: {},
+      assets: [{ guid: "intro-guid", name: "Intro", type: "dialogue", values: { mood: "calm" }, graph }],
+      bundle: { entry: "game.js", modules: [{ path: "game.js", code: "exports.ready = true;", imports: {} }] },
+    };
+    const result = await collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-main",
+      // Even inside an Always Package Folder, and named by the scene, the graph asset file stays out.
+      alwaysPackageFolders: ["assets/Dialogue"],
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main", path: "assets/Main.scene.hasset", dependencies: ["intro-guid"] }),
+        asset({ guid: "intro-guid", type: "extension.talk.dialogue.graph", name: "Intro", path: "assets/Dialogue/Intro.hasset" }),
+      ],
+      extensionLibraries: [library],
+      plugins: [], projectPluginOverrides: {}, parentOf: () => null,
+      sceneByGuid: () => scene, graphByGuid: () => null,
+      bytesByGuid: (guid) => new TextEncoder().encode(guid),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    if (!isOk(result)) throw new Error(result.error);
+
+    expect(parseGameManifest(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE))).extensionLibraries?.[0]?.assets).toEqual(library.assets);
+    expect(result.value.manifest.assets.map((entry) => entry.guid)).toEqual(["scene-main"]);
+    expect([...result.value.files.keys()].filter((path) => path.includes("Intro") || path.includes("intro-guid"))).toEqual([]);
   });
 
   it("exports startup reachability through stable independent paths without duplicating shared assets", async () => {

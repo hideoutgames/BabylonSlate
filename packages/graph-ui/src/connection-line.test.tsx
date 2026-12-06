@@ -94,6 +94,7 @@ function renderLine(
         toHandle={null}
         pointer={{ x: 200, y: 0 }}
         nodes={nodes}
+        zoom={0.5}
         {...overrides}
       />
     </svg>,
@@ -177,17 +178,27 @@ describe("GraphConnectionLineView", () => {
   it("hides the hint near the source pin and shows it just outside the cancel zone", () => {
     mountHandles([{ nodeId: "source", pinId: "execOut", x: 0, y: 0 }]);
     const near = renderLine({
-      toX: 30,
-      pointer: { x: 30, y: 0 },
+      toX: 60,
+      pointer: { x: 60, y: 0 },
     });
     expect(near.queryByTestId("add-node-hint")).toBeNull();
     near.unmount();
 
     const { getByTestId } = renderLine({
-      toX: 60,
-      pointer: { x: 60, y: 0 },
+      toX: 90,
+      pointer: { x: 90, y: 0 },
     });
     expect(getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
+  });
+
+  it("scales the cancel zone with zoom, as the release does", () => {
+    mountHandles([{ nodeId: "source", pinId: "execOut", x: 0, y: 0 }]);
+    const zoomedIn = renderLine({ zoom: 1.5 });
+    expect(zoomedIn.queryByTestId("add-node-hint")).toBeNull();
+    zoomedIn.unmount();
+
+    const zoomedOut = renderLine({ toX: 60, pointer: { x: 60, y: 0 }, zoom: 0.1 });
+    expect(zoomedOut.getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
   });
 
   it("hides Release to Add Node where a zone-add-node release would snap-connect", () => {
@@ -195,19 +206,19 @@ describe("GraphConnectionLineView", () => {
       { nodeId: "source", pinId: "execOut", x: 0, y: 0 },
       { nodeId: "log", pinId: "execIn", x: 200, y: 0 },
     ]);
-    // 60px from a compatible pin on another node: outside the cancel zone, inside the snap radius.
+    // 90px from a compatible pin on another node: outside the cancel zone, inside the snap radius.
     const snapping = renderLine({
       connectEndMode: "zone-add-node",
-      toX: 260,
-      pointer: { x: 260, y: 0 },
+      toX: 290,
+      pointer: { x: 290, y: 0 },
     });
     expect(snapping.queryByTestId("add-node-hint")).toBeNull();
     snapping.unmount();
 
     const { getByTestId } = renderLine({
       connectEndMode: "zone-add-node",
-      toX: 60,
-      pointer: { x: 60, y: 0 },
+      toX: 100,
+      pointer: { x: 100, y: 0 },
     });
     expect(getByTestId("add-node-hint").textContent).toBe("Release to Add Node");
   });

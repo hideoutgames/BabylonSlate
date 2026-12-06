@@ -42,6 +42,11 @@ export const PANEL_PAGES: Readonly<Record<string, DocumentationLocation>> = {
   locks: { path: "/projects/source-control" },
   "diff-actors": { path: "/projects/source-control" },
   diff: { path: "/projects/source-control" },
+  // Extension asset types have no page of their own; their windows open the extensions guide.
+  "extension-asset-details": { path: "/projects/extensions", fragment: "asset-types" },
+  "extension-graph-canvas": { path: "/projects/extensions", fragment: "edit-a-graph" },
+  "extension-graph-details": { path: "/projects/extensions", fragment: "edit-a-graph" },
+  "extension-graph-compiler-results": { path: "/projects/extensions", fragment: "compiler-results" },
 };
 
 const ENGINE_SETTINGS: DocumentationLocation = { path: "/editor/settings", fragment: "engine-settings-pages" };
@@ -109,7 +114,15 @@ export const GUIDE_PAGES: Readonly<Record<DocumentationGuide, {
   sceneLayerOrder: { location: { path: "/scenes/scene-layers", fragment: "z-order" } },
   sceneLayerContainer: { location: LAYER_SIZE, rows: { clipping: { path: "/scenes/scene-layers", fragment: "clipping" } } },
   sceneLayerRenderTransform: { location: { path: "/scenes/scene-layers", fragment: "render-transform" } },
+  sceneLayerSwitcher: { location: { path: "/scenes/scene-layers", fragment: "scene-layer-actor-switcher" } },
+  sceneSettings: { location: { path: "/scenes/", fragment: "scene-settings" } },
+  sceneLayerSettings: { location: { path: "/scenes/scene-layers", fragment: "layer-settings" } },
+  classSettings: { location: { path: "/assets/class", fragment: "settings" } },
+  timeline: { location: { path: "/scenes/timeline", fragment: "inspector" } },
+  playInspector: { location: { path: "/debugging/", fragment: "inspector" } },
+  simulationInspector: { location: { path: "/debugging/", fragment: "simulation-inspector" } },
   variable: { location: { path: "/scripting/variables", fragment: "settings" } },
+  componentVariable: { location: { path: "/scripting/variables", fragment: "component-variables" } },
   function: { location: { path: "/scripting/functions", fragment: "settings" } },
   eventDispatcher: { location: { path: "/scripting/event-dispatchers", fragment: "add-an-event-dispatcher" } },
   scriptInterface: { location: { path: "/scripting/interfaces", fragment: "implement-it-in-a-class" } },
@@ -143,6 +156,11 @@ function known(index: DocsIndex, location: DocumentationLocation | undefined): D
 
 function ownerLocation(index: DocsIndex, owner: DocumentationOwner): DocumentationLocation | null {
   switch (owner.kind) {
+    case "node": {
+      const node = index.nodes[docsNodeKey(owner.graph, owner.nodeId)];
+      if (!node) return null;
+      return owner.section && node.sections.includes(owner.section) ? { path: node.path, fragment: owner.section } : { path: node.path };
+    }
     case "component": {
       const path = index.components[owner.classId];
       return path ? { path } : null;
@@ -164,13 +182,14 @@ function atLabel(index: DocsIndex, location: DocumentationLocation, label: strin
   return fragment ? { path: location.path, fragment } : location;
 }
 
-/** The page that documents `target`, or null when it has none (a user's own class, an extension's node). */
+/**
+ * The page that documents `target`, or null when it has none (a user's own class, an extension's node). A node's row
+ * opens its page's **Settings** (or the section its owner names), a guide's row its guide section; other rows open
+ * their owner's page at the heading or settings row named like them.
+ */
 export function resolveDocumentationTarget(index: DocsIndex, target: DocumentationTarget): DocumentationLocation | null {
   switch (target.kind) {
-    case "node": {
-      const node = index.nodes[docsNodeKey(target.graph, target.nodeId)];
-      return node ? { path: node.path } : null;
-    }
+    case "node":
     case "component":
     case "assetType":
     case "settings":
@@ -187,6 +206,8 @@ export function resolveDocumentationTarget(index: DocsIndex, target: Documentati
       return page ? atLabel(index, { path: page.path }, target.section) : null;
     }
     case "property": {
+      // A node's rows are its settings, unless the owner names another section (a Defaults grid is its Inputs).
+      if (target.owner.kind === "node") return ownerLocation(index, { ...target.owner, section: target.owner.section ?? "settings" });
       if (target.owner.kind === "guide") {
         const guide = GUIDE_PAGES[target.owner.guide];
         return known(index, guide.rows?.[target.label.trim().toLowerCase()] ?? guide.location);

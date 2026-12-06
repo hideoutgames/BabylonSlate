@@ -7,7 +7,7 @@ import { DataAssetEditingProvider } from "../context/data-asset-editing-context"
 import { SceneToolsProvider } from "../context/scene-tools-context";
 import { CONTENT_BROWSER_ID, isAssetDocumentKind, isSceneWorkspaceKind, isTransientDocumentKind, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import type { DockviewApi } from "dockview-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   useDocumentActions,
   useActiveDocumentId,
@@ -32,6 +32,7 @@ import { useOptionalValidation } from "../context/validation-context";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { MaterialEditingProvider } from "../context/material-editing-context";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
+import { ExtensionGraphEditingProvider } from "../context/extension-graph-editing-context";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
 import { TilesetEditingProvider } from "../context/tileset-editing-context";
 import { TilemapEditingProvider } from "../context/tilemap-editing-context";
@@ -69,6 +70,7 @@ import { EditorReadOnlyContext, walkAncestry } from "@haptic/editor-kit";
 import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { type DockviewDocumentKind } from "../shell/window-catalog";
 import { parseSceneDocumentLayout, type SceneMode } from "../shell/scene-document-layout";
+import type { DockviewSurface } from "../shell/dockview-surface";
 
 // A Code tab is its code editor, with no windows; it loads CodeMirror and the TypeScript tools when first opened.
 const CodeAssetEditor = lazy(() =>
@@ -138,25 +140,33 @@ function RegisteredDockviewShell({
   actorPrefab?: boolean;
   sceneMode?: SceneMode;
   sourceControlIntegrated?: boolean;
-  surface?: import("../shell/dockview-surface").DockviewSurface;
+  surface?: DockviewSurface;
 }) {
   const { registerDockviewApi, unregisterDockviewApi, captureLayoutForId } =
     useDocumentActions();
+  // The surface the API is registered under: a Scene mode change moves it
+  // from the old mode's surface to the new one's.
+  const registeredSurfaceRef = useRef<DockviewSurface | null>(null);
   const onReady = useCallback(
     (api: DockviewApi) => {
       registerDockviewApi(id, api, surface);
+      registeredSurfaceRef.current = surface ?? "default";
     },
     [id, registerDockviewApi, surface],
   );
-  // Dockview reports its API only once per mount, so only unmount may release
-  // it. The document actions keep their identity across edits and Scene mode
+  const onRelease = useCallback(() => {
+    const registered = registeredSurfaceRef.current;
+    registeredSurfaceRef.current = null;
+    if (registered) unregisterDockviewApi(id, registered);
+  }, [id, unregisterDockviewApi]);
+  // The document actions keep their identity across edits and Scene mode
   // changes, so this cleanup runs only on unmount.
   useLayoutEffect(() => {
     return () => {
       captureLayoutForId(id);
-      unregisterDockviewApi(id, surface);
+      onRelease();
     };
-  }, [captureLayoutForId, id, surface, unregisterDockviewApi]);
+  }, [captureLayoutForId, id, onRelease]);
 
   return (
     <DockviewShell
@@ -166,6 +176,7 @@ function RegisteredDockviewShell({
       sceneMode={sceneMode}
       sourceControlIntegrated={sourceControlIntegrated}
       onReady={onReady}
+      onRelease={onRelease}
     />
   );
 }
@@ -212,14 +223,31 @@ export function SceneDocumentDocks({ id, kind = "scene", layout }: {
   layout: Record<string, unknown> | null;
 }) {
   const parsed = parseSceneDocumentLayout(layout, kind);
-  return <RegisteredDockviewShell
-    key={parsed.sceneMode}
-    id={id}
-    documentKind={kind}
-    sceneMode={parsed.sceneMode}
-    surface={parsed.sceneMode}
-    initialLayout={parsed[parsed.sceneMode]}
-  />;
+  const scriptMode = parsed.sceneMode === "script";
+  // One dock serves every mode with a Viewport and is relaid in place on a
+  // mode change, so the Viewport keeps its Engine view and loaded scene. It
+  // mounts with the first such mode and stays mounted, hidden, in Script mode,
+  // where the Viewport's render gate stops its frames.
+  const [viewportMode, setViewportMode] = useState<SceneMode | null>(scriptMode ? null : parsed.sceneMode);
+  if (!scriptMode && viewportMode !== parsed.sceneMode) setViewportMode(parsed.sceneMode);
+  return <>
+    {viewportMode && <div className={scriptMode ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
+      <RegisteredDockviewShell
+        id={id}
+        documentKind={kind}
+        sceneMode={viewportMode}
+        surface={viewportMode}
+        initialLayout={parsed[viewportMode]}
+      />
+    </div>}
+    {scriptMode && <RegisteredDockviewShell
+      id={id}
+      documentKind={kind}
+      sceneMode="script"
+      surface="script"
+      initialLayout={parsed.script}
+    />}
+  </>;
 }
 
 /**
@@ -476,6 +504,30 @@ export function DocumentWorkspace() {
                     />
                   </DocumentShell>
                 </ParticleGraphEditingProvider>
+              </DocumentWorkspaceProvider>
+            </WorkspaceErrorBoundary>
+          );
+        }
+
+        if (doc.ref.kind === "extension-graph") {
+          if (!shouldMount) return null;
+          return (
+            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+              <DocumentWorkspaceProvider documentId={id}>
+                <ExtensionGraphEditingProvider documentId={id}>
+                  <DocumentShell
+                    id={id}
+                    path={doc.ref.path}
+                    testId="document-workspace-extension-graph"
+                    active={active}
+                  >
+                    <RegisteredDockviewShell
+                      id={id}
+                      documentKind={doc.ref.kind}
+                      initialLayout={doc.layout}
+                    />
+                  </DocumentShell>
+                </ExtensionGraphEditingProvider>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
           );

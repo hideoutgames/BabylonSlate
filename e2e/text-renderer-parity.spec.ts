@@ -183,7 +183,7 @@ test("an MSDF text without a Font draws the Default Font's atlas in the editor a
   await expect.poll(async () => (await viewportTexts()).map((row) => row.renderer), { timeout: 60_000 }).toEqual(["msdf"]);
   expect((await viewportTexts())[0]!.fontStack).toContain(DEFAULT_FONT_FAMILY);
   // The Inspector offers MSDF for the text and says it draws the Default Font's atlas.
-  await page.getByTestId("scene-outliner-panel").getByRole("treeitem", { name: "Default MSDF Text", exact: true }).click();
+  await page.getByTestId("scene-outliner-panel").getByRole("treeitem", { name: "Default MSDF Text (2D Text)", exact: true }).click();
   const renderer = page.locator('[data-property-row-id$="-default-msdf-renderer"]');
   await expect(renderer).toContainText("MSDF");
   const shots = process.env.TEXT_PARITY_SHOTS;

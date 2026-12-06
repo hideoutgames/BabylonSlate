@@ -157,6 +157,37 @@ describe("TreeView", () => {
     }
   });
 
+  it("never renders every row of a long tree, not even before its first measurement", () => {
+    // A laid-out list: its first render precedes the measurement of its height.
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
+    const rendered = new Set<string>();
+    function Trailing({ id }: { id: string }) {
+      rendered.add(id);
+      return null;
+    }
+    try {
+      render(
+        <TreeView
+          nodes={Array.from({ length: 500 }, (_, index) => ({
+            id: `item-${index}`,
+            label: `Item ${index}`,
+            depth: 0,
+            hasChildren: false,
+            expanded: false,
+            trailing: <Trailing id={`item-${index}`} />,
+          }))}
+          aria-label="Long Tree"
+        />,
+      );
+      expect(screen.getAllByRole("treeitem").length).toBeLessThan(20);
+      expect(rendered.size).toBeGreaterThan(0);
+      expect(rendered.size).toBeLessThan(60);
+      expect(rendered.has("item-499")).toBe(false);
+    } finally {
+      height.mockRestore();
+    }
+  });
+
   it("renders one window rather than every row while inside a hidden tab", () => {
     // jsdom has no layout; a hidden tab's view reports no visible box.
     Object.defineProperty(HTMLElement.prototype, "checkVisibility", {
