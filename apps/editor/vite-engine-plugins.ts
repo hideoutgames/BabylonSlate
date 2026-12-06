@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { zipSync } from "fflate";
 import type { Plugin } from "vite";
-import { BUILT_IN_PLUGIN_GUIDS } from "../../packages/assets/src/engine-content";
+import { BUILT_IN_PLUGIN_GUIDS } from "@haptic/assets/engine-content";
 
 interface TreeFile {
   path: string;
