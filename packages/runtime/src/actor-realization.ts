@@ -329,10 +329,11 @@ export class ActorRealization {
     checkpoint();
     world.spawnActorNow(actor);
     checkpoint();
-    this.admission.flushSpawned(actor);
-    checkpoint();
-    // Its Layer Components host their Scene Layer content once it has a slot to show from.
+    // Its Layer Components host their Scene Layer content once it is in the World with its slot, before its Begin Play
+    // (`flushSpawned`), so Get Layer Actor answers there.
     this.host.layerComponents().attach(actor);
+    checkpoint();
+    this.admission.flushSpawned(actor);
     checkpoint();
   }
 

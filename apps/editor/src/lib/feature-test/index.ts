@@ -24,6 +24,7 @@ import { buildFeatureTestParticles, placeFeatureTestParticles } from "./particle
 import { buildFeatureTestPhysics, placeFeatureTestPhysics } from "./physics";
 import { buildFeatureTestRendering, placeFeatureTestRendering } from "./rendering";
 import { buildFeatureTestSceneLayers, placeFeatureTestSceneLayers } from "./scene-layers";
+import { buildFeatureTestLayerComponents, placeFeatureTestLayerComponents } from "./layer-components";
 import { placeFeatureTestSceneScript } from "./scene-scripts";
 import { buildFeatureTestTimeline } from "./timeline";
 import {
@@ -88,6 +89,7 @@ export async function applyFeatureTestScaffold(options: {
   await buildFeatureTestAi(ctx);
   await buildFeatureTestTwoD(ctx);
   await buildFeatureTestSceneLayers(ctx);
+  await buildFeatureTestLayerComponents(ctx);
 
   // Main scene placement, zone by zone.
   placeHub(ctx);
@@ -101,6 +103,7 @@ export async function applyFeatureTestScaffold(options: {
   await placeFeatureTestAi(ctx);
   await placeFeatureTestScripting(ctx);
   await placeFeatureTestSceneLayers(ctx);
+  placeFeatureTestLayerComponents(ctx);
   await placeFeatureTestSceneScript(ctx);
 
   await saveSceneDocuments(ctx);

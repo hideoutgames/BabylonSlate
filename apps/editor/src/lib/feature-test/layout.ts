@@ -19,7 +19,8 @@ export type FeatureTestZoneId =
   | "ai"
   | "scripting"
   | "streaming"
-  | "lod";
+  | "lod"
+  | "layerComponents";
 
 interface FeatureTestZone {
   id: FeatureTestZoneId;
@@ -47,6 +48,7 @@ export const FEATURE_TEST_ZONES: Readonly<Record<FeatureTestZoneId, FeatureTestZ
   scripting: { id: "scripting", title: "Scripting", center: [-32, 64], size: [24, 24] },
   ai: { id: "ai", title: "AI And Navigation", center: [0, 64], size: [24, 24] },
   lod: { id: "lod", title: "Model LOD", center: [64, 64], size: [56, 24] },
+  layerComponents: { id: "layerComponents", title: "Layer Components", center: [0, 96], size: [24, 24] },
 };
 
 /**
