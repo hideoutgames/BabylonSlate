@@ -1,3 +1,5 @@
+import type { Animation } from "@babylonjs/core/Animations/animation";
+import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -55,10 +57,76 @@ interface CapturedNode {
   isRootNode: boolean;
 }
 
+interface CapturedAnimationGroup {
+  name: string;
+  from: number;
+  to: number;
+  speedRatio: number;
+  loopAnimation: boolean;
+  isAdditive: boolean;
+  weight: number;
+  playOrder: number;
+  enableBlending: boolean | null;
+  blendingSpeed: number | null;
+  metadata: unknown;
+  /**
+   * Channels with their own copy of the keys, each bound to a captured node by index; `onNode` when the node lists the
+   * channel in its own `animations` too, as the glTF loader does.
+   */
+  channels: Array<{ nodeIndex: number; animation: Animation; onNode: boolean }>;
+}
+
 export interface GlbGeometryBlueprint {
   geometries: CapturedGeometry[];
   nodes: CapturedNode[];
+  animationGroups: CapturedAnimationGroup[];
   bytes: number;
+}
+
+/** Node transform channels a glTF node animation drives; any other channel opts out to a full glTF parse. */
+const SUPPORTED_ANIMATED_PROPERTIES = new Set(["position", "rotation", "rotationQuaternion", "scaling"]);
+/** Rough retained bytes of one captured animation key (frame, value object, tangents). */
+const ANIMATION_KEY_BYTES = 96;
+
+function captureAnimationGroups(
+  groups: readonly AnimationGroup[],
+  nodeIndex: ReadonlyMap<Node, number>,
+): { groups: CapturedAnimationGroup[]; bytes: number } | null {
+  const captured: CapturedAnimationGroup[] = [];
+  const listed = new Set<Animation>();
+  let bytes = 0;
+  for (const group of groups) {
+    if (group.mask) return null;
+    const channels: CapturedAnimationGroup["channels"] = [];
+    for (const { animation, target } of group.targetedAnimations) {
+      const index = nodeIndex.get(target as Node);
+      if (index === undefined || !SUPPORTED_ANIMATED_PROPERTIES.has(animation.targetProperty)) return null;
+      const onNode = (target as Node).animations.includes(animation);
+      if (onNode) listed.add(animation);
+      // Deep-copied once here, so later edits to the source container's keys never reach another Scene.
+      channels.push({ nodeIndex: index, animation: animation.clone(true), onNode });
+      bytes += 256 + animation.getKeys().length * ANIMATION_KEY_BYTES;
+    }
+    captured.push({
+      name: group.name,
+      from: group.from,
+      to: group.to,
+      speedRatio: group.speedRatio,
+      loopAnimation: group.loopAnimation,
+      isAdditive: group.isAdditive,
+      weight: group.weight,
+      playOrder: group.playOrder,
+      enableBlending: group.enableBlending,
+      blendingSpeed: group.blendingSpeed,
+      metadata: group.metadata,
+      channels,
+    });
+  }
+  // A node animation outside every clip would be lost.
+  for (const node of nodeIndex.keys()) {
+    if (node.animations.some((animation) => !listed.has(animation))) return null;
+  }
+  return { groups: captured, bytes };
 }
 
 interface EngineBlueprintCache {
@@ -121,15 +189,15 @@ const SUPPORTED_VERTEX_KINDS = new Set([
 ]);
 
 /**
- * Captures a static, rigid-hierarchy GLB `AssetContainer` into pure CPU typed arrays
+ * Captures a rigid-hierarchy GLB `AssetContainer` into pure CPU typed arrays and node animation keys
  * so subsequent Scenes on the same Engine (Editor -> Play -> Editor) skip GLB parsing,
  * Draco/Meshopt WASM decoding, and flat-normal reconstruction while holding zero GPU memory.
- * Skinned, animated, morphed, or instanced-node containers return null and load normally.
+ * Node transform animation is captured; skinned, morphed, or instanced-node containers, and
+ * animation driving anything but a captured node's transform, return null and load normally.
  */
 export function captureGlbBlueprint(container: AssetContainer): GlbGeometryBlueprint | null {
   if (
     container.skeletons.length > 0 ||
-    container.animationGroups.length > 0 ||
     container.morphTargetManagers.length > 0 ||
     container.meshes.length === 0
   ) {
@@ -225,7 +293,10 @@ export function captureGlbBlueprint(container: AssetContainer): GlbGeometryBluep
   }
 
   if (geometries.length === 0) return null;
-  return { geometries, nodes: capturedNodes, bytes: totalBytes };
+  const animations = captureAnimationGroups(container.animationGroups, nodeIndex);
+  if (!animations) return null;
+  totalBytes += animations.bytes;
+  return { geometries, nodes: capturedNodes, animationGroups: animations.groups, bytes: totalBytes };
 }
 
 /** Remember a static GLB container's CPU blueprint on `engine` for subsequent Scenes. */
@@ -348,10 +419,31 @@ export function materializeEngineGlbBlueprint(scene: Scene, key: string): AssetC
     node.computeWorldMatrix(true);
     builtNodes.push(node);
   }
+  for (const spec of blueprint.animationGroups) {
+    const group = new AnimationGroup(spec.name, scene, spec.weight, spec.playOrder);
+    // Container-owned like a loaded group: the model instance clones it into the Scene.
+    scene.removeAnimationGroup(group);
+    for (const channel of spec.channels) {
+      // A fresh channel per Scene sharing the captured keys, which nothing writes.
+      const animation = channel.animation.clone();
+      const target = builtNodes[channel.nodeIndex]!;
+      group.addTargetedAnimation(animation, target);
+      if (channel.onNode) target.animations.push(animation);
+    }
+    group.from = spec.from;
+    group.to = spec.to;
+    group.speedRatio = spec.speedRatio;
+    group.loopAnimation = spec.loopAnimation;
+    group.isAdditive = spec.isAdditive;
+    if (spec.enableBlending !== null) group.enableBlending = spec.enableBlending;
+    if (spec.blendingSpeed !== null) group.blendingSpeed = spec.blendingSpeed;
+    group.metadata = spec.metadata;
+    container.animationGroups.push(group);
+  }
   return container;
 }
 
-/** Test seam: count of cached static GLB blueprints on `engine`. */
+/** Test seam: count of cached GLB blueprints on `engine`. */
 export function engineGlbBlueprintCount(engine: AbstractEngine): number {
   return engineCaches.get(engine)?.entries.size ?? 0;
 }

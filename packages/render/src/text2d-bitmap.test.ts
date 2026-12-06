@@ -33,6 +33,31 @@ function opaqueCount(pixels: Uint8Array | Uint8ClampedArray): number {
 }
 
 describe("rasterizeBitmapGlyph", () => {
+  it("measures every glyph without a scratch of its own on one canvas per document", () => {
+    const previous = (globalThis as { document?: unknown }).document;
+    const created: unknown[] = [];
+    const host: { createElement: () => unknown } = {
+      createElement: () => {
+        const canvas = {
+          width: 1, height: 1, ownerDocument: host,
+          getContext: () => ({ font: "", measureText: () => ({ width: 8, fontBoundingBoxAscent: 16, fontBoundingBoxDescent: 4 }) }),
+        };
+        created.push(canvas);
+        return canvas;
+      },
+    };
+    (globalThis as { document: unknown }).document = host;
+    try {
+      forgetRasterizedGlyphs();
+      for (const ch of "abcdef") measureBitmapGlyph(ch, STYLE);
+      expect(created).toHaveLength(1);
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
+      else (globalThis as { document: unknown }).document = previous;
+      forgetRasterizedGlyphs();
+    }
+  });
+
   it("paints letter-shaped alpha, not a solid rectangle", () => {
     const cell = rasterizeBitmapGlyph("A", STYLE);
     const opaque = opaqueCount(cell.pixels);

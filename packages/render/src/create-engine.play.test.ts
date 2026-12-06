@@ -74,7 +74,7 @@ import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import { encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { nativePreparationForEngine } from "./native-preparation";
 import { SnapshotSampler } from "./snapshot-sync";
-import { acquireMaterialTexture, ResourceCache, resourceCacheForEngine } from "./resource-cache";
+import { acquireMaterialTexture, PIXEL_ART_TEXTURE_SAMPLING, ResourceCache, resourceCacheForEngine } from "./resource-cache";
 import { encodeRgbaPng } from "./png-encode";
 import { buildFloatDdsCubeFixture } from "@haptic/test-kit/environment-fixtures";
 import { editorComponentMeshName, editorMeshName } from "./scene-loader";
@@ -343,6 +343,39 @@ describe("Play createEngine view", () => {
       expect(nativePreparationForEngine(engine).snapshot()).toMatchObject({ active: 0, queued: 0, temporaryBytes: 0 });
     } finally {
       watched.restore();
+    }
+  });
+
+  it("queues neither a texture another sampling holds on the GPU nor a Material another Scene on the Engine prepared", async () => {
+    const engine = sharedEngine();
+    const editor = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine });
+    handles.push(editor);
+    const png = (value: number) => encodeRgbaPng(2, 2, new Uint8Array(16).fill(value));
+    const sprite = png(200);
+    const fresh = png(90);
+    const material = createDefaultMaterialDocument("Warm Material");
+    // The editor holds the sprite in its pixel-art sampling and has prepared the Material.
+    const spriteLease = editor.resourceCache.acquireTexture("sprite", engine, sprite, PIXEL_ART_TEXTURE_SAMPLING);
+    await spriteLease.ready;
+    const releaseEditor = await editor.acquireSceneSources({ materialDocuments: new Map([["warm-material", material]]) }, { prepare: true });
+    const play = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    handles.push(play);
+    const watched = watchPreparation(engine);
+    try {
+      const wrappers = play.resourceCache.resourceStats().wrappers;
+      const releasePlay = await play.acquireSceneSources({
+        assets: { textureBytes: new Map([["sprite", sprite], ["fresh", fresh]]) },
+        materialDocuments: new Map([["warm-material", material]]),
+      }, { prepare: true });
+      // Only the texture nothing on the Engine holds yet was queued, in the sampling Materials take.
+      expect([...watched.activeAtSchedule.keys()]).toEqual(["Texture fresh"]);
+      expect(play.resourceCache.resourceStats().wrappers).toBe(wrappers + 1);
+      expect(play.scene.materials.some((entry) => entry.name.includes("warm-material"))).toBe(true);
+      releasePlay();
+    } finally {
+      watched.restore();
+      releaseEditor();
+      spriteLease.release();
     }
   });
 

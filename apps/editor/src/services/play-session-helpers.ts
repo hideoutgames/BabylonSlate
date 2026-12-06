@@ -218,7 +218,8 @@ export function applyPlayBreakpoints(
  * viewport) draws on the shared Engine and creates its own default checker and
  * BRDF table, which it releases when it closes. Nor is one the ResourceCache
  * holds, with no lease on it, for the editor's views that reload after Play
- * (`handOverTextures`): their load leases it or flushes it. Nor is the shadow
+ * (`handOverTextures`): their load leases it or flushes it, or keeps for the next Play
+ * (`retainTexturesForNextPlay`), which leases it or replaces it. Nor is the shadow
  * atlas the Play Scene parked on the Engine for the next Scene
  * (`parkedShadowAtlasTextures`), which frees it unless it takes it. A texture no live
  * Scene references, or that only one of `playScenes` does, stays retained.

@@ -385,11 +385,19 @@ export type BitmapCanvasScratch = {
   ctx?: CanvasRenderingContext2D | null;
 };
 
-function glyphCanvas(scratch?: BitmapCanvasScratch): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+/**
+ * The canvas of measures and rasters that bring no scratch of their own: one per document, since creating a 2D context
+ * costs far more than a measure (each cached-glyph miss used to make its own).
+ */
+let sharedScratch: BitmapCanvasScratch = {};
+
+function glyphCanvas(given?: BitmapCanvasScratch): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === "undefined" || typeof document.createElement !== "function") {
     return null;
   }
-  if (scratch?.canvas && scratch.ctx !== undefined) {
+  if (!given && sharedScratch.canvas && sharedScratch.canvas.ownerDocument !== document) sharedScratch = {};
+  const scratch = given ?? sharedScratch;
+  if (scratch.canvas && scratch.ctx !== undefined) {
     return scratch.ctx ? { canvas: scratch.canvas, ctx: scratch.ctx } : null;
   }
   const canvas = document.createElement("canvas");
@@ -399,10 +407,8 @@ function glyphCanvas(scratch?: BitmapCanvasScratch): { canvas: HTMLCanvasElement
   // heuristic, which would otherwise create later default 2D contexts (the
   // Scene and Play view canvases) unaccelerated.
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (scratch) {
-    scratch.canvas = canvas;
-    scratch.ctx = ctx;
-  }
+  scratch.canvas = canvas;
+  scratch.ctx = ctx;
   return ctx ? { canvas, ctx } : null;
 }
 
