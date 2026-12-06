@@ -730,9 +730,18 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Is Revealed", typeId: "bool", propertyKey: "isRevealed", getOnly: true },
     ],
     functions: [SET_TEXT,
-      { name: "Trigger Appear", runtime: "triggerAppear", pins: [EXEC_IN, EXEC_OUT] },
-      { name: "Play", runtime: "play", pins: [EXEC_IN, EXEC_OUT] },
-      { name: "Play Reverse", runtime: "playReverse", pins: [EXEC_IN, EXEC_OUT] },
+      {
+        name: "Play", runtime: "play", pins: [EXEC_IN, EXEC_OUT],
+        description: "Reveals the text from its current progress toward fully revealed.",
+      },
+      {
+        name: "Play From Start", runtime: "playFromStart", pins: [EXEC_IN, EXEC_OUT],
+        description: "Restarts the reveal from fully hidden.",
+      },
+      {
+        name: "Play Reverse", runtime: "playReverse", pins: [EXEC_IN, EXEC_OUT],
+        description: "Hides the text from its current progress toward fully hidden.",
+      },
       {
         name: "Set Appear Hidden", runtime: "setAppearHidden", pins: [EXEC_IN, EXEC_OUT],
         description: "Hides every letter at once and stops the reveal.",
