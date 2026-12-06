@@ -6,6 +6,7 @@ import type { PaletteNode, SerializedPin } from "./graph-types";
 import {
   filterPaletteForPin,
   paletteClassMemberCategory,
+  paletteWeight,
   type ClassRelationRule,
   type PinCompatibilityRule,
 } from "./graph-connect";
@@ -29,8 +30,14 @@ export interface NodePaletteProps {
    * Context Sensitive, a Cast To row is listed only for a related class.
    */
   classesRelated?: ClassRelationRule;
-  /** Reorders the pin-compatible rows (Add Node history); search keeps it within a tier. */
+  /** Reorders the pin-compatible rows (Add Node history). */
   rankPinSuggestions?: (suggested: PaletteNode[]) => PaletteNode[];
+  /**
+   * Learned Add Node history scores by row id for this opening's contexts:
+   * they lead the **Suggested** category (score 1 or more) and break ties
+   * within a search tier. Unset when history is off.
+   */
+  learnedScores?: ReadonlyMap<string, number>;
   /**
    * Viewport point the menu opens from (pointer, double tap, or under the Add
    * Node button). Without one the menu is centered.
@@ -75,6 +82,43 @@ function NodeKindChip({ node }: { node: PaletteNode }) {
   );
 }
 
+/** The leading Add Node category of learned and staple rows, shown in the category tree. */
+export const SUGGESTED_CATEGORY = "Suggested";
+/** Row id prefix of a Suggested copy; the copy adds the row it copies. */
+const SUGGESTED_ID_PREFIX = "suggested:";
+const SUGGESTED_LIMIT = 8;
+/** Blended history score a row needs to be suggested as learned. */
+const SUGGESTED_MIN_LEARNED = 1;
+/** Weight a row needs to fill the Suggested category as a staple. */
+const SUGGESTED_MIN_WEIGHT = 7;
+
+/**
+ * Up to `SUGGESTED_LIMIT` rows: learned ones first (best score first), then
+ * the heaviest staples (weight, then the given order), each row once.
+ */
+function suggestedPaletteNodes(
+  nodes: readonly PaletteNode[],
+  learnedScores: ReadonlyMap<string, number> | undefined,
+): PaletteNode[] {
+  const learned = nodes
+    .map((node, order) => ({ node, order, score: learnedScores?.get(node.id) ?? 0 }))
+    .filter((entry) => entry.score >= SUGGESTED_MIN_LEARNED)
+    .sort((a, b) => b.score - a.score || a.order - b.order);
+  const staples = nodes
+    .map((node, order) => ({ node, order, weight: paletteWeight(node) }))
+    .filter((entry) => entry.weight >= SUGGESTED_MIN_WEIGHT)
+    .sort((a, b) => b.weight - a.weight || a.order - b.order);
+  const seen = new Set<string>();
+  const suggested: PaletteNode[] = [];
+  for (const { node } of [...learned, ...staples]) {
+    if (suggested.length >= SUGGESTED_LIMIT) break;
+    if (seen.has(node.id)) continue;
+    seen.add(node.id);
+    suggested.push(node);
+  }
+  return suggested;
+}
+
 /**
  * Unreal-style Add Node menu: a pointer-anchored popup with search, a
  * collapsible category tree, and Context Sensitive filtering. With a dragged
@@ -82,6 +126,8 @@ function NodeKindChip({ node }: { node: PaletteNode }) {
  * only when the drag reaches that Target (`targetPinId`); without one it hides
  * `outOfContext` rows (members reached only through a Target on another object).
  * From a dragged pin, rows of its own type read `Class Variables` / `Class Functions`.
+ * The category tree leads with **Suggested**: copies of learned rows and
+ * staples (`weight`), left out of typed search; picking a copy adds its row.
  */
 export function NodePalette({
   open,
@@ -93,6 +139,7 @@ export function NodePalette({
   pinCompatibility,
   classesRelated,
   rankPinSuggestions,
+  learnedScores,
   anchor,
   presentation = "popup",
   container,
@@ -122,26 +169,42 @@ export function NodePalette({
 
   // Rows of the dragged pin's own type read `Class Variables` / `Class Functions`
   // (their own groups, listed first in the tree); the picked row is still the original node.
-  const { items, originalOf } = useMemo(() => {
+  // The tree (not the flat pin list) leads with Suggested copies under their own ids.
+  const { items, originalOf, suggestedCopies } = useMemo(() => {
     const originals = new Map<PaletteNode, PaletteNode>();
-    if (!filterPin) return { items: allNodes, originalOf: originals };
-    const shown = allNodes.map((node) => {
-      const category = paletteClassMemberCategory(node, filterPin, pinCompatibility);
-      if (!category) return node;
-      const relabelled = { ...node, category };
-      originals.set(relabelled, node);
-      return relabelled;
-    });
-    return { items: shown, originalOf: originals };
-  }, [allNodes, filterPin, pinCompatibility]);
-  const classCategories = useMemo(
-    () => [...new Set([...originalOf.keys()].map((node) => node.category))].sort(),
-    [originalOf],
-  );
+    const shown = filterPin
+      ? allNodes.map((node) => {
+          const category = paletteClassMemberCategory(node, filterPin, pinCompatibility);
+          if (!category) return node;
+          const relabelled = { ...node, category };
+          originals.set(relabelled, node);
+          return relabelled;
+        })
+      : allNodes;
+    const copies = new Set<PaletteNode>();
+    if (!pinFiltered) {
+      for (const node of suggestedPaletteNodes(allNodes, learnedScores)) {
+        const copy = { ...node, id: `${SUGGESTED_ID_PREFIX}${node.id}`, category: SUGGESTED_CATEGORY };
+        originals.set(copy, node);
+        copies.add(copy);
+      }
+    }
+    return { items: copies.size ? [...copies, ...shown] : shown, originalOf: originals, suggestedCopies: copies };
+  }, [allNodes, filterPin, learnedScores, pinCompatibility, pinFiltered]);
+  const leadingCategories = useMemo(() => {
+    const classCategories = [...new Set(
+      [...originalOf.keys()].filter((node) => !suggestedCopies.has(node)).map((node) => node.category),
+    )].sort();
+    return suggestedCopies.size ? [SUGGESTED_CATEGORY, ...classCategories] : classCategories;
+  }, [originalOf, suggestedCopies]);
 
+  // A typed query searches the rows themselves, never their Suggested copies.
   const filterItems = useCallback(
-    (nodes: readonly PaletteNode[], query: string) => searchPaletteNodes(nodes, query),
-    [],
+    (nodes: readonly PaletteNode[], query: string) =>
+      query.trim()
+        ? searchPaletteNodes(nodes.filter((node) => !suggestedCopies.has(node)), query, learnedScores)
+        : [...nodes],
+    [learnedScores, suggestedCopies],
   );
 
   if (!paletteNodes?.length) return null;
@@ -161,7 +224,7 @@ export function NodePalette({
       filterItems={filterItems}
       rankedSearch
       flat={pinFiltered}
-      leadingCategories={classCategories}
+      leadingCategories={leadingCategories}
       renderLeading={(node) => <NodeKindChip node={node} />}
       headerAccessory={
         <label className="node-palette-context flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
