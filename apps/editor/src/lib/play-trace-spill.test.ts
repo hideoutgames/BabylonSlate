@@ -64,7 +64,7 @@ describe("play trace spill", () => {
     expect(spilled.ref).toEqual({
       kind: "trace",
       path: spilled.path,
-      label: "Session 1 Trace",
+      label: "session-1",
     });
     const loaded = await readTraceDocument(derived, spilled.path);
     expect(loaded?.payload.seed).toBe(11);

@@ -906,7 +906,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.getByTestId("content-browser-deselect-all").textContent).toBe("Deselect");
     fireEvent.click(screen.getByTestId("content-browser-open-selected"));
     await waitFor(() =>
-      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-0.hasset", label: "Tex 0" }),
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-0.hasset", label: "tex-0" }),
     );
   });
 
@@ -1434,7 +1434,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(within(dialog).queryByTestId("graph-add-node")).toBeNull();
     fireEvent.click(within(dialog).getByTestId("asset-reference-node-tex-1"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Open Asset" }));
-    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-1.hasset", label: "Tex 1" }));
+    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-1.hasset", label: "tex-1" }));
   });
   it("explains a failed New Folder and creates the folder on the next try", async () => {
     installRegistry([]);
@@ -2121,7 +2121,7 @@ describe("ContentBrowserWorkspace grid window", () => {
       expect(docs.openDocument).toHaveBeenCalledWith({
         kind: "texture",
         path: "assets/tex-0.hasset",
-        label: "Tex 0",
+        label: "tex-0",
       }),
     );
     fireEvent.click(screen.getByTestId("content-browser-deselect-all"));

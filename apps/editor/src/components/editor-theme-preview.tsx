@@ -200,12 +200,13 @@ function ChromeTab({
       className={cn(
         "chrome-tab",
         sortable ? "chrome-tab-closable" : "chrome-tab-pinned",
+        closable && "chrome-tab-document",
         active && "chrome-tab-active",
       )}
     >
       <Button variant="ghost" size="sm" tabIndex={-1} className="chrome-tab-label">
         {icon}
-        <span>{label}</span>
+        <span className="min-w-0 truncate">{label}</span>
       </Button>
       {closable ? (
         <Button variant="ghost" size="icon-sm" tabIndex={-1} className="chrome-tab-close" aria-label={`Close ${label}`}>
@@ -231,14 +232,14 @@ function PreviewChrome() {
             <ChromeTab icon={<LayoutGridIcon className="size-4 shrink-0" />} label="Content Browser" />
             <ChromeTab
               icon={<TypeVisualIcon visual={sceneVisual} className="size-4 shrink-0" />}
-              label="Main Scene"
+              label="main"
               closable
             />
           </div>
           <div className="editor-chrome-tabs-scroll">
             <ChromeTab
               icon={<TypeVisualIcon visual={classVisual} className="size-4 shrink-0" />}
-              label="Mannequin Class"
+              label="Mannequin"
               active
               closable
               sortable

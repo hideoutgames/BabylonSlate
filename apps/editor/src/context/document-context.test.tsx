@@ -401,7 +401,7 @@ describe("DocumentProvider actions and route", () => {
     act(() => actions.repathDocument("material", asset.path, renamed.path));
 
     const open = documents().openDocuments.find((doc) => doc.id === documentId({ kind: "material", path: renamed.path }));
-    expect(open?.ref.label).toBe("Glossy Material");
+    expect(open?.ref.label).toBe("Glossy");
     expect((open?.content as { name?: string }).name).toBe("Glossy");
     expect(documents().dirtyDocuments).toEqual([]);
   });

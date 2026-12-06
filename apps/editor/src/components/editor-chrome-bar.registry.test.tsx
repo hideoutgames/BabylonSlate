@@ -27,6 +27,8 @@ import type { OpenDocument } from "../services/document-service";
 import type { GraphDebugStore } from "../services/graph-debug-store";
 import { EditorChromeBar } from "./editor-chrome-bar";
 import { SourceControlActionsProvider } from "./source-control-actions";
+import { SourceControlStateContext } from "../context/document-context-hooks";
+import type { SourceControlState } from "../context/document-context-types";
 
 const state = vi.hoisted(() => ({
   registry: null as AssetRegistry | null,
@@ -47,6 +49,8 @@ const state = vi.hoisted(() => ({
   closeDocument: vi.fn(),
   /** iOS or Android; false is what jsdom (the web) answers. */
   mobile: false,
+  /** Locks by path for the source control state, when a test provides one. */
+  locks: null as Record<string, { ours: boolean; ownerName: string }> | null,
 }));
 
 vi.mock("@haptic/vfs", async (importOriginal) => ({
@@ -88,8 +92,16 @@ vi.mock("./settings-modal", () => ({ SettingsModal: () => null }));
 vi.mock("./global-search-dialog", () => ({ GlobalSearchDialog: () => null }));
 vi.mock("./windows-menu", () => ({ WindowsMenu: () => null }));
 
+function sourceControlState(locks: Record<string, { ours: boolean; ownerName: string }>): SourceControlState {
+  const sourceControl = {
+    lockStateForPath: (path: string) => (locks[path] ? (locks[path].ours ? "mine" : "theirs") : null),
+    lockForPath: (path: string) => locks[path],
+  };
+  return { sourceControl } as unknown as SourceControlState;
+}
+
 function Chrome({ onCloseAllDocuments }: { onCloseAllDocuments?: () => void }) {
-  return (
+  const chrome = (
     <MaterialRenderControlProvider>
       <TooltipProvider>
         {/* As in the editor route: Source Control's actions and open diff (the toolbar's version pickers). */}
@@ -99,6 +111,9 @@ function Chrome({ onCloseAllDocuments }: { onCloseAllDocuments?: () => void }) {
       </TooltipProvider>
     </MaterialRenderControlProvider>
   );
+  return state.locks
+    ? <SourceControlStateContext.Provider value={sourceControlState(state.locks)}>{chrome}</SourceControlStateContext.Provider>
+    : chrome;
 }
 
 function openDocument(id: string, ref: OpenDocument["ref"]): OpenDocument {
@@ -145,6 +160,7 @@ afterEach(() => {
   state.setActiveDocument.mockClear();
   state.closeDocument.mockClear();
   state.mobile = false;
+  state.locks = null;
   receiveActiveAppSettingsUpdate({ debugMode: false });
 });
 
@@ -544,16 +560,16 @@ describe("chrome document icons", () => {
       const list = vi.spyOn(registry, "list");
       const view = render(<Chrome />);
       if (!phone) {
-        expect(tabIcon("First Class")).toBe("Actor");
-        expect(tabIcon("Second Class")).toBe("Actor");
+        expect(tabIcon("first")).toBe("Actor");
+        expect(tabIcon("second")).toBe("Actor");
         expect(screen.getAllByTestId("document-tab")).toHaveLength(4);
       }
       fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
       expect(
-        typeIcon(screen.getByRole("menuitemradio", { name: /^First/ })),
+        typeIcon(screen.getByRole("menuitemradio", { name: /^first/ })),
       ).toBe("Actor");
       expect(
-        typeIcon(screen.getByRole("menuitemradio", { name: /^Second/ })),
+        typeIcon(screen.getByRole("menuitemradio", { name: /^second/ })),
       ).toBe("Actor");
       expect(list.mock.calls.length).toBeLessThanOrEqual(1);
 
@@ -574,15 +590,15 @@ describe("chrome document icons", () => {
       list.mockClear();
       view.rerender(<Chrome />);
       expect(
-        typeIcon(screen.getByRole("menuitemradio", { name: /^First/ })),
+        typeIcon(screen.getByRole("menuitemradio", { name: /^first/ })),
       ).toBe("ActorComponent");
       expect(
-        typeIcon(screen.getByRole("menuitemradio", { name: /^Second/ })),
+        typeIcon(screen.getByRole("menuitemradio", { name: /^second/ })),
       ).toBe("ActorComponent");
-      expect(screen.getByLabelText("Unsaved Changes")).toBeTruthy();
+      expect(within(screen.getByRole("menuitemradio", { name: /^first/ })).getByLabelText("Unsaved Changes")).toBeTruthy();
       if (!phone) {
-        expect(tabIcon("First Class *")).toBe("ActorComponent");
-        expect(tabIcon("Second Class")).toBe("ActorComponent");
+        expect(tabIcon("first")).toBe("ActorComponent");
+        expect(tabIcon("second")).toBe("ActorComponent");
       }
       expect(list.mock.calls.length).toBeLessThanOrEqual(1);
     },
@@ -611,13 +627,80 @@ describe("chrome document icons", () => {
     ];
     const list = vi.spyOn(registry, "list");
     const view = render(<Chrome />);
-    expect(tabIcon("Sheet.texture Texture")).toBe("Sprite");
-    expect(tabIcon("Missing.texture Texture")).toBe("Texture");
+    expect(tabIcon("sheet.texture")).toBe("Sprite");
+    expect(tabIcon("missing.texture")).toBe("Texture");
     expect(list).not.toHaveBeenCalled();
 
     state.registry = null;
     view.rerender(<Chrome />);
-    expect(tabIcon("Sheet.texture Texture")).toBe("Texture");
+    expect(tabIcon("sheet.texture")).toBe("Texture");
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe("document tab titles", () => {
+  function tab(name: string) {
+    return within(screen.getByTestId("document-tab-bar")).getByText(name).closest<HTMLElement>('[data-testid="document-tab"]')!;
+  }
+
+  it("names each tab by its asset exactly as named, the unsaved star right after it, then its lock, then the close button", () => {
+    state.locks = {
+      "assets/main.scene.hasset": { ours: true, ownerName: "Me" },
+      "assets/Hero.class.hasset": { ours: false, ownerName: "Bob" },
+    };
+    state.documents = [
+      openDocument(CONTENT_BROWSER_ID, CONTENT_BROWSER_REF),
+      { ...openDocument("scene", createDocumentRef("scene", "assets/main.scene.hasset")), dirty: true },
+      openDocument("first", createDocumentRef("graph", "assets/Hero.class.hasset", { name: "Hero" })),
+      openDocument("rock", createDocumentRef("material", "assets/rock_wall.material.hasset")),
+      openDocument("text", { kind: "text-editor", path: "graph:assets/Hero.class.hasset#node:n1:formula", label: "Formula: Hero" }),
+    ];
+    render(<Chrome />);
+
+    // Pinned Scene: lowercase file name, `main*`, own lock, close button last.
+    const scene = tab("main");
+    const name = scene.querySelector('[data-testid="document-title-name"]')!;
+    expect(name.className).toContain("truncate");
+    expect(name.parentElement?.textContent).toBe("main*");
+    const star = name.nextElementSibling!;
+    expect(star.getAttribute("aria-label")).toBe("Unsaved Changes");
+    const lock = scene.querySelector('[data-testid="document-title-lock"]')!;
+    expect(lock.getAttribute("aria-label")).toBe("Locked By You");
+    expect(name.contains(star) || name.contains(lock)).toBe(false);
+    const order = [...scene.querySelectorAll('[data-testid="document-title-name"], [data-testid="document-title-unsaved"], [data-testid="document-title-lock"], [data-testid="document-tab-close"]')]
+      .map((element) => element.getAttribute("data-testid"));
+    expect(order).toEqual(["document-title-name", "document-title-unsaved", "document-title-lock", "document-tab-close"]);
+    expect(scene.className).toContain("chrome-tab-document");
+    expect(scene.querySelector(".chrome-tab-label")?.getAttribute("title")).toBe("main (Scene)\nLocked By You");
+
+    // Someone else's lock, no unsaved star.
+    const hero = tab("Hero");
+    expect(hero.querySelector('[data-testid="document-title-unsaved"]')).toBeNull();
+    expect(hero.querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked By Bob");
+    expect(hero.querySelector('[data-testid="document-title-lock"]')?.getAttribute("data-lock-state")).toBe("theirs");
+    expect(hero.querySelector(".chrome-tab-label")?.getAttribute("title")).toBe("Hero (Class)\nLocked By Bob");
+    expect(within(hero).getByRole("button", { name: "Close Hero" })).toBeTruthy();
+
+    // Unlocked asset, transient and chrome documents: no lock; chrome tabs keep their natural width.
+    const rock = tab("rock_wall");
+    expect(rock.querySelector('[data-testid="document-title-lock"]')).toBeNull();
+    expect(rock.querySelector(".chrome-tab-label")?.getAttribute("title")).toBe("rock_wall (Material)");
+    expect(tab("Formula: Hero").querySelector('[data-testid="document-title-lock"]')).toBeNull();
+    const browser = tab("Content Browser");
+    expect(browser.querySelector('[data-testid="document-title-lock"]')).toBeNull();
+    expect(browser.className).not.toContain("chrome-tab-document");
+  });
+
+  it("follows a lock taken or released without reopening the tab", () => {
+    state.documents = [openDocument("first", createDocumentRef("graph", "assets/Hero.class.hasset", { name: "Hero" }))];
+    state.locks = {};
+    const view = render(<Chrome />);
+    expect(tab("Hero").querySelector('[data-testid="document-title-lock"]')).toBeNull();
+    state.locks = { "assets/Hero.class.hasset": { ours: true, ownerName: "Me" } };
+    view.rerender(<Chrome />);
+    expect(tab("Hero").querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked By You");
+    state.locks = {};
+    view.rerender(<Chrome />);
+    expect(tab("Hero").querySelector('[data-testid="document-title-lock"]')).toBeNull();
   });
 });

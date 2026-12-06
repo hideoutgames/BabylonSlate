@@ -238,7 +238,7 @@ describe("document tab close requests", () => {
     requestBulkClose();
     expect(
       screen.getAllByRole("listitem").map((item) => item.textContent),
-    ).toEqual(["Main Scene", "Hero Class"]);
+    ).toEqual(["Main", "Hero"]);
     fireEvent.click(screen.getByTestId("dirty-cancel"));
     expect(state.documents.map((doc) => doc.id)).toEqual([
       CONTENT_BROWSER_ID,
@@ -331,7 +331,7 @@ describe("document tab close requests", () => {
       await waitFor(() => expect(screen.getByTestId("dirty-save")).toHaveProperty("disabled", false));
       expect(error).toHaveBeenCalled();
       expect(state.closeDocument).not.toHaveBeenCalled();
-      expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main Scene", "Hero Class"]);
+      expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main", "Hero"]);
     } finally {
       error.mockRestore();
     }
@@ -347,7 +347,7 @@ describe("document tab close requests", () => {
     fireEvent.click(screen.getByTestId("dirty-save"));
     await waitFor(() => expect(screen.getByTestId("dirty-save")).toHaveProperty("disabled", false));
     expect(state.closeDocument).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Hero Class"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Hero"]);
   });
 
   it.each(["dirty-cancel", "dirty-discard"])("holds auto-save while the tab prompt is open and resumes it after %s", (button) => {
@@ -364,7 +364,7 @@ describe("document tab close requests", () => {
     requestBulkClose();
     state.documents.find((doc) => doc.id === "graph")!.dirty = false;
     rerender(<EditorRoute />);
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main Scene"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main"]);
     fireEvent.click(screen.getByTestId("dirty-discard"));
     expect(state.documents.map((doc) => doc.id)).toEqual([CONTENT_BROWSER_ID]);
   });
@@ -382,7 +382,7 @@ describe("document tab close requests", () => {
   it("still closes only the active tab for the individual close action", () => {
     render(<EditorRoute />);
     fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Close Main Scene" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Close Main" }));
     fireEvent.click(screen.getByTestId("dirty-discard"));
     expect(state.documents.map((doc) => doc.id)).toEqual([
       CONTENT_BROWSER_ID,
@@ -429,11 +429,11 @@ describe("project close requests", () => {
     const { rerender } = render(<EditorRoute />);
     fireEvent.click(screen.getByRole("button", { name: "Close Project" }));
     await screen.findByTestId("dirty-close-dialog");
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main Scene", "Project Settings"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main", "Project Settings"]);
 
     state.projectDirty = false;
     rerender(<EditorRoute />);
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main Scene"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main"]);
 
     state.documents.find((doc) => doc.id === "scene")!.dirty = false;
     rerender(<EditorRoute />);
@@ -452,7 +452,7 @@ describe("project close requests", () => {
     render(<EditorRoute />);
     fireEvent.click(screen.getByRole("button", { name: "Close Project" }));
     await screen.findByTestId("dirty-close-dialog");
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main Scene", "Rock"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main", "Rock"]);
     fireEvent.click(screen.getByTestId("dirty-discard"));
     await waitFor(() => expect(state.forceCloseProject).toHaveBeenCalledOnce());
   });
@@ -503,7 +503,7 @@ describe("exclusive Scene open", () => {
     const ref = createDocumentRef("scene", "assets/Level.scene.hasset");
     state.pendingExclusiveScene = ref;
     const { rerender } = render(<EditorRoute />);
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main Scene"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main"]);
     state.documents.forEach((doc) => { doc.dirty = false; });
     rerender(<EditorRoute />);
     expect(state.openDocument).toHaveBeenCalledExactlyOnceWith(ref);

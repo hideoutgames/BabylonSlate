@@ -65,7 +65,7 @@ describe("openOrFocusAssetDocument", () => {
     expect(openDocument).toHaveBeenCalledWith({
       kind: "texture",
       path: "assets/grass.hasset",
-      label: "Grass",
+      label: "grass",
     });
     expect(setActiveDocument).not.toHaveBeenCalled();
   });

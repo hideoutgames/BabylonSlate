@@ -40,7 +40,7 @@ export function ContentBrowserTileName({
     );
   }
   return (
-    <CardTitle className="flex h-5 min-w-0 gap-0.5 text-xs leading-5 font-medium">
+    <CardTitle className="flex h-5 min-w-0 text-xs leading-5 font-medium">
       <SelectableText className="min-w-0 truncate">{name}</SelectableText>
       {unsaved ? <UnsavedMarker /> : null}
     </CardTitle>
