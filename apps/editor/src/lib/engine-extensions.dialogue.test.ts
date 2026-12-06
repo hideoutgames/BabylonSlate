@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  compileExtensionGraph, decodeExtensionSettings, normalizeExtensionGraphDocument, readExtensionCodeFiles,
+  compileExtensionGraph, decodeAssetDocument, decodeExtensionSettings, normalizeExtensionGraphDocument, readExtensionCodeFiles,
   type ExtensionDescriptor,
 } from "@haptic/assets";
 import {
-  EXTENSION_HOST_MODULE, evaluateExtensionBundle, extensionHostModule, platformSymbols, type ExtensionHostModule,
-  type ExtensionLibraryAsset,
+  EXTENSION_HOST_MODULE, evaluateExtensionBundle, extensionHostModule, jsIdent, platformSymbols, type ExtensionLibraryAsset,
+  type ExtensionObjectRuntime, type SerializedGraph,
 } from "@haptic/core";
 import { EditorExtensionHost, type EditorExtensionServices } from "./editor-extension-host";
 import { ensureEngineExtensionStorage } from "./engine-extensions";
 import { extensionAssetTypes, resolveExtensionAssetPayload } from "./extension-asset-types";
+import { extensionLibraryClasses, generateExtensionAssets } from "./extension-generated-assets";
 import { linkExtensionModules } from "./extension-modules";
 
 const GUID = "a1e00000-0000-4000-8000-000000000003";
@@ -26,6 +27,12 @@ async function bundledDialogue() {
     contentPath: "dialogue/assets", source: "engine", readOnly: true, settings,
   };
   return { settings, files, descriptor };
+}
+
+/** The Dialogue Player Class the editor generates from the manifest, as Play compiles it. */
+async function generatedDialoguePlayer(descriptor: ExtensionDescriptor): Promise<SerializedGraph> {
+  const file = (await generateExtensionAssets(descriptor, () => 1)).find((entry) => entry.path.endsWith("/DialoguePlayer.class.hasset"))!;
+  return (await decodeAssetDocument(file.bytes)).payload as unknown as SerializedGraph;
 }
 
 afterEach(() => {
@@ -78,8 +85,9 @@ describe("Bundled Dialogue extension", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// The game library, run against the real compiler and graph driver. `objects` is a stand-in for the script host's
-// (which reaches EngineObjects): it records every event fired, by player, and checks each against the manifest.
+// The game library, run against the real compiler, graph driver and `objects`, with the classes the editor links
+// (`extensionLibraryClasses`). The script host's runtime is a stand-in that holds each player's variables and records
+// every dispatcher fired, accepting only the keys the generated Dialogue Player Class declares.
 
 type Fields = Record<string, unknown>;
 const node = (id: string, type: string, fields: Fields = {}) => ({ id, type, position: { x: 0, y: 0 }, fields, inputs: {} });
@@ -170,52 +178,55 @@ async function loadLibrary() {
     compile("dialogue-returning", "Returning", RETURNING),
   ];
 
-  const playerClass = settings.contributes.classes!.find((entry) => entry.id === "DialoguePlayer")!;
+  // The script host's side, as it lends it: instances of Dialogue Player, their variables by name, and their dispatchers
+  // by key. Only keys the generated Dialogue Player Class declares are accepted, so the manifest, the generated
+  // Class and what `objects` derives from it (`extensionLibraryClasses`) must agree.
+  const generatedClass = await generatedDialoguePlayer(descriptor);
+  const variables = new Set(generatedClass.members!.filter((member) => member.kind === "variable").map((member) => member.name));
+  const dispatchers = new Map(generatedClass.members!.filter((member) => member.kind === "dispatcher").map((member) => [jsIdent(member.name), member]));
+  const events = settings.contributes.classes!.find((entry) => entry.id === "DialoguePlayer")!.events;
+  const players = new WeakMap<object, Map<string, unknown>>();
   const fired: Fired[] = [];
-  const properties = new WeakMap<object, Map<string, unknown>>();
-  const declaredProperty = (property: string) => {
-    if (!playerClass.properties.some((entry) => entry.id === property)) throw new Error(`Dialogue Player has no property ${property}.`);
-  };
-  const objects: ExtensionHostModule["objects"] = {
-    fire(instance, event, values = {}) {
-      const declared = playerClass.events.find((entry) => entry.id === event);
-      if (!declared) throw new Error(`Dialogue Player has no event ${event}.`);
-      const pins = declared.pins.map((pin) => pin.id);
-      expect(Object.keys(values).every((key) => pins.includes(key))).toBe(true);
-      fired.push({ player: (instance as Instance).name, event, values: structuredClone({ ...values }) });
+  const runtime: ExtensionObjectRuntime = {
+    isA: (object, classId) => classId === "DialoguePlayer" && typeof object === "object" && object !== null && players.has(object),
+    getVariable(object, name) {
+      if (!variables.has(name)) throw new Error(`Dialogue Player has no variable ${name}.`);
+      return players.get(object as object)!.get(name);
     },
-    get(instance, property) {
-      declaredProperty(property);
-      return properties.get(instance as object)?.get(property);
+    setVariable(object, name, value) {
+      if (!variables.has(name)) throw new Error(`Dialogue Player has no variable ${name}.`);
+      players.get(object as object)!.set(name, value);
     },
-    set(instance, property, value) {
-      declaredProperty(property);
-      const values = properties.get(instance as object) ?? new Map<string, unknown>();
-      values.set(property, value);
-      properties.set(instance as object, values);
-    },
-    require(instance, property) {
-      const value = objects.get(instance, property);
-      if (value === null || value === undefined || value === "") throw new Error(UNSET);
-      return value;
+    fireDispatcher(object, dispatcher, values) {
+      const member = dispatchers.get(dispatcher);
+      if (!member) throw new Error(`Dialogue Player has no dispatcher ${dispatcher}.`);
+      // Bound custom events take the dispatcher's pins in order.
+      expect(values).toHaveLength(member.pins!.length);
+      const event = events.find((entry) => jsIdent(entry.displayName) === dispatcher)!;
+      fired.push({
+        player: (object as Instance).name, event: event.id,
+        values: structuredClone(Object.fromEntries(event.pins.map((pin, index) => [pin.id, values[index]]))),
+      });
     },
   };
 
   const bundle = await linkExtensionModules(files, settings.gameEntryPoint, platformSymbols("web", { editor: false }), "game");
   let exports: Readonly<Record<string, unknown>> = {};
-  const real = extensionHostModule({ settings: {}, assets, libraryName: "dialogue" }, () => exports);
-  const module: ExtensionHostModule = { settings: real.settings, assets: real.assets, graphs: real.graphs, objects };
+  const module = extensionHostModule(
+    { settings: {}, assets, libraryName: "dialogue", classes: extensionLibraryClasses(descriptor) }, () => exports, runtime);
   exports = evaluateExtensionBundle(bundle, "Dialogue", { extensions: {} }, { [EXTENSION_HOST_MODULE]: module });
   const library = exports as unknown as DialogueLibrary;
 
+  /** A new Dialogue Player; `dialogue` is set as Create Object sets it, by the variable's name. */
   const player = (name: string, dialogue: string | null = "dialogue-main"): Instance => {
     const instance = { name };
-    if (dialogue !== null) objects.set(instance, "dialogue", dialogue);
+    players.set(instance, new Map());
+    if (dialogue !== null) module.objects.set(instance, "dialogue", dialogue);
     return instance;
   };
   /** The events fired since the last call. */
   const take = () => fired.splice(0);
-  return { library, player, take, setDialogue: (instance: Instance, guid: string) => objects.set(instance, "dialogue", guid) };
+  return { library, player, take, setDialogue: (instance: Instance, guid: string) => module.objects.set(instance, "dialogue", guid) };
 }
 
 /** Lets resumed nodes and finished runs continue: microtasks and a macrotask. */
