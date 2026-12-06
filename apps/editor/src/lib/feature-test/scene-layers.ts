@@ -1152,7 +1152,7 @@ function addLayoutBoxes(refs: LayerRefs, add: AddActor): void {
   add(layerActor(grid, "Grid Panel", [
     ui(`${grid}-box`, "2DGridPanelComponent", { width: 2, heightMode: "content", columnFill: [0, 1], ...padding4(0.04) }),
     swatch(`${grid}-header-fill`, `${grid}-box`, [0.4, 0.3, 0.8, 0.85], { ...fill, columnSpan: 2 }),
-    label("header", "Spanning Header", { horizontalAlignment: "center", columnSpan: 2 }),
+    label("header", "Profile", { horizontalAlignment: "center", columnSpan: 2 }),
     label("name", "Name", { row: 1, marginRight: 0.08 }),
     swatch(`${grid}-name-value`, `${grid}-box`, [0.25, 0.6, 0.45, 0.85], { ...fill, row: 1, column: 1, marginTop: 0.03, marginBottom: 0.03 }),
     label("level", "Level", { row: 2, marginRight: 0.08 }),

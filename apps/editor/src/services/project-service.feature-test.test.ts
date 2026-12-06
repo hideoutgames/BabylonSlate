@@ -388,6 +388,7 @@ describe("FeatureTest starter", () => {
     // Rects are centred: the value's right edge meets the header's.
     expect(value.x + value.width / 2).toBeCloseTo(header.x + header.width / 2);
     expect(value.width).toBeLessThan(header.width);
+    expect(value.width).toBeGreaterThan(header.width / 2);
   });
 
   it("clips a Clip panel's overflowing title beside an Allow Overflow twin, and an Inherit container inside a Clip one", async () => {
