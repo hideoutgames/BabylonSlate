@@ -106,8 +106,6 @@ export function snapshotPlayBootTimings(): PlayBootTimings | null {
 export interface PlayStopTimings {
   /** The Play overlay closed and the editor took input again. */
   overlayClosedMs: number | null;
-  /** The game answered `snapshot stop` (or the wait was skipped or timed out). */
-  traceFinalizedMs: number | null;
   /** The session's view was disposed and its worker told to stop. */
   sessionStoppedMs: number | null;
   /** The editor's Scene viewports started drawing again (resumed or rebuilding). */
@@ -130,7 +128,6 @@ export function beginPlayStopTimings(): void {
   stopStartAt = performance.now();
   stopCurrent = {
     overlayClosedMs: null,
-    traceFinalizedMs: null,
     sessionStoppedMs: null,
     editorRestoreStartMs: null,
     viewReleasedMs: null,
