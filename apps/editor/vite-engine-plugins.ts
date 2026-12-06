@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { zipSync } from "fflate";
 import type { Plugin } from "vite";
+import { BUILT_IN_PLUGIN_GUIDS } from "../../packages/assets/src/engine-content";
 
 interface TreeFile {
   path: string;
@@ -92,7 +93,7 @@ function emitAddressableFile(file: TreeFile, publicDir: string) {
   return { path: file.path, size: file.data.byteLength, revision: hash(file.data), parts };
 }
 
-function packPluginZip(files: TreeFile[]): Uint8Array {
+function pluginSettingsOf(files: TreeFile[]) {
   const settings = files
     .filter((file) => file.path.endsWith(".hasset"))
     .map((file) => ({ file, header: readHassetHeader(file.data) }))
@@ -101,6 +102,11 @@ function packPluginZip(files: TreeFile[]): Uint8Array {
   if (!settings?.header.guid) {
     throw new Error("Engine plugin folder is missing PluginSettings");
   }
+  return settings as typeof settings & { header: { guid: string } };
+}
+
+function packPluginZip(files: TreeFile[]): Uint8Array {
+  const settings = pluginSettingsOf(files);
   const record: Record<string, Uint8Array> = {};
   for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
     if (file.path === "plugin.json" || file.path.endsWith("/plugin.json")) {
@@ -120,7 +126,10 @@ function packPluginZip(files: TreeFile[]): Uint8Array {
   return zipSync(record, { level: 6, mtime: new Date(1980, 0, 1, 12, 0, 0) });
 }
 
-/** Emit lightweight catalogs and immutable payload objects; ZIPs remain explicit export downloads. */
+/**
+ * Emit lightweight catalogs and immutable payload objects; ZIPs remain explicit export downloads. `plugins` lists the
+ * archives; built-in plugins have none and appear only in `files`.
+ */
 export function enginePluginsVitePlugin(options: {
   sourceDir: string;
   publicDir: string;
@@ -142,10 +151,13 @@ export function enginePluginsVitePlugin(options: {
     for (const id of ids) {
       const files = readTree(path.join(options.sourceDir, id));
       if (files.length === 0) continue;
-      const zip = packPluginZip(files);
-      const file = `${id}.hplugin`;
-      writeFileSync(path.join(options.publicDir, file), zip);
-      index.push({ id, file });
+      // A built-in plugin (Engine Content) is never exported or installed as an archive, so it ships no `.hplugin`:
+      // its bytes would only double the app bundle. It is served from the catalog parts alone.
+      if (!BUILT_IN_PLUGIN_GUIDS.has(pluginSettingsOf(files).header.guid)) {
+        const file = `${id}.hplugin`;
+        writeFileSync(path.join(options.publicDir, file), packPluginZip(files));
+        index.push({ id, file });
+      }
       for (const entry of files) catalogFiles.push(emitAddressableFile({ ...entry, path: `${id}/${entry.path}` }, options.publicDir));
     }
     writeFileSync(
