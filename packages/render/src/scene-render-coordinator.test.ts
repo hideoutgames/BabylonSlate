@@ -1,4 +1,5 @@
-import { createDefaultMaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { compileMaterialPlan } from "./material-compiler";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { MaterialLibrary } from "./material-library";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
@@ -1201,6 +1202,92 @@ it("attaches an inactive outline view without allocating or replacing the admitt
   foreign.dispose();
 });
 
+describe("a resized view with outlines", () => {
+  // A size change replaces a graph with outlines. Released before its replacement asked for them, the outline masks'
+  // reference-counted Material variants were disposed and built again, holding the view's last image, scaled to its new
+  // box, for seconds; the replacement must take back the variants and Effects the replaced graph held.
+  async function outlinedView() {
+    const { options, engine, scene, renderer } = host();
+    const lowered = lowerMaterialDocument(createDefaultMaterialDocument());
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const source = compileMaterialPlan(lowered.plan, { scene, name: "authored" });
+    if (!source.ok) throw new Error(JSON.stringify(source.diagnostics));
+    expect(await source.ready).toEqual([]);
+    const box = MeshBuilder.CreateBox("outlined", {}, scene);
+    box.material = source.material;
+    const view = SharedOutlineOwner.forScene(scene).createView("editor");
+    setOutlineContribution(view, "selection", {
+      kind: "selection", targets: [{ key: "actor", meshes: [box] }], color: [1, 0, 0], width: 1, throughMeshes: true,
+    });
+    const detach = renderer.attachSharedOutline(view);
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ path: "frameGraph", rendered: true });
+    expect(renderer.taskNames()).toContain("Shared outlines");
+    const effects = (engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects;
+    const resize = async (width: number, height: number) => {
+      options.renderWidth = width;
+      options.renderHeight = height;
+      // The resized view's next frame cannot draw: it asks for a replacement graph, which the owner then prepares.
+      expect(renderer.render()).toMatchObject({ rendered: false });
+      await renderer.prepare();
+      expect(renderer.render()).toMatchObject({ path: "frameGraph", rendered: true });
+    };
+    const close = () => { detach(); renderer.dispose(); view.dispose(); };
+    return { options, engine, scene, renderer, effects, resize, close };
+  }
+
+  it("rebuilds for its new size without building its outline mask variants or any Effect again", async () => {
+    const { scene, effects, resize, close } = await outlinedView();
+    const added: string[] = [];
+    const removed: string[] = [];
+    scene.onNewMaterialAddedObservable.add((material) => added.push(material.name));
+    scene.onMaterialRemovedObservable.add((material) => removed.push(material.name));
+    const before = new Set(Object.values(effects));
+    await resize(96, 72);
+    expect([added, removed]).toEqual([[], []]);
+    // Every Effect the resized graph draws with came from the cache; none the replaced graph held was released.
+    expect(Object.values(effects).filter((effect) => !before.has(effect))).toEqual([]);
+    expect([...before].filter((effect) => effect.isDisposed)).toEqual([]);
+    close();
+  });
+
+  it("keeps them through a replacement superseded before it prepared, as each size of a splitter drag is", async () => {
+    const { options, scene, effects, close, renderer } = await outlinedView();
+    const graph = (renderer as unknown as { graph: ForwardSceneFrameGraph }).graph;
+    const camera = scene.activeCamera!;
+    const added: string[] = [];
+    scene.onNewMaterialAddedObservable.add((material) => added.push(material.name));
+    const before = new Set(Object.values(effects));
+    options.renderWidth = 96; options.renderHeight = 72;
+    let superseded = false;
+    const first = graph.prepare(camera, () => { if (superseded) throw new Error("superseded by the next size"); });
+    superseded = true;
+    await expect(first).rejects.toThrow("superseded");
+    options.renderWidth = 112; options.renderHeight = 84;
+    await graph.prepare(camera);
+    expect(added).toEqual([]);
+    expect(Object.values(effects).filter((effect) => !before.has(effect))).toEqual([]);
+    close();
+  });
+
+  it("returns its live Materials, Effects, textures and render reservations to their baseline after repeated resizes", async () => {
+    const { engine, scene, effects, resize, close } = await outlinedView();
+    const live = () => ({
+      materials: scene.materials.length,
+      effects: Object.values(effects).filter((effect) => !effect.isDisposed).length,
+      textures: engine.getLoadedTexturesCache().filter((texture) => texture._references > 0).length,
+      reservations: managedRenderReservations(engine),
+    });
+    const baseline = live();
+    for (let round = 0; round < 3; round += 1) {
+      await resize(96, 72);
+      await resize(80, 64);
+    }
+    await vi.waitFor(() => expect(live()).toEqual(baseline), { timeout: 2000 });
+    close();
+  });
+});
+
 it("composes a multisampled WebGL2 view's outlines onto the backbuffer after its single blit, with no resolve or output copy", async () => {
   const { engine, scene, renderer } = host();
   engine.getCaps().maxMSAASamples = 4;
@@ -1467,13 +1554,19 @@ describe("selection outline changes", () => {
         break;
       }
       case "an effects key change": {
-        // Other settings: other programs. The ones kept for the earlier key go as the graph for the new one is built.
+        // Other settings: the plain program's defines change, so the one kept for the earlier key goes as the graph for
+        // the new one is built. The stroke program's do not: the replaced graph, kept until its replacement prepared,
+        // still held it, so the new key's graph took it back from the cache rather than linking it again.
         const other = await keptUnder(3);
         expect(other).not.toBe(plain);
-        expect([plain!.isDisposed, fused.isDisposed]).toEqual([true, true]);
+        expect(plain!.isDisposed).toBe(true);
         expect(cached()).not.toContain(plain);
-        expect(cached()).not.toContain(fused);
+        expect(new Set(programs)).toEqual(new Set([plain, fused, other]));
+        expect(fused.isDisposed).toBe(false);
+        // Nothing outlives the view.
         renderer.dispose();
+        await vi.waitFor(() => expect([fused.isDisposed, other.isDisposed]).toEqual([true, true]), { timeout: 2000 });
+        expect(cached()).not.toContain(fused);
         break;
       }
       case "a lost context": {
