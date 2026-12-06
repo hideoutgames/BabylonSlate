@@ -90,9 +90,39 @@ it("shows no loading dialog from mount through the initial load and a Scene Laye
   expect(publishedLoad().loading).toBe("false");
 });
 
-it("gives game input to the canvas as the session starts, with no dialog to return it after the load", async () => {
-  await openPendingPlay();
-  expect(document.activeElement).toBe(screen.getByTestId("play-canvas"));
+it("publishes each phase as it arrives, even when a later phase replaces it in the same task", async () => {
+  const { callbacks } = await openPendingPlay();
+  act(() => callbacks.onSceneLoading?.(null));
+  const phases: Array<string | null> = [];
+  const observer = new MutationObserver((records) => phases.push(...records.map((record) => record.oldValue)));
+  observer.observe(screen.getByTestId("play-overlay"), { attributes: true, attributeOldValue: true, attributeFilter: ["data-scene-load-phase"] });
+  // Change Scene: the game acknowledges the paint at the end of the frame that began the load.
+  act(() => {
+    callbacks.onSceneLoading?.({ sceneAssetGuid: "scene", sceneLoadId: 2, progress: 0, phase: "Preparing Scene" });
+    callbacks.onSceneLoading?.({ sceneAssetGuid: "scene", sceneLoadId: 2, progress: 10, phase: "Removing Previous Scene" });
+  });
+  await act(async () => {});
+  observer.disconnect();
+  expect(phases).toContain("Preparing Scene");
+  expect(publishedLoad()).toEqual({ loading: "true", phase: "Removing Previous Scene", progress: "10" });
+});
+
+it.each([
+  ["an instant", 0],
+  ["a several-frame", 3],
+])("gives game input to the canvas as the session starts and keeps it through %s load", async (_load, updates) => {
+  // Debug Mode also shows Copy Load Details during the load, which must not take focus.
+  appSettings.settings.debugMode = true;
+  const { callbacks } = await openPendingPlay();
+  const canvas = screen.getByTestId("play-canvas");
+  expect(document.activeElement).toBe(canvas);
+  for (let update = 0; update < updates; update += 1) {
+    act(() => callbacks.onSceneLoading?.({ sceneAssetGuid: "scene", sceneLoadId: 1, progress: 30 * update, phase: "Loading Models" }));
+    expect(document.activeElement).toBe(canvas);
+  }
+  act(() => callbacks.onSceneLoading?.(null));
+  expect(screen.getByTestId("play-overlay").dataset.sceneLoading).toBe("false");
+  expect(document.activeElement).toBe(canvas);
 });
 
 it("ends Play on a failed load: background captures resume and the session stops", async () => {

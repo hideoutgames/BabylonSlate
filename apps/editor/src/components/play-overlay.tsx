@@ -26,7 +26,7 @@ import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine
 import { nextStatGroups, type StatGroup } from "@haptic/debugger";
 import type { GameSceneLoadingState, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   clampRenderResolution,
   pixelatedExtend,
@@ -586,9 +586,15 @@ function PlayOverlayView({
   const [sceneLoadFailed, setSceneLoadFailed] = useState(false);
   // A load in progress holds background captures on the shared Engine, whose shader compiles would count as its own.
   useBlockingSceneLoad(sceneLoading !== null && !sceneLoadFailed);
+  // Publishes the state as mounted; the session's updates are published as they arrive, as the player does, so a phase
+  // that a later one replaces in the same task is still seen by the root's observers.
   useLayoutEffect(() => {
     if (overlayRef.current) publishGameSceneLoading(overlayRef.current, sceneLoading);
   }, [sceneLoading]);
+  const onSceneLoading = useCallback((state: GameSceneLoadingState | null) => {
+    if (overlayRef.current) publishGameSceneLoading(overlayRef.current, state);
+    setSceneLoading(state);
+  }, []);
   const printRef = useRef<PrintHudPrint | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -1116,7 +1122,7 @@ function PlayOverlayView({
           pauseOnPlay: initialPauseOnPlayRef.current,
           pauseOnErrors: initialPauseOnErrorsRef.current,
           breakpoints: breakpointStore?.enabledBreakpoints(),
-          onSceneLoading: setSceneLoading,
+          onSceneLoading,
           onSceneLoadFailed: () => setSceneLoadFailed(true),
           onSessionPaused: (next, cause) => {
             if (!simulating) userPausedRef.current = next;
@@ -1384,7 +1390,7 @@ function PlayOverlayView({
     });
     return () => { cancelled = true; disposePresentation?.(); };
   }, [sharedEngine, injectFixtureThrow, pushLog, appendLog, sessionOwner, sessionTicket, simulating, simulationSaveStorage, simulationAssetGuids, inspectionStore, graphDebug, breakpointStore, simulationSession, diagnosticStore, testMode,
-    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout]);
+    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout, onSceneLoading]);
 
   useEffect(() => {
     if (!isTestModeEnabled()) return;

@@ -19,20 +19,25 @@ async function trackLoading(page: Page, stop = false) {
   await page.evaluate((stop) => {
     const global = globalThis as unknown as { loadingObservation?: LoadingObservation };
     global.loadingObservation?.observer.disconnect();
-    const observation: LoadingObservation = { phases: [], loadIds: [], dialogShown: false, stopped: false, observer: new MutationObserver(() => {
+    const observation: LoadingObservation = { phases: [], loadIds: [], dialogShown: false, stopped: false, observer: new MutationObserver((records) => {
       if (document.querySelector('[data-testid="scene-loading-dialog"]')) observation.dialogShown = true;
+      // A phase can be replaced in the task that published it: the game acknowledges a Change Scene's paint at the
+      // end of the frame that began it.
+      for (const record of records) {
+        if (record.attributeName === "data-scene-load-phase" && record.oldValue && !observation.phases.includes(record.oldValue)) observation.phases.push(record.oldValue);
+      }
       const root = document.querySelector<HTMLElement>('[data-testid="play-overlay"]');
       if (root?.dataset.sceneLoading !== "true") return;
       const phase = root.dataset.sceneLoadPhase ?? "";
       if (phase && !observation.phases.includes(phase)) observation.phases.push(phase);
       const id = root.dataset.sceneLoadId;
       if (id && !observation.loadIds.includes(id)) observation.loadIds.push(id);
-      if (stop && !observation.stopped && phase === "Preparing Scene") {
+      if (stop && !observation.stopped && observation.phases.includes("Preparing Scene")) {
         const button = document.querySelector<HTMLButtonElement>('[data-testid="play-overlay-close"]');
         if (button) { observation.stopped = true; button.click(); }
       }
     }) };
-    observation.observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    observation.observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true });
     global.loadingObservation = observation;
   }, stop);
 }
