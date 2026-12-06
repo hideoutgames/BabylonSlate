@@ -129,6 +129,7 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     scripts: () => rt.scriptHost,
     streams: () => rt.streams,
     blocks: () => rt.blocks,
+    blockingLoadsSettled: () => rt.waits.blockingLoadsSettled(),
     sceneRealizer: () => rt.sceneRealizer,
     physics: () => rt.physics,
     layerComponents: () => rt.layerComponents,
