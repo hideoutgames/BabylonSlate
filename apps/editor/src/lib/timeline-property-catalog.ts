@@ -2,7 +2,7 @@ import {
   defaultTimelineValue,
   parseOverlayVisualStyle,
   quaternionToEulerDegrees,
-  supportsOverlayVisualStyle,
+  supportsOverlayOpacity,
   timelineValueTypeFor,
   type SerializedActor,
   type SerializedComponent,
@@ -200,7 +200,7 @@ export function authoredTimelineValue(
       const component = actor.components.find((entry) => entry.id === target.componentId);
       if (!component) return defaultTimelineValue(valueType);
       const defaults = {
-        ...(supportsOverlayVisualStyle(component.classId) ? parseOverlayVisualStyle({}) : {}),
+        ...(supportsOverlayOpacity(component.classId) ? parseOverlayVisualStyle({}) : {}),
         ...defaultComponentAuthoringProperties(component.classId),
       } as Record<string, unknown>;
       const stored = component.properties[target.property] ?? defaults[target.property];

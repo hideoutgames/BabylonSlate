@@ -72,7 +72,7 @@ it("authors a Post Processing Panel with Enabled and a post-process Material pic
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
   // A Post Processing Panel draws a rectangle, so its children get its Container rows; it is scale-sized, so it may size to them.
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding", "Size To Content", "Clipping"]);
+  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Opacity", "Padding", "Size To Content", "Clipping"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -1880,8 +1880,23 @@ describe("2D visual Tint and Opacity rows", () => {
     for (const row of style) expect(row.description).toBeUndefined();
   });
 
-  it("gives a 2D Button, which draws nothing of its own, no style rows", () => {
-    const { rows } = rowsFor({ id: "c", classId: "2DButtonComponent", properties: defaultPropertiesFor("2DButtonComponent") });
-    expect(rows.filter((row) => /^(Tint|Opacity)$/.test(row.label))).toEqual([]);
+  const containers = ["2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DScrollBoxComponent", "2DSizeBoxComponent",
+    "2DScaleBoxComponent", "2DWrapBoxComponent", "2DUniformGridComponent", "2DGridPanelComponent", "2DMaskPanelComponent", "2DSafeAreaComponent",
+    "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DButtonComponent", "2DPostProcessingPanelComponent"];
+
+  it.each(containers)("gives %s, a container of visuals, an Opacity row and no Tint", (classId) => {
+    const { rows, update } = rowsFor({ id: "c", classId, properties: { ...defaultPropertiesFor(classId), tint: [1, 0, 0, 1], opacity: 0.4 } });
+    expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label)).map((row) => row.label)).toEqual(["Opacity"]);
+    const opacity = rows.find((row) => row.id === "actor-1-c-opacity");
+    expect(opacity).toMatchObject({ kind: "number", value: 0.4, defaultValue: 1, min: 0, max: 1 });
+    if (opacity?.kind !== "number") throw new Error("Missing Opacity row");
+    opacity.onChange(0.5);
+    expect(update).toHaveBeenLastCalledWith("opacity", 0.5);
+    expect(opacity.description).toBeUndefined();
+  });
+
+  it.each(["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent", "2DAnchorComponent"])("gives %s, which holds no visuals, no Opacity", (classId) => {
+    const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
+    expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label))).toEqual([]);
   });
 });

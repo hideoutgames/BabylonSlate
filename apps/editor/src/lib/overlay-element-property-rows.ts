@@ -161,7 +161,8 @@ export function postProcessingPanelPropertyRows(
         "Pick Post-Process Material", "None", "postProcess"),
       description: "Runs in Play over this actor and everything under it, cut to the panel's rectangle.",
     },
-    ...genericRows(actorId, component, update, new Set(["enabled", "materialGuid"])),
+    ...genericRows(actorId, component, update, new Set(["enabled", "materialGuid", ...OVERLAY_VISUAL_STYLE_KEYS])),
+    ...overlayVisualStylePropertyRows(actorId, component, update),
   ];
 }
 

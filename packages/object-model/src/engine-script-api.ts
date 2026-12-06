@@ -1,7 +1,7 @@
 import { overlayContainerScriptVariables } from "./overlay-container-api";
 import { overlayPanelBoxScriptVariables } from "./overlay-panel-box-api";
 import type { GraphClassMemberPin } from "@haptic/core";
-import { OVERLAY_LAYOUT_CLASSES, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
+import { OVERLAY_LAYOUT_CLASSES, supportsOverlayOpacity, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
 import { UI_CONTROL_2D_SCRIPT_APIS } from "./ui-controls2d-api";
 import {
   SCALABILITY_CHANGED_EVENT,
@@ -501,7 +501,7 @@ const PARTICLE_PARAMETER_FUNCTIONS: EngineScriptFunction[] = [
   },
 ];
 
-export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
+const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   ...UI_CONTROL_2D_SCRIPT_APIS,
   SCENE_LAYER_SCRIPT_API,
   SCENE_LAYER_ACTOR_SCRIPT_API,
@@ -1350,6 +1350,15 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     functions: [GET_PANEL_MATERIAL],
   },
 ];
+
+const OPACITY_VARIABLE: EngineScriptVariable = { name: "Opacity", typeId: "float", propertyKey: "opacity" };
+/**
+ * Every 2D class with an Opacity (`supportsOverlayOpacity`) has the Opacity variable: the element's own value, which
+ * multiplies everything under it as it draws (its inherited multiplier is never read or written here).
+ */
+export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = AUTHORED_CLASS_SCRIPT_APIS.map((api) =>
+  supportsOverlayOpacity(api.classId) && !api.variables?.some((variable) => variable.propertyKey === "opacity")
+    ? { ...api, variables: [OPACITY_VARIABLE, ...api.variables ?? []] } : api);
 
 const BY_CLASS_ID = new Map(
   ENGINE_CLASS_SCRIPT_APIS.map((api) => [api.classId, api]),

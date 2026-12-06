@@ -5,7 +5,8 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { afterEach, expect, it, vi } from "vitest";
 import { createActor, identitySerializedTransform, parseText2DProperties } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
-import { applyOverlayVisualStyle, overlayVisualStyle } from "./overlay-visual-style";
+import { applyOverlayVisualStyle, deleteOverlayInheritedOpacityPrefix, overlayVisualStyle, replaceOverlayInheritedOpacity, setOverlayInheritedOpacity, setOverlayLetterTint } from "./overlay-visual-style";
+import { openRenderChangeReader, RenderChange } from "./render-change-journal";
 import { applyAssignMesh, applyOverlayVisualStyleCommand, applyText2DAppearCommand, createSnapshotSceneBinding, playComponentMeshName } from "./snapshot-apply";
 import { createMeshForComponent } from "./scene-loader";
 import { createJoystick2DMesh, joystick2DMesh } from "./joystick2d-mesh";
@@ -89,4 +90,49 @@ it("keeps the style object while the values asked for are the ones it holds", ()
   applyOverlayVisualStyle(mesh, { opacity: 0.25, tint: [1, 0.5, 0.25, 1] });
   expect(overlayVisualStyle(mesh)).not.toBe(held);
   expect(overlayVisualStyle(mesh)).toEqual({ opacity: 0.25, tint: [1, 0.5, 0.25, 1] });
+});
+
+it("draws a visual with its own Opacity times the inherited multiplier its name holds, kept across own-style writes and rebuilds", () => {
+  const { scene } = host();
+  const panel = MeshBuilder.CreatePlane("actor-1|panel", {}, scene);
+  applyOverlayVisualStyle(panel, { opacity: 0.5, tint: [1, 0.5, 0.25, 1] });
+  setOverlayInheritedOpacity(scene, "actor-1|panel", 0.5);
+  expect(overlayVisualStyle(panel)).toEqual({ opacity: 0.25, tint: [1, 0.5, 0.25, 1] });
+  // The component's own writes (a script, a redraw from its properties) keep what it inherits; Tint is never inherited.
+  applyOverlayVisualStyle(panel, { opacity: 1, tint: [0.2, 0.2, 0.2, 1] });
+  expect(overlayVisualStyle(panel)).toEqual({ opacity: 0.5, tint: [0.2, 0.2, 0.2, 1] });
+  // A rebuilt visual of that name finds the value when it is bound.
+  panel.dispose();
+  const rebuilt = MeshBuilder.CreatePlane("actor-1|panel", {}, scene);
+  applyOverlayVisualStyle(rebuilt, { opacity: 0.8 });
+  expect(overlayVisualStyle(rebuilt).opacity).toBeCloseTo(0.4);
+  setOverlayInheritedOpacity(scene, "actor-1|panel", undefined);
+  expect(overlayVisualStyle(rebuilt).opacity).toBe(0.8);
+});
+
+it("gives a control's own sub-visuals and a Rich Text letter tint their component's inherited Opacity, and writes reach only bindings beneath the name", () => {
+  const { scene } = host();
+  const control = MeshBuilder.CreatePlane("editorActor:a|slider", {}, scene);
+  const label = MeshBuilder.CreatePlane("editorActor:a|slider:label", {}, scene);
+  label.parent = control;
+  applyOverlayVisualStyle(control, {});
+  applyOverlayVisualStyle(label, { opacity: 0.5 });
+  const letters = MeshBuilder.CreatePlane("editorActor:b|text", {}, scene);
+  const glyph = MeshBuilder.CreatePlane("editorActor:b|text:glyph", {}, scene);
+  glyph.parent = letters;
+  applyOverlayVisualStyle(letters, { tint: [1, 1, 1, 1] });
+  setOverlayLetterTint(glyph, 1, 0, 0);
+  const reader = openRenderChangeReader(scene, RenderChange.Style);
+  reader.drain(() => {});
+  replaceOverlayInheritedOpacity(scene, new Map([["editorActor:a|slider", 0.5], ["editorActor:b|text", 1]]));
+  expect(overlayVisualStyle(control).opacity).toBe(0.5);
+  expect(overlayVisualStyle(label).opacity).toBe(0.25);
+  const changed: string[] = [];
+  reader.drain((node) => { changed.push(node.name); });
+  expect(changed.sort()).toEqual(["editorActor:a|slider", "editorActor:a|slider:label"]);
+  setOverlayInheritedOpacity(scene, "editorActor:b|text", 0.5);
+  expect(overlayVisualStyle(glyph)).toEqual({ opacity: 0.5, tint: [1, 0, 0, 1] });
+  deleteOverlayInheritedOpacityPrefix(scene, "editorActor:a|");
+  expect(overlayVisualStyle(label).opacity).toBe(0.5);
+  expect(overlayVisualStyle(glyph).opacity).toBe(0.5);
 });

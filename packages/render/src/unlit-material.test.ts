@@ -15,9 +15,9 @@ import { drawsAlphaCoverage } from "./alpha-to-coverage";
 import { isDrawBatchMesh, markDrawBatchMesh } from "./draw-batch-world-block";
 import { acquireAuthoredMaterialVariant } from "./material-compiler";
 import { materialIneligibility } from "./instance-pool";
-import { unlitBinding, unlitTexelGrid } from "./unlit-material-blocks";
+import { unlitAlphaUse, unlitBinding, unlitTexelGrid } from "./unlit-material-blocks";
 import { ensureLatticeShadowAdapter, releaseLatticeShadowAdapter } from "./lattice-deformer-binding";
-import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { applyOverlayVisualStyle, overlayVisualStyle, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { RENDERING_GROUP } from "./sorting";
 import { hasStockVertexStage } from "./shadow-material-policy";
@@ -349,6 +349,24 @@ describe("unlit Material", () => {
     // The stock depth program alpha-tests only by the Material's alpha-test texture, which an unlit Material has none
     // of: a cutout's depth is its geometry's whatever texture it samples, so a texture swap leaves its shadow as it is.
     expect(material.getAlphaTestTexture()).toBeNull();
+  });
+
+  it("blends opaque, cut-out and blended visuals under a faded parent at their own alpha times the inherited Opacity", () => {
+    const target = scene();
+    const material = unlitMaterial(target, world);
+    const named = ["opaque", "cutout", "blended"].map((id) => MeshBuilder.CreatePlane(`actor-1|${id}`, {}, target));
+    setUnlitMaterial(named[0]!, world, binding());
+    setUnlitMaterial(named[1]!, world, binding({ cutoff: 0.4 }));
+    setUnlitMaterial(named[2]!, world, binding({ blend: true }));
+    named.forEach((mesh, index) => applyOverlayVisualStyle(mesh, { opacity: index === 2 ? 0.5 : 1 }));
+    expect(named.map((mesh) => material.needAlphaBlendingForMesh(mesh))).toEqual([false, false, true]);
+    for (const mesh of named) setOverlayInheritedOpacity(target, mesh.name, 0.5);
+    // Faded by their parent, all three blend; the cutout still discards below its cutoff and keeps its alpha above it.
+    expect(named.map((mesh) => material.needAlphaBlendingForMesh(mesh))).toEqual([true, true, true]);
+    expect(named.map((mesh) => unlitAlphaUse(mesh, unlitBinding(mesh)))).toEqual([1, 1, 1]);
+    expect(named.map((mesh) => overlayVisualStyle(mesh).opacity)).toEqual([0.5, 0.5, 0.25]);
+    for (const mesh of named) setOverlayInheritedOpacity(target, mesh.name, 1);
+    expect(named.map((mesh) => material.needAlphaBlendingForMesh(mesh))).toEqual([false, false, true]);
   });
 
   it("writes alpha-to-coverage under MSAA only for a cutout whose texture is filtered", () => {

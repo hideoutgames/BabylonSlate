@@ -49,6 +49,7 @@ import { SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
 import { PostProcessRetirement } from "./post-process-retirement";
 import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
 import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey } from "./overlay-paint-order";
+import { deleteOverlayInheritedOpacityPrefix, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
 import { createDepthTextureTarget } from "./depth-texture-target";
@@ -198,6 +199,8 @@ export class SceneLayerCompositor {
   private readonly byId = new Map<string, LayerRecord>();
   private readonly slotLayer = new Map<number, string>();
   private readonly slotActor = new Map<number, string>();
+  /** Per slot, its visual components' inherited Opacity (`setOverlayInheritedOpacity`), applied in its layer's Scene. */
+  private readonly slotInheritedOpacity = new Map<number, Record<string, number>>();
   /** Every layer Scene's 2D paint keys (`overlay-paint-order.ts`), by Play mesh name; slot names are unique to the session. */
   private readonly paintOrder = new OverlayPaintOrder();
   private readonly retiredLayers = new PostProcessRetirement();
@@ -470,9 +473,17 @@ export class SceneLayerCompositor {
     }
     this.slotLayer.set(slotId, sceneLayerId);
     if (actorGuid) this.slotActor.set(slotId, actorGuid);
+    const inherited = this.slotInheritedOpacity.get(slotId);
+    if (inherited) this.applyInheritedOpacity(slotId, inherited);
   }
 
   noteDespawn(slotId: number): void {
+    const scene = this.sceneForSlot(slotId);
+    if (scene && this.slotInheritedOpacity.has(slotId)) {
+      deleteOverlayInheritedOpacityPrefix(scene, `actor-${slotId}|`);
+      setOverlayInheritedOpacity(scene, `actor-${slotId}`, undefined);
+    }
+    this.slotInheritedOpacity.delete(slotId);
     this.slotLayer.delete(slotId);
     this.slotActor.delete(slotId);
     this.paintOrder.deletePrefix(`actor-${slotId}|`);
@@ -492,6 +503,24 @@ export class SceneLayerCompositor {
     this.paintOrder.set(`actor-${slotId}`, overlayPaintKey(rank));
     this.paintOrder.set(postProcessPanelResultName(slotId), overlayPaintKey(rank));
     components.forEach((componentId, index) => this.paintOrder.set(`${prefix}${componentId}`, overlayPaintKey(rank, index)));
+  }
+
+  /**
+   * A slot's inherited Opacity (`setOverlayInheritedOpacity`): each visual component's value under its mesh name, and
+   * its actor root's, which draws when the actor has one visual (`playComponentMeshName`'s single-component fast path).
+   * Held until the slot's layer is known.
+   */
+  setInheritedOpacity(command: { slotId: number; components: Readonly<Record<string, number>> }): void {
+    this.slotInheritedOpacity.set(command.slotId, { ...command.components });
+    this.applyInheritedOpacity(command.slotId, command.components);
+  }
+
+  private applyInheritedOpacity(slotId: number, components: Readonly<Record<string, number>>): void {
+    const scene = this.sceneForSlot(slotId);
+    if (!scene) return;
+    const entries = Object.entries(components);
+    for (const [componentId, value] of entries) setOverlayInheritedOpacity(scene, `actor-${slotId}|${componentId}`, value);
+    setOverlayInheritedOpacity(scene, `actor-${slotId}`, entries.length > 0 ? entries[0]![1] : undefined);
   }
 
   sceneForSlot(slotId: number): Scene | null {
