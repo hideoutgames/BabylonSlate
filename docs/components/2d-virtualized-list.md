@@ -4,7 +4,7 @@ A scrolling list of identical items that creates only the items in view, so it s
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Virtualized List**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Virtualized List**.
+Select an actor in a Scene Layer, then choose **Add Component > Clip And Repeat > 2D Virtualized List**. You can also place a ready-made actor from **Place Actors > Clip And Repeat > 2D Virtualized List**.
 
 Make a Class whose parent is **SceneLayerActor** for one item, then pick it as the **Item Class**. Without an Item Class, the list lays out its own child actors on the same grid and draws only the ones in view.
 

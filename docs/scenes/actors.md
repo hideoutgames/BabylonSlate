@@ -4,7 +4,7 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
 
 ## Place an actor
 
-1. Tap **Add actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time.
+1. Tap **Add actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time (on **All UI** in a [Scene Layer](scene-layers.md#create-and-edit-a-layer)).
 2. Pick an entry:
    - **Content > Models** lists your project's Model assets.
    - **Content > Project** lists Classes, Prefabs, sounds, particle systems, water, sprites and tilemaps from your project.
@@ -16,7 +16,7 @@ Search matches names, categories, asset types and folders. In **Models** and **P
 
 ## Place from the Assets window
 
-In **Design** mode, the **Assets** window below the **Outliner** lists the Models, Actor Classes and Prefabs in your project and its plugins, as cards with thumbnails or as a list. In a [Scene Layer](scene-layers.md) it lists the built-in 2D elements first, then Classes whose parent is **Scene Layer Actor**, then Models. Sprites and Tilemaps are listed once you turn them on.
+In **Design** mode, the **Assets** window below the **Outliner** lists the Models, Actor Classes and Prefabs in your project and its plugins, as cards with thumbnails or as a list. In a [Scene Layer](scene-layers.md) it lists the built-in 2D elements first, under the same group headings as **Place Actors** (the list names each one's group), then Classes whose parent is **Scene Layer Actor**, then Models. Sprites and Tilemaps are listed once you turn them on.
 
 - Search by name, type, folder or plugin.
 - **Filter > Asset Types** chooses which types are listed: turn off any of them, or turn on **Sprites** and **Tilemaps**. The window keeps your choice until you close the project.
@@ -25,7 +25,7 @@ In **Design** mode, the **Assets** window below the **Outliner** lists the Model
 - **Sort** orders entries by **Name**, **Type** or **Folder**. The two buttons beside it switch between **Cards** and **List**.
 - Select as in the **Outliner**: tap to select, hold <kbd>Mod</kbd> to add or remove an entry, or hold <kbd>Shift</kbd> to select a range. On touch, hold an entry and choose **Select** to add it to the selection.
 - Drag an entry onto the viewport to place it where you let go: in 3D it lands on the surface under the pointer, as in [Place an actor](#place-an-actor). Dragging a selected entry places the whole selection, spread in a grid around that point, each resting on that surface. On touch, drag sideways toward the viewport to start at once; moving up or down scrolls the list, unless you hold the entry briefly first.
-- Double-tap an entry, or tap **Place** under the list, to place at the centre of the viewport.
+- Double-tap an entry, or tap **Place** under the list, to place at the centre of the viewport. In a Scene Layer with one box, grid or other container selected, it goes inside that container instead (the entry's menu reads **Place In** and the container's name); dragging still places where you let go.
 - A Sprite or Tilemap is placed as an actor with a [Sprite](../components/sprite.md) or [Tilemap](../components/tilemap.md) component already set to that asset.
 - Hold or right-click an entry for **Place**, **Open** and **Show in Content Browser**.
 

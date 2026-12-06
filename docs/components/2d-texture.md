@@ -4,7 +4,7 @@ Draws a Texture as a flat image on a Scene Layer.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Texture**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Texture**.
+Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Texture**. You can also place a ready-made actor from **Place Actors > Common > 2D Texture**.
 
 ## Settings
 

@@ -4,7 +4,7 @@ An editable number with plus and minus buttons.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Numeric Input**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Numeric Input**.
+Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 2D Numeric Input**. You can also place a ready-made actor from **Place Actors > Form Controls > 2D Numeric Input**.
 
 ## Settings
 

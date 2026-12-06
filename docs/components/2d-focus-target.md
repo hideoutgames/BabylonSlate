@@ -4,7 +4,7 @@ Lets keyboard and gamepad navigation reach any overlay element.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Focus Target**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Focus Target**.
+Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Focus Target**. You can also place a ready-made actor from **Place Actors > Input > 2D Focus Target**.
 
 The target draws nothing and has no tap area. It takes its position and size from the actor's visual, so add it to an actor that has one, or to a child of that actor.
 
