@@ -328,6 +328,8 @@ describe("createExtensionAsset", () => {
 
     expect(asset.path).toBe("assets/Weather/Rain_Storm.hasset");
     expect(asset.header.type).toBe("extension.weather.preset");
+    // Opening requires the current format version, so a new asset must not be version 0.
+    expect(asset.header.version).toBe(1);
     expect(asset.header.name).toBe("Rain Storm");
     expect(asset.header.payload).toEqual({ rain: 2, kind: "drizzle" });
   });

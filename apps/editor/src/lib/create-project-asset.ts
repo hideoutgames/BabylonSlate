@@ -1,4 +1,5 @@
 import {
+  EXTENSION_ASSET_FORMAT_VERSION,
   newAssetGuid,
   nextCopyName,
   type AssetRegistry,
@@ -157,8 +158,8 @@ export async function createExtensionAsset(options: {
     type: options.type.type,
     name: options.name.trim(),
     guid: newAssetGuid(),
-    // Unregistered types have no schema version; saves write the same 0.
-    version: 0,
+    // Opening requires the extension asset format version, which saves write too.
+    version: EXTENSION_ASSET_FORMAT_VERSION,
     dependencies: [],
     payload: newExtensionAssetPayload(options.type),
     chunks: [],
