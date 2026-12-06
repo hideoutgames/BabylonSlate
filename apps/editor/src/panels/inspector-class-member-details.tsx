@@ -217,6 +217,20 @@ export function ClassMemberDetails({
               onChange: (name) => commit({ name }),
             },
             categoryRow,
+            // A function's local variable is never set from outside.
+            ...(member.functionId
+              ? []
+              : [
+                  {
+                    id: "exposeOnSpawn",
+                    kind: "boolean" as const,
+                    label: "Expose on Spawn",
+                    description: "Spawn Actor and Spawn Actor Deferred show an input for it when this Class is picked.",
+                    value: member.exposeOnSpawn === true,
+                    onChange: (exposeOnSpawn: boolean) =>
+                      commit({ exposeOnSpawn: exposeOnSpawn ? true : undefined }),
+                  },
+                ]),
           ]}
         />
         <VariableTypeFields

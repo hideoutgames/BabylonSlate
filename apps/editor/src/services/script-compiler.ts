@@ -45,6 +45,8 @@ import {
   type HydrateGraphOptions,
 } from "./graph-validation";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
+import { parentLookup } from "./graph-class-symbols";
+import { spawnVariableLookup, spawnVariablesFingerprint, type SpawnVariableLookup } from "./spawn-variables";
 import { extensionNodesFingerprint } from "./extension-nodes";
 
 
@@ -52,6 +54,8 @@ type ClassPrefabContext = {
   parentClassId?: string | null;
   parentOf?: (classId: string) => string | null | undefined;
   otherClassGraphs?: Record<string, SerializedGraph>;
+  /** See `compileGraphDocument`: the Classes a spawn node may pick, beyond the ones compiled together. */
+  spawnClassGraphs?: Record<string, SerializedGraph>;
 };
 
 function prefabComponentsForCompile(
@@ -150,6 +154,8 @@ export function compileGraphDocument(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
+    /** Every project Class's graph or header, for the Expose on Spawn inputs of spawn nodes; `otherClassGraphs` when absent. */
+    spawnClassGraphs?: Record<string, SerializedGraph>;
     /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
     transformScriptBody?: ScriptBodyTransform;
   },
@@ -170,6 +176,8 @@ export function compileGraphDocument(
     options.parentOf ??
     ((id: string) =>
       id === classId ? (options.parentClassId ?? null) : null);
+  // Spawn nodes take the picked Class's Expose on Spawn inputs, in function graphs too (which carry no members).
+  typeOptions.spawnVariables = serialized ? spawnVariableLookupForCompile(classId, serialized, options) : undefined;
   const bound = serialized
     ? bindUnboundComponentEvents(serialized, {
         classId,
@@ -596,6 +604,20 @@ function globalEventsFingerprint(globalEvents: GraphCompileCacheOptions["globalE
   return globalEvents && globalEvents.length > 0 ? fnv1a(JSON.stringify(globalEvents)) : undefined;
 }
 
+/** The Expose on Spawn lookup a Class's compile uses: its own members, the other Classes' graphs, the hierarchy. */
+function spawnVariableLookupForCompile(
+  classId: string,
+  content: SerializedGraph,
+  options: ClassPrefabContext,
+): SpawnVariableLookup | undefined {
+  return spawnVariableLookup({
+    classId,
+    members: content.members,
+    otherClassGraphs: options.spawnClassGraphs ?? options.otherClassGraphs,
+    parentOf: parentLookup(options.parentOf ?? ((id) => (id === classId ? (options.parentClassId ?? null) : null))),
+  });
+}
+
 function graphDocumentCompileCacheKey(
   doc: {
     path: string;
@@ -645,6 +667,13 @@ function graphDocumentCompileCacheKey(
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
     stripsTypeScript: options.transformScriptBody !== undefined,
+    // A spawned Class's Expose on Spawn variables are this Class's spawn node inputs.
+    spawnVariables: isLogicGraphPayload(doc.content)
+      ? undefined
+      : spawnVariablesFingerprint(doc.content, spawnVariableLookupForCompile(classId, doc.content, {
+          ...options,
+          parentClassId: doc.parentClassId,
+        })),
   });
 }
 
@@ -765,6 +794,7 @@ function compileGraphDocumentCached(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
+    spawnClassGraphs?: Record<string, SerializedGraph>;
     throwOnError?: boolean;
   },
 ): ScriptBundleEntry | null {
@@ -793,6 +823,7 @@ function compileGraphDocumentCached(
       latentFunctions: options.latentFunctions,
       parentOf: options.parentOf,
       otherClassGraphs: options.otherClassGraphs,
+      spawnClassGraphs: options.spawnClassGraphs,
       transformScriptBody: options.transformScriptBody,
     });
     if (cache && key) cache.retainGraph(key, script);
@@ -908,6 +939,11 @@ function latentCallFingerprint(
 export type GraphDocumentsCompileOptions = GraphCompileCacheOptions & {
   cache?: GraphScriptCompileCache;
   throwOnError?: boolean;
+  /**
+   * Every project Class's graph (a closed one's from its header), for the Expose on Spawn inputs of spawn nodes
+   * whose Class is not among `documents`, as when Play loads a spawned Class on demand.
+   */
+  spawnClassGraphs?: Record<string, SerializedGraph>;
 };
 
 export function compileGraphDocuments(
@@ -937,6 +973,8 @@ export function compileGraphDocuments(
       latentFunctions: project.latentFunctions,
       parentOf: project.parentOf,
       otherClassGraphs,
+      // A spawned Class Play loads on demand is not compiled with its spawner, yet its exposed variables are inputs.
+      spawnClassGraphs: options.spawnClassGraphs ? { ...options.spawnClassGraphs, ...otherClassGraphs } : otherClassGraphs,
     });
     if (script) scripts.push(script);
   }

@@ -16,9 +16,9 @@ const objects = (classId: string): PinType => ({ kind: "array", element: object(
 /** Each node: its output pin, the type it takes with `Hero` picked, and with nothing picked. */
 const CLASS_CASES: Array<{ typeId: string; selector: string; out: string; picked: PinType; unpicked: PinType }> = [
   { typeId: "actor.spawn", selector: "classId", out: "out", picked: object("Hero"), unpicked: object("Actor") },
-  { typeId: "actor.spawnBlocking", selector: "classId", out: "out", picked: object("Hero"), unpicked: object("Actor") },
   { typeId: "actor.deferredSpawn", selector: "classId", out: "out", picked: object("Hero"), unpicked: object("Actor") },
-  { typeId: "actor.deferredSpawnBlocking", selector: "classId", out: "out", picked: object("Hero"), unpicked: object("Actor") },
+  // An Object selector: the editor puts the wired Object's Class on `default:actor` while it builds pins.
+  { typeId: "actor.finishDeferredSpawn", selector: "actor", out: "out", picked: object("Hero"), unpicked: object("Actor") },
   { typeId: "actor.getOfClass", selector: "classId", out: "out", picked: object("Hero"), unpicked: object("Actor") },
   { typeId: "actor.getAllOfClass", selector: "classId", out: "out", picked: objects("Hero"), unpicked: objects("Actor") },
   { typeId: "component.getFirstOfType", selector: "classId", out: "out", picked: object("Hero"), unpicked: object("ActorComponent") },
@@ -69,7 +69,9 @@ describe("selector-typed outputs", () => {
       expect(input?.type, typeId).toEqual(
         selector.selector === "sceneLayerAsset"
           ? { kind: "assetRef", assetType: "SceneLayer" }
-          : { kind: "classRef", classId: selector.baseClassId },
+          : selector.selector === "object"
+            ? { kind: "objectRef", classId: selector.baseClassId }
+            : { kind: "classRef", classId: selector.baseClassId },
       );
     }
   });

@@ -1615,6 +1615,55 @@ describe("script host runs compiled graphs", () => {
     runtime.stop();
   });
 
+  it.each(["actor.spawn", "actor.deferredSpawn"])("%s sets its Expose on Spawn inputs before the actor's Begin Play reads them", async (typeId) => {
+    const registry = createDefaultNodeRegistry();
+    const childGraph: LogicGraph = {
+      id: "event-graph",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "health", "variables.get", { variableName: "Health", typeId: "int", implicitSelf: true }),
+        node(registry, "seen", "variables.set", { variableName: "SeenHealth", typeId: "int", implicitSelf: true }),
+      ],
+      edges: [
+        edge("e1", "begin", "execOut", "seen", "execIn"),
+        edge("e2", "health", "value", "seen", "value"),
+      ],
+    };
+    const spawnVariables = [
+      { id: "var-health", name: "Health", typeId: "int", defaultValue: 1 },
+      { id: "var-name", name: "Name", typeId: "string", defaultValue: "Child" },
+    ];
+    const deferred = typeId === "actor.deferredSpawn";
+    const spawnerGraph: LogicGraph = {
+      id: "event-graph",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "spawn", typeId, { "default:classId": "Child", spawnVariables, "default:var-health": 42 }),
+        ...(deferred ? [node(registry, "finish", "actor.finishDeferredSpawn")] : []),
+      ],
+      edges: [
+        edge("e1", "begin", "execOut", "spawn", "execIn"),
+        ...(deferred ? [edge("e2", "spawn", "execOut", "finish", "execIn"), edge("e3", "spawn", "out", "finish", "actor")] : []),
+      ],
+    };
+    const runtime = createInProcessRuntime({ seed: 1 });
+    await runtime.loadScripts([
+      { ...toScript(childGraph, registry, "Child", "child-exposed-asset"),
+        variables: [{ name: "Health", type: "int", defaultValue: 1 }, { name: "Name", type: "string", defaultValue: "Child" }] },
+      toScript(spawnerGraph, registry, "Spawner", "spawner-exposed-asset"),
+    ]);
+    runtime.spawnScriptedActor({ classId: "Spawner" });
+    runtime.start();
+    await flushMicrotasks();
+    const child = runtime.getWorld().getActors().find((actor) => actor.classId === "Child");
+    expect(child?.getVariable("SeenHealth")).toBe(42);
+    // An input left unset keeps the Class default.
+    expect(child?.getVariable("Name")).toBe("Child");
+    runtime.stop();
+  });
+
   it("keeps a Deferred Spawn Actor result out of play until it finishes, and Destroy Actor cancels it", async () => {
     const runtime = createInProcessRuntime({ seed: 1 });
     await runtime.loadScripts([

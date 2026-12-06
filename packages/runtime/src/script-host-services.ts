@@ -118,8 +118,8 @@ export type ScriptColor = { x: number; y: number; z: number; w: number };
 
 /** How a load handle settled: Loaded succeeds; a Failed handle carries its error. */
 export type ScriptAssetLoadResult = Pick<RuntimeAssetPreloadResult, "success" | "errorMessage">;
-/** `blocking`: Spawn Actor (Blocking) and Spawn Actor Deferred (Blocking) hold the simulation while the Class prepares. */
-export type SpawnActorOptions = { blocking?: boolean };
+/** `values`: Expose on Spawn values by variable name, set before the actor's Begin Play over its class defaults. */
+export type SpawnActorOptions = { values?: Readonly<Record<string, unknown>> };
 
 /**
  * Engine services a compiled graph calls through `ctx`. The host implements the
@@ -266,9 +266,13 @@ export interface ScriptHostServices {
   createObject?(classId: string): EngineObject | null;
   /** Collect Garbage: request a collection pass at the end of the tick. */
   collectGarbage?(): void;
-  spawnActorAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Promise<Actor | null>;
+  /**
+   * Spawn Actor: the actor at once when its Class is prepared, else a Promise of it once the Class has prepared while
+   * the simulation was held. A Scene Layer Actor Class spawns into the owner's Scene Layer instance.
+   */
+  spawnActorAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Actor | null | Promise<Actor | null>;
   /** Spawn Actor Deferred: the prepared actor outside the World, without Begin Play, until `finishDeferredSpawn`. */
-  beginDeferredSpawnAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Promise<Actor | null>;
+  beginDeferredSpawnAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Actor | null | Promise<Actor | null>;
   /** Finish Deferred Spawn Actor: spawns a `beginDeferredSpawnAsync` actor, running its Begin Play; null when it was discarded. */
   finishDeferredSpawn?(actor: Actor): Actor | null;
   /** Emit a bone attachment (or detach with a null target); false when the renderer cannot address either actor. */

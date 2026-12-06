@@ -412,7 +412,7 @@ export function classGraphFromHeaderPayload(
       const name = (entry as { name?: unknown }).name;
       const id = headerMemberId(entry);
       if (typeof name !== "string" || !name || !id) continue;
-      const { typeId, typeClassId, container, keyTypeId, keyTypeClassId, loading, unit } =
+      const { typeId, typeClassId, container, keyTypeId, keyTypeClassId, loading, unit, exposeOnSpawn, defaultValue } =
         entry as Record<string, unknown>;
       const member: GraphClassMember = {
         id,
@@ -431,6 +431,11 @@ export function classGraphFromHeaderPayload(
         member.keyTypeClassId = keyTypeClassId.trim();
       }
       if (loading === "hard") member.loading = "hard";
+      // A closed Class's spawn nodes show its Expose on Spawn inputs, with their defaults.
+      if (exposeOnSpawn === true) {
+        member.exposeOnSpawn = true;
+        if (defaultValue !== undefined) member.defaultValue = defaultValue;
+      }
       const variableUnit = declaredValueUnit(member.typeId, unit);
       if (variableUnit) member.unit = variableUnit;
       if (member.typeId === "delegate") {

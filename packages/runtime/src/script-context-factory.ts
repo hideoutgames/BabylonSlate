@@ -216,6 +216,14 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     if (owner?.destroyed) throw new LatentCallAborted("The caller was destroyed");
     return result;
   };
+  /** A spawn's actor: at once when its Class was prepared, else once it is, ending the graph if the caller died meanwhile. */
+  const spawned = (owner: EngineObject | null, actor: Actor | null | Promise<Actor | null>): Actor | null | Promise<Actor | null> => {
+    if (!(actor instanceof Promise)) return actor;
+    return actor.then((result) => {
+      if (owner?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
+      return result;
+    });
+  };
   const screenProjection = (hit: ReturnType<NonNullable<ScriptHostServices["projectCursorToScene"]>> | undefined): ScreenProjection => ({
     hit: hit?.hit === true,
     location: hit?.location ?? null,
@@ -901,19 +909,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const { self } = this;
           return services.spawnActor?.(String(classId), transform, self) ?? null;
         },
-        async spawnActorAsync(classId, transform, options) {
+        spawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.spawnActorAsync) throw new Error("This host cannot prepare a cold actor; use a runtime with asset loading");
-          const actor = await services.spawnActorAsync(String(classId), transform, self, { blocking: options?.blocking === true });
-          if (self?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
-          return actor;
+          return spawned(self, services.spawnActorAsync(String(classId), transform, self, values ? { values } : undefined));
         },
-        async beginDeferredSpawnActorAsync(classId, transform, options) {
+        beginDeferredSpawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.beginDeferredSpawnAsync) throw new Error("This host cannot defer an actor spawn");
-          const actor = await services.beginDeferredSpawnAsync(String(classId), transform, self, { blocking: options?.blocking === true });
-          if (self?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
-          return actor;
+          return spawned(self, services.beginDeferredSpawnAsync(String(classId), transform, self, values ? { values } : undefined));
         },
         finishDeferredSpawnActor(actor) {
           const target = asActor(actor);

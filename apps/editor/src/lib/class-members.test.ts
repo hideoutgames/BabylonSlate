@@ -1360,6 +1360,16 @@ describe("droppedRowsNotice", () => {
   });
 });
 
+describe("patchClassMember Expose on Spawn", () => {
+  it("stores Expose on Spawn only while it is on", () => {
+    const graph = addClassMember(emptyGraph(), "variable", "Label", () => "var-label");
+    const on = patchClassMember(graph, "var-label", { exposeOnSpawn: true });
+    expect(on.members?.[0]?.exposeOnSpawn).toBe(true);
+    const off = patchClassMember(on, "var-label", { exposeOnSpawn: undefined });
+    expect(off.members?.[0]).not.toHaveProperty("exposeOnSpawn");
+  });
+});
+
 describe("patchClassMember Pure", () => {
   const node = (id: string, type: string, data: Record<string, unknown> = {}) =>
     ({ id, type, position: { x: 0, y: 0 }, data });

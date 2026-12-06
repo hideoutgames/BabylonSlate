@@ -41,12 +41,13 @@ const output = (classId: string): SerializedPin => ({
 });
 
 describe("Scene Layer Script graphs", () => {
-  it("reads each saved layer's script members from its header, and none from a header saved without them", () => {
+  it("reads each saved layer's script members from its header, and lists a layer saved without them as a class with none", () => {
     const select = createSceneLayerScriptGraphsSelector();
     const bare = { path: "assets/Old.scenelayer.hasset", header: { guid: "old", type: "SceneLayer", name: "Old", payload: {} } };
     const result = select([savedLayer("hud", "Hud", [SCORE, SHOW]), bare], []);
-    expect(Object.keys(result.graphs)).toEqual(["SceneLayer:hud"]);
-    expect(result.names).toEqual({ "SceneLayer:hud": "Hud" });
+    expect(Object.keys(result.graphs)).toEqual(["SceneLayer:hud", "SceneLayer:old"]);
+    expect(result.names).toEqual({ "SceneLayer:hud": "Hud", "SceneLayer:old": "Old" });
+    expect(result.graphs["SceneLayer:old"]!.members ?? []).toEqual([]);
     expect(result.graphs["SceneLayer:hud"]!.members?.map((member) => [member.kind, member.name])).toEqual([
       ["function", "Show Message"],
       ["variable", "Score"],
@@ -80,6 +81,33 @@ describe("Scene Layer Script graphs", () => {
     const asset = reopened.registry!.getByPath("assets/Hud.scenelayer.hasset")!;
     const graphs = createSceneLayerScriptGraphsSelector()(reopened.registry!.list(), []).graphs;
     expect(graphs[`SceneLayer:${asset.header.guid}`]!.members?.map((member) => member.name)).toEqual(["Show Message", "Score"]);
+  });
+});
+
+describe("Create Scene Layer of a layer without a script", () => {
+  it("validates with its Layer typed as the picked layer's class, which the selector always lists", () => {
+    const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data });
+    const graph: SerializedGraph = {
+      nodes: [
+        node("begin", "flow.event.beginPlay", {}),
+        node("create", "scene-layer.create", { "default:asset": "plain" }),
+        node("remove", "scene-layer.remove", {}),
+      ],
+      edges: [
+        { id: "x1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" },
+        { id: "x2", source: "create", sourceHandle: "execOut", target: "remove", targetHandle: "execIn" },
+        { id: "d1", source: "create", sourceHandle: "out", target: "remove", targetHandle: "layer" },
+      ],
+    };
+    const plain = { path: "assets/Plain.scenelayer.hasset", header: { guid: "plain", type: "SceneLayer", name: "Plain", payload: headerMetaForSave("SceneLayer", createDefaultSceneLayer()) } };
+    const { graphs } = createSceneLayerScriptGraphsSelector()([plain], []);
+    const diagnostics = validateSerializedGraph(graph, {
+      assetGuid: "player", graphId: "main", classId: "Player", parentOf,
+      hierarchy: classHierarchyFromParentOf(parentOf),
+      members: classMemberSymbolsFromGraphs({ ...graphs, Player: graph }, { parentOf }),
+      knownClassIds: knownClassIdSet(parentOf, [...Object.keys(graphs), "Player"]),
+    });
+    expect(diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
   });
 });
 
@@ -143,6 +171,8 @@ describe("Scene Layer Script members in Add Node", () => {
       knownClassIds: knownClassIdSet(parentOf, Object.keys(graphs)),
     }).filter((entry) => entry.severity === "error").map((entry) => entry.code);
     expect(errors({ ...layers.graphs, Player: graph })).toEqual([]);
+    // Without the layer's class the picked layer types Create Scene Layer's output with an unknown class.
+    expect(errors({ Player: graph })).toContain("member.unknown_class");
     // Without the layer's script the same members are missing.
     expect(errors({ Player: graph }).length).toBeGreaterThan(0);
     // Play and export compile the layer's script as its `SceneLayer:<guid>` class beside the caller.

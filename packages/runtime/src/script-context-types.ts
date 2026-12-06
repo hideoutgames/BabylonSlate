@@ -57,7 +57,7 @@ import type { CompiledModuleExports } from "./module-loader";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugTrace } from "./script-debug";
 import type { EventDelegate } from "./script-dispatchers";
-import type { ScriptAssetLoadResult, ScriptColor, SpawnActorOptions } from "./script-host-services";
+import type { ScriptAssetLoadResult, ScriptColor } from "./script-host-services";
 
 /** A Vector2 and a Vector4 as graphs hold them; a Vector3 is physics' `Vec3`. */
 export type Vec2 = { x: number; y: number };
@@ -501,8 +501,9 @@ export interface ScriptContext {
     transform?: unknown,
   ): unknown;
   spawnActor(classId: string, transform?: unknown): Actor | null;
-  spawnActorAsync(classId: string, transform?: unknown, options?: SpawnActorOptions): Promise<Actor | null>;
-  beginDeferredSpawnActorAsync(classId: string, transform?: unknown, options?: SpawnActorOptions): Promise<Actor | null>;
+  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose on Spawn values. */
+  spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
+  beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   finishDeferredSpawnActor(actor: unknown): Actor | null;
   isA(instance: unknown, classId: string): boolean;
   getSceneLoadingProgress(): number;

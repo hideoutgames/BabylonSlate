@@ -48,6 +48,8 @@ An actor with a mesh or 3D text can be tilted: its **Inspector** shows Rotation 
 
 To script the layer as a whole, set **Scene Mode** to **Script** and edit its [Scene Layer Script](../scripting/scene-scripts.md): each copy of the layer runs it for as long as that copy exists. To script layer elements, make a Class whose parent is **Scene Layer Actor**. Such Classes appear in **Place Actors** only while a Scene Layer is open. A new Scene Layer Actor starts with no components.
 
+During Play, [Spawn Actor](../scripting/class/spawn-actor.md) creates a Scene Layer Actor Class in the copy of the layer whose script, actor or component runs it. The new element is drawn, laid out, picked and removed with that copy like the ones you placed. Spawned from anywhere else, such as a world actor, it is not created and a warning is logged.
+
 In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor is designed for, and the **Prefab Root** sits on one of its points. The root has no box and does not move; move the components instead. The **Frame** menu on the viewport toolbar sets, as a Scene Layer's canvas does:
 
 | Option | Description |

@@ -14,6 +14,7 @@ Variables store values on each object of a class, such as health, a score or a t
 | --- | --- |
 | Name | The name shown on its nodes. Renaming updates every Get and Set node. |
 | Category | Groups variables into folders in the **Class** window. Separate subfolders with a vertical bar, for example `Combat\|AI`. |
+| Expose on Spawn | Class variables only: [Spawn Actor](class/spawn-actor.md) and [Spawn Actor Deferred](class/spawn-actor-deferred.md) show an input for the variable when this Class, or a Class that inherits from it, is picked on them. The value is set before the actor's **Event Begin Play** runs. Off by default. |
 | Type | The kind of value. See [Pin Types](pin-types.md). |
 | Container | **Single** (one value), **Array** (an ordered list) or **Map** (values looked up by key). |
 | Key Type | Maps only: the type of the keys. |

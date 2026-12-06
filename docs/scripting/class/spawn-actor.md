@@ -1,0 +1,32 @@
+---
+node: actor.spawn
+---
+
+# Spawn Actor
+
+Creates a new actor from a Class, runs its **Event Begin Play** and returns a reference to it.
+
+## Inputs
+
+| Pin | Type | Description |
+| --- | --- | --- |
+| In | Exec |  |
+| Class ID | Actor Class |  |
+| Transform | Transform | Where the new actor appears. When not connected, it appears at the origin with no rotation and a scale of 1. |
+
+## Outputs
+
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec |  |
+| Out | Actor Reference | The new actor, typed as the picked Class, or as the Class connected to **Class ID**. |
+
+## Notes
+
+- When the Class is already loaded, the actor is created at once and execution continues in the same frame. Load it ahead of time with [**Load Class (Async)**](load-class-async.md), or keep a hard reference to it.
+- Otherwise the Class and its resources load at High priority and game simulation (ticks, physics, timers and tweens) pauses until the actor can be created, like [**Load Class (Blocking)**](load-class-blocking.md). Loading and rendering preparation continue, so no game time passes before the actor exists.
+- **Expose on Spawn**: with a Class picked on **Class ID**, the node shows an input for each variable of that Class, and of the Classes it inherits from, that has **Expose on Spawn** on, parents first. Each input starts at the variable's default. A value you set or connect is given to the new actor before its **Event Begin Play** runs; an input you leave alone keeps the Class default. A Class connected to **Class ID** shows none.
+- A Class that inherits from **Scene Layer Actor** spawns into the Scene Layer the graph runs in: from the layer's own script, or from an actor or component in the layer. It is drawn, laid out and picked with the layer's other actors, and removed with the layer. Anywhere else nothing spawns, a warning is logged and **Out** is empty.
+- It waits like a latent node, so it cannot be used in a function, but it is drawn as an ordinary call because it usually finishes at once.
+- To set the actor up before its **Event Begin Play** runs, use [**Spawn Actor Deferred**](spawn-actor-deferred.md).
+- Returns an empty reference if the actor cannot be created, for example when **Class ID** is empty.
