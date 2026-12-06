@@ -8,7 +8,7 @@ import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { placedInstanceRows } from "./class-instance";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -177,7 +177,7 @@ test("a Scene Layer draws its Switcher's entry and its list's items as Play star
   await clickPlayAndWaitForOverlay(page);
   await expect.poll(() => page.evaluate(() => ((globalThis as TestHost).__hapticPlayTest?.text2dLayouts() ?? []).filter((layout) => layout.width > 0).length),
     { timeout: 30_000 }).toBe(1 + 6);
-  await expect(page.getByText("Loading Scene")).toHaveCount(0, { timeout: 30_000 });
+  await waitForPlayLoaded(page, 30_000);
   await shot(page, testInfo, "nested-play.png");
 });
 

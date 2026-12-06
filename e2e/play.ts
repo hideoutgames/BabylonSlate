@@ -41,6 +41,15 @@ export async function showOverlayButtons(
   await expect(submenu).toBeHidden();
 }
 
+/**
+ * Wait until Play or Simulate has no Scene or Scene Layer load in progress. Play shows no loading dialog: the overlay
+ * root publishes the load (`data-scene-loading`, `data-scene-load-phase`, `data-scene-load-progress`) as the packaged
+ * player's root does. A failed load ends Play, so the wait then fails on the missing overlay.
+ */
+export async function waitForPlayLoaded(page: Page, timeout = 60_000): Promise<void> {
+  await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-scene-loading", "false", { timeout });
+}
+
 /** Click Play and wait until the overlay is up, including a prepare dialog. */
 export async function clickPlayAndWaitForOverlay(page: Page): Promise<void> {
   await acceptUnsavedPlayPrompts(page);
@@ -57,7 +66,7 @@ type SimulationTestHost = typeof globalThis & {
 export async function startSimulation(page: Page): Promise<void> {
   await page.evaluate(() => (globalThis as SimulationTestHost).__hapticSimulationTest.start());
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
-  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });
+  await waitForPlayLoaded(page);
   await expect
     .poll(() => page.evaluate(() => (globalThis as SimulationTestHost).__hapticPlayTest.tickIndex()), { timeout: 30_000 })
     .toBeGreaterThan(2);
