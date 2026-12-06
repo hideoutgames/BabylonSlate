@@ -691,7 +691,7 @@ function fanTops(layout: Layout, block: ParameterBlock, group: readonly string[]
  * wire (`floors.level`); otherwise it starts no higher than the owner's lane floor
  * (`floors.rest`). It then moves down only as far as it must to keep `FORMAT_GAP_Y` from every
  * box and twice the wire clearance from every straight wire. A member that also feeds a node
- * outside its block keeps its level wire; the far wire takes a knot (`routeWires`).
+ * outside its block keeps its level wire; the far wire takes a knot (`wireRouter`).
  */
 function placeMember(
   layout: Layout,
@@ -844,38 +844,43 @@ function execRows(tree: LayoutTree): ExecRow[] {
   return rows;
 }
 
+/** Times a block that has to move is laid out again lower before it moves down as it is. */
+const RELAYOUTS = 3;
+
 /**
- * Lays out one block (a group of roots: a chain, or a sink group) and records it in `placed` and
- * `blocks`. A block that has to move to keep clear of the blocks before it (`blockOffset`) is laid
- * out again that much lower, until it fits where it is laid out: so it never bends around the
- * blocks it moves away from, and a repeat Format finds it as it left it. Each new layout starts
- * lower, so the search ends below the lowest earlier block at the latest.
+ * Lays out one block (a group of roots: a chain, or a sink group), records its positions in
+ * `placed` and its boxes in `earlier`, and returns its nodes and bounds (none when it placed nothing). A
+ * block that has to move to keep clear of the blocks before it (`blockOffset`) is laid out again
+ * that much lower, so it never bends around the blocks it moves away from and a repeat Format
+ * finds it as it left it; after `RELAYOUTS` tries, or when laying it out lower does not move it (a
+ * root placed by an earlier block anchors it), it moves down as it is.
  */
 function layoutChain(
   startIds: readonly string[],
   graph: GraphIndex,
   placed: Map<string, Position>,
-  blocks: Box[],
+  earlier: BoxList<Obstacle>,
+  blocks: readonly Box[],
   knot: { width: number; height: number },
-): void {
-  const earlier = boxList([...placed].map(([id, position]) => ({ id, ...boxAt(graph, id, position) })));
-  let top = -Infinity;
-  for (let down = 0; ;) {
+): { ids: string[]; bounds: Box } | undefined {
+  let down = 0;
+  for (let tries = 0, top = -Infinity; ; tries++) {
     const layout = layoutBlock(startIds, graph, placed, earlier, down, knot);
     const moving = [...layout.positions].filter(([id]) => !placed.has(id));
-    if (moving.length === 0) return;
+    if (moving.length === 0) return undefined;
     const bounds = boundsOf(moving.map(([id, position]) => boxAt(graph, id, position)));
     const offset = blockOffset(bounds, blocks);
-    if (offset > 0 && bounds.y > top) {
+    if (offset > 0 && tries < RELAYOUTS && bounds.y > top) {
       top = bounds.y;
       down += offset;
       continue;
     }
-    // A block that does not move when laid out lower (a root placed by an earlier block anchors it)
-    // moves down as it is.
-    for (const [id, position] of moving) placed.set(id, { x: position.x, y: position.y + offset });
-    blocks.push({ ...bounds, y: bounds.y + offset });
-    return;
+    for (const [id, position] of moving) {
+      const at = { x: position.x, y: position.y + offset };
+      placed.set(id, at);
+      pushBox(earlier, { id, ...boxAt(graph, id, at) });
+    }
+    return { ids: moving.map(([id]) => id), bounds: { ...bounds, y: bounds.y + offset } };
   }
 }
 
@@ -1223,12 +1228,6 @@ type Point = { x: number; y: number };
 type Obstacle = Box & { id: string };
 /** Positioned node boxes sorted by left edge, for range queries along X. */
 type Obstacles = { boxes: Obstacle[]; maxWidth: number };
-
-function obstaclesOf(graph: GraphIndex, positions: ReadonlyMap<string, Position>): Obstacles {
-  const boxes = [...positions].map(([id, position]) => ({ id, ...boxAt(graph, id, position) }));
-  boxes.sort((a, b) => a.x - b.x);
-  return { boxes, maxWidth: Math.max(0, ...boxes.map((box) => box.width)) };
-}
 
 function insertObstacle(obstacles: Obstacles, box: Obstacle): void {
   // After every box with the same or a smaller left edge (a binary search).
@@ -1805,18 +1804,30 @@ function cheaper(cost: readonly number[], than: readonly number[]): boolean {
  * Cost per wire: O(C · (W + R + P²)) for C candidates (at most 10 + 6 × `LANE_CANDIDATES`), W boxes in
  * its X range, R runs and P sampled points of the wires its bounds meet.
  */
-function routeWires(
+type Router = {
+  /**
+   * Adds the nodes of a block just laid out as obstacles and routes the wires that now have both
+   * ends placed; returns the boxes of the knots it placed for them.
+   */
+  route: (ids: readonly string[]) => Box[];
+  /** Existing lane knots, where their wires' routes put them. */
+  moved: Map<string, Position>;
+  /** New knots to add. */
+  knots: FormatKnot[];
+};
+
+function wireRouter(
   graph: GraphIndex,
   positions: ReadonlyMap<string, Position>,
   lanes: LaneGraph,
   knotNodes: ReadonlyMap<string, FormatNode>,
   insertKnots: boolean,
   knotSize: Size,
-): { moved: Map<string, Position>; knots: FormatKnot[] } {
+): Router {
   const moved = new Map<string, Position>();
   const knots: FormatKnot[] = [];
   // Only what this Format lays out is in the way: wires never bend around nodes it leaves alone.
-  const obstacles = obstaclesOf(graph, positions);
+  const obstacles: Obstacles = { boxes: [], maxWidth: 0 };
   let placedKnots = 0;
   const index: WireIndex = { runs: boxList(), cells: new Map(), byNode: new Map(), byPair: new Map(), query: 0 };
   const endsOf = new Map<FormatEdge, { from: Point; to: Point }>();
@@ -1835,158 +1846,179 @@ function routeWires(
     return found;
   };
   const exec = new Set(graph.execEdges);
-  const wires = [...graph.dataEdges, ...graph.execEdges]
-    .filter((edge) => positions.has(edge.source) && positions.has(edge.target))
-    .sort((a, b) => {
+  const edgesOf = new Map<string, FormatEdge[]>();
+  for (const edge of [...graph.dataEdges, ...graph.execEdges]) {
+    for (const end of [edge.source, edge.target]) {
+      const list = edgesOf.get(end);
+      if (list) list.push(edge);
+      else edgesOf.set(end, [edge]);
+    }
+  }
+  const routed = new Set<FormatEdge>();
+  const route = (ids: readonly string[]): Box[] => {
+    for (const id of ids) insertObstacle(obstacles, { id, ...boxAt(graph, id, positions.get(id)!) });
+    const laid: Box[] = [];
+    const wires: FormatEdge[] = [];
+    for (const id of ids) {
+      for (const edge of edgesOf.get(id) ?? []) {
+        if (routed.has(edge) || !positions.has(edge.source) || !positions.has(edge.target)) continue;
+        routed.add(edge);
+        wires.push(edge);
+      }
+    }
+    wires.sort((a, b) => {
       const kind = Number(!exec.has(a)) - Number(!exec.has(b));
       if (kind !== 0) return kind;
       if (!exec.has(a)) return compareKeys(edgeKey(a), edgeKey(b));
       // Exec wires by node, each node's lowest branch first.
       return compareKeys(a.source, b.source) || ends(b).to.y - ends(a).to.y || compareKeys(edgeKey(a), edgeKey(b));
     });
-  // Level wires that run clear are fixed first: everything else keeps its distance from them.
-  const settled = new Set<FormatEdge>();
-  for (const edge of wires) {
-    const { from, to } = ends(edge);
-    if (from.y !== to.y || from.x > to.x || lanes.knotOf.has(edge)) continue;
-    if (firstObstruction(from, to, [edge.source, edge.target], obstacles, WIRE_CLEARANCE)) continue;
-    settled.add(edge);
-    const pieces = piecesOf(from, [], knotSize, to);
-    addWire(index, {
-      wire: edgeKey(edge),
-      node: edge.source,
-      targetNode: edge.target,
-      source: `${edge.source}\n${edge.sourceHandle}`,
-      target: `${edge.target}\n${edge.targetHandle}`,
-      fromY: from.y,
-      toY: to.y,
-      lane: from.y,
-      pieces,
-      knots: [],
-      bounds: routeBounds(pieces, []),
-      seen: 0,
-    });
-  }
-  for (const edge of wires) {
-    if (settled.has(edge)) continue;
-    const { from, to } = ends(edge);
-    const endIds = [edge.source, edge.target];
-    const existing = lanes.knotOf.get(edge) ?? [];
-    const size = existing.length > 0 ? nodeSize(knotNodes.get(existing[0]!)!) : knotSize;
-    // New knots: two, or three when the last sits level with the target pin.
-    const limit = existing.length > 0 ? existing.length : insertKnots ? 3 : 0;
-    const source = `${edge.source}\n${edge.sourceHandle}`;
-    const target = `${edge.target}\n${edge.targetHandle}`;
-    const sharesPin = (other: Committed) => other.source === source || other.target === target;
-    const dx = to.x - from.x;
-    const dy = Math.abs(to.y - from.y);
-    // A long wire, or a steep one past the next column, runs level with short transitions: under
-    // XYFlow's bezier it would otherwise be a long diagonal. Pins a few units apart (a custom
-    // event's lower exec pin) already read as level.
-    const needsLevel = dy > WIRE_CLEARANCE && (dx > LONG_WIRE || (dx > 2 * FORMAT_GAP_X && dy > dx));
-    // Transitions stay short; the first may reach past the knot lanes of the source's other wires.
-    const reach = (index: number) => MAX_TRANSITION + (index === 0 ? 2 * (size.width + WIRE_SPACING) : 0);
-    let best: { route: Position[]; pieces: Piece[]; cost: number[] } | undefined;
-    // Wires keep apart where they can; where no route can, they still keep clear of every node.
-    // An exec drop takes the first lane that fits, nearest its node, so a node's lowest branch
-    // (routed first) drops nearest it and the rows above keep clear of its drop.
-    const isExec = exec.has(edge);
-    // A route's weight is its knot count, plus one unless its last knot is level with the target
-    // pin: a knot that lets the wire run level into its pin is worth one more knot. Cost is
-    // lexicographic with the weight first, so candidates are tried by weight and the first weight
-    // with a fitting route ends the search; the other candidates are built only when the direct
-    // wire does not fit.
-    const levelEnd = (route: readonly Position[]) => route.length > 0 && route[route.length - 1]!.y + size.height / 2 === to.y;
-    const weightOf = (route: readonly Position[]) => (route.length === 0 ? 0 : route.length + (levelEnd(route) ? 0 : 1));
-    // Without knots of its own a wire takes at most two new knots, or three ending level.
-    const allowed = (route: readonly Position[]) =>
-      route.length <= limit && (existing.length > 0 || route.length <= 2 || levelEnd(route));
-    let candidates: Position[][] | undefined;
-    for (const spaced of [true, false]) {
-      if (best) break;
-      for (let weight = 0; weight <= limit + 1 && !best; weight++) {
-        if (weight > 0) {
-          if (limit === 0) break;
-          const nest = (index.byNode.get(edge.source) ?? []).filter((other) => other.knots.length > 0).length;
-          candidates ??= routeCandidates(from, to, endIds, size, obstacles, index.runs, nest);
-        }
-        const group = weight === 0 ? [[] as Position[]] : candidates!;
-        for (const [order, route] of group.entries()) {
-          if (weightOf(route) !== weight || !allowed(route)) continue;
-          if (weight === 0 && needsLevel && limit > 0 && spaced) continue;
-          const pieces = piecesOf(from, route, size, to);
-          if (weight > 0 && pieces.some((piece, at) => !piece.level && Math.abs(piece.to.x - piece.from.x) > reach(at))) continue;
-          const boxes = route.map((at) => ({ ...at, ...size }));
-          const direct = route.length === 0;
-          const clearance = direct ? (from.y === to.y ? WIRE_CLEARANCE : WIRE_CROWDING) : WIRE_CLEARANCE;
-          // Wires between the same two nodes keep their pins' order across their lanes, so they never
-          // cross each other (Element over Index into A over B).
-          const lane = mainLane(pieces, from, to);
-          const keepsOrder = (other: Committed) => {
-            if (other.node !== edge.source || other.targetNode !== edge.target) return true;
-            const atSource = Math.sign(from.y - other.fromY);
-            if (atSource === 0 || atSource !== Math.sign(to.y - other.toY)) return true;
-            return Math.sign(lane - other.lane) === atSource;
-          };
-          // Laid wires within reach of every wire-to-wire rule, looked up once per candidate.
-          let nearby: Committed[] | undefined;
-          const near = () => (nearby ??= wiresNear(index, routeBounds(pieces, boxes), WIRE_SPACING));
-          if (!routeFits(pieces, boxes, endIds, clearance, obstacles, index, near, sharesPin, direct, edge.source, edge.target, spaced, keepsOrder)) continue;
-          // The direct wire is the only route without knots, so it needs no comparison.
-          if (direct) {
-            best = { route, pieces, cost: [] };
-            break;
+    // Level wires that run clear are fixed first: everything else keeps its distance from them.
+    const settled = new Set<FormatEdge>();
+    for (const edge of wires) {
+      const { from, to } = ends(edge);
+      if (from.y !== to.y || from.x > to.x || lanes.knotOf.has(edge)) continue;
+      if (firstObstruction(from, to, [edge.source, edge.target], obstacles, WIRE_CLEARANCE)) continue;
+      settled.add(edge);
+      const pieces = piecesOf(from, [], knotSize, to);
+      addWire(index, {
+        wire: edgeKey(edge),
+        node: edge.source,
+        targetNode: edge.target,
+        source: `${edge.source}\n${edge.sourceHandle}`,
+        target: `${edge.target}\n${edge.targetHandle}`,
+        fromY: from.y,
+        toY: to.y,
+        lane: from.y,
+        pieces,
+        knots: [],
+        bounds: routeBounds(pieces, []),
+        seen: 0,
+      });
+    }
+    for (const edge of wires) {
+      if (settled.has(edge)) continue;
+      const { from, to } = ends(edge);
+      const endIds = [edge.source, edge.target];
+      const existing = lanes.knotOf.get(edge) ?? [];
+      const size = existing.length > 0 ? nodeSize(knotNodes.get(existing[0]!)!) : knotSize;
+      // New knots: two, or three when the last sits level with the target pin.
+      const limit = existing.length > 0 ? existing.length : insertKnots ? 3 : 0;
+      const source = `${edge.source}\n${edge.sourceHandle}`;
+      const target = `${edge.target}\n${edge.targetHandle}`;
+      const sharesPin = (other: Committed) => other.source === source || other.target === target;
+      const dx = to.x - from.x;
+      const dy = Math.abs(to.y - from.y);
+      // A long wire, or a steep one past the next column, runs level with short transitions: under
+      // XYFlow's bezier it would otherwise be a long diagonal. Pins a few units apart (a custom
+      // event's lower exec pin) already read as level.
+      const needsLevel = dy > WIRE_CLEARANCE && (dx > LONG_WIRE || (dx > 2 * FORMAT_GAP_X && dy > dx));
+      // Transitions stay short; the first may reach past the knot lanes of the source's other wires.
+      const reach = (index: number) => MAX_TRANSITION + (index === 0 ? 2 * (size.width + WIRE_SPACING) : 0);
+      let best: { route: Position[]; pieces: Piece[]; cost: number[] } | undefined;
+      // Wires keep apart where they can; where no route can, they still keep clear of every node.
+      // An exec drop takes the first lane that fits, nearest its node, so a node's lowest branch
+      // (routed first) drops nearest it and the rows above keep clear of its drop.
+      const isExec = exec.has(edge);
+      // A route's weight is its knot count, plus one unless its last knot is level with the target
+      // pin: a knot that lets the wire run level into its pin is worth one more knot. Cost is
+      // lexicographic with the weight first, so candidates are tried by weight and the first weight
+      // with a fitting route ends the search; the other candidates are built only when the direct
+      // wire does not fit.
+      const levelEnd = (route: readonly Position[]) => route.length > 0 && route[route.length - 1]!.y + size.height / 2 === to.y;
+      const weightOf = (route: readonly Position[]) => (route.length === 0 ? 0 : route.length + (levelEnd(route) ? 0 : 1));
+      // Without knots of its own a wire takes at most two new knots, or three ending level.
+      const allowed = (route: readonly Position[]) =>
+        route.length <= limit && (existing.length > 0 || route.length <= 2 || levelEnd(route));
+      let candidates: Position[][] | undefined;
+      for (const spaced of [true, false]) {
+        if (best) break;
+        for (let weight = 0; weight <= limit + 1 && !best; weight++) {
+          if (weight > 0) {
+            if (limit === 0) break;
+            const nest = (index.byNode.get(edge.source) ?? []).filter((other) => other.knots.length > 0).length;
+            candidates ??= routeCandidates(from, to, endIds, size, obstacles, index.runs, nest);
           }
-          // Counting stops once this route has more crossings than the best one: it cannot win.
-          const most = best ? best.cost[1]! : Infinity;
-          let crossed = 0;
-          for (const other of near()) {
-            if (crossed > most) break;
-            if (!sharesPin(other)) crossed += crossings(pieces, other.pieces, most - crossed);
+          const group = weight === 0 ? [[] as Position[]] : candidates!;
+          for (const [order, route] of group.entries()) {
+            if (weightOf(route) !== weight || !allowed(route)) continue;
+            if (weight === 0 && needsLevel && limit > 0 && spaced) continue;
+            const pieces = piecesOf(from, route, size, to);
+            if (weight > 0 && pieces.some((piece, at) => !piece.level && Math.abs(piece.to.x - piece.from.x) > reach(at))) continue;
+            const boxes = route.map((at) => ({ ...at, ...size }));
+            const direct = route.length === 0;
+            const clearance = direct ? (from.y === to.y ? WIRE_CLEARANCE : WIRE_CROWDING) : WIRE_CLEARANCE;
+            // Wires between the same two nodes keep their pins' order across their lanes, so they never
+            // cross each other (Element over Index into A over B).
+            const lane = mainLane(pieces, from, to);
+            const keepsOrder = (other: Committed) => {
+              if (other.node !== edge.source || other.targetNode !== edge.target) return true;
+              const atSource = Math.sign(from.y - other.fromY);
+              if (atSource === 0 || atSource !== Math.sign(to.y - other.toY)) return true;
+              return Math.sign(lane - other.lane) === atSource;
+            };
+            // Laid wires within reach of every wire-to-wire rule, looked up once per candidate.
+            let nearby: Committed[] | undefined;
+            const near = () => (nearby ??= wiresNear(index, routeBounds(pieces, boxes), WIRE_SPACING));
+            if (!routeFits(pieces, boxes, endIds, clearance, obstacles, index, near, sharesPin, direct, edge.source, edge.target, spaced, keepsOrder)) continue;
+            // The direct wire is the only route without knots, so it needs no comparison.
+            if (direct) {
+              best = { route, pieces, cost: [] };
+              break;
+            }
+            // Counting stops once this route has more crossings than the best one: it cannot win.
+            const most = best ? best.cost[1]! : Infinity;
+            let crossed = 0;
+            for (const other of near()) {
+              if (crossed > most) break;
+              if (!sharesPin(other)) crossed += crossings(pieces, other.pieces, most - crossed);
+            }
+            // Among routes as good, one ending level with the pin, then the one with fewer knots.
+            const cost = [weight, crossed, levelEnd(route) ? 0 : 1, route.length, isExec ? order : routeLength(pieces)];
+            if (!best || cheaper(cost, best.cost)) best = { route, pieces, cost };
           }
-          // Among routes as good, one ending level with the pin, then the one with fewer knots.
-          const cost = [weight, crossed, levelEnd(route) ? 0 : 1, route.length, isExec ? order : routeLength(pieces)];
-          if (!best || cheaper(cost, best.cost)) best = { route, pieces, cost };
         }
       }
-    }
-    const route = best?.route ?? [];
-    const pieces = best?.pieces ?? piecesOf(from, [], size, to);
-    const boxes: Box[] = route.map((at) => ({ ...at, ...size }));
-    if (existing.length > 0) {
-      existing.forEach((id, index) => {
-        let at = route[index];
-        if (!at) {
-          // A knot the route does not need waits beside the target, left of the ones after it.
-          // Placed knots are obstacles already; this wire's own are not yet.
-          at = knotBesideTarget(from, to, endIds, size, obstacles, boxes);
-          boxes.push({ ...at, ...size });
-        }
-        moved.set(id, at);
+      const route = best?.route ?? [];
+      const pieces = best?.pieces ?? piecesOf(from, [], size, to);
+      const boxes: Box[] = route.map((at) => ({ ...at, ...size }));
+      if (existing.length > 0) {
+        existing.forEach((id, index) => {
+          let at = route[index];
+          if (!at) {
+            // A knot the route does not need waits beside the target, left of the ones after it.
+            // Placed knots are obstacles already; this wire's own are not yet.
+            at = knotBesideTarget(from, to, endIds, size, obstacles, boxes);
+            boxes.push({ ...at, ...size });
+          }
+          moved.set(id, at);
+        });
+      } else if (route.length > 0) {
+        knots.push({ edge, positions: route });
+      }
+      for (const box of boxes) {
+        placedKnots++;
+        insertObstacle(obstacles, { id: `\u0000knot${placedKnots}`, ...box });
+        laid.push(box);
+      }
+      addWire(index, {
+        wire: edgeKey(edge),
+        node: edge.source,
+        targetNode: edge.target,
+        source,
+        target,
+        fromY: from.y,
+        toY: to.y,
+        lane: mainLane(pieces, from, to),
+        pieces,
+        knots: boxes,
+        bounds: routeBounds(pieces, boxes),
+        seen: 0,
       });
-    } else if (route.length > 0) {
-      knots.push({ edge, positions: route });
     }
-    for (const box of boxes) {
-      placedKnots++;
-      insertObstacle(obstacles, { id: `\u0000knot${placedKnots}`, ...box });
-    }
-    addWire(index, {
-      wire: edgeKey(edge),
-      node: edge.source,
-      targetNode: edge.target,
-      source,
-      target,
-      fromY: from.y,
-      toY: to.y,
-      lane: mainLane(pieces, from, to),
-      pieces,
-      knots: boxes,
-      bounds: routeBounds(pieces, boxes),
-      seen: 0,
-    });
-  }
-  return { moved, knots };
+    return laid;
+  };
+  return { route, moved, knots };
 }
 
 function formatChainRoots(
@@ -2062,18 +2094,13 @@ function reachedFrom(roots: readonly string[], graph: GraphIndex): Set<string> {
 /**
  * Reroutes that go nowhere: a knot with no wire in or no wire out, and, once its wires are gone,
  * each knot that leaves without a wire in or out, to a fixed point. Only knots in scope go: every
- * knot when nothing is selected, else those in what the selection formats. Never another node.
+ * knot when nothing is selected, else those in what the selection formats and those wired to it
+ * through knots only (a dead knot hanging off a formatted node). Never another node.
  */
 function deadReroutes(nodes: readonly FormatNode[], edges: readonly FormatEdge[], selectedIds: readonly string[]): Set<string> {
   const dead = new Set<string>();
-  const knots = nodes.filter((node) => node.reroute).map((node) => node.id);
-  if (knots.length === 0) return dead;
-  let scope = new Set(knots);
-  if (selectedIds.length > 0) {
-    const graph = indexGraph(nodes, edges);
-    const formatted = reachedFrom(formatChainRoots(selectedIds, graph), graph);
-    scope = new Set(knots.filter((id) => formatted.has(id)));
-  }
+  const knots = new Set(nodes.filter((node) => node.reroute).map((node) => node.id));
+  if (knots.size === 0) return dead;
   const ids = new Set(nodes.map((node) => node.id));
   const wires = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
   const into = new Map<string, number>();
@@ -2082,7 +2109,30 @@ function deadReroutes(nodes: readonly FormatNode[], edges: readonly FormatEdge[]
   for (const edge of wires) {
     outOf.set(edge.source, (outOf.get(edge.source) ?? 0) + 1);
     into.set(edge.target, (into.get(edge.target) ?? 0) + 1);
-    for (const end of new Set([edge.source, edge.target])) touching.set(end, [...(touching.get(end) ?? []), edge]);
+    for (const end of new Set([edge.source, edge.target])) {
+      const list = touching.get(end);
+      if (list) list.push(edge);
+      else touching.set(end, [edge]);
+    }
+  }
+  let scope = knots;
+  if (selectedIds.length > 0) {
+    const graph = indexGraph(nodes, edges);
+    const formatted = reachedFrom(formatChainRoots(selectedIds, graph), graph);
+    // Outward from what is formatted, across knots only: any other node ends the walk.
+    scope = new Set([...knots].filter((id) => formatted.has(id)));
+    const stack = [...formatted];
+    const seen = new Set(formatted);
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      for (const edge of touching.get(id) ?? []) {
+        const other = edge.source === id ? edge.target : edge.source;
+        if (seen.has(other) || !knots.has(other)) continue;
+        seen.add(other);
+        scope.add(other);
+        stack.push(other);
+      }
+    }
   }
   const goesNowhere = (id: string) => (into.get(id) ?? 0) === 0 || (outOf.get(id) ?? 0) === 0;
   const pending = [...scope].filter(goesNowhere);
@@ -2138,8 +2188,11 @@ function formatNodes(
   const chains = new Map(
     roots.map((root) => [root, new Set(collectChain(root, graph))]),
   );
-  // Bounds of the blocks laid out so far: each later block keeps `BLOCK_GAP` from them (`layoutChain`).
+  // Bounds of the blocks laid out so far, their knots included: each later block keeps `BLOCK_GAP`
+  // from them (`layoutChain`). Each block's wires are routed before the next block is laid out.
   const blocks: Box[] = [];
+  const earlier = boxList<Obstacle>();
+  const router = wireRouter(graph, positions, lanes, new Map(effective.map((node) => [node.id, node])), insertKnots, knotSize);
   for (const root of roots) {
     if (
       !remaining.delete(root) ||
@@ -2160,17 +2213,11 @@ function formatNodes(
     // Selected roots which meet at a join share ranks and lanes. Disconnected roots remain
     // separate blocks, anchored at their own original positions where they keep clear of the
     // blocks before them. Nodes no root reaches stay where they are and are in nobody's way.
-    layoutChain(group, graph, positions, blocks, knotSize);
+    const block = layoutChain(group, graph, positions, earlier, blocks, knotSize);
+    if (!block) continue;
+    blocks.push(boundsOf([block.bounds, ...router.route(block.ids)]));
   }
-  const routed = routeWires(
-    graph,
-    positions,
-    lanes,
-    new Map(effective.map((node) => [node.id, node])),
-    insertKnots,
-    knotSize,
-  );
-  for (const [id, position] of routed.moved) positions.set(id, position);
+  for (const [id, position] of router.moved) positions.set(id, position);
   return {
     nodes: live.map((node) => {
       const position = positions.get(node.id);
@@ -2181,7 +2228,7 @@ function formatNodes(
         return node;
       return { ...node, position };
     }),
-    knots: routed.knots,
+    knots: router.knots,
     removed,
   };
 }
