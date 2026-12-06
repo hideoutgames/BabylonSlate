@@ -10,12 +10,6 @@ import { AssetContainer } from "@babylonjs/core/assetContainer";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import * as modelContainer from "./model-container";
 import { encodeAnimatedLimbGlb, encodeTriangleGlb } from "./glb-test-fixtures";
-import { skinnedRig, skinnedStrip } from "./skinned-test-fixtures";
-import { Animation } from "@babylonjs/core/Animations/animation";
-import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
-import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { createSnapshotSceneBinding } from "./snapshot-apply";
 import { visualMeshes } from "./visual-meshes";
 
@@ -25,7 +19,7 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
 });
 
-describe("Engine-scoped GLB blueprint handover", () => {
+describe("Engine-scoped static GLB geometry blueprint handover", () => {
   it("reuses a decoded static GLB blueprint across Scenes on the same Engine without re-running LoadAssetContainerAsync", async () => {
     const engine = new NullEngine();
     engines.push(engine);
@@ -63,7 +57,7 @@ describe("Engine-scoped GLB blueprint handover", () => {
     expect(engineGlbBlueprintCount(engine)).toBe(0);
   });
 
-  it("reuses a node-animated GLB's blueprint, its clips intact, in a second Scene on the Engine", async () => {
+  it("falls back to loadModelContainer for animated/skinned GLBs so animation groups stay intact", async () => {
     const engine = new NullEngine();
     engines.push(engine);
     const loadSpy = vi.spyOn(modelContainer, "loadModelContainer");
@@ -73,82 +67,14 @@ describe("Engine-scoped GLB blueprint handover", () => {
     const binding1 = createSnapshotSceneBinding();
     await beginSlotModelAnimLoad(scene1, binding1, 0, "rig", source, createModelActorRoot(scene1, "rig-1"));
     expect(loadSpy).toHaveBeenCalledTimes(1);
-    expect(engineGlbBlueprintCount(engine)).toBe(1);
-    expect(binding1.slotPoseClips!.get(0)!.map((clip) => clip.name)).toEqual(["Wave"]);
+    expect(engineGlbBlueprintCount(engine)).toBe(0);
     scene1.dispose();
 
     const scene2 = new Scene(engine);
     const binding2 = createSnapshotSceneBinding();
     await beginSlotModelAnimLoad(scene2, binding2, 0, "rig", source, createModelActorRoot(scene2, "rig-2"));
-    expect(loadSpy).toHaveBeenCalledTimes(1);
-    expect(binding2.slotPoseClips!.get(0)!.map((clip) => clip.name)).toEqual(["Wave"]);
+    expect(loadSpy).toHaveBeenCalledTimes(2);
     scene2.dispose();
-  });
-
-  it("materializes each clip's range, keys and node targets in the new Scene, isolated from the source keys", async () => {
-    const engine = new NullEngine();
-    engines.push(engine);
-    const scene1 = new Scene(engine);
-    const container1 = await modelContainer.loadModelContainer(scene1, encodeAnimatedLimbGlb(), "limb.glb");
-    const source = container1.animationGroups[0]!;
-    source.loopAnimation = true;
-    source.speedRatio = 2;
-    expect(rememberEngineGlbBlueprint(engine, "limb", container1)).toBe(true);
-    const sourceKeys = source.targetedAnimations[0]!.animation.getKeys();
-    const restY = (sourceKeys[0]!.value as Vector3).y;
-    // A later write to the source's keys stays in the source Scene.
-    (sourceKeys[sourceKeys.length - 1]!.value as Vector3).y = 50;
-    scene1.dispose();
-
-    const scene2 = new Scene(engine);
-    new FreeCamera("camera", Vector3.Zero(), scene2);
-    const container2 = materializeEngineGlbBlueprint(scene2, "limb")!;
-    expect(container2.animationGroups.map((group) => group.name)).toEqual(["Wave"]);
-    const group = container2.animationGroups[0]!;
-    expect(scene2.animationGroups).not.toContain(group);
-    expect([group.from, group.to, group.loopAnimation, group.speedRatio]).toEqual([source.from, source.to, true, 2]);
-    const [channel] = group.targetedAnimations;
-    const body = channel!.target as TransformNode;
-    expect(body.name).toBe("body");
-    expect(container2.meshes).toContain(body);
-    expect(channel!.animation.targetProperty).toBe("position");
-    expect(body.animations).toEqual([channel!.animation]);
-    const keys = channel!.animation.getKeys();
-    expect((keys[0]!.value as Vector3).y).toBe(restY);
-    expect((keys[keys.length - 1]!.value as Vector3).y).toBeCloseTo(1);
-
-    group.start(false, 1, group.to, group.to);
-    scene2.render();
-    expect(body.position.y).toBeCloseTo(1);
-    group.stop();
-    container2.dispose();
-    scene2.dispose();
-  });
-
-  it("keeps a full glTF parse for skinned models and for clips that drive anything but a node's transform", () => {
-    const engine = new NullEngine();
-    engines.push(engine);
-    const scene = new Scene(engine);
-    const skinned = new AssetContainer(scene);
-    const { skeleton } = skinnedRig(scene);
-    const strip = skinnedStrip(scene, skeleton);
-    skinned.meshes.push(strip);
-    skinned.rootNodes.push(strip);
-    skinned.skeletons.push(skeleton);
-    expect(rememberEngineGlbBlueprint(engine, "skinned", skinned)).toBe(false);
-
-    const tinted = new AssetContainer(scene);
-    const mesh = new Mesh("tinted", scene);
-    mesh.setVerticesData(VertexBuffer.PositionKind, [0, 0, 0, 1, 0, 0, 0, 1, 0]);
-    tinted.meshes.push(mesh);
-    tinted.rootNodes.push(mesh);
-    const group = new AnimationGroup("Fade", scene);
-    const visibility = new Animation("fade", "visibility", 60, Animation.ANIMATIONTYPE_FLOAT);
-    visibility.setKeys([{ frame: 0, value: 1 }, { frame: 60, value: 0 }]);
-    group.addTargetedAnimation(visibility, mesh);
-    tinted.animationGroups.push(group);
-    expect(rememberEngineGlbBlueprint(engine, "tinted", tinted)).toBe(false);
-    expect(engineGlbBlueprintCount(engine)).toBe(0);
   });
 
   it("preserves mesh sideOrientation and disabled node state across handover", () => {
