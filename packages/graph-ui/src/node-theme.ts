@@ -43,7 +43,12 @@ const ROLE_CLASS: Record<NodeVisualRole, string> = {
   "anim-control": "bg-node-anim-control",
 };
 
-export type PinVisualShape = "diamond" | "reference" | "circle" | "list" | "map" | "square";
+/** Whether `value` names a node header role, such as a host's `data.__role`. */
+export function isNodeVisualRole(value: unknown): value is NodeVisualRole {
+  return typeof value === "string" && Object.hasOwn(ROLE_CLASS, value);
+}
+
+export type PinVisualShape ="diamond" | "reference" | "circle" | "list" | "map" | "square";
 
 export function pinCssVar(type: PinTypeRef): string {
   if (type.kind === "array" && isPinTypeRef(type.element)) {
@@ -102,9 +107,12 @@ export type NodeVisualInput = {
   particleRole?: string;
   /** Behaviour Tree node kind (`selector`, `sequence`, `parallel`, `task`) for `bt.node` rows. */
   btKind?: string;
+  /** A header role the host chose (`data.__role`); it wins when it names a role, else the role is derived. */
+  role?: unknown;
 };
 
 export function nodeVisualRole(input: NodeVisualInput): NodeVisualRole {
+  if (isNodeVisualRole(input.role)) return input.role;
   if (input.particleRole !== undefined && isParticleStage(input.particleRole)) {
     return PARTICLE_STAGE_ROLE[input.particleRole];
   }

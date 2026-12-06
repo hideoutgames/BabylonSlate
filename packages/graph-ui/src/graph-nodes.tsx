@@ -89,6 +89,7 @@ function visualFromData(
     latent: data.__latent === true,
     particleRole:
       typeof data.__particleRole === "string" ? data.__particleRole : undefined,
+    role: data.__role,
   };
   return {
     title,

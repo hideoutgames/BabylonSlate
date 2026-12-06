@@ -153,6 +153,17 @@ describe("nodeVisualRole", () => {
     expect(nodeVisualRole({ category: "math", pure: true, particleRole: "toString" })).toBe("pure");
     expect(nodeVisualRole({ category: "physics", particleRole: "constructor" })).toBe("function");
   });
+
+  it("takes a role the host chose over the derived one, and ignores a value that names no role", () => {
+    // Derived, these would be latent, event and function.
+    expect(nodeVisualRole({ category: "Lines", latent: true, role: "flow" })).toBe("flow");
+    expect(nodeVisualRole({ title: "Event Start", role: "variable" })).toBe("variable");
+    expect(nodeVisualRole({ category: "Flow", role: "event" })).toBe("event");
+    expect(nodeVisualRole({ category: "physics", role: "toString" })).toBe("function");
+    expect(nodeVisualRole({ category: "physics", role: 3 })).toBe("function");
+    // The kind icon follows the chosen role too.
+    expect(nodeKind({ category: "Lines", latent: true, role: "event" })).toBe("event");
+  });
 });
 
 describe("nodeKind", () => {
