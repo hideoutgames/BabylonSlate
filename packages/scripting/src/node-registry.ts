@@ -122,7 +122,10 @@ export type NodeDefinition = {
   id: string;
   title: string;
   category: string;
-  /** Author-facing contract shown in the node catalog. */
+  /**
+   * An extension node's description, written by its author. Catalog nodes leave it out: their description is the
+   * first paragraph of their documentation page (`docs/scripting/<graph>/<node>.md`).
+   */
   description?: string;
   /** Add Node search metadata; never part of an authored graph. */
   searchAliases?: readonly string[];

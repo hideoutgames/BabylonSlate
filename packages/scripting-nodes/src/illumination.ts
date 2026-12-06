@@ -19,7 +19,6 @@ export const illuminationNodes: NodeDefinition[] = [
     id: "camera.possess",
     title: "Possess Camera",
     category: "camera",
-    description: "Views the Scene through Target's first Camera component. None, or an actor without a Camera component, returns the view to the Scene's Layer Camera.",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
@@ -34,7 +33,6 @@ export const illuminationNodes: NodeDefinition[] = [
     id: "camera.possessWithBlend",
     title: "Possess Camera With Blend",
     category: "camera",
-    description: "Views the Scene through Target's first Camera component, easing the view from where it is over Blend Time seconds along Blend Function. Blend Time 0 cuts at once, as Possess Camera does.",
     searchAliases: ["blend camera", "camera transition", "view target", "set view target with blend", "possess camera"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -52,7 +50,6 @@ export const illuminationNodes: NodeDefinition[] = [
     title: "Get Scene Camera Manager",
     category: "camera",
     pure: true,
-    description: "The Scene's camera view: its Layer Camera, and the Camera Actor and Camera Component in view (None while the Layer Camera is in view).",
     pins: () => [pin("out", "Scene Camera Manager", "out", objectRef("SceneCameraManager"))],
     codegen: () => ({ out: "ctx.getSceneCameraManager()" }),
   },

@@ -10,8 +10,6 @@ export const gameInstanceNodes: NodeDefinition[] = [
     id: "gameInstance.get",
     title: "Get Game Instance",
     category: "game-instance",
-    description:
-      "Returns the session Game Instance. Cast it to the project's Game Instance class.",
     pure: true,
     pins: () => [
       pin("gameInstance", "Game Instance", "out", objectRef("GameInstance")),

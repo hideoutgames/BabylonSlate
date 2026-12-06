@@ -65,7 +65,7 @@ export interface DiffCanvasFamily {
   /** Its own node body (a Material's Custom GLSL code), drawn above the changed values. */
   renderNodeBody?: GraphEditorProps["renderNodeBody"];
   /** Its own wires, how they attach, and its nodes' descriptions. */
-  editorProps?: Pick<GraphEditorProps, "edgeTypes" | "defaultEdgeOptions" | "connectionMode" | "describeNode">;
+  editorProps?: Pick<GraphEditorProps, "edgeTypes" | "defaultEdgeOptions" | "connectionMode" | "documentation">;
   /** The class its editor's canvas carries, which its wire styles key on. */
   className?: string;
 }

@@ -69,12 +69,11 @@ export function timelineProxyNodeTitle(typeId: string, properties: Record<string
 const clipTarget = (properties: Record<string, unknown>) =>
   subject(pin("target", "Target", "in", objectRef(timelineProxyNodeProperties(properties).clipClassId || "TimelineClip")));
 
-function bindNode(id: string, title: string, objectPin: { id: string; name: string; base: string }, description: string): NodeDefinition {
+function bindNode(id: string, title: string, objectPin: { id: string; name: string; base: string }): NodeDefinition {
   return {
     id,
     title,
     category: TIMELINE_CLIP_CATEGORY,
-    description,
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
@@ -96,15 +95,12 @@ function bindNode(id: string, title: string, objectPin: { id: string; name: stri
  * returns them as an array. A new binding applies from the next tick.
  */
 export const timelineProxyNodes: NodeDefinition[] = [
-  bindNode(TIMELINE_PROXY_BIND_ACTOR_NODE_ID, "Bind Actor To Timeline Proxy", { id: "actor", name: "Actor", base: "Actor" },
-    "Adds an actor to an Actor proxy of the clip; every actor bound to it plays its tracks. Off, Absolute Transform makes the proxy's transform keys offsets from where the actor stands now; on, they set its world transform."),
-  bindNode(TIMELINE_PROXY_BIND_COMPONENT_NODE_ID, "Bind Component To Timeline Proxy", { id: "component", name: "Component", base: "ActorComponent" },
-    "Adds a component to a Component proxy of the clip; every component bound to it plays its tracks. Off, Absolute Transform makes the proxy's transform keys offsets from the component's transform now; on, they set it relative to its parent."),
+  bindNode(TIMELINE_PROXY_BIND_ACTOR_NODE_ID, "Bind Actor To Timeline Proxy", { id: "actor", name: "Actor", base: "Actor" }),
+  bindNode(TIMELINE_PROXY_BIND_COMPONENT_NODE_ID, "Bind Component To Timeline Proxy", { id: "component", name: "Component", base: "ActorComponent" }),
   {
     id: TIMELINE_PROXY_UNBIND_NODE_ID,
     title: "Unbind Timeline Proxy",
     category: TIMELINE_CLIP_CATEGORY,
-    description: "Clears every object bound to the picked proxy of the clip: its tracks stop applying.",
     pins: (properties) => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), clipTarget(properties)],
     codegen: (ctx) => {
       const { proxyId } = timelineProxyNodeProperties(ctx.node.properties);
@@ -115,7 +111,6 @@ export const timelineProxyNodes: NodeDefinition[] = [
     id: TIMELINE_PROXY_GET_NODE_ID,
     title: "Get Timeline Proxy",
     category: TIMELINE_CLIP_CATEGORY,
-    description: "The objects bound to the picked proxy of the clip, in the order they were bound; empty while it is unbound.",
     pure: true,
     pins: (properties) => {
       const { proxyClassId, represents } = timelineProxyNodeProperties(properties);
@@ -133,7 +128,6 @@ export const timelineProxyNodes: NodeDefinition[] = [
     id: TIMELINE_PROXY_UNBIND_ALL_NODE_ID,
     title: "Unbind All Timeline Proxies",
     category: TIMELINE_CLIP_CATEGORY,
-    description: "Clears every proxy of a Timeline Clip asset instance.",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),

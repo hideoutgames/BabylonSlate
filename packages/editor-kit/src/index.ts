@@ -40,6 +40,19 @@ export {
 } from "./toolbar-overflow";
 export { useToolbarOverflowEntry } from "./toolbar-overflow-registry";
 export {
+  DocumentationContext,
+  OPEN_DOCUMENTATION_LABEL,
+  documentationMenuItem,
+  useDocumentation,
+  useDocumentationGesture,
+  type DocumentationClick,
+  type DocumentationHost,
+  type DocumentationNodeGraph,
+  type DocumentationOwner,
+  type DocumentationTarget,
+  type OpenDocumentationOptions,
+} from "./documentation";
+export {
   clampOverlayMenuPosition,
 } from "./clamp-overlay-menu";
 export { useSuppressNativeContextMenu } from "./use-suppress-native-context-menu";

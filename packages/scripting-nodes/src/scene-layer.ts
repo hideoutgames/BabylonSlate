@@ -127,7 +127,6 @@ export const sceneLayerNodes: NodeDefinition[] = [
   {
     id: "scene-layer.registerPostProcess",
     title: "Register Scene Layer Post-Processing",
-    description: "Adds a post-process Material after the passes every Scene Layer shares and returns the new pass's Material Object.",
     category: "scene-layer",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -144,7 +143,6 @@ export const sceneLayerNodes: NodeDefinition[] = [
   {
     id: "scene-layer.unregisterPostProcess",
     title: "Unregister Scene Layer Post-Processing",
-    description: "Removes the first pass that uses a Material from the post-processing every Scene Layer shares.",
     category: "scene-layer",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

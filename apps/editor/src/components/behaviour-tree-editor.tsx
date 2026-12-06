@@ -89,6 +89,7 @@ import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-edit
 import { sessionReportNodeTitle } from "../lib/session-report-locations";
 import { useBehaviourTreeRunTrace, useGraphDebugStore } from "../context/graph-debug-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
+import { BEHAVIOUR_TREE_DOCUMENTATION } from "../lib/graph-documentation";
 
 const BT_HIDDEN_TOOLBAR_ACTIONS: Array<"copy" | "paste" | "breakLinks"> = [
   "copy",
@@ -404,6 +405,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
       >
         <GraphEditor
           initialGraph={initialGraph}
+          documentation={BEHAVIOUR_TREE_DOCUMENTATION}
           nodeTypes={treeNodeTypes}
           defaultEdgeOptions={treeEdgeOptions}
           nodesDraggable={!play.playing}

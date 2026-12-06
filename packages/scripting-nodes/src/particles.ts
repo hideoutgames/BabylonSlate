@@ -20,7 +20,6 @@ export const particleNodes: NodeDefinition[] = [
     id: "particles.spawnAtLocation",
     title: "Spawn Particles At Location",
     category: "particles",
-    description: "Plays a Particle System once at a world location, without an actor class. With Auto Destroy the effect removes itself when it finishes or is stopped.",
     searchAliases: ["spawn emitter", "play effect", "spawn effect", "fx"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -40,7 +39,6 @@ export const particleNodes: NodeDefinition[] = [
     id: "particles.spawnAttached",
     title: "Spawn Particles Attached",
     category: "particles",
-    description: "Plays a Particle System attached to an actor, or one of its bones, without an actor class. If the actor is destroyed, the effect stops emitting, stays where it was, and finishes.",
     searchAliases: ["attach emitter", "attach effect", "spawn effect attached", "fx"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

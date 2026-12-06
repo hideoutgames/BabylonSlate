@@ -64,9 +64,9 @@ const pose = (ctx: Codegen, position: string, oriented: boolean) =>
   `{ position: ${ctx.input(position)}, rotation: ${oriented ? "__rot" : (ctx.poolConstant?.("{ x: 0, y: 0, z: 0, w: 1 }") ?? "{ x: 0, y: 0, z: 0, w: 1 }")} }`;
 
 /** Box Trace and Capsule Trace: a linear sweep of the shape at Orientation, first hit only. */
-function shapeTraceNode(id: string, title: string, shapePins: () => GraphPin[], shape: (ctx: Codegen) => string, description: string): NodeDefinition {
+function shapeTraceNode(id: string, title: string, shapePins: () => GraphPin[], shape: (ctx: Codegen) => string): NodeDefinition {
   return {
-    id, title, category: "physics", description,
+    id, title, category: "physics",
     pins: () => [
       ...execPins(),
       pin("start", "Start", "in", VEC3),
@@ -84,9 +84,9 @@ function shapeTraceNode(id: string, title: string, shapePins: () => GraphPin[], 
 }
 
 /** Multi Line Trace and Multi Sphere Trace: every actor along the path, nearest first. */
-function multiTraceNode(id: string, title: string, shapePins: () => GraphPin[], shape: (ctx: Codegen) => string, description: string): NodeDefinition {
+function multiTraceNode(id: string, title: string, shapePins: () => GraphPin[], shape: (ctx: Codegen) => string): NodeDefinition {
   return {
-    id, title, category: "physics", description,
+    id, title, category: "physics",
     searchAliases: ["multi trace", "trace all", "hits"],
     pins: () => [
       ...execPins(),
@@ -106,9 +106,9 @@ function multiTraceNode(id: string, title: string, shapePins: () => GraphPin[], 
 }
 
 /** Box and Capsule Overlap Actors: the actors the shape at Center and Orientation overlaps. */
-function shapeOverlapNode(id: string, title: string, shapePins: () => GraphPin[], shape: (ctx: Codegen) => string, description: string): NodeDefinition {
+function shapeOverlapNode(id: string, title: string, shapePins: () => GraphPin[], shape: (ctx: Codegen) => string): NodeDefinition {
   return {
-    id, title, category: "physics", description,
+    id, title, category: "physics",
     pins: () => [
       ...execPins(),
       pin("center", "Center", "in", VEC3),
@@ -126,18 +126,18 @@ function shapeOverlapNode(id: string, title: string, shapePins: () => GraphPin[]
 }
 
 /** Get Physics Linear Velocity and Get Physics Angular Velocity In Degrees. */
-function velocityRead(id: string, title: string, outName: string, angular: boolean, description: string): NodeDefinition {
+function velocityRead(id: string, title: string, outName: string, angular: boolean): NodeDefinition {
   return {
-    id, title, category: "physics", pure: true, description,
+    id, title, category: "physics", pure: true,
     pins: () => [selfActorPin("target", "Target"), pin("velocity", outName, "out", VEC3)],
     codegen: (ctx) => ({ velocity: `ctx.physicsVelocity(${ctx.input("target")}, ${angular})` }),
   };
 }
 
 /** Set Physics Linear Velocity and Set Physics Angular Velocity In Degrees. */
-function velocityWrite(id: string, title: string, inName: string, angular: boolean, description: string): NodeDefinition {
+function velocityWrite(id: string, title: string, inName: string, angular: boolean): NodeDefinition {
   return {
-    id, title, category: "physics", description,
+    id, title, category: "physics",
     pins: () => [
       ...execPins(),
       selfActorPin("target", "Target"),
@@ -363,19 +363,14 @@ export const physicsNodes: NodeDefinition[] = [
       );
     },
   },
-  velocityRead("physics.getLinearVelocity", "Get Physics Linear Velocity", "Velocity", false,
-    "Target's Rigid Body velocity in units per second, at its center of mass. Zero without a body."),
-  velocityWrite("physics.setLinearVelocity", "Set Physics Linear Velocity", "Velocity", false,
-    "Replaces Target's Rigid Body velocity, in units per second, or adds to it with Add To Current. Only a Dynamic body moves by its velocity."),
-  velocityRead("physics.getAngularVelocity", "Get Physics Angular Velocity In Degrees", "Angular Velocity", true,
-    "Target's Rigid Body spin in degrees per second about each world axis. Zero without a body."),
-  velocityWrite("physics.setAngularVelocity", "Set Physics Angular Velocity In Degrees", "Angular Velocity", true,
-    "Replaces Target's Rigid Body spin, in degrees per second about each world axis, or adds to it with Add To Current. In 2D only Z turns."),
+  velocityRead("physics.getLinearVelocity", "Get Physics Linear Velocity", "Velocity", false),
+  velocityWrite("physics.setLinearVelocity", "Set Physics Linear Velocity", "Velocity", false),
+  velocityRead("physics.getAngularVelocity", "Get Physics Angular Velocity In Degrees", "Angular Velocity", true),
+  velocityWrite("physics.setAngularVelocity", "Set Physics Angular Velocity In Degrees", "Angular Velocity", true),
   {
     id: "physics.addForce",
     title: "Add Force",
     category: "physics",
-    description: "Pushes Target's Rigid Body for this frame, or for this physics step in Event Physics Tick: an impulse of Force times Get Delta Seconds, so calling it every frame accelerates the body steadily.",
     pins: () => [...execPins(), selfActorPin("target", "Target"), pin("force", "Force", "in", VEC3)],
     codegen: (ctx) => {
       ctx.emit(`ctx.addForce(${ctx.input("target")}, ${ctx.input("force")}, ctx.getDeltaSeconds());`);
@@ -385,7 +380,6 @@ export const physicsNodes: NodeDefinition[] = [
     id: "physics.addTorque",
     title: "Add Torque",
     category: "physics",
-    description: "Twists Target's Rigid Body for this frame (or physics step, in Event Physics Tick) about its center of mass: Torque is a world axis whose length is the strength, applied for Get Delta Seconds.",
     pins: () => [...execPins(), selfActorPin("target", "Target"), pin("torque", "Torque", "in", VEC3)],
     codegen: (ctx) => {
       ctx.emit(`ctx.addTorque(${ctx.input("target")}, ${ctx.input("torque")}, ctx.getDeltaSeconds());`);
@@ -396,7 +390,6 @@ export const physicsNodes: NodeDefinition[] = [
     title: "Get Motion Type",
     category: "physics",
     pure: true,
-    description: "The Motion Type of Target's Rigid Body. Static when Target has none.",
     pins: () => [selfActorPin("target", "Target"), pin("out", "Motion Type", "out", MOTION_TYPE)],
     codegen: (ctx) => ({ out: `ctx.getMotionType(${ctx.input("target")})` }),
   },
@@ -404,7 +397,6 @@ export const physicsNodes: NodeDefinition[] = [
     id: "physics.setMotionType",
     title: "Set Motion Type",
     category: "physics",
-    description: "Sets the Motion Type of Target's Rigid Body: Dynamic simulates, Kinematic follows the actor's transform and pushes Dynamic bodies, Static never moves.",
     searchAliases: ["simulate physics", "set simulate physics", "kinematic", "dynamic", "static"],
     pins: () => [
       ...execPins(),
@@ -419,7 +411,6 @@ export const physicsNodes: NodeDefinition[] = [
     id: "physics.setActorEnableCollision",
     title: "Set Actor Enable Collision",
     category: "physics",
-    description: "Turns all of Target's collision off or back on. While off, its shapes block and overlap nothing and traces and overlaps skip it; its Rigid Body keeps simulating.",
     searchAliases: ["collision enabled", "disable collision", "no collision"],
     pins: () => [
       ...execPins(),
@@ -435,23 +426,16 @@ export const physicsNodes: NodeDefinition[] = [
     title: "Get Actor Enable Collision",
     category: "physics",
     pure: true,
-    description: "False while Set Actor Enable Collision has turned Target's collision off.",
     pins: () => [selfActorPin("target", "Target"), pin("enabled", "Enabled", "out", BOOL)],
     codegen: (ctx) => ({ enabled: `ctx.isActorCollisionEnabled(${ctx.input("target")})` }),
   },
-  shapeTraceNode("physics.boxTrace", "Box Trace", () => [halfSizePin()], boxShape,
-    "Sweeps a box of Half Size, turned by Orientation, from Start to End and returns the first thing it hits."),
-  shapeTraceNode("physics.capsuleTrace", "Capsule Trace", () => [radiusPin(0.5), halfHeightPin()], capsuleShape,
-    "Sweeps a capsule from Start to End and returns the first thing it hits. Half Height is the straight part's half length along the capsule's Up axis, which Orientation turns."),
-  multiTraceNode("physics.multiLineTrace", "Multi Line Trace", () => [], () => "null",
-    "Traces a line from Start to End and returns every actor it passes through as a Hit Result, nearest first, one per actor."),
+  shapeTraceNode("physics.boxTrace", "Box Trace", () => [halfSizePin()], boxShape),
+  shapeTraceNode("physics.capsuleTrace", "Capsule Trace", () => [radiusPin(0.5), halfHeightPin()], capsuleShape),
+  multiTraceNode("physics.multiLineTrace", "Multi Line Trace", () => [], () => "null"),
   multiTraceNode("physics.multiSphereTrace", "Multi Sphere Trace", () => [radiusPin(0.5)],
-    (ctx) => `{ kind: "sphere", radius: ${ctx.input("radius")} }`,
-    "Sweeps a sphere from Start to End and returns every actor it touches as a Hit Result, nearest first, one per actor."),
-  shapeOverlapNode("physics.boxOverlap", "Box Overlap Actors", () => [halfSizePin()], boxShape,
-    "The actors whose collision a box of Half Size at Center, turned by Orientation, overlaps."),
-  shapeOverlapNode("physics.capsuleOverlap", "Capsule Overlap Actors", () => [radiusPin(0.5), halfHeightPin()], capsuleShape,
-    "The actors whose collision a capsule at Center overlaps. Half Height is the straight part's half length along the capsule's Up axis, which Orientation turns."),
+    (ctx) => `{ kind: "sphere", radius: ${ctx.input("radius")} }`),
+  shapeOverlapNode("physics.boxOverlap", "Box Overlap Actors", () => [halfSizePin()], boxShape),
+  shapeOverlapNode("physics.capsuleOverlap", "Capsule Overlap Actors", () => [radiusPin(0.5), halfHeightPin()], capsuleShape),
   {
     id: "physics.moveCharacter",
     title: "Move Character",

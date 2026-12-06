@@ -1,6 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { docsIndexVitePlugin } from "./packages/build-config/src/vite-docs-index.ts";
 
 export default defineConfig({
+  // Node and pin descriptions come from the documentation pages (`virtual:haptic-docs-index`).
+  plugins: [docsIndexVitePlugin(fileURLToPath(new URL("./docs", import.meta.url)))],
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.jsdom.ts"],

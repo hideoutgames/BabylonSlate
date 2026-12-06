@@ -6,6 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import {
+  docsIndexVitePlugin,
   engineDefaultSkyboxVitePlugin,
   havokHostedWasmVitePlugin,
   leaveOutUnusedBabylonModules,
@@ -111,6 +112,7 @@ export default defineConfig({
     engineDefaultSkyboxVitePlugin(repoRoot, path.join(rootDir, "public")),
     engineBillboardsVitePlugin(repoRoot, path.join(rootDir, "public")),
     featureTestEngineContentVitePlugin(repoRoot, path.join(rootDir, "public")),
+    docsIndexVitePlugin(path.join(repoRoot, "docs")),
     playerHostVitePlugin(
       path.join(rootDir, "../player/dist"),
       path.join(rootDir, "dist"),

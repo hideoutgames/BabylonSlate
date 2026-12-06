@@ -1,0 +1,152 @@
+import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
+import { BookOpenIcon } from "lucide-react";
+import type { NestedMenuItem } from "./nested-menu";
+
+/**
+ * Open Documentation: what an element documents, the host that resolves it to a page of the bundled documentation,
+ * and the click gesture (Alt+Click by default) that opens it. The editor provides the host (`DocumentationContext`);
+ * without one, nothing offers documentation and every click acts as it always does.
+ */
+
+/** Node reference families: `script` covers Class, Scene and Animation Graph nodes. */
+export type DocumentationNodeGraph = "script" | "material" | "particle" | "behaviour-tree";
+
+/** Something with its own page: an engine component, an asset type, or a Project or Engine Settings page. */
+export type DocumentationOwner =
+  | { kind: "component"; classId: string }
+  | { kind: "assetType"; type: string }
+  | { kind: "settings"; scope: "project" | "engine"; page: string };
+
+export type DocumentationTarget =
+  | { kind: "node"; graph: DocumentationNodeGraph; nodeId: string }
+  | DocumentationOwner
+  | { kind: "panel"; id: string }
+  | { kind: "settingsSection"; scope: "project" | "engine"; page: string; section: string }
+  /** A row of its owner: the owner's page at the heading or settings row named `label`, else the page. */
+  | { kind: "property"; owner: DocumentationOwner; label: string };
+
+export interface OpenDocumentationOptions {
+  /** Open another Documentation tab instead of navigating the open one. */
+  newTab?: boolean;
+}
+
+/** The modifier keys and button of a click. */
+export type DocumentationClick = Pick<MouseEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "button">;
+
+export interface DocumentationHost {
+  /** Whether `target` has a page. */
+  canOpen(target: DocumentationTarget): boolean;
+  open(target: DocumentationTarget, options?: OpenDocumentationOptions): void;
+  /**
+   * Whether a click is the Open Documentation gesture, and with which options: the bound modifiers (Alt by default),
+   * plus Shift for a new tab. Null for any other click.
+   */
+  gesture(event: DocumentationClick): OpenDocumentationOptions | null;
+  /** A node's description: the first paragraph of its page. */
+  nodeSummary(graph: DocumentationNodeGraph, nodeId: string): string | undefined;
+  /** A pin's description: the Description cell of its row (`label` as the page names the pin). */
+  pinDescription(graph: DocumentationNodeGraph, nodeId: string, direction: "in" | "out", label: string): string | undefined;
+}
+
+export const DocumentationContext = createContext<DocumentationHost | null>(null);
+
+/** The editor's documentation host, or null outside the editor. */
+export function useDocumentation(): DocumentationHost | null {
+  return useContext(DocumentationContext);
+}
+
+export const OPEN_DOCUMENTATION_LABEL = "Open Documentation";
+
+/** A plain (non-submenu) context menu item. */
+export type DocumentationMenuItem = Extract<NestedMenuItem, { onSelect: () => void }>;
+
+/**
+ * The **Open Documentation** context menu item for `target`, or null when it has no page (the item is left out).
+ * Hosts place it near the bottom of their menu, above destructive items.
+ */
+export function documentationMenuItem(
+  host: DocumentationHost | null,
+  target: DocumentationTarget | null | undefined,
+): DocumentationMenuItem | null {
+  if (!host || !target || !host.canOpen(target)) return null;
+  return {
+    id: "open-documentation",
+    label: OPEN_DOCUMENTATION_LABEL,
+    icon: <BookOpenIcon />,
+    testId: "open-documentation",
+    onSelect: () => host.open(target),
+  };
+}
+
+/** How far a press may move and still be a click. */
+const CLICK_SLOP_PX = 8;
+
+/**
+ * Makes the Open Documentation gesture (Alt+Click by default) on an element inside `ref` open the page of the target
+ * `targetFor` finds for it. A gesture press on an element with a page is taken whole, in the capture phase: the
+ * element neither selects, drags nor activates, and the page opens on the click that ends it when the pointer has
+ * not moved. A press with no page behind it, or without the gesture, reaches the element as usual.
+ */
+export function useDocumentationGesture(
+  ref: RefObject<HTMLElement | null>,
+  targetFor: (element: Element) => DocumentationTarget | null | undefined,
+  enabled = true,
+  /** Called after the gesture opened a page: a menu closes itself. */
+  onOpened?: () => void,
+): void {
+  const host = useDocumentation();
+  const latest = useRef({ host, targetFor, onOpened });
+  useEffect(() => {
+    latest.current = { host, targetFor, onOpened };
+  });
+  useEffect(() => {
+    if (!host || !enabled) return;
+    // Listens on the document, ahead of every element: `ref` may mount after this effect runs (a dialog's popup).
+    const within = (event: Event): event is Event & { target: Element } =>
+      event.target instanceof Element && Boolean(ref.current?.contains(event.target));
+    let pending: { target: DocumentationTarget; options: OpenDocumentationOptions; x: number; y: number } | null = null;
+    // The double-click a second gesture click makes belongs to the gesture too.
+    let claimedClickAt = Number.NEGATIVE_INFINITY;
+    const claim = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      pending = null;
+      const { host: current, targetFor: find } = latest.current;
+      if (!current || event.pointerType === "touch" || !within(event)) return;
+      const options = current.gesture(event);
+      if (!options) return;
+      const target = find(event.target);
+      if (!target || !current.canOpen(target)) return;
+      pending = { target, options, x: event.clientX, y: event.clientY };
+      claim(event);
+    };
+    const onPress = (event: Event) => {
+      if (!within(event)) return;
+      if (pending || (event.type === "dblclick" && event.timeStamp - claimedClickAt < 1000)) claim(event);
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!pending) return;
+      const { target, options, x, y } = pending;
+      pending = null;
+      claimedClickAt = event.timeStamp;
+      claim(event);
+      if (Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP_PX) return;
+      latest.current.host?.open(target, options);
+      latest.current.onOpened?.();
+    };
+    const events: [string, EventListener][] = [
+      ["pointerdown", onPointerDown as EventListener],
+      ["mousedown", onPress],
+      ["pointerup", onPress],
+      ["mouseup", onPress],
+      ["dblclick", onPress],
+      ["click", onClick as EventListener],
+    ];
+    for (const [type, listener] of events) document.addEventListener(type, listener, true);
+    return () => {
+      for (const [type, listener] of events) document.removeEventListener(type, listener, true);
+    };
+  }, [enabled, host, ref]);
+}

@@ -119,6 +119,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import { useMaterialEditing } from "../context/material-editing-context";
 import { documentBatch, type DocumentBatch } from "../lib/document-batch";
+import { MATERIAL_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 const PREVIEW_MESH_LABEL: Record<MaterialPreviewMesh, string> = {
   cube: "Cube",
@@ -607,6 +608,7 @@ export function MaterialGraphPanel(_props: IDockviewPanelProps) {
         <GraphEditor
           renderNodeBody={renderMaterialNodeBody}
           initialGraph={initialGraph}
+          documentation={MATERIAL_GRAPH_DOCUMENTATION}
           diagnostics={diagnostics}
           {...reroutes.props}
           pinCompatibility={materialPinsAreCompatible}
@@ -683,6 +685,7 @@ export function MaterialFunctionGraphPanel(_props: IDockviewPanelProps) {
         <GraphEditor
           renderNodeBody={renderMaterialNodeBody}
           initialGraph={initialGraph}
+          documentation={MATERIAL_GRAPH_DOCUMENTATION}
           diagnostics={diagnostics}
           {...reroutes.props}
           pinCompatibility={materialPinsAreCompatible}

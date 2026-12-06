@@ -10,6 +10,7 @@ import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReactFlowProvider } from "@xyflow/react";
 import {
+  docsPinLabel,
   GraphEditorProvider,
   graphNodeTypes,
   pinCssVar,
@@ -18,7 +19,7 @@ import {
   treeNodeTypes,
   type PinTypeRef,
 } from "@haptic/graph-ui";
-import { humanizePropertyLabel, PinShapeGlyph } from "@haptic/editor-kit";
+import { PinShapeGlyph } from "@haptic/editor-kit";
 import { allNodeDefinitions } from "@haptic/scripting-nodes";
 import {
   MATERIAL_CATALOG,
@@ -81,10 +82,7 @@ function glyph(type: PinTypeRef): string {
 }
 
 /** Class graph table labels: the editor's name for each pin, with the flow pins called In and Out. */
-function scriptPinLabel(pin: CatalogPin): string {
-  if (pin.kind === "exec" && /^(exec|then)$/.test(pin.name)) return pin.direction === "in" ? "In" : "Out";
-  return humanizePropertyLabel(pin.name);
-}
+const scriptPinLabel = (pin: CatalogPin): string => docsPinLabel("script", pin);
 
 function docsPins(pins: readonly CatalogPin[], direction: "in" | "out", label: (pin: CatalogPin) => string): DocsPin[] {
   return pins.filter((pin) => pin.direction === direction).map((pin) => ({ label: label(pin), glyph: glyph(pin.type) }));

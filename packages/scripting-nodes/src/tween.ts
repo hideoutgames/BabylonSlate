@@ -27,9 +27,6 @@ function tweenNode(
   return {
     id: `tween.${id}`, title: `Tween ${title}`, category: "tween", latent: true,
     ...(target === renderTarget ? { targetClasses: SCENE_LAYER_ELEMENT_CLASSES } : {}),
-    description: target
-      ? "Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B."
-      : "Connect a writable variable Get to Target. Writes A to B over Duration seconds; Completed runs only after reaching B.",
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
       pin("execOut", "Completed", "out", EXEC),
