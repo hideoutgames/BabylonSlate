@@ -1,6 +1,6 @@
 # In-editor documentation
 
-The documentation site's pages are the editor's one source for node and pin descriptions.
+The documentation site ships inside the editor, and its pages are the editor's one source for node and pin descriptions.
 
 ## Node and pin descriptions
 
@@ -9,6 +9,15 @@ The documentation site's pages are the editor's one source for node and pin desc
 - **Parser**: [`docs-index.ts`](../../../packages/build-config/src/docs-index.ts) (`readDocsIndex`) reads every page under `docs/` into a `DocsIndex` ([`docs-index-format.ts`](../../../packages/build-config/src/docs-index-format.ts)): node pages keyed `<folder>/<node id>` (`docsNodeKey`: Class, Scene and Animation Graph nodes share the `script` reference, split into `class` and `animation` folders by `scriptGraphFolder`), `component:` and `asset:` frontmatter, and every other page's title and heading anchors.
 - **Delivery**: `docsIndexVitePlugin` ([`vite-docs-index.ts`](../../../packages/build-config/src/vite-docs-index.ts)) serves the index as `virtual:haptic-docs-index` to the editor build, the dev server (a changed page reloads the editor) and the Vitest projects. The editor imports it only through `loadDocumentationIndex` ([`documentation-index.ts`](../../../apps/editor/src/lib/documentation-index.ts)), after the editor route mounts; `apps/editor/src/boot-imports.test.ts` keeps it out of every static import.
 - **Hosts**: `DocumentationProvider` ([`documentation-provider.tsx`](../../../apps/editor/src/context/documentation-provider.tsx)) gives editor-kit's `DocumentationContext` a `DocumentationHost` ([`documentation.tsx`](../../../packages/editor-kit/src/documentation.tsx)). A graph editor names its node reference with `GraphEditor.documentation` ([`graph-documentation.ts`](../../../apps/editor/src/lib/graph-documentation.ts); Behaviour Tree cards read `data.classId`), and the node title, pin names, Add Node rows and their search, and the Particle Graph Inspector read their descriptions through it. Before the index loads they show none.
+
+## Bundled site
+
+- **Where**: the site is built for and served at `<editor base>docs/` (`/docs/` in dev and the apps, `/BabylonSlate/docs/` on Pages), same-origin with the editor, so it works offline on every host. `VITEPRESS_BASE` sets the site's base; its default is `/docs/`.
+- **Build**: [`build-site.mjs`](../../../apps/docs/scripts/build-site.mjs) (`pnpm --filter docs-site build`) builds the node previews, then the site, and records its base and an input fingerprint in `dist/.haptic-site.json`; the same inputs and base keep the last build. `docsSiteVitePlugin` ([`vite-docs-site.ts`](../../../apps/editor/vite-docs-site.ts)) runs it for the editor's base alongside every editor `vite build` (production, Pages and test builds) and copies the site into `dist/docs/` without the record. Verify's `static` job builds the site for the Pages base first so its production editor bundle reuses it; each e2e shard's test build builds it while the editor bundles.
+- **Dev**: the plugin serves `apps/docs/.vitepress/dist` at `/docs/`, resolving clean URLs (`page` → `page.html`, `dir/` → `dir/index.html`) and answering missing pages with the site's `404.html`. A site missing or built for another base answers 503 with the command that builds it.
+- **Size**: about 4,300 files, 86 MB raw and 16 MB gzipped (the HTML is two thirds of it: every page renders the whole sidebar). Native apps and the desktop app carry it in their renderer; exported games never do (the player is a separate build). `scripts/chunk-cycles.mjs` skips `docs/`, and the bundle budgets count only `assets/`.
+- **Desktop**: `rendererFile` resolves the site's clean URLs under `app://babylonslate/docs/`; those pages get `docsContentSecurityPolicy` (own scripts plus the inline theme scripts by hash, `frame-ancestors 'self'`), the editor's `frame-src` allows `'self'`, and `will-frame-navigate` lets subframes load only `isDocsUrl` pages besides Preview and billing. `externalOpenUrl` allows the published site and the repository's `blob/main` and `tree/main` pages the docs link to.
+- **Native**: Capacitor serves extensionless paths as the editor's `index.html`, so the editor always frames `.html` URLs.
 
 ## Migrating baked descriptions
 

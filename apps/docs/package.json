@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/node-previews.mjs && vitepress dev .",
-    "build": "node scripts/node-previews.mjs && vitepress build .",
+    "build": "node scripts/build-site.mjs",
     "preview": "vitepress preview .",
     "typecheck": "tsc --noEmit",
     "test": "node ../../scripts/run-tests.mjs unit apps/docs",

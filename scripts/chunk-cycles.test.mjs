@@ -80,6 +80,14 @@ test("top-level reads between chunks that do not form a cycle pass", async (t) =
   assert.deepEqual(faults, []);
 });
 
+test("the documentation site bundled at docs/ is a separate build and is left out", async (t) => {
+  const dir = await build(t, {});
+  await mkdir(join(dir, "docs", "assets"), { recursive: true });
+  await writeFile(join(dir, "docs", "assets", "render-a.js"), renderChunk);
+  await writeFile(join(dir, "docs", "assets", "editor-a.js"), 'import{a as Vn}from"./render-a.js";var Ms=class extends Vn{};export{Ms as t};');
+  assert.deepEqual(findChunkCycles([dir]), { cycles: [], faults: [] });
+});
+
 test("a missing build directory is an error, not a pass", () => {
   const result = spawnSync(process.execPath, [script, join(tmpdir(), "chunk-cycles-missing-build")], {
     encoding: "utf8",

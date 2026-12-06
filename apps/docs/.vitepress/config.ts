@@ -14,7 +14,8 @@ import type { NodePreviews } from "../src/node-previews/types";
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(appRoot, "../..");
-const rawBase = process.env.VITEPRESS_BASE ?? "/";
+// The editor serves the site at `<editor base>docs/` (apps/editor/vite-docs-site.ts); Pages at /BabylonSlate/docs/.
+const rawBase = process.env.VITEPRESS_BASE || "/docs/";
 const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
 
 // Written by scripts/node-previews.mjs, which the dev and build scripts run first.
