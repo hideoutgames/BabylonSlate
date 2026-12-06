@@ -27,6 +27,8 @@ export type ViewportTestHost = {
     commitMultiSelectGizmoNudge: () => Promise<boolean>;
     activeSceneMeshPosition: () => [number, number, number] | null;
     actorCanvasFraction: (actorId: string) => { x: number; y: number } | null;
+    /** The XY world bounds of what the actors draw (`EditorTools.visualBounds2D`), for a test to check a drawn size. */
+    visualBounds2D: (actorIds: readonly string[]) => { minX: number; minY: number; maxX: number; maxY: number } | null;
     /** The nested preview content the viewport draws (Switcher entries, list items): each generated actor, its texts and whether it has a mesh. */
     nestedPreviewActors: () => Array<{ id: string; classId: string; parentId: string | null; texts: string[]; drawn: boolean }>;
     sceneTexturePixels: () => Promise<unknown>;
@@ -383,6 +385,7 @@ export function installViewportTestHost({
       );
       return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
     },
+    visualBounds2D: (actorIds) => engineRef.current?.editor?.visualBounds2D(actorIds) ?? null,
     nestedPreviewActors: () => {
       const sync = engineRef.current?.editor?.sync;
       return (sync?.serializedScene()?.actors ?? []).filter((actor) => isSceneLayerPreviewActorId(actor.id)).map((actor) => ({

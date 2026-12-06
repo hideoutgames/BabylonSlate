@@ -145,6 +145,8 @@ export type PropertyRow =
       /** Axis labels; 2D mode hides the Z axis by passing two entries. */
       axes?: string[];
       mixedAxes?: boolean[];
+      /** Axes shown but not editable (something else sets them); `status` says why. */
+      disabledAxes?: boolean[];
       sensitivity?: number;
       onChange: (value: Vector3Value) => void;
       /** Optional per-axis edit; `onChange` still handles whole-row reset. */
@@ -662,7 +664,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
             accent={axis.toLowerCase() as "x" | "y" | "z"}
             sensitivity={row.sensitivity}
             unit={inlineUnit(row)}
-            disabled={row.disabled}
+            disabled={row.disabled || row.disabledAxes?.[index] === true}
             onChange={(next) => {
               if (linked) {
                 editLinked(index, next);

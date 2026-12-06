@@ -179,6 +179,28 @@ function parseText2DVerticalAlignment(
     : "center";
 }
 
+/**
+ * A 2D Text's Wrap Width or Wrap Height (pixels) in layer units, at the text's own scale 1: the one conversion that
+ * layout, the renderer, the transform box and the Inspector's Size share. `pixelsPerUnit` is the layer's (100 when unset).
+ */
+export function text2DWrapUnits(wrapPixels: number, pixelsPerUnit: number): number {
+  return wrapPixels / (pixelsPerUnit > 0 ? pixelsPerUnit : 100);
+}
+
+/** The Wrap Width or Wrap Height (pixels) of a text box `units` layer units across at its own scale 1. */
+export function text2DWrapPixels(units: number, pixelsPerUnit: number): number {
+  return units * (pixelsPerUnit > 0 ? pixelsPerUnit : 100);
+}
+
+/**
+ * The Wrap Width or Wrap Height (pixels, at least 1) that draws a 2D Text's box `drawnUnits` layer units across while
+ * the text is drawn at `scale` (its own times what it inherits): what the transform box and the Inspector's Size write.
+ */
+export function text2DWrapForDrawnSize(drawnUnits: number, scale: number, pixelsPerUnit: number): number {
+  const across = Math.abs(scale);
+  return Math.max(1, across > 0 ? text2DWrapPixels(drawnUnits / across, pixelsPerUnit) : 1);
+}
+
 export function parseText2DProperties(
   value: unknown,
   options: { rich?: boolean } = {},

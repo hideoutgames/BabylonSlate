@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { DockviewApi } from "dockview-react";
 import type { createAppSettingsStore } from "@haptic/vfs";
 import { captureAdaptiveDockviewLayout, isPhoneDockLayout } from "../shell/phone-dock-layout";
+import { dockLayoutFitsGrid } from "../shell/dock-host-size";
 import {
   documentSceneMode,
   hasSceneModes,
@@ -60,6 +61,16 @@ function dockOptionsForIndexed(
     sceneMode: hasSceneModes(kind) ? (sceneMode ?? "design") : undefined,
     sourceControlIntegrated: kind === "source-control" ? sourceControlIntegrated === true : undefined,
   };
+}
+
+/**
+ * The layout to save for a dock, or null when its windows overflow its grid:
+ * clamped to their minimum sizes, they hold no proportions, and the document
+ * keeps the layout it has (`dock-host-size.ts`).
+ */
+function captureLaidOutLayout(api: DockviewApi): Record<string, unknown> | null {
+  const layout = captureAdaptiveDockviewLayout(api);
+  return dockLayoutFitsGrid(layout) ? layout : null;
 }
 
 function findWindowDefinition(
@@ -138,8 +149,8 @@ export function useDocumentDockLayouts({
           const key = dockviewApiKey(id, mode);
           const api = dockviewApisRef.current.get(key);
           const beforeFocus = preFocusLayoutsRef.current.get(key);
-          if (api) {
-            const live = captureAdaptiveDockviewLayout(api);
+          const live = api ? captureLaidOutLayout(api) : null;
+          if (api && live) {
             layout[mode] = beforeFocus?.layout ?? live;
             if (beforeFocus) sceneFocusedLayoutsRef.current.set(key, api.toJSON() as unknown as Record<string, unknown>);
           } else if (beforeFocus) layout[mode] = beforeFocus.layout;
@@ -153,9 +164,8 @@ export function useDocumentDockLayouts({
         return;
       }
       const api = dockviewApisRef.current.get(id);
-      if (api) {
-        documentService.setLayout(id, captureAdaptiveDockviewLayout(api));
-      }
+      const live = api ? captureLaidOutLayout(api) : null;
+      if (live) documentService.setLayout(id, live);
     },
     [documentService],
   );

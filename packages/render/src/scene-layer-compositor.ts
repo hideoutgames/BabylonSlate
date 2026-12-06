@@ -1,5 +1,6 @@
 import { hasRenderTransform, renderLayoutWorldBounds, renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 import { activeRenderFrameCapture } from "./render-frame-report";
+import { OrthographicDepthFit } from "./ortho-depth-fit";
 import { CameraShakeView, type CameraShakeViewOffset } from "./camera-shake-view";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { overlayClipAllowsPoint } from "./overlay-layout-render";
@@ -36,7 +37,7 @@ import {
   type ScenePostProcessEntry,
   type MaterialParameterValue,
 } from "@haptic/core";
-import { installEngineDefaultMaterial } from "./default-material";
+import { installEngineDefaultMaterial, syncEngineDefaultMaterialEmission } from "./default-material";
 import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, type OverlayBatchWork } from "./overlay-draw-batcher";
 import { uploadSceneGlyphPages } from "./text2d-glyph-atlas";
 import { countLayerPhase, emptyLayerFrameStats, installLayerFrameCounters, type LayerFrameStats } from "./layer-frame-stats";
@@ -148,6 +149,8 @@ type LayerRecord = SceneLayerView & {
   probedReady: boolean;
   /** Play Camera Shake On Scene Layer: created with the layer's first shake. */
   shake: CameraShakeView | null;
+  /** Keeps the camera's near and far planes around the content, so Z-Order orders draws and never clips them. */
+  depth: OrthographicDepthFit;
   /** Its Post Processing Panels: created with the first list the runtime sends for it; null costs nothing. */
   panels: ScenePostProcessPanels | null;
 };
@@ -241,6 +244,9 @@ export class SceneLayerCompositor {
     const scene = this.ownScene(new Scene(this.engine));
     configureCutoutSorting(scene);
     installEngineDefaultMaterial(scene);
+    // Layers are unlit (no lights draw in them), so the default checker emits as it does in a 2D viewport: a
+    // material-less mesh shows the checker the layer's Unlit viewport tab shows, not black.
+    syncEngineDefaultMaterialEmission(scene, true);
     // HUD content is many small unlit draws: batched where the output cannot change (`overlay-draw-batcher.ts`).
     setSceneDrawBatching(scene, true);
     // Most of a HUD's meshes are hidden actor roots and disabled control parts: the mesh loop and the cull read only
@@ -278,6 +284,7 @@ export class SceneLayerCompositor {
       hudPose: null,
       view: null,
       shake: null,
+      depth: new OrthographicDepthFit(scene),
       panels: null,
       retirements: new PostProcessRetirement(),
       probedReady: false,
@@ -316,6 +323,7 @@ export class SceneLayerCompositor {
     layer.panels = null;
     layer.contentChanges?.release();
     layer.contentChanges = null;
+    layer.depth.dispose();
     this.retireLayerRenderer(layer);
     // Bounded cleanup reports stay separate from actual release: the Scene is
     // disposed only after every retired generation confirmed native release.
@@ -371,6 +379,14 @@ export class SceneLayerCompositor {
     if (!layer || (!offset && !layer.shake)) return;
     layer.shake ??= new CameraShakeView(layer.scene, () => layer.camera);
     layer.shake.set(offset);
+  }
+
+  /** Reorder a layer (`sceneLayerZOrder`): the next draw, pick and pointer walk take the layers in their new order. */
+  setZOrder(layerId: string, zOrder: number): void {
+    const layer = this.byId.get(layerId);
+    if (!layer || layer.zOrder === zOrder) return;
+    layer.zOrder = zOrder;
+    this.sortedCache = null;
   }
 
   /** Move, turn or zoom a layer's camera (`sceneLayerCamera`); the next pick and draw use it. */
@@ -617,6 +633,7 @@ export class SceneLayerCompositor {
         throw new PreparationTimedOut(`SceneLayer rendering preparation timed out after its ${SCENE_PREPARATION_CEILING_MS / 1000} s limit: its renderer kept being replaced.`);
       this.measureContent(layer, true);
       this.bindHudCamera(layer, true);
+      this.fitDepth(layer);
       const renderer = layer.renderer;
       const stack = this.stack;
       const passes = stack?.renderer;
@@ -718,6 +735,7 @@ export class SceneLayerCompositor {
       if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
       this.measureContent(record);
       this.bindHudCamera(record);
+      this.fitDepth(record);
       drawn += 1;
       draw(record.layerId, () => {
         record.scene.autoClear = false;
@@ -750,6 +768,7 @@ export class SceneLayerCompositor {
       if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
       this.measureContent(record);
       this.bindHudCamera(record);
+      this.fitDepth(record);
       attempted = true;
       draw(record.layerId, () => {
         record.scene.autoClear = !cleared;
@@ -874,6 +893,7 @@ export class SceneLayerCompositor {
       const layer = ordered[index]!;
       if (!this.isLayerReady(layer.layerId)) continue;
       this.bindHudCamera(layer);
+      this.fitDepth(layer);
       // The pointer is in pick space (render size x hardware scaling level), as `scene.pick` expects.
       const pickSize = pickBufferSize(layer.scene);
       const pickWorld = sceneLayerCanvasToLayer(canvasX, canvasY, pickSize.width, pickSize.height, layer.viewBounds, layer.cameraState);
@@ -1065,9 +1085,9 @@ export class SceneLayerCompositor {
    * orthographic bounds still match what the last bind wrote; Babylon
    * re-derives its view and projection when anything they read changes. A
    * mismatch, and create, resize, a camera change and preparation (force),
-   * rebind those fields and force both matrices. Nothing else is restored
-   * (target lock, near and far planes), as before; Babylon re-derives the up
-   * vector from the roll.
+   * rebind those fields and force both matrices. The near and far planes are
+   * the depth fit's (`fitDepth`), which also runs every frame; nothing else is
+   * restored (target lock); Babylon re-derives the up vector from the roll.
    */
   private bindHudCamera(layer: LayerRecord, force = false): void {
     if (!force && this.hudCameraIntact(layer)) return;
@@ -1088,6 +1108,7 @@ export class SceneLayerCompositor {
     layer.scene.activeCamera = layer.camera;
     this.applyOrtho(layer);
     layer.camera.getViewMatrix(true);
+    layer.depth.apply(layer.camera);
     layer.camera.getProjectionMatrix(true);
     // Scene.render establishes Babylon's floating-origin scene before uploading
     // the scene matrices. Updating them here would cache the previous world
@@ -1098,6 +1119,12 @@ export class SceneLayerCompositor {
       rotation: [rotation.x, rotation.y, rotation.z],
       quaternion: quaternion ? [quaternion.x, quaternion.y, quaternion.z, quaternion.w] : null,
     };
+  }
+
+  /** Widens the camera's depth planes to hold what the layer Scene now holds (`OrthographicDepthFit`). */
+  private fitDepth(layer: LayerRecord): void {
+    layer.depth.update();
+    layer.depth.apply(layer.camera);
   }
 
   private hudCameraIntact(layer: LayerRecord): boolean {

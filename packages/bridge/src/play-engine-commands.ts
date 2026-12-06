@@ -103,6 +103,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "sceneLayerPostProcessPanels",
   "scenePostProcess",
   "sceneLayerCamera",
+  "sceneLayerZOrder",
   "sceneCamera",
 ] as const satisfies readonly CommandMessage["type"][];
 

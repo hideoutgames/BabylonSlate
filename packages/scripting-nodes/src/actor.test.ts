@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   compileGraph,
+  drawsAsLatent,
+  EXEC,
   classRef,
   objectRef,
   TRANSFORM,
@@ -180,19 +182,55 @@ describe("actor nodes", () => {
     });
   });
 
+  it("keeps exactly Spawn Actor and Spawn Actor Deferred, waiting like latent nodes but drawn as functions", () => {
+    const spawns = actorNodes.filter((entry) => /spawn/i.test(entry.id) && entry.id !== "actor.finishDeferredSpawn");
+    expect(spawns.map((entry) => [entry.id, entry.title, entry.latent, entry.showAsFunction])).toEqual([
+      ["actor.spawn", "Spawn Actor", true, true],
+      ["actor.deferredSpawn", "Spawn Actor Deferred", true, true],
+    ]);
+    for (const entry of spawns) expect(drawsAsLatent(entry)).toBe(false);
+    expect(spawns.every((entry) => entry.searchAliases?.includes("spawn"))).toBe(true);
+  });
+
+  it("adds one input per Expose On Spawn row, by member id, labelled, typed and defaulted as the variable", () => {
+    const spawn = actorNodes.find((entry) => entry.id === "actor.spawn")!;
+    const pins = spawn.pins({
+      "default:classId": "Hero",
+      spawnVariables: [
+        { id: "var-label", name: "Label", typeId: "string", defaultValue: "none" },
+        { id: "classId", name: "Odd", typeId: "int", container: "array", defaultValue: [1] },
+        { name: "No Id", typeId: "bool" },
+      ],
+    });
+    expect(pins.filter((entry) => entry.direction === "in").map((entry) => [entry.id, entry.name, entry.type, entry.defaultValue])).toEqual([
+      ["execIn", "exec", EXEC, undefined],
+      ["classId", "classId", { kind: "classRef", classId: "Actor" }, undefined],
+      ["transform", "Transform", TRANSFORM, undefined],
+      ["var-label", "Label", { kind: "string" }, "none"],
+      // A member id that is a fixed pin id gets its own.
+      ["classId__arg", "Odd", { kind: "array", element: { kind: "int" } }, [1]],
+    ]);
+  });
+
   it.each([
-    ["actor.spawn", "spawnActorAsync", undefined],
-    ["actor.spawnBlocking", "spawnActorAsync", { blocking: true }],
-    ["actor.deferredSpawn", "beginDeferredSpawnActorAsync", undefined],
-    ["actor.deferredSpawnBlocking", "beginDeferredSpawnActorAsync", { blocking: true }],
-  ] as const)("compiles %s to ctx.%s with the authored transform and %o", async (typeId, call, options) => {
+    ["actor.spawn", "spawnActorAsync", undefined, {}],
+    ["actor.deferredSpawn", "beginDeferredSpawnActorAsync", undefined, {}],
+    ["actor.spawn", "spawnActorAsync", { Label: "Gold" }, {
+      spawnVariables: [{ id: "var-label", name: "Label", typeId: "string", defaultValue: "none" }, { id: "var-rank", name: "Rank", typeId: "int", defaultValue: 1 }],
+      "default:var-label": "Gold",
+    }],
+    ["actor.deferredSpawn", "beginDeferredSpawnActorAsync", { Label: "Gold" }, {
+      spawnVariables: [{ id: "var-label", name: "Label", typeId: "string", defaultValue: "none" }],
+      "default:var-label": "Gold",
+    }],
+  ] as const)("compiles %s to ctx.%s with the authored transform and the values %o", async (typeId, call, values, properties) => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "spawn", typeId, { "default:classId": "Child" }),
+        node(registry, "spawn", typeId, { "default:classId": "Child", ...properties }),
       ],
       edges: [
         {
@@ -207,7 +245,8 @@ describe("actor nodes", () => {
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
     const mod = loadModule(compiled.source);
     const calls: Array<{ call: string; args: unknown[] }> = [];
-    const record = (name: string) => async (...args: unknown[]) => {
+    // A prepared Class spawns at once: the call returns the actor, not a Promise.
+    const record = (name: string) => (...args: unknown[]) => {
       calls.push({ call: name, args });
       return { classId: args[0] };
     };
@@ -220,7 +259,7 @@ describe("actor nodes", () => {
       args: [
         "Child",
         { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
-        ...(options ? [options] : []),
+        ...(values ? [values] : []),
       ],
     }]);
   });

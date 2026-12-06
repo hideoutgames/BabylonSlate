@@ -99,6 +99,7 @@ import {
 import { collectFontAssetEntries, collectFontCssStacks, collectFontFacetypeBytes, collectFontMsdfPair, fontGuidsForSceneRepresentation } from "../lib/play-fonts";
 import { classAssetPaths, mergePluginEditorUtilityObjects } from "../lib/plugin-ui";
 import { persistableDocumentContent } from "../lib/scene-layer-document";
+import { sceneLayerAssetClassIds } from "../lib/scene-layer-script-graphs";
 import type { DocumentService, OpenDocument } from "./document-service";
 import type { StoredPlayDocument } from "./play-asset-sources";
 import {
@@ -334,6 +335,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     compileGraphDocuments(graphs, {
       ...EDITOR_PLAY_COMPILE,
       codeClasses: codeGraphCompileClasses(openCode.bundles, assets),
+      // As Play compiles them, so the warmed keys match.
+      spawnClassGraphs: collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }),
       inputAssets,
       globalEvents,
       dataAssets,
@@ -575,6 +578,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       : { bundles: [] as ScriptBundleEntry[] };
     return [...compileGraphDocuments(selected, {
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
+      spawnClassGraphs: collectClassGraphsForPalette({
+        assets,
+        openDocuments: documentService.getOpenDocumentsOrdered(),
+        classIdForPath: classIdForGraphPath,
+      }),
       transformScriptBody,
       inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
@@ -654,6 +662,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const knownClassIds = knownClassIdSet(parentOf, [
       ...Object.keys(classGraphs),
       ...sceneClassIds,
+      // A Scene Layer is a class whether or not it has a script: Create Scene Layer types its output with it.
+      ...sceneLayerAssetClassIds(assets),
       ...ownedClips.map((clip) => clip.classId),
       ...timelineScriptClassIds(timelineAssets),
     ]);
@@ -719,6 +729,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...compileGraphDocuments(documents, {
         // A Call of an `async` Code method waits for it.
         codeClasses: codeGraphCompileClasses(code.bundles, assets),
+        // Spawn nodes take the Expose On Spawn inputs of Classes Play loads on demand.
+        spawnClassGraphs: classGraphs,
         inputAssets,
         globalEvents,
         dataAssets,

@@ -121,6 +121,9 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
         ...(base as Row<"vector3">),
         mixed: mixedAxes.some(Boolean),
         mixedAxes,
+        ...(typed.some((row) => row.disabledAxes) ? {
+          disabledAxes: Array.from({ length: axisCount }, (_, axis) => typed.some((row) => row.disabledAxes?.[axis] === true)),
+        } : {}),
         onChange: (value: Vector3Value) => each((_, index) => typed[index]!.onChange(value)),
         onCommit: (value: Vector3Value) => each((_, index) => typed[index]!.onCommit?.(value)),
         onAxisChange: (axis: number, next: number) => each((_, index) => {

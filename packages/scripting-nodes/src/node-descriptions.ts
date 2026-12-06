@@ -95,10 +95,8 @@ export const NODE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "actor.attach": "Makes the actor a child that follows Parent.",
   "actor.attachToBone": "Makes the actor follow a bone of Target's model.",
   "actor.detach": "Removes the actor's parent.",
-  "actor.spawn": "Loads the Class without holding the game, then spawns.",
-  "actor.spawnBlocking": "Holds the game while the Class loads, then spawns.",
+  "actor.spawn": "Creates and starts an actor of Class; at once when the Class is already loaded.",
   "actor.deferredSpawn": "Creates the actor without starting it. Finish with Finish Deferred Spawn Actor.",
-  "actor.deferredSpawnBlocking": "Creates the actor without starting it. Finish with Finish Deferred Spawn Actor.",
   "actor.finishDeferredSpawn": "Starts a deferred actor and runs its Begin Play.",
   "component.get": "The first component of Class or a subclass.",
   "component.has": "True when Target has a component of Class or a subclass.",
@@ -111,6 +109,10 @@ export const NODE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   // Scene
   "scene.change": "Leaves the current Scene and loads another.",
   "scene-layer.clear": "Removes every Scene Layer and its actors.",
+  "scene-layer.getActorZOrder": "The actor's draw order in a 2D view. Higher draws in front.",
+  "scene-layer.setActorZOrder": "Sets the actor's draw order in a 2D view. Higher draws in front.",
+  "scene-layer.getSceneLayerZOrder": "The layer's order among the Scene Layers. Higher draws in front.",
+  "scene-layer.setSceneLayerZOrder": "Reorders the layer among the Scene Layers, with its pointer and focus order.",
   "gameInstance.getSceneLoadingProgress": "How far the main Scene has loaded, from 0 to 1.",
   "render-target.capture": "Requests one capture now.",
   // Input
