@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- carries the per-icon Bootstrap types into every program that compiles editor-kit (graph-ui, the docs).
 /// <reference path="./react-bootstrap-icons.d.ts" />
 import type { LucideIcon, LucideProps } from "lucide-react";
 import { createElement, forwardRef, type ComponentType } from "react";

@@ -307,7 +307,7 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
       {definition?.fields.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No Save Fields</EmptyTitle></EmptyHeader></Empty> : <TreeView
         nodes={fields.map((field) => ({
           id: field.id, label: field.name, depth: 0, hasChildren: false, expanded: false, renamable: !linked,
-          icon: field.container ? <PinShapeGlyph shape={field.container === "map" ? "map" : "list"} connected outlined={false} color={pinPickerColorVar(fieldPickerType(field))} size={12} /> : <TypeColorMark colorVar={pinPickerColorVar(fieldPickerType(field))} />,
+          icon: field.container ? <PinShapeGlyph shape={field.container === "map" ? "map" : "list"} connected color={pinPickerColorVar(fieldPickerType(field))} size={12} /> : <TypeColorMark colorVar={pinPickerColorVar(fieldPickerType(field))} />,
           preview: <span className="text-xs text-muted-foreground">{fieldTypeLabel(field)}</span>,
         }))}
         selectedId={selectedField?.id}
