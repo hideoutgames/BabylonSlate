@@ -82,3 +82,19 @@ export function useOnScreenKeyboardInset(): OnScreenKeyboardInset {
  * settled at a new size, so a code editor scrolls its caret back into view.
  */
 export const REVEAL_CARET_EVENT = "haptic:reveal-caret";
+
+/**
+ * The part of the layout viewport that is on screen, in client coordinates:
+ * the visual viewport where there is one, so a popup (a code editor's
+ * completion list) placed inside it stays above the on-screen keyboard.
+ */
+export function visibleViewportRect(): { left: number; top: number; right: number; bottom: number } {
+  const viewport = window.visualViewport;
+  if (!viewport) return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+  return {
+    left: viewport.offsetLeft,
+    top: viewport.offsetTop,
+    right: viewport.offsetLeft + viewport.width,
+    bottom: viewport.offsetTop + viewport.height,
+  };
+}

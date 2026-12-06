@@ -32,7 +32,7 @@ type AppearState = {
   /** Component events that occurred and run at this component's next reveal step, in order; null until the first. */
   events: QueuedEvent[] | null;
 };
-export const TEXT2D_APPEAR_OPERATIONS = ["triggerAppear", "play", "playReverse", "setAppearHidden", "setAppearRevealed"] as const;
+export const TEXT2D_APPEAR_OPERATIONS = ["play", "playFromStart", "playReverse", "setAppearHidden", "setAppearRevealed"] as const;
 export type Text2DAppearOperation = (typeof TEXT2D_APPEAR_OPERATIONS)[number];
 export const isText2DAppearOperation = (name: string): name is Text2DAppearOperation =>
   (TEXT2D_APPEAR_OPERATIONS as readonly string[]).includes(name);
@@ -181,7 +181,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
       this.noteRevealed(component);
       return;
     }
-    if (operation === "triggerAppear") state.progress = 0;
+    if (operation === "playFromStart") state.progress = 0;
     state.direction = operation === "playReverse" ? -1 : 1;
     if (state.direction === 1) {
       this.startSound(component, state);

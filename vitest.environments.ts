@@ -13,6 +13,7 @@ export const domLogicTests = [
   "apps/editor/src/lib/play-preview-aspect.test.ts",
   "apps/editor/src/lib/project-engine.test.ts",
   "apps/editor/src/lib/viewport-render-gate.test.ts",
+  "apps/editor/src/components/markup-completion.test.ts",
   "apps/editor/src/shell/phone-dock-layout.test.ts",
   "apps/editor/src/shell/dock-window-close.test.ts",
   "packages/graph-ui/src/graph-connect.test.ts",

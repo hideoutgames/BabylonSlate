@@ -29,7 +29,7 @@ import {
 } from "./windowed-list";
 
 /** Enter/Space on a listbox option — native buttons are not used so touch can pan. */
-export function commitPickerOptionKeyDown(
+function commitPickerOptionKeyDown(
   event: KeyboardEvent,
   commit: () => void,
 ): void {
