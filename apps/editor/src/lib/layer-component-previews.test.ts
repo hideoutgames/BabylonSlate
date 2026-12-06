@@ -4,12 +4,13 @@ import { layerComponentPreviews } from "./layer-component-previews";
 
 const layer = (id: string, properties: Record<string, unknown>): SerializedComponent => ({ id, classId: "LayerComponent", properties });
 const text: SerializedComponent = { id: "prefab-label", classId: "2DTextComponent", properties: { text: "Hi" } };
+const button: SerializedComponent = { id: "prefab-button", classId: "2DButtonComponent", properties: {} };
 
 describe("layerComponentPreviews", () => {
   const hud = { ...createDefaultSceneLayer(), name: "Hud", actors: [createActor("panel", "Panel", { classId: "SceneLayerActor" })] };
   hud.settings.canvas = { ...hud.settings.canvas, rootAnchor: "topLeft" };
   const sources = {
-    classOf: (classId: string) => classId === "Badge" ? { components: [text], properties: {}, switcher: false, name: "Badge" } : null,
+    classOf: (classId: string) => classId === "Badge" ? { components: [text, button], properties: {}, switcher: false, name: "Badge" } : null,
     layerDocument: (guid: string) => guid === "hud" ? hud : null,
   };
 
@@ -25,6 +26,8 @@ describe("layerComponentPreviews", () => {
     ]);
     // The Class's components stand in as actors, as its Prefab editor shows them.
     expect(entries[0]!.scene.actors.some((actor) => actor.components.some((component) => component.classId === "2DTextComponent"))).toBe(true);
+    // Its Button draws nothing of its own over the Class's surface, as in Play.
+    expect(entries[0]!.scene.actors.some((actor) => actor.components.some((component) => component.classId === "2DButtonComponent"))).toBe(false);
     expect(entries[1]!.scene.actors.map((actor) => actor.id)).toEqual(["panel"]);
     // Every previewed actor joins the asset collection under an id of its own.
     expect(contentActors.every((actor) => actor.id.startsWith("layerPreview:"))).toBe(true);

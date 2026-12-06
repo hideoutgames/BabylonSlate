@@ -1718,7 +1718,11 @@ function initializeEngine(
     : null;
   onRollback(() => editorSync?.dispose());
   const layerPreviews = editorSync && editorFeatures
-    ? editorFeatures.createLayerPreviews(engine, () => editorSync.meshAssets(), () => scheduler.invalidate("asset"))
+    ? editorFeatures.createLayerPreviews(engine, () => editorSync.meshAssets(), () => scheduler.invalidate("asset"), {
+        resolveMaterial: (guid, options) => binding.resolveMaterial?.(guid, options) ?? null,
+        releaseMaterialInstance: (key, guid) => binding.releaseMaterialInstance?.(key, guid),
+        validateMaterialParameter: (guid, name, value) => binding.validateMaterialParameter?.(guid, name, value) ?? false,
+      })
     : null;
   layerPreviewsRef.current = layerPreviews;
   onRollback(() => layerPreviews?.dispose());

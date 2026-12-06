@@ -172,6 +172,12 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     node.computeWorldMatrix(true);
     compositor.render();
     expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["hud"]);
+    // Loading while behind the camera: it still draws, looking away from its canvas, so its loading frame presents.
+    const drawn: string[] = [];
+    compositor.render(new Set(["near"]), (layerId, render) => { drawn.push(layerId); render(); });
+    expect(drawn).toEqual(["near", "hud"]);
+    expect(Math.abs(near.viewBounds.center[0])).toBeGreaterThanOrEqual(near.viewBounds.width * 2);
+    expect(compositor.pickHits(200, 200)).toEqual([]);
     compositor.setHost("near", host({ space: "world" }));
     expect(near.camera.outputRenderTarget).not.toBeNull();
   });

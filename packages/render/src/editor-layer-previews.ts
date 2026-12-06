@@ -14,7 +14,7 @@ import {
   type SceneLayerRect,
 } from "@haptic/core";
 import { createDepthTextureTarget } from "./depth-texture-target";
-import { EditorSceneSync } from "./editor-scene-sync";
+import { EditorSceneSync, type EditorSceneSyncOptions } from "./editor-scene-sync";
 import type { MeshAssetContext } from "./mesh-assets";
 import { pinFullRenderQuality } from "./render-settings";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -40,6 +40,9 @@ type Preview = {
   controller: AbortController | null;
 };
 
+/** The viewport's Material resolution, which each preview asks for its own Scene. */
+export type EditorLayerPreviewMaterials = Pick<EditorSceneSyncOptions, "resolveMaterial" | "releaseMaterialInstance" | "validateMaterialParameter">;
+
 /** The project 2D Pixels Per Unit when the viewport has not loaded its assets yet. */
 const DEFAULT_PIXELS_PER_UNIT = 100;
 
@@ -56,22 +59,22 @@ export class EditorLayerPreviews {
   private readonly onDrawn: () => void;
   private entries = new Map<string, EditorLayerPreviewEntry>();
   private disposed = false;
+  private readonly materials: EditorLayerPreviewMaterials;
 
-  constructor(engine: AbstractEngine, assets: () => MeshAssetContext | undefined, onDrawn: () => void) {
+  constructor(engine: AbstractEngine, assets: () => MeshAssetContext | undefined, onDrawn: () => void, materials: EditorLayerPreviewMaterials = {}) {
+    this.materials = materials;
     this.engine = engine;
     this.assets = assets;
     this.onDrawn = onDrawn;
   }
 
-  /** The sources the open document shows: new content is applied and drawn; sources no longer listed are released. */
+  /**
+   * The sources the open document shows: new content is applied and drawn. A preview whose source is not listed (yet:
+   * a closed Scene Layer still loading, or no longer) keeps its target, which components' meshes hold, until the view
+   * is disposed.
+   */
   set(entries: readonly EditorLayerPreviewEntry[]): void {
     this.entries = new Map(entries.map((entry) => [entry.key, entry]));
-    for (const [key, preview] of [...this.previews]) {
-      if (!this.entries.has(key)) {
-        this.previews.delete(key);
-        this.release(preview);
-      }
-    }
     for (const entry of this.entries.values()) {
       const preview = this.previews.get(entry.key);
       if (preview && preview.applied !== entry) this.apply(preview, entry);
@@ -134,7 +137,12 @@ export class EditorLayerPreviews {
     const target = createDepthTextureTarget(`layerPreview:${key}`, { width: Math.max(1, drawSize[0]), height: Math.max(1, drawSize[1]) }, scene);
     target.hasAlpha = true;
     camera.outputRenderTarget = target;
-    const sync = new EditorSceneSync(scene, undefined, { preparationPriority: "background" });
+    const { resolveMaterial, releaseMaterialInstance, validateMaterialParameter } = this.materials;
+    // Materials compile for the preview's own Scene, as the Scene Layer tab's do for its.
+    const sync = new EditorSceneSync(scene, undefined, {
+      preparationPriority: "background", releaseMaterialInstance, validateMaterialParameter,
+      ...(resolveMaterial ? { resolveMaterial: (guid: string, options?: Parameters<typeof resolveMaterial>[1]) => resolveMaterial(guid, { ...options, scene }) } : {}),
+    });
     return { key, scene, camera, sync, renderer: new SceneRenderCoordinator(scene), target, applied: null, drawn: false, applying: null, controller: null };
   }
 

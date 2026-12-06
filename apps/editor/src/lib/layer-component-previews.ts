@@ -8,7 +8,9 @@ import {
   parseLayerComponentProperties,
   sceneLayerToEditorScene,
   type SceneLayerPreviewClass,
+  isUIControl2DClass,
   type SerializedActor,
+  type SerializedComponent,
   type SerializedScene,
   type SerializedSceneLayer,
 } from "@haptic/core";
@@ -43,7 +45,7 @@ export function layerComponentPreviews(actors: readonly SerializedActor[], sourc
       let rootAnchor: LayerComponentPreview["rootAnchor"];
       if (source.kind === "class") {
         const cls = sources.classOf(source.classId);
-        if (cls) scene = previewSceneFor([...cls.components], "2d");
+        if (cls) scene = previewSceneFor(classPreviewComponents(cls.components), "2d");
       } else {
         const document = sources.layerDocument(source.assetGuid);
         if (document) {
@@ -61,4 +63,19 @@ export function layerComponentPreviews(actors: readonly SerializedActor[], sourc
     ...actor, id: `layerPreview:${entry.key}:${actor.id}`, parentId: null,
   })));
   return { entries: [...entries.values()], contentActors };
+}
+
+/** Components that draw a surface: a Button on an actor with one draws nothing of its own, in Play as in a Scene Layer. */
+const SURFACE_CLASS_IDS = new Set([
+  "2DMaterialComponent", "2DTextureComponent", "2DPanelComponent", "2DTextComponent", "2DRichTextComponent", "SpriteComponent", "MeshComponent",
+  "2DJoystickComponent", "2DPainterComponent",
+]);
+
+/**
+ * A Class's components for its preview. The Prefab preview stands each component in as its own actor, which would show
+ * a Button's stand-in plane; the Class's one instance draws its Button only when nothing else on it draws a surface.
+ */
+function classPreviewComponents(components: readonly SerializedComponent[]): SerializedComponent[] {
+  const surfaced = components.some((component) => SURFACE_CLASS_IDS.has(component.classId) || isUIControl2DClass(component.classId));
+  return surfaced ? components.filter((component) => component.classId !== "2DButtonComponent") : [...components];
 }

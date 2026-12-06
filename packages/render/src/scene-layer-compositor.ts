@@ -884,10 +884,13 @@ export class SceneLayerCompositor {
   /**
    * Places the Screen Layer Components for this frame: each one's view moves so its canvas shows where its node
    * projects through the world camera, at one design pixel per output design pixel; one behind the camera, past its Max
-   * Draw Distance, off the output or hidden draws nothing. The band orders them by Z-Order, then far to near.
+   * Draw Distance, off the output or hidden draws nothing. The band orders them by Z-Order, then far to near. One that
+   * is loading but not shown still draws once, looking away from its canvas, so its loading presentation completes and
+   * its shaders are ready when it shows.
    */
-  private placeScreenHosts(): void {
+  private placeScreenHosts(presentingLayers: ReadonlySet<string>): void {
     const band: LayerRecord[] = [];
+    const parked: LayerRecord[] = [];
     const camera = this.worldCamera();
     const view = camera ? captureDrawnCameraView(camera, -1) : null;
     const output = { width: this.outputWidth, height: this.outputHeight };
@@ -897,9 +900,17 @@ export class SceneLayerCompositor {
       host.shown = false;
       const props = host.props;
       const node = props.ownerSlotId === null ? null : this.hostNode(props.ownerSlotId, props.componentId) ?? null;
-      if (!view || !node || node.isDisposed() || !node.isEnabled() || !props.visible) continue;
-      const placed = layerHostScreenView(this.layerView(record), record.canvas, props, nodeWorldPose(node).position, view, output);
-      if (!placed) continue;
+      const placed = !view || !node || node.isDisposed() || !node.isEnabled() || !props.visible
+        ? null
+        : layerHostScreenView(this.layerView(record), record.canvas, props, nodeWorldPose(node).position, view, output);
+      if (!placed) {
+        if (!presentingLayers.has(record.layerId)) continue;
+        const home = this.layerView(record);
+        record.viewBounds = { ...home, center: [home.center[0] + home.width * 4, home.center[1]] };
+        this.bindHudCamera(record, true);
+        parked.push(record);
+        continue;
+      }
       host.shown = true;
       host.distance = placed.distance;
       const moved = !sameRect(placed.view, record.viewBounds);
@@ -909,7 +920,7 @@ export class SceneLayerCompositor {
     }
     band.sort((a, b) => a.host!.props.zOrder - b.host!.props.zOrder || b.host!.distance - a.host!.distance ||
       (a.layerId < b.layerId ? -1 : a.layerId > b.layerId ? 1 : 0));
-    this.screenBand = band;
+    this.screenBand = [...parked, ...band];
   }
 
   /**
@@ -983,7 +994,7 @@ export class SceneLayerCompositor {
     try {
       countLayerPhase(this.engine, stats, () => {
         this.resize();
-        this.placeScreenHosts();
+        this.placeScreenHosts(presentingLayers);
         this.heldDrawn = false;
         // With no layer left, an ended stack's last composite has nothing to stand in for.
         if (this.byId.size === 0) this.releaseHeld();

@@ -59,7 +59,7 @@ function layerPanel(overlayMaterial: string, font: string): SerializedSceneLayer
       components: [comp("ft-layer-panel-backdrop-material", "2DMaterialComponent", { materialGuid: overlayMaterial, tint: [0.1, 0.16, 0.3, 0.92] }, undefined, { physicsWorld: "2d" })],
     }),
     createActor("ft-layer-panel-title", "Title", { classId: "SceneLayerActor", transform: identitySerializedTransform(),
-      components: [text("ft-layer-panel-title-text", "Scene Layer Source", 28, 0.3)] }),
+      components: [text("ft-layer-panel-title-text", "Scene Layer Source", 24, 0.3)] }),
     createActor("ft-layer-panel-caption", "Caption", { classId: "SceneLayerActor", transform: identitySerializedTransform(),
       components: [text("ft-layer-panel-caption-text", "Layer Component", 18, -0.3)] }),
   ];

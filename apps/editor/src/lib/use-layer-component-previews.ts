@@ -37,7 +37,10 @@ export function useLayerComponentPreviews(actors: readonly SerializedActor[] | n
   const [loaded, setLoaded] = useState<ReadonlyMap<string, SerializedSceneLayer | null>>(new Map());
   const loading = useRef(new Set<string>());
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   // A save or a new asset may change what a closed Scene Layer holds: load again.
   useEffect(() => {
     loading.current.clear();
