@@ -256,6 +256,23 @@ describe("switching material domain", () => {
     expect(back.edges.map((edge) => edge.id)).toEqual(["e-color-output"]);
   });
 
+  it("puts a replaced output node where the old one was, without the old one's wires", () => {
+    const doc = createDefaultMaterialDocument("Badge");
+    doc.nodes = doc.nodes.map((node) => node.id === "output" ? { ...node, position: { x: 980, y: -40 } } : node);
+    doc.nodes.push({ id: "sample", type: "texture.sample", position: { x: 340, y: 0 }, properties: {} });
+
+    const ui = setMaterialDomain(doc, "ui");
+    expect(ui.nodes.filter((node) => node.type === "output.ui")).toEqual([
+      { id: "output", type: "output.ui", position: { x: 980, y: -40 }, properties: {} },
+    ]);
+    expect(ui.edges).toEqual([]);
+
+    const particle = setMaterialDomain(ui, "particle");
+    expect(particle.nodes.find((node) => node.type === "output.particle")).toMatchObject({ id: "output", position: { x: 980, y: -40 } });
+    // Particle Color goes 400 left of the leftmost kept node (the sample; the untouched Base Color seed is dropped), level with the output.
+    expect(particle.nodes.find((node) => node.type === "input.particleColor")!.position).toEqual({ x: -60, y: -40 });
+  });
+
   it("keeps Multiply in every domain with blend modes, Text's blending ones included", () => {
     for (const domain of ["surface", "landscape", "decal"] as const) {
       expect(normalizeMaterialDocument({ ...createDefaultMaterialDocument("M", domain), blendMode: "multiply" }).blendMode, domain).toBe("multiply");

@@ -406,6 +406,11 @@ export function setMaterialDomain(
     }
     return (definition.domains ? definition.domains.includes(domain) || (domain === "landscape" && definition.domains.includes("surface")) : true) ? [node] : [];
   });
+  // A replaced terminal's successor takes its place (and id), so it never lands on the nodes around it.
+  const replaced = keepsTerminal || retypesTerminal ? undefined : doc.nodes.find((node) => node.type === previousTerminal);
+  if (replaced && !kept.some((node) => node.type === terminalType)) {
+    kept.push({ id: replaced.id, type: terminalType, position: { ...replaced.position }, properties: {} });
+  }
   const keptIds = new Set(kept.map((node) => node.id));
   const retyped = new Set(retypesTerminal ? kept.filter((node) => node.type === terminalType).map((node) => node.id) : []);
   // Text and User Interface force unlit, translucent and two-sided, so those
@@ -422,7 +427,7 @@ export function setMaterialDomain(
     nodes: kept,
     edges: doc.edges.filter(
       (edge) =>
-        keptIds.has(edge.sourceNodeId) && keptIds.has(edge.targetNodeId) &&
+        keptIds.has(edge.sourceNodeId) && keptIds.has(edge.targetNodeId) && edge.targetNodeId !== replaced?.id &&
         (!retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId)),
     ),
   });
