@@ -13,7 +13,7 @@ import {
   type GraphPinDrop,
   type PaletteNode,
 } from "@haptic/graph-ui";
-import { formatEventMemberName, PanelFrame, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
+import { formatEventMemberName, PanelFrame, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
 import { isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import { variableTypeFromPinType, type PinType } from "@haptic/scripting";
 import { parseAnimGraphDocument } from "@haptic/anim-graph";
@@ -52,6 +52,7 @@ import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
 import {
   DEFAULT_FUNCTION_PINS,
   addClassMember,
+  addSuperNode,
   adoptBoundEventSignatures,
   canRenameCustomEvent,
   convertVariableGetNode,
@@ -60,6 +61,7 @@ import {
   dispatcherEventPins,
   freeDispatcherEventName,
   functionLibraryShowsEventGraphEmpty,
+  superNodeAvailability,
   variableGetConversion,
 } from "../lib/class-members";
 import { createEventCandidates, createEventPickData } from "../lib/create-event-members";
@@ -846,6 +848,12 @@ export function GraphPanel(
     }),
     [breakpointLabel, classId, runGraphId, watchAsset],
   );
+  // Add Super Node reads the Class's parent and its ancestors' custom events; a locked canvas offers none.
+  const editorReadOnly = useEditorReadOnly();
+  const superNodeOptions = useMemo(
+    () => ({ parentClass, parentOf, parentGraphs: otherClassGraphs, assetType: indexed?.header.type, graph: graphContent ?? undefined }),
+    [graphContent, indexed?.header.type, otherClassGraphs, parentClass, parentOf],
+  );
   // The canvas commit, for node menu actions that replace nodes (declared below the menu).
   const commitConversionRef = useRef<((next: SerializedGraph) => void) | null>(null);
   const contextMenuItemsForNode = useCallback(
@@ -858,6 +866,33 @@ export function GraphPanel(
       const items: NestedMenuItem[] = graphContent && canRenameCustomEvent(graphContent, nodeId)
         ? [{ id: "rename-event", label: "Rename Event", shortcut: renameChord, onSelect: () => renameEvent(nodeId) }]
         : [];
+      // Add Super Node: the event's Call Parent node, offered only where it can work and disabled once it is there.
+      const superNode = graphContent && doc && !activeFunctionId && !editorReadOnly
+        ? superNodeAvailability(graphContent, nodeId, superNodeOptions)
+        : null;
+      if (superNode && graphContent && doc) {
+        items.push({
+          id: "add-super-node",
+          label: "Add Super Node",
+          testId: "graph-add-super-node",
+          disabled: superNode === "present",
+          onSelect: () => {
+            const added = addSuperNode(graphContent, nodeId, superNodeOptions);
+            if (!added) return;
+            applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, added.graph));
+            // Select and frame the new node, as the Class panel does for an event it adds.
+            setSelectedNodeIds([added.callNodeId]);
+            setFocusDiagnostic({
+              severity: "info",
+              code: "add-super-node",
+              message: String(added.graph.nodes.find((entry) => entry.id === added.callNodeId)?.data.title ?? ""),
+              assetGuid: doc.ref.path ?? documentId,
+              graphId: documentId,
+              nodeId: added.callNodeId,
+            });
+          },
+        });
+      }
       const { nodes, edges } = latestGraph.current;
       const node = nodes.find((candidate) => candidate.id === nodeId);
       const conversion = graphContent && doc
@@ -893,8 +928,9 @@ export function GraphPanel(
       // The canvas adds the breakpoint items for the whole selection.
       return withExtensions(items);
     },
-    [activeFunctionId, doc, documentActions, documentId, graphContent, nodeExtensionItems, pinWatch, renameChord,
-      renameEvent, selectedNodeIds, watchAsset, watchStore],
+    [activeFunctionId, doc, documentActions, documentId, editorReadOnly, graphContent, nodeExtensionItems, pinWatch,
+      renameChord, renameEvent, selectedNodeIds, setFocusDiagnostic, setSelectedNodeIds, superNodeOptions, watchAsset,
+      watchStore],
   );
 
   // In a function graph, a wire dropped on the Input or Output node's body adds a pin of its type.
