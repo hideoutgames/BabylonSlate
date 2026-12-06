@@ -318,8 +318,9 @@ export function createPlayMesh(
   // A part carries its own Shading Mode; the slot's single visual, the command's.
   const shadingMode = (meshName === undefined ? binding?.meshSorting.get(slotId)?.shadingMode : illuminationPart?.shadingMode) ?? "2d";
   if (meshKind === "dynamicRuntimeMesh") return finishPlayWorldMesh(createDynamicRuntimeMesh(scene, name, dynamicMesh));
-  // A layout container and a Post Processing Panel draw nothing themselves: an empty node carries the actor's pose.
-  if (meshKind === "2dlayout" || meshKind === "2dpostprocesspanel") {
+  // A layout container, a Post Processing Panel and a Layer Component draw nothing themselves: an empty node carries
+  // the pose (a Layer Component's quad, which the compositor owns, hangs from it).
+  if (meshKind === "2dlayout" || meshKind === "2dpostprocesspanel" || meshKind === "layercomponent") {
     const mesh = new Mesh(name, scene);
     mesh.isPickable = false;
     return mesh;

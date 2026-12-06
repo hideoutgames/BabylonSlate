@@ -1486,7 +1486,13 @@ export type CommandMessage =
       };
       /** The instance's Layer Camera pose at creation (the asset's Camera Location); absent is the default pose. */
       camera?: LayerCameraState;
+      /** A Layer Component's hosted layer: how and where the renderer shows it, instead of over the world as a HUD layer. */
+      host?: import("@haptic/core").LayerComponentHost;
     }
+  /** A hosted layer's Layer Component changed what or where it shows (a property, visibility or the owner's slot). */
+  | { type: "sceneLayerHost"; layerId: string; host: import("@haptic/core").LayerComponentHost }
+  /** Request Redraw: a World Layer Component's canvas draws again on the next frame, Manual Redraw or not. */
+  | { type: "layerComponentRedraw"; layerId: string }
   | { type: "sceneLayerRemove"; layerId: string }
   | { type: "sceneLayerClear" }
   | { type: "sceneLayerLayout"; layerId: string; entries: Array<import("@haptic/core").OverlayLayoutEntry & { slotId: number; transform?: import("@haptic/core").SerializedTransform }> }

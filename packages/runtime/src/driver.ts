@@ -1,3 +1,4 @@
+import type { LayerComponents } from "./layer-components";
 import type { SimulationSceneCaptureResult } from "./simulation-scene-capture";
 import type { SimulationSession } from "./simulation-session";
 import type { RuntimeInspectorService } from "./runtime-inspector-service";
@@ -146,6 +147,7 @@ import {
   createActorRealization,
   createAdmission,
   createBoundaries,
+  createLayerComponents,
   createLayers,
   createOverlay,
   createSceneRealizer,
@@ -399,6 +401,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly uiControls: UIControls2DRuntime;
   readonly overlay: SceneLayerOverlay;
   readonly layers: SceneLayers;
+  readonly layerComponents: LayerComponents;
   readonly dataCatalog: RuntimeDataCatalog;
   /** Curve assets of the current sources, by guid; absent means not loaded. */
   readonly curveCatalog = new Map<string, CurveAssetCatalogEntry>();
@@ -570,6 +573,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.uiControls = createUIControls(this);
     this.overlay = createOverlay(this, options);
     this.layers = createLayers(this, options);
+    this.layerComponents = createLayerComponents(this);
 
     // 6. World input.
     this.worldInput = createRuntimeInput(this);
@@ -697,7 +701,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   removeSceneLayer(layerGuid: string): void {
-    this.layers.remove(layerGuid);
+    this.layers.removeScripted(layerGuid);
   }
 
   clearSceneLayers(): void {
@@ -1282,6 +1286,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     // Dispose.
     this.admission.clear();
     this.layers.clear();
+    this.layerComponents.clear();
     this.boundaries.dispose();
     this.subsystems.dispose();
   }

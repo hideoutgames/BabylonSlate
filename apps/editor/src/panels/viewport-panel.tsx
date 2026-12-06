@@ -74,6 +74,7 @@ import {
 import { useViewportEditorSync } from "./use-viewport-editor-sync";
 import { useNestedPreviewExpander } from "../lib/use-scene-layer-nested-preview";
 import { sceneWithNestedPreview } from "../lib/scene-layer-nested-preview";
+import { useLayerComponentPreviews } from "../lib/use-layer-component-previews";
 import { useOpenClassAsset } from "../lib/use-open-class-asset";
 import {
   installViewportTestHost,
@@ -287,8 +288,12 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const openNestedClass = useOpenClassAsset();
   const openNestedClassRef = useRef(openNestedClass);
   openNestedClassRef.current = openNestedClass;
-  const contentScene = useMemo(() => scene && nestedPreview && nestedPreview.generated.length > 0
-    ? { ...scene, actors: [...scene.actors, ...nestedPreview.generated] } : scene, [scene, nestedPreview]);
+  // Layer Components preview their sources' content on their quads; its actors join the asset collection only.
+  const layerPreviews = useLayerComponentPreviews(overlayTransformBox ? null : scene?.actors);
+  const contentScene = useMemo(() => {
+    const extra = [...(nestedPreview?.generated ?? []), ...(layerPreviews?.contentActors ?? [])];
+    return scene && extra.length > 0 ? { ...scene, actors: [...scene.actors, ...extra] } : scene;
+  }, [scene, nestedPreview, layerPreviews]);
   const brushStateRef = useRef<SceneBrushState | null>(null);
   const group = scene?.settings.foliageGroups?.find((entry) => entry.id === sceneTools.groupId);
   brushStateRef.current = {
@@ -583,6 +588,9 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   });
 
   useViewportEditorSync({ engineRef, engineEpoch, scene, sceneMode, audioLibrary });
+  useEffect(() => {
+    engineRef.current?.editor?.setLayerPreviews(layerPreviews?.entries ?? []);
+  }, [engineEpoch, layerPreviews, sceneReady]);
 
   // Scrubbing and playback re-apply the preview without React state, so the pose path keeps up.
   const previewRef = useRef({ editorScene, timelineClip, timelineUnkeyed, sceneReady });

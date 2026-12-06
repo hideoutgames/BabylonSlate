@@ -157,6 +157,8 @@ const COMPONENT_ASSET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "2DPanelComponent": ["textureGuid", "materialGuid"],
   // Shipped whether the panel is enabled or not: a script can switch it on.
   "2DPostProcessingPanelComponent": ["materialGuid"],
+  // The Scene Layer asset it shows; its Class source is added below as a Class.
+  LayerComponent: ["layerAssetGuid"],
   "2DTextComponent": ["fontAssetGuid", "materialGuid"],
   "2DRichTextComponent": ["fontAssetGuid", "materialGuid", "appearSoundAssetGuid"],
   "2DJoystickComponent": ["backgroundMaterialGuid", "joystickMaterialGuid", "backgroundTextureGuid", "joystickTextureGuid"],
@@ -345,6 +347,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
       // A Virtualized List or Grid creates its item Class as it lays out, so it loads with its owner.
       if (lineage.has("2DVirtualizedListComponent") || lineage.has("2DVirtualizedGridComponent")) addClass(properties.itemClassId);
+      // A Layer Component spawns its Scene Layer Actor Class with its owner.
+      if (lineage.has("LayerComponent")) addClass(properties.layerActorClassId);
       materialParameters(properties.materialParameters);
       materialParameters(properties.parameterOverrides);
       // Scene-owned private values follow only the current assignment. Stale

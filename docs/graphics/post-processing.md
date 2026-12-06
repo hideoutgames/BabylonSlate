@@ -104,7 +104,7 @@ Passes run from top to bottom. If a pass needs a buffer the device cannot provid
 
 ## Scene Layer passes
 
-Scene Layers draw after the world and its post-processing, so a scene's passes never touch them. To post-process the HUD, open **Project Settings > Rendering > Scene Layer Post-Processing** (or the **Inspector** of any Scene Layer, which shows the same list) and add passes there. Every layer draws into one image, the passes run over it once, and the result is blended over the world. These passes always run at full resolution. See [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing).
+Scene Layers draw after the world and its post-processing, so a scene's passes never touch them (a [Layer Component](../components/layer-component.md) in World space draws on a panel in the world, which they do). To post-process the HUD, open **Project Settings > Rendering > Scene Layer Post-Processing** (or the **Inspector** of any Scene Layer, which shows the same list) and add passes there. Every layer draws into one image, the passes run over it once, and the result is blended over the world. These passes always run at full resolution. See [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing).
 
 To post-process only part of a layer, add a [Post Processing Panel](../components/post-processing-panel.md) and give it a post-process Material. The Material runs over the actors under the panel, cut to its rectangle, and the Scene Layer passes still run over the whole result afterwards.
 

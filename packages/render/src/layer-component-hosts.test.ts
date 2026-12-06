@@ -1,0 +1,238 @@
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Scene } from "@babylonjs/core/scene";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseLayerComponentProperties, type CameraView, type LayerComponentHost } from "@haptic/core";
+import { isTargetedLayerScene } from "./layer-composite";
+import { layerHostScreenView } from "./layer-component-hosts";
+import { SceneLayerCompositor } from "./scene-layer-compositor";
+import { SceneRenderCoordinator } from "./scene-render-coordinator";
+import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+
+
+const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
+/** Perspective at the origin looking along +Z, 90° vertical field of view, square. */
+const VIEW: CameraView = {
+  position: { x: 0, y: 0, z: 0 }, rotation: IDENTITY, projection: "perspective",
+  scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0, near: 0.1, far: 1000,
+};
+
+function host(overrides: Partial<LayerComponentHost> = {}): LayerComponentHost {
+  const { layerActorClassId: _c, layerAssetGuid: _a, ...display } = parseLayerComponentProperties({ drawSize: [200, 100] });
+  void _c; void _a;
+  return { ...display, componentId: "layer", ownerActorGuid: "sign", ownerSlotId: 3, visible: true, ...overrides };
+}
+
+/** The hosted canvas of 200 × 100 design pixels at 100 pixels per unit, Root Center. */
+const CANVAS = { width: 2, height: 1, center: [0, 0] as const };
+
+describe("layerHostScreenView", () => {
+  // The output is 400 × 400 pixels, which the view spans as 4 × 4 layer units (100 pixels per unit).
+  const base = { width: 4, height: 4, center: [0, 0] as const };
+  const output = { width: 400, height: 400 };
+
+  it("moves the view so the canvas's pivot shows at the node's projection, on whole pixels", () => {
+    // (1, 0.5, 5) projects 0.2 right and 0.1 up of the centre: pixel (240, 180).
+    const placed = layerHostScreenView(base, CANVAS, host(), { x: 1, y: 0.5, z: 5 }, VIEW, output)!;
+    // Centre pivot: the canvas (200 × 100 px) has its top left at (140, 130), so layer (-1, 0.5) shows there.
+    const leftEdge = placed.view.center[0] + (140 / 400 - 0.5) * base.width;
+    const topEdge = placed.view.center[1] + (0.5 - 130 / 400) * base.height;
+    expect(leftEdge).toBeCloseTo(-1);
+    expect(topEdge).toBeCloseTo(0.5);
+    expect(placed.distance).toBeCloseTo(Math.hypot(1, 0.5, 5));
+  });
+
+  it("puts a bottom-centre pivot on the projection and rounds a fractional placement", () => {
+    const placed = layerHostScreenView(base, CANVAS, host({ pivot: [0.5, 1] }), { x: 0.0123, y: 0, z: 5 }, VIEW, output)!;
+    // The projection is x 200.49: the canvas's left edge rounds to 100, its bottom sits on y 200.
+    expect(placed.view.center[0] + (100 / 400 - 0.5) * base.width).toBeCloseTo(-1);
+    expect(placed.view.center[1] + (0.5 - 100 / 400) * base.height).toBeCloseTo(0.5);
+  });
+
+  it("shows nothing behind the camera, past Max Draw Distance or wholly off the output", () => {
+    expect(layerHostScreenView(base, CANVAS, host(), { x: 0, y: 0, z: -5 }, VIEW, output)).toBeNull();
+    expect(layerHostScreenView(base, CANVAS, host({ maxDrawDistance: 4 }), { x: 0, y: 0, z: 5 }, VIEW, output)).toBeNull();
+    expect(layerHostScreenView(base, CANVAS, host(), { x: 50, y: 0, z: 5 }, VIEW, output)).toBeNull();
+  });
+});
+
+describe("SceneLayerCompositor Layer Component hosts", () => {
+  const engines: NullEngine[] = [];
+  afterEach(() => {
+    while (engines.length) engines.pop()?.dispose();
+    vi.restoreAllMocks();
+  });
+
+  function compositorWithWorld(nodePosition = new Vector3(0, 0, 5)) {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    engines.push(engine);
+    // The frame graph's own draw is not under test: a layer render that draws.
+    vi.spyOn(SceneRenderCoordinator.prototype, "render").mockReturnValue({ path: "frameGraph", rendered: true, readyForPresentation: true });
+    // A null engine has no context to build mip chains in.
+    const mips = vi.spyOn(engine as unknown as { generateMipmaps: (texture: unknown) => void }, "generateMipmaps").mockImplementation(() => {});
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(400);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(400);
+    const worldScene = new Scene(engine);
+    const camera = new UniversalCamera("world", Vector3.Zero(), worldScene);
+    camera.fov = Math.PI / 2;
+    camera.setTarget(new Vector3(0, 0, 1));
+    worldScene.activeCamera = camera;
+    const node = new Mesh("actor-3", worldScene);
+    node.position.copyFrom(nodePosition);
+    node.computeWorldMatrix(true);
+    const nodes = new Map<number, Mesh>([[3, node]]);
+    const compositor = new SceneLayerCompositor({
+      engine, worldScene, worldCamera: () => camera, hostNode: (slotId, componentId) => componentId === "layer" ? nodes.get(slotId) ?? null : null,
+      screen: () => ({ width: 4, height: 4 }),
+    });
+    const create = (layerId: string, props: LayerComponentHost) => compositor.create({
+      type: "sceneLayerCreate", layerId, assetGuid: "", zOrder: 0, ownerSceneGuid: null,
+      canvas: { design: { sizeMode: "custom", customSizePx: { width: props.drawSize[0], height: props.drawSize[1] }, rootAnchor: "center", scaling: "truePixelSize" },
+        rect: { width: props.drawSize[0] / 100, height: props.drawSize[1] / 100, center: [0, 0] } },
+      host: props,
+    });
+    return { engine, worldScene, camera, node, nodes, compositor, create, mips };
+  }
+
+  it("draws a World host into its own target, never in the layer pass, and shows its quad in the world once drawn", () => {
+    const { compositor, create, worldScene, mips } = compositorWithWorld();
+    const layer = create("sign", host());
+    expect(layer.camera.outputRenderTarget).not.toBeNull();
+    expect(layer.camera.outputRenderTarget!.getSize()).toEqual({ width: 200, height: 100 });
+    expect(isTargetedLayerScene(layer.scene)).toBe(true);
+    // Its view is its canvas: the target shows exactly the Draw Size.
+    expect(layer.viewBounds).toEqual({ width: 2, height: 1, center: [0, 0] });
+    expect(compositor.sortedLayers()).toEqual([]);
+    const quad = () => worldScene.getMeshByName("layerComponentQuad:sign")!;
+    compositor.beforeWorld(new Set(), () => {});
+    expect(quad().isEnabled()).toBe(false);
+    compositor.beforeWorld();
+    expect(compositor.worldHostDrawCount).toBe(1);
+    expect(mips).toHaveBeenCalledTimes(1);
+    expect(quad().isEnabled()).toBe(true);
+    // Draw Size over Pixels Per Unit, at the node.
+    expect(quad().scaling.x).toBeCloseTo(2);
+    expect(quad().scaling.y).toBeCloseTo(1);
+    expect(quad().position.z).toBeCloseTo(5);
+    expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["sign"]);
+  });
+
+  it("draws a World host's target at the texels per design pixel Scene Layers draw on screen", () => {
+    const ratio = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+    (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 2;
+    try {
+      const { create } = compositorWithWorld();
+      // Draw Size 200 × 100 on a 2x display: its glyphs rasterize at 2 texels per pixel, and so does its target.
+      expect(create("sign", host()).camera.outputRenderTarget!.getSize()).toEqual({ width: 400, height: 200 });
+    } finally {
+      if (ratio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
+      else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = ratio;
+    }
+  });
+
+  it("redraws at its Update Rate only while seen, and with Manual Redraw only on request", () => {
+    const { compositor, create, camera } = compositorWithWorld();
+    create("sign", host({ updateRate: "every2ndFrame" }));
+    compositor.beforeWorld();
+    const draws = () => { compositor.beforeWorld(); return compositor.worldHostDrawCount; };
+    expect([draws(), draws(), draws()]).toEqual([0, 1, 0]);
+    // Turned away (as a frame's render would have updated its matrices): the quad is out of view.
+    camera.setTarget(new Vector3(0, 0, -1));
+    expect([draws(), draws(), draws()]).toEqual([0, 0, 0]);
+    camera.setTarget(new Vector3(0, 0, 1));
+    compositor.setHost("sign", host({ manualRedraw: true }));
+    expect(draws()).toBe(1);
+    expect([draws(), draws()]).toEqual([0, 0]);
+    compositor.requestRedraw("sign");
+    expect(draws()).toBe(1);
+  });
+
+  it("hits a World host's button through its quad, unless nearer world geometry hides it", () => {
+    const { compositor, create, worldScene } = compositorWithWorld();
+    const layer = create("sign", host());
+    compositor.beforeWorld();
+    const button = MeshBuilder.CreatePlane("actor-7", { width: 0.5, height: 0.5 }, layer.scene);
+    button.isPickable = true;
+    button.metadata = { overlayActorGuid: "button", overlayHitTest: "block", overlayHasButton: true };
+    button.computeWorldMatrix(true);
+    // The quad is 2 × 1 units at depth 5 in a 90° view of 400 pixels: its centre is the output's centre.
+    expect(compositor.pickHits(200, 200)).toEqual([{ layerId: "sign", actorGuid: "button", hitTest: "block", hasButton: true }]);
+    // The quad's right half: nothing there.
+    expect(compositor.pickHits(250, 200)).toEqual([]);
+    const wall = MeshBuilder.CreateBox("wall", { size: 1 }, worldScene);
+    // As Play's world meshes are: drawn, but not pickable.
+    wall.isPickable = false;
+    wall.position.z = 2;
+    wall.computeWorldMatrix(true);
+    expect(compositor.pickHits(200, 200)).toEqual([]);
+    // Wheel scrolling asks the same: the wall hides the panel from the pointer.
+    expect(compositor.pointerReaches("sign", 200, 200)).toBe(false);
+    wall.setEnabled(false);
+    expect(compositor.pointerReaches("sign", 200, 200)).toBe(true);
+    wall.setEnabled(true);
+    // Off the quad entirely, a drag still maps onto its plane.
+    expect(layer.canvasToLayer!(400, 200, 400, 400)!.x).toBeCloseTo(5);
+  });
+
+  it("gives a tap to the nearest World panel only, never to one behind it", () => {
+    const { compositor, create, worldScene, nodes } = compositorWithWorld();
+    const far = new Mesh("actor-4", worldScene);
+    far.position.z = 8;
+    far.computeWorldMatrix(true);
+    nodes.set(4, far);
+    const near = create("near", host());
+    const behind = create("behind", host({ ownerSlotId: 4 }));
+    compositor.beforeWorld();
+    for (const layer of [near, behind]) {
+      const button = MeshBuilder.CreatePlane(`button-${layer.layerId}`, { width: 2, height: 1 }, layer.scene);
+      button.isPickable = true;
+      button.metadata = { overlayActorGuid: layer.layerId, overlayHitTest: "block", overlayHasButton: true };
+      button.computeWorldMatrix(true);
+    }
+    expect(compositor.pickHits(200, 200).map((hit) => hit.layerId)).toEqual(["near"]);
+    expect(compositor.pointerReaches("behind", 200, 200)).toBe(false);
+    // Without Receive Input the near panel lets the tap through to the one behind.
+    compositor.setHost("near", host({ receiveInput: false }));
+    compositor.beforeWorld();
+    expect(compositor.pickHits(200, 200).map((hit) => hit.layerId)).toEqual(["behind"]);
+  });
+
+  it("places a Screen host below the HUD layers, far to near, and moves between Spaces", () => {
+    const { compositor, create, node } = compositorWithWorld(new Vector3(0, 0, 5));
+    const near = create("near", host());
+    compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: -5, ownerSceneGuid: null,
+      canvas: { design: { sizeMode: "fullscreen", customSizePx: { width: 1, height: 1 }, rootAnchor: "center", scaling: "fitToScreen" }, rect: { width: 4, height: 4, center: [0, 0] } } });
+    compositor.setHost("near", host({ space: "screen" }));
+    expect(near.camera.outputRenderTarget).toBeNull();
+    compositor.render();
+    expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["near", "hud"]);
+    // Its pivot (centre) shows at the output's centre: the canvas centre is the view's.
+    expect(near.viewBounds.center[0]).toBeCloseTo(0);
+    expect(near.viewBounds.center[1]).toBeCloseTo(0);
+    node.position.z = -5;
+    node.computeWorldMatrix(true);
+    compositor.render();
+    expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["hud"]);
+    // Loading while behind the camera: it still draws, looking away from its canvas, so its loading frame presents.
+    const drawn: string[] = [];
+    compositor.render(new Set(["near"]), (layerId, render) => { drawn.push(layerId); render(); });
+    expect(drawn).toEqual(["near", "hud"]);
+    expect(Math.abs(near.viewBounds.center[0])).toBeGreaterThanOrEqual(near.viewBounds.width * 2);
+    expect(compositor.pickHits(200, 200)).toEqual([]);
+    compositor.setHost("near", host({ space: "world" }));
+    expect(near.camera.outputRenderTarget).not.toBeNull();
+  });
+
+  it("keeps hosted layers through Clear Scene Layers", () => {
+    const { compositor, create } = compositorWithWorld();
+    create("sign", host());
+    compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
+      canvas: { design: { sizeMode: "fullscreen", customSizePx: { width: 1, height: 1 }, rootAnchor: "center", scaling: "fitToScreen" }, rect: { width: 4, height: 4, center: [0, 0] } } });
+    compositor.clear(true);
+    expect(compositor.layers().map((entry) => entry.layerId)).toEqual(["sign"]);
+    expect(compositor.isHosted("sign")).toBe(true);
+  });
+});

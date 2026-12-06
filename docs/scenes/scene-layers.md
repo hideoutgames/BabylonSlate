@@ -206,6 +206,8 @@ A Fullscreen canvas always fills the screen at one canvas pixel per design pixel
 
 Layers with a higher **Z-Order** draw on top, take taps first and own keyboard and gamepad focus. Layers with the same Z-Order keep a fixed order of their own; give them different Z-Orders to choose. [Set Scene Layer Z-Order](../scripting/class/set-scene-layer-z-order.md) reorders a layer while the game runs, and [Get Scene Layer Z-Order](../scripting/class/get-scene-layer-z-order.md) reads it. The same asset can be shown more than once.
 
+- **From an actor**: a [Layer Component](../components/layer-component.md) shows a layer, or one Scene Layer Actor Class, on a panel in the world or on screen at its actor, such as a sign or a nameplate. It has its own copy, created and removed with its actor; Remove and Clear Scene Layer leave it alone.
+
 ## Move the layer camera
 
 Each layer shown in the game has its own 2D **Layer Camera**, separate from the scene's camera and from other layers. It starts centred on **Camera Location** at its normal size; scripts can pan, turn and zoom it, for example to scroll a map or a level-select screen.
@@ -253,7 +255,7 @@ Scene Layers share one list of post-process passes, made from post-process Mater
 ## Things to know
 
 - In Play, the layer is never stretched. If the screen's shape differs from the canvas, such as on an ultra-wide monitor, the layer keeps its proportions and the extra space appears beside the canvas ([Canvas size and scaling](#canvas-size-and-scaling)). Add a [2D Anchor](../components/2d-anchor.md) to keep an element at a screen edge or corner of the default view.
-- Layers draw after the world and its post-processing, so world effects never touch them. In the editor a layer has a neutral mid grey background and shows no Scene Layer post-processing; in the game it is transparent.
+- Layers draw after the world and its post-processing, so world effects never touch them. A [Layer Component](../components/layer-component.md) in World space is the exception: its panel is part of the world. In the editor a layer has a neutral mid grey background and shows no Scene Layer post-processing; in the game it is transparent.
 - With [Scene Layer post-processing](#scene-layer-post-processing) on, layers blend their elements over what is beneath them just as without it: translucent edges, Additive glows and soft shadows look the same either way. A **Multiply** Material is the exception: then it only darkens, by the brightness of its colour ([Multiply on Scene Layers](../assets/material.md#multiply-on-scene-layers)).
 - Layers always draw at full quality: at the screen's full device resolution, with full texture detail, full model detail and full-resolution post-processing. [Scalability](../graphics/index.md#scalability) and the render scale change only the world behind them.
 - A layer combines its elements into fewer draw calls without changing how it looks: elements that draw the same texture or the same Material share a draw call when nothing drawn between them overlaps them, whatever their position, rotation, scale, color, tint and opacity. Images up to 256 pixels on each side count as one texture, so icons, panels and sprites of different small images share a draw call too. The characters of a text share one as well, also when the text uses a Text Material. A mirrored element (a negative scale on one axis) and an element whose Material moves its vertices always draw on their own. The [Profiler](../debugging/profiler.md) can show far fewer draw calls for a layer than it has elements.

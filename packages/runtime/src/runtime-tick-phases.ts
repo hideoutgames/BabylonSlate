@@ -110,6 +110,8 @@ function tickWorld(rt: RuntimeComposition, pending: readonly RawInputEvent[], si
     // Before any script ticks: Event Tick reads this tick's stick, as its Input Axis values do.
     rt.overlay.tickJoysticks(rt.resolver);
     rt.overlay.tickFocus(pending, rt.resolvedInput, simDt);
+    // Layer Components refused at the cap while places freed since the last tick show from this one.
+    rt.layerComponents.admitRefused();
     rt.world.tick();
     // World committed actors queued by this tick; deliver their deferred
     // notifications after actor and component creation hooks have completed.

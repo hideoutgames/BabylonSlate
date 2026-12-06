@@ -249,6 +249,7 @@ export function createPropertyWrites(rt: RuntimeComposition, options: RuntimeDri
     renderSlots: () => rt.renderSlots,
     renderEmitter: () => rt.renderEmitter,
     uiControls: () => rt.uiControls,
+    layerComponents: () => rt.layerComponents,
     overlay: () => rt.overlay,
     textAppear: () => rt.textAppear,
     ticks: () => rt.ticks,

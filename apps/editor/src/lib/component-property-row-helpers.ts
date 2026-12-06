@@ -68,6 +68,10 @@ export type ComponentPropertyContext = {
   componentVariableNames?: (classId: string) => readonly string[];
   onPickActor?: (componentId: string) => void;
   sceneLayerClasses?: readonly ClassPickerEntry[];
+  /** The project's Scene Layer assets, which a Layer Component's Source lists beside its Scene Layer Actor Classes. */
+  sceneLayerAssets?: readonly { guid: string; name: string }[];
+  /** A Layer Component source's Custom frame or canvas size in pixels, which picking it copies to Draw Size; null when unknown. */
+  layerSourceDrawSize?: (source: import("@haptic/core").LayerComponentSource) => readonly [number, number] | null;
   /** A Class's asset guid by its class id, for the Open Asset control of rows that pick a Class. */
   classAssetGuid?: (classId: string) => string | undefined;
   focusTargets?: readonly { value: string; label: string }[];

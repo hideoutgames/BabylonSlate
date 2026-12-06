@@ -71,7 +71,11 @@ export class Joystick2DInput {
     if (Math.abs(matrix.determinant()) < 1e-12) { this.release(pointerId); return true; }
     // Layer XY and component-local XY can differ through layout, parenting, rotation and scale.
     Vector3.TransformCoordinatesFromFloatsToRef(0, 0, 0, matrix, scratchWorld);
-    const point = sceneLayerCanvasToLayer(x, y, width, height, capture.layer.viewBounds, capture.layer.cameraState);
+    // A World Layer Component's layer maps the pointer through its quad in the world.
+    const point = capture.layer.canvasToLayer
+      ? capture.layer.canvasToLayer(x, y, width, height)
+      : sceneLayerCanvasToLayer(x, y, width, height, capture.layer.viewBounds, capture.layer.cameraState);
+    if (!point) return true;
     scratchWorld.x = point.x;
     scratchWorld.y = point.y;
     matrix.invertToRef(scratchInverse);

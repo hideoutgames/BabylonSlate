@@ -8,7 +8,8 @@ import {
   POST_PROCESSING_PANEL_CLASS_ID,
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseReflectionProbeProperties, parseSkyboxFaces, parseSkyboxSize, parseSpringArmProperties, parseText2DProperties,
-  parseText3DProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
+  parseText3DProperties,
+  parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
 import { meshCollisionFingerprint } from "@haptic/assets";
@@ -97,6 +98,11 @@ function componentVisualKind(
     const size = parseSkyboxSize(component.properties.size);
     const faces = parseSkyboxFaces(component.properties.faces);
     return `skybox:${size}:${SKYBOX_FACE_KEYS.map((key) => faces[key] ?? "").join(",")}`;
+  }
+  // Draw Size, Pivot and Space shape the quad; its source's preview texture is the same object for one source and size.
+  if (component.classId === "LayerComponent") {
+    const parsed = parseLayerComponentProperties(component.properties);
+    return `layercomponent:${parsed.layerActorClassId ?? ""}:${parsed.layerAssetGuid ?? ""}:${parsed.space}:${parsed.drawSize.join("x")}:${parsed.pivot.join(",")}:${parsed.pixelsPerUnit}:${parsed.twoSided}`;
   }
   if (component.classId === "Text3DComponent") {
     const parsed = parseText3DProperties(component.properties);
