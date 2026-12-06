@@ -1444,6 +1444,35 @@ describe("EditorSceneSync", () => {
     expect(unlitBinding(plane).color).toEqual([1, 1, 1]);
   });
 
+  it("binds a 2D Panel's or 2D Material's User Interface Material to its own surface, never to child actors or other components", () => {
+    const { scene } = createHandle();
+    const card = new StandardMaterial("mat-card", scene);
+    card.metadata = { materialDomain: "ui" };
+    const sync = new EditorSceneSync(scene, undefined, { resolveMaterial: (guid) => (guid === "mat-card" ? card : null) });
+    const surface = (id: string, classId: string) => ({ id, classId, properties: classId === "2DPanelComponent"
+      ? { source: "material", materialGuid: "mat-card" } : { materialGuid: "mat-card" } });
+    for (const classId of ["2DPanelComponent", "2DMaterialComponent"]) {
+      sync.apply(sceneWith([
+        // One surface alone on its actor (the root is its visual) and one beside a 2D Texture on the same actor.
+        createActor("card", "Card", { classId: "SceneLayerActor", components: [surface("panel", classId)] }),
+        createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "card", components: [
+          { id: "image", classId: "2DTextureComponent", properties: { tint: [0, 1, 0, 1] } },
+        ] }),
+        createActor("pair", "Pair", { classId: "SceneLayerActor", components: [
+          surface("back", classId),
+          { id: "front", classId: "2DTextureComponent", properties: {} },
+        ] }),
+      ]));
+      const drawn = (actorId: string) => [sync.meshForActor(actorId)!, ...sync.visualMeshesForActor(actorId)];
+      expect(sync.meshForActor("card")!.material, classId).toBe(card);
+      expect(drawn("icon").some((mesh) => mesh.material === card), classId).toBe(false);
+      expect(drawn("icon").some((mesh) => isUnlitMaterial(mesh.material)), classId).toBe(true);
+      const pair = drawn("pair");
+      expect(pair.find((mesh) => mesh.name.endsWith("back"))?.material, classId).toBe(card);
+      expect(isUnlitMaterial(pair.find((mesh) => mesh.name.endsWith("front"))?.material ?? null), classId).toBe(true);
+    }
+  });
+
   it("binds MeshComponent.materialGuid on a Prefab-shaped one-component actor", () => {
     const { scene } = createHandle();
     const assigned = new StandardMaterial("mat-rock", scene);

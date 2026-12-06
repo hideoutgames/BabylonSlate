@@ -1,7 +1,7 @@
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { Material } from "@babylonjs/core/Materials/material";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
@@ -46,6 +46,7 @@ import {
   applyAuthoredActorMaterialInstances,
   applyComponentChildTransforms,
   createActorMesh,
+  EDITOR_ACTOR_MESH_PREFIX,
   editorComponentMeshName,
   editorActorParentId,
   editorMeshName,
@@ -1513,25 +1514,17 @@ export class EditorSceneSync {
     refreshJoystick2DMaterials(root, { resolveMaterial });
     refreshText2DMaterials(root, { resolveMaterial });
     for (const component of actor.components) {
-      if (component.classId === "2DMaterialComponent") {
+      if (component.classId === "2DMaterialComponent" || component.classId === "2DPanelComponent") {
+        if (component.classId === "2DPanelComponent" && component.properties.source !== "material") continue;
+        // The component's own surface only: never the actor's other components or its child actors.
+        const visual = visualForMeshComponent(root, actor.id, component.id);
+        if (!visual) continue;
         this.bindMaterialOverride(
           actor.id,
-          root,
+          visual,
           authoredMaterialGuid(component.properties.materialGuid),
           { unlit: true, userInterface: true },
         );
-        continue;
-      }
-      if (component.classId === "2DPanelComponent") {
-        const source = component.properties.source;
-        if (source === "material") {
-          this.bindMaterialOverride(
-            actor.id,
-            root,
-            authoredMaterialGuid(component.properties.materialGuid),
-            { unlit: true, userInterface: true },
-          );
-        }
         continue;
       }
       if (component.classId !== "MeshComponent" && component.classId !== "CableComponent" && component.classId !== "MirrorComponent") continue;
@@ -1572,7 +1565,7 @@ export class EditorSceneSync {
     options?: { unlit?: boolean; userInterface?: boolean },
   ): void {
     if (!guid) return;
-    const targets = meshAndDescendantMeshes(visual).filter(
+    const targets = (options?.userInterface ? ownVisualMeshes(visual) : meshAndDescendantMeshes(visual)).filter(
       (target) => !isTilemapChunkMesh(target) && !target.metadata?.text2d && !target.metadata?.text2dGlyph && !target.metadata?.overlayJoystickMeshName && !target.metadata?.joystick2DThumb,
     );
     for (const target of targets) {
@@ -1686,6 +1679,23 @@ function assignActorMeshMaterial(target: AbstractMesh, material: Material | null
  * `root` and the meshes under it whose Material the editor writes: a static model's pooled leaves among them, not a
  * pooled primitive's leaf, which follows its root.
  */
+/**
+ * A 2D surface's own meshes: `visual` and its descendants, but not another actor's root or another component's visual
+ * parented under it (a child actor's 2D Texture, a second component), nor anything beneath those.
+ */
+function ownVisualMeshes(visual: Mesh): AbstractMesh[] {
+  const own: AbstractMesh[] = [visual];
+  const walk = (node: Node) => {
+    for (const child of node.getChildren()) {
+      if (child.name.startsWith(EDITOR_ACTOR_MESH_PREFIX)) continue;
+      if (child instanceof AbstractMesh && !(child instanceof Mesh && child.isBlocked)) own.push(child);
+      walk(child);
+    }
+  };
+  walk(visual);
+  return own;
+}
+
 function meshAndDescendantMeshes(root: Mesh): AbstractMesh[] {
   // Automatic LOD levels are blocked meshes that mirror their master's material.
   const children = root
