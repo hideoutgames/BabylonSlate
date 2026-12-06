@@ -3,18 +3,22 @@ import { Annotation, Compartment, EditorState, Prec, Text, type Extension } from
 import { useEditorReadOnly, useNonFocusingPress } from "@haptic/editor-kit";
 import { Decoration, EditorView, keymap, lineNumbers, tooltips, type Command, type DecorationSet, type KeyBinding } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { syntaxHighlighting, bracketMatching } from "@codemirror/language";
+import { syntaxHighlighting, bracketMatching, type Language } from "@codemirror/language";
 import { Button } from "@haptic/ui/components/button";
 import { codeHighlight, codeLanguage, glslLanguage, SEMANTIC_CLASS, semanticHighlighting } from "./code-highlighting";
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, startCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { codeCompletions } from "./code-completion";
+import { markupCompletions } from "./markup-completion";
 import { useKeybindings } from "../context/keybind-context";
 import { codeMirrorKey } from "../lib/code-editor-keys";
 import type { EditorCommandId, ResolvedKeybinds } from "../lib/editor-keybinds";
-import { REVEAL_CARET_EVENT } from "../shell/use-on-screen-keyboard-inset";
+import { REVEAL_CARET_EVENT, visibleViewportRect } from "../shell/use-on-screen-keyboard-inset";
 
-/** `typescript` also reads plain JavaScript; Execute Script bodies and Text Editor code tabs use it. */
-export type CodeBodyLanguage = "javascript" | "typescript" | "glsl";
+/**
+ * `typescript` also reads plain JavaScript; Execute Script bodies and Text Editor code tabs use it.
+ * `markup` is 2D Rich Text: wrapped prose with tag completion, without a grammar, line numbers or bracket matching.
+ */
+export type CodeBodyLanguage = "javascript" | "typescript" | "glsl" | "markup";
 
 export type JsBodyEditorProps = {
   value: string;
@@ -36,6 +40,8 @@ export type JsBodyEditorProps = {
   marks?: readonly CodeEditorMark[];
   /** The source can call the engine API (a Code asset), so `Engine` and `Engine.<Namespace>` read as namespaces. */
   engineApi?: boolean;
+  /** The editor root's test id in place of the language's own. */
+  "data-testid"?: string;
 };
 
 export type CodeEditorMark = { line: number; column: number; length: number; severity: "error" | "warning" };
@@ -104,27 +110,22 @@ function completionKeys(bindings: ResolvedKeybinds): Extension {
   ]));
 }
 
-const ACCESSORY = [
-  "{",
-  "}",
-  "(",
-  ")",
-  "[",
-  "]",
-  ";",
-  "'",
-  '"',
-  "=",
-  "<",
-  ">",
-  "Tab",
-] as const;
+const CODE_KEYS = ["{", "}", "(", ")", "[", "]", ";", "'", '"', "=", "<", ">", "Tab"] as const;
+/** What 2D Rich Text tags are written with: `[color=#ff0000]`, `[/b]`. */
+const MARKUP_KEYS = ["[", "]", "/", "=", "#"] as const;
+
+const DEFAULT_LABEL: Record<CodeBodyLanguage, string> = {
+  javascript: "JavaScript Function Body",
+  typescript: "TypeScript Function Body",
+  glsl: "GLSL Function Body",
+  markup: "Rich Text",
+};
 
 /**
  * Touch-friendly code body editor (CodeMirror 6). Screens render it through
  * `LazyCodeBodyEditor`, so CodeMirror loads only when a code body is shown.
  */
-export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource, marks, engineApi = false }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
+export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource, marks, engineApi = false, "data-testid": testId }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const readOnlyRef = useRef(readOnly);
@@ -147,6 +148,15 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
 
   useEffect(() => {
     if (!hostRef.current) return;
+    const markup = language === "markup";
+    let grammar: { support: Extension; language: Language } | null = null;
+    if (language === "glsl") grammar = { support: glslLanguage, language: glslLanguage };
+    else if (!markup) {
+      const support = codeLanguage(language === "typescript");
+      grammar = { support, language: support.language };
+    }
+    const source = (context: CompletionContext) => completionSourceRef.current?.(context) ??
+      (language === "markup" ? markupCompletions(context) : codeCompletions(context, language, namesRef.current));
     const state = EditorState.create({
       doc: value,
       extensions: [
@@ -154,19 +164,18 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         EditorState.transactionFilter.of((transaction) => readOnlyRef.current && transaction.docChanged &&
           !transaction.annotation(externalValueSync) ? [] : transaction),
         // Completion and other tooltips live in the document body, so a small host
-        // (the Inspector's fixed-height box, a scrolling panel) never clips them.
-        tooltips({ parent: document.body }),
-        lineNumbers(),
+        // (the Inspector's fixed-height box, a scrolling panel) never clips them, and
+        // they fit in what the on-screen keyboard leaves visible.
+        tooltips({ parent: document.body, tooltipSpace: visibleViewportRect }),
+        markup ? EditorView.lineWrapping : lineNumbers(),
         history(),
-        language === "glsl" ? glslLanguage : codeLanguage(language === "typescript"),
-        syntaxHighlighting(codeHighlight),
+        grammar ? [grammar.support, syntaxHighlighting(codeHighlight), bracketMatching()] : [],
         // Above the grammar's colours (whose plugin is high precedence), so its marks are the inner spans and win.
-        language === "glsl" ? [] : Prec.highest(semanticHighlighting(engineApi)),
-        bracketMatching(),
+        language === "glsl" || markup ? [] : Prec.highest(semanticHighlighting(engineApi)),
         // Its built-in keys would also take Ctrl-Space, Enter and Escape; the Keybinds ones replace them.
         autocompletion({ defaultKeymap: false }),
-        (language === "glsl" ? glslLanguage : codeLanguage(language === "typescript").language).data.of({ autocomplete: (context: CompletionContext) => completionSourceRef.current?.(context) ?? codeCompletions(context, language, namesRef.current) }),
-        EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? (language === "glsl" ? "GLSL Function Body" : language === "typescript" ? "TypeScript Function Body" : "JavaScript Function Body") }),
+        grammar ? grammar.language.data.of({ autocomplete: source }) : EditorState.languageData.of(() => [{ autocomplete: source }]),
+        EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? DEFAULT_LABEL[language] }),
         completionKeysCompartment.current.of(completionKeys(keybindsApplied.current)),
         marksCompartment.current.of(EditorView.decorations.of(problemDecorations(Text.of(value.split("\n")), marksRef.current ?? []))),
         keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -278,7 +287,7 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
   };
 
   return (
-    <div className={compact ? "flex h-full min-h-0 min-w-0 flex-1 flex-col" : "flex min-h-40 min-w-0 flex-1 flex-col"} data-testid={language === "glsl" ? "glsl-body-editor" : "js-body-editor"}>
+    <div className={compact ? "flex h-full min-h-0 min-w-0 flex-1 flex-col" : "flex min-h-40 min-w-0 flex-1 flex-col"} data-testid={testId ?? `${language === "glsl" || language === "markup" ? language : "js"}-body-editor`}>
       <div
         ref={hostRef}
         // min-w-0: long lines scroll inside CodeMirror instead of widening the host.
@@ -292,7 +301,7 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
         data-testid="js-accessory-bar"
       >
         <Button type="button" variant="outline" size="touch" className="shrink-0" tabIndex={-1} disabled={readOnly} {...press(complete, readOnly)}>Complete</Button>
-        {ACCESSORY.map((token) => (
+        {(language === "markup" ? MARKUP_KEYS : CODE_KEYS).map((token) => (
           <Button
             key={token}
             type="button"
