@@ -111,7 +111,8 @@ function renderScriptNode(def: ScriptNodeDefinition, pins: ReturnType<ScriptNode
     __nodeType: def.id,
     __category: def.category,
     __pure: def.pure ?? false,
-    __latent: def.latent ?? false,
+    // A latent node shown as a function (Spawn Actor) draws without the latent colour.
+    __latent: def.latent === true && def.showAsFunction !== true,
     __pins: pins,
   };
   if (def.developmentOnlyByDefault) data.developmentOnly = true;

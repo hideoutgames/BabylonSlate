@@ -142,6 +142,13 @@ export type NodeDefinition = {
   referentiallyTransparent?: boolean;
   latent?: boolean;
   /**
+   * A latent node drawn as an ordinary function call: it still compiles with a
+   * yield and is restricted like any latent node (Event Graph only), but it
+   * usually completes in the same frame, so it takes no latent colour or clock.
+   * Spawn Actor and Spawn Actor Deferred use it.
+   */
+  showAsFunction?: boolean;
+  /**
    * Render pins in their declared order instead of lifting exec pins to the
    * top. Function Input, Output, and Call nodes follow the signature order
    * the author arranged in the Inspector.
@@ -185,6 +192,11 @@ export type NodeDefinition = {
    */
   structuredFlow?: StructuredFlowMeta;
 };
+
+/** Whether a node of `def` draws as latent (colour and clock): `latent` without `showAsFunction`. */
+export function drawsAsLatent(def: Pick<NodeDefinition, "latent" | "showAsFunction"> | undefined): boolean {
+  return def?.latent === true && def.showAsFunction !== true;
+}
 
 /** Whether `node` compiles as a pure expression: its definition is `pure`, or `pureWhen` holds for its properties. */
 export function isPureNode(

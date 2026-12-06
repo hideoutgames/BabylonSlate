@@ -16,8 +16,10 @@ const EMPTY: SceneLayerScriptGraphs = { graphs: {}, names: {} };
 
 /**
  * Reads SceneLayerScript members from saved Scene Layer headers, with each open
- * `scene-layer` tab's unsaved script over its header. Only member summaries are
- * read; a Scene could join here as one more document kind and class id.
+ * `scene-layer` tab's unsaved script over its header. Every Scene Layer asset is
+ * a class, so a layer without a script (or saved without its member summary)
+ * still gets an entry, with no members. Only member summaries are read; a Scene
+ * could join here as one more document kind and class id.
  */
 function sceneLayerScriptMetas(
   assets: ReadonlyArray<ScriptHostAsset>,
@@ -29,18 +31,17 @@ function sceneLayerScriptMetas(
     if (asset.header.type !== "SceneLayer" || !asset.header.guid) continue;
     byPath.set(asset.path, asset);
     const meta = asset.header.payload?.[EMBEDDED_SCRIPT_HEADER_META];
-    if (meta && typeof meta === "object") {
-      byClassId.set(sceneLayerAssetClassId(asset.header.guid), { name: asset.header.name, meta: meta as Record<string, unknown> });
-    }
+    byClassId.set(sceneLayerAssetClassId(asset.header.guid), {
+      name: asset.header.name,
+      meta: meta && typeof meta === "object" ? meta as Record<string, unknown> : {},
+    });
   }
   for (const doc of openDocuments) {
     if (doc.ref.kind !== "scene-layer") continue;
     const asset = byPath.get(doc.ref.path);
     if (!asset?.header.guid || !doc.content) continue;
     const classId = sceneLayerAssetClassId(asset.header.guid);
-    const meta = embeddedScriptHeaderMeta(doc.content);
-    if (meta) byClassId.set(classId, { name: asset.header.name, meta });
-    else byClassId.delete(classId);
+    byClassId.set(classId, { name: asset.header.name, meta: embeddedScriptHeaderMeta(doc.content) ?? {} });
   }
   return byClassId;
 }
@@ -72,4 +73,9 @@ export function createSceneLayerScriptGraphsSelector(): (
     last = entries.length ? { graphs, names } : EMPTY;
     return last;
   };
+}
+
+/** Every Scene Layer asset's `SceneLayer:<guid>` class id, with or without a script: each one is a known class. */
+export function sceneLayerAssetClassIds(assets: ReadonlyArray<ScriptHostAsset>): string[] {
+  return assets.flatMap((asset) => asset.header.type === "SceneLayer" && asset.header.guid ? [sceneLayerAssetClassId(asset.header.guid)] : []);
 }

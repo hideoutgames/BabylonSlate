@@ -1469,45 +1469,85 @@ describe("SceneLayer runtime compositor", () => {
     ).toHaveLength(0);
   });
 
-  it("does not spawn SceneLayerActor into the world via Spawn Actor", async () => {
+  /** A Scene Layer Actor Class with a Label variable and a Sprite, recording the Label its Begin Play saw. */
+  const BADGE = {
+    assetGuid: "badge-script",
+    classId: "HudBadge",
+    parentClassId: "SceneLayerActor",
+    source: 'export function begin(ctx) { ctx.self.setVariable("seenLabel", ctx.self.getVariable("Label")); }',
+    anchors: [],
+    entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
+    variables: [{ name: "Label", type: "string", defaultValue: "none" }],
+    components: [{ id: "sprite", classId: "SpriteComponent", properties: {} }],
+  };
+  const SPAWN_BADGE = 'export function begin(ctx) { ctx.self.setVariable("badge", ctx.spawnActorAsync("HudBadge", { position: { x: 2, y: 1, z: 0 } }, { Label: "Gold" })); }';
+
+  it.each([
+    ["the layer's SceneLayerScript", { assetGuid: "hud-script", classId: "SceneLayer:hud", parentClassId: "SceneLayer" }, (layer: { guid: string }) => layer.guid],
+    ["an actor in the layer", { assetGuid: "spawner-script", classId: "HudSpawner", parentClassId: "SceneLayerActor" }, (layer: { guid: string }) => inLayer(layer, "banner")],
+  ] as const)("spawns a Scene Layer Actor Class from %s into that layer instance, drawn, laid out and removed with it", async (_caller, spawner, spawnerGuid) => {
+    const commands: CommandMessage[] = [];
+    const hud = overlayLayer();
+    hud.actors[0] = createActor("banner", "Banner", { classId: spawner.classId === "HudSpawner" ? "HudSpawner" : "SceneLayerActor" });
     const runtime = createInProcessRuntime({
-      seed: 1,
-      preferSoftwarePhysics: true,
-      playScene: worldScene("A"),
+      seed: 1, preferSoftwarePhysics: true, maxActors: 16, playScene: worldScene("A"),
+      sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command),
     });
-    await runtime.loadScripts([
-      {
-        assetGuid: "hud-script",
-        classId: "SceneLayerActor",
-        parentClassId: "Actor",
-        source: "export function onBeginPlay() {}",
-        anchors: [],
-        entryPoints: [
-          { name: "onBeginPlay", event: "onBeginPlay", isAsync: false },
-        ],
-      },
-      {
-        assetGuid: "banner-script",
-        classId: "HudBanner",
-        parentClassId: "SceneLayerActor",
-        source: "export function onBeginPlay() {}",
-        anchors: [],
-        entryPoints: [
-          { name: "onBeginPlay", event: "onBeginPlay", isAsync: false },
-        ],
-      },
-    ]);
-    runtime.realizePlayWorld();
-    expect(runtime.spawnScriptedActor({ classId: "SceneLayerActor" })).toBeNull();
-    expect(runtime.spawnScriptedActor({ classId: "HudBanner" })).toBeNull();
-    expect(
-      runtime
-        .getWorld()
-        .getActors()
-        .some((actor) =>
-          runtime.getWorld().classRegistry.isA(actor.classId, "SceneLayerActor"),
-        ),
-    ).toBe(false);
+    try {
+      await runtime.loadScripts([
+        { ...spawner, source: SPAWN_BADGE, anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] },
+        BADGE,
+      ]);
+      runtime.realizePlayWorld();
+      runtime.start();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      const owner = layer.guid === spawnerGuid(layer) ? layer : runtime.getWorld().findActor(spawnerGuid(layer))!;
+      // A Class that needs no preparation spawns in the caller's stack, its Expose On Spawn value set before Begin Play.
+      const badge = owner.getVariable("badge") as Actor;
+      expect(badge?.classId).toBe("HudBadge");
+      expect(badge.sceneLayerId).toBe(layer.guid);
+      expect(runtime.getWorld().findActor(badge.guid)).toBe(badge);
+      expect(badge.getVariable("seenLabel")).toBe("Gold");
+      expect(badge.transform.position).toMatchObject({ x: 2, y: 1 });
+      const spawn = commands.find((command) => command.type === "spawn" && command.actorGuid === badge.guid);
+      expect(spawn).toMatchObject({ sceneLayerId: layer.guid });
+      const slotId = (spawn as { slotId: number }).slotId;
+      expect(commands.some((command) => command.type === "assignMesh" && command.actorGuid === badge.guid &&
+        command.meshKind === "sprite" && command.sceneLayerId === layer.guid)).toBe(true);
+      runtime.tick();
+      const layout = commands.filter((command) => command.type === "sceneLayerLayout" && command.layerId === layer.guid).at(-1);
+      expect(layout && "entries" in layout && layout.entries.some((entry) => entry.slotId === slotId)).toBe(true);
+      const buf = new Float32Array(snapshotFloatCount(16));
+      expect(runtime.copySnapshot(buf)).toBe(true);
+      const slot = readActorSlot(buf, slotId);
+      expect(slot.flags & (SNAPSHOT_FLAG_OVERLAY | SNAPSHOT_FLAG_VISIBLE)).toBe(SNAPSHOT_FLAG_OVERLAY | SNAPSHOT_FLAG_VISIBLE);
+      runtime.removeSceneLayer(layer.guid);
+      expect(badge.destroyed).toBe(true);
+      expect(commands.some((command) => command.type === "despawn" && command.slotId === slotId)).toBe(true);
+    } finally { runtime.stop(); }
+  });
+
+  it("refuses a Scene Layer Actor Class spawned outside a Scene Layer with a warning, spawning nothing into the world", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true,
+      playScene: { ...worldScene("A"), actors: [createActor("caller", "Caller", { classId: "WorldCaller" })] },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([
+        { assetGuid: "caller-script", classId: "WorldCaller", parentClassId: "Actor", source: SPAWN_BADGE, anchors: [],
+          entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] },
+        BADGE,
+      ]);
+      runtime.realizePlayWorld();
+      runtime.start();
+      expect(runtime.getWorld().findActor("caller")!.getVariable("badge")).toBeNull();
+      expect(runtime.spawnScriptedActor({ classId: "HudBadge" })).toBeNull();
+      expect(runtime.getWorld().getActors().some((actor) => runtime.getWorld().classRegistry.isA(actor.classId, "SceneLayerActor"))).toBe(false);
+      expect(commands.filter((command) => command.type === "log" && command.severity === "warning" &&
+        command.message.includes("HudBadge is a Scene Layer Actor"))).toHaveLength(2);
+    } finally { runtime.stop(); }
   });
 
   it("emits a default 2DButton quad only when the overlay actor has no sibling visual", () => {

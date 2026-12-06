@@ -6,15 +6,20 @@ import { pinDefaultPropertyKey } from "@haptic/scripting";
  * pins that need that Class without a Cast. While the selector is wired, the
  * editor passes the wired Class through the same `default:<pinId>` key when it
  * builds pins (the Class the source pin is typed as, else `baseClassId`; an
- * asset selector always gets `baseClassId`), so canvas and compile agree.
+ * asset selector always gets `baseClassId`), so canvas, validation and compile
+ * agree. An `object` selector has no literal: the output is the Object passed
+ * in, typed as the Class of the wire into it (Finish Deferred Spawn Actor).
  */
 export type SelectorTypedOutput = {
   /** The selector input pin. */
   pinId: string;
   /** The selector's declared class: the output's class while nothing is picked. */
   baseClassId: string;
-  /** `class`: the pin holds a Class id. `sceneLayerAsset`: a Scene Layer asset guid. */
-  selector: "class" | "sceneLayerAsset";
+  /**
+   * `class`: the pin holds a Class id. `object`: the pin takes an Object, so only a wire types the output.
+   * `sceneLayerAsset`: a Scene Layer asset guid.
+   */
+  selector: "class" | "object" | "sceneLayerAsset";
 };
 
 const classSelector = (pinId: string, baseClassId: string): SelectorTypedOutput => ({
@@ -30,9 +35,8 @@ export const SELECTOR_TYPED_OUTPUT_NODES: ReadonlyMap<string, SelectorTypedOutpu
   ["assetRegistry.getAssetsByClass", classSelector("class", "Object")],
   ["literal.makeClass", classSelector("in", "Object")],
   ["actor.spawn", classSelector("classId", "Actor")],
-  ["actor.spawnBlocking", classSelector("classId", "Actor")],
   ["actor.deferredSpawn", classSelector("classId", "Actor")],
-  ["actor.deferredSpawnBlocking", classSelector("classId", "Actor")],
+  ["actor.finishDeferredSpawn", { pinId: "actor", baseClassId: "Actor", selector: "object" }],
   ["actor.getOfClass", classSelector("classId", "Actor")],
   ["actor.getAllOfClass", classSelector("classId", "Actor")],
   ["component.getFirstOfType", classSelector("classId", "ActorComponent")],

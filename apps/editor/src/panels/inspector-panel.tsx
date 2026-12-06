@@ -66,6 +66,7 @@ import { isDataGraphNode } from "../lib/data-graph";
 import { isNumericOperatorNode } from "@haptic/scripting-nodes";
 import { MATH_EXPRESSION_NODE_ID } from "@haptic/scripting";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { spawnsAsActor } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { documentComponentClassId } from "../lib/linked-scale";
@@ -163,7 +164,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   // Open Class and Script Interface tabs' unsaved content feeds pin hydration.
   const classGraphs = useClassGraphs();
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
-  const graphClassId = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath).classId;
+  const graphHost = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
+  const graphClassId = graphHost.classId;
   const parsedAnim = useMemo(
     () =>
       isAnimGraphDocumentKind(doc?.ref.kind)
@@ -434,6 +436,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           schemas={typeSchemas}
           enumMembers={enumMembers}
           classId={graphClassId}
+          // Spawn Actor spawns Actors only: Scene Layer Actors, not a Game Instance, a Scene Layer's script or an Object.
+          spawnable={spawnsAsActor(graphHost.parentClass, parentOf)}
           delegateSignatures={delegateSignatures}
           onChange={persistGraph}
         />
