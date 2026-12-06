@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActor, type ExtensionGameLibrary } from "@haptic/core";
 import type { LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -99,6 +99,50 @@ describe("Extension game libraries", () => {
     expect(scenario.diagnostics()).toEqual([]);
     // Library code runs in strict mode only when it opts in, so a frozen write is ignored rather than thrown.
     expect(scenario.logs("Probe")).toEqual(["Dry=0,Wet=6|3|Coast|null|false"]);
+  });
+
+  it("run a library's graph assets, whose nodes call the library's own functions", async () => {
+    // A compiled graph as the editor ships it: Greet (state 0) → Finish (state 1), both in this library.
+    const graph = {
+      graphType: "dialogue",
+      entries: { start: 0 },
+      source: [
+        "\"use strict\";",
+        `const nodes = JSON.parse(${JSON.stringify(JSON.stringify([
+          { id: "n1", type: "greet", title: "Greet", call: "greet", pure: false, fields: { text: "Hi" }, exec: ["then"], outputs: ["name"] },
+          { id: "n2", type: "finish", title: "Finish", call: "finish", pure: false, fields: {}, exec: [], outputs: [] },
+        ]))});`,
+        "async function run(rt, state) {",
+        "  let v0_0;",
+        "  for (;;) switch (state) {",
+        "    case 0: { const r = await rt.call(0, {}); v0_0 = rt.out(0, r, \"name\"); state = rt.next(0, r, [1]); break; }",
+        "    case 1: return await rt.call(1, { [\"name\"]: v0_0 });",
+        "    default: return undefined;",
+        "  }",
+        "}",
+        "return { nodes, run };",
+      ].join("\n"),
+    };
+    const dialogue = library("dialogue", {
+      "game.js": [
+        "const { graphs, assets } = require('haptic:extension');",
+        "exports.greet = ({ fields, context }) => ({ outputs: { name: `${fields.text} ${context}` } });",
+        "exports.finish = ({ inputs }) => inputs.name;",
+        // Graph runs are asynchronous; Execute Script cannot await, so the result is posted where the test reads it.
+        "exports.play = (value) => { graphs.run(assets.list('dialogue')[0], { context: value }).then((result) => { globalThis.__dialogueResult = result; }); return 'started'; };",
+      ].join("\n"),
+    }, "game.js", { "game.js": { "haptic:extension": "haptic:extension" } }, {}, [
+      { guid: "intro-guid", name: "Intro", type: "dialogue", values: {}, graph },
+    ]);
+
+    const posted = globalThis as { __dialogueResult?: unknown };
+    delete posted.__dialogueResult;
+    const scenario = await run("result = extensions.dialogue.play(value);", [dialogue]);
+
+    expect(scenario.diagnostics()).toEqual([]);
+    expect(scenario.logs("Probe")).toEqual(["started"]);
+    await vi.waitFor(() => expect(posted.__dialogueResult).toBe("Hi 3"));
+    delete posted.__dialogueResult;
   });
 
   it("reports a library that fails to load and still loads the others", async () => {

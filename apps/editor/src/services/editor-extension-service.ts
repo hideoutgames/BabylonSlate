@@ -1,6 +1,9 @@
-import { ENGINE_VERSION, platformSymbols, type BuildPlatform, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage } from "@haptic/core";
 import {
-  applyExtensionImport, createExtensionSettings, discoverEngineExtensions,
+  ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, isExtensionGraphAssetType, platformSymbols,
+  type BuildPlatform, type ExtensionCompiledGraph, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage,
+} from "@haptic/core";
+import {
+  applyExtensionImport, compileExtensionGraph, createExtensionSettings, discoverEngineExtensions, normalizeExtensionGraphDocument,
   discoverProjectExtensions, encodeExtensionSettings, exportExtensionZip,
   EXTENSION_CODE_DIR, EXTENSION_MANIFEST_FILE, EXTENSION_SOURCE_MAX_BYTES, inspectHextension, isExtensionCodePath,
   isExtensionPackagePath, normalizeExtensionSettings, resolveExtensionFieldValues,
@@ -8,8 +11,12 @@ import {
   uniqueExtensionFolderName, writeProjectExtension,
   type ExtensionCodeFile, type ExtensionDescriptor, type ExtensionSettings,
 } from "@haptic/assets";
-import { EditorExtensionHost, type EditorExtensionServices, type EditorExtensionCommandDescriptor, type ExtensionMenuContext } from "../lib/editor-extension-host";
+import {
+  EditorExtensionHost, type EditorExtensionServices, type EditorExtensionCommandDescriptor, type ExtensionMenuContext,
+  type ExtensionNodeBody, type ExtensionPropertyEditor,
+} from "../lib/editor-extension-host";
 import { extensionAssetTypeDiagnostics, extensionAssetTypes, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
+import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "../lib/extension-graph-types";
 import { linkExtensionModules } from "../lib/extension-modules";
 import { resolvedExtensionSettings, type ExtensionSettingValues } from "../lib/extension-settings-ui";
 import { compareTrustGateFindings, trustGateFindingKey, untrustedNodesMessage, type TrustGateFinding } from "./trust-gate";
@@ -25,6 +32,28 @@ export interface ExtensionFileChanges {
 /** Enabled, valid gameplay (not Editor Only) packages of a resolved order, keeping its dependency order. */
 export function gameplayExtensions(order: readonly ExtensionDescriptor[]): ExtensionDescriptor[] {
   return order.filter((entry) => !entry.invalid && !entry.settings.editorOnly);
+}
+
+/**
+ * A graph asset's payload compiled for its library; throws `<path>: <Node>: <message>` on the first error, so Play,
+ * Preview Build and packaging fail naming the asset and node.
+ */
+function compileLibraryGraph(
+  asset: { path: string; name: string; guid: string },
+  type: ExtensionAssetTypeDescriptor,
+  payload: Record<string, unknown>,
+): ExtensionCompiledGraph {
+  if (!type.graph) throw new Error(`${asset.path}: its asset type ${type.title} names a graph type its extension does not declare.`);
+  const graphType = type.graph;
+  const document = normalizeExtensionGraphDocument(payload[EXTENSION_GRAPH_PAYLOAD_KEY], graphType);
+  const { graph, diagnostics } = compileExtensionGraph(document, graphType, { guid: asset.guid, name: asset.name });
+  const error = diagnostics.find((diagnostic) => diagnostic.severity === "error");
+  if (error || !graph) {
+    const node = error?.nodeId === undefined ? undefined : document.nodes.find((candidate) => candidate.id === error.nodeId);
+    const title = node && (graphType.nodes.find((declared) => declared.id === node.type)?.displayName ?? node.type);
+    throw new Error(`${asset.path}: ${title ? `${title}: ` : ""}${error?.message ?? "the graph did not compile."}`);
+  }
+  return graph;
 }
 
 /** Two enabled gameplay packages claiming one Library Name cannot both reach games. */
@@ -44,6 +73,10 @@ export interface ExtensionSnapshot {
   commands: EditorExtensionCommandDescriptor[];
   /** Asset types of the enabled packages, in dependency order. */
   assetTypes: ExtensionAssetTypeDescriptor[];
+  /** Graph types of the enabled packages, in dependency order. */
+  graphTypes: ExtensionGraphTypeDescriptor[];
+  /** Changes whenever a registered property editor or node body changes. */
+  uiRevision: number;
   diagnostics: string[];
   /** Whether this project's own Extensions may run on this computer (Workspace Trust). */
   trusted: boolean;
@@ -95,7 +128,9 @@ export class EditorExtensionService {
   private overrides: ExtensionOverrides = {};
   private settingValues: ExtensionSettingValues = {};
   private listeners = new Set<() => void>();
-  private state: ExtensionSnapshot = { entries: [], commands: [], assetTypes: [], diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0 };
+  private state: ExtensionSnapshot = {
+    entries: [], commands: [], assetTypes: [], graphTypes: [], uiRevision: 0, diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0,
+  };
   private fingerprint = "";
   /**
    * Workspace Trust for the open project: until it is trusted on this
@@ -122,6 +157,8 @@ export class EditorExtensionService {
   private cleanupDiagnostics: string[] = [];
   private packageDiagnostics: string[] = [];
   private unsubscribeHost: () => void = () => {};
+  /** The host's `uiRevision` when last published. */
+  private hostUiRevision = 0;
   /** Enabled packages of the last refresh, dependencies first. */
   private order: ExtensionDescriptor[] = [];
   private readonly runAuthoringWrite: <T>(operation: () => Promise<T>) => Promise<T>;
@@ -174,19 +211,33 @@ export class EditorExtensionService {
   }
   private createHost(): EditorExtensionHost {
     const host = new EditorExtensionHost(this.services);
+    // The previous host's components are gone, so the next publish changes uiRevision.
+    this.hostUiRevision = -1;
     this.unsubscribeHost = host.subscribe(() => this.publishHostState());
     return host;
   }
   private publishHostState(entries = this.state.entries): void {
-    this.publish({ entries, commands: this.host.listCommands(), diagnostics: [
+    // Each host counts its own UI changes, and a new host starts with none: any difference is a change.
+    const uiRevision = this.host.uiRevision === this.hostUiRevision ? this.state.uiRevision : this.state.uiRevision + 1;
+    this.hostUiRevision = this.host.uiRevision;
+    this.publish({ entries, commands: this.host.listCommands(), uiRevision, diagnostics: [
       ...this.packageDiagnostics, ...this.cleanupDiagnostics, ...this.host.getDiagnostics().map((value) => value.message),
     ] });
   }
-  /** Keeps the published list (and its identity) while the enabled packages' types are unchanged. */
+  /** Keeps the published lists (and their identity) while the enabled packages' types are unchanged. */
   private publishAssetTypes(order: readonly ExtensionDescriptor[]): void {
     const next = extensionAssetTypes(order);
-    if (JSON.stringify(next) === JSON.stringify(this.state.assetTypes)) return;
-    this.state = { ...this.state, assetTypes: next };
+    if (JSON.stringify(next) !== JSON.stringify(this.state.assetTypes)) this.state = { ...this.state, assetTypes: next };
+    const graphTypes = extensionGraphTypes(order);
+    if (JSON.stringify(graphTypes) !== JSON.stringify(this.state.graphTypes)) this.state = { ...this.state, graphTypes };
+  }
+  /** The property editor an active extension registered as `id`. */
+  propertyEditor(extensionId: string, id: string): ExtensionPropertyEditor | undefined {
+    return this.host.propertyEditor(extensionId, id);
+  }
+  /** The node body an active extension registered as `id`. */
+  nodeBody(extensionId: string, id: string): ExtensionNodeBody | undefined {
+    return this.host.nodeBody(extensionId, id);
   }
   private async resetHost(): Promise<void> {
     this.unsubscribeHost();
@@ -411,7 +462,7 @@ export class EditorExtensionService {
       const touched = [...new Set([...changes.write.map((file) => file.path), ...changes.remove])];
       const previous = new Map<string, string | null>();
       for (const path of touched) {
-        if (!isExtensionCodePath(path)) throw new Error(`Extension code files are .ts or .js files outside assets/: ${path}`);
+        if (!isExtensionCodePath(path)) throw new Error(`Extension code files are .ts, .tsx, .js or .jsx files outside assets/: ${path}`);
         const full = `${entry.folderPath}/${path}`;
         previous.set(path, await this.storage.exists(full) ? await this.storage.readText(full) : null);
       }
@@ -513,7 +564,7 @@ export class EditorExtensionService {
             label: entry.settings.displayName,
             settings: resolvedExtensionSettings(entry, settingValues),
             assets: await this.libraryAssets(entry, listed, openContent),
-            bundle: await linkExtensionModules(files, entry.settings.gameEntryPoint, symbols),
+            bundle: await linkExtensionModules(files, entry.settings.gameEntryPoint, symbols, "game"),
           });
         } catch (cause) {
           throw new Error(`Extension ${entry.settings.displayName}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
@@ -542,7 +593,10 @@ export class EditorExtensionService {
           throw new Error(`${asset.path}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
         }
       }
-      assets.push({ guid: asset.guid, name: asset.name, type: type.id, values: resolveExtensionFieldValues(type.fields, payload) });
+      // Field values only: the graph payload key is never a field, so it never reaches `values`.
+      const values = resolveExtensionFieldValues(type.fields, payload);
+      assets.push({ guid: asset.guid, name: asset.name, type: type.id, values,
+        ...(isExtensionGraphAssetType(type.type) ? { graph: compileLibraryGraph(asset, type, payload) } : {}) });
     }
     return assets;
   }

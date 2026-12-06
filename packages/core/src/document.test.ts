@@ -7,6 +7,8 @@ import {
   assetTypeForDocumentKind,
   extensionAssetType,
   isExtensionAssetType,
+  isExtensionDocumentKind,
+  isExtensionGraphAssetType,
   createDocumentRef,
   createEmptyLayouts,
   documentId,
@@ -319,6 +321,22 @@ describe("Class and settings documents", () => {
     expect(documentKindLabel("extension-asset")).toBe("Extension Asset");
     expect(ASSET_TYPES).not.toContain(assetTypeForDocumentKind("extension-asset"));
     // Gameplay ones ship inside their extension's library data, so no file is ever packed.
+    expect(isEditorOnlyAssetType(type)).toBe(true);
+  });
+
+  it("opens an extension asset type that declares a graph as the extension graph kind", () => {
+    const type = extensionAssetType("dialogue-guid", "dialogue", true);
+    expect(type).toBe("extension.dialogue-guid.dialogue.graph");
+    expect(isExtensionGraphAssetType(type)).toBe(true);
+    expect(isExtensionGraphAssetType(extensionAssetType("dialogue-guid", "dialogue"))).toBe(false);
+    expect(isExtensionGraphAssetType("Graph.graph")).toBe(false);
+    expect(documentKindForAssetType(type)).toBe("extension-graph");
+    expect(documentKindForAssetType(extensionAssetType("dialogue-guid", "speaker"))).toBe("extension-asset");
+    expect(documentKindLabel("extension-graph")).toBe("Extension Graph");
+    expect(isExtensionDocumentKind("extension-graph")).toBe(true);
+    expect(isExtensionDocumentKind("extension-asset")).toBe(true);
+    expect(isExtensionDocumentKind("graph")).toBe(false);
+    expect(ASSET_TYPES).not.toContain(assetTypeForDocumentKind("extension-graph"));
     expect(isEditorOnlyAssetType(type)).toBe(true);
   });
 

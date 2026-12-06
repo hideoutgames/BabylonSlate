@@ -304,6 +304,16 @@ export interface GraphEditorProps {
    * open it. Without it the graph shows no descriptions and offers no documentation.
    */
   documentation?: GraphDocumentation;
+  /**
+   * A node's description from the host, for graphs whose nodes have no documentation page: its title's tooltip.
+   * The `documentation` page's summary wins when both give one.
+   */
+  describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
+  /**
+   * The icon left of a node's title and in its Add Node row chip, in place of its kind icon; undefined keeps the
+   * kind icon. Add Node rows pass the row's `nodeType ?? id` and `defaultData`.
+   */
+  nodeIcon?: (nodeType: string, data: Record<string, unknown>) => ReactNode | undefined;
   /** Pan/zoom only: no connect, node drag, palette, or Cut/Paste/Delete/Format. */
   readOnly?: boolean;
   /** Override or extend the default pin/log node components. */
@@ -1205,6 +1215,8 @@ function GraphEditorCanvas({
   runTrace,
   breakpoints,
   documentation,
+  describeNode: hostDescribeNode,
+  nodeIcon,
   onPinSelect,
   nodeTypes: nodeTypesProp,
   edgeTypes,
@@ -1407,12 +1419,12 @@ function GraphEditorCanvas({
     [docsNodeIdOf],
   );
   const describeNode = useMemo(() => {
-    if (!docsHost || !docsGraph) return undefined;
+    if (!docsHost || !docsGraph) return hostDescribeNode;
     return (nodeType: string, data: Record<string, unknown>) => {
       const id = docsNodeId(nodeType, data);
-      return id ? docsHost.nodeSummary(docsGraph, id) : undefined;
+      return (id ? docsHost.nodeSummary(docsGraph, id) : undefined) ?? hostDescribeNode?.(nodeType, data);
     };
-  }, [docsGraph, docsHost, docsNodeId]);
+  }, [docsGraph, docsHost, docsNodeId, hostDescribeNode]);
   const describePinDocs = useMemo(() => {
     if (!docsHost || !docsGraph) return undefined;
     return (nodeType: string, data: Record<string, unknown>, pin: SerializedPin) => {
@@ -4668,6 +4680,7 @@ function GraphEditorCanvas({
       breakpoints,
       describeNode,
       describePinDocs,
+      nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
       titleDoubleClick: hasTitleRename ? titleDoubleClick : undefined,
@@ -4708,6 +4721,7 @@ function GraphEditorCanvas({
       breakpoints,
       describeNode,
       describePinDocs,
+      nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
       hasTitleRename,
@@ -4989,6 +5003,7 @@ function GraphEditorCanvas({
           }}
           paletteNodes={paletteNodes}
           documentationGraph={docsGraph}
+          nodeIcon={nodeIcon}
           filterPin={
             pendingConnect?.pin
               ? pendingConnect.nodeId

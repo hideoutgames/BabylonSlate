@@ -1,4 +1,4 @@
-import { ASSET_DOCUMENT_KINDS, assetTypeForDocumentKind, type AssetType } from "./document";
+import { ASSET_DOCUMENT_KINDS, assetTypeForDocumentKind, isExtensionPlaceholderAssetType, type AssetType } from "./document";
 
 /**
  * One packaged authored asset as the NodeGraph Asset Registry sees it. Editor
@@ -30,7 +30,7 @@ export interface RuntimeAssetCatalogEntry {
 export const ASSET_TYPES: readonly AssetType[] = [
   ...new Set(ASSET_DOCUMENT_KINDS.flatMap((kind) => {
     const type = assetTypeForDocumentKind(kind);
-    return type === "ExtensionAsset" ? [] : [type];
+    return isExtensionPlaceholderAssetType(type) ? [] : [type];
   })),
 ];
 

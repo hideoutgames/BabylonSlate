@@ -32,6 +32,7 @@ import { useOptionalValidation } from "../context/validation-context";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { MaterialEditingProvider } from "../context/material-editing-context";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
+import { ExtensionGraphEditingProvider } from "../context/extension-graph-editing-context";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
 import { TilesetEditingProvider } from "../context/tileset-editing-context";
 import { TilemapEditingProvider } from "../context/tilemap-editing-context";
@@ -476,6 +477,30 @@ export function DocumentWorkspace() {
                     />
                   </DocumentShell>
                 </ParticleGraphEditingProvider>
+              </DocumentWorkspaceProvider>
+            </WorkspaceErrorBoundary>
+          );
+        }
+
+        if (doc.ref.kind === "extension-graph") {
+          if (!shouldMount) return null;
+          return (
+            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+              <DocumentWorkspaceProvider documentId={id}>
+                <ExtensionGraphEditingProvider documentId={id}>
+                  <DocumentShell
+                    id={id}
+                    path={doc.ref.path}
+                    testId="document-workspace-extension-graph"
+                    active={active}
+                  >
+                    <RegisteredDockviewShell
+                      id={id}
+                      documentKind={doc.ref.kind}
+                      initialLayout={doc.layout}
+                    />
+                  </DocumentShell>
+                </ExtensionGraphEditingProvider>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
           );
