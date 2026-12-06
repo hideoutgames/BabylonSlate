@@ -226,7 +226,7 @@ function constantOperand(
 }
 
 /**
- * An unwired input's literal at . A generic input's default is read at its own type
+ * An unwired input's literal at `type`. A generic input's default is read at its own type
  * (`pinType:<pinId>`, Float unless converted) and widened to its group's `type` as a wire would be.
  */
 function pinDefault(
