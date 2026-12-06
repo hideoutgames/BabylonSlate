@@ -16,6 +16,7 @@ import {
   isAssetDocumentKind,
   isChromeDocumentId,
   isChromeDocumentKind,
+  isExtensionDocumentKind,
   isSceneWorkspaceKind,
   isTransientDocumentId,
   isTransientDocumentKind,
@@ -892,7 +893,8 @@ export class DocumentService {
     doc.content = content;
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc, update);
-    if (typeof content.name === "string" && content.name.trim() !== "") {
+    // An extension asset's payload is its fields' values: a field named `name` (a Speaker's) is not the asset's name.
+    if (!isExtensionDocumentKind(doc.ref.kind) && typeof content.name === "string" && content.name.trim() !== "") {
       doc.ref = { ...doc.ref, label: content.name.trim() };
     }
   }
@@ -982,7 +984,8 @@ export class DocumentService {
     const doc = this.state.openDocuments.get(id);
     if (!doc || !isAssetDocumentKind(doc.ref.kind) || isSceneWorkspaceKind(doc.ref.kind)) return;
     const content = doc.content;
-    if (!content || typeof (content as { name?: unknown }).name !== "string") return;
+    // An extension asset's payload holds its fields' values: a field named `name` is the user's, not the asset's name.
+    if (isExtensionDocumentKind(doc.ref.kind) || !content || typeof (content as { name?: unknown }).name !== "string") return;
     const renamed = { ...content, name } as DocumentContent;
     doc.ref = { ...doc.ref, label: name };
     if (doc.dirty) this.patchLoadedContent(id, renamed);

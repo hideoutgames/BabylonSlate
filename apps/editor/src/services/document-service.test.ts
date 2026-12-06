@@ -326,6 +326,18 @@ describe("DocumentService", () => {
     expect(tree.content).toEqual({ nodes: [] });
   });
 
+  it("never takes an extension asset's tab title from, or writes a rename into, a field named name", async () => {
+    const service = new DocumentService();
+    const saved = { name: "Speaker", color: [1, 1, 1, 1] };
+    const project = createMockProjectService({ loadDocument: vi.fn(async () => structuredClone(saved)) });
+    const id = await service.openDocument(project, { kind: "extension-asset", path: "assets/Guide.hasset", label: "Guide" });
+
+    service.updateAssetDocument(id, { ...saved, name: "Ada" });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Guide" } });
+    service.applyAssetRename(id, "Innkeeper");
+    expect(service.getDocument(id)?.content).toEqual({ ...saved, name: "Ada" });
+  });
+
   it("protects document content and revisions while independent authoring owners hold leases", async () => {
     const service = new DocumentService();
     const project = createMockProjectService();

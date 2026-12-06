@@ -29,6 +29,7 @@ import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGr
 import { classIdForGraphPath } from "../services/script-compiler";
 import { createExtensionAsset, createProjectAsset, isNewClassParentAllowed } from "../lib/create-project-asset";
 import { isCodeClassName } from "../lib/code-source";
+import { classParentLookup } from "../lib/class-asset-lookup";
 import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
 import type {
@@ -57,7 +58,6 @@ export interface ContentBrowserNewAssetFlowDeps extends Pick<
   browserRoots: ContentBrowserRoot[];
   folderTrees: FolderNode[];
   isReadOnlyFolder: (path: string) => boolean;
-  classParentOf: (id: string) => string | null;
   selectedFolderPath: string;
   setSelectedFolderPath: Dispatch<SetStateAction<string>>;
   setSelectedGuids: Dispatch<SetStateAction<Set<string>>>;
@@ -88,7 +88,6 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     browserRoots,
     folderTrees,
     isReadOnlyFolder,
-    classParentOf,
     selectedFolderPath,
     setSelectedFolderPath,
     setSelectedGuids,
@@ -149,12 +148,12 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     setNewExtensionType(null);
     setNewAssetName("");
     // A Code asset extends only engine bases with a Code lifecycle and other Code assets.
-    if (type === "Code") setNewAssetParent((parent) => isNewClassParentAllowed(parent, allAssets, "Code") ? parent : "Actor");
+    if (type === "Code") setNewAssetParent((parent) => isNewClassParentAllowed(parent, referenceAssets, "Code") ? parent : "Actor");
     setNewTimelineAsset(allAssets.find((asset) => asset.header.type === "Timeline")?.header.guid ?? null);
     setNewSkeleton(null);
     setNewAssetFolder(selectedFolderPath);
     setNewAssetOpen(true);
-  }, [allAssets, busy, selectedFolderPath, selectedRootWritable, setNewAssetOpen, setNewAssetType]);
+  }, [allAssets, busy, referenceAssets, selectedFolderPath, selectedRootWritable, setNewAssetOpen, setNewAssetType]);
   const openNewExtensionAssetDialog = useCallback((type: ExtensionAssetTypeDescriptor) => {
     if (busy || !selectedRootWritable) return;
     setNewExtensionType(type);
@@ -215,11 +214,11 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
         waterMaterial: type === "Material" && newWaterStarter ? true : undefined,
         defaultDefinitionGuid: newDataDefinition,
         typeSchemas: type === "DataDefinition" || type === "DataTree" ? typeSchemasFromGraphAssets(newDataTypes) : undefined,
-        classParentOf,
+        classParentOf: classParentLookup(referenceAssets),
         parentGraphs:
           type === "Class"
             ? collectClassGraphsForPalette({
-                assets: allAssets,
+                assets: referenceAssets,
                 openDocuments: getOpenDocuments(),
                 classIdForPath: classIdForGraphPath,
               })
@@ -249,10 +248,9 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     }
   }, [
     activeDocumentId,
-    allAssets,
     assetRegistry,
     browserRoots,
-    classParentOf,
+    referenceAssets,
     sceneCameraFraming,
     newAssetFolder,
     newAssetName,
@@ -312,7 +310,8 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     onSkeletonGuidChange: setNewSkeleton,
     skeletonAssets: allAssets.filter((asset) => asset.header.type === "Skeleton").map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: "Skeleton" })),
     onParentClassChange: setNewAssetParent,
-    classAssets: allAssets.filter((asset) => isClassAssetType(asset.header.type)),
+    // Every registry Class may be a parent, those of roots the browser does not list (an extension's generated Classes) too.
+    classAssets: referenceAssets.filter((asset) => isClassAssetType(asset.header.type)),
     takenNameError: newAssetTakenError,
     destinationFolder: newAssetFolder,
     onDestinationFolderChange: setNewAssetFolder,
