@@ -511,12 +511,19 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const projectItems = useRetainedValue(openProjectItems, NO_PLACE_ACTOR_ITEMS);
   const placeItems = usePlaceActorItems({ documentId, scene, overlay, graphForPath });
   // A newly selected actor inside a collapsed parent or folder (one just placed into a container, or picked in the
-  // viewport) opens its way down, so the selection shows.
+  // viewport) opens its way down, so the selection shows. A just-placed actor joins the scene after its selection,
+  // so ids not found yet wait for the next structure change.
+  const pendingRevealRef = useRef<readonly string[]>([]);
   useEffect(() => {
-    const current = sceneRef.current;
-    if (!current || selectedActorIds.length === 0) return;
+    pendingRevealRef.current = selectedActorIds;
+  }, [selectedActorIds]);
+  useEffect(() => {
+    const current = structureScene;
+    if (!current || pendingRevealRef.current.length === 0) return;
+    const found = pendingRevealRef.current.filter((id) => current.actors.some((entry) => entry.id === id));
+    pendingRevealRef.current = pendingRevealRef.current.filter((id) => !found.includes(id));
     const hidden = new Set<string>();
-    for (const id of selectedActorIds) {
+    for (const id of found) {
       const seen = new Set<string>();
       let actor = current.actors.find((entry) => entry.id === id);
       while (actor && !seen.has(actor.id)) {
@@ -539,7 +546,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         ? new Set([...collapsedRows].filter((rowId) => !hidden.has(rowId)))
         : collapsedRows,
     );
-  }, [selectedActorIds]);
+  }, [selectedActorIds, structureScene]);
 
   // In a Scene Layer, a pick goes into the one selected container.
   const placeContainer = overlay && scene ? selectedPlaceContainer(scene.actors, selectedActorIds) : null;
