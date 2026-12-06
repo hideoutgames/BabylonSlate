@@ -652,6 +652,35 @@ describe("SceneLayer runtime compositor", () => {
     runtime.stop();
   });
 
+  it("sets and gets a layer's and an actor's Z-Order from a script, sending each layer change once", async () => {
+    // The first tick creates the layers; the second, once their actors are in the world, reorders.
+    const { runtime, commands, actor } = await tickLayerRuntime(`
+      if (!ctx.getVariable("layers")) {
+        ctx.setVariable("layers", [ctx.createSceneLayer('hud', 0), ctx.createSceneLayer('hud', 5)]);
+        done = false;
+        return;
+      }
+      const [low, high] = ctx.getVariable("layers");
+      ctx.setSceneLayerZOrder(low, 10.7);
+      ctx.setSceneLayerZOrder(low, 10);
+      ctx.setSceneLayerZOrder(ctx.self, 3);
+      const [banner] = ctx.getAllActorsOfClass('SceneLayerActor').filter((entry) => ctx.getOwningSceneLayer(entry) === low);
+      ctx.setActorZOrder(banner, 99);
+      ctx.setActorZOrder(ctx.self, -4);
+      ctx.setVariable("orders", [ctx.getSceneLayerZOrder(low), ctx.getSceneLayerZOrder(high), ctx.getSceneLayerZOrder(ctx.self),
+        ctx.getActorZOrder(banner), ctx.getActorZOrder(ctx.self)]);`);
+    try {
+      const [low, high] = actor!.getVariable("layers") as Array<{ guid: string; zOrder: number }>;
+      expect(commands.flatMap((command) => command.type === "sceneLayerZOrder" ? [command] : []))
+        .toEqual([{ type: "sceneLayerZOrder", layerId: low!.guid, zOrder: 10 }]);
+      expect([low!.zOrder, high!.zOrder]).toEqual([10, 5]);
+      // A world actor's Z-Order is stored as a layer actor's is: its negated local Z.
+      expect(actor!.getVariable("orders")).toEqual([10, 5, 0, 99, -4]);
+      expect(runtime.getWorld().findActor(inLayer(low, "banner"))!.transform.position.z).toBe(-99);
+      expect(actor!.transform.position.z).toBe(4);
+    } finally { runtime.stop(); }
+  });
+
   it("moves, turns and zooms a layer's Layer Camera from a script, sending each change once", async () => {
     const { runtime, commands, actor } = await tickLayerRuntime(`
       const layer = ctx.createSceneLayer('hud', 0);

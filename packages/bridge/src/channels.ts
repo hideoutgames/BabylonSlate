@@ -1506,6 +1506,8 @@ export type CommandMessage =
   | { type: "scenePostProcess"; postProcessStack: ScenePostProcessEntry[] }
   /** A Scene Layer instance's camera moved, turned or zoomed (scripts only; `sceneLayerCreate` carries its start pose). */
   | { type: "sceneLayerCamera"; layerId: string; camera: LayerCameraState }
+  /** A Scene Layer instance's Z-Order changed (Set Scene Layer Z-Order; `sceneLayerCreate` carries its first one). */
+  | { type: "sceneLayerZOrder"; layerId: string; zOrder: number }
   /**
    * The main Scene's Layer Camera: its pose and its Layer Camera Width ×
    * Height. Sent when each main Scene starts (on its Layer Camera Location)

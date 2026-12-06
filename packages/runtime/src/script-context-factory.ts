@@ -2,6 +2,7 @@ import { isReleasedObject, reportDestroyedTarget } from "./destroyed-access";
 import {
   cloneSaveGameValue,
   DEFORMER_PROPERTY_KEYS,
+  depthFromZOrder,
   emptyWaterSample,
   EULER_SCRATCH,
   eulerToQuatScratch,
@@ -11,6 +12,7 @@ import {
   rotatorToQuat,
   SaveGameError,
   updateDeformerProperties,
+  zOrderFromDepth,
   type DynamicDecalSpawnRequest,
   type RenderTargetCaptureProperty,
   type RandomStream,
@@ -715,6 +717,18 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const position = finiteVector(location, 0);
           if (!target || !position) return;
           writeObservedPosition(target.transform, position.x, position.y, position.z);
+          services.teleportActor?.(target);
+        },
+        getActorZOrder(actor) {
+          const target = transformTarget(actor);
+          return target ? zOrderFromDepth(target.transform.position.z) : 0;
+        },
+        setActorZOrder(actor, zOrder) {
+          const target = transformTarget(actor);
+          const order = Math.trunc(Number(zOrder));
+          if (!target || !Number.isFinite(order)) return;
+          const position = target.transform.position;
+          if (!writeObservedPosition(target.transform, position.x, position.y, depthFromZOrder(order))) return;
           services.teleportActor?.(target);
         },
         setActorLocationXYZ(actor, x, y, z) {

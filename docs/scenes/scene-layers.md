@@ -44,6 +44,16 @@ Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders an
 
 Meshes and 3D text whose Material is **Opaque** or **Masked** hide each other by depth, as in the editor: the nearer one shows, whatever order they were placed in. With a **Translucent**, **Additive** or **Multiply** Material, or while an actor fades, they blend in their sorting order instead. 2D content keeps drawing in **Z-Order** as before.
 
+### Z-Order
+
+An actor's **Z-Order** (in the **Inspector**, beside Position) decides which of two overlapping elements draws in front: the higher one. Any whole number works, negative, large or with gaps: actors at 1, 2 and 99 draw in that order, and no Z-Order ever hides an element or makes it miss a click. A component's Z-Order counts from its actor's, and a child actor's from its parent's. The Scene Layer tab and the game draw the same order:
+
+- At the same Z-Order, the element placed later draws in front: the one lower in the **Outliner** when the layer loads, or one a script spawns afterwards.
+- At the same Z-Order, a translucent element draws over an opaque one.
+- Meshes and 3D text draw over the layer's 2D content, whatever their Z-Order.
+
+Buttons follow what is drawn: a tap goes to the element drawn in front. [Set Actor Z-Order](../scripting/class/set-actor-z-order.md) and [Get Actor Z-Order](../scripting/class/get-actor-z-order.md) change and read it while the game runs.
+
 An actor with a mesh or 3D text can be tilted: its **Inspector** shows Rotation and Scale on X, Y and Z, while Position stays X and Y with **Z-Order**. In the viewport it keeps the 2D box; moving or rotating it there keeps its X and Y tilt.
 
 To script the layer as a whole, set **Scene Mode** to **Script** and edit its [Scene Layer Script](../scripting/scene-scripts.md): each copy of the layer runs it for as long as that copy exists. To script layer elements, make a Class whose parent is **Scene Layer Actor**. Such Classes appear in **Place Actors** only while a Scene Layer is open. A new Scene Layer Actor starts with no components.
@@ -190,7 +200,7 @@ A Fullscreen canvas always fills the screen at one canvas pixel per design pixel
 - **With a scene**: in the scene's **Scene Settings**, tap **Add Layer** under **Scene Layers**, pick the asset, and set **Z-Order**. While its switch is on, the layer appears when the scene loads and goes away when the scene unloads.
 - **From a script**: [Create Scene Layer](../scripting/class/create-scene-layer.md) adds a layer and returns it. It stays across [Change Scene](../scripting/class/change-scene.md) until [Remove Scene Layer](../scripting/class/remove-scene-layer.md) or [Clear Scene Layer](../scripting/class/clear-scene-layer.md).
 
-Layers with a higher **Z-Order** draw on top. The same asset can be shown more than once.
+Layers with a higher **Z-Order** draw on top, take taps first and own keyboard and gamepad focus. Layers with the same Z-Order keep a fixed order of their own; give them different Z-Orders to choose. [Set Scene Layer Z-Order](../scripting/class/set-scene-layer-z-order.md) reorders a layer while the game runs, and [Get Scene Layer Z-Order](../scripting/class/get-scene-layer-z-order.md) reads it. The same asset can be shown more than once.
 
 ## Move the layer camera
 

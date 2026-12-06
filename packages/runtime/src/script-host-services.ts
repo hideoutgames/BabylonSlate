@@ -391,6 +391,8 @@ export interface ScriptHostServices {
   ): SceneLayer | null;
   createSceneLayerAsync?(assetGuid: string, zOrder: number, owner: EngineObject | null): Promise<SceneLayer | null>;
   removeSceneLayer?(layerGuid: string): void;
+  /** Set Scene Layer Z-Order: the live layer instance draws, takes pointer hits and owns focus in its new order. */
+  setSceneLayerZOrder?(layerGuid: string, zOrder: number): void;
   clearSceneLayers?(): void;
   switchSceneLayerActor?(target: unknown, index: unknown): Actor | null;
   /** A Scene or Scene Layer copy's Timeline Clip (`Get <Name> Timeline Clip`). */

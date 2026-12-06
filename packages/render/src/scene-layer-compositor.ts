@@ -378,6 +378,14 @@ export class SceneLayerCompositor {
     layer.shake.set(offset);
   }
 
+  /** Reorder a layer (`sceneLayerZOrder`): the next draw, pick and pointer walk take the layers in their new order. */
+  setZOrder(layerId: string, zOrder: number): void {
+    const layer = this.byId.get(layerId);
+    if (!layer || layer.zOrder === zOrder) return;
+    layer.zOrder = zOrder;
+    this.sortedCache = null;
+  }
+
   /** Move, turn or zoom a layer's camera (`sceneLayerCamera`); the next pick and draw use it. */
   setCamera(layerId: string, camera: Readonly<LayerCameraState>): void {
     const layer = this.byId.get(layerId);
