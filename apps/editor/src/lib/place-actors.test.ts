@@ -193,6 +193,7 @@ describe("ENGINE_PLACE_ACTORS", () => {
       ["2d-anchor", "2DAnchorComponent"],
       ["2d-texture", "2DTextureComponent"],
       ["2d-material", "2DMaterialComponent"],
+      ["2d-background-blur", "2DBackgroundBlurComponent"],
       ["2d-button", "2DButtonComponent"],
       ["2d-focus-target", "2DFocusTargetComponent"],
       ["2d-panel", "2DPanelComponent"],

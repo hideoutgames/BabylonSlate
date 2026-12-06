@@ -154,11 +154,11 @@ export function backgroundBlurPropertyRows(
   return [
     sliderRow(actorId, component.id, "blurStrength", "Blur Strength", parsed.blurStrength, 0, BACKGROUND_BLUR_MAX_STRENGTH, update, 1,
       DEFAULT_BACKGROUND_BLUR_STRENGTH),
+    ...overlayVisualStylePropertyRows(actorId, component, update),
     {
       kind: "number", id: rowId(actorId, component.id, "cornerRadius"), label: "Corner Radius", value: parsed.cornerRadius, min: 0, defaultValue: 0,
       onChange: (value) => update("cornerRadius", value),
     },
-    ...overlayVisualStylePropertyRows(actorId, component, update),
     {
       kind: "enum",
       id: rowId(actorId, component.id, "hitTest"),

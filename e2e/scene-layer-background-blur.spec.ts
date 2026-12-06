@@ -8,7 +8,7 @@ import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
 import { openMinimalTestProject } from "./minimal-project";
-import { openMainScene } from "./open-test-project";
+import { openAssetFromBrowser, openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -172,5 +172,17 @@ test("A 2D Background Blur blurs the lower layer and its layer's earlier visuals
   expect(await settledFrame(page, "again")).toBe(blurred);
 
   await page.getByTestId("play-overlay-close").click();
+
+  // The Scene Layer viewport draws it through the same path: over the editor's own picture of the layer.
+  await openAssetFromBrowser(page, "assets/Blur.scenelayer.hasset");
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  await workspace.getByTestId("tree-row-actor:glass").click();
+  await page.waitForTimeout(1_500);
+  await page.screenshot({ path: testInfo.outputPath("scene-layer-background-blur-editor.png") });
+  const strength = page.getByText("Blur Strength", { exact: true });
+  await strength.scrollIntoViewIfNeeded();
+  await expect(strength).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("scene-layer-background-blur-inspector.png") });
   expect(errors).toEqual([]);
 });

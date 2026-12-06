@@ -185,6 +185,7 @@ export type BlurRegion = { x0: number; y0: number; x1: number; y1: number };
  */
 export function backgroundBlurRegion(
   xs: readonly number[], ys: readonly number[], reach: number, level: number, width: number, height: number,
+  out: BlurRegion = { x0: 0, y0: 0, x1: 0, y1: 0 },
 ): BlurRegion | null {
   const step = 2 ** level;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -197,7 +198,9 @@ export function backgroundBlurRegion(
   const y0 = Math.max(0, Math.floor((minY - reach) / step) * step);
   const x1 = Math.min(width, Math.ceil((maxX + reach) / step) * step);
   const y1 = Math.min(height, Math.ceil((maxY + reach) / step) * step);
-  return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null;
+  if (!(x1 > x0 && y1 > y0)) return null;
+  out.x0 = x0; out.y0 = y0; out.x1 = x1; out.y1 = y1;
+  return out;
 }
 
 /** The Scene's blur Material: one per Scene, each quad binding its own values (`bindBlur`). */
@@ -269,13 +272,14 @@ class BlurTargets {
 
   constructor(engine: AbstractEngine) { this.engine = engine; }
 
-  program(): { renderer: EffectRenderer; effect: EffectWrapper } {
+  /** The pass's renderer and program, made on first use; `this.renderer` and `this.effect` hold them after. */
+  program(): EffectWrapper {
     this.renderer ??= new EffectRenderer(this.engine);
     this.effect ??= new EffectWrapper({
       engine: this.engine, name: PASS_SHADER, vertexShader: PASS_SHADER, fragmentShader: PASS_SHADER, useShaderStore: true, shaderLanguage: 0,
       uniformNames: ["blurRegion", "blurStep"], samplerNames: ["blurSource"],
     });
-    return { renderer: this.renderer, effect: this.effect };
+    return this.effect;
   }
 
   /** The target in `list` at `level` for a `width` × `height` source, made or grown as needed; null when refused. */
@@ -388,6 +392,40 @@ const scratchMatrix = new Matrix();
 const scratchXs = [0, 0, 0, 0];
 const scratchYs = [0, 0, 0, 0];
 const CORNERS = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]] as const;
+const scratchRegion: BlurRegion = { x0: 0, y0: 0, x1: 0, y1: 0 };
+const scratchChain: BlurTarget[] = [];
+/** The copy chain's read framebuffer and rectangle, which each blit moves on to its own output. */
+const copy = { from: null as WebGLFramebuffer | null, x0: 0, y0: 0, x1: 0, y1: 0 };
+
+/** Copies `copy`'s rectangle of `copy.from` into `to` at the given rectangle, and makes `to` the next read. */
+function blitInto(engine: GlEngine, to: BlurTarget, x0: number, y0: number, x1: number, y1: number, filter: number): void {
+  const gl = engine._gl;
+  const framebuffer = (to.target as GlTarget)._framebuffer;
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, copy.from);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer);
+  engine._drawBuffersHeld = undefined;
+  gl.blitFramebuffer(copy.x0, copy.y0, copy.x1, copy.y1, x0, y0, x1, y1, gl.COLOR_BUFFER_BIT, filter);
+  // Both bindings on the target written, as Babylon's cache will say.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  engine._currentFramebuffer = framebuffer;
+  copy.from = framebuffer;
+  copy.x0 = x0; copy.y0 = y0; copy.x1 = x1; copy.y1 = y1;
+}
+
+/** One direction of the Gaussian over texels `x0..x1` × `y0..y1` (end exclusive) of `input`, into `output`. */
+function gaussianPass(
+  engine: GlEngine, renderer: EffectRenderer, effect: EffectWrapper, input: BlurTarget, output: BlurTarget,
+  x0: number, y0: number, x1: number, y1: number, dx: number, dy: number, sigma: number,
+): void {
+  engine.bindFramebuffer(output.target, 0, undefined, undefined, true);
+  engine._currentRenderTarget = null;
+  engine._viewport(x0, y0, x1 - x0, y1 - y0);
+  renderer.applyEffectWrapper(effect);
+  effect.effect.setTexture("blurSource", input.texture);
+  effect.effect.setFloat4("blurRegion", x0, y0, x1 - 1, y1 - 1);
+  effect.effect.setFloat3("blurStep", dx, dy, sigma);
+  renderer.draw();
+}
 
 /**
  * Just before a quad draws: blurs what its target holds under it into the shared storage and points the quad's draw
@@ -428,21 +466,20 @@ function grabBackground(mesh: AbstractMesh): void {
   if (!(sigmaPixels >= 0.25)) return;
   const level = backgroundBlurLevel(sigmaPixels);
   const step = 2 ** level;
-  const region = backgroundBlurRegion(scratchXs, scratchYs, Math.ceil(REACH * sigmaPixels) + step, level, width, height);
+  const region = backgroundBlurRegion(scratchXs, scratchYs, Math.ceil(REACH * sigmaPixels) + step, level, width, height, scratchRegion);
   if (!region) return;
   // What the blur may read at its level: the region within the viewport, whose texels hold this view's picture.
-  const valid = {
-    x0: Math.max(region.x0, vx), y0: Math.max(region.y0, vy),
-    x1: Math.min(region.x1, vx + vw), y1: Math.min(region.y1, vy + vh),
-  };
-  if (valid.x1 <= valid.x0 || valid.y1 <= valid.y0) return;
+  const validX0 = Math.max(region.x0, vx), validY0 = Math.max(region.y0, vy);
+  const validX1 = Math.min(region.x1, vx + vw), validY1 = Math.min(region.y1, vy + vh);
+  if (validX1 <= validX0 || validY1 <= validY0) return;
   const current = engine._currentRenderTarget as GlTarget | null;
   const multisampled = !!current && current.samples > 1 && !!current._MSAAFramebuffer && engine._currentFramebuffer === current._MSAAFramebuffer;
   const source = multisampled
     ? targets.resolveTarget(width, height, current!.texture?.type ?? Constants.TEXTURETYPE_UNSIGNED_BYTE, current!.texture?.format ?? Constants.TEXTUREFORMAT_RGBA)
     : null;
   if (multisampled && !source) return;
-  const chain: BlurTarget[] = [];
+  const chain = scratchChain;
+  chain.length = 0;
   for (let l = 1; l <= level; l += 1) {
     const target = targets.target(targets.levels, l, width, height);
     if (!target) return;
@@ -450,50 +487,32 @@ function grabBackground(mesh: AbstractMesh): void {
   }
   const temp = targets.target(targets.temps, level, width, height);
   if (!temp) return;
-  const { renderer, effect } = targets.program();
+  const effect = targets.program();
+  const renderer = targets.renderer!;
   if (!effect.isReady()) return;
-  const gl = engine._gl;
   const drawing = targets.drawing;
   saveEngineDrawingState(engine, drawing);
   try {
     if (engine._pendingAttachments) engine._flushAttachments?.();
     // Blits honour the scissor; none of these is clipped.
     engine.disableScissor();
-    let from: WebGLFramebuffer | null = engine._currentFramebuffer;
-    let x0 = region.x0, y0 = region.y0, x1 = region.x1, y1 = region.y1;
-    const blit = (to: BlurTarget, tx0: number, ty0: number, tx1: number, ty1: number, filter: number) => {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, (to.target as GlTarget)._framebuffer);
-      engine._drawBuffersHeld = undefined;
-      gl.blitFramebuffer(x0, y0, x1, y1, tx0, ty0, tx1, ty1, gl.COLOR_BUFFER_BIT, filter);
-      // Both bindings on the target written, as Babylon's cache will say.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, (to.target as GlTarget)._framebuffer);
-      engine._currentFramebuffer = (to.target as GlTarget)._framebuffer;
-      from = engine._currentFramebuffer;
-      x0 = tx0; y0 = ty0; x1 = tx1; y1 = ty1;
-    };
+    copy.from = engine._currentFramebuffer;
+    copy.x0 = region.x0; copy.y0 = region.y0; copy.x1 = region.x1; copy.y1 = region.y1;
     // A multisampled target resolves first: same size, same format, no filtering.
-    if (source) blit(source, x0, y0, x1, y1, gl.NEAREST);
-    for (const target of chain) blit(target, Math.floor(x0 / 2), Math.floor(y0 / 2), Math.ceil(x1 / 2), Math.ceil(y1 / 2), gl.LINEAR);
+    if (source) blitInto(engine, source, copy.x0, copy.y0, copy.x1, copy.y1, engine._gl.NEAREST);
+    for (const target of chain) blitInto(engine, target, Math.floor(copy.x0 / 2), Math.floor(copy.y0 / 2), Math.ceil(copy.x1 / 2), Math.ceil(copy.y1 / 2), engine._gl.LINEAR);
+    copy.from = null;
     targets.work.passes += chain.length + (source ? 1 : 0);
     // The Gaussian over the readable part of the region, at the level: across into `temp`, then up and down back.
     const picture = chain[chain.length - 1]!;
-    const rx0 = Math.floor(valid.x0 / step), ry0 = Math.floor(valid.y0 / step);
-    const rx1 = Math.max(rx0 + 1, Math.ceil(valid.x1 / step)), ry1 = Math.max(ry0 + 1, Math.ceil(valid.y1 / step));
+    const rx0 = Math.floor(validX0 / step), ry0 = Math.floor(validY0 / step);
+    const rx1 = Math.max(rx0 + 1, Math.ceil(validX1 / step)), ry1 = Math.max(ry0 + 1, Math.ceil(validY1 / step));
     const sigma = sigmaPixels / step;
     engine._currentRenderTarget = null;
     engine.setAlphaMode(Constants.ALPHA_DISABLE);
     engine.setColorWrite(true);
-    for (const [input, output, dx, dy] of [[picture, temp, 1, 0], [temp, picture, 0, 1]] as const) {
-      engine.bindFramebuffer(output.target, 0, undefined, undefined, true);
-      engine._currentRenderTarget = null;
-      engine._viewport(rx0, ry0, rx1 - rx0, ry1 - ry0);
-      renderer.applyEffectWrapper(effect);
-      effect.effect.setTexture("blurSource", input.texture);
-      effect.effect.setFloat4("blurRegion", rx0, ry0, rx1 - 1, ry1 - 1);
-      effect.effect.setFloat3("blurStep", dx, dy, sigma);
-      renderer.draw();
-    }
+    gaussianPass(engine, renderer, effect, picture, temp, rx0, ry0, rx1, ry1, 1, 0, sigma);
+    gaussianPass(engine, renderer, effect, temp, picture, rx0, ry0, rx1, ry1, 0, 1, sigma);
     targets.work.passes += 2;
     targets.work.blurs += 1;
     state.mode = "blurred";
