@@ -36,15 +36,15 @@ describe("P9 document kinds", () => {
   it("strips material file suffixes from tab labels", () => {
     expect(labelFromPath("assets/Rock.material.hasset")).toBe("Rock");
     expect(labelFromPath("assets/Tint.matfunc.hasset")).toBe("Tint");
-    expect(labelFromPath("assets/rock_wall.matinst.hasset")).toBe("Rock Wall");
+    expect(labelFromPath("assets/rock_wall.matinst.hasset")).toBe("rock_wall");
     expect(labelFromPath("assets/Depth.rendertarget.hasset")).toBe("Depth");
     expect(labelFromPath("assets/Depth Image.rendertargettexture.hasset")).toBe("Depth Image");
   });
 
-  it("restores Data Definition and Data Tree document identities with readable labels", () => {
+  it("restores Data Definition and Data Tree document identities, labelled with the asset name", () => {
     for (const [type, kind, path, label] of [
-      ["DataDefinition", "data-definition", "assets/Iron Sword.datadefinition.hasset", "Iron Sword Data Definition"],
-      ["DataTree", "data-tree", "assets/Weapons.datatree.hasset", "Weapons Data Tree"],
+      ["DataDefinition", "data-definition", "assets/Iron Sword.datadefinition.hasset", "Iron Sword"],
+      ["DataTree", "data-tree", "assets/Weapons.datatree.hasset", "Weapons"],
     ] as const) {
       const mapped = documentKindForAssetType(type)!;
       const ref = createDocumentRef(mapped, path);
@@ -62,12 +62,12 @@ describe("P9 document kinds", () => {
     expect(isSceneWorkspaceKind("scene")).toBe(true);
     expect(isSceneWorkspaceKind("scene-layer")).toBe(true);
     expect(isSceneWorkspaceKind("graph")).toBe(false);
-    expect(labelFromPath("assets/hud.scenelayer.hasset")).toBe("Hud");
+    expect(labelFromPath("assets/hud.scenelayer.hasset")).toBe("hud");
     expect(
       createDocumentRef("scene-layer", "assets/hud.scenelayer.hasset", {
         name: "HUD",
       }).label,
-    ).toBe("HUD Scene Layer");
+    ).toBe("HUD");
   });
 
   it("maps Sprite / AnimationGraph kinds", () => {
@@ -89,8 +89,8 @@ describe("P9 document kinds", () => {
   });
 
   it("strips Behaviour Tree and Blackboard file suffixes from tab labels", () => {
-    expect(labelFromPath("assets/enemy.bt.hasset")).toBe("Enemy");
-    expect(labelFromPath("assets/enemy.blackboard.hasset")).toBe("Enemy");
+    expect(labelFromPath("assets/enemy.bt.hasset")).toBe("enemy");
+    expect(labelFromPath("assets/enemy.blackboard.hasset")).toBe("enemy");
   });
 
   it("opens Tileset and Tilemap as their own document kinds", () => {
@@ -102,13 +102,13 @@ describe("P9 document kinds", () => {
     expect(documentKindLabel("tilemap")).toBe("Tilemap");
     expect(isAssetDocumentKind("tileset")).toBe(true);
     expect(isAssetDocumentKind("tilemap")).toBe(true);
-    expect(labelFromPath("assets/ground.tileset.hasset")).toBe("Ground");
-    expect(labelFromPath("assets/overworld.tilemap.hasset")).toBe("Overworld");
+    expect(labelFromPath("assets/ground.tileset.hasset")).toBe("ground");
+    expect(labelFromPath("assets/overworld.tilemap.hasset")).toBe("overworld");
     expect(
       createDocumentRef("tileset", "assets/ground.tileset.hasset", {
         name: "Ground",
       }).label,
-    ).toBe("Ground Tileset");
+    ).toBe("Ground");
   });
 
   it("opens Sprite Animation as its own document kind", () => {
@@ -116,44 +116,44 @@ describe("P9 document kinds", () => {
     expect(assetTypeForDocumentKind("sprite-animation")).toBe("SpriteAnimation");
     expect(documentKindLabel("sprite-animation")).toBe("Sprite Animation");
     expect(isAssetDocumentKind("sprite-animation")).toBe(true);
-    expect(labelFromPath("assets/walk.spriteanim.hasset")).toBe("Walk");
+    expect(labelFromPath("assets/walk.spriteanim.hasset")).toBe("walk");
     expect(
       createDocumentRef("sprite-animation", "assets/walk.spriteanim.hasset", {
         name: "Walk",
       }).label,
-    ).toBe("Walk Sprite Animation");
+    ).toBe("Walk");
   });
 
   it("opens a Blend Space as its own document kind, and labels animation suffixes without them", () => {
     expect(documentKindForAssetType("BlendSpace")).toBe("blend-space");
     expect(assetTypeForDocumentKind("blend-space")).toBe("BlendSpace");
     expect(documentKindLabel("blend-space")).toBe("Blend Space");
-    expect(labelFromPath("assets/hero_locomotion.blendspace.hasset")).toBe("Hero Locomotion");
-    expect(labelFromPath("assets/loco.anim3d.hasset")).toBe("Loco");
-    expect(labelFromPath("assets/robot.anim2d.hasset")).toBe("Robot");
-    expect(createDocumentRef("blend-space", "assets/walk_run.blendspace.hasset", { name: "Walk Run" }).label).toBe("Walk Run Blend Space");
+    expect(labelFromPath("assets/hero_locomotion.blendspace.hasset")).toBe("hero_locomotion");
+    expect(labelFromPath("assets/loco.anim3d.hasset")).toBe("loco");
+    expect(labelFromPath("assets/robot.anim2d.hasset")).toBe("robot");
+    expect(createDocumentRef("blend-space", "assets/walk_run.blendspace.hasset", { name: "Walk Run" }).label).toBe("Walk Run");
     expect(documentKindForAssetType("SpriteBlendSpace")).toBe("sprite-blend-space");
     expect(assetTypeForDocumentKind("sprite-blend-space")).toBe("SpriteBlendSpace");
-    expect(labelFromPath("assets/soldier_walk.spriteblend.hasset")).toBe("Soldier Walk");
+    expect(labelFromPath("assets/soldier_walk.spriteblend.hasset")).toBe("soldier_walk");
     expect(documentKindLabel("sprite-blend-space")).toBe("Sprite Blend Space");
   });
 
   it("parses document ids and labels compound suffixes", () => {
-    expect(labelFromPath("assets/player_hud.scenelayer.hasset")).toBe("Player Hud");
-    expect(labelFromPath("assets/move_input.inputaction.hasset")).toBe("Move Input");
+    expect(labelFromPath("assets/player_hud.scenelayer.hasset")).toBe("player_hud");
+    expect(labelFromPath("assets/move_input.inputaction.hasset")).toBe("move_input");
   });
 });
 
 describe("Class and settings documents", () => {
-  it("opens Class as the graph workspace and labels the tab Class", () => {
+  it("opens Class as the graph workspace, labelled with the asset name alone", () => {
     expect(documentKindForAssetType("Class")).toBe("graph");
     expect(assetTypeForDocumentKind("graph")).toBe("Class");
     expect(documentKindLabel("graph")).toBe("Class");
-    expect(labelFromPath("assets/hero.class.hasset")).toBe("Hero");
+    expect(labelFromPath("assets/hero.class.hasset")).toBe("hero");
     expect(
       createDocumentRef("graph", "assets/hero.class.hasset", { name: "Hero" })
         .label,
-    ).toBe("Hero Class");
+    ).toBe("Hero");
   });
 
   it("opens Model as a DockView document", () => {
@@ -167,7 +167,7 @@ describe("Class and settings documents", () => {
     });
     expect(
       createDocumentRef("model", "assets/hero.hasset", { name: "Hero" }).label,
-    ).toBe("Hero Model");
+    ).toBe("Hero");
   });
 
   it("opens Skeleton and Animation as DockView documents", () => {
@@ -179,7 +179,7 @@ describe("Class and settings documents", () => {
       createDocumentRef("skeleton", "assets/hero.skeleton.hasset", {
         name: "Hero",
       }).label,
-    ).toBe("Hero Skeleton");
+    ).toBe("Hero");
     expect(documentKindForAssetType("Animation")).toBe("animation");
     expect(assetTypeForDocumentKind("animation")).toBe("Animation");
     expect(documentKindLabel("animation")).toBe("Animation");
@@ -188,7 +188,7 @@ describe("Class and settings documents", () => {
       createDocumentRef("animation", "assets/hero_idle.hasset", {
         name: "Hero_Idle",
       }).label,
-    ).toBe("Hero_Idle Animation");
+    ).toBe("Hero_Idle");
   });
 
   it("opens imported Audio as a DockView document", () => {
@@ -196,10 +196,10 @@ describe("Class and settings documents", () => {
     expect(assetTypeForDocumentKind("audio")).toBe("Audio");
     expect(documentKindLabel("audio")).toBe("Audio");
     expect(isAssetDocumentKind("audio")).toBe(true);
-    expect(labelFromPath("assets/jump.hasset")).toBe("Jump");
+    expect(labelFromPath("assets/jump.hasset")).toBe("jump");
     expect(
       createDocumentRef("audio", "assets/jump.hasset", { name: "Jump" }).label,
-    ).toBe("Jump Audio");
+    ).toBe("Jump");
   });
 
   it("opens imported Textures as a DockView document", () => {
@@ -208,7 +208,7 @@ describe("Class and settings documents", () => {
     expect(documentKindLabel("texture")).toBe("Texture");
     expect(
       createDocumentRef("texture", "assets/grass.hasset", { name: "Grass" }).label,
-    ).toBe("Grass Texture");
+    ).toBe("Grass");
   });
 
   it("opens Enum, Structure, and ScriptInterface as their own document kinds", () => {
@@ -224,12 +224,12 @@ describe("Class and settings documents", () => {
     expect(
       createDocumentRef("enum", "assets/colors.hasset", { name: "Colors" })
         .label,
-    ).toBe("Colors Enum");
+    ).toBe("Colors");
     expect(
       createDocumentRef("script-interface", "assets/hit.hasset", {
         name: "Hit",
       }).label,
-    ).toBe("Hit Script Interface");
+    ).toBe("Hit");
   });
 
   it("opens a Global Event as its own document kind, named from its .globalevent.hasset file", () => {
@@ -239,7 +239,7 @@ describe("Class and settings documents", () => {
     // The kind is appended after Code, so the engine Asset Type enum keeps every earlier index.
     expect(ASSET_DOCUMENT_KINDS.indexOf("global-event")).toBe(ASSET_DOCUMENT_KINDS.length - 1);
     expect(ASSET_DOCUMENT_KINDS.indexOf("code")).toBe(ASSET_DOCUMENT_KINDS.length - 2);
-    expect(createDocumentRef("global-event", "assets/score_changed.globalevent.hasset").label).toBe("Score Changed Global Event");
+    expect(createDocumentRef("global-event", "assets/score_changed.globalevent.hasset").label).toBe("score_changed");
   });
 
   it("opens AudioMixer, AudioChannel, and SoundAttenuation as DockView documents", () => {
@@ -257,14 +257,14 @@ describe("Class and settings documents", () => {
     expect(documentKindLabel("audio-channel")).toBe("Audio Channel");
     expect(documentKindLabel("sound-attenuation")).toBe("Sound Attenuation");
     expect(isAssetDocumentKind("audio-mixer")).toBe(true);
-    expect(labelFromPath("assets/master.mixer.hasset")).toBe("Master");
-    expect(labelFromPath("assets/sfx.channel.hasset")).toBe("Sfx");
-    expect(labelFromPath("assets/near.atten.hasset")).toBe("Near");
+    expect(labelFromPath("assets/master.mixer.hasset")).toBe("master");
+    expect(labelFromPath("assets/sfx.channel.hasset")).toBe("sfx");
+    expect(labelFromPath("assets/near.atten.hasset")).toBe("near");
     expect(
       createDocumentRef("audio-mixer", "assets/master.mixer.hasset", {
         name: "Master",
       }).label,
-    ).toBe("Master Audio Mixer");
+    ).toBe("Master");
   });
 
   it("opens ParticleEmitter and ParticleSystem as DockView documents", () => {
@@ -275,13 +275,13 @@ describe("Class and settings documents", () => {
     expect(documentKindLabel("particle-emitter")).toBe("Particle Emitter");
     expect(documentKindLabel("particle-system")).toBe("Particle System");
     expect(isAssetDocumentKind("particle-emitter")).toBe(true);
-    expect(labelFromPath("assets/sparks.emitter.hasset")).toBe("Sparks");
-    expect(labelFromPath("assets/fire.particles.hasset")).toBe("Fire");
+    expect(labelFromPath("assets/sparks.emitter.hasset")).toBe("sparks");
+    expect(labelFromPath("assets/fire.particles.hasset")).toBe("fire");
     expect(
       createDocumentRef("particle-system", "assets/fire.particles.hasset", {
         name: "Fire",
       }).label,
-    ).toBe("Fire Particle System");
+    ).toBe("Fire");
   });
 
   it("opens ParticleGraph as its own DockView document kind", () => {
@@ -289,12 +289,12 @@ describe("Class and settings documents", () => {
     expect(assetTypeForDocumentKind("particle-graph")).toBe("ParticleGraph");
     expect(documentKindLabel("particle-graph")).toBe("Particle Graph");
     expect(isAssetDocumentKind("particle-graph")).toBe(true);
-    expect(labelFromPath("assets/embers.particlegraph.hasset")).toBe("Embers");
+    expect(labelFromPath("assets/embers.particlegraph.hasset")).toBe("embers");
     expect(
       createDocumentRef("particle-graph", "assets/embers.particlegraph.hasset", {
         name: "Embers",
       }).label,
-    ).toBe("Embers Particle Graph");
+    ).toBe("Embers");
   });
 
   it("opens SkyboxCreator as its own DockView document kind", () => {
@@ -302,12 +302,12 @@ describe("Class and settings documents", () => {
     expect(assetTypeForDocumentKind("skybox-creator")).toBe("SkyboxCreator");
     expect(documentKindLabel("skybox-creator")).toBe("Skybox Creator");
     expect(isAssetDocumentKind("skybox-creator")).toBe(true);
-    expect(labelFromPath("assets/day.skyboxcreator.hasset")).toBe("Day");
+    expect(labelFromPath("assets/day.skyboxcreator.hasset")).toBe("day");
     expect(
       createDocumentRef("skybox-creator", "assets/day.skyboxcreator.hasset", {
         name: "Day",
       }).label,
-    ).toBe("Day Skybox Creator");
+    ).toBe("Day");
   });
 
   it("opens every extension-declared asset type as the one extension asset kind, never offered to Find Assets", () => {
@@ -323,7 +323,7 @@ describe("Class and settings documents", () => {
   });
 
   it("labels a Water document, which carries no name, from its file stem", () => {
-    expect(createDocumentRef("water", "assets/ocean.water.hasset", {}).label).toBe("Ocean Water");
+    expect(createDocumentRef("water", "assets/ocean.water.hasset", {}).label).toBe("ocean");
   });
 
   it("opens Trace as a derived-data document kind", () => {
@@ -332,13 +332,13 @@ describe("Class and settings documents", () => {
     expect(documentKindLabel("trace")).toBe("Trace");
     expect(isAssetDocumentKind("trace")).toBe(true);
     expect(labelFromPath("derived/proj/traces/session-1.htrace")).toBe(
-      "Session 1",
+      "session-1",
     );
     expect(
       createDocumentRef("trace", "derived/proj/traces/session-1.htrace", {
         name: "session-1",
       }).label,
-    ).toBe("session-1 Trace");
+    ).toBe("session-1");
   });
 
   it("opens PluginSettings as its own document kind", () => {
@@ -352,14 +352,14 @@ describe("Class and settings documents", () => {
       kind: "plugin-settings",
       path: "plugins/pack/pack.plugin.hasset",
     });
-    expect(labelFromPath("plugins/pack/pack.plugin.hasset")).toBe("Pack");
+    expect(labelFromPath("plugins/pack/pack.plugin.hasset")).toBe("pack");
     expect(
       createDocumentRef(
         "plugin-settings",
         "plugins/pack/pack.plugin.hasset",
         { name: "Pack" },
       ).label,
-    ).toBe("Pack Plugin Settings");
+    ).toBe("Pack");
   });
 });
 
@@ -395,12 +395,16 @@ describe("document ids and layouts", () => {
       createDocumentRef("scene", "assets/Level2.scene.hasset", {
         name: "Main",
       }).label,
-    ).toBe("Level2 Scene");
+    ).toBe("Level2");
   });
 });
 
 
-it("uses readable input asset tab names without implementation suffixes", () => {
+it("labels tabs with the asset name exactly as named: no type suffix, no capitalisation", () => {
   expect(labelFromPath("assets/Jump.inputaction.hasset")).toBe("Jump");
   expect(labelFromPath("assets/CameraMove.inputaxis.hasset")).toBe("CameraMove");
+  expect(labelFromPath("assets/main.scene.hasset")).toBe("main");
+  expect(labelFromPath("assets/rock wall_2.material.hasset")).toBe("rock wall_2");
+  expect(createDocumentRef("scene", "assets/main.scene.hasset", { name: "Main" }).label).toBe("main");
+  expect(createDocumentRef("graph", "assets/hero.class.hasset", { name: "hero" }).label).toBe("hero");
 });

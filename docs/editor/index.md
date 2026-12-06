@@ -7,7 +7,10 @@ The editor shows each open asset as a document tab, and each document arranges i
 - Double-tap an asset tile in the **Content Browser** grid to open it as a document. If it is already open, its tab comes forward. In the folder tree beside the grid, double-tapping a name renames it instead.
 - The **Content Browser** tab is always first and cannot be closed.
 - One scene is open at a time. Its tab sits next to the Content Browser; opening another scene replaces it.
-- Hold a tab, then drag it sideways to reorder. The **Open Documents** menu at the end of the strip lists every tab and can close one or all of them.
+- A tab shows the asset's name exactly as you named it, after its type icon, such as `main` for the scene `main`. Hover over a tab to see its full name and type, such as **main (Scene)**. Every document tab has the same width, so a long name is cut short with **…**; the tabs scroll sideways when they don't all fit.
+- A **\*** right after the name, such as `main*`, means the document has unsaved changes.
+- When the project uses [source control](../projects/source-control.md#working-with-locks), a lock after the name shows that the asset is locked: a lock for your own lock, a red lock with a person for someone else's, which means you can't save it. Hover over it to see who holds it (**Locked By You** or **Locked By** and their name). It updates as soon as a lock is taken or released.
+- Hold a tab, then drag it sideways to reorder. The **Open Documents** menu at the end of the strip lists every tab, with the same name, **\*** and lock, and can close one or all of them. In the phone layout, the document button at the top shows the active document the same way.
 - <kbd>Alt</kbd>+<kbd>Page Down</kbd> and <kbd>Alt</kbd>+<kbd>Page Up</kbd> move between documents; <kbd>Alt</kbd>+<kbd>W</kbd> closes the active one.
 
 Closing a document with unsaved changes asks whether to save. When you reopen the project, your tabs come back. If a tab's asset can no longer be read, selecting the tab shows **Could Not Open Asset** with the reason, or **Scene Loading Failed** for a scene.
