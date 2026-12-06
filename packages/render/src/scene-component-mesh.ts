@@ -10,7 +10,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
+  BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
   parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
@@ -47,6 +47,7 @@ import { applyOverlayUnlitMaterial, applyUserInterfaceFallback, createOverlayTex
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import { markEmptySurface } from "./overlay-empty-surface";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { backgroundBlurSettingsOf, createBackgroundBlurMesh } from "./overlay-background-blur";
 import { createPainter2DMesh } from "./painter2d-mesh";
 import { parentStreamingComponentOf, stringProp, type SceneActorSource } from "./scene-visual-classify";
 import { sceneShadowController } from "./shadow-controller";
@@ -385,6 +386,9 @@ function createComponentMesh(
       },
       assets,
     );
+  }
+  if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
+    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties, assets?.pixelsPerUnit));
   }
   if (component.classId === "2DButtonComponent") {
     // Its surface is its hit area alone: it draws nothing.

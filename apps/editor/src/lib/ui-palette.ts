@@ -85,6 +85,7 @@ export const UI_ELEMENTS: readonly UIElement[] = [
   element("2DVirtualizedGridComponent", "2D Virtualized Grid", "clipAndRepeat", "A scrolling grid of identical items that creates only those in view", ["tile view", "grid"]),
   element("2DAnchorComponent", "2D Anchor", "helpers", "Pins an actor to a point on the layer and offsets it from there", ["pin", "align"]),
   element("2DPainterComponent", "2D Painter", "helpers", "A transparent surface for lines, shapes and paths drawn from a script", ["draw", "canvas", "vector", "paint"]),
+  element("2DBackgroundBlurComponent", "2D Background Blur", "helpers", "Blurs whatever is drawn behind its rectangle, for frosted panels", ["frosted glass", "backdrop", "blur"]),
   element("2DPostProcessingPanelComponent", "Post Processing Panel", "helpers", "Runs a post-process Material over the part of the layer inside its rectangle", ["blur", "post process", "effect"]),
   element(SCENE_LAYER_SWITCHER_KEY, "2D Scene Layer Actor Switcher", "helpers", "Shows one Scene Layer Actor Class at a time from its list", ["widget switcher", "tabs", "pages"], true),
 ];

@@ -93,6 +93,7 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "2DTextComponent", placement: "overlay", surface: "2d" },
   { classId: "2DRichTextComponent", placement: "overlay", surface: "2d" },
   { classId: "2DPanelComponent", placement: "overlay", surface: "2d" },
+  { classId: "2DBackgroundBlurComponent", placement: "overlay", surface: "2d" },
   { classId: "2DPostProcessingPanelComponent", placement: "overlay", surface: null },
 ] as const satisfies readonly {
   readonly classId: string;

@@ -1,4 +1,7 @@
 import {
+  BACKGROUND_BLUR_MAX_STRENGTH,
+  DEFAULT_BACKGROUND_BLUR_STRENGTH,
+  parseBackgroundBlurProperties,
   parseJoystick2DProperties,
   parseOverlayPanelProperties,
   parsePostProcessingPanelProperties,
@@ -16,6 +19,7 @@ import {
   genericRows,
   marginRow,
   rowId,
+  sliderRow,
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
@@ -137,6 +141,33 @@ export function visual2DPropertyRows(
         ...(component.classId === "2DButtonComponent" ? ["focusEnabled", "focusInitial", "focusUp", "focusDown", "focusLeft", "focusRight", "focused"] : []),
       ]),
     ),
+  ];
+}
+
+/** 2D Background Blur: Blur Strength and Corner Radius, then its Tint, Opacity and Hit Test. */
+export function backgroundBlurPropertyRows(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+): PropertyRow[] {
+  const parsed = parseBackgroundBlurProperties(component.properties);
+  return [
+    sliderRow(actorId, component.id, "blurStrength", "Blur Strength", parsed.blurStrength, 0, BACKGROUND_BLUR_MAX_STRENGTH, update, 1,
+      DEFAULT_BACKGROUND_BLUR_STRENGTH),
+    ...overlayVisualStylePropertyRows(actorId, component, update),
+    {
+      kind: "number", id: rowId(actorId, component.id, "cornerRadius"), label: "Corner Radius", value: parsed.cornerRadius, min: 0, defaultValue: 0,
+      onChange: (value) => update("cornerRadius", value),
+    },
+    {
+      kind: "enum",
+      id: rowId(actorId, component.id, "hitTest"),
+      label: "Hit Test",
+      value: String(component.properties.hitTest ?? "ignore"),
+      options: SCENE_LAYER_HIT_TESTS.map((value) => ({ value, label: SCENE_LAYER_HIT_TEST_LABELS[value] })),
+      onChange: (next) => update("hitTest", next),
+    },
+    ...genericRows(actorId, component, update, new Set(["blurStrength", "cornerRadius", "hitTest", ...OVERLAY_VISUAL_STYLE_KEYS])),
   ];
 }
 

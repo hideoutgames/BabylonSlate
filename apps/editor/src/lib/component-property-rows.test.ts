@@ -1853,6 +1853,7 @@ describe("2D visual Tint and Opacity rows", () => {
     ["2DPainterComponent", {}, ["Opacity"], "Fill Rule"],
     ["2DJoystickComponent", {}, ["Opacity"], "Joystick Radius"],
     ["2DSliderComponent", {}, ["Tint", "Opacity"], "Text Color"],
+    ["2DBackgroundBlurComponent", {}, ["Tint", "Opacity"], "Blur Strength"],
   ];
 
   it.each(cases)("ends %s's appearance rows with its style rows, with Reset defaults and no raw rows", (classId, properties, labels, after) => {
@@ -1878,6 +1879,19 @@ describe("2D visual Tint and Opacity rows", () => {
     }
     // Tooltips belong to other rows; these two need none.
     for (const row of style) expect(row.description).toBeUndefined();
+  });
+
+  it("leads a 2D Background Blur with a Blur Strength slider, then its style, Corner Radius and Hit Test, ignoring by default", () => {
+    const { rows, update } = rowsFor({ id: "c", classId: "2DBackgroundBlurComponent", properties: defaultPropertiesFor("2DBackgroundBlurComponent") });
+    expect(rows.slice(0, 5).map((row) => row.label)).toEqual(["Blur Strength", "Tint", "Opacity", "Corner Radius", "Hit Test"]);
+    expect(rows[0]).toMatchObject({ kind: "slider", value: 10, defaultValue: 10, min: 0, max: 100 });
+    expect(rows[4]).toMatchObject({ kind: "enum", value: "ignore" });
+    if (rows[0]?.kind !== "slider") throw new Error("Missing Blur Strength row");
+    rows[0].onChange(40);
+    expect(update).toHaveBeenLastCalledWith("blurStrength", 40);
+    // Nothing else of its own, and no explanation under any row.
+    expect(rows.filter((row) => /blur|corner/i.test(row.id))).toHaveLength(2);
+    for (const row of rows.slice(0, 5)) expect(row.description).toBeUndefined();
   });
 
   it("gives a 2D Button, which draws nothing of its own, no style rows", () => {

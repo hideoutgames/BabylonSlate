@@ -1,6 +1,8 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
+  BACKGROUND_BLUR_CLASS_ID,
   CUSTOM_COLLISION_PRESET,
+  parseBackgroundBlurProperties,
   isOverlayScrollClass,
   isUIControl2DClass,
   parseOverlayVisualStyle,
@@ -133,6 +135,13 @@ export class RuntimePropertyWrites {
       const slotId = this.host.renderSlots().recordedSlot(owner);
       if (slotId !== undefined) this.host.emit({ type: "setOverlayVisualStyle", slotId, componentId: component.guid,
         style: parseOverlayVisualStyle(Object.fromEntries(component.variables)) });
+      return;
+    }
+    // Blur Strength and Corner Radius change only how the quad draws: no layout, no rebuild.
+    if ((propertyName === "blurStrength" || propertyName === "cornerRadius") && component.classId === BACKGROUND_BLUR_CLASS_ID) {
+      const slotId = this.host.renderSlots().recordedSlot(owner);
+      if (slotId !== undefined) this.host.emit({ type: "setBackgroundBlur", slotId, componentId: component.guid,
+        properties: parseBackgroundBlurProperties(Object.fromEntries(component.variables)) });
       return;
     }
     if (component.classId === "2DRichTextComponent") this.host.textAppear().refresh(component);

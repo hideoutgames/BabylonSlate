@@ -37,7 +37,7 @@ With nothing selected, the **Inspector** shows the layer's settings:
 | Input | [2D Button](../components/2d-button.md), [2D Focus Target](../components/2d-focus-target.md), [2D Joystick](../components/2d-joystick.md) |
 | Form Controls | [2D Slider](../components/2d-slider.md), [2D Range Slider](../components/2d-range-slider.md), [2D Checkbox](../components/2d-checkbox.md), [2D Radio Button](../components/2d-radio-button.md), [2D Toggle](../components/2d-toggle.md), [2D Text Input](../components/2d-text-input.md), [2D Numeric Input](../components/2d-numeric-input.md), [2D Dropdown](../components/2d-dropdown.md), [2D Progress Bar](../components/2d-progress-bar.md) |
 | Clip And Repeat | [2D Mask Panel](../components/2d-mask-panel.md), [2D Mask](../components/2d-mask.md), [2D Virtualized List](../components/2d-virtualized-list.md), [2D Virtualized Grid](../components/2d-virtualized-grid.md) |
-| Helpers | [2D Anchor](../components/2d-anchor.md), [2D Painter](../components/2d-painter.md), [Post Processing Panel](../components/post-processing-panel.md), and, in **Place Actors** only, the **2D Scene Layer Actor Switcher** |
+| Helpers | [2D Anchor](../components/2d-anchor.md), [2D Painter](../components/2d-painter.md), [2D Background Blur](../components/2d-background-blur.md), [Post Processing Panel](../components/post-processing-panel.md), and, in **Place Actors** only, the **2D Scene Layer Actor Switcher** |
 
 Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders and Physics Constraints also work on a layer. Lights, cameras, skyboxes, water, fog volumes and Scene Streaming do not.
 
@@ -72,9 +72,11 @@ The frame is saved with the Class and only changes the editor view; it does not 
 
 So a backdrop needs no Z-Order of its own: make it the parent of what it backs, an earlier component on the same actor, or an actor above it in the **Outliner**. Selecting with a tap in the viewport picks the element that draws on top.
 
+A [2D Background Blur](../components/2d-background-blur.md) follows the same order: it blurs everything drawn before it (the world, lower layers and the layer's earlier elements), and everything after it, its children first, draws sharp over it.
+
 A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Material, a [2D Material](../components/2d-material.md) with no User Interface Material and a [2D Button](../components/2d-button.md) draw nothing, so use them as invisible containers and tap areas; you can still select them in the viewport. A [2D Texture](../components/2d-texture.md) with no Texture draws a solid square in its **Tint**.
 
-**Tint** and **Opacity** in the **Inspector** colour and fade one 2D element. A 2D Texture, 2D Material, 2D Panel and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Child actors keep their own.
+**Tint** and **Opacity** in the **Inspector** colour and fade one 2D element. A 2D Texture, 2D Material, 2D Panel, 2D Background Blur and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Child actors keep their own.
 
 ## Nested Classes in the editor
 
@@ -258,6 +260,7 @@ Scene Layers share one list of post-process passes, made from post-process Mater
 - The passes always run at full resolution; a pass has no **Scalable** switch.
 - In the game the list starts as the project sets it. [Register Scene Layer Post-Processing](../scripting/class/register-scene-layer-post-processing.md) adds a pass and [Unregister Scene Layer Post-Processing](../scripting/class/unregister-scene-layer-post-processing.md) removes one. Changes last until the game stops: through scene changes, and while no layer is shown.
 - To animate a project pass, copy its **Entry ID** (the **#** button beside its Material) and use [Get Post Process Entry](../scripting/class/get-post-process-entry.md) with any Scene Layer as **Owner**.
+- While passes are on, a [2D Background Blur](../components/2d-background-blur.md) blurs the layers beneath it but not the world, which the layers' image is blended over only afterwards.
 - To post-process only part of a layer, such as one menu or icon, put it under a [Post Processing Panel](../components/post-processing-panel.md). Its Material runs over what is inside the panel's rectangle first; these passes then run over everything, the panel's result included.
 
 ## Things to know
@@ -266,7 +269,7 @@ Scene Layers share one list of post-process passes, made from post-process Mater
 - Layers draw after the world and its post-processing, so world effects never touch them. In the editor a layer has a neutral mid grey background and shows no Scene Layer post-processing; in the game it is transparent.
 - With [Scene Layer post-processing](#scene-layer-post-processing) on, layers blend their elements over what is beneath them just as without it: translucent edges, Additive glows and soft shadows look the same either way. A **Multiply** Material is the exception: then it only darkens, by the brightness of its colour ([Multiply on Scene Layers](../assets/material.md#multiply-on-scene-layers)).
 - Layers always draw at full quality: at the screen's full device resolution, with full texture detail, full model detail and full-resolution post-processing. [Scalability](../graphics/index.md#scalability) and the render scale change only the world behind them.
-- A layer combines its elements into fewer draw calls without changing how it looks: elements that draw the same texture or the same Material share a draw call when nothing drawn between them overlaps them, whatever their position, rotation, scale, color, tint and opacity. Images up to 256 pixels on each side count as one texture, so icons, panels and sprites of different small images share a draw call too. The characters of a text share one as well, also when the text uses a Text Material. A mirrored element (a negative scale on one axis) and an element whose Material moves its vertices always draw on their own. The [Profiler](../debugging/profiler.md) can show far fewer draw calls for a layer than it has elements.
+- A layer combines its elements into fewer draw calls without changing how it looks: elements that draw the same texture or the same Material share a draw call when nothing drawn between them overlaps them, whatever their position, rotation, scale, color, tint and opacity. Images up to 256 pixels on each side count as one texture, so icons, panels and sprites of different small images share a draw call too. The characters of a text share one as well, also when the text uses a Text Material. A mirrored element (a negative scale on one axis), an element whose Material moves its vertices and a 2D Background Blur always draw on their own, and nothing drawn after a blur shares a draw call with anything drawn before it. The [Profiler](../debugging/profiler.md) can show far fewer draw calls for a layer than it has elements.
 - With **Enable Physics** off, Rigid Bodies stay where scripts put them and no hit or overlap events fire. With it on, bodies in different layers, or in a layer and the world, never collide.
 - Physics queries from a layer's scripts, such as [Line Trace](../scripting/class/line-trace.md), only see that layer.
 

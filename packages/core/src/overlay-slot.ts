@@ -202,7 +202,8 @@ export function clampOverlaySize(size: number, axis: 0 | 1, limits: OverlayLayou
 }
 
 /** Components whose rectangle is the actor's unit square (a Texture's pixel size) times their scale: their Size is that scale. */
-export const OVERLAY_SCALE_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DTextureComponent", "2DMaterialComponent", "2DPostProcessingPanelComponent"] as const;
+export const OVERLAY_SCALE_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DTextureComponent", "2DMaterialComponent", "2DPostProcessingPanelComponent",
+  "2DBackgroundBlurComponent"] as const;
 /** Layout boxes whose resolved rectangle holds slotted children (Spacer, Mask and Anchor are not boxes). */
 export const OVERLAY_SLOT_BOX_CLASS_IDS = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent",
   "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DSafeAreaComponent", ...OVERLAY_PANEL_BOX_CLASSES] as const;
@@ -212,7 +213,7 @@ const SLOT_BOX_CLASSES: ReadonlySet<string> = new Set<string>(OVERLAY_SLOT_BOX_C
 const VIRTUALIZED_CLASSES: ReadonlySet<string> = new Set(["2DVirtualizedListComponent", "2DVirtualizedGridComponent"]);
 /** What makes a parent "have a surface" for the interaction-only 2D Button helper rule. */
 const SURFACE_CLASSES: ReadonlySet<string> = new Set<string>([...UI_CONTROL_2D_CLASS_IDS, "2DJoystickComponent", "2DTextureComponent", "2DMaterialComponent",
-  "2DPanelComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "SpriteComponent", "MeshComponent"]);
+  "2DPanelComponent", "2DBackgroundBlurComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "SpriteComponent", "MeshComponent"]);
 
 type SlotActor = { id: string; parentId: string | null; components: readonly { classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> }[] };
 const live = (actor: SlotActor) => actor.components.filter((component) => !component.destroyed);

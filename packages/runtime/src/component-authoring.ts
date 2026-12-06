@@ -2,6 +2,7 @@ import { OVERLAY_CONTAINER_CLASSES, parseOverlayContainerProperties, isUIControl
 import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, waterKindForClass } from "@haptic/core";
 import { isOverlayLayoutClass, overlayPanelBoxAuthoringProperties, parseOverlayLayoutProperties } from "@haptic/core";
 import { DEFAULT_COLLISION_PRESET_ID } from "@haptic/core";
+import { parseBackgroundBlurProperties } from "@haptic/core";
 import type {
   PhysicsWorldKind,
   ViewportMode,
@@ -181,6 +182,8 @@ export function defaultComponentAuthoringProperties(
       return { textureGuid: null, hitTest: "ignore" };
     case "2DPostProcessingPanelComponent":
       return { enabled: true, materialGuid: null };
+    case "2DBackgroundBlurComponent":
+      return { ...parseBackgroundBlurProperties({}), hitTest: "ignore" };
     case "2DPanelComponent":
       return {
         source: "texture",

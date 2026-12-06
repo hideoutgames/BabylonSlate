@@ -24,6 +24,7 @@ describe("Add Component catalog", () => {
     expect(ids).toContain("2DAnchorComponent");
     expect(ids).toContain("2DButtonComponent");
     expect(ids).toContain("2DMaterialComponent");
+    expect(ids.indexOf("2DBackgroundBlurComponent")).toBe(ids.indexOf("2DMaterialComponent") + 1);
     expect(ids).toContain("2DTextureComponent");
     expect(ids).toContain("2DTextComponent");
     expect(ids).toContain("2DRichTextComponent");
