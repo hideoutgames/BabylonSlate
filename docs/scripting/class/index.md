@@ -81,10 +81,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Flip Flop](flip-flop.md) | Alternates between two outputs each time it runs, starting with A. |
 | [For Each](for-each.md) | Runs Loop Body once for every element of an array. |
 | [For Each Map](for-each-map.md) | Runs Loop Body once for every key and value pair in a map. |
-| [For Each Map With Break](for-each-map-with-break.md) | Runs Loop Body once for every key and value pair in a map, and can stop early. |
-| [For Each With Break](for-each-with-break.md) | Runs Loop Body once for every element of an array, and can stop early. |
 | [For Loop](for-loop.md) | Runs Loop Body once for each integer from First Index to Last Index. |
-| [For Loop With Break](for-loop-with-break.md) | Runs Loop Body once for each integer from First Index to Last Index, and can stop early. |
 | [Gate](gate.md) | Passes execution through only while the gate is open. |
 | [Input](input.md) | Starts a function and provides the values its caller passed in. |
 | [Output](output.md) | Returns values to the caller and ends the function. |

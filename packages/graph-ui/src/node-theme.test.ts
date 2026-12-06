@@ -176,7 +176,7 @@ describe("nodeKind", () => {
     ["call custom event", { nodeType: "flow.event.call", title: "Call Jump", category: "flow" }, "call-event"],
     ["call parent", { nodeType: "flow.event.callParent", title: "Call Begin Play Parent", category: "flow" }, "call-parent"],
     ["branch", { nodeType: "flow.branch", category: "flow" }, "flow"],
-    ["for each loop", { nodeType: "flow.forEachWithBreak", category: "flow" }, "loop"],
+    ["for each loop", { nodeType: "flow.forEach", category: "flow" }, "loop"],
     ["for loop", { nodeType: "flow.forLoop", category: "flow" }, "loop"],
     ["while loop", { nodeType: "flow.whileLoop", category: "flow" }, "loop"],
     ["variable get", { nodeType: "variables.get", category: "variables" }, "variable"],

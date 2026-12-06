@@ -26,3 +26,4 @@ Runs Loop Body once for every element of an array.
 
 - Elements are visited in order. An empty or missing array skips Loop Body and runs **Completed**.
 - The loop works on a copy, so changing the array inside Loop Body does not change what is visited.
+- Connect [**Break**](break.md) inside Loop Body to leave the loop early. **Completed** then runs.
