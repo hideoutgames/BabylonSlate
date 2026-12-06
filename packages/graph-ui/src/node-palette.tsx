@@ -83,7 +83,7 @@ function NodeKindChip({ node }: { node: PaletteNode }) {
 }
 
 /** The leading Add Node category of learned and staple rows, shown in the category tree. */
-export const SUGGESTED_CATEGORY = "Suggested";
+const SUGGESTED_CATEGORY = "Suggested";
 /** Row id prefix of a Suggested copy; the copy adds the row it copies. */
 const SUGGESTED_ID_PREFIX = "suggested:";
 const SUGGESTED_LIMIT = 8;
