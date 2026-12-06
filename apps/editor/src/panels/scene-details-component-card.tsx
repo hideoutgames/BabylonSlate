@@ -189,9 +189,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
       {headerMenu.overlay}
       <div
         ref={header}
-        {...headerMenu.bind}
         className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
-        data-testid={`component-header-${component.id}`}
       >
         {renaming ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -229,6 +227,8 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             aria-label={title}
             aria-expanded={expanded}
             aria-controls={`component-details-${actorId}-${component.id}`}
+            data-testid={`component-header-${component.id}`}
+            {...headerMenu.bind}
             onClick={() => {
               setCollapsedKeys((current) => {
                 const next = new Set(current);
