@@ -243,7 +243,7 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
     await hold?.();
     await page.mouse.up();
   };
-  const field = (id: string) => page.getByTestId(id).inputValue().then(Number);
+  const field = (id: string) => page.getByTestId(id).inputValue().then(parseFloat);
 
   // Move: grab the free actor's laid-out rectangle (its drawing is turned and moved away) and drag it 2 right, 1 up.
   await workspace.getByTestId("tree-row-actor:free").click();
@@ -253,7 +253,8 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
   await page.waitForTimeout(800);
   await expect.poll(() => field("property-actor-position-x")).toBeCloseTo(-2, 1);
   expect(await field("property-actor-position-y")).toBeCloseTo(-1, 1);
-  expect(await field("property-actor-scale-x")).toBeCloseTo(6, 3);
+  // The Inspector shows Size in pixels for a 2D actor: scale 6 of a unit quad at 100 Pixels Per Unit.
+  expect(await field("property-actor-size-w")).toBeCloseTo(600, 1);
   save("rt-drag-free-after", await page.screenshot({ clip: canvas }));
 
   // Resize: the card's east handle on its laid-out right edge, dragged 2 right; the west edge stays.
@@ -265,7 +266,7 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
     held = await fraction("badge");
     save("rt-resize-held", await page.screenshot({ clip: canvas }));
   });
-  await expect.poll(() => field("property-actor-scale-x")).toBeCloseTo(6, 1);
+  await expect.poll(() => field("property-actor-size-w")).toBeCloseTo(600, -1);
   expect(await field("property-actor-position-x")).toBeCloseTo(4, 1);
   // The slotted badge keeps its slot (bottom right of the laid-out card) and draws with the card's transform: the
   // committed document draws it where the drag left it.
