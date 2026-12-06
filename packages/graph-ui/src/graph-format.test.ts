@@ -1236,6 +1236,8 @@ describe("formatGraphNodes with several blocks", () => {
     expect(pos(result.nodes, "event1")).toEqual({ x: 0, y: 0 });
     expect(pos(result.nodes, "event2").y).toBeLessThan(pos(result.nodes, "lone").y);
     expect(pos(result.nodes, "source").y).toBeLessThan(pos(result.nodes, "pure").y);
+    // A block that moved was laid out where it landed, so a second Format finds every block in place.
+    expect(formatGraphNodes(result.nodes, edges, [], { insertKnots: true })).toEqual({ nodes: result.nodes, knots: [], removed: [] });
   });
 });
 

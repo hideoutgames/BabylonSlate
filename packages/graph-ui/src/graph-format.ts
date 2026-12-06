@@ -844,6 +844,13 @@ function execRows(tree: LayoutTree): ExecRow[] {
   return rows;
 }
 
+/**
+ * Lays out one block (a group of roots: a chain, or a sink group) and records it in `placed` and
+ * `blocks`. A block that has to move to keep clear of the blocks before it (`blockOffset`) is laid
+ * out again that much lower, until it fits where it is laid out: so it never bends around the
+ * blocks it moves away from, and a repeat Format finds it as it left it. Each new layout starts
+ * lower, so the search ends below the lowest earlier block at the latest.
+ */
 function layoutChain(
   startIds: readonly string[],
   graph: GraphIndex,
@@ -851,16 +858,44 @@ function layoutChain(
   blocks: Box[],
   knot: { width: number; height: number },
 ): void {
+  const earlier = boxList([...placed].map(([id, position]) => ({ id, ...boxAt(graph, id, position) })));
+  let top = -Infinity;
+  for (let down = 0; ;) {
+    const layout = layoutBlock(startIds, graph, placed, earlier, down, knot);
+    const moving = [...layout.positions].filter(([id]) => !placed.has(id));
+    if (moving.length === 0) return;
+    const bounds = boundsOf(moving.map(([id, position]) => boxAt(graph, id, position)));
+    const offset = blockOffset(bounds, blocks);
+    if (offset > 0 && bounds.y > top) {
+      top = bounds.y;
+      down += offset;
+      continue;
+    }
+    // A block that does not move when laid out lower (a root placed by an earlier block anchors it)
+    // moves down as it is.
+    for (const [id, position] of moving) placed.set(id, { x: position.x, y: position.y + offset });
+    blocks.push({ ...bounds, y: bounds.y + offset });
+    return;
+  }
+}
+
+/** One layout of a block, its unplaced roots moved `down` from where they are. */
+function layoutBlock(
+  startIds: readonly string[],
+  graph: GraphIndex,
+  placed: ReadonlyMap<string, Position>,
+  earlier: BoxList<Obstacle>,
+  down: number,
+  knot: { width: number; height: number },
+): Layout {
   const startId = startIds[0]!;
   const start = graph.byId.get(startId)!;
-  const origin = placed.get(startId) ?? start.position;
+  const origin = placed.get(startId) ?? { x: start.position.x, y: start.position.y + down };
   const walk = chainWalkKind(startId, graph);
-  const earlier = boxList([...placed].map(([id, position]) => ({ id, ...boxAt(graph, id, position) })));
+  const layout: Layout = { graph, positions: new Map(), placed, boxes: boxList(), lanes: boxList(), earlier };
   if (walk === "data") {
-    const layout: Layout = { graph, positions: new Map(), placed, boxes: boxList(), lanes: boxList(), earlier };
-    layoutSinks(layout, startIds);
-    settle(layout, placed, blocks);
-    return;
+    layoutSinks(layout, startIds, down);
+    return layout;
   }
   // Exec branches follow their output pins (True before False, Then 0 before Then 1), which a
   // repeat Format sees the same way; data walks follow the nodes' positions.
@@ -886,39 +921,36 @@ function layoutChain(
     (id) => graph.boundEvents.get(id) ?? [],
   );
   const owners = claimDataInputs(tree, graph, new Set(placed.keys()));
-  const parameterBlocks = new Map<string, ParameterBlock>();
+  const blocks = new Map<string, ParameterBlock>();
   const ownerOf = new Map<string, string>();
   for (const [owner, members] of owners) {
-    parameterBlocks.set(owner, parameterBlock(owner, members, graph));
+    blocks.set(owner, parameterBlock(owner, members, graph));
     for (const member of members) ownerOf.set(member, owner);
   }
   const chainOrder = [...tree.order].sort(
     (a, b) => tree.ranks.get(a)! - tree.ranks.get(b)!,
   );
-  const layout: Layout = { graph, positions: new Map(), placed, boxes: boxList(), lanes: boxList(), earlier };
-  layoutExecChain(layout, tree, parameterBlocks, ownerOf, chainOrder, origin, knot);
-  settle(layout, placed, blocks);
+  layoutExecChain(layout, tree, blocks, ownerOf, chainOrder, origin, knot);
+  return layout;
 }
 
-/**
- * Moves a laid-out block (a chain or a sink group: the nodes it placed, not those placed before)
- * down, as one, until its bounds keep `BLOCK_GAP` from the bounds of every block placed before it
- * in this Format, records its positions and adds its bounds to `blocks`. A block with room where
- * it was laid out stays there.
- */
-function settle(layout: Layout, placed: Map<string, Position>, blocks: Box[]): void {
-  const moving = [...layout.positions].filter(([id]) => !placed.has(id));
-  if (moving.length === 0) return;
-  const boxes = moving.map(([id, position]) => boxAt(layout.graph, id, position));
+function boundsOf(boxes: readonly Box[]): Box {
   const left = Math.min(...boxes.map((box) => box.x));
   const top = Math.min(...boxes.map((box) => box.y));
-  const bounds = {
+  return {
     x: left,
     y: top,
     width: Math.max(...boxes.map((box) => box.x + box.width)) - left,
     height: Math.max(...boxes.map((box) => box.y + box.height)) - top,
   };
-  // Each earlier block it shares columns with (gap included) excludes one interval of offsets.
+}
+
+/**
+ * How far a block with these bounds must move down for them to keep `BLOCK_GAP` from the bounds
+ * of every block placed before it: 0 where it has room. Each earlier block it shares columns with
+ * (gap included) excludes one interval of offsets.
+ */
+function blockOffset(bounds: Box, blocks: readonly Box[]): number {
   const intervals: Interval[] = [];
   for (const block of blocks) {
     if (work) work.tests++;
@@ -928,19 +960,18 @@ function settle(layout: Layout, placed: Map<string, Position>, blocks: Box[]): v
       to: block.y + block.height + BLOCK_GAP - bounds.y,
     });
   }
-  const offset = firstFree(0, intervals);
-  for (const [id, position] of moving) placed.set(id, { x: position.x, y: position.y + offset });
-  blocks.push({ ...bounds, y: bounds.y + offset });
+  return firstFree(0, intervals);
 }
 
 /**
- * Sinks (nodes without exec pins, each owning what feeds it): each sink stays where it is, or for
+ * Sinks (nodes without exec pins, each owning what feeds it): each sink stays where it is (`down`
+ * lower when its block is laid out again to clear the blocks before it), or for
  * a later sink of the group that shares inputs with an earlier one, moves below what the group has
  * placed; its upstream nodes not claimed yet (not by an earlier sink, chain or exec node) form its
  * parameter block, laid out by the same rules as an exec node's: longest-path columns to its left,
  * members level with the pins they feed where they fit, centred fans.
  */
-function layoutSinks(layout: Layout, sinks: readonly string[]): void {
+function layoutSinks(layout: Layout, sinks: readonly string[], down: number): void {
   const { graph, placed } = layout;
   const claimed = new Set([...placed.keys(), ...sinks]);
   sinks.forEach((sink, index) => {
@@ -954,7 +985,8 @@ function layoutSinks(layout: Layout, sinks: readonly string[]): void {
       stack.push(...[...(graph.dataInputs.get(id) ?? [])].reverse());
     }
     const block = parameterBlock(sink, members, graph);
-    let at = placed.get(sink) ?? graph.byId.get(sink)!.position;
+    const position = graph.byId.get(sink)!.position;
+    let at = placed.get(sink) ?? { x: position.x, y: position.y + down };
     if (index > 0 && !placed.has(sink)) {
       const width = nodeSize(graph.byId.get(sink)!).width;
       let bottom = -Infinity;
@@ -2106,7 +2138,7 @@ function formatNodes(
   const chains = new Map(
     roots.map((root) => [root, new Set(collectChain(root, graph))]),
   );
-  // Bounds of the blocks laid out so far: each later block keeps `BLOCK_GAP` from them (`settle`).
+  // Bounds of the blocks laid out so far: each later block keeps `BLOCK_GAP` from them (`layoutChain`).
   const blocks: Box[] = [];
   for (const root of roots) {
     if (
