@@ -20,7 +20,7 @@ vi.mock("@haptic/render", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render")>()),
   createEngine: vi.fn(),
   // Actor tests drive ticks explicitly; browser paint is covered by the host tests.
-  waitForSceneLoadingPaint: () => Promise.resolve(),
+  waitForGameLoadingPaint: () => Promise.resolve(),
 }));
 vi.mock("@haptic/runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/runtime")>()),

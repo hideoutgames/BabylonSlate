@@ -44,6 +44,7 @@ import {
 } from "../context/graph-editing-context";
 import { animCanvasStateId, useOptionalAnimGraphEditing } from "../context/anim-graph-editing-context";
 import { usePrefabEditing } from "../context/prefab-editing-context";
+import { pasteComponentData } from "../lib/component-clipboard";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import {
@@ -115,6 +116,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     components: prefabComponents,
     inheritedComponents,
     updateComponent,
+    editComponent,
     updateComponentTransform,
     setComponentCategory,
     batchComponentEdits,
@@ -374,6 +376,9 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           }
           onUpdateTransform={(transform) =>
             updateComponentTransform(selectedPrefabComponent.id, transform)
+          }
+          onPaste={(copied) =>
+            editComponent(selectedPrefabComponent.id, (component) => pasteComponentData(component, copied))
           }
         />
       </PanelFrame>

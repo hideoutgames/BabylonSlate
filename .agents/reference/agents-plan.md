@@ -173,7 +173,7 @@ Mockups of every surface, with the variations compared, are kept outside the rep
 - **Model picker:** a new session picks agent then model from a nested menu that says where each agent runs and how it is paid; inside a session the picker lists only that agent's models.
 - **Effort:** a ToggleGroup row inside the model menu, shown only when the agent reports an effort option, using the agent's own value names.
 - **Status bar:** the count of running agents; nothing polls.
-- Built from the catalog: `DropdownMenu`, `NestedMenu`, `SearchDropdown`, `ToggleGroup`, `Sheet`, `TreeView` rows, `WindowedList`, `MarkupAutocompleteTextarea`, `Empty`, `MessageDetails`. New kit pieces (conversation message list, tool call row, permission request, composer) join [components.md](components.md) and the Component Gallery.
+- Built from the catalog: `DropdownMenu`, `NestedMenu`, `SearchDropdown`, `ToggleGroup`, `Sheet`, `TreeView` rows, `WindowedList`, `Empty`, `MessageDetails`. New kit pieces (conversation message list, tool call row, permission request, composer) join [components.md](components.md) and the Component Gallery.
 
 ## Engine integration points
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
 import { FEATURE_TEST_PROFILE_VIEWS } from "../apps/editor/src/lib/feature-test/layout";
 import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
-import { clickPlayAndWaitForOverlay, runConsoleCommand } from "./play";
+import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
 import { distribution, graphicsAdapter } from "./play-performance-fixture";
 import {
   createFeatureTestProject,
@@ -510,8 +510,8 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   const overlayShownMs = Date.now() - started;
   await mark(page, "play: overlay shown");
   await expect(page.getByTestId("play-blocked-dialog")).toHaveCount(0);
-  await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 180_000 });
-  const dialogHiddenMs = Date.now() - started;
+  await waitForPlayLoaded(page, 180_000);
+  const sceneLoadedMs = Date.now() - started;
   const loadedAt = await pageNow(page);
   await mark(page, "play: loaded", true);
   await expect(page.getByTestId("play-canvas")).toBeVisible({ timeout: 60_000 });
@@ -588,7 +588,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   await mark(page, "play: closed", true);
   await expect(page.getByTestId("preview-session-report")).toHaveCount(0);
   return {
-    playBootMs, overlayShownMs, dialogHiddenMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, worldDebug, glCalls, snapshotMismatches,
+    playBootMs, overlayShownMs, sceneLoadedMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, worldDebug, glCalls, snapshotMismatches,
     ...(parity ? { layerParity: parity } : {}), ...(mirror ? { mirrorParity: mirror } : {}),
   };
 }

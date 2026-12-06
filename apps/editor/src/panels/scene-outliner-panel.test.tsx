@@ -3,6 +3,7 @@ import { cleanup } from "@testing-library/react";
 import {
   createActor,
   createDefaultScene,
+  createMeshComponent,
   type SerializedActor,
   type SerializedScene,
 } from "@haptic/core";
@@ -28,6 +29,31 @@ describe("flattenOutliner type icons", () => {
       expect(flattenOutliner(scene, { collapsed: new Set(), search }).map((node) => node.label))
         .toEqual(["Camera (cam-a)", "Camera (cam-b)"]);
     }
+  });
+});
+
+describe("flattenOutliner actor labels", () => {
+  const scene = sceneWith({
+    actors: [
+      createActor("box", "Box 2", { components: [createMeshComponent("box-mesh", "box")] }),
+      createActor("wall", "Wall", { components: [createMeshComponent("wall-mesh", "box")] }),
+      createActor("bob", "Bob", { classId: "class-hero" }),
+    ],
+  });
+  const names = { classAssetName: (classId: string) => (classId === "class-hero" ? "Hero" : undefined), assetName: () => undefined };
+
+  it("follows a custom name with the actor's type, and renames only the name", () => {
+    const nodes = flattenOutliner(scene, { collapsed: new Set(), search: "", names });
+    expect(nodes.map((node) => [node.label, node.renameValue, node.renameSuffix])).toEqual([
+      ["Box 2", "Box 2", undefined],
+      ["Wall (Mesh)", "Wall", "(Mesh)"],
+      ["Bob (Hero)", "Bob", "(Hero)"],
+    ]);
+  });
+
+  it("finds an actor by its name or by the type its custom name shows", () => {
+    expect(flattenOutliner(scene, { collapsed: new Set(), search: "wal", names }).map((node) => node.id)).toEqual([actorRowId("wall")]);
+    expect(flattenOutliner(scene, { collapsed: new Set(), search: "hero", names }).map((node) => node.id)).toEqual([actorRowId("bob")]);
   });
 });
 
@@ -89,7 +115,7 @@ describe("flattenOutliner folders", () => {
 
   it("shows the folder path for an actor found through search", () => {
     const nodes = flattenOutliner(scene, { collapsed: new Set(), search: "lamp" });
-    expect(nodes[0]?.label).toBe("Lighting / Spots / Lamp");
+    expect(nodes[0]?.label).toBe("Lighting / Spots / Lamp (Actor)");
   });
 
   it("lists rows at the root when their parent is missing or loops back to them", () => {
@@ -141,6 +167,8 @@ describe("sameOutlinerStructure", () => {
     ["a class change", edited({ classId: "Character" }), false],
     ["an added component", edited({ components: [...hero.components, { id: "light", classId: "PointLightComponent", properties: {} }] }), false],
     ["a folder rename", edited({}, [{ id: "props", name: "Set Dressing", parentFolderId: null }]), false],
+    ["a Prefab link change", edited({ prefabGuid: "prefab-crate" }), false],
+    ["a change of the asset a label names", edited({ components: hero.components.map((component) => ({ ...component, properties: { assetGuid: "model-rock" } })) }), false],
   ])("treats %s as keeping the rows: %s", (_label, next, same) => {
     expect(sameOutlinerStructure(scene, next)).toBe(same);
   });

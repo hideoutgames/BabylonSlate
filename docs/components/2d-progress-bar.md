@@ -8,7 +8,7 @@ A display-only bar that fills to show a value between Min and Max, such as healt
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Progress Bar**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Progress Bar**.
+Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 2D Progress Bar**. You can also place a ready-made actor from **Place Actors > Form Controls > 2D Progress Bar**.
 
 ## Settings
 
@@ -19,7 +19,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Pro
 | Min, Max | The range. Default 0 to 1. If Min is above Max, the two swap. |
 | Value | The current value, kept inside the range. Default is Min. |
 | Orientation | Horizontal or Vertical. A vertical bar fills upward. Default Horizontal. |
-| Opacity | Fades the whole control, from 0 to 1. Default 1. |
+| Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |
 | Background, Track and Fill Material | Replace the default look of the body, the rail and the filled part. A [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
 | Background, Track and Fill Texture | The same, using a Texture. A Material wins when both are set. |

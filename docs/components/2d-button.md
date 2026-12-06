@@ -8,9 +8,9 @@ Makes an actor react to taps, clicks, hover and keyboard or gamepad focus.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Button**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Button**.
+Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Button**. You can also place a ready-made actor from **Place Actors > Input > 2D Button**.
 
-A button draws nothing itself. It uses the actor's visual as its tap area: a [2D Texture](2d-texture.md), [2D Material](2d-material.md), [2D Panel](2d-panel.md), [2D Text](2d-text.md) or [2D Rich Text](2d-rich-text.md) on the same actor, or on the parent actor when the button sits on a child. With no visual, it covers a one-unit square.
+A button draws nothing itself. It uses the actor's visual as its tap area: a [2D Texture](2d-texture.md), [2D Material](2d-material.md), [2D Panel](2d-panel.md), [2D Text](2d-text.md) or [2D Rich Text](2d-rich-text.md) on the same actor, or on the parent actor when the button sits on a child. With no visual, it covers a one-unit square that draws nothing but can still be selected in the viewport.
 
 ## Settings
 
@@ -20,6 +20,7 @@ A button draws nothing itself. It uses the actor's visual as its tap area: a [2D
 | Initial Focus | Gives this button focus when the layer becomes active. Default off. |
 | Focus Up, Focus Down, Focus Left, Focus Right | Which element receives focus in that direction. Automatic picks the nearest one. Or pick another focus target in the layer. A chosen target that is hidden or disabled stops navigation. |
 | Hit Test | Block (default) takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. Ignore lets it pass without counting. |
+| Opacity | Fades the button and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 
@@ -31,7 +32,7 @@ A button draws nothing itself. It uses the actor's visual as its tap area: a [2D
 - The Hit Test value is also a variable, so a graph can change it. An actor with several buttons gets one set of events per button.
 - Navigation keys and inputs are set in **Project Settings > Focus Navigation**.
 - A label added as a child actor keeps its own size however the button is resized; its alignment and margins place it. With **Size To Content** on a button's panel, the button grows and shrinks with its label ([Elements inside elements](../scenes/scene-layers.md#size-size-limits-and-size-to-content)). An actor with only a button under a parent that draws something just makes that parent clickable and is not placed.
-- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
+- **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

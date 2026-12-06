@@ -15,6 +15,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { observeSortedPasses, sceneDrawBatcher, setPresortedPass } from "./draw-batching";
 import { layerDrawableMeshes, layerDrawableMeshRevision } from "./layer-drawable-meshes";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
+import { compareOverlayPaintDraws, overlayPaintRevision } from "./overlay-paint-order";
 import { isRevealPending, revealPendingRevision } from "./reveal-pending";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
 import { setTransparentBlendKeys } from "./transparent-depth-pre-pass";
@@ -230,6 +231,8 @@ export class LayerDrawList {
   private drawableRevision = -1;
   private readinessRevision = -1;
   private revealRevision = -1;
+  /** The Scene's 2D paint keys (`overlayPaintRevision`): a change re-sorts every list. */
+  private paintRevision = -1;
   private readonly cameraKey = new Float64Array(36);
   private readonly settings: unknown[] = [];
   private planes: Plane[] | null = null;
@@ -424,6 +427,7 @@ export class LayerDrawList {
       this.scopedReadiness.clear();
       this.readAll(renderer, meshes);
       this.drawableRevision = drawable;
+      this.paintRevision = overlayPaintRevision(scene);
       this.valid = true;
       named.clear();
       return;
@@ -457,6 +461,12 @@ export class LayerDrawList {
     for (const entry of [...this.notReady]) this.reread(renderer, entry, true);
     for (const entry of this.polled) this.reread(renderer, entry, true);
     for (const entry of this.entries.values()) this.poll(renderer, entry);
+    // Paint keys are read by name when a blended list is keyed: a new key set re-sorts the lists.
+    const paint = overlayPaintRevision(scene);
+    if (paint !== this.paintRevision) {
+      this.paintRevision = paint;
+      this.markAll();
+    }
   }
 
   private readonly visit = (node: Node, kinds: number): void => {
@@ -860,11 +870,11 @@ function sameParts(a: readonly Part[], b: readonly Part[]): boolean {
 
 /**
  * Whether `part`, whose sort keys moved, still sits in `list`'s order: before its next and after its previous by
- * `compare`, ties by dispatch order (what Babylon's stable sort keeps). Only Babylon's default blended compare, a
- * consistent order on finite distances, is trusted this way.
+ * `compare`, ties by dispatch order (what Babylon's stable sort keeps). Only Babylon's default blended compare and a
+ * Scene Layer's 2D paint order (`compareOverlayPaintDraws`), consistent orders on finite distances, are trusted this way.
  */
 function inPlace(list: List, part: Part, compare: SortCompare): boolean {
-  if (compare !== RenderingGroup.defaultTransparentSortCompare || !Number.isFinite(part.subMesh._distanceToCamera)) return false;
+  if ((compare !== RenderingGroup.defaultTransparentSortCompare && compare !== compareOverlayPaintDraws) || !Number.isFinite(part.subMesh._distanceToCamera)) return false;
   const parts = list.parts, at = part.at;
   if (parts[at] !== part) return false;
   const before = (a: Part, b: Part) => {

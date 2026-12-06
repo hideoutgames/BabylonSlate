@@ -1,4 +1,4 @@
-import { isOverlayLayoutClass, LAYER_COMPONENT_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, supportsOverlayVisualStyle, timelineValueTypeFor } from "@haptic/core";
+import { isOverlayLayoutClass, LAYER_COMPONENT_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, supportsOverlayOpacity, supportsOverlayVisualStyle, timelineValueTypeFor } from "@haptic/core";
 import type { EngineScriptVariable } from "./engine-script-api";
 
 /**
@@ -47,7 +47,7 @@ export function engineComponentPropertyCapability(
 
 /** 2D properties Play's tweens already animate (`tween-targets.ts` in the runtime). */
 function isTweened2DProperty(classId: string, key: string): boolean {
-  if (supportsOverlayVisualStyle(classId) && (key === "opacity" || key === "tint")) return true;
+  if (key === "opacity" && supportsOverlayOpacity(classId) || key === "tint" && supportsOverlayVisualStyle(classId)) return true;
   if (classId === "2DAnchorComponent") return key === "offsetX" || key === "offsetY";
   if (classId === "2DScrollBoxComponent" && (key === "scrollX" || key === "scrollY")) return true;
   if (TEXT_2D_COMPONENTS.has(classId)) return TWEENED_TEXT_PROPERTIES.has(key);

@@ -28,9 +28,12 @@ const transform = (x: number, y: number, order = 0, sx = 1, sy = 1) => ({
   scale: [sx, sy, 1] as [number, number, number],
 });
 const tint = (color: Rgb, alpha = 1): Rgba => [...color, alpha];
-/** A panel component of `color`, `size` layer units square, at component Z-Order `order`. */
+/**
+ * A solid square of `color`, `size` layer units across, at component Z-Order `order`: a 2D Texture with no Texture draws
+ * its Tint (a 2D Panel with no image draws nothing).
+ */
 const panel = (id: string, color: Rgb, size: number, order = 0, x = 0, y = 0, alpha = 1): SerializedComponent => ({
-  id, classId: "2DPanelComponent", parentId: null, properties: { tint: tint(color, alpha) }, transform: transform(x, y, order, size, size),
+  id, classId: "2DTextureComponent", parentId: null, properties: { tint: tint(color, alpha) }, transform: transform(x, y, order, size, size),
 });
 /** An actor drawing one panel, at actor Z-Order `order`. */
 const panelActor = (id: string, color: Rgb, size: number, order: number, x: number, y: number,
@@ -294,8 +297,7 @@ test("a 3D mesh on a layer looks the same in its tab and in Play, with no Materi
 
 /**
  * Each case sits in its own cell of a 5 × 2 grid (centres `CELLS`), with the colour that must be in front at each point.
- * At equal Z-Order the actor or component later in the document draws in front, and a translucent visual draws over an
- * opaque one (they draw after every opaque one).
+ * At equal Z-Order the actor or component later in the document draws in front, translucent or opaque.
  */
 const CELLS: ReadonlyArray<[number, number]> = [[-7.2, 2.5], [-3.6, 2.5], [0, 2.5], [3.6, 2.5], [7.2, 2.5], [-7.2, -2.5], [-3.6, -2.5], [0, -2.5], [3.6, -2.5], [7.2, -2.5]];
 /** `color` must be in front (null: Play only has to match the tab); `not` must not be (and the two may differ). */
@@ -315,11 +317,14 @@ function parityFixture(): { actors: SerializedActor[]; probes: Probe[]; anchors:
     actors.push(panelActor("tie-first", RED, 2, 0, cx - 0.5, cy), panelActor("tie-second", GREEN, 2, 0, cx + 0.5, cy));
     probe("tie: later actor in front", 0, 0, 0, GREEN);
   }
-  // 1: equal Z-Order, a translucent actor before an opaque one: the translucent one draws over it.
+  // 1: equal Z-Order, a translucent actor before an opaque one: the later, opaque one draws over it, and a translucent
+  // one after an opaque one blends over it (hierarchy order, whatever each draws).
   {
     const [cx, cy] = cell(1);
-    actors.push(panelActor("tie-translucent", YELLOW, 2, 0, cx - 0.5, cy, { alpha: 0.5 }), panelActor("tie-opaque", CYAN, 2, 0, cx + 0.5, cy));
-    probe("tie: translucent over opaque", 1, 0, 0, [0.5, 1, 0.5]);
+    actors.push(panelActor("tie-translucent", YELLOW, 2, 0, cx - 0.5, cy + 0.6, { alpha: 0.5 }), panelActor("tie-opaque", CYAN, 2, 0, cx + 0.5, cy + 0.6));
+    probe("tie: later opaque over earlier translucent", 1, 0, 0.6, CYAN);
+    actors.push(panelActor("tie-opaque-first", CYAN, 1, 0, cx - 0.3, cy - 1), panelActor("tie-translucent-later", YELLOW, 1, 0, cx + 0.3, cy - 1, { alpha: 0.5 }));
+    probe("tie: later translucent over earlier opaque", 1, 0, -1, [0.5, 1, 0.5]);
   }
   // 2: a child's Z-Order adds to its parent's: parent 3, child local -1 (2 in all) in front of an actor at 1.
   {

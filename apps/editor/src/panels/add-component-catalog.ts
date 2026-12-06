@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType, UI_CONTROL_2D_CLASS_IDS, OVERLAY_LAYOUT_CLASSES } from "@haptic/core";
+import { CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
 import type { PhysicsWorldKind, SerializedComponent, SerializedScene, ViewportMode } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
@@ -8,6 +8,7 @@ import {
   classParentLookup,
 } from "../lib/class-asset-lookup";
 import { fittedColliderShape } from "../lib/fitted-collider";
+import { UI_ELEMENTS, uiGroupLabel } from "../lib/ui-palette";
 
 export type AddComponentItem = {
   id: string;
@@ -22,6 +23,8 @@ export type AddComponentItem = {
 export type AddComponentSelection = {
   classId: string;
   properties?: Record<string, unknown>;
+  /** A project component class's ancestry, nearest first. */
+  ancestry?: string[];
 };
 
 function engineComponent(
@@ -135,59 +138,9 @@ export const ADDABLE_COMPONENT_CLASSES: readonly AddComponentItem[] = [
   engineComponent("WaterPuddleComponent", "Water Puddle", "Shallow water with small ripples", "Water"),
   engineComponent("WaterRemovalVolumeComponent", "Water Removal Volume", "Removes water inside a box, sphere, cylinder or capsule", "Water"),
   engineComponent("WaterBuoyancyComponent", "Water Buoyancy", "Float with waves and respond to physics impacts", "Water"),
-  ...UI_CONTROL_2D_CLASS_IDS.map(classId => engineComponent(classId, humanizePropertyLabel(classId.replace(/Component$/, "")), "Interactive SceneLayer control with configurable materials and textures", "Overlay")),
-  ...OVERLAY_LAYOUT_CLASSES.map(classId => engineComponent(classId, humanizePropertyLabel(classId.replace(/Component$/, "")), "Nested SceneLayer layout", "Overlay")),
-  engineComponent("2DJoystickComponent", "2D Joystick", "Touch joystick with configurable background and joystick materials", "Overlay"),
-  engineComponent("2DPainterComponent", "2D Painter", "Draw shapes, paths, curves and masks with graph nodes", "Overlay"),
-  engineComponent(
-    "2DAnchorComponent",
-    "2D Anchor",
-    "Pins an overlay actor to a SceneLayer edge or center",
-    "Overlay",
-  ),
-  engineComponent(
-    "2DButtonComponent",
-    "2D Button",
-    "Pointer events and keyboard or gamepad focus navigation",
-    "Overlay",
-  ),
-  engineComponent("2DFocusTargetComponent", "2D Focus Target", "Keyboard and gamepad focus for any overlay element", "Overlay"),
-  engineComponent(
-    "2DMaterialComponent",
-    "2D Material",
-    "Unlit plane shaded by a surface Material",
-    "Overlay",
-  ),
-  engineComponent(
-    "2DTextureComponent",
-    "2D Texture",
-    "Unlit plane shaded by a Texture",
-    "Overlay",
-  ),
-  engineComponent(
-    "2DTextComponent",
-    "2D Text",
-    "Overlay bitmap or MSDF text from a Font",
-    "Overlay",
-  ),
-  engineComponent(
-    "2DRichTextComponent",
-    "2D Rich Text",
-    "Overlay text with markup, images, and letter effects",
-    "Overlay",
-  ),
-  engineComponent(
-    "2DPanelComponent",
-    "2D Panel",
-    "Scalable 9-slice plane from a Texture or Material",
-    "Overlay",
-  ),
-  engineComponent(
-    "2DPostProcessingPanelComponent",
-    "Post Processing Panel",
-    "Runs a post-process Material over the actors inside its rectangle",
-    "Overlay",
-  ),
+  // The 2D elements, in taxonomy order, each in its home group (`ui-palette.ts`).
+  ...UI_ELEMENTS.flatMap((entry) =>
+    entry.placeOnly ? [] : [engineComponent(entry.key, entry.title, entry.description, uiGroupLabel(entry.group))]),
   engineComponent(
     "RigidBodyComponent",
     "Rigid Body",
@@ -244,6 +197,19 @@ export function addableComponentsForHost(options: {
     }
     return !isSceneLayerExclusiveComponent(entry.classId);
   });
+}
+
+/**
+ * The project items (`projectAddComponentItems`) a host offers. A Scene Layer host leaves out, as for engine
+ * components, an item whose component a layer denies: its bound class (a Water asset's Lake) or an engine ancestor
+ * of its class (a subclass of a world-only component). A Scene keeps every item.
+ */
+export function addableProjectItemsForHost(
+  items: readonly AddComponentItem[],
+  options: { overlay: boolean },
+): AddComponentItem[] {
+  if (!options.overlay) return [...items];
+  return items.filter((item) => [item.classId, ...(item.ancestry ?? [])].every(isSceneLayerAllowedComponent));
 }
 
 const PROJECT_ASSET_BINDINGS: Record<
@@ -351,8 +317,9 @@ export function componentTypeLabel(classId: string): string {
 }
 
 /**
- * Renamable name plus the bracketed asset detail, e.g. `Mesh` and `(mannequin)`.
- * The detail follows the component's asset and is never part of the name.
+ * Renamable name plus the bracketed detail that follows it and is never part of
+ * it: a renamed component's type label (`Title` and `(2D Rich Text)`), else the
+ * type label with the component's asset (`Mesh` and `(mannequin)`).
  */
 export function prefabComponentLabelParts(
   component: {
@@ -362,10 +329,12 @@ export function prefabComponentLabelParts(
   },
   assetLabel?: (guid: string) => string | undefined,
 ): { name: string; detail?: string } {
-  const guid = componentGuid(component.properties);
+  const typeLabel = componentTypeLabel(component.classId);
+  if (isRenamedComponent(component)) return { name: component.name!.trim(), detail: `(${typeLabel})` };
+  const guid = componentAssetGuid(component.properties);
   const asset = guid ? assetLabel?.(guid) : undefined;
   return {
-    name: component.name || componentTypeLabel(component.classId),
+    name: typeLabel,
     ...(asset ? { detail: `(${asset})` } : {}),
   };
 }
@@ -382,13 +351,36 @@ export function prefabComponentLabel(
   return detail ? `${name} ${detail}` : name;
 }
 
+/**
+ * The name scripts see for a component: Class variables, Get nodes and palette entries. A renamed component is its
+ * bare name (`Head`), never the type its label adds; otherwise its type label with the asset detail
+ * (`Mesh (mannequin)`).
+ */
+export function componentScriptName(
+  component: {
+    classId: string;
+    name?: string;
+    properties?: Record<string, unknown>;
+  },
+  assetLabel?: (guid: string) => string | undefined,
+): string {
+  const { name, detail } = prefabComponentLabelParts(component, assetLabel);
+  return detail && !isRenamedComponent(component) ? `${name} ${detail}` : name;
+}
+
+function isRenamedComponent(component: { classId: string; name?: string }): boolean {
+  const custom = component.name?.trim();
+  return !!custom && custom !== componentTypeLabel(component.classId);
+}
+
 /** Stored name for a typed rename; the class label clears it back to the default. */
 export function renamedComponentName(classId: string, typed: string): string | undefined {
   const name = typed.trim();
   return name && name !== componentTypeLabel(classId) ? name : undefined;
 }
 
-function componentGuid(
+/** The asset a component shows in its label (a Mesh's Model, an Audio's sound), if any. */
+export function componentAssetGuid(
   properties: Record<string, unknown> | undefined,
 ): string | null {
   if (!properties) return null;

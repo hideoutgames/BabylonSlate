@@ -9,6 +9,7 @@ import { documentationHost } from "../lib/documentation-index";
 import { InspectorPanel } from "./inspector-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
+import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 
 if (
@@ -232,6 +233,41 @@ describe("Inspector prefab component details", () => {
     expect(stored.map((row) => row.id)).toContain("prefab-sphere");
   });
 
+  it("names the component card by its type label, never its class id", () => {
+    renderInspector({ selectedComponentId: "prefab-mesh" });
+    const header = screen.getByTestId("inspector-prefab-component-header-prefab-mesh");
+    expect(header.textContent).toBe("Mesh");
+  });
+
+  it("pastes a copied component onto an inherited one, storing only the fields that differ from the parent's", () => {
+    classState.parentClass = "Base";
+    const inspector = (selectedId: string) => (
+      <PrefabEditingProvider key={selectedId} initialSelectedId={selectedId}>
+        <GraphEditingProvider initialSelectedMemberId={null}>
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>
+    );
+    const view = render(<EditorSessionStateProvider>{inspector("prefab-sphere")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-sphere"));
+    fireEvent.click(screen.getByTestId("component-copy"));
+    view.rerender(<EditorSessionStateProvider>{inspector("prefab-movement")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-movement"));
+    expect(screen.getByTestId("component-paste").hasAttribute("disabled")).toBe(true);
+
+    view.rerender(<EditorSessionStateProvider>{inspector("prefab-mesh")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-mesh"));
+    fireEvent.click(screen.getByTestId("component-paste"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const stored = applyGraphChange.mock.calls[0]![1].components ?? [];
+    const mesh = stored.find((row) => row.id === "prefab-mesh")!;
+    // Base's mesh is a cone with shadows on: the sphere and its shadows off are what the paste changed.
+    expect([...mesh.overrideKeys!].sort()).toEqual(["castShadows", "meshKind"]);
+    expect(mesh.properties).toMatchObject({ meshKind: "sphere", castShadows: false });
+    // The sphere's own transform is not pasted.
+    expect(mesh.transform?.position ?? [0, 0, 0]).toEqual([0, 0, 0]);
+  });
+
   it("shows Position Rotation and Scale for the selected prefab component", () => {
     renderInspector({ selectedComponentId: "prefab-mesh" });
     expect(
@@ -296,6 +332,26 @@ describe("Inspector prefab component details", () => {
     renderInspector({ selectedComponentId: "prefab-sprite" });
     expect(screen.getByTestId("property-prefab-sprite-scale-x")).toBeTruthy();
     expect(screen.queryByTestId("property-prefab-sprite-size-w")).toBeNull();
+  });
+
+  it("shows a slotted 2D component's Layout section first, then its own rows under its type label, then Render Transform", () => {
+    renderInspector({ selectedComponentId: "prefab-fill" });
+    const card = screen.getByTestId("inspector-prefab-component");
+    expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
+    const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
+    for (const label of ["Horizontal Alignment", "Margin", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    expect(layout).not.toContain("Nine Slice Margin");
+    // The nine-slice preview follows the Nine Slice Margin row, inside the own section.
+    const preview = screen.getByTestId("panel-nine-slice-preview");
+    const margin = screen.getByTestId("property-prefab-root-prefab-fill-nineSliceMargin");
+    expect(margin.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("own-grid-prefab-fill").textContent).toContain("Source");
+  });
+
+  it("groups two selected 2D components' shared Layout rows under Layout", () => {
+    renderInspector({ selectedComponentIds: ["prefab-frame", "prefab-fill"] });
+    expect(screen.getByTestId("inspector-prefab-multi-layout").textContent).toContain("Padding");
+    expect(screen.getByTestId("inspector-prefab-multi-properties").textContent).toContain("Source");
   });
 
   it("keeps class member details when Prefab Root is selected", () => {

@@ -59,8 +59,7 @@ describe("SceneLoadingDialog", () => {
   });
 
   it("offers Copy Details while a scene is still loading", () => {
-    render(<SceneLoadingDialog open progress={45} phase="Loading Models" onStop={() => {}} onCopyDetails={() => "details"} />);
+    render(<SceneLoadingDialog open progress={45} phase="Loading Models" onCopyDetails={() => "details"} />);
     expect(screen.getByRole("button", { name: "Copy Details" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 });

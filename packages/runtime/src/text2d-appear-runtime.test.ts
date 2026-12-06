@@ -70,10 +70,10 @@ describe("2D rich text appearance runtime", () => {
     expect(step(1)).toEqual(["onDisappearFinished"]);
     runtime.execute(component, "playReverse");
     expect(step(1)).toEqual([]);
-    // Trigger Appear starts over from a fully revealed text too.
+    // Play From Start starts over from a fully revealed text too.
     runtime.execute(component, "play");
     step(2);
-    runtime.execute(component, "triggerAppear");
+    runtime.execute(component, "playFromStart");
     expect(step(2)).toEqual(["onLetterShown:0A", "onLetterShown:1B", "onLetterShown:3C", "onAppearFinished"]);
   });
 
@@ -160,7 +160,7 @@ describe("2D rich text appearance runtime", () => {
     runtime.execute(component, "play");
     expect(step()).toEqual([]);
     runtime.execute(component, "playReverse");
-    runtime.execute(component, "triggerAppear");
+    runtime.execute(component, "playFromStart");
     expect(step()).toEqual(["onDisappearFinished", "onAppearFinished"]);
   });
 
@@ -200,7 +200,7 @@ describe("2D rich text appearance runtime", () => {
     runtime.execute(component, "play");
     runtime.advance(world, 1, () => true);
     expect(runtime.progress(component)).toBe(1);
-    runtime.execute(component, "triggerAppear");
+    runtime.execute(component, "playFromStart");
     expect(runtime.progress(component)).toBe(0);
     runtime.advance(world, 0.25, () => true);
     expect(runtime.progress(component)).toBe(0.5);
@@ -227,7 +227,7 @@ describe("2D rich text appearance runtime", () => {
       expect(runtime.progress(component)).toBe(1);
       runtime.execute(component, "playReverse");
       expect(runtime.progress(component)).toBe(0);
-      runtime.execute(component, "triggerAppear");
+      runtime.execute(component, "playFromStart");
       expect(runtime.progress(component)).toBe(1);
     }
   });
@@ -262,7 +262,7 @@ describe("2D rich text appearance runtime", () => {
     expect(plays()).toEqual([]);
     component.setVariable("appearSoundPlay", "once");
     component.setVariable("appearSoundOffset", 0.7);
-    runtime.execute(component, "triggerAppear");
+    runtime.execute(component, "playFromStart");
     // The offset outlasts the 0.6 s reveal: the sound still plays after the text is fully revealed.
     runtime.advance(world, 0.65, () => true);
     expect(runtime.progress(component)).toBe(1);
@@ -294,7 +294,7 @@ describe("2D rich text appearance runtime", () => {
       () => { component.setVariable("appearSound", false); runtime.refresh(component); component.setVariable("appearSound", true); },
       () => runtime.remove(component),
     ]) {
-      runtime.execute(component, "triggerAppear");
+      runtime.execute(component, "playFromStart");
       runtime.advance(world, 0.1, () => true);
       expect(events()).toEqual([{ play: "hum", loop: true, voiceId }]);
       interrupt();
@@ -323,7 +323,7 @@ describe("2D rich text appearance runtime", () => {
           export function Reveal(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "setAppearRevealed", {}); }
           export function Play(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "play", {}); }
           export function Reverse(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "playReverse", {}); }
-          export function Restart(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "triggerAppear", {}); }
+          export function Restart(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "playFromStart", {}); }
           export function Edit(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "rich"), "color", [1, 0, 0]); }
           export function onTick(ctx) {
             const c = ctx.getComponentById(ctx.self, "rich");

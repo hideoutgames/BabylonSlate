@@ -1,9 +1,10 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AbstractEngine } from "@babylonjs/core";
 import {
-  publishPlayerSceneLoading,
-  waitForPlayerLoadingPaint,
-} from "./scene-loading-state";
+  publishGameSceneLoading,
+  waitForGameLoadingPaint,
+} from "./game-scene-loading";
 
 const frames = new Map<number, FrameRequestCallback>();
 let frameId = 0;
@@ -42,10 +43,10 @@ function flush(count: number) {
   }
 }
 
-describe("player scene loading state", () => {
+describe("game host scene loading state", () => {
   it("publishes phase, progress and identity on the root and clears loading", () => {
     const root = document.createElement("div");
-    publishPlayerSceneLoading(root, {
+    publishGameSceneLoading(root, {
       sceneAssetGuid: "world",
       sceneLoadId: 3,
       phase: "Compiling Shaders",
@@ -55,16 +56,25 @@ describe("player scene loading state", () => {
     expect(root.dataset.sceneLoadPhase).toBe("Compiling Shaders");
     expect(root.dataset.sceneLoadProgress).toBe("70");
     expect(root.dataset.sceneLoadId).toBe("3");
-    publishPlayerSceneLoading(root, null);
+    publishGameSceneLoading(root, null);
     expect(root.dataset.sceneLoading).toBe("false");
     expect(root.dataset.sceneLoadPhase).toBeUndefined();
     expect(root.dataset.sceneLoadProgress).toBeUndefined();
     expect(root.dataset.sceneLoadId).toBe("3");
   });
 
+  it("publishes a host phase reported before the first Scene token without a load id", () => {
+    const root = document.createElement("div");
+    publishGameSceneLoading(root, { phase: "Preparing Scene", progress: 0 });
+    expect(root.dataset.sceneLoading).toBe("true");
+    expect(root.dataset.sceneLoadPhase).toBe("Preparing Scene");
+    expect(root.dataset.sceneLoadProgress).toBe("0");
+    expect("sceneLoadId" in root.dataset).toBe(false);
+  });
+
   it("acknowledges paint after one engine end-frame", async () => {
     let resolved = false;
-    const paint = waitForPlayerLoadingPaint(engine, new AbortController().signal)
+    const paint = waitForGameLoadingPaint(engine, new AbortController().signal)
       .then(() => {
         resolved = true;
       });
@@ -77,7 +87,7 @@ describe("player scene loading state", () => {
 
   it("falls back to two animation frames when no end-frame fires", async () => {
     let resolved = false;
-    const paint = waitForPlayerLoadingPaint(engine, new AbortController().signal)
+    const paint = waitForGameLoadingPaint(engine, new AbortController().signal)
       .then(() => {
         resolved = true;
       });
@@ -91,7 +101,7 @@ describe("player scene loading state", () => {
 
   it("rejects on abort and cancels its pending frame", async () => {
     const controller = new AbortController();
-    const paint = waitForPlayerLoadingPaint(engine, controller.signal);
+    const paint = waitForGameLoadingPaint(engine, controller.signal);
     const rejected = expect(paint).rejects.toThrow();
     controller.abort();
     await rejected;

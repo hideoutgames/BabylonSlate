@@ -8,7 +8,7 @@ import {
   selectContentBrowserAssetsFolder,
 } from "./open-test-project";
 import { guidForPath } from "./material-graph";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { saveAllIfEnabled } from "./save-all";
 
 const inputGraph = (guids: Record<string, string>): SerializedGraph => ({
@@ -121,6 +121,8 @@ for (const mode of ["Normal Play"] as const) {
       /.+/,
       { timeout: 30_000 },
     );
+    // The game reads input once its Scene has loaded; nothing modal covers the canvas meanwhile.
+    await waitForPlayLoaded(page, 30_000);
     const canvas = page.getByTestId("play-canvas");
     const prints = page.getByTestId("print-overlay");
     await canvas.click();

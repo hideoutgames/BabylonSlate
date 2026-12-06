@@ -12,7 +12,7 @@ import { createDefaultMaterialDocument } from "../packages/shader-graph/src/docu
 import { IPAD_TEST_TAG } from "./ipad-tag";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot, waitForPlayLoaded } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -242,7 +242,7 @@ test("a click traces into the Scene where it lands in a Simulation's view inside
   await openMainScene(page);
   await page.evaluate(() => (window as unknown as { __hapticSimulationTest: { start(): void } }).__hapticSimulationTest.start());
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
-  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });
+  await waitForPlayLoaded(page, 60_000);
   await expect.poll(() => page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.tickIndex()), { timeout: 60_000 }).toBeGreaterThan(30);
   // The Simulation's view is smaller than the page and set into it, away from its top-left corner.
   const canvas = page.getByTestId("play-canvas");

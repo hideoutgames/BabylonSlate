@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getAppSettingsSnapshot, receiveActiveAppSettingsUpdate, updateAppSettings } from "../context/app-settings-context";
 import { announceDocumentationOpened, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
 import { AddComponentMenu } from "./add-component-menu";
 import type { AddComponentItem } from "../panels/add-component-catalog";
@@ -117,5 +118,87 @@ describe("AddComponentMenu", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     fireEvent.contextMenu(screen.getByTestId("add-component-catalog-item-class-hero"));
     expect(screen.queryByTestId("open-documentation")).toBeNull();
+  });
+});
+
+describe("AddComponentMenu in a Scene Layer host", () => {
+  // Waits behind the saves a test's picks queued.
+  afterEach(() => updateAppSettings((settings) => {
+    settings.sceneLayerRecentComponents = [];
+  }));
+  const water: AddComponentItem = {
+    id: "asset-pond", classId: "WaterLakeComponent", label: "Pond", description: "Water", category: "Project",
+    properties: { assetGuid: "pond" },
+  };
+  const renderLayer = (onSelect = vi.fn()) => {
+    render(
+      <AddComponentMenu open onOpenChange={vi.fn()} onSelect={onSelect} overlay physicsWorld="2d" projectItems={[projectModel, water]} />,
+    );
+    return onSelect;
+  };
+  const categoryRows = () =>
+    screen.getAllByTestId(/^add-component-catalog-category-/).map((row) => [
+      row.dataset.testid!.replace("add-component-catalog-category-", ""),
+      row.getAttribute("aria-expanded"),
+    ]);
+  const itemIds = () =>
+    screen.getAllByTestId(/^add-component-catalog-item-/).map((row) => row.dataset.testid!.replace("add-component-catalog-item-", ""));
+
+  it("lists the UI groups expanded, then Other collapsed, then Project, with no Overlay category", () => {
+    renderLayer();
+    expect(categoryRows()).toEqual([
+      ["Common", "true"], ["Layout", "true"], ["Input", "true"], ["Form Controls", "true"],
+      ["Clip And Repeat", "true"], ["Helpers", "true"], ["Other", "false"], ["Project", "true"],
+    ]);
+    expect(screen.queryByTestId("add-component-catalog-item-AudioComponent")).toBeNull();
+    // 2D Button is listed in Common and again in its home group, Input.
+    expect(itemIds().filter((id) => id.endsWith("2DButtonComponent"))).toEqual(["common:2DButtonComponent", "2DButtonComponent"]);
+    expect(screen.getByTestId("add-component-catalog-item-2DTextComponent").getAttribute("title")).toBe("Draws text from a Font");
+    // A Water asset is world-only.
+    expect(screen.queryByTestId("add-component-catalog-item-asset-pond")).toBeNull();
+  });
+
+  it("opens Other to show each component with its category", () => {
+    renderLayer();
+    fireEvent.click(screen.getByTestId("add-component-catalog-category-Other"));
+    const audio = screen.getByTestId("add-component-catalog-item-AudioComponent");
+    expect(audio.textContent).toContain("Audio");
+    expect(audio.querySelector('[data-slot="catalog-menu-detail"]')?.textContent).toBe("Audio");
+    expect(screen.getByTestId("add-component-catalog-item-SpriteComponent").textContent).toContain("Rendering");
+  });
+
+  it("ranks a search: 2D elements by title first, then other components, then project items, each once", () => {
+    const onSelect = renderLayer();
+    const search = screen.getByTestId("add-component-catalog-search");
+    fireEvent.change(search, { target: { value: "text" } });
+    const ids = itemIds();
+    // Results stay under their groups, which list in the order of their best match.
+    expect(ids.slice(0, 4)).toEqual(["2DTextComponent", "2DTextureComponent", "2DRichTextComponent", "2DTextInputComponent"]);
+    expect(ids.indexOf("Text3DComponent")).toBeGreaterThan(3);
+    expect(ids.some((id) => id.startsWith("common:") || id.startsWith("recent:"))).toBe(false);
+    fireEvent.change(search, { target: { value: "hbox" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith({ classId: "2DHorizontalBoxComponent" });
+    fireEvent.change(search, { target: { value: "hero" } });
+    expect(itemIds()).toEqual(["asset-hero"]);
+  });
+
+  it("records picks in Recently Used, shown first and expanded, and still in their own group", async () => {
+    receiveActiveAppSettingsUpdate({ sceneLayerRecentComponents: ["gone"] });
+    renderLayer();
+    expect(screen.queryByTestId("add-component-catalog-category-Recently Used")).toBeNull();
+    fireEvent.click(screen.getByTestId("add-component-catalog-item-2DSliderComponent"));
+    await waitFor(() => expect(getAppSettingsSnapshot().settings.sceneLayerRecentComponents).toEqual(["2DSliderComponent"]));
+    cleanup();
+    renderLayer();
+    expect(categoryRows()[0]).toEqual(["Recently Used", "true"]);
+    expect(screen.getByTestId("add-component-catalog-item-recent:2DSliderComponent")).toBeTruthy();
+    expect(screen.getByTestId("add-component-catalog-item-2DSliderComponent")).toBeTruthy();
+  });
+
+  it("records nothing from a Scene host", () => {
+    render(<AddComponentMenu open onOpenChange={vi.fn()} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("add-component-catalog-item-LightComponent"));
+    expect(getAppSettingsSnapshot().settings.sceneLayerRecentComponents).toEqual([]);
   });
 });

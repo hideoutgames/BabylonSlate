@@ -30,6 +30,8 @@ import {
   parseText2DProperties,
   LAYER_COMPONENT_CLASS_ID,
   POST_PROCESSING_PANEL_CLASS_ID,
+  BACKGROUND_BLUR_CLASS_ID,
+  parseBackgroundBlurProperties,
   parseText3DProperties,
   SPRING_ARM_COMPONENT_CLASS_ID,
   supportsOverlayVisualStyle,
@@ -354,6 +356,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
               ...(variables ? { joystick: parseJoystick2DProperties(variables) } : {}),
               ...(isUIControl2DClass(component.classId) ? { uiControl: { classId: component.classId, properties: this.host.uiControls().payload(component) } } : {}),
               ...(component.classId === "2DPainterComponent" ? { painter: this.host.painters().payload(component) } : {}),
+              ...(component.classId === BACKGROUND_BLUR_CLASS_ID ? { backgroundBlur: parseBackgroundBlurProperties(Object.fromEntries(component.variables)) } : {}),
               ...(component.classId === "DynamicRuntimeMeshComponent" ? { dynamicMesh: this.host.dynamicMeshes().assign(component) } : {}),
               ...(component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" ? { light: lightAssignPayload(component) } : {}),
               ...(component.classId === "CameraComponent" ? { camera: this.cameraAssignPayload(component) } : {}),
@@ -527,6 +530,7 @@ const OVERLAY_BUTTON_VISUAL_CLASS_IDS = new Set([
   "2DTextureComponent",
   "2DMaterialComponent",
   "2DPanelComponent",
+  "2DBackgroundBlurComponent",
   "2DTextComponent",
   "2DRichTextComponent",
   "SpriteComponent",
@@ -657,6 +661,7 @@ function isPlayRenderable(
     component.classId === "2DTextureComponent" ||
     component.classId === "2DMaterialComponent" ||
     component.classId === "2DPanelComponent" ||
+    component.classId === BACKGROUND_BLUR_CLASS_ID ||
     component.classId === "2DPainterComponent" ||
     component.classId === "2DTextComponent" ||
     component.classId === "2DRichTextComponent"
@@ -691,6 +696,7 @@ function overlayHitTestOf(
       (component.classId === "2DTextureComponent" ||
         component.classId === "2DMaterialComponent" ||
         component.classId === "2DPanelComponent" ||
+        component.classId === BACKGROUND_BLUR_CLASS_ID ||
         component.classId === "2DPainterComponent" ||
         component.classId === "2DTextComponent" ||
         component.classId === "2DRichTextComponent") &&
@@ -745,6 +751,7 @@ function playMeshKindOf(component: ActorComponent): string | null {
   if (component.classId === "2DTextureComponent") return "2dtexture";
   if (component.classId === "2DMaterialComponent") return "2dmaterial";
   if (component.classId === "2DPanelComponent") return "2dpanel";
+  if (component.classId === BACKGROUND_BLUR_CLASS_ID) return "2dbackgroundblur";
   if (component.classId === "2DPainterComponent") return "2dpainter";
   if (component.classId === "2DButtonComponent") return "2dbutton";
   if (component.classId === "ColliderComponent") {
@@ -789,7 +796,7 @@ function playPartsNeeded(components: readonly ActorComponent[]): boolean {
     components.some((component) => isUIControl2DClass(component.classId)) ||
     components.some((component) => isOverlayLayoutClass(component.classId) || component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" || component.classId === "CameraComponent") ||
     components.some((component) => component.classId === "2DJoystickComponent") ||
-    components.some((component) => component.classId === "2DPainterComponent") ||
+    components.some((component) => component.classId === "2DPainterComponent" || component.classId === BACKGROUND_BLUR_CLASS_ID) ||
     components.some((component) => component.classId === "CableComponent" || component.classId === "MirrorComponent") ||
     components.some((component) => component.classId === "DynamicRuntimeMeshComponent") ||
     components.some((component) => waterKindForClass(component.classId) !== null || component.classId === "WaterRemovalVolumeComponent") ||

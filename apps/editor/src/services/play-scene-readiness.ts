@@ -4,7 +4,7 @@ import {
   createSceneLoadReadiness,
   createSceneStreamingReadiness,
   isRenderingContextLostError,
-  waitForSceneLoadingPaint,
+  waitForGameLoadingPaint,
   type EngineHandle,
 } from "@haptic/render";
 import type { CommandMessage } from "@haptic/bridge";
@@ -95,10 +95,13 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
         measurePlayReadinessSpan(owner ? `layer:${owner.layerId}` : "world", "presentFirstFrame", () =>
           handle.presentFirstFrame(owner)),
     },
+    // As in Preview Build and exported players, Play shows no loading popup and holds no obstruction: authored Scene
+    // Layers present loading through Game Instance events, the load admission withholds an unready world, and a layer
+    // spawned mid-game leaves the game drawing. The paint barrier crosses an engine frame, so such a layer presents first.
     loading: {
-      acquire: () => handle.scheduler.acquireObstruction(),
+      acquire: () => () => {},
       progress: (state) => options.onSceneLoading?.(state),
-      paint: waitForSceneLoadingPaint,
+      paint: (signal) => waitForGameLoadingPaint(handle.engine, signal),
       layerPainted: ({ layerId, layerLoadId }) => {
         ctx.worker()?.postControl({ type: "sceneLayerLoadingPainted", layerId, layerLoadId });
         ctx.runtime()?.notifySceneLayerLoadingPainted(layerId, layerLoadId);

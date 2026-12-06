@@ -8,7 +8,7 @@ Stacks its children from top to bottom.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Vertical Box**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Vertical Box**.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Vertical Box**. You can also place a ready-made actor from **Place Actors > Layout > 2D Vertical Box**.
 
 The box arranges its actor's child actors and any components attached beneath it, in Outliner order.
 
@@ -21,6 +21,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Gap | Space between children, in layer units. |
 | Padding | Space between the box edge and its children, in layer units. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Clip cuts them off at the box's rectangle. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
+| Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 
