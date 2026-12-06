@@ -4067,7 +4067,8 @@ function initializeEngine(
       if (registeredView) setRegisteredViewEnabled(registeredView, enabled);
     },
     releaseViewResources: () => {
-      if (!disposed) worldRenderer.releaseResources();
+      // The shadow maps go with the graph that draws them; the atlas is parked for Play's Scene to take.
+      if (!disposed && worldRenderer.releaseResources()) findSceneShadowController(scene)?.releaseMaps();
     },
     liveObjectCounts: () => ({
       meshes: liveMeshCount(scene),

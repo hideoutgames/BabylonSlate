@@ -503,6 +503,32 @@ describe("shared shadow lifecycle", () => {
       expect(live(engine, depth)).toBe(false);
     });
 
+    it("lets a paused Scene release its maps and hand its atlas to another Scene, then take it back, with one atlas throughout", () => {
+      const allocations = countAtlasAllocations();
+      const editor = nextScene(watchReleases(shadowEngine()));
+      const engine = editor.scene.getEngine() as NullEngine;
+      editor.controller.sync();
+      const wrapper = shadowAtlasTexture(editor.scene).renderTarget!;
+      const editorMap = editor.controller.generator(editor.sun)!;
+      // Paused under Play: no map and no atlas of its own, the atlas kept for Play's Scene.
+      expect(editor.controller.releaseMaps()).toBe(true);
+      expect(editor.controller.generator(editor.sun)).toBeNull();
+      expect(shadowAtlasBytes(editor.scene)).toBe(0);
+      expect(live(engine, wrapper.depthStencilTexture)).toBe(true);
+      expect(editor.controller.releaseMaps()).toBe(false);
+
+      const play = nextScene(engine);
+      play.controller.sync();
+      expect([shadowAtlasTexture(play.scene).renderTarget, allocations.made]).toEqual([wrapper, 1]);
+      play.scene.dispose();
+
+      // Drawing again, the paused Scene builds its maps anew into the same atlas.
+      editor.controller.sync();
+      const resumed = editor.controller.generator(editor.sun)!;
+      expect(resumed).not.toBe(editorMap);
+      expect([shadowAtlasTexture(editor.scene).renderTarget, allocations.made]).toEqual([wrapper, 1]);
+    });
+
     it("frees a parked atlas no Scene takes within PARKED_SHADOW_ATLAS_MS, and the next Scene makes its own", () => {
       vi.useFakeTimers();
       try {
