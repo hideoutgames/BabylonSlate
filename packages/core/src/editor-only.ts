@@ -89,6 +89,8 @@ export type ClassHeaderPin = {
   typeId?: string;
   direction?: "in" | "out";
   typeClassId?: string;
+  /** An Array or Map pin; missing is a single value. */
+  container?: "single" | "array" | "map";
   unit?: string;
   /** Delegate pins: the signature's input types. */
   signature?: DelegateSignatureType[];
@@ -259,6 +261,7 @@ function headerPinsFromMember(
       direction: pin.direction,
     };
     if (pin.typeClassId) next.typeClassId = pin.typeClassId;
+    if (pin.container === "array" || pin.container === "map") next.container = pin.container;
     const unit = declaredValueUnit(pin.typeId, pin.unit);
     if (unit) next.unit = unit;
     if (pin.typeId === "delegate") next.signature = copySignature(pin.signature);

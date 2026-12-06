@@ -71,6 +71,22 @@ export function isExtensionGeneratedRootId(id: string): boolean {
   return id.startsWith(EXTENSION_GENERATED_ROOT_PREFIX) && id.length > EXTENSION_GENERATED_ROOT_PREFIX.length;
 }
 
+/** `extension-generated/<extensionGuid>`: where the generated root keeps its assets in its own storage. */
+export function extensionGeneratedPathPrefix(extensionGuid: string): string {
+  return `extension-generated/${extensionGuid}`;
+}
+
+/** The generated root over `storage`, which holds its assets under `extensionGeneratedPathPrefix`; always read-only. */
+export function extensionGeneratedContentRoot(extensionGuid: string, storage: ProjectStorage): ContentRoot {
+  return {
+    id: extensionGeneratedContentRootId(extensionGuid),
+    kind: "extension",
+    pathPrefix: extensionGeneratedPathPrefix(extensionGuid),
+    readOnly: true,
+    storage,
+  };
+}
+
 export function extensionContentRoot(options: {
   extensionGuid: string;
   pathPrefix: string;

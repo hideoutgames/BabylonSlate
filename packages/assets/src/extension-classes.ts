@@ -5,6 +5,7 @@ import type {
   ExtensionClassFunction,
   ExtensionClassProperty,
   ExtensionEnumContribution,
+  ExtensionNodePin,
   ExtensionPinType,
 } from "./extension-fields";
 import {
@@ -99,12 +100,22 @@ function normalizeProperty(value: unknown, classId: string, scope: ExtensionPinS
   };
 }
 
+/** Generated function graphs wire Input and Output by pin name, so a member's pin names are unique. */
+function uniquePinNames(pins: readonly ExtensionNodePin[], where: string): void {
+  const names = new Set<string>();
+  for (const pin of pins) {
+    if (names.has(pin.name)) throw new Error(`${where} has two pins named ${pin.name}.`);
+    names.add(pin.name);
+  }
+}
+
 function normalizeEvent(value: unknown, classId: string, scope: ExtensionPinScope): ExtensionClassEvent {
   const raw = record(value, `Class ${classId} event`);
   const id = memberId(raw, `Class ${classId} event`);
   const where = `Class ${classId} event ${id}`;
   const pins = list(raw.pins, `${where} pins`).map((pin) => normalizeExtensionPin(pin, where, "event", scope));
   if (new Set(pins.map((pin) => pin.id)).size !== pins.length) throw new Error(`${where} has duplicate pin ids.`);
+  uniquePinNames(pins, where);
   return { id, displayName: text(raw.displayName, `${where} displayName`), pins };
 }
 
@@ -113,6 +124,7 @@ function normalizeFunction(value: unknown, classId: string, scope: ExtensionPinS
   const id = memberId(raw, `Class ${classId} function`);
   const where = `Class ${classId} function ${id}`;
   const { call, pure, latent, inputs, outputs } = normalizeExtensionCall(raw, where, scope);
+  uniquePinNames([...inputs, ...outputs], where);
   return {
     id, displayName: text(raw.displayName, `${where} displayName`),
     ...(optionalText(raw.category) ? { category: optionalText(raw.category) } : {}),

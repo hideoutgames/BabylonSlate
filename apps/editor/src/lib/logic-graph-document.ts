@@ -152,6 +152,9 @@ function normalizeHeaderPins(value: unknown): GraphClassMemberPin[] {
     if (typeof typeClassId === "string" && typeClassId.trim()) {
       pin.typeClassId = typeClassId.trim();
     }
+    // A closed Class's Array and Map pins stay containers on its Calls and Binds.
+    const container = (row as { container?: unknown }).container;
+    if (container === "array" || container === "map") pin.container = container;
     const unit = declaredValueUnit(pin.typeId, (row as { unit?: unknown }).unit);
     if (unit) pin.unit = unit;
     if (pin.typeId === "delegate") pin.signature = normalizeHeaderSignature((row as { signature?: unknown }).signature);

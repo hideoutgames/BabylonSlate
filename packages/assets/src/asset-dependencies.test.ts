@@ -473,6 +473,15 @@ describe("typed asset dependencies", () => {
       expect(collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [local] }).requiredVariableNames).toEqual([]);
     });
 
+    it("never requires a variable of an extension asset type, whose assets ship inside the extension's library", () => {
+      const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
+        { kind: "variable", name: "Dialogue", typeId: "asset", typeClassId: "extension.talk.dialogue.graph", loading: "hard" },
+        { kind: "variable", name: "Speakers", typeId: "asset", container: "map", keyTypeId: "asset", keyTypeClassId: "extension.talk.speaker", loading: "hard" },
+        { kind: "variable", name: "Voice", typeId: "asset", typeClassId: "Audio", loading: "hard" },
+      ] });
+      expect(metadata.requiredVariableNames).toEqual(["Voice"]);
+    });
+
     it("requires the default Class of a Hard Class variable but never its base Class constraint", () => {
       const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
         { kind: "variable", name: "Boss", typeId: "class", typeClassId: "Enemy", loading: "hard", defaultValue: "Brute" },

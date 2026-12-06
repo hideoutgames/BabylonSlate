@@ -21,6 +21,7 @@ import {
   CAMERA_SHAKE_ASSET_TYPE,
   cameraShakeCurveGuids,
   isAnimGraphAssetType,
+  isExtensionAssetType,
   normalizeCameraShakePayload,
   CODE_ASSET_TYPE,
 } from "@haptic/core";
@@ -379,6 +380,10 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
     }
   };
+  // Extension assets ship inside their library, never as files, so a Hard reference to one loads nothing.
+  const referencesExtensionAssets = (member: Row): boolean =>
+    (member.typeId === "asset" && isExtensionAssetType(String(member.typeClassId ?? "")))
+    || (member.container === "map" && member.keyTypeId === "asset" && isExtensionAssetType(String(member.keyTypeClassId ?? "")));
   const graph = (input: unknown): void => {
     const source = row(input);
     const serialized = source as unknown as SerializedGraph;
@@ -389,7 +394,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     for (const member of rows(source.members)) {
       memberValue(member, member.defaultValue);
       // Overrides of a Hard property on placed actors and prefab components stay required.
-      if (member.kind === "variable" && !member.functionId && isHardLoading(member) && carriesLoadingPolicy(member)) {
+      if (member.kind === "variable" && !member.functionId && isHardLoading(member) && carriesLoadingPolicy(member)
+        && !referencesExtensionAssets(member)) {
         requiredVariableNames.add(String(member.propertyKey ?? member.name));
       }
     }
