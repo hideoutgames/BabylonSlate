@@ -1196,6 +1196,33 @@ describe("ViewportPanel engine", () => {
     }
   });
 
+  it("reloads after a context restore that came while a game held it paused only once it may draw again", async () => {
+    documents.openDocuments = [{
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: createDefaultScene(),
+    }];
+    const { rerender } = renderViewport();
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    const rerenderPanel = () => rerender(
+      <DocumentWorkspaceProvider documentId="scene:S">
+        <ViewportPanel {...({} as IDockviewPanelProps)} />
+      </DocumentWorkspaceProvider>,
+    );
+    const restored = handle.engine.onContextRestoredObservable.add.mock.calls.at(-1)![0] as () => void;
+    try {
+      play.editorViewsPaused = true;
+      rerenderPanel();
+      // A reload now could not present, and would fail over the game.
+      act(() => restored());
+      expect(createEngineMock).toHaveBeenCalledOnce();
+      play.editorViewsPaused = false;
+      rerenderPanel();
+      await waitFor(() => expect(createEngineMock).toHaveBeenCalledTimes(2));
+    } finally {
+      play.editorViewsPaused = false;
+    }
+  });
+
   it.each(["Material", "MaterialFunction"])("refreshes a saved %s without reloading the scene", async (type) => {
     const savedAsset = async (value: number) => ({
       rootId: "project",
