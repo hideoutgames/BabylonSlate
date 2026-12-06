@@ -3572,6 +3572,11 @@ function GraphEditorCanvas({
   const formatSelection = useCallback(() => {
     formatNodes(graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id));
   }, [formatNodes]);
+  // The Format Graph key and the Format button's Format Whole Graph: the whole graph, whatever is selected; the
+  // selection stays.
+  const formatWholeGraph = useCallback(() => {
+    formatNodes([]);
+  }, [formatNodes]);
 
   // The effective chords: the editor's keybinds, except a host that passes
   // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
@@ -3672,9 +3677,8 @@ function GraphEditorCanvas({
           return true;
         }
         case "format":
-          // The whole graph, whatever is selected; the selection stays.
           if (formatUnavailable) return false;
-          formatNodes([]);
+          formatWholeGraph();
           return true;
         case "resetZoom":
           // 100% about the view's centre; the zoom island has no button for it.
@@ -3682,7 +3686,7 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
   useLayoutEffect(() => {
@@ -4599,6 +4603,16 @@ function GraphEditorCanvas({
       disabled: formatUnavailable,
       onClick: formatSelection,
       testId: "graph-format",
+      menu: [
+        {
+          id: "format-whole",
+          label: "Format Whole Graph",
+          icon: <WaypointsIcon />,
+          shortcut: commandBindings.format[0],
+          onSelect: formatWholeGraph,
+          testId: "graph-format-whole",
+        },
+      ],
     },
   ].filter((action) => !hiddenToolbar.has(action.id));
   const toolbarOverflow = graphToolbarOverflow(
