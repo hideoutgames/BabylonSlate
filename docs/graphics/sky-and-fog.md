@@ -4,11 +4,11 @@ A Skybox surrounds the scene with a cubemap sky, distance fog fades far objects 
 
 ## Background colour
 
-Every scene has an **Environment** colour in **Scene Settings** (in the **Inspector** with nothing selected). It fills the background wherever no Skybox or geometry covers it, in the viewport in 2D and 3D and in Play. New 3D scenes use a horizon blue, so deleting the Skybox does not leave a black screen.
+Every scene has an **Environment** colour in **Scene Settings** (in the **Inspector** with nothing selected). It fills the background wherever no Skybox or geometry covers it, in the viewport in 2D and 3D and in Play. A **Basic 3D** project's scene uses a horizon blue, so deleting its Skybox does not leave a black screen. A new Scene and a **Blank** project's scene start black.
 
 ## Skybox
 
-New 3D scenes include a locked **Skybox** actor that shows the engine's default sky. To add another, open **Place Actors > Environment > Skybox**, or add a **Skybox** component with **Add Component > Rendering**.
+A **Basic 3D** project's scene includes a locked **Skybox** actor that shows the engine's default sky; a new Scene has none. To add one, open **Place Actors > Environment > Skybox**, or add a **Skybox** component with **Add Component > Rendering**.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ New 3D scenes include a locked **Skybox** actor that shows the engine's default 
 - The Skybox follows its actor's position, rotation and scale. Rotate the actor to turn the sky.
 - It always draws behind the scene, even beyond the camera's **Far Clip**.
 - It cannot be picked in the viewport; select it in the **Outliner**. The default Skybox is locked, so unlock it there before you edit it.
-- It does not receive fog or cast shadows. With the scene's **Environment Source** set to **Skybox**, the default in new 3D scenes, it also lights and reflects in surfaces. See [environment lighting](lighting.md#environment-lighting).
+- It does not receive fog or cast shadows. With the scene's **Environment Source** set to **Skybox**, as in a **Basic 3D** project's scene, it also lights and reflects in surfaces. See [environment lighting](lighting.md#environment-lighting).
 
 See [Skybox](../components/skybox.md) for the full component reference.
 
@@ -42,7 +42,7 @@ Distance fog is set per scene in **Scene Settings**.
 | --- | --- | --- |
 | **Fog** | Off | Turns distance fog on. |
 | **Fog Mode** | Linear | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared builds more gradually nearby. |
-| **Fog Color** | Sky blue | The colour far objects fade to. New 3D scenes use the default sky's horizon colour, so far objects fade into the sky; other scenes start grey. |
+| **Fog Color** | Sky blue | The colour far objects fade to. A **Basic 3D** project's scene uses the default sky's horizon colour, so far objects fade into the sky; other scenes start grey. |
 | **Fog Start**, **Fog End** | 0, 100 | Linear only. Distances from the camera, in scene units. |
 | **Fog Density** | 0.01 | Exponential modes only. Higher values hide nearby objects. 0 shows no fog. |
 
